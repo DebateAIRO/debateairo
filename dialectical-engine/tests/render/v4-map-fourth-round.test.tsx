@@ -260,9 +260,10 @@ describe("the older-than-the-map box waits for the report (fourth round; wiring 
 
 // ── The map's default level ─────────────────────────────────────────────────────────────────────────────────────────
 describe("the map's level for a debate asked without one is Plain words (wiring list item 20)", () => {
-  // Points shown unfolded with their check line (at Plain words the line only sits inside a closed fold, question 27 A).
+  // Points with their check line under their words (at Plain words the line only sits inside a closed fold, question 27 A); since
+  // V 2026-12-13 it is what a point's teaser opens (.m4TzMore).
   const basisLines = (): number =>
-    [...panel().querySelectorAll(".m4PanelPointBody > .m4PanelBasis")].filter((line) => line.closest("details.m4SourcesFold") === null).length;
+    [...panel().querySelectorAll(".m4PanelPoint .m4TzMore > .m4PanelBasis")].filter((line) => line.closest("details.m4SourcesFold") === null).length;
 
   it("no level stored: the side panel shows each point without its basis line, as at Plain words", async () => {
     harness.level = null;

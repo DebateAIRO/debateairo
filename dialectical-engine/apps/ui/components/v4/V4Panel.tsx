@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx, I, State, Tile, TrustWord as TrustChip, type Trust } from "@/components/ui/kit";
-import { CitedText } from "@/components/v4/V4CitedText";
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { addedLines, ownWords } from "@/lib/v4/askText";
@@ -76,7 +75,7 @@ import { V4PointAngles } from "./V4PointAngles";
 import { V4ShareChange } from "./V4ShareChange";
 import { digResultOf, pathRewriteState, V4DigPageIntro, V4DigResult, V4PathRewrite, V4PointOfView, V4WhatChanged } from "./V4PathRewrite";
 import { V4DigGaveBack } from "./V4DigGaveBack";
-import { V4PanelHeading } from "./V4AnswerTeasers";
+import { V4PanelHeading, V4PointTeasers } from "./V4AnswerTeasers";
 import { cardResultOfDig, digViewResult } from "@/lib/v4/digResult";
 import { V4DigRunning } from "./V4DigRunning";
 import { dotParts, PanelFold, V4OtherPages, V4SearchNote, V4SourcesFold, V4WebNoteLine, type V4ResearchedPress } from "./V4Sources";
@@ -281,7 +280,12 @@ const SECOND_AI_CHECKED: ReadonlySet<TrustBasis> = new Set<TrustBasis>([
   "LOOKED_UP_AND_AGREED", "ARGUED_AND_AGREED", "AGREED_BUT_DATED", "DISPUTED"
 ]);
 
-function PointItem(props: Readonly<{ point: V4Point; word: TrustWord; level: ReadingLevel; catalog: MessageCatalog; locale: string }>) {
+/**
+ * What is listed under one point's words, opened from its teaser (V4PointTeasers): its basis line, the reasons (Expert), its sources folded
+ * (each item with the id its code in the words links to, `scope`), the own-knowledge line (Plain) and what answered it (Expert, Didn't hold).
+ * Null when nothing is.
+ */
+function pointMore(props: Readonly<{ point: V4Point; word: TrustWord; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string }>): ReactNode {
   const { point, word, level, catalog } = props;
   const basis = level === "plain" ? null : basisLine(point, catalog, props.locale);
   // Question 27 A: at Plain words a point a second AI checked that has no sources gets one folded grey line, the twin of
@@ -290,40 +294,37 @@ function PointItem(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
     ? basisLine(point, catalog, props.locale)
     : null;
   const reasons = level === "expert" ? point.reasons.filter((reason) => reason.trim().length > 0) : [];
-  // A code in the point's words whose source is listed under it links to that source.
-  const scope = `pt-${point.id}`;
+  const answeredBy = level === "expert" && word === "DIDNT_HOLD" && point.answeredBy !== null ? point.answeredBy : null;
+  if (basis === null && reasons.length === 0 && (point.sources ?? []).length === 0 && ownKnowledge === null && answeredBy === null) return null;
   return (
-    <li className={`m4PanelPoint m4PanelPoint${word}`}>
-      <div className="mp-pt m4PanelPointBody">
-        <p className="m4PanelPointText" data-ai-generated="true"><CitedText text={point.text} targets={pointSourceTargets(scope, point.sources)} /></p>
-        {basis !== null ? <p className="sm t2 m4PanelBasis">{basis}</p> : null}
-        {reasons.length > 0
-          ? (
-            <div className="stack g4 m4PanelReasons">
-              <span className="sm b m4PanelSmallHead">{t(catalog, "v4.panel.reasons")}</span>
-              <ul className="mp-pList sm t2" data-ai-generated="true">
-                {reasons.map((reason, index) => <li key={index}>{reason}</li>)}
-              </ul>
-            </div>
-          )
-          : null}
-        {/* map-d4 A: the sources folded into one line under the point; open, each page in full. */}
-        <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={scope} />
-        {ownKnowledge === null ? null : (
-          <PanelFold inline="sm" className="m4SourcesFold m4OwnKnowledge" headClassName="m4SourcesFoldLine" head={dotParts(t(catalog, "v4.web.ownKnowledge")).join(", ")}>
-            <p className="t2 m4PanelBasis">{ownKnowledge}</p>
-          </PanelFold>
+    <>
+      {basis !== null ? <p className="sm t2 m4PanelBasis">{basis}</p> : null}
+      {reasons.length > 0
+        ? (
+          <div className="stack g4 m4PanelReasons">
+            <span className="sm b m4PanelSmallHead">{t(catalog, "v4.panel.reasons")}</span>
+            <ul className="mp-pList sm t2" data-ai-generated="true">
+              {reasons.map((reason, index) => <li key={index}>{reason}</li>)}
+            </ul>
+          </div>
+        )
+        : null}
+      {/* map-d4 A: the sources folded into one line under the point; open, each page in full. */}
+      <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={props.scope} />
+      {ownKnowledge === null ? null : (
+        <PanelFold inline="sm" className="m4SourcesFold m4OwnKnowledge" headClassName="m4SourcesFoldLine" head={dotParts(t(catalog, "v4.web.ownKnowledge")).join(", ")}>
+          <p className="t2 m4PanelBasis">{ownKnowledge}</p>
+        </PanelFold>
+      )}
+      {answeredBy === null
+        ? null
+        : (
+          <p className="sm t2 m4PanelBasis">
+            <span className="b m4PanelSmallHead">{t(catalog, "v4.panel.answeredBy")}</span>{" "}
+            <span data-ai-generated="true">{answeredBy}</span>
+          </p>
         )}
-        {level === "expert" && word === "DIDNT_HOLD" && point.answeredBy !== null
-          ? (
-            <p className="sm t2 m4PanelBasis">
-              <span className="b m4PanelSmallHead">{t(catalog, "v4.panel.answeredBy")}</span>{" "}
-              <span data-ai-generated="true">{point.answeredBy}</span>
-            </p>
-          )
-          : null}
-      </div>
-    </li>
+    </>
   );
 }
 
@@ -361,18 +362,21 @@ export function PointGroups(props: Readonly<{
               </TrustChip>
             )}
           >
-            <ul className="mp-pPts m4PanelPoints">
-              {group.points.map((point) => (
-                <PointItem
-                  key={point.id}
-                  point={point}
-                  word={group.word}
-                  level={props.level}
-                  catalog={props.catalog}
-                  locale={props.locale}
-                />
-              ))}
-            </ul>
+            {/* V 2026-12-13: each point a numbered teaser (the answer's design); a code in its words links to its source. */}
+            <V4PointTeasers
+              className="m4PanelTz m4PanelPoints"
+              points={group.points.map((point) => {
+                const scope = `pt-${point.id}`;
+                return {
+                  key: point.id,
+                  text: point.text,
+                  targets: pointSourceTargets(scope, point.sources),
+                  more: pointMore({ point, word: group.word, level: props.level, scope, catalog: props.catalog, locale: props.locale }),
+                  className: `m4PanelPoint m4PanelPoint${group.word}`,
+                  textClassName: "m4PanelPointText"
+                };
+              })}
+            />
           </PanelFold>
         ))}
       </div>

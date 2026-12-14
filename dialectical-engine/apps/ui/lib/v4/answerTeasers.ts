@@ -84,8 +84,11 @@ function inParts(items: readonly string[], most: number): string[] {
   return parts;
 }
 
-/** The paragraph cut for its teaser; null when it stays whole (one sentence, or too little to hide). */
-export function teaserOf(paragraph: string): Teaser | null {
+/**
+ * The paragraph cut for its teaser; null when it stays whole (one sentence, or too little to hide). `marks`: how many parts the rest may
+ * take (a point keeps one of the four marks for what is listed under its words).
+ */
+export function teaserOf(paragraph: string, marks: number = TEASER_MARKS_MAX): Teaser | null {
   const sentences = sentencesOf(paragraph);
   let first = sentences[0] ?? "";
   let taken = 1;
@@ -95,7 +98,7 @@ export function teaserOf(paragraph: string): Teaser | null {
   }
   const rest = sentences.slice(taken);
   if (rest.length === 0 || width(rest.join("")) < REST_MIN) return null;
-  return { first, rest: inParts(rest, TEASER_MARKS_MAX) };
+  return { first, rest: inParts(rest, Math.max(1, Math.min(marks, TEASER_MARKS_MAX))) };
 }
 
 /**

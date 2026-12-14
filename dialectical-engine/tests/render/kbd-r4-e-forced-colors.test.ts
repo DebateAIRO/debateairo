@@ -53,6 +53,8 @@ describe("a focus mark that survives forced colours", () => {
       ".pd-pathH:focus-visible",
       // an answer teaser's button: its ring is drawn round the whole paragraph (.m4Tz:has(> .m4TzHead:focus-visible))
       "button.m4TzHead:focus-visible",
+      // a point teaser's ring (V 2026-12-13): its ring is drawn round the whole point (.m4Tz:has(> .m4TzHead > .m4TzGo:focus-visible))
+      ".m4TzGo:focus-visible",
       // the report's status line and cover, regions focus is moved to
       ".rp-status:focus", ".rp-cov:focus",
       // a gate dialog's heading
@@ -73,6 +75,7 @@ describe("a focus mark that survives forced colours", () => {
     expect(all).toMatch(/\.sf-askLine:focus-visible\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.pd-pathH:focus-visible::after\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.m4Tz:has\(> \.m4TzHead:focus-visible\)\{outline:2px solid var\(--pro\)/);
+    expect(all).toMatch(/\.m4Tz:has\(> \.m4TzHead > \.m4TzGo:focus-visible\)\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.sw-send:focus-within\{[^}]*outline:2px solid var\(--pro\)/);
   });
 
