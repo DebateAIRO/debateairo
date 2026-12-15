@@ -55,7 +55,7 @@ import {
 } from "@debateai/providers";
 import type { StoryPack } from "@debateai/story";
 import { previewCallNanoUsd } from "../../apps/api/src/preview-budget-estimate.js";
-import { DEVELOPMENT_ORGAN_COST_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
+import { DEVELOPMENT_ORGAN_COST_BOUNDS, DEVELOPMENT_SYNTHESIS_CALL_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
 import { limitPort, PracticeSemaphore, runModelQueues, type PracticePreparedJob } from "./practice-concurrency.js";
 import { PRACTICE_GATE_NAMES, type PracticeGateName, type PracticeGateObserver, type PracticeUnbilledKind, type PracticeWireEvent } from "./practice-gate-observer.js";
 import {
@@ -632,12 +632,15 @@ export function practiceDeclaredTargets(targetsJson: string): readonly ProviderD
   return parseProviderDiscoveryTargets(targetsJson, configured);
 }
 
-/** The preview's call policy over the development organ bounds, as the practice uses it (the judge, composer, evaluator bounds). */
+/**
+ * The preview's call policy over the development bounds, as the practice uses it: the judge's bound and the answer
+ * writer's and checker's own sealed bounds, each with the preview's floor and deadline.
+ */
 export function practiceRunnerPolicy(previewConfig: PreviewProviderTestConfig): ReturnType<typeof previewRunnerPolicy> {
   return previewRunnerPolicy({
-    bounds: DEVELOPMENT_ORGAN_COST_BOUNDS.organs,
-    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.COMPOSER,
-      evaluatorBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.CONFORMANCE }
+    bounds: { JUDGE: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.JUDGE },
+    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.synthesizerBound,
+      evaluatorBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.evaluatorBound }
   }, previewConfig);
 }
 

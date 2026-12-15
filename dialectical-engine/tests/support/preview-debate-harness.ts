@@ -296,7 +296,7 @@ export function previewDebateHarness(input: Readonly<{
       workerId: "runner:preview-busy-model", claimMarginMs: 60_000,
       // assertClaimCoversCall: two holds of (cooldown + the preview's 600 s deadline), one more deadline, the margin.
       claimMs: 2 * (DEVELOPMENT_RUN_DEATH_POLICY.cooldown_ms + PREVIEW_GLM_DEADLINE_MS) + PREVIEW_GLM_DEADLINE_MS + 60_000,
-      judgeBound: POLICY.bounds.JUDGE, composerBound: POLICY.bounds.COMPOSER, conformanceBound: POLICY.bounds.CONFORMANCE,
+      judgeBound: POLICY.bounds.JUDGE,
       judgeContractHash: "contract:judge:busy-model", composerContractHash: "contract:composer:busy-model",
       conformanceContractHash: "contract:conformance:busy-model", propagationContractHash: "contract:propagation:busy-model",
       serveContractHash: "contract:serve:busy-model", maxRecompose: 1, factBundleVersion: 1,

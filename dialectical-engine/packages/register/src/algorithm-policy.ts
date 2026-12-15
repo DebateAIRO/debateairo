@@ -168,6 +168,28 @@ export interface SealedCallBound {
   readonly deadlineMs: number;
 }
 
+/**
+ * The answer writer's and the answer checker's sealed cost bounds, exactly as `buildAlgorithmRegisterRows` seals them
+ * in `synthesizerCallBound` and `evaluatorCallBound` for a deployment whose judge clock is `judgeDeadlineMs` (absent:
+ * the floor). A tool that runs these calls without a settings version in hand (the practice) uses these, so it never
+ * restates a figure.
+ */
+export function synthesisRoleCallBounds(judgeDeadlineMs?: number): Readonly<{
+  synthesizerBound: SealedCallBound;
+  evaluatorBound: SealedCallBound;
+}> {
+  const judgeClockMs = judgeDeadlineMs ?? SYNTHESIS_ROLE_DEADLINE_FLOOR_MS;
+  if (!Number.isInteger(judgeClockMs) || judgeClockMs <= 0) {
+    throw new TypedDomainError("ALGORITHM_REGISTER_ROWS_INVALID", "judgeDeadlineMs must be a positive integer");
+  }
+  const bound = (): SealedCallBound => Object.freeze({
+    maxAttempts: SYNTHESIS_ROLE_MAX_ATTEMPTS,
+    tokenCeiling: SYNTHESIS_ROLE_TOKEN_CEILING,
+    deadlineMs: Math.max(SYNTHESIS_ROLE_DEADLINE_FLOOR_MS, judgeClockMs)
+  });
+  return Object.freeze({ synthesizerBound: bound(), evaluatorBound: bound() });
+}
+
 export interface AlgorithmRegisterRowsInput {
   /** Deployment-scoped provenance prefix — dev, acceptance or production. */
   readonly deploymentSourceRef: string;
@@ -254,11 +276,7 @@ export function buildAlgorithmRegisterRows(
   // longer one raises both synthesis roles with it; one that declares a shorter
   // one (or none) gets the floor, so these two rows can never come out below the
   // judge's — which is exactly the inversion the audit measured.
-  const judgeDeadlineMs = input.judgeDeadlineMs ?? SYNTHESIS_ROLE_DEADLINE_FLOOR_MS;
-  if (!Number.isInteger(judgeDeadlineMs) || judgeDeadlineMs <= 0) {
-    throw new TypedDomainError("ALGORITHM_REGISTER_ROWS_INVALID", "judgeDeadlineMs must be a positive integer");
-  }
-  const synthesisDeadlineMs = Math.max(SYNTHESIS_ROLE_DEADLINE_FLOOR_MS, judgeDeadlineMs);
+  const synthesis = synthesisRoleCallBounds(input.judgeDeadlineMs);
   const ref = (ruling: string): string => `${deployment}+${ruling}`;
   const rows: readonly AlgorithmRegisterRow[] = [
     { rowKey: "globalStopDelta", value: { kind: "GLOBAL_STOP_DELTA", delta: 0.01 }, sourceRef: ref(T16_REFIT_RULING_REF) },
@@ -301,9 +319,9 @@ export function buildAlgorithmRegisterRows(
       rowKey: "synthesizerCallBound",
       value: {
         kind: "SYNTHESIZER_CALL_BOUND",
-        maxAttempts: SYNTHESIS_ROLE_MAX_ATTEMPTS,
-        tokenCeiling: SYNTHESIS_ROLE_TOKEN_CEILING,
-        deadlineMs: synthesisDeadlineMs
+        maxAttempts: synthesis.synthesizerBound.maxAttempts,
+        tokenCeiling: synthesis.synthesizerBound.tokenCeiling,
+        deadlineMs: synthesis.synthesizerBound.deadlineMs
       },
       sourceRef: ref(T16_W10_COST_RULING_REF)
     },
@@ -311,9 +329,9 @@ export function buildAlgorithmRegisterRows(
       rowKey: "evaluatorCallBound",
       value: {
         kind: "EVALUATOR_CALL_BOUND",
-        maxAttempts: SYNTHESIS_ROLE_MAX_ATTEMPTS,
-        tokenCeiling: SYNTHESIS_ROLE_TOKEN_CEILING,
-        deadlineMs: synthesisDeadlineMs
+        maxAttempts: synthesis.evaluatorBound.maxAttempts,
+        tokenCeiling: synthesis.evaluatorBound.tokenCeiling,
+        deadlineMs: synthesis.evaluatorBound.deadlineMs
       },
       sourceRef: ref(T16_W10_COST_RULING_REF)
     },

@@ -30,6 +30,7 @@ import {
   RECOVERY_POLICY_REGISTER_ROW,
   SESSION_POLICY_DEPLOYMENT_REGISTER_ROW,
   buildAlgorithmRegisterRows,
+  synthesisRoleCallBounds,
   buildStoryRegisterRows,
   loadBootstrapRegister,
   warnOnIdenticalSynthesisRoleRefs,
@@ -76,6 +77,11 @@ export const DEVELOPMENT_ORGAN_COST_BOUNDS = Object.freeze({
     CONFORMANCE: Object.freeze({ maxAttempts: 3, tokenCeiling: 2_048, deadlineMs: 60_000 })
   })
 });
+/**
+ * The answer writer's and checker's sealed bounds as this deployment seals them (`buildDevelopmentAlgorithmRegisterRows`
+ * passes the same judge clock), for a tool that runs those calls without a settings version in hand.
+ */
+export const DEVELOPMENT_SYNTHESIS_CALL_BOUNDS = synthesisRoleCallBounds(DEVELOPMENT_ORGAN_COST_BOUNDS.organs.JUDGE.deadlineMs);
 export const DEVELOPMENT_RUN_DEATH_POLICY = Object.freeze({
   kind: "RUN_DEATH_POLICY" as const,
   cooldown_ms: 600_000,

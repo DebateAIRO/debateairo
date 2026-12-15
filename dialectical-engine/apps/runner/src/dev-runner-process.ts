@@ -18,10 +18,13 @@ import {
 
 const DEVELOPMENT_CLAIM_MARGIN_MS = 1_000;
 
+/**
+ * The local runner's claim time: it covers the longest call a debate makes. Here that is the judge's: the answer
+ * writer's and checker's rows are sealed against this judge clock and get the same deadline. The runner's own claim
+ * gate checks all three bounds again before every claim.
+ */
 export function developmentRunnerClaimMs(): number {
-  const longestDeadlineMs = Math.max(
-    ...Object.values(DEVELOPMENT_ORGAN_COST_BOUNDS.organs).map((organ) => organ.deadlineMs)
-  );
+  const longestDeadlineMs = DEVELOPMENT_ORGAN_COST_BOUNDS.organs.JUDGE.deadlineMs;
   return DEVELOPMENT_RUN_DEATH_POLICY.max_cooldown_holds_per_run
     * (DEVELOPMENT_RUN_DEATH_POLICY.cooldown_ms + longestDeadlineMs)
     + longestDeadlineMs

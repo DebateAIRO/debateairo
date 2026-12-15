@@ -1728,10 +1728,10 @@ describe("each unfinished debate is held at its own register version's terms (si
     expect(first).toEqual({
       roleModels: { answerWriter: GLM, answerChecker: GLM, storyteller: null, storyChecker: null },
       roleProviderRefs: ["preview:fixture-a", "preview:fixture-b"], storyRounds: 0,
-      callOutputTokens: previewCallOutputTokens(PREVIEW, { debate: [2048, 512, 512, 4096, 1024], story: null }), maxCooldownHoldsPerRun: 2
+      callOutputTokens: previewCallOutputTokens(PREVIEW, { debate: [2048, 4096, 1024], story: null }), maxCooldownHoldsPerRun: 2
     });
     expect((await settings.termsForVersion(17)).callOutputTokens)
-      .toEqual(previewCallOutputTokens(PREVIEW, { debate: [2048, 512, 512, 16_384, 1024], story: null }));
+      .toEqual(previewCallOutputTokens(PREVIEW, { debate: [2048, 16_384, 1024], story: null }));
     expect(first.callOutputTokens.debate).not.toBe(settings.callOutputTokens.debate);
   });
 

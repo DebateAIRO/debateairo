@@ -1983,8 +1983,9 @@ export function previewMeasuredCallUsageFrom(rows: readonly Readonly<{
 }
 
 const ORGAN_BOUNDS_ROW = "acceptanceOrganCostBounds";
-const ORGANS = Object.freeze(["JUDGE", "COMPOSER", "CONFORMANCE"]);
-/** The ceilings of the three organ bounds in the register (judge, composer, conformance). */
+/** The organ bounds a debate's calls run under: the judge's alone (the answer writer's and checker's are their own rows). */
+const ORGANS = Object.freeze(["JUDGE"]);
+/** The token ceilings of those organ bounds in the register. */
 async function readOrganTokenCeilings(pool: Pool, registerVersion: number): Promise<readonly number[]> {
   const result = await pool.query<{ value_json: unknown }>(
     `SELECT value_json FROM register.register_row
@@ -2000,7 +2001,7 @@ async function readOrganTokenCeilings(pool: Pool, registerVersion: number): Prom
 /**
  * Pure: the max_tokens each kind of call sends on the preview, from the register's token ceilings:
  * previewCallBound's ceiling (never below the generation floor) for every debate call (the largest
- * of the three organ bounds and the two synthesis bounds), the story checker at its ceiling. The
+ * of the judge's bound and the two synthesis bounds), the story checker at its ceiling. The
  * storyteller (story format robustness, 2026-10-12) asks for its row's story allowance
  * (previewStorytellerTokenCeiling), whatever the register seals: this is the largest of them, and the
  * pricer prices every row at its own allowance (slow answer, owner ruling 2026-10-12: 16,384 on MiMo, Qwen

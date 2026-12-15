@@ -1086,6 +1086,7 @@ export {
   readPanelWeightingControls,
   readSynthesisRoleControls,
   readVerdictLabelControls,
+  synthesisRoleCallBounds,
   type AdaptiveStoppingControls,
   type AlgorithmRegisterRow,
   type AlgorithmRegisterRowFamily,

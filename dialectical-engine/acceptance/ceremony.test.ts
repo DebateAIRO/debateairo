@@ -298,8 +298,6 @@ describe("ACC-01 dry-run ceremony", () => {
       claimMs: 10_000,
       claimMarginMs: 0,
       judgeBound: bound,
-      composerBound: bound,
-      conformanceBound: bound,
       providerRef: "acceptance:codex-cli",
       maker: "OpenAI",
       // T9 x board F33 — the class closure. `synthesisRolePolicy` is REQUIRED on

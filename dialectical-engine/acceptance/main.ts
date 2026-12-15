@@ -548,8 +548,6 @@ export async function createAcceptanceRuntime(input: {
       + policy.runDeathPolicy.cooldownMs * policy.runDeathPolicy.maxCooldownHoldsPerRun,
     claimMarginMs: 0,
     judgeBound: policy.bounds.JUDGE,
-    composerBound: policy.bounds.COMPOSER,
-    conformanceBound: policy.bounds.CONFORMANCE,
     runDeathPolicy: policy.runDeathPolicy,
     hiddenNodeScoreThreshold: policy.hiddenNodeScoreThreshold,
     holdRecorder: {

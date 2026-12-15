@@ -3,7 +3,12 @@
  * figure that used to be worked out with them is worked out from the bounds the live calls really run under, and each
  * figure is the same as before, computed here by the real readers and functions:
  *  - the attempt ceiling: the answer leg's attempts come from the answer writer's and checker's own bounds; the receipts
- *    of several debate shapes are byte for byte the receipts minted when the retired steps' bounds were read.
+ *    of several debate shapes are byte for byte the receipts minted when the retired steps' bounds were read;
+ *  - the claim time: the runner's claim gate covers the judge's, the writer's and the checker's deadlines, and the
+ *    smallest claim it accepts is the same, off the live site (1,740,000 ms plus the margin) and on it (4,980,000 ms plus
+ *    the margin);
+ *  - the estimate: every debate call is priced at 8,192 output tokens on the live site, as before;
+ *  - check-version's list of call bounds and the practice's writer and checker bounds name no retired step.
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -17,7 +22,16 @@ import {
   resolveDebateShape,
   resolveDebateShapeV2
 } from "@debateai/register";
+import { parsePreviewProviderTestConfig } from "@debateai/providers";
 import { buildPreviewSourceRowsV2 } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
+import { previewCallOutputTokens, readPreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
+import { readDevelopmentRunnerPolicy } from "../../apps/runner/src/dev-runner-policy.js";
+import { developmentRunnerClaimMs } from "../../apps/runner/src/dev-runner-process.js";
+import { assertRunnerSettingsGates } from "../../apps/runner/src/index.js";
+import { runnerSettingsOfVersion } from "../../apps/runner/src/run-debate-members.js";
+import { readRunnerCallBounds } from "../../apps/runner/src/settings-check.js";
+import { previewRunnerPolicy } from "../../packages/providers/src/preview-test.js";
+import { practiceRunnerPolicy } from "../../tools/preview-practice/practice-formats.js";
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
@@ -117,5 +131,90 @@ describe("the attempt ceiling reads the answer writer's and checker's own attemp
       await expect(readStructuralCeilingPolicyInputs(await registerPool({ [missing]: undefined }), 1))
         .rejects.toMatchObject({ code: "STRUCTURAL_CEILING_INPUTS_UNRESOLVED" });
     }
+  });
+});
+
+/** A live-site configuration (made up): its gate part is what puts the preview's floor and deadline on every bound. */
+const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
+  deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash"], premium_model_ids: ["zai-org/GLM-5.3-Flash"],
+  requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "fixture"
+}))!;
+const MARGIN_MS = 1_000;
+
+/**
+ * The smallest claim the runner's claim gate accepts for one version, found by asking the gate itself: the version's
+ * policy is read by the runner's own reader, given the live site's bounds when `live`, mapped to a debate's settings
+ * as the runner maps it, and every gate after the claim's is ignored.
+ */
+async function smallestClaimMs(pool: Pool, live: boolean): Promise<number> {
+  const policy = previewRunnerPolicy(await readDevelopmentRunnerPolicy(pool, 1), live ? PREVIEW : undefined);
+  const members = runnerSettingsOfVersion({ registerVersion: 1, policy, debateShape: null, engine: null, storyPolicy: null,
+    callLaneLimits: null, panelScoring: "PER_ARGUMENT" } as never);
+  const covers = (claimMs: number): boolean => {
+    try {
+      assertRunnerSettingsGates({ settings: { ...members, claimMs, claimMarginMs: MARGIN_MS } as never, configuredMakerRefs: ["a"] });
+      return true;
+    } catch (error) {
+      return !String((error as Error).message).startsWith("CLAIM_BOUND_MISMATCH");
+    }
+  };
+  let refused = 0;
+  let accepted = 100_000_000;
+  expect(covers(accepted)).toBe(true);
+  while (accepted - refused > 1) {
+    const middle = Math.floor((refused + accepted) / 2);
+    if (covers(middle)) accepted = middle;
+    else refused = middle;
+  }
+  return accepted;
+}
+
+describe("the claim time covers the bounds the debate's calls run under, and keeps its value", () => {
+  it("is 2 x (cooldown + 180,000) + 180,000 ms plus the margin off the live site, and 2 x (cooldown + 1,260,000) + 1,260,000 on it", async () => {
+    const pool = await registerPool({ acceptanceOrganCostBounds: OLD_FORM });
+    expect(await smallestClaimMs(pool, false)).toBe(2 * (600_000 + 180_000) + 180_000 + MARGIN_MS);
+    expect(await smallestClaimMs(pool, true)).toBe(4_980_000 + MARGIN_MS);
+    // The local runner's own claim time is the same figure with its own margin.
+    expect(developmentRunnerClaimMs()).toBe(1_740_000 + MARGIN_MS);
+  });
+
+  it("never reads a retired step's deadline: a longer one changes nothing", async () => {
+    const longer = { ...OLD_FORM, organs: { ...OLD_FORM.organs, COMPOSER: { ...OLD_FORM.organs.COMPOSER, deadlineMs: 900_000 },
+      CONFORMANCE: { ...OLD_FORM.organs.CONFORMANCE, deadlineMs: 900_000 } } };
+    expect(await smallestClaimMs(await registerPool({ acceptanceOrganCostBounds: longer }), false)).toBe(1_740_000 + MARGIN_MS);
+  });
+});
+
+describe("the estimate prices every debate call as before", () => {
+  it("sends 8,192 output tokens for every debate call on the live site", async () => {
+    const settings = await readPreviewBudgetGateSettings(await registerPool({ acceptanceOrganCostBounds: OLD_FORM }), 1, PREVIEW, []);
+    expect(settings.callOutputTokens.debate).toBe(8192);
+    // The judge's, the writer's and the checker's ceilings (2,048 each) all sit under the 8,192 floor, as the two
+    // retired steps' ceilings did, so leaving those out moves nothing.
+    expect(previewCallOutputTokens(PREVIEW, { debate: [2048, 2048, 2048], story: null }).debate)
+      .toBe(previewCallOutputTokens(PREVIEW, { debate: [2048, 2048, 2048, 2048, 2048], story: null }).debate);
+  });
+
+  it("never reads a retired step's ceiling", async () => {
+    const raised = { ...OLD_FORM, organs: { ...OLD_FORM.organs, COMPOSER: { ...OLD_FORM.organs.COMPOSER, tokenCeiling: 99_000 },
+      CONFORMANCE: { ...OLD_FORM.organs.CONFORMANCE, tokenCeiling: 99_000 } } };
+    const settings = await readPreviewBudgetGateSettings(await registerPool({ acceptanceOrganCostBounds: raised }), 1, PREVIEW, []);
+    expect(settings.callOutputTokens.debate).toBe(8192);
+  });
+});
+
+describe("check-version and the practice name no retired step", () => {
+  it("lists the judge's, the writer's, the checker's and the story's bounds", async () => {
+    const bounds = await readRunnerCallBounds(await registerPool({ acceptanceOrganCostBounds: OLD_FORM }), 1);
+    expect(bounds.map((bound) => bound.rowKey)).toEqual(["acceptanceOrganCostBounds.JUDGE", "synthesizerCallBound",
+      "evaluatorCallBound", "storytellerCallBound", "storyCheckerCallBound"]);
+  });
+
+  it("gives the practice's writer and checker the sealed bounds with the live site's floor and deadline, as before", () => {
+    const policy = practiceRunnerPolicy(PREVIEW);
+    const live = { maxAttempts: 3, tokenCeiling: 8192, deadlineMs: 1_260_000 };
+    expect(policy.bounds).toEqual({ JUDGE: live });
+    expect(policy.synthesisRolePolicy.synthesizerBound).toEqual(live);
+    expect(policy.synthesisRolePolicy.evaluatorBound).toEqual(live);
   });
 });
