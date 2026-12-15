@@ -950,7 +950,6 @@
   "staff.gates.name.deepinfra": "DeepInfra",
   "staff.gates.name.anthropic": "Anthropic",
   "staff.gates.name.perplexity": "Perplexity (web search)",
-  "staff.gates.name.bedrock": "Amazon Bedrock",
   "staff.gates.name.nanogpt": "NanoGPT",
   "staff.gates.pill.on": "On",
   "staff.gates.pill.stopped": "Stopped",

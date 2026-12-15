@@ -143,6 +143,7 @@ const SPAN: AiCostSpanAnswer = {
   vendors: [
     { month: "2026-12", provider_ref: "preview:deepseek-v4-1-flash-1017", charge_micros: 100, charges: 10 },
     { month: "2026-12", provider_ref: "preview:qwen-3-8-flash", charge_micros: 50, charges: 5 },
+    // The removed Amazon route's ref: no gate maps it any more, so any charge under it would keep a line of its own.
     { month: "2026-12", provider_ref: "preview:gpt-6-luna", charge_micros: 30, charges: 3 },
     { month: "2026-12", provider_ref: "preview:gpt-6-luna-nanogpt", charge_micros: 20, charges: 2 },
     { month: "2026-12", provider_ref: "search:perplexity-search-fast", charge_micros: 9, charges: 9 },
@@ -162,7 +163,7 @@ describe("a span's AI cost", () => {
   it("adds each provider ref up under the vendor that bills it; a ref nobody can map keeps its own line", () => {
     expect(page.vendors.map((line) => [line.month, line.vendor, line.charge_micros, line.charges])).toEqual([
       ["2026-12", "DeepInfra", 150, 15],
-      ["2026-12", "Amazon Web Services", 30, 3],
+      ["2026-12", "preview:gpt-6-luna", 30, 3],
       ["2026-12", "NanoGPT", 20, 2],
       ["2026-12", "Perplexity", 9, 9],
       ["2026-12", "Anthropic", 8, 1],
@@ -213,7 +214,8 @@ describe("a span's AI cost", () => {
 
   it("names the vendor of a ref from its gate, and of a web search", () => {
     expect(aiCostVendorOf("search:perplexity-search-fast", () => undefined)).toBe("Perplexity");
-    expect(aiCostVendorOf("preview:gpt-6-luna", aiCostGateOf)).toBe("Amazon Web Services");
+    expect(aiCostVendorOf("preview:gpt-6-luna-nanogpt", aiCostGateOf)).toBe("NanoGPT");
+    expect(aiCostVendorOf("preview:gpt-6-luna", aiCostGateOf)).toBe("preview:gpt-6-luna");
     expect(aiCostVendorOf("preview:anything", () => "a-gate-nobody-knows")).toBe("preview:anything");
   });
 });

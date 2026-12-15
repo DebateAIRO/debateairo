@@ -323,20 +323,16 @@ describe("check-version on the preview: the line-up and every model it can seat 
     expect((await checkApi(api.readers, previewApi())).codes).toEqual([]);
   });
 
-  it("SETTINGS_GATE_NOT_SERVED_TO_US:<model>: a version that seats Amazon's GPT-6 Luna, in a list of AIs or in an answer seat, under its own code", async () => {
-    // Amazon refuses OpenAI's models for our account; the same model through NanoGPT is seatable.
+  it("a version that seats Amazon's GPT-6 Luna, in a list of AIs or in an answer seat, is named: that route's row was removed", async () => {
+    // No version could seal it since the row was marked not served to us; one sealed before is refused activation on this code.
     const LUNA = "us.openai.gpt-6-luna";
-    expect(previewModelRow(LUNA)?.notServedToUs).toBe(true);
-    const withBedrockGate = previewRunner({ PREVIEW_GATE_SETTINGS: parsePreviewEnvironmentConfig(JSON.stringify({ ...SOCKETS,
-      bedrock_budget_socket: "/run/debateai-v3-preview/bedrock-budget-v1.sock" }))!.gate });
+    expect(previewModelRow(LUNA)).toBeUndefined();
     const listed = runnerReaders({ readLineUp: async () => sealedPreviewLineUpFromValue(sealed([GLM, DEEPSEEK], [GLM, DEEPSEEK, LUNA])) });
-    expect((await checkRunner(listed.readers, withBedrockGate)).codes).toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
+    expect((await checkRunner(listed.readers, previewRunner())).codes)
+      .toEqual([`SETTINGS_GATE_UNREVIEWED:${LUNA}`, `SETTINGS_NEEDS_ENV_CHANGE:TARGET:${LUNA}`]);
     const seated = runnerReaders({ readRoleRefs: async () => [REF_A, "preview:gpt-6-luna", REF_A, REF_B] });
-    expect((await checkRunner(seated.readers, withBedrockGate)).codes).toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`]);
-    // Beside Qwen, each keeps its own code.
-    const both = runnerReaders({ readLineUp: async () => sealedPreviewLineUpFromValue(sealed([GLM, DEEPSEEK], [GLM, DEEPSEEK, QWEN, LUNA])) });
-    expect((await checkRunner(both.readers, withBedrockGate)).codes)
-      .toEqual([`SETTINGS_GATE_NOT_SERVED_TO_US:${LUNA}`, `SETTINGS_GATE_PARTNER_SERVED:${QWEN}`]);
+    expect((await checkRunner(seated.readers, previewRunner())).codes)
+      .toEqual(["SETTINGS_GATE_UNREVIEWED:preview:gpt-6-luna", "SETTINGS_NEEDS_ENV_CHANGE:ROLE_REF:preview:gpt-6-luna"]);
   });
 
   it("SETTINGS_GATE_THINKING_UNREVIEWED:<model>:<level>: a table an older, wider menu sealed, read as sealed and checked against this code's menus", async () => {

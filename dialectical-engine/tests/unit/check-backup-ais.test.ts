@@ -70,7 +70,7 @@ describe("each check's backup order", () => {
   it.each([
     ["a model replaced by a newer build", [{ ...DEEPSEEK, model: "deepseek-ai/DeepSeek-V4.1-Flash" }]],
     ["a model its provider passes on to an unnamed partner", [{ ...DEEPSEEK, model: "Qwen/Qwen3.8-Flash" }]],
-    ["a model not served to the site's account", [{ provider: "bedrock", model: "us.openai.gpt-6-luna", effort: "low" }]],
+    ["a model of the removed Amazon route", [{ provider: "bedrock", model: "us.openai.gpt-6-luna", effort: "low" }]],
     ["the first AI's model on a gate that does not serve it", [{ provider: "deepinfra", model: "claude-haiku-5-5", effort: "low" }]],
     ["two backups of one maker", [DEEPSEEK, { ...DEEPSEEK, model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" }]],
     ["a level off the model's menu", [{ ...DEEPSEEK, effort: "medium" }]],

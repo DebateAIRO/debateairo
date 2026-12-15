@@ -1,13 +1,12 @@
 /**
- * The Owner's "Gates" tab on the Team page (/admin/team?tab=gates): five example spending gates, one of each kind the tab
- * draws. Practice data: the models, counts and server paths are made up, and no amount of money is anywhere (the gates'
+ * The Owner's "Gates" tab on the Team page (/admin/team?tab=gates): four example spending gates, one for each gate the
+ * site can have. A gate that does not answer is drawn by tests/render/gates-panel.test.tsx. Practice data: the models, counts and server paths are made up, and no amount of money is anywhere (the gates'
  * answers carry none).
  *
  *   DeepInfra       on, with a few calls today.
  *   Anthropic       stopped because five calls never reached the vendor; the page may re-open it ("Re-open this gate").
  *   Perplexity      stopped because a call cost more than was set aside: money may be in doubt, so no button, only root's command.
- *   Amazon Bedrock  stopped because the prepaid credit ran out; the page already re-opened it three times today, so no button.
- *   NanoGPT         did not answer.
+ *   NanoGPT         stopped because the prepaid credit ran out; the page already re-opened it three times today, so no button.
  *
  * A re-open is a change, so the mock refuses it (403), as it refuses every change on the Team page.
  */
@@ -52,7 +51,7 @@ export function gatesPage() {
         reopen: reopen({ refusal: "REOPEN_REASON_NOT_ALLOWED" }), reopens: [], server_command: command("perplexity")
       },
       {
-        gate: "bedrock", reachable: true, state: "halted", reason: "provider_no_credit", halted_at: at(15 * MINUTE), activated_at: at(2 * DAY),
+        gate: "nanogpt", reachable: true, state: "halted", reason: "provider_no_credit", halted_at: at(15 * MINUTE), activated_at: at(2 * DAY),
         open_until_utc: until(29 * DAY), window_open: false, today: today(), enabled_models: ["example-large-model"],
         counts: counts({ today_posts: 9 }),
         halts: [{ reason: "provider_no_credit", at: at(15 * MINUTE), entry_id: "example-entry-0004" }, { reason: "provider_no_credit", at: at(2 * HOUR), entry_id: "example-entry-0003" },
@@ -60,9 +59,8 @@ export function gatesPage() {
         halt_entry: { model: "example-large-model", entry_state: "released_unbilled", entry_reason: "provider_no_credit", http_status: 402, invalid_reason: null, elapsed_seconds: 0.3, reserved_at: at(15 * MINUTE) },
         reopen: reopen({ refusal: "REOPEN_DAY_LIMIT_REACHED", used_today: 3 }),
         reopens: [{ at: at(90 * MINUTE), reason: "provider_no_credit" }, { at: at(3 * HOUR), reason: "provider_no_credit" }, { at: at(5 * HOUR), reason: "provider_no_credit" }],
-        server_command: command("bedrock")
-      },
-      { gate: "nanogpt", reachable: false }
+        server_command: command("nanogpt")
+      }
     ]
   };
 }

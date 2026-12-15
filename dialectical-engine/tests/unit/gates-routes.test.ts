@@ -103,11 +103,11 @@ describe("every gate's state, for the Owner", () => {
     const page = await world({ events, ports: {
       deepinfra: gate("deepinfra", events, { state: silent }),
       anthropic: gate("anthropic", events),
-      perplexity: gate("perplexity", events, { state: state(stubGateState("bedrock")) }),
-      bedrock: gate("bedrock", events, { state: new Error("anything at all") })
+      perplexity: gate("perplexity", events, { state: state(stubGateState("nanogpt")) }),
+      nanogpt: gate("nanogpt", events, { state: new Error("anything at all") })
     } }).call("GET /v1/admin/gates") as { gates: unknown[] };
     expect(page.gates).toEqual([{ gate: "deepinfra", reachable: false }, expect.objectContaining({ gate: "anthropic", reachable: true }),
-      { gate: "perplexity", reachable: false }, { gate: "bedrock", reachable: false }]);
+      { gate: "perplexity", reachable: false }, { gate: "nanogpt", reachable: false }]);
   });
 
   it("only the Owner, and no gate is asked for anyone else; off the preview the route answers 404", async () => {
@@ -200,7 +200,7 @@ describe("a re-open", () => {
     const refused = world({ events: refusing, ports: { anthropic: gate("anthropic", refusing, { reopen: new PreviewGateReopenRefusal("REOPEN_DAY_LIMIT_REACHED") }) } });
     await expect(refused.reopen()).rejects.toEqual(new GatesHttpError(409, "REOPEN_DAY_LIMIT_REACHED"));
     expect(refusing.map((event) => event[0])).toEqual(["authority", "state", "proof", "alert", "record", "reopen"]);
-    for (const failure of [new TypedDomainError(PREVIEW_GATE_UNREACHABLE, "made-up silence"), new Error("anything at all"), state(stubGateState("bedrock"))]) {
+    for (const failure of [new TypedDomainError(PREVIEW_GATE_UNREACHABLE, "made-up silence"), new Error("anything at all"), state(stubGateState("nanogpt"))]) {
       const events: Event[] = [];
       const here = world({ events, ports: { anthropic: gate("anthropic", events, { reopen: failure }) } });
       await expect(here.reopen()).rejects.toEqual(new GatesHttpError(503, "GATE_DID_NOT_ANSWER"));
@@ -217,7 +217,7 @@ describe("a re-open", () => {
 
   it("the page knows every refusal code the port knows, and the gates in the tab's order", () => {
     expect([...PREVIEW_GATE_REOPEN_REFUSALS]).toEqual(GateReopenRefusalSchema.options);
-    expect([...GATE_NAMES]).toEqual(["deepinfra", "anthropic", "perplexity", "bedrock", "nanogpt"]);
+    expect([...GATE_NAMES]).toEqual(["deepinfra", "anthropic", "perplexity", "nanogpt"]);
   });
 
   it("refuses a body that is not exactly the re-open's", async () => {

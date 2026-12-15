@@ -167,7 +167,7 @@ const RecoveryPermitDecisionShape = { request_ref: z.uuid(), expected_revision: 
  * The spending gates the site can have a socket for, in the order the Owner's "Gates" tab lists them. Each gate is a small
  * service on the server that caps what one AI vendor (or the web search) may be paid.
  */
-export const GATE_NAMES = Object.freeze(["deepinfra", "anthropic", "perplexity", "bedrock", "nanogpt"] as const);
+export const GATE_NAMES = Object.freeze(["deepinfra", "anthropic", "perplexity", "nanogpt"] as const);
 export const GateNameSchema = z.enum(GATE_NAMES);
 export type GateName = z.infer<typeof GateNameSchema>;
 /** A moment as the gate writes it (ISO 8601 with its offset), passed on byte for byte: a re-open names the halt by it. */

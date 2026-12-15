@@ -21,7 +21,7 @@ import {
   isAnthropicThinkingControl,
   readAnthropicMessagesReply
 } from "./anthropic-messages.js";
-import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
+import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, PREVIEW_RETIRED_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
 import { promptCacheVariants } from "./prompt-cache.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { PROMPT_CHECK_REFUSALS, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
@@ -895,9 +895,11 @@ export function parseProviderDiscoveryTargets(
     }));
   }
   // A register ref added later to a provider that already had refs (PREVIEW_LATER_PROVIDER_REFS) may have no target yet:
-  // the server then does not serve that model, and a settings version that seats it waits for its address.
-  const expected = [...configuredByRef.keys()].filter((providerRef) =>
-    targetsByRef.has(providerRef) || !PREVIEW_LATER_PROVIDER_REFS.includes(providerRef));
+  // the server then does not serve that model, and a settings version that seats it waits for its address. A retired
+  // ref (PREVIEW_RETIRED_PROVIDER_REFS), which a register sealed before its row was removed still lists, needs none
+  // either: no roster or seat can name it any more.
+  const expected = [...configuredByRef.keys()].filter((providerRef) => targetsByRef.has(providerRef)
+    || (!PREVIEW_LATER_PROVIDER_REFS.includes(providerRef) && !PREVIEW_RETIRED_PROVIDER_REFS.includes(providerRef)));
   if (targetsByRef.size !== expected.length) {
     throw new TypeError("PROVIDER_DISCOVERY_TARGET_SET_MISMATCH");
   }
@@ -1797,7 +1799,7 @@ export function reportedCachedInputTokens(rawUsage: unknown): number | null {
  * The input tokens the vendor WROTE to its prompt cache (the write premium's tokens), read off the RAW usage block as
  * `reportedCachedInputTokens` reads the ones it read back. Information only: the charge reads the same block on its own
  * (`@debateai/budget`'s cost envelope) and nothing here changes it.
- *  · `total`: Anthropic's and NanoGPT's top-level `cache_creation_input_tokens`, and Amazon Bedrock's and NanoGPT's
+ *  · `total`: Anthropic's and NanoGPT's top-level `cache_creation_input_tokens`, and NanoGPT's
  *    `prompt_tokens_details.cache_write_tokens` (NanoGPT may send both copies: the larger counts, as the gate requires them
  *    equal). Null when the vendor names none of them: never a guess and never a default zero.
  *  · `oneHour`: of those, the 1-hour writes, only where the vendor splits its write by lifetime (Anthropic's
@@ -1959,7 +1961,7 @@ const modelIdSchema = z.string().min(1).max(MAX_PROVIDER_MODEL_CHARS);
 /**
  * A model's name as a reply may give it and an answer may be accepted under: a letter or digit, then letters, digits and `. _ - : / @ +`,
  * no space or other character, at most 200 characters (every name the register pins reads so: `claude-haiku-5-5`,
- * `zai-org/GLM-5.3-Flash`, `us.openai.gpt-6-luna`). A reply with no such name is the vendor's failure, as another model's is: it is
+ * `zai-org/GLM-5.3-Flash`, `openai/gpt-6-luna`). A reply with no such name is the vendor's failure, as another model's is: it is
  * never used, and the call ends as a ProviderCallFailedError whose cause is PROVIDER_MODEL_IDENTITY_CHANGED, so the seat's backup is asked.
  */
 const PLAIN_MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/u;
@@ -2768,7 +2770,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         : sharedFirstChatMessages(sentPacket.messages, request.sharedFirstFieldName, ANTHROPIC_DOSSIER_FIRST_SYSTEM);
       const chatBody = (messages: unknown, cacheMembers: Readonly<Record<string, unknown>>): string => JSON.stringify({
         model: this.#options.model,
-        // The answer limit's member name follows the reviewed row (Amazon Bedrock and NanoGPT: max_completion_tokens).
+        // The answer limit's member name follows the reviewed row (NanoGPT: max_completion_tokens).
         [previewOutputTokensMember(this.#options.endpoint, this.#options.model)]: attemptTokenCeiling,
         ...attemptThinking.wire,
         ...previewSamplingMembers(this.#options.endpoint, this.#options.model),

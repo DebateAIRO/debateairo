@@ -4,8 +4,8 @@
 
 The owner's rule: before ANY upload to the v3 preview, a practice with every real AI of the line-up must pass:
 GLM-5.3-Flash, DeepSeek-V4.1-Flash and MiMo-V2.6-Pro (through the DeepInfra spending gate), Claude Haiku 5.5
-(through the Anthropic spending gate) and, when the line-up seats it, GPT-6 Luna (through the NanoGPT spending gate; an
-AI seated on the Amazon Bedrock gate goes through that gate the same way). See "The gates a run uses" below.
+(through the Anthropic spending gate) and, when the line-up seats it, GPT-6 Luna (through the NanoGPT spending gate).
+See "The gates a run uses" below.
 Qwen3.8-Flash is no longer one of them: DeepInfra passes its requests to a
 partner company it does not name, so no settings version seats it (`deploy/preview-release/v1/README.md`, "Taking Qwen
 out of the live line-up"), and a practice line-up that names it is refused
@@ -62,8 +62,8 @@ practice reads which one it is from the exported settings; "Practising the hoste
 
 The site calls each AI through the spending gate of the company that serves it. A practice does the same, through the
 app's own port and request code for each gate, so a practice call is the call the site would send for that AI: its
-own thinking member (`reasoning_effort` on DeepInfra, NanoGPT and Bedrock, `output_config.effort` on Anthropic, none at
-all for a level of `default`), its own answer limit member (`max_completion_tokens` on NanoGPT and Bedrock,
+own thinking member (`reasoning_effort` on DeepInfra and NanoGPT, `output_config.effort` on Anthropic, none at
+all for a level of `default`), its own answer limit member (`max_completion_tokens` on NanoGPT,
 `max_tokens` on the others) and its own prompt-cache members (where the settings' `cache_member_gates` names the gate).
 
 | Gate | AIs (today) | Used by a run | Relay option (S-4) | Forwarded socket (S-5) | Mac variable | Status flag (S-3) |
@@ -71,7 +71,6 @@ all for a level of `default`), its own answer limit member (`max_completion_toke
 | DeepInfra | GLM, DeepSeek, MiMo | always | (always relayed) | `deepinfra.sock` | `PRACTICE_DEEPINFRA_SOCKET` | `--gate-status-deepinfra` |
 | Anthropic | Claude Haiku | always | (always relayed) | `anthropic.sock` | `PRACTICE_ANTHROPIC_SOCKET` | `--gate-status-anthropic` |
 | NanoGPT | GPT-6 Luna | when the line-up seats an AI there | `--nanogpt-gate` | `nanogpt.sock` | `PRACTICE_NANOGPT_SOCKET` | `--gate-status-nanogpt` |
-| Amazon Bedrock | none seated now | when the line-up seats an AI there | `--bedrock-gate` | `bedrock.sock` | `PRACTICE_BEDROCK_SOCKET` | `--gate-status-bedrock` |
 
 Which AIs count: in formats, the AIs the run asks (`--models`, else the line-up's Premium list); in every other mode,
 the line-up's Free and Premium AIs; a Plus start-step debate also adds the gate of its web readers where the settings
@@ -957,7 +956,7 @@ also-raised claims are sent whole (LG-C part 2, Task 15).
 ## Safety rules built in
 
 - It refuses to start unless `PRACTICE_ACK=spends-real-money` is set and the forwarded socket of every gate the run
-  uses exists (DeepInfra's and Anthropic's always, NanoGPT's or Bedrock's when the line-up seats an AI there: "The
+  uses exists (DeepInfra's and Anthropic's always, NanoGPT's when the line-up seats an AI there: "The
   gates a run uses").
 - It refuses to start unless root's fresh `status` of each gate it uses says `active`, and unless each gate's count of
   "could not reach the AI company" answers in a row (the status field `unsent_streak`) is below three; the refusal
@@ -1017,7 +1016,7 @@ also-raised claims are sent whole (LG-C part 2, Task 15).
   mid-flight can halt the gate.
 - Formats mode: one call at a time per model, about a second apart (a slightly random gap, `--gap-ms`, default 1000),
   at most the gate's own number of calls at once per gate (root's status `max_concurrent_calls` when it names it, else
-  4 for DeepInfra and 1 for Anthropic, NanoGPT and Bedrock), and at most 5 calls at once in all (`--max-in-flight`). The relay must accept
+  4 for DeepInfra and 1 for Anthropic and NanoGPT), and at most 5 calls at once in all (`--max-in-flight`). The relay must accept
   at least 3 more connections than `--max-in-flight` (S-4 starts it with `--max-connections 20`, enough for either
   mode); a relay that refuses a connection makes that call fail and stops the gate. `--sequential`: one call at a time, a 2-second gap.
 - Debate mode: the runner sends a debate's AI calls at the same time, as the live preview does, within the
@@ -1088,8 +1087,8 @@ for d in node_modules/.pnpm/@embedded-postgres+darwin-arm64@*/node_modules/@embe
 shasum -a 256 tools/preview-practice/gate-relay.py
 ```
 
-The digest printed must be `47a9d921cbf88191cfea54463b15feddd59abee91dbab02435ac18f465b41387` (the relay that can also carry the NanoGPT and
-Amazon Bedrock gates' sockets, `--nanogpt-gate` and `--bedrock-gate`, on the relay of the web-search gate's socket,
+The digest printed must be `826045e79246d2d2948ddd45b33b0a469a59bdd1def92c9e6acabbceec34ae09` (the relay that can also carry the NanoGPT
+gate's socket, `--nanogpt-gate`, on the relay of the web-search gate's socket,
 `--perplexity-gate`, plan 2026-10-30 W1-1, on the relay of the slow-answer ruling, 2026-10-12: it keeps a quiet connection
 open 1,500 s and lets an in-flight call finish for up to 1,500 s, past the gate's 1,200 s vendor deadline and the app's
 1,290 s socket timeout). Copy the relay to the server (the server checks the same digest in S-4):
@@ -1264,13 +1263,6 @@ each time with the two above:
 install -o ubuntu -g ubuntu -m 0600 /root/practice/nanogpt-status.json /home/ubuntu/practice/
 ```
 
-And when it seats one on the Amazon Bedrock gate (none today), that gate's the same way:
-
-```sh
-/usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1 > /root/practice/bedrock-status.json
-install -o ubuntu -g ubuntu -m 0600 /root/practice/bedrock-status.json /home/ubuntu/practice/
-```
-
 Before the start-step Plus debate (S-6, `--start-step premium:5`, V4 Task 91f), also the web-search gate's status (that debate
 searches the web as the site does for a Plus run, through this gate; README-perplexity.md in deploy/preview-gate/v3):
 
@@ -1303,9 +1295,9 @@ def write(name, value):
     os.replace(path + '.new', path)
 try:
     limits = {'schema': 'preview-practice-gate-limits-v1'}
-    # After the folder, `nanogpt=<GO>` or `bedrock=<GO>` for a gate the line-up seats an AI on (each once).
+    # After the folder, `nanogpt=<GO>` for a gate the line-up seats an AI on (once).
     extra = [entry.split('=', 1) for entry in sys.argv[5:]]
-    if any(len(pair) != 2 or pair[0] not in ('nanogpt', 'bedrock') for pair in extra) or len({pair[0] for pair in extra}) != len(extra):
+    if any(len(pair) != 2 or pair[0] not in ('nanogpt',) for pair in extra) or len({pair[0] for pair in extra}) != len(extra):
         raise ValueError
     for gate, path in [('deepinfra', sys.argv[1]), ('anthropic', sys.argv[2])] + [(pair[0], pair[1]) for pair in extra]:
         go = json.load(open(path, encoding='utf-8'))
@@ -1324,8 +1316,7 @@ install -o ubuntu -g ubuntu -m 0600 /root/practice/gate-limits.json /root/practi
 ```
 
 When the line-up seats an AI on the NanoGPT gate (GPT-6 Luna today), add `nanogpt=/etc/debateai-v3-preview/provider-nanogpt-go-v1.json`
-right after `/root/practice` on the python line (and `bedrock=/etc/debateai-v3-preview/provider-bedrock-go-v1.json` for an AI on
-the Amazon Bedrock gate): the limits file then holds that gate's two limits too. The Mac's gate-figures line (S-6) follows the
+right after `/root/practice` on the python line: the limits file then holds that gate's two limits too. The Mac's gate-figures line (S-6) follows the
 gates of the export's line-up: for such a gate it needs that gate's status file (S-3) and these two limits, and refuses
 without them, naming the file.
 
@@ -1336,7 +1327,7 @@ forward can open them; the relay runs with `ubuntu` as a supplementary group so 
 versions of this step named a group `debateai-practice`; it does not exist on the server, and the relay refuses an
 unknown group, `GATE_RELAY_UNKNOWN_GROUP`. Nothing has to be created once per server.)
 
-Each time: install the relay (the digest printed must be `47a9d921cbf88191cfea54463b15feddd59abee91dbab02435ac18f465b41387`, the one printed on the Mac in S-0), then start it
+Each time: install the relay (the digest printed must be `826045e79246d2d2948ddd45b33b0a469a59bdd1def92c9e6acabbceec34ae09`, the one printed on the Mac in S-0), then start it
 as the runner account, sandboxed: no network but unix sockets, read-only system, no new privileges, ends by itself
 after 8 hours. It closes a connection only after 1,500 s with no bytes either way, and at its end (or a stop) lets a
 call in flight finish for up to 1,500 s: a model call may take up to the gate's 1,200 s (slow answer, 2026-10-12).
@@ -1369,7 +1360,7 @@ The folder then holds three sockets (`perplexity.sock` beside the other two), th
 and the relay refuses to start (`GATE_RELAY_GATE_MISSING:perplexity`) while that gate is not running. Without the
 option nothing changes.
 
-**NanoGPT and Amazon Bedrock.** When the line-up seats an AI on the NanoGPT gate (GPT-6 Luna today; "The gates a run
+**NanoGPT.** When the line-up seats an AI on the NanoGPT gate (GPT-6 Luna today; "The gates a run
 uses"), the relay carries that gate too: the relay command above with `--nanogpt-gate
 /run/debateai-v3-preview/nanogpt-budget-v1.sock` at its end (the install and the sha256 check are the same):
 
@@ -1378,9 +1369,7 @@ systemd-run --unit=debateai-preview-practice-relay --collect -p User=debateai-pr
 ```
 
 The folder then holds `nanogpt.sock` beside the other two, and the relay refuses to start
-(`GATE_RELAY_GATE_MISSING:nanogpt`) while that gate is not running. An AI seated on the Amazon Bedrock gate (none
-today) needs `--bedrock-gate /run/debateai-v3-preview/bedrock-budget-v1.sock` the same way (`bedrock.sock`). The
-options add up: for the start-step sitting's Plus run with Luna seated, put `--nanogpt-gate
+(`GATE_RELAY_GATE_MISSING:nanogpt`) while that gate is not running. The options add up: for the start-step sitting's Plus run with Luna seated, put `--nanogpt-gate
 /run/debateai-v3-preview/nanogpt-budget-v1.sock --perplexity-gate /run/debateai-v3-preview/perplexity-budget-v1.sock`
 at the end of the same command. Each relayed socket needs its own forward in S-5.
 
@@ -1408,8 +1397,8 @@ With the relay started with `--nanogpt-gate` (S-4, an AI seated on the NanoGPT g
 ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177 -L "$D/deepinfra.sock:/run/debateai-practice/deepinfra.sock" -L "$D/anthropic.sock:/run/debateai-practice/anthropic.sock" -L "$D/nanogpt.sock:/run/debateai-practice/nanogpt.sock" "$PREVIEW_SSH"
 ```
 
-Each further relayed socket adds its own `-L` the same way: `-L "$D/bedrock.sock:/run/debateai-practice/bedrock.sock"`
-for the Amazon Bedrock gate, `-L "$D/perplexity.sock:/run/debateai-practice/perplexity.sock"` for the search gate.
+Each further relayed socket adds its own `-L` the same way: `-L "$D/perplexity.sock:/run/debateai-practice/perplexity.sock"`
+for the search gate.
 
 ### S-6, Mac: run formats, then debate (and openings, when the owners ask for it)
 
@@ -1418,8 +1407,7 @@ S-5):
 
 When the line-up seats an AI on the NanoGPT gate (GPT-6 Luna today), every command of this section also needs
 `PRACTICE_NANOGPT_SOCKET="$D/nanogpt.sock"` beside the other `PRACTICE_*_SOCKET` values and `--gate-status-nanogpt
-"$P/nanogpt-status.json"` beside the other two status flags (and an AI on the Amazon Bedrock gate,
-`PRACTICE_BEDROCK_SOCKET="$D/bedrock.sock"` and `--gate-status-bedrock "$P/bedrock-status.json"`). Without them the
+"$P/nanogpt-status.json"` beside the other two status flags. Without them the
 practice refuses before anything is sent, naming what is missing (`PRACTICE_SOCKET_MISSING: PRACTICE_NANOGPT_SOCKET`,
 `PRACTICE_FLAG_REQUIRED: --gate-status-nanogpt`). S-6b's commands carry them.
 
@@ -1598,10 +1586,9 @@ whatever S-3b's copy says (V4 Task 90c).
 
 Optional flags:
 
-- every mode that reads the settings: `--gate-status-nanogpt FILE` and `--gate-status-bedrock FILE`, root's fresh
-  status of the NanoGPT or Amazon Bedrock gate (S-3), required exactly when the run seats an AI on that gate and refused
-  otherwise ("The gates a run uses"), with that gate's forwarded socket in `PRACTICE_NANOGPT_SOCKET` or
-  `PRACTICE_BEDROCK_SOCKET`.
+- every mode that reads the settings: `--gate-status-nanogpt FILE`, root's fresh status of the NanoGPT gate (S-3),
+  required exactly when the run seats an AI on that gate and refused otherwise ("The gates a run uses"), with that
+  gate's forwarded socket in `PRACTICE_NANOGPT_SOCKET`.
 - formats: `--samples N` (1 to 10, default 2), `--gap-ms MS` (between one model's calls, default 1000; with
   `--sequential` between all calls, default 2000), `--max-in-flight N` (1 to 20, default 5), `--sequential`,
   `--busy-wait-minutes N` (0 to 240, default 30: how long in all one busy model may wait before its remaining jobs are
@@ -1993,7 +1980,7 @@ rm -rf "$D"
 ```
 
 Server, root: stop the relay (it lets a call in flight finish first), check each gate the practice used is still
-active with no new halt (with NanoGPT or Bedrock, also S-3's `status` line of that gate), and remove the copies:
+active with no new halt (with NanoGPT, also S-3's `status` line of that gate), and remove the copies:
 
 ```sh
 systemctl stop debateai-preview-practice-relay
@@ -2074,7 +2061,7 @@ well as the reports. Keep it private, and remove it with `rm -rf "$P"` when the 
   `tests/unit/practice-story-length.test.ts`,
   `tests/unit/practice-story-rounds.test.ts`,
   `tests/unit/lg-a-practice-repairs.test.ts` (the two LG-A tables, the step keys, a structure-repair try read as its step),
-  `tests/unit/practice-every-gate.test.ts` (a `--levels` run with every seated AI, the NanoGPT and Bedrock gates
+  `tests/unit/practice-every-gate.test.ts` (a `--levels` run with every seated AI, the NanoGPT gate
   included, against the stand-in gates; the room check; the blind copy),
   `tests/integration/preview-practice-run.test.ts` (both modes against the scripted gate doubles in
   `tests/support/preview-gate-stubs.ts`; no vendor is contacted).
