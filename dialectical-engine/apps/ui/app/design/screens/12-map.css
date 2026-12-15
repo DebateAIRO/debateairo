@@ -688,6 +688,11 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 /* a phone (MapPhone): one surface pinned at the window's foot, in the page where the page ends (the design's sticky .mp-bar);
    what is above the bar scrolls inside it, never more than about a quarter of the window */
 .mp-sStackPhone{position:sticky;bottom:0;z-index:20;display:flex;flex-direction:column;min-width:0;border-top:1px solid var(--line);background:var(--bg);max-height:max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px)));overflow-y:auto;overscroll-behavior:contain}
+/* the box "Keep this dig private" over the bar, with its three-line explanation once ticked, does not fit under 192 px or
+   a quarter of the window: while the box shows, the stack grows to what it holds, so the bar's Start button stays whole
+   without scrolling inside the stack; it still never covers more than three quarters of the window and always leaves
+   64 px of page under the pinned where-bar, and past that it scrolls as before */
+.mp-sStackPhone:has(.mp-sKeep){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
 /* the report's strip opened in the bar shows whole */
 .mp-sStackPhone:has(.m4RepStrip-bottom){max-height:85vh;max-height:85dvh}
 .mp-sStackTop{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px var(--gut) 0;overflow-y:auto;overscroll-behavior:contain}
