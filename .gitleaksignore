@@ -180,3 +180,5 @@ ce0a887d101e7278ffdc88fbfcdda4f99942b19e:dialectical-engine/tests/unit/preview-l
 ce0a887d101e7278ffdc88fbfcdda4f99942b19e:dialectical-engine/tests/unit/preview-lifecycle-runner-after-restart.test.ts:generic-api-key:246
 # A dated model name passed to a test reply beside the stop reason for a cut-off answer (not a secret: model names are public).
 6f4b816a28a79a8f5a83aabc1f2b0c6f6b4051bb:dialectical-engine/tests/unit/provider-probe-failure-reason.test.ts:generic-api-key:174
+# A made-up release key in the not-served-to-us rule test's faked settings (not a secret: release keys are public labels).
+92240f05001ce4fbb2b2c32221139ab3856620a9:dialectical-engine/tests/unit/not-served-to-us-rule.test.ts:generic-api-key:105
