@@ -806,6 +806,24 @@ export function parseAlertArgs(argv) {
   return null;
 }
 
+/**
+ * A notice of the Amazon Bedrock gate, which the tools no longer know (the gate is taken off the server). Until the owner
+ * stops its units its halt watcher and address check may still start a notice; it is not mailed, and this names why.
+ */
+const REMOVED_GATE_NOTICE = /^bedrock-(halted|addresses|unbilled|booked|undelivered|reminder|reopened)-[a-z0-9_]{1,64}$/;
+
+/**
+ * The command line's outcome when there is nothing to run: null when the arguments name something to run. Root on Linux
+ * with a notice of the removed Amazon gate gets NOTICE_OF_A_REMOVED_GATE; every other case prints ACTOR_REFUSED, as
+ * before. Nothing is mailed and the unit does not fail either way.
+ */
+export function alertCommandRefusal(argv, actor) {
+  const args = parseAlertArgs(argv);
+  if (actor && args) return null;
+  const removed = actor && argv.length === 2 && argv[0] === '--notice' && REMOVED_GATE_NOTICE.test(argv[1]);
+  return { event: 'PREVIEW_LIFECYCLE_ALERT_FAILED', unit: null, reason: removed ? 'NOTICE_OF_A_REMOVED_GATE' : 'ACTOR_REFUSED' };
+}
+
 export async function runAlert({ unit, layout = LAYOUT, deps = {}, test = false, notice = null, notes = [] }) {
   const log = deps.log ?? (event => logLine(process.stdout, event));
   const now = deps.now ?? Date.now;
@@ -915,7 +933,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // The owner runs this by hand: a failure exits non-zero so it cannot be missed.
     const event = actor ? await installOwnerList() : (logLine(process.stdout, { event: 'PREVIEW_LIFECYCLE_OWNER_LIST_FAILED', reason: 'ACTOR_REFUSED' }), { event: 'PREVIEW_LIFECYCLE_OWNER_LIST_FAILED' });
     if (event.event === 'PREVIEW_LIFECYCLE_OWNER_LIST_FAILED') process.exitCode = 1;
-  } else if (!actor || !args) logLine(process.stdout, { event: 'PREVIEW_LIFECYCLE_ALERT_FAILED', unit: null, reason: 'ACTOR_REFUSED' });
+  } else if (!actor || !args) logLine(process.stdout, alertCommandRefusal(process.argv.slice(2), actor));
   else await runAlert(args);
   // Quiet by design: the alert unit itself never fails and never triggers another alert.
 }

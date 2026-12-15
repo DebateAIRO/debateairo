@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -672,6 +673,23 @@ describe('spending-gate notices', () => {
     await expect(alert.runAlert({ unit, notice: { kind: 'bedrock-halted', code: 'uncertain_charge', unit }, layout, deps: h.deps }))
       .resolves.toMatchObject({ reason: 'NOTICE_REFUSED' });
     expect(h.sent).toEqual([]);
+  });
+
+  it('on the command line, as the notice unit runs it, a removed gate\'s notice says so, and every other case prints as before', () => {
+    // The server's path: the notice unit runs `alert.mjs --notice <name>` as root. Nothing is mailed and it exits 0.
+    expect(alert.alertCommandRefusal(['--notice', 'bedrock-addresses-mismatch'], true))
+      .toEqual({ event: 'PREVIEW_LIFECYCLE_ALERT_FAILED', unit: null, reason: 'NOTICE_OF_A_REMOVED_GATE' });
+    expect(alert.alertCommandRefusal(['--notice', 'bedrock-halted-uncertain_charge'], true)).toMatchObject({ reason: 'NOTICE_OF_A_REMOVED_GATE' });
+    // Not root, an unknown name, or a malformed one: ACTOR_REFUSED, exactly as before.
+    for (const [argv, actor] of [[['--notice', 'bedrock-addresses-mismatch'], false], [['--notice', 'nobody-halted-x'], true], [['--notice', 'bedrock-'], true],
+      [['--whatever'], true], [[], true]] as const) {
+      expect(alert.alertCommandRefusal([...argv], actor), argv.join(' ')).toEqual({ event: 'PREVIEW_LIFECYCLE_ALERT_FAILED', unit: null, reason: 'ACTOR_REFUSED' });
+    }
+    // A kind the tools know runs as before: nothing to refuse.
+    expect(alert.alertCommandRefusal(['--notice', 'nanogpt-addresses-mismatch'], true)).toBeNull();
+    // The real program, run here (not root): one line, exit 0, no mail.
+    const run = spawnSync(process.execPath, [join(import.meta.dirname, '../../deploy/preview-lifecycle/v1/alert.mjs'), '--notice', 'bedrock-addresses-mismatch'], { encoding: 'utf8' });
+    expect([run.status, run.stdout.trim()]).toEqual([0, '{"event":"PREVIEW_LIFECYCLE_ALERT_FAILED","unit":null,"reason":"ACTOR_REFUSED"}']);
   });
 
   it('the NanoGPT gate has its own four notices, and no credit or a refused key says what to do first', async () => {
