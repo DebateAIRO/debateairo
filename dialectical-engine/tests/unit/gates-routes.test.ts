@@ -192,7 +192,9 @@ describe("a re-open", () => {
     const silent = world({ ports: { anthropic: gate("anthropic", [], { state: new TypedDomainError(PREVIEW_GATE_UNREACHABLE, "made-up silence") }) } });
     await expect(silent.reopen()).rejects.toEqual(new GatesHttpError(503, "GATE_DID_NOT_ANSWER"));
     await expect(world({ ports: {} }).reopen()).rejects.toEqual(new GatesHttpError(404, "NOT_FOUND"));
-    await expect(world().reopen({}, "openai")).rejects.toMatchObject({ status: 422, code: "STAFF_INPUT_INVALID" });
+    await expect(world().reopen({}, "google")).rejects.toMatchObject({ status: 422, code: "STAFF_INPUT_INVALID" });
+    // OpenAI's gate is a gate: with no socket here it is simply not found.
+    await expect(world().reopen({}, "openai")).rejects.toEqual(new GatesHttpError(404, "NOT_FOUND"));
   });
 
   it("after the audit row, the gate's refusal is its own code and a gate that does not answer says so; neither is asked again", async () => {
@@ -217,7 +219,7 @@ describe("a re-open", () => {
 
   it("the page knows every refusal code the port knows, and the gates in the tab's order", () => {
     expect([...PREVIEW_GATE_REOPEN_REFUSALS]).toEqual(GateReopenRefusalSchema.options);
-    expect([...GATE_NAMES]).toEqual(["deepinfra", "anthropic", "perplexity", "nanogpt"]);
+    expect([...GATE_NAMES]).toEqual(["deepinfra", "anthropic", "perplexity", "nanogpt", "openai"]);
   });
 
   it("refuses a body that is not exactly the re-open's", async () => {

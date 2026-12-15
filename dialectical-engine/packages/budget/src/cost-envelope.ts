@@ -140,9 +140,9 @@ export interface ProviderTargetPrice {
   readonly outputMicrosPerMillionTokens: number;
   /**
    * Owner answer F4 (2026-10-30): "count them at the real price". A vendor whose bill depends on the prompt cache and
-   * on the prompt's size (Anthropic: Claude Haiku 5.5) carries its real prices here, and a charge is then the vendor's
-   * own bill: plain input, 5-minute and 1-hour cache writes and cache reads each at their own price, at the step the
-   * whole prompt reaches. Absent: every prompt token at `inputMicrosPerMillionTokens`, as before (DeepInfra).
+   * on the prompt's size (Anthropic: Claude Haiku 5.5; OpenAI: GPT-6 Luna) carries its real prices here, and a charge is
+   * then the vendor's own bill: plain input, 5-minute and 1-hour cache writes and cache reads each at their own price, at
+   * the step the whole prompt reaches. Absent: every prompt token at `inputMicrosPerMillionTokens`, as before (DeepInfra).
    */
   readonly vendorPrices?: ProviderVendorPrices;
   /**
@@ -170,14 +170,20 @@ export interface ProviderCachePrices {
  * A vendor's real prices: the target's own input and output prices with `lower`'s cache prices up to
  * `upper.abovePromptTokens` prompt tokens, and every price at `upper` above that. The prompt counts ALL its input
  * tokens, cache reads and writes included (Anthropic's pricing page, "Long context pricing").
+ *
+ * `lower` may name its own plain input and output prices, for a target whose own prices are hold prices above the
+ * vendor's plain ones (OpenAI's GPT-6 Luna: its input price is the cache-write price, which no input token passes).
+ * `capAtList`: the charge never passes the list-price figure, every prompt token at the target's own input price and
+ * every output token at its own output price (`settledChargeForUsage`), as a vendor's own stated cost never does.
  */
 export interface ProviderVendorPrices {
-  readonly lower: ProviderCachePrices;
+  readonly lower: ProviderCachePrices & Readonly<{ inputMicrosPerMillionTokens?: number; outputMicrosPerMillionTokens?: number }>;
   readonly upper?: ProviderCachePrices & Readonly<{
     abovePromptTokens: number;
     inputMicrosPerMillionTokens: number;
     outputMicrosPerMillionTokens: number;
   }>;
+  readonly capAtList?: true;
 }
 
 /** Vendor-reported token counts, already separated into the two priced sides. */
@@ -246,6 +252,12 @@ function assertPrice(price: ProviderTargetPrice): void {
     assertCountedInteger(step?.cacheWriteOneHourMicrosPerMillionTokens, "COST_ENVELOPE_PRICE_INVALID");
     assertCountedInteger(step?.cacheReadMicrosPerMillionTokens, "COST_ENVELOPE_PRICE_INVALID");
   }
+  if (vendor.lower.inputMicrosPerMillionTokens !== undefined) {
+    assertCountedInteger(vendor.lower.inputMicrosPerMillionTokens, "COST_ENVELOPE_PRICE_INVALID");
+  }
+  if (vendor.lower.outputMicrosPerMillionTokens !== undefined) {
+    assertCountedInteger(vendor.lower.outputMicrosPerMillionTokens, "COST_ENVELOPE_PRICE_INVALID");
+  }
   if (vendor.upper !== undefined) {
     assertCountedInteger(vendor.upper.abovePromptTokens, "COST_ENVELOPE_PRICE_INVALID");
     assertCountedInteger(vendor.upper.inputMicrosPerMillionTokens, "COST_ENVELOPE_PRICE_INVALID");
@@ -255,14 +267,15 @@ function assertPrice(price: ProviderTargetPrice): void {
 
 /**
  * F4: the step a prompt of `promptTokens` is billed at — the upper one when the prompt is above its line (every input
- * token counted, cached or not), else the target's own prices with the lower step's cache prices.
+ * token counted, cached or not), else the lower step's cache prices with its own plain prices where it names them and
+ * the target's own prices where it does not.
  */
 function vendorStepFor(price: ProviderTargetPrice, vendor: ProviderVendorPrices, usage: ReportedUsage):
   ProviderCachePrices & Readonly<{ inputMicrosPerMillionTokens: number; outputMicrosPerMillionTokens: number }> {
   return vendor.upper !== undefined && usage.promptFromProjection !== true && usage.promptTokens > vendor.upper.abovePromptTokens
     ? vendor.upper
-    : { ...vendor.lower, inputMicrosPerMillionTokens: price.inputMicrosPerMillionTokens,
-        outputMicrosPerMillionTokens: price.outputMicrosPerMillionTokens };
+    : { ...vendor.lower, inputMicrosPerMillionTokens: vendor.lower.inputMicrosPerMillionTokens ?? price.inputMicrosPerMillionTokens,
+        outputMicrosPerMillionTokens: vendor.lower.outputMicrosPerMillionTokens ?? price.outputMicrosPerMillionTokens };
 }
 
 /**
@@ -366,6 +379,7 @@ export function vendorFigureMicros(value: unknown): number | Exclude<VendorFigur
  * block whose numbers are wrong is taken as the bill. `rawUsage` is the usage block exactly as the vendor sent it.
  */
 export function settledChargeForUsage(price: ProviderTargetPrice, usage: ReportedUsage, rawUsage: unknown): SettledCharge {
+  if (price.vendorPrices?.capAtList === true) return settledAtCappedVendorPrices(price, usage, rawUsage);
   const listMicros = chargeMicrosForUsage(price, usage);
   const member = price.reportedCostMember;
   if (member === undefined) {
@@ -379,6 +393,47 @@ export function settledChargeForUsage(price: ProviderTargetPrice, usage: Reporte
   if (typeof figure !== "number") return fallback(figure);
   if (figure > listMicros) return fallback("ABOVE_LIST");
   return Object.freeze({ chargeMicros: figure, listMicros, basis: "VENDOR_FIGURE" as const });
+}
+
+/**
+ * A vendor that states no cost but whose prices are capped at the list (`ProviderVendorPrices.capAtList`, OpenAI): the call
+ * at the vendor's own steps, its cache parts as its reply names them (`openAiSpelledCacheParts`), never above the list-price
+ * figure (every prompt token at the target's input price, every output token at its output price). A figure above that
+ * list, which only the upper step can give, or a usage block whose counts cannot be read, is charged the list-price
+ * figure, marked as the fallback with the reason, as a vendor's stated figure would be.
+ */
+function settledAtCappedVendorPrices(price: ProviderTargetPrice, usage: ReportedUsage, rawUsage: unknown): SettledCharge {
+  const listMicros = chargeMicrosForUsage({ inputMicrosPerMillionTokens: price.inputMicrosPerMillionTokens,
+    outputMicrosPerMillionTokens: price.outputMicrosPerMillionTokens }, usage);
+  const fallback = (reason: VendorFigureFallback): SettledCharge =>
+    Object.freeze({ chargeMicros: listMicros, listMicros, basis: "LIST_FALLBACK" as const, fallback: reason });
+  if (readUsageCounters(rawUsage).malformed) return fallback("USAGE_MALFORMED");
+  const named = usage.cacheWriteTokens !== undefined || usage.cacheReadTokens !== undefined || usage.promptFromProjection === true;
+  const vendorMicros = chargeMicrosForUsage(price, named ? usage : { ...usage, ...openAiSpelledCacheParts(rawUsage, usage.promptTokens) });
+  if (vendorMicros > listMicros) return fallback("ABOVE_LIST");
+  return Object.freeze({ chargeMicros: vendorMicros, listMicros, basis: "VENDOR_PRICES" as const });
+}
+
+/**
+ * The cache parts of a read prompt count as OpenAI's Chat Completions reply names them: `prompt_tokens_details.cache_write_tokens`
+ * (written to the cache) and `prompt_tokens_details.cached_tokens` (read back), both parts of `prompt_tokens`. None named:
+ * nothing (every prompt token at the plain input price). Named but unreadable, or more than the prompt holds: every prompt
+ * token as a cache write, the dearest input price there is, so an unreadable split never makes a call cheaper than the
+ * vendor billed (cacheParts' rule for the engine's own members).
+ */
+function openAiSpelledCacheParts(rawUsage: unknown, promptTokens: number): Pick<ReportedUsage, "cacheWriteTokens" | "cacheReadTokens"> {
+  const details = typeof rawUsage === "object" && rawUsage !== null && !Array.isArray(rawUsage)
+    ? (rawUsage as Readonly<Record<string, unknown>>).prompt_tokens_details : undefined;
+  if (typeof details !== "object" || details === null || Array.isArray(details)) return {};
+  const row = details as Readonly<Record<string, unknown>>;
+  const [write, read] = [row.cache_write_tokens, row.cached_tokens];
+  if (write === undefined && read === undefined) return {};
+  const readable = (value: unknown): value is number | undefined => value === undefined
+    || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_REPORTED_USAGE_COUNTER);
+  if (readable(write) && readable(read) && (write ?? 0) + (read ?? 0) <= promptTokens) {
+    return { ...(write === undefined ? {} : { cacheWriteTokens: write }), ...(read === undefined ? {} : { cacheReadTokens: read }) };
+  }
+  return { cacheWriteTokens: promptTokens };
 }
 
 /**

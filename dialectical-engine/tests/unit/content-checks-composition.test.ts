@@ -153,9 +153,11 @@ describe("main.ts wires the route, the times, the calls at once and the sweeps' 
         reportSupportDiagnostic: () => undefined, previewPublicationBackupJudges
       }).map(judge => [judge.providerRef, judge.modelId]);
     const onGate = contentCheckRouteFor({ fetch, anthropicSocket: SOCKET });
-    expect(backupsOn(onGate, ["deepinfra", "nanogpt"]))
-      .toEqual([["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1017"], ["nanogpt", "openai/gpt-6-luna"]]);
+    expect(backupsOn(onGate, ["deepinfra", "openai"]))
+      .toEqual([["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1017"], ["openai", "gpt-6-luna"]]);
     expect(backupsOn(onGate, ["deepinfra"])).toEqual([["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]]);
+    // NanoGPT's gate alone is no way to Luna any more: no new version may seat its row.
+    expect(backupsOn(onGate, ["deepinfra", "nanogpt"])).toEqual([["deepinfra", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]]);
     expect(backupsOn(onGate, [])).toEqual([]);
     expect(backupsOn(contentCheckRouteFor({ fetch, anthropicSocket: undefined }), ["deepinfra", "nanogpt"])).toEqual([]);
     expect(backupsOn(contentCheckRouteFor(null), ["deepinfra", "nanogpt"])).toEqual([]);

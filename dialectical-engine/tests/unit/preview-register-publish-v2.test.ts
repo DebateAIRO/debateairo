@@ -44,21 +44,24 @@ const REVIEWED_PROVIDER_SET = { kind: 'CONFIGURED_PROVIDER_SET', requiredDistinc
   { providerRef: 'preview:qwen-3-8-flash', adapterKind: 'openai-compatible-http', maker: 'Alibaba' },
   // PR B: Anthropic's reviewed ref, on the native Anthropic Messages adapter.
   { providerRef: 'preview:claude-haiku-5-5', adapterKind: 'anthropic-messages-http', maker: 'Anthropic' },
-  // OpenAI's GPT-6 Luna, served by NanoGPT on the OpenAI-compatible wire.
-  { providerRef: 'preview:gpt-6-luna-nanogpt', adapterKind: 'openai-compatible-http', maker: 'OpenAI' }
+  // OpenAI's GPT-6 Luna, served by NanoGPT on the OpenAI-compatible wire (no new version may seat it).
+  { providerRef: 'preview:gpt-6-luna-nanogpt', adapterKind: 'openai-compatible-http', maker: 'OpenAI' },
+  // The same model at OpenAI itself, on the same wire.
+  { providerRef: 'preview:gpt-6-luna-openai', adapterKind: 'openai-compatible-http', maker: 'OpenAI' }
 ] };
 /**
  * The set this kit published while Amazon's route for GPT-6 Luna was reviewed (the live sealed versions): every reviewed
- * ref, with `preview:gpt-6-luna` before NanoGPT's. That ref's row is gone, and such a version is still a lawful base.
+ * ref of the time, with `preview:gpt-6-luna` before NanoGPT's and no OpenAI ref yet. That ref's row is gone, and such a
+ * version is still a lawful base.
  */
-const WITH_AMAZON_LUNA_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET, providers: [...REVIEWED_PROVIDER_SET.providers.slice(0, -1),
-  { providerRef: 'preview:gpt-6-luna', adapterKind: 'openai-compatible-http', maker: 'OpenAI' }, REVIEWED_PROVIDER_SET.providers.at(-1)!] };
+const WITH_AMAZON_LUNA_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET, providers: [...REVIEWED_PROVIDER_SET.providers.slice(0, -2),
+  { providerRef: 'preview:gpt-6-luna', adapterKind: 'openai-compatible-http', maker: 'OpenAI' }, REVIEWED_PROVIDER_SET.providers.at(-2)!] };
 /** The set A's kit published before PR B (DeepInfra's five refs, before DeepSeek's newer build): still a lawful base. */
 const DEEPINFRA_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET,
   providers: REVIEWED_PROVIDER_SET.providers.filter(p => p.providerRef !== 'preview:deepseek-v4-1-flash-1017').slice(0, 5) };
-/** The set this kit published before DeepSeek's newer build: every reviewed ref but that one, still a lawful base. */
+/** The set this kit published before DeepSeek's newer build: every reviewed ref but that one and OpenAI's later one, still a lawful base. */
 const BEFORE_1017_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET,
-  providers: REVIEWED_PROVIDER_SET.providers.filter(p => p.providerRef !== 'preview:deepseek-v4-1-flash-1017') };
+  providers: REVIEWED_PROVIDER_SET.providers.filter(p => p.providerRef !== 'preview:deepseek-v4-1-flash-1017' && p.providerRef !== 'preview:gpt-6-luna-openai') };
 
 /** The two real preview shapes (both two-GLM, built by v1): the 65-row base v1 was written for (live v8) and the 68-row result (live v9). */
 async function fixture() {
@@ -95,7 +98,7 @@ describe('publish kit v2: source closure', () => {
       { familyRef: 'Xiaomi', providerRefs: ['preview:mimo-v2-6-pro'] },
       { familyRef: 'Alibaba', providerRefs: ['preview:qwen-3-8-flash'] },
       { familyRef: 'Anthropic', providerRefs: ['preview:claude-haiku-5-5'] },
-      { familyRef: 'OpenAI', providerRefs: ['preview:gpt-6-luna-nanogpt'] }
+      { familyRef: 'OpenAI', providerRefs: ['preview:gpt-6-luna-nanogpt', 'preview:gpt-6-luna-openai'] }
     ]);
     for (const key of PREVIEW_BASE_OWNED_KEYS) expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(key);
   });
@@ -135,7 +138,7 @@ describe('publish kit v2: composing from the current version', () => {
     const refsOf = (text: string) => JSON.parse(text).providers.map((p: any) => p.providerRef);
     expect(refsOf(providerSet.newValueJsonText))
       .toEqual(['preview:fixture-a', 'preview:fixture-b', 'preview:deepseek-v4-1-flash', 'preview:deepseek-v4-1-flash-1017', 'preview:mimo-v2-6-pro', 'preview:qwen-3-8-flash', 'preview:claude-haiku-5-5',
-        'preview:gpt-6-luna-nanogpt']);
+        'preview:gpt-6-luna-nanogpt', 'preview:gpt-6-luna-openai']);
     expect(refsOf(providerSet.oldValueJsonText!)).toEqual(['preview:fixture-a', 'preview:fixture-b']);
     for (const key of MULTI_MODEL_KEYS) {
       const entry = plan.delta.find(row => row.rowKey === key)!;

@@ -2,7 +2,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import {
   anthropicMessagesRequestBody, anthropicMessagesRequestHeaders, assertFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_GATE_SLOT_WAIT_MS,
   PREVIEW_PROVIDER_NAMES, PREVIEW_REQUEST_BODY_MAX_BYTES, PreviewGateUnsent, PreviewModelCooling, PreviewModelNotServed, previewModelRow,
-  previewModelSeatable, previewProviderOutputTokensMember, previewProviderSocket, previewSamplingMembers, PreviewUnbilledRefusal,
+  openAiRequiredMembers, previewModelSeatable, previewProviderOutputTokensMember, previewProviderSocket, previewSamplingMembers, PreviewUnbilledRefusal,
   PreviewVendorRefusedUnbilled, PROVIDER_CONTENT_REFUSED, PROVIDER_GATE_UNAVAILABLE, PROVIDER_REPLY_UNSUPPORTED, ProviderUnbilledRefusal,
   readAnthropicMessagesReply, scanPromptTripwires, type PreviewEffort, type PreviewGateSettings, type PreviewProviderName,
   type PromptFramePresence, type PromptPacket
@@ -347,13 +347,14 @@ export function checkBackupGatesOf(gate: PreviewGateSettings | undefined): reado
  * so one company's or one gate's trouble never takes two of the three out:
  *   1. DeepSeek-V4.1-Flash-1017 through the DeepInfra gate: the build every new line-up seats, a quick row, at "low", the level
  *      the first AI is asked at.
- *   2. GPT-6 Luna through the NanoGPT gate: OpenAI's model, at "low" too.
+ *   2. GPT-6 Luna through the OpenAI gate: OpenAI's model at OpenAI itself, at "low" too. Where this site has no socket for that
+ *      gate, the check asks the first backup only (reachableCheckBackups leaves Luna out).
  * The checks' instructions were written and tried on the first AI; how well these two judge has not been measured (the operator's
  * trial of the checks, tools/check-trial, asks the first AI only). Each check's own list below names this order.
  */
 export const CHECK_BACKUP_AIS_CHOSEN: readonly CheckBackupAi[] = Object.freeze([
   Object.freeze({ provider: "deepinfra", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", effort: "low" }),
-  Object.freeze({ provider: "nanogpt", model: "openai/gpt-6-luna", effort: "low" })
+  Object.freeze({ provider: "openai", model: "gpt-6-luna", effort: "low" })
 ]);
 
 /**
@@ -369,9 +370,10 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> | undefined
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : undefined;
 
 /**
- * One check call to a backup AI through its own gate, on the chat-completions wire the DeepInfra and NanoGPT gates share: the
- * row's model id, the answer bound under the member that gate reads (previewProviderOutputTokensMember), the backup's thinking
- * level, the row's reviewed sampling (none for today's backups), and the packet's messages as they are. The instruction and the
+ * One check call to a backup AI through its own gate, on the chat-completions wire the DeepInfra, NanoGPT and OpenAI gates share:
+ * the row's model id, the answer bound under the member that gate reads (previewProviderOutputTokensMember), the backup's thinking
+ * level, the row's reviewed sampling (none for today's backups), the packet's messages as they are, and for OpenAI's own row the two
+ * members its every request carries (openAiRequiredMembers). The instruction and the
  * material are the very bytes the first AI was sent, with the same boundary marker and so the same value the answer must carry;
  * only the envelope differs (the Anthropic wire carries the instruction in `system`, this wire as the first message). No key
  * header, and the exact chat-completions URL the guarded fetch routes to that gate.
@@ -400,7 +402,8 @@ export function createChatCompletionsCheckGateCall(options: Readonly<{
       body = JSON.stringify({ model: row.model, [limitMember]: CONTENT_CHECK_GATE_MAX_OUTPUT_TOKENS,
         ...(options.ai.effort === "default" ? {} : { reasoning_effort: options.ai.effort }),
         ...previewSamplingMembers(row.baseUrl, row.model),
-        messages: packet.messages.map(({ role, content }) => ({ role, content })) });
+        messages: packet.messages.map(({ role, content }) => ({ role, content })),
+        ...openAiRequiredMembers(row.baseUrl, row.model) });
     } catch {
       throw new ContentCheckGateFailure("NOT_SENT", false, true);
     }

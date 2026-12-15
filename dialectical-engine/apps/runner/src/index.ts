@@ -324,7 +324,7 @@ import {
   type ShapeLeg, type ShapePlan, type ShapePositionPlan
 } from "./shape-plan.js";
 import {
-  isWebReaderOneCallSiteKey, postgresWebPlanStatusRecorder, postgresWebStepPorts, pathsWebPlanOf, runRunnerWebStep, webModeOfDepth, webModeOfReceipt,
+  isWebReaderOneCallSiteKey, isWebTopReaderCallSiteKey, postgresWebPlanStatusRecorder, postgresWebStepPorts, pathsWebPlanOf, runRunnerWebStep, webModeOfDepth, webModeOfReceipt,
   type WebStepRunnerSettings
 } from "./web-step.js";
 import { pathChosenText } from "./web-planner.js";
@@ -8559,6 +8559,7 @@ export class WalkingSkeletonRunner {
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
         // Reader 1's backup an earlier copy already asked and got answered stays the backup (its answers come back from the record).
         readerOneAnswered: replayBook.answeredBy(isWebReaderOneCallSiteKey),
+        topReadersAnswered: replayBook.answeredBy(isWebTopReaderCallSiteKey),
         // A dig on a public debate is in no investigation: it searches in the mode its receipt was priced in.
         pricedMode: webModeOfReceipt(envelopeBasis.web)
       });
@@ -8709,6 +8710,7 @@ export class WalkingSkeletonRunner {
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
         // Reader 1's backup an earlier copy already asked and got answered stays the backup (its answers come back from the record).
         readerOneAnswered: replayBook.answeredBy(isWebReaderOneCallSiteKey),
+        topReadersAnswered: replayBook.answeredBy(isWebTopReaderCallSiteKey),
         // A dig on a public debate is in no investigation: it searches in the mode its receipt was priced in.
         pricedMode: webModeOfReceipt(envelopeBasis.web),
         // Item wait-d1: each path whose planner planned a search is FINDING_SOURCES once its decision is kept (0134), before any search.

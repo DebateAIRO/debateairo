@@ -263,11 +263,11 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
     expect(gates).toContain('[ "$(svc "$GN")" = active ]');
     const run = (halted: Readonly<Record<string, string>>, pxn = 'named', down = '', amazon = 'no') => bash([
       'set -euo pipefail', lineOf(UP, "BAD=''; bad()"), lineOf(UP, "ASK=''; ask()"), lineOf(UP, "NORUN=''"),
-      `PXN='${pxn}'; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; AMAZON=${amazon}; GBR=bedrock; PBR=p`,
+      `PXN='${pxn}'; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; GOA=openai; POA=p; AMAZON=${amazon}; GBR=bedrock; PBR=p`,
       `svc() { case " ${down} " in *" $1 "*) echo inactive;; *) echo active;; esac; }`,
-      'systemctl() { case "$2" in debateai-preview-provider-budget) svc deepinfra;; debateai-preview-anthropic-budget) svc anthropic;; debateai-preview-perplexity-budget) svc perplexity;; debateai-preview-bedrock-budget) svc bedrock;; *) svc nanogpt;; esac; }',
+      'systemctl() { case "$2" in debateai-preview-provider-budget) svc deepinfra;; debateai-preview-anthropic-budget) svc anthropic;; debateai-preview-perplexity-budget) svc perplexity;; debateai-preview-bedrock-budget) svc bedrock;; debateai-preview-openai-budget) svc openai;; *) svc nanogpt;; esac; }',
       `gs() { case "$1" in ${Object.entries(halted).map(([gate, status]) => `${gate}) printf '%s\\n' '${status}';;`).join(' ')} *) printf '%s\\n' '{"state":"active","window_open":true,"in_flight":0}';; esac; }`,
-      // PWOFF1's gatesok (the names file) reads the four gates, never the Amazon gate.
+      // PWOFF1's gatesok (the names file) reads the five gates, never the Amazon gate.
       `gatesok() { [ -z '${Object.keys(halted).filter(gate => gate !== 'bedrock').join(' ')}' ]; }`,
       gates, lineOf(UP, 'gatesok || bad gates'),
       lineOf(UP, 'if [ -n "$NORUN" ]; then bad runner'), 'else echo WOULD START THE RUNNER', 'fi'
@@ -277,7 +277,7 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
     const WAITS = 'BAD (runner): not started: it waits for: gates (the BAD lines above come first)';
     expect(run({}).lines.at(-1)).toBe('WOULD START THE RUNNER');
     const deepinfra = run({ deepinfra: HALTED });
-    expect(deepinfra.lines).toContain('BAD (gates): the deepinfra gate is halted with its window open true (reason a reason): its reason is read first; it is re-opened only on the owner\'s yes (PWOFF1\'s gatesok needs all four)');
+    expect(deepinfra.lines).toContain('BAD (gates): the deepinfra gate is halted with its window open true (reason a reason): its reason is read first; it is re-opened only on the owner\'s yes (PWOFF1\'s gatesok needs all five)');
     expect(deepinfra.lines.at(-1)).toBe(WAITS);
     expect(run({ anthropic: CLOSED }).lines.at(-1)).toBe(WAITS);
     expect(run({ perplexity: HALTED }).lines.at(-1)).toBe(WAITS);
@@ -305,6 +305,11 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
     // Nor does the NanoGPT gate, closed or with its service down.
     expect(run({ nanogpt: CLOSED }).lines.at(-1)).toBe('WOULD START THE RUNNER');
     expect(run({}, 'named', 'nanogpt').lines.at(-1)).toBe('WOULD START THE RUNNER');
+    // Nor the OpenAI gate: its service down is the owner's question, as NanoGPT's is.
+    expect(run({ openai: CLOSED }).lines.at(-1)).toBe('WOULD START THE RUNNER');
+    const openAiDown = run({}, 'named', 'openai');
+    expect(openAiDown.out).toContain("ASK (openai-gate): the OpenAI gate's service does not run: no ask calls it before 'Switch it on'; start it by hand later, once its start check passes, then restart the runner when no debate runs (the OpenAI gate guide's 'Switch it on', step 4)");
+    expect(openAiDown.lines.at(-1)).toBe('WOULD START THE RUNNER');
     // A halted gate whose service is also down is named once.
     expect(run({ deepinfra: HALTED }, 'named', 'deepinfra').lines.at(-1)).toBe(WAITS);
   });
@@ -328,8 +333,8 @@ describe('RESTART_UP and the Amazon gate until it is taken off the server', () =
 
   it('an Amazon unit that ran before and does not run now, or failed, is the owner\'s question, never a BAD line', () => {
     const out = units(['debateai-preview-nanogpt-budget.service', 'debateai-preview-provider-budget.service'], ['debateai-preview-bedrock-budget.service']);
-    expect(out.out).toContain('ASK (amazon-gate): the Amazon or NanoGPT gate\'s units that ran before do not run now: debateai-preview-bedrock-addresses.timer debateai-preview-bedrock-budget.service debateai-preview-bedrock-halt-watch.timer');
-    expect(out.out).toContain('ASK (amazon-gate): the Amazon or NanoGPT gate\'s units failed: debateai-preview-bedrock-budget.service');
+    expect(out.out).toContain('ASK (amazon-gate): the Amazon, NanoGPT or OpenAI gate\'s units that ran before do not run now: debateai-preview-bedrock-addresses.timer debateai-preview-bedrock-budget.service debateai-preview-bedrock-halt-watch.timer');
+    expect(out.out).toContain('ASK (amazon-gate): the Amazon, NanoGPT or OpenAI gate\'s units failed: debateai-preview-bedrock-budget.service');
     expect(out.lines.at(-1)).toBe('BAD: ASK: amazon-gate');
     // Any other unit that ran before is still a BAD line.
     expect(units(['debateai-preview-nanogpt-budget.service'], []).out).toContain('BAD (units): a unit that ran before the restart does not run now (above)');
@@ -345,7 +350,7 @@ describe('RESTART_UP and the Amazon gate until it is taken off the server', () =
     expect(start).toBeGreaterThan(0);
     const look = (amazon: string, status: Readonly<Record<string, string>>) => bash(['set -euo pipefail',
       lineOf(LOOK, "STOPS=''; stop()"), lineOf(LOOK, 'note() {'),
-      `AMAZON=${amazon}; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; GBR=bedrock; PBR=p; HN=h; NOW=0`,
+      `AMAZON=${amazon}; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; GOA=openai; POA=p; GBR=bedrock; PBR=p; HN=h; NOW=0`,
       `gs() { case "$1" in ${Object.entries(status).map(([gate, json]) => `${gate}) printf '%s\\n' '${json}';;`).join(' ')} *) printf '%s\\n' '${OPEN}';; esac; }`,
       'ac() { printf active; }', 'same() { echo SAME; }', 'gcheck() { GCN=1; GCBAD=0; }', 'systemctl() { :; }',
       ...LOOK.slice(start, end + 1).map(line => line.replace('[ -S "/run/debateai-v3-preview/$GK.sock" ]', 'true')),
@@ -361,7 +366,7 @@ describe('RESTART_UP and the Amazon gate until it is taken off the server', () =
     expect(look('yes', {}).lines.at(-1)).toBe('STOPS: none');
     // RESTART_GO, once the site is stopped: its gate line, with the real gline on the gates' status.
     const go = (amazon: string, status: Readonly<Record<string, string>>) => bash(['set -euo pipefail',
-      `AMAZON=${amazon}; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; GBR=bedrock; PBR=p`,
+      `AMAZON=${amazon}; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; GOA=openai; POA=p; GBR=bedrock; PBR=p`,
       `gs() { case "$1" in ${Object.entries(status).map(([gate, json]) => `${gate}) printf '%s\\n' '${json}';;`).join(' ')} *) printf '%s\\n' '${OPEN}';; esac; }`,
       lineOf(GO, 'gline() {'), lineOf(GO, '[ "$(gline | awk \'($1 != "bedrock"'), 'echo GO ON'].join('\n'));
     for (const json of [HALTED, CLOSED]) {
@@ -428,13 +433,13 @@ describe('GATESTATE (MAIN-SITE.md 6.2)', () => {
   /** GATESTATE with the names file replaced by the gates' names and a status that carries amount marks. */
   const run = (status: string) => bash([
     'set -euo pipefail',
-    'GD=/g/deepinfra; PD=/p/deepinfra; GAN=/g/anthropic; PAN=/p/anthropic; GPX=/g/perplexity; PPX=/p/perplexity; GNG=/g/nanogpt; PNG=/p/nanogpt',
+    'GD=/g/deepinfra; PD=/p/deepinfra; GAN=/g/anthropic; PAN=/p/anthropic; GPX=/g/perplexity; PPX=/p/perplexity; GNG=/g/nanogpt; PNG=/p/nanogpt; GOA=/g/openai; POA=/p/openai',
     `gs() { case "$1" in /g/perplexity) return 1;; esac; printf '%s\\n' '${status}'; }`,
     ...GATESTATE.filter(line => line !== NAMES_LINE)
   ].join('\n'));
 
   it('prints each gate\'s state and whether its window is open, never an amount, and unread for a gate it cannot read', () => {
-    expect(GATESTATE.slice(0, 3)).toEqual(['set -euo pipefail', NAMES_LINE, '# GATESTATE: the four spending gates, each with its state and whether its window is open; never an amount (read-only).']);
+    expect(GATESTATE.slice(0, 3)).toEqual(['set -euo pipefail', NAMES_LINE, '# GATESTATE: the five spending gates, each with its state and whether its window is open; never an amount (read-only).']);
     const out = run(JSON.stringify({ state: 'active', window_open: true, daily_budget_usd: 'amount-mark-daily', today_spend_usd: 'amount-mark-spent', remaining_today_usd: 'amount-mark-left', in_flight: 0 }));
     expect(out.status).toBe(0);
     expect(out.out).not.toContain('amount-mark');
@@ -443,8 +448,9 @@ describe('GATESTATE (MAIN-SITE.md 6.2)', () => {
       'anthropic gate: state active; window open true',
       'perplexity gate: unread',
       'nanogpt gate: state active; window open true',
+      'openai gate: state active; window open true',
       'GATESTATE_DONE'
     ]);
-    expect(flat(runbook)).toContain('use GATESTATE instead: for each of the four gates it prints only its state and whether its window is open, never an amount.');
+    expect(flat(runbook)).toContain('use GATESTATE instead: for each of the five gates it prints only its state and whether its window is open, never an amount.');
   });
 });

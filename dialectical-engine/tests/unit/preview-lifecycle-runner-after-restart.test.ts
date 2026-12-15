@@ -50,7 +50,7 @@ const OLD_TODAY_LINE = JSON.stringify({ kind: 'DEBATEAI_RUNNER_RUN_SETTINGS_TODA
 
 /** The night of the restart, as the server stood: everything up but the gateway (failed) and the runner (inactive). */
 function night() {
-  const gateNames = ['deepinfra', 'anthropic', 'perplexity', 'nanogpt'];
+  const gateNames = ['deepinfra', 'anthropic', 'perplexity', 'nanogpt', 'openai'];
   const w = {
     now: NOW,
     files: new Map<string, string>([
@@ -404,6 +404,22 @@ describe('the gates the runner is held on', () => {
     expect(w.logged.at(-1)).toMatchObject({ gatesNotRunningByTheirOwnSwitch: ['nanogpt'] });
   });
 
+  it('an OpenAI gate the boot does not start, beside a NanoGPT one: each capacity line is the owner\'s question, and the email names both', async () => {
+    const w = night();
+    for (const gate of ['nanogpt', 'openai']) {
+      w.targetWants = w.targetWants.filter(name => name !== `debateai-preview-${gate}-budget.service`);
+      w.units[`debateai-preview-${gate}-budget.service`] = gate === 'openai' ? notFound : unit('inactive');
+    }
+    w.runnerLines = [startedLine(), ...['nanogpt', 'openai'].map(gate => JSON.stringify({ kind: 'DEBATEAI_CALL_SCHEDULER', event: 'GATE_CAPACITY_UNREAD', gate }))];
+    await expect(run(w)).resolves.toMatchObject({ outcome: 'started', exitCode: 0 });
+    expect(w.mails[0]!.notes).toEqual(['gate-off-nanogpt', 'gate-off-openai']);
+    expect(w.logged.at(-1)).toMatchObject({ gatesNotRunningByTheirOwnSwitch: ['nanogpt', 'openai'] });
+    // An OpenAI gate the boot starts is held to the same checks as the others: down, it refuses.
+    const down = night();
+    down.units['debateai-preview-openai-budget.service'] = unit('failed', 'exit-code');
+    await expect(run(down)).resolves.toMatchObject({ outcome: 'refused', check: 'gates' });
+  });
+
   it('the removed Amazon gate: never a gate it holds the runner on, and its capacity line (an older runner file) is neither a refusal nor a note', async () => {
     expect(C.gates.map((gate: any) => gate.name)).not.toContain('bedrock');
     expect([...after.REMOVED_GATES]).toEqual(['bedrock']);
@@ -419,7 +435,7 @@ describe('the gates the runner is held on', () => {
   });
 
   it('the same line for a NanoGPT gate the boot does start, or for the Anthropic gate, is a refusal', async () => {
-    for (const gate of ['nanogpt', 'anthropic']) {
+    for (const gate of ['nanogpt', 'openai', 'anthropic']) {
       const w = night();
       w.runnerLines = [startedLine(), JSON.stringify({ kind: 'DEBATEAI_CALL_SCHEDULER', event: 'GATE_CAPACITY_UNREAD', gate })];
       await expect(run(w), gate).resolves.toMatchObject({ outcome: 'refused', check: 'refusal' });
@@ -436,7 +452,7 @@ describe('the gates the runner is held on', () => {
     expect(why([], null)).toEqual(['deepinfra:always', 'anthropic:always', 'perplexity:runner-file']);
     // jq's truth, as RESTART_UP reads it: only null and false are false; an empty string names the socket.
     expect(why([], 'PREVIEW_PROVIDER_TEST_CONFIG_JSON={"perplexity_budget_socket":""}\n')).toContain('perplexity:runner-file');
-    expect(why(all, notNamed)).toEqual(['deepinfra:always', 'anthropic:always', 'perplexity:boot-target', 'nanogpt:boot-target']);
+    expect(why(all, notNamed)).toEqual(['deepinfra:always', 'anthropic:always', 'perplexity:boot-target', 'nanogpt:boot-target', 'openai:boot-target']);
   });
 });
 
@@ -608,7 +624,7 @@ describe('the places it reads are the guides\' own', () => {
     expect(C.maintenanceFlag).toBe(`${L.lockRoot}/${switcher.MAINTENANCE_PENDING_NAME}`);
     expect(C.targetDropin).toBe(switcher.TARGET_DROPIN);
     for (const gate of L.gates) expect(C.gates.find((one: any) => one.name === gate.name)).toMatchObject({ folder: gate.folder, privateDir: gate.privateDir, go: gate.go });
-    expect(C.gates.map((gate: any) => `${gate.name}:${gate.needed}`)).toEqual(['deepinfra:always', 'anthropic:always', 'perplexity:runner-file', 'nanogpt:target']);
+    expect(C.gates.map((gate: any) => `${gate.name}:${gate.needed}`)).toEqual(['deepinfra:always', 'anthropic:always', 'perplexity:runner-file', 'nanogpt:target', 'openai:target']);
     // RESTART_UP reads the web search gate's socket from the runner's file, by this key.
     expect(readFileSync(resolve(import.meta.dirname, '../../deploy/preview-lifecycle/v1/README.md'), 'utf8')).toContain("jq -r 'if .perplexity_budget_socket then \"named\" else \"not named\" end'");
     // RESTART_UP's website wait: its readyz() asks the slot's port, as this script's curl does.
@@ -699,8 +715,11 @@ describe('the two emails, as alert.mjs writes them', () => {
     expect(refused).toContain('RESTART_GO\'s newest record was never finished by RESTART_UP and is more than an hour older than this boot, so this restart was taken as unplanned');
     const startedText = (await mail(after.noticeName('runner-started', '2120', LABEL), [], ['gate-off-nanogpt'])).replace(/\s+/g, ' ');
     expect(startedText).toContain('The NanoGPT gate is not running, by its own switch');
+    const openAiText = (await mail(after.noticeName('runner-started', '2120', LABEL), [], ['gate-off-openai'])).replace(/\s+/g, ' ');
+    expect(openAiText).toContain('The OpenAI gate is not running, by its own switch (its boot drop-in is not in the boot target): the runner started without it');
+    expect(openAiText).toContain('(the OpenAI gate guide\'s "Switch it on", step 4)');
     // The removed Amazon gate has no note any more: the tool never names it.
-    expect(Object.keys(alert.RUNNER_NOTES)).toEqual(['old-record', 'gate-off-nanogpt']);
+    expect(Object.keys(alert.RUNNER_NOTES)).toEqual(['old-record', 'gate-off-nanogpt', 'gate-off-openai']);
     // Notes are fixed sentences, and only a runner email carries them.
     const notice = alert.parseNotice('release-retire-old_v1');
     await expect(alert.runAlert({ unit: notice.unit, notice, notes: ['old-record'], layout: mailServer(), deps: { log: () => undefined } })).resolves.toMatchObject({ reason: 'NOTICE_REFUSED' });

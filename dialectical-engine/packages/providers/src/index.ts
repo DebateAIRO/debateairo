@@ -21,7 +21,7 @@ import {
   isAnthropicThinkingControl,
   readAnthropicMessagesReply
 } from "./anthropic-messages.js";
-import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, PREVIEW_RETIRED_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
+import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, PREVIEW_RETIRED_PROVIDER_REFS, openAiRequiredMembers, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
 import { promptCacheVariants } from "./prompt-cache.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { PROMPT_CHECK_REFUSALS, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
@@ -1799,7 +1799,7 @@ export function reportedCachedInputTokens(rawUsage: unknown): number | null {
  * The input tokens the vendor WROTE to its prompt cache (the write premium's tokens), read off the RAW usage block as
  * `reportedCachedInputTokens` reads the ones it read back. Information only: the charge reads the same block on its own
  * (`@debateai/budget`'s cost envelope) and nothing here changes it.
- *  · `total`: Anthropic's and NanoGPT's top-level `cache_creation_input_tokens`, and NanoGPT's
+ *  · `total`: Anthropic's and NanoGPT's top-level `cache_creation_input_tokens`, and NanoGPT's and OpenAI's
  *    `prompt_tokens_details.cache_write_tokens` (NanoGPT may send both copies: the larger counts, as the gate requires them
  *    equal). Null when the vendor names none of them: never a guess and never a default zero.
  *  · `oneHour`: of those, the 1-hour writes, only where the vendor splits its write by lifetime (Anthropic's
@@ -2770,11 +2770,13 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         : sharedFirstChatMessages(sentPacket.messages, request.sharedFirstFieldName, ANTHROPIC_DOSSIER_FIRST_SYSTEM);
       const chatBody = (messages: unknown, cacheMembers: Readonly<Record<string, unknown>>): string => JSON.stringify({
         model: this.#options.model,
-        // The answer limit's member name follows the reviewed row (NanoGPT: max_completion_tokens).
+        // The answer limit's member name follows the reviewed row (NanoGPT and OpenAI: max_completion_tokens).
         [previewOutputTokensMember(this.#options.endpoint, this.#options.model)]: attemptTokenCeiling,
         ...attemptThinking.wire,
         ...previewSamplingMembers(this.#options.endpoint, this.#options.model),
         messages,
+        // OpenAI's own row only: `store: false` and `service_tier: "default"`; every other body is unchanged.
+        ...openAiRequiredMembers(this.#options.endpoint, this.#options.model),
         ...(responseFormat===undefined?{}:{response_format:responseFormat}),
         ...cacheMembers
       });

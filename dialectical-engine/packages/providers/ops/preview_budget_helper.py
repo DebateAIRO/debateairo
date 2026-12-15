@@ -575,7 +575,7 @@ class DeepInfraProfile:
                                          (settled_reserved_max, reason charge_unreported) and the gate stays
                                          active. A profile without it accounts every such reply as before (halt)
       key_refused(status, response) -> bool  OPTIONAL: asked of a refused call that halts; True names the halt
-                                         provider_key_refused (BedrockProfile, NanoGptProfile)
+                                         provider_key_refused (BedrockProfile, NanoGptProfile, OpenAiProfile)
       no_credit(status, response) -> bool  OPTIONAL: the same, for a prepaid account with no credit left; True names
                                          the halt provider_no_credit (NanoGptProfile)
       probe_body(row) -> dict           the probe's tiny request (max_tokens <= 1024), with the row's sampling
@@ -605,8 +605,9 @@ class DeepInfraProfile:
     final_writer_per_call_cap_usd = Decimal('0.75')
     redaction_patterns = ()  # DeepInfra keys have no fixed shape; the key itself and Bearer are always blanked.
     # No fixed shape either, but never another provider's key (Anthropic sk-ant-, Google AIza, Perplexity pplx-: plan
-    # 2026-10-30 task W1-1; Amazon Bedrock ABSK and bedrock-api-key-; NanoGPT sk-nano-).
-    key_pattern = r'(?!sk-ant-|AIza|pplx-|ABSK|bedrock-api-key-|sk-nano-)[!-~]{16,512}'
+    # 2026-10-30 task W1-1; Amazon Bedrock ABSK and bedrock-api-key-; NanoGPT sk-nano-; OpenAI sk-proj-, sk-svcacct- and
+    # sk-admin-).
+    key_pattern = r'(?!sk-ant-|AIza|pplx-|ABSK|bedrock-api-key-|sk-nano-|sk-proj-|sk-svcacct-|sk-admin-)[!-~]{16,512}'
     # Reviewed sampling (2026-10-12): the members a row may set, in the order the app's body carries them.
     sampling_keys = ('temperature', 'top_p', 'top_k')
     # Spec 2026-10-12 section 4.1: the words a row's menu may hold. None is no reasoning_effort member at all (the
@@ -1980,10 +1981,105 @@ class NanoGptProfile(BedrockProfile):
                 and not names_any_key_suffixed(response, '_tokens'))
 
 
+# The two request members OpenAI's own API must always receive, each with exactly this value (OpenAiProfile.body_valid).
+OPENAI_REQUIRED_SETTINGS = (('store', False), ('service_tier', 'default'))
+# A model id followed by the date of a build (OpenAiProfile.reply_model).
+OPENAI_DATED_MODEL = re.compile(r'(.+)-[0-9]{4}-[0-9]{2}-[0-9]{2}', re.ASCII)
+
+
+class OpenAiProfile(BedrockProfile):
+    """OpenAI's own API (api.openai.com), Chat Completions, Bearer key. One reviewed row, OpenAI's GPT-6 Luna, called at
+    OpenAI itself. Most rules are BedrockProfile's: the request body, the usage members and the splits inside its two
+    details objects (OpenAI's own Chat Completions reference, read 15 December 2026: the same members), two price steps by
+    prompt size, and a prompt cache that may write without being asked, so every input token is reserved at the
+    cache-write price of the step its size can reach and a reply is settled from its own counts at the row's list prices
+    (plain input, cache writes and cache reads each at their own price). What differs:
+
+    Request: BedrockProfile's body plus two members it must carry, `store` exactly false (the boolean) and `service_tier`
+    exactly "default". Left out, each follows a setting of the OpenAI project: `store` could keep the question and the
+    answer at OpenAI, and `service_tier` could run the call at a dearer tier. A body without either, with `store` true,
+    or with another tier ("auto", "priority", "flex"), is refused before anything is reserved. The probe sends both.
+
+    Cost: OpenAI's reply states no cost in money, so the gate's own sum is the charge and no vendor figure is recorded.
+    It is not marked vendor_cost_unreported: no OpenAI reply carries a cost, so that mark would halt the gate after five
+    ordinary answers. A cost member anywhere in a reply (usage.cost, or any cost or estimated_cost member, even null) is
+    unknown here: the reply is uncertain (usage_unknown_field) and the gate halts. The reply's service_tier (the tier the
+    call really ran at) must be "default" or absent, as on Bedrock; "priority" or any other halts.
+
+    Refusals: as BedrockProfile's. Every 429 (rate_limit_exceeded, and the credit and spend-limit refusals:
+    insufficient_quota, credit_balance_exhausted, organization_spend_limit_exceeded, project_spend_limit_exceeded,
+    api_key_spend_limit_exceeded, organization_usage_limit_exceeded), 503 (slow_down among them) and 529, each with an
+    error and no billing key anywhere, is unbilled and busy: the call is released at $0, the model cools off and the gate
+    never halts for it. The credit renews each month, so Luna rests and comes back by itself while the other AIs debate,
+    with one trial call per cool-off window. Each such refusal stays on the day's record as a released_unbilled entry with
+    its HTTP status and OpenAI's error type and code (vendor_error), and the halt watcher's daily unbilled e-mail says
+    where to look. 401 and 403 halt as provider_key_refused: a wrong, deleted or under-permitted key, or a 403
+    unsupported_country_region_territory when OpenAI refuses the server's country. Any other 4xx that names no bill is
+    booked at the reservation by the core (refused_without_bill; the third in a day halts), and any other 5xx is booked
+    as DeepInfra's are. OpenAI documents no 402, so this profile has no no_credit hook.
+
+    Reply: it must name the model by the row's own id, or by that id with a build's date after it (reply_model). Any other
+    name halts.
+
+    Key: a project key (sk-proj-...) or a service-account key (sk-svcacct-...). An admin key (sk-admin-...), which
+    manages the whole organization, and OpenAI's older plain user key (sk- and the code alone) are refused before anything
+    is reserved. Every sk- shape is blanked in a reply.
+    """
+    name = 'openai'
+    host = 'api.openai.com'
+    path = '/v1/chat/completions'
+    redaction_patterns = (r'sk-[A-Za-z0-9_-]{16,}',)
+    # read_key's own length bounds (16 to 512 characters) hold the whole key; the code after the kind is 20 or longer.
+    key_pattern = r'(?=.{16,512}\Z)sk-(?:proj|svcacct)-[A-Za-z0-9_-]{20,512}'
+    settlement_steps = (
+        BedrockPriceStep('up_to_272k', 272000, Decimal('0.10'), Decimal('0.125'), Decimal('0.01'), Decimal('0.50')),
+        BedrockPriceStep('over_272k', None, Decimal('0.20'), Decimal('0.25'), Decimal('0.02'), Decimal('0.75')))
+    # The upper step's hold: its cache-write price for every input token, and its output price.
+    UPPER_HOLD_PRICES = (Decimal('0.25'), Decimal('0.75'))
+    rows = {row.model: row for row in (
+        # The row's input price is the lower step's cache-write price (the hold price), not the plain input price.
+        ModelRow('gpt-6-luna', 'OpenAI', Decimal('0.125'), Decimal('0.50'), 32768,
+                 ('high', 'medium', 'low', 'none'), False, final_writer_output_bound=128000),)}
+
+    def reply_model(self, response):
+        """The model the reply names. OpenAI may name the dated build of the model a call asked for, as it does for other
+        models (the id, then -YYYY-MM-DD): the same model at the same price, since a call is priced by the id it asked for,
+        so it counts as that id, as in the app. Any other name is returned as it is, and halts."""
+        named = super().reply_model(response)
+        dated = OPENAI_DATED_MODEL.fullmatch(named) if isinstance(named, str) else None
+        return dated.group(1) if dated is not None and dated.group(1) in self.rows else named
+
+    def body_valid(self, body, row):
+        """BedrockProfile's body, plus `store` exactly false and `service_tier` exactly "default", both required."""
+        if not isinstance(body, dict):
+            return False
+        for name, value in OPENAI_REQUIRED_SETTINGS:
+            if name not in body or type(body[name]) is not type(value) or body[name] != value:
+                return False
+        required = {name for name, _value in OPENAI_REQUIRED_SETTINGS}
+        return super().body_valid({name: value for name, value in body.items() if name not in required}, row)
+
+    def usage_check(self, response):
+        """BedrockProfile's check, after one of its own: a cost member anywhere in the reply is unknown here."""
+        if isinstance(response, dict) and names_any_key(response, REPORTED_COST_KEYS):
+            return 'usage_unknown_field', None
+        return super().usage_check(response)
+
+    def account(self, response, row, moment):
+        accounting = super().account(response, row, moment)
+        if accounting.get('usage_valid') is True:
+            accounting['cost_basis'] = 'OpenAI list prices at the prompt-size step; OpenAI reports no cost'
+        return accounting
+
+    def probe_body(self, row):
+        """BedrockProfile's probe (a question padded long enough for the cache), with the two required members."""
+        return {**super().probe_body(row), **dict(OPENAI_REQUIRED_SETTINGS)}
+
+
 # The providers this gate can serve. Google is a reserved name: a GO naming it is refused until
 # its reviewed profile is added here.
 PROFILES = {profile.name: profile for profile in (DeepInfraProfile(), AnthropicProfile(), PerplexityProfile(),
-                                                  BedrockProfile(), NanoGptProfile())}
+                                                  BedrockProfile(), NanoGptProfile(), OpenAiProfile())}
 
 
 class HttpsTransport:

@@ -67,7 +67,9 @@ export const LAYOUT = Object.freeze({
     // NanoGPT, the road to OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-nanogpt.md). Listed here so a settings
     // activation asks it which models it serves, and a release's runner is never stopped while one of its calls is out.
     // The Amazon Bedrock gate is not listed: the app no longer has that route, and the gate is taken off the server.
-    Object.freeze({ name: 'nanogpt', folder: '/opt/debateai-v3-preview/operator/nanogpt-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', go: '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json' })
+    Object.freeze({ name: 'nanogpt', folder: '/opt/debateai-v3-preview/operator/nanogpt-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', go: '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json' }),
+    // OpenAI's own API, for its GPT-6 Luna (deploy/preview-gate/v3/README-openai.md), listed for the same two reasons.
+    Object.freeze({ name: 'openai', folder: '/opt/debateai-v3-preview/operator/openai-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-openai-authority-v1', go: '/etc/debateai-v3-preview/provider-openai-go-v1.json' })
   ]),
   noticeTemplate: 'debateai-preview-notice@',
   retiredLines: Object.freeze(['DEBATEAI_RUNNER_RETIRED', 'PREVIEW_RUNNER_RETIRED']),

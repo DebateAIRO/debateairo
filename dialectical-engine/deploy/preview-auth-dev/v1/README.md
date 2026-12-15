@@ -124,6 +124,21 @@ Invoke the service/native/stage operator directly by its canonical absolute path
 
 Prepare root0644 `<service>-launch.json` artifacts matching `validateLaunchPlan`. Bind exact role/root/UID/GID/source/build/native hashes and the native receipt. API launches through `launch-api.mjs --plan <file>`, checks the actual selected restricted API connection, installs only the narrowed environment, and awaits the real main import in the same process. Every service's narrowed environment (API, runner and UI) refuses unless its `RELEASE_KEY` is exactly `r<plan register version>-<first 12 hex of the plan's source revision>`, and a runner's `RUNNER_WORKER_ID` and `HATCHET_WORKER_NAME` end with `-<that key>` (side-by-side spec §1; `PREVIEW_ENVIRONMENT_REFUSED`). The content-free `PREVIEW_API_STARTED` event (`preview-auth-dev-startup-v2`, with `releaseKey`) is emitted only after successful real listen and unchanged normalized register selection and release key. A failed boot/import/listen emits no event. Root independently compares event PID/UID/Linux bootID/startticks to the live exact unit cgroup (the release's own instance, `debateai-preview-api@<label>.service`), process root, listener, loopback response, native receipt, release key and UI served static build. `verifyRuntimeReadback` refuses mismatches; the event alone is not authority. UI uses the actual trusted `server.mjs`; its import completion alone is not listen evidence.
 
+### The OpenAI gate's socket, and Luna at OpenAI in place of NanoGPT
+
+From the release that brings the OpenAI gate (`deploy/preview-gate/v3/README-openai.md`), the preview configuration may
+also name that gate's socket, `openai_budget_socket` (`/run/debateai-v3-preview/openai-budget-v1.sock`), in every form,
+beside `anthropic_budget_socket`, `perplexity_budget_socket` and `nanogpt_budget_socket`; the website's build check
+(`uiRosterMatchesApiConfig` in `environment.mjs`) takes it as it takes the others. The model addresses may then list
+Luna's OpenAI address (`preview:gpt-6-luna-openai`, model `gpt-6-luna`), last, right after NanoGPT's; a server that has
+not set it yet still starts (it is an address added later). From the same release NanoGPT's Luna
+(`openai/gpt-6-luna`) carries the "not served to us" mark: the kits refuse it in a new line-up
+(`PREVIEW_LINE_UP_POLICY_INVALID:<list>:not_served_to_us`) and in a seat (`answer-seat-not-served-to-us`), so the
+sentence above that no reviewed model carries that mark is no longer true from that release on. A version sealed before
+still runs its debates. The release guide's section "The OpenAI gate: the upload that brings it" puts the socket and the
+address into the new release's files (OPENAI_ENV) and the line-up with OpenAI's Luna into the upload's settings version
+(LINEUPOPENAI).
+
 ## Separate Linux stage and both actual startups
 
 A second database in the live cluster is forbidden: immutable103/104 change cluster-wide roles. `stage-plan.mjs` specifies a separate PG18 cluster `debateai-preview-auth-dev-stage-v1`, database `debateai_preview_auth_dev_stage`, socket `/run/debateai-preview-auth-dev-stage/postgresql`, port55434 and data directory `/var/lib/postgresql/18/preview-auth-dev-stage`. Its command arrays are exact initialization/start/create/stop commands for the controller. Create separate confined stage service identities and directories first. Use peer only for the postgres native actor and a separately reviewed stage-local SCRAM rule for synthetic API logins; no active credentials or production rows. Never rewrite the live pg_hba or global roles.

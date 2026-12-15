@@ -139,7 +139,7 @@ export function settingsGatePartnerServedCodes(input: Readonly<{ seatable: reado
 
 /**
  * Condition 6, the code copy: SETTINGS_GATE_NOT_SERVED_TO_US:<model> for every seatable model that is a reviewed row its
- * provider does not serve to our account (the row's `notServedToUs` mark; no row carries it now). The legal texts and the
+ * provider does not serve to our account (the row's `notServedToUs` mark: NanoGPT's GPT-6 Luna). The legal texts and the
  * Provider Register do not name that provider for the model, so a version that seats one, a list of AIs or an answer
  * seat alike, is not activated on this code; as for a partner-served model, a version that seats one is still READ and
  * run, so debates admitted on it finish. Sorted, unique.

@@ -1,12 +1,13 @@
 /**
- * The Owner's "Gates" tab on the Team page (/admin/team?tab=gates): four example spending gates, one for each gate the
- * site can have. A gate that does not answer is drawn by tests/render/gates-panel.test.tsx. Practice data: the models, counts and server paths are made up, and no amount of money is anywhere (the gates'
+ * The Owner's "Gates" tab on the Team page (/admin/team?tab=gates): five example spending gates, one for each gate the
+ * site can have. Practice data: the models, counts and server paths are made up, and no amount of money is anywhere (the gates'
  * answers carry none).
  *
  *   DeepInfra       on, with a few calls today.
  *   Anthropic       stopped because five calls never reached the vendor; the page may re-open it ("Re-open this gate").
  *   Perplexity      stopped because a call cost more than was set aside: money may be in doubt, so no button, only root's command.
  *   NanoGPT         stopped because the prepaid credit ran out; the page already re-opened it three times today, so no button.
+ *   OpenAI          did not answer (a gate not installed yet, or its service down).
  *
  * A re-open is a change, so the mock refuses it (403), as it refuses every change on the Team page.
  */
@@ -60,7 +61,8 @@ export function gatesPage() {
         reopen: reopen({ refusal: "REOPEN_DAY_LIMIT_REACHED", used_today: 3 }),
         reopens: [{ at: at(90 * MINUTE), reason: "provider_no_credit" }, { at: at(3 * HOUR), reason: "provider_no_credit" }, { at: at(5 * HOUR), reason: "provider_no_credit" }],
         server_command: command("nanogpt")
-      }
+      },
+      { gate: "openai", reachable: false }
     ]
   };
 }

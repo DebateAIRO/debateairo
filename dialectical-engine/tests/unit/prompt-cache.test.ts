@@ -97,7 +97,7 @@ describe("the switches and the setting", () => {
     expect(PREVIEW_PROMPT_CACHE_FORMS).toEqual(["key", "explicit", "explicit-after-frame"]);
     expect(PREVIEW_MODEL_ROWS.flatMap(row => PREVIEW_PROMPT_CACHE_FORMS.filter(form => previewPromptCacheFormFits(row.provider, form))
       .map(form => `${row.provider}:${form}`)).filter((item, index, all) => all.indexOf(item) === index))
-      .toEqual(["deepinfra:key", "nanogpt:explicit", "nanogpt:explicit-after-frame"]);
+      .toEqual(["deepinfra:key", "nanogpt:explicit", "nanogpt:explicit-after-frame", "openai:explicit", "openai:explicit-after-frame"]);
     expect(previewPromptCacheFormFits("anthropic", "key")).toBe(false);
   });
 

@@ -32,10 +32,10 @@ import { openingsDryContent } from "../../tools/preview-practice/practice-openin
 
 export type GateProvider = "deepinfra" | "anthropic";
 /**
- * The NanoGPT gate: served only when a scenario asks for it (`extraGates`), on its own socket, speaking the same local
- * protocol; its vendor answers in the OpenAI Chat Completions shape, as DeepInfra's does.
+ * The NanoGPT and OpenAI gates: each served only when a scenario asks for it (`extraGates`), on its own socket, speaking the
+ * same local protocol; their vendors answer in the OpenAI Chat Completions shape, as DeepInfra's does.
  */
-export type StubExtraGate = "nanogpt";
+export type StubExtraGate = "nanogpt" | "openai";
 /** Any gate the stand-ins can serve. */
 export type StubGate = GateProvider | StubExtraGate;
 export type GateRequestKind = "PROBE" | "STORYTELLER" | "STORY_CHECKER" | "MAP" | "QUESTION_LANGUAGE" | "PANEL" | "REVIEW" | "JUDGE" | "EVALUATOR" | "COMPOSE"
@@ -542,7 +542,7 @@ export function classifyGateRequest(chat: string): GateRequestKind | "UNKNOWN" {
 export type StubUsage = Readonly<{ input: number; output: number; reasoning?: number }>;
 const STUB_DEFAULT_USAGE: StubUsage = Object.freeze({ input: 100, output: 50 });
 /**
- * The vendor's own reply shape: an OpenAI chat completion (DeepInfra, NanoGPT) or a Messages reply
+ * The vendor's own reply shape: an OpenAI chat completion (DeepInfra, NanoGPT, OpenAI) or a Messages reply
  * (Anthropic), with usage.
  */
 export function stubVendorReply(provider: StubGate, model: string, content: string, id: string, usage: StubUsage = STUB_DEFAULT_USAGE): string {
@@ -609,7 +609,7 @@ export type PreviewGateStubs = Readonly<{
   halt: Readonly<GateHalt>;
   /** The models cooling off (only ever filled with `debate.coolOffAfter`), each with its run of unbilled refusals. */
   cooling: ReadonlyMap<string, number>;
-  /** DeepInfra's and Anthropic's always; NanoGPT's when the scenario asked for it (`extraGates`). */
+  /** DeepInfra's and Anthropic's always; NanoGPT's and OpenAI's when the scenario asked for them (`extraGates`). */
   sockets: Readonly<Record<GateProvider, string> & Partial<Record<StubExtraGate, string>>>;
   /**
    * What one gate's /remaining says is left today from now on, before any figures the doubles were started with (a test that sizes a
@@ -621,7 +621,7 @@ export type PreviewGateStubs = Readonly<{
 
 /** What each extra gate's /remaining says it serves by default: its reviewed row. */
 const STUB_EXTRA_GATE_MODELS: Readonly<Record<StubExtraGate, readonly string[]>> = Object.freeze({
-  nanogpt: Object.freeze(["openai/gpt-6-luna"])
+  nanogpt: Object.freeze(["openai/gpt-6-luna"]), openai: Object.freeze(["gpt-6-luna"])
 });
 
 /**
@@ -642,8 +642,8 @@ const STUB_EXTRA_GATE_MODELS: Readonly<Record<StubExtraGate, readonly string[]>>
  *  - V4 start step, Task 85 (each absent: the doubles as before, byte for byte): `remaining`, each gate's /remaining
  *    figures (StubRemainingFigures); `spendLowersRemaining`, what is left today falls as the gate's ledger counts it;
  *    `refuseOverConcurrency`, a call over the gate's calls in flight is refused CONCURRENCY_LIMIT_REACHED.
- *  - `extraGates`: the NanoGPT gate to serve too, on its own socket (absent: the two gates only, as before). It serves its
- *    own reviewed row by default and answers as the DeepInfra gate does (it never halts).
+ *  - `extraGates`: the NanoGPT and OpenAI gates to serve too, each on its own socket (absent: the two gates only, as before). Each
+ *    serves its own reviewed row by default and answers as the DeepInfra gate does (it never halts).
  * The order of answers: a halted DeepInfra gate (STOPPED or HALTED), a model cooling off (COOLING), a call over the gate's
  * slots (GATE_REFUSED, with `refuseOverConcurrency`), a refused model (BILLED_500), an unbilled step (the probe's script,
  * or `debate.unbilled` for any other request), the override, the contract.

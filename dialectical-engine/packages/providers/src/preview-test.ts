@@ -14,7 +14,7 @@ import { keepUntakenMarked } from "./kept-answer-mark.js";
 import { NO_BUSY_COORDINATION, type PreviewBusyCoordinator } from "./preview-busy.js";
 import {
   PREVIEW_ANTHROPIC_COUNT_TOKENS_URL, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_CALL_TIER_LIMITS,
-  PREVIEW_DEEPINFRA_BASE_URL, PREVIEW_MODEL_ROWS, PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL,
+  OPENAI_CHAT_COMPLETIONS_URL, OPENAI_REQUIRED_MEMBERS, PREVIEW_DEEPINFRA_BASE_URL, PREVIEW_MODEL_ROWS, PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL,
   PREVIEW_REQUEST_BODY_MAX_BYTES, previewCallTierOfBody, previewModelRow, previewModelRowForRef, previewNanoUsdText,
   previewProviderOutputTokensMember,
   previewRefsAreReviewedSet, previewReservationNanoUsd, previewRostersHonourMakerRule, previewStorytellerOutputCap,
@@ -86,6 +86,8 @@ export interface PreviewProviderTestConfig {
   readonly anthropic_budget_socket?: string;
   /** The NanoGPT gate's socket (nanogpt-budget-v1.sock). A roster naming its model requires it. */
   readonly nanogpt_budget_socket?: string;
+  /** The OpenAI gate's socket (openai-budget-v1.sock). A roster naming its model requires it. */
+  readonly openai_budget_socket?: string;
   /**
    * Perplexity plan 2026-10-30, task W2-1: the web search gate's socket (README-perplexity.md: perplexity-budget-v1.sock).
    * Search is a gate, never a model provider: no roster names it, and absent, no debate searches the web.
@@ -95,23 +97,24 @@ export interface PreviewProviderTestConfig {
   readonly thinking_levels?: PreviewThinkingLevels;
   /**
    * The gates whose installed program takes the prompt-cache members (preview-models.ts `PreviewPromptCacheForm`): a list
-   * of "deepinfra" and "nanogpt", each once and each with its socket here. A gate is installed on the server
+   * of "deepinfra", "nanogpt" and "openai", each once and each with its socket here. A gate is installed on the server
    * apart from the app, so the app sends a cache member only to a gate this list names, and only for a row whose own
    * switch is on (`previewTargetGatewayControls`). Absent: no gate takes them, and every body is today's.
    */
   readonly cache_member_gates?: readonly PreviewCacheMemberGate[];
 }
 /** The gates that can take a prompt-cache member: the providers with a form in PREVIEW_PROMPT_CACHE_FORMS_BY_PROVIDER. */
-export type PreviewCacheMemberGate = "deepinfra" | "nanogpt";
-export const PREVIEW_CACHE_MEMBER_GATES: readonly PreviewCacheMemberGate[] = Object.freeze(["deepinfra", "nanogpt"]);
+export type PreviewCacheMemberGate = "deepinfra" | "nanogpt" | "openai";
+export const PREVIEW_CACHE_MEMBER_GATES: readonly PreviewCacheMemberGate[] = Object.freeze(["deepinfra", "nanogpt", "openai"]);
 /** Whether this setting says the provider's gate takes the prompt-cache members. */
 export function previewGateTakesCacheMembers(config: Readonly<{ cache_member_gates?: readonly string[] }> | undefined,
   provider: PreviewProviderName): boolean {
   return config?.cache_member_gates?.includes(provider) === true;
 }
 /** Each non-DeepInfra provider's optional socket key (a later provider adds its own key here). */
-export const PREVIEW_PROVIDER_SOCKET_KEYS: Readonly<{ anthropic: "anthropic_budget_socket"; nanogpt: "nanogpt_budget_socket" }> =
-  Object.freeze({ anthropic: "anthropic_budget_socket", nanogpt: "nanogpt_budget_socket" });
+export const PREVIEW_PROVIDER_SOCKET_KEYS: Readonly<{ anthropic: "anthropic_budget_socket"; nanogpt: "nanogpt_budget_socket";
+  openai: "openai_budget_socket" }> =
+  Object.freeze({ anthropic: "anthropic_budget_socket", nanogpt: "nanogpt_budget_socket", openai: "openai_budget_socket" });
 /**
  * Perplexity plan W2-1: every spending gate the app can call: the model providers' gates and the web search gate. The
  * search gate is not a model provider (PreviewProviderName stays the providers with model rows).
@@ -121,7 +124,7 @@ export type PreviewGateName = PreviewProviderName | typeof PERPLEXITY_SEARCH_VEN
 export const PREVIEW_SEARCH_SOCKET_KEY = "perplexity_budget_socket" as const;
 /** Each non-DeepInfra gate's optional socket key: the providers' keys, then the search gate's. */
 export const PREVIEW_GATE_SOCKET_KEYS: Readonly<Record<Exclude<PreviewGateName, "deepinfra">,
-  "anthropic_budget_socket" | "nanogpt_budget_socket" | "perplexity_budget_socket">> =
+  "anthropic_budget_socket" | "nanogpt_budget_socket" | "openai_budget_socket" | "perplexity_budget_socket">> =
   Object.freeze({ ...PREVIEW_PROVIDER_SOCKET_KEYS, perplexity: PREVIEW_SEARCH_SOCKET_KEY });
 const PREVIEW_SOCKET_PATTERN = /^\/run\/debateai-v3-preview\/[a-z0-9-]+\.sock$/u;
 /**
@@ -199,7 +202,7 @@ export function readPreviewEnvironmentSource(source: string): Readonly<{ gate: P
   return Object.freeze({ gate, config });
 }
 /**
- * `cache_member_gates`, read strictly: a list of 1 to 2 gate names from PREVIEW_CACHE_MEMBER_GATES, each once, in that
+ * `cache_member_gates`, read strictly: a list of 1 to 3 gate names from PREVIEW_CACHE_MEMBER_GATES, each once, in that
  * list's order, and each a gate this setting has a socket for (the DeepInfra gate always has one). Anything else refuses
  * the whole setting, as any other bad key does.
  */
@@ -1133,8 +1136,17 @@ function nanoGptBodyAccepted(body: Record<string, unknown>, reviewed: PreviewMod
   if (reviewed.provider !== "nanogpt") return false;
   return openAiBodyAccepted(body, reviewed, outputBound, "max_completion_tokens");
 }
+/**
+ * The body OpenAI's own gate accepts for its row, as the gate's OpenAiProfile.body_valid does: the NanoGPT body's members
+ * (the answer limit under `max_completion_tokens`, no sampling, no JSON mode, the optional `prompt_cache_options`), and
+ * both `store: false` and `service_tier: "default"` exactly, which every request must carry.
+ */
+function openAiDirectBodyAccepted(body: Record<string, unknown>, reviewed: PreviewModelRow, outputBound: number): boolean {
+  if (reviewed.provider !== "openai") return false;
+  return openAiBodyAccepted(body, reviewed, outputBound, "max_completion_tokens", OPENAI_REQUIRED_MEMBERS);
+}
 function openAiBodyAccepted(body: Record<string, unknown>, reviewed: PreviewModelRow, outputBound: number,
-  limitMember: PreviewOutputTokensMember): boolean {
+  limitMember: PreviewOutputTokensMember, fixed: Readonly<Record<string, unknown>> = {}): boolean {
   const hasResponseFormat = Object.hasOwn(body, "response_format");
   const responseFormat = body.response_format;
   if (hasResponseFormat && (!reviewed.jsonObject || !isPlainObject(responseFormat)
@@ -1145,20 +1157,21 @@ function openAiBodyAccepted(body: Record<string, unknown>, reviewed: PreviewMode
   const sampling = Object.entries(reviewed.sampling ?? {});
   const hasEffort = Object.hasOwn(body, "reasoning_effort");
   const required = ["model", limitMember, "messages", ...(hasEffort ? ["reasoning_effort"] : []),
-    ...sampling.map(([key]) => key)];
+    ...sampling.map(([key]) => key), ...Object.keys(fixed)];
   return Object.keys(body).length === required.length + (hasResponseFormat ? 1 : 0) + (hasCacheMember ? 1 : 0)
     && required.every(key => Object.hasOwn(body, key))
     && effortOnMenu(hasEffort, body.reasoning_effort, reviewed)
     && sampling.every(([key, value]) => typeof body[key] === "number" && body[key] === value)
+    && Object.entries(fixed).every(([key, value]) => body[key] === value)
     && Number.isSafeInteger(body[limitMember]) && Number(body[limitMember]) >= 1 && Number(body[limitMember]) <= outputBound
     && chatMessagesAccepted(body.messages, hasCacheMember && cacheMember === "prompt_cache_options");
 }
 /**
  * The prompt-cache member each provider's gate takes (preview-models.ts `PREVIEW_PROMPT_CACHE_FORMS_BY_PROVIDER`): DeepInfra's
- * `prompt_cache_key`, NanoGPT's `prompt_cache_options`. Any other provider takes none.
+ * `prompt_cache_key`, NanoGPT's and OpenAI's `prompt_cache_options`. Any other provider takes none.
  */
 const PROMPT_CACHE_MEMBER_OF: Readonly<Partial<Record<PreviewProviderName, "prompt_cache_key" | "prompt_cache_options">>> = Object.freeze({
-  deepinfra: "prompt_cache_key", nanogpt: "prompt_cache_options"
+  deepinfra: "prompt_cache_key", nanogpt: "prompt_cache_options", openai: "prompt_cache_options"
 });
 const PROMPT_CACHE_KEY_SHAPE = new RegExp(`^[0-9a-f]{${String(PROMPT_CACHE_KEY_HEX_CHARS)}}$`, "u");
 /** `{"mode": "explicit"}` exactly: the explicit options, and the one breakpoint mark. */
@@ -1170,7 +1183,7 @@ function promptCacheMemberAccepted(member: "prompt_cache_key" | "prompt_cache_op
   return member === "prompt_cache_key" ? typeof value === "string" && PROMPT_CACHE_KEY_SHAPE.test(value) : explicitMode(value);
 }
 /**
- * The chat messages the gates take (DeepInfraProfile and NanoGptProfile body_valid): a non-empty list, each exactly {role,
+ * The chat messages the gates take (DeepInfraProfile, NanoGptProfile and OpenAiProfile body_valid): a non-empty list, each exactly {role,
  * content} with a system, user or assistant role and a text content; with explicit mode (`marked`), the FIRST message may
  * instead be the system message as exactly two text parts that are not only whitespace, the first exactly {type, text,
  * prompt_cache_breakpoint: {"mode": "explicit"}}, the second exactly {type, text}.
@@ -1264,7 +1277,8 @@ function carriesKeyHeader(headers: RequestInit["headers"]): boolean {
 /**
  * Contract A §2/§3, PR B: the one fetch the preview's provider calls and probes go through. It
  * routes by the EXACT call URL to that provider's gate (DeepInfra chat completions to the DeepInfra
- * gate, Anthropic Messages to the Anthropic gate, NanoGPT chat completions to the NanoGPT gate), so a call can only ever reach its own provider's socket. It sends only a body that
+ * gate, Anthropic Messages to the Anthropic gate, NanoGPT chat completions to the NanoGPT gate, OpenAI's chat completions to the OpenAI
+ * gate), so a call can only ever reach its own provider's socket. It sends only a body that
  * gate accepts for that body's reviewed row of THAT provider (exact keys, the row's effort and JSON switches and its reviewed sampling, at most 256 KiB for a standard call and 1 MiB
  * for a final writer (LG-B), with 1 <= max_tokens <= that tier's bound), never a key header, and reserves at that row's price (an Anthropic body carrying the one cache
  * mark: its input at the step's 5-minute cache-write price, 2026-10-12).
@@ -1284,7 +1298,8 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
     if (url === PREVIEW_ANTHROPIC_COUNT_TOKENS_URL) return previewGuardedCount(byProvider, init);
     const provider: PreviewProviderName | undefined = url === `${PREVIEW_DEEPINFRA_BASE_URL}/chat/completions` ? "deepinfra"
       : url === PREVIEW_ANTHROPIC_MESSAGES_URL ? "anthropic"
-      : url === PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL ? "nanogpt" : undefined;
+      : url === PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL ? "nanogpt"
+      : url === OPENAI_CHAT_COMPLETIONS_URL ? "openai" : undefined;
     if (provider === undefined || init?.method !== "POST" || typeof init.body !== "string"
       || Buffer.byteLength(init.body, "utf8") > PREVIEW_CALL_TIER_LIMITS.FINAL_WRITER.requestBodyMaxBytes
       || carriesKeyHeader(init.headers)) refused();
@@ -1304,6 +1319,7 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
       const outputBound = previewTierOutputBound(reviewed, tier);
       if (!(provider === "deepinfra" ? deepInfraBodyAccepted(value, reviewed, outputBound)
         : provider === "nanogpt" ? nanoGptBodyAccepted(value, reviewed, outputBound)
+        : provider === "openai" ? openAiDirectBodyAccepted(value, reviewed, outputBound)
         : anthropicBodyAccepted(value, reviewed, outputBound))) refused();
       if (port === undefined) {
         // A configured provider without its gate: nothing is reserved or sent.
@@ -1656,7 +1672,7 @@ export async function learnPreviewKeepsUntaken(ports: PreviewBudgetPorts): Promi
 }
 /**
  * PR B: one RPC port per gate this config names (DeepInfra on `budget_socket`, Anthropic on
- * `anthropic_budget_socket` and NanoGPT on `nanogpt_budget_socket` when set;
+ * `anthropic_budget_socket`, NanoGPT on `nanogpt_budget_socket` and OpenAI on `openai_budget_socket` when set;
  * Perplexity plan W2-1: the web search gate on `perplexity_budget_socket` when set).
  * The guarded fetch routes each call to its own gate's port.
  */

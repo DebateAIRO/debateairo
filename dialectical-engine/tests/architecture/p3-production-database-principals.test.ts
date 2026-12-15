@@ -4391,6 +4391,15 @@ it("discloses exactly 0272's grant and takes none back: the private copy's dig c
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
+it("0273 grants nothing and takes nothing back: CREATE OR REPLACE keeps the gate re-open door's owner and grants", async () => {
+  const SOURCE = "migrations/0273_gate_reopen_openai.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  expect([...sql.matchAll(/^(?:GRANT|REVOKE|ALTER) [^\n]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SOURCE)).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
 it("discloses no 0174 grant and records the one it takes back (0150's staff review door without a ground is no longer the runtime's)", async () => {
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const source = "migrations/0174_public_review_ungrounded_door.sql";

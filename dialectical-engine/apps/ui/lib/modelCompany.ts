@@ -15,7 +15,8 @@ export const PREVIEW_PROVIDER_REF_MODELS: Readonly<Record<string, string>> = Obj
   "preview:mimo-v2-6-pro": "XiaomiMiMo/MiMo-V2.6-Pro",
   "preview:qwen-3-8-flash": "Qwen/Qwen3.8-Flash",
   "preview:claude-haiku-5-5": "claude-haiku-5-5",
-  "preview:gpt-6-luna-nanogpt": "openai/gpt-6-luna"
+  "preview:gpt-6-luna-nanogpt": "openai/gpt-6-luna",
+  "preview:gpt-6-luna-openai": "gpt-6-luna"
 });
 
 /** A word in a ref or model id, and the company it names. The first that matches wins. */

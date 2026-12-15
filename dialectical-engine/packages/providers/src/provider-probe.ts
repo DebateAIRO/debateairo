@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { TypedDomainError, teamAlarm } from "@debateai/kernel";
 import { PROVIDER_MODEL_NAME_DIFFERS, PROVIDER_MODEL_OTHER_ANSWERED, THINKING_LEVEL_TOKEN, sameModelAsPinned } from "./index.js";
-import { PREVIEW_MAX_OUTPUT_BOUND, previewModelRow, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
+import { PREVIEW_MAX_OUTPUT_BOUND, openAiRequiredMembers, previewModelRow, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
 import type { ProviderDiscoveryTarget } from "./index.js";
 import { PROVIDER_GATE_UNAVAILABLE, PreviewUnbilledRefusal, waitBeforePreviewUnbilledResend } from "./preview-test.js";
 import {
@@ -303,7 +303,9 @@ export async function observeProviderTarget(input: Readonly<{
           messages: [{
             role: "user",
             content: PROBE_PROMPT
-          }]
+          }],
+          // OpenAI's own row: the two members its every request carries (none for any other target).
+          ...openAiRequiredMembers(input.target.baseUrl, input.target.model)
         })
       };
     }

@@ -216,7 +216,7 @@ function meta(options: Options): ReportMeta {
       + " Temperature and the answer-length limit are the tools' defaults, not the site's.",
       "Output mode: the site asks its gates for a JSON object (json_object); neither tool is given a schema here, so the answer's form rests on the prompt alone, which is the harder test.",
       "One send per call: the site, when an answer has no form or does not copy the call value, asks the same AI again with the same bytes and then a backup AI. Here every call is sent once, so the form table counts what the first answer did.",
-      "Codex's model: the trial asked for the model id the owner's Codex sign-in lists as GPT-6-Luna; the site seats Luna through its NanoGPT gate (openai/gpt-6-luna). Same name, a different route.",
+      "Codex's model: the trial asked for the model id the owner's Codex sign-in lists as GPT-6-Luna; the site seats Luna through its OpenAI gate (gpt-6-luna, at OpenAI's own API). Same name, a different route.",
       "The dig check's calls hold made-up rows built with the site's own functions; the site's callChars split never comes into play (each kind fits one call)."
     ])
   });

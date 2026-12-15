@@ -266,6 +266,28 @@ class RelayTestCase(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("GATE_RELAY_GATE_MISSING:nanogpt", text)
 
+    def test_the_openai_gate_is_relayed_only_when_named(self):
+        # A practice whose line-up seats an AI on the OpenAI gate needs that gate's own socket too, beside NanoGPT's if named.
+        self.start_relay()
+        self.assertFalse(os.path.lexists(self.relay_path("openai")))
+        self._stop_servers()
+        self._servers.clear()
+        ogate_path = os.path.join(self.tmp, "og.sock")
+        ogate = FakeGate(ogate_path)
+        self.addCleanup(ogate.close)
+        ngate_path = os.path.join(self.tmp, "ng.sock")
+        ngate = FakeGate(ngate_path)
+        self.addCleanup(ngate.close)
+        self.start_relay(openai_gate=ogate_path, nanogpt_gate=ngate_path)
+        self.assertEqual(exchange(self.relay_path("openai"), b"hello-openai"), b"ECHO:hello-openai")
+        self.assertEqual(exchange(self.relay_path("nanogpt"), b"hello-nanogpt"), b"ECHO:hello-nanogpt")
+        self.assertTrue(self.has_event("open", socket="openai"))
+        self.assertTrue(self.has_event("start", listen=["deepinfra", "anthropic", "nanogpt", "openai"]))
+        self.assertEqual([ogate.accepted, ngate.accepted], [1, 1])
+        code, text = self.run_main(self.main_argv() + ["--openai-gate", os.path.join(self.tmp, "missing.sock")])
+        self.assertEqual(code, 2)
+        self.assertIn("GATE_RELAY_GATE_MISSING:openai", text)
+
     def test_the_removed_amazon_gate_flag_is_refused(self):
         # The Amazon Bedrock gate was removed: its flag is an unknown argument, never a silent extra socket.
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:

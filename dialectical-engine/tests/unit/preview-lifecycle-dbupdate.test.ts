@@ -224,7 +224,7 @@ function world(): string {
   const script = (name: string, lines: string[]) => { writeFileSync(join(w, 'bin', name), ['#!/bin/bash', `WORLD='${w}'`, ...lines, ''].join('\n')); chmodSync(join(w, 'bin', name), 0o755); };
   writeFileSync(join(w, 'names.sh'), [
     `WORLD='${w}'; M=$WORLD/main-site; API=api; WEB=web; RUN=runner; KEY=rX-key; RF=$WORLD/runner.env`,
-    'GD=x; PD=x; GAN=x; PAN=x; GPX=x; PPX=x; GNG=x; PNG=x',
+    'GD=x; PD=x; GAN=x; PAN=x; GPX=x; PPX=x; GNG=x; PNG=x; GOA=x; POA=x',
     'pgup() { [ "$(cat "$WORLD/units/debateai-preview-postgresql")" = active ]; }',
     'psqlq() { pgup || return 1; case "$1" in',
     '  "SHOW server_version") echo "$(cat "$WORLD/pg/running") (Ubuntu $(cat "$WORLD/pg/package"))";;',

@@ -1,7 +1,7 @@
 /**
  * The "not served to us" seating rule: a reviewed row its provider does not serve to the site's account (`notServedToUs`)
  * may not be seated by a new settings version, check-version names a version that seats it, and the providers page leaves
- * its company out. No real row carries the mark now, so these tests add one made-up marked row to the reviewed rows (the
+ * its company out. One real row carries the mark (NanoGPT's GPT-6 Luna); these tests add one made-up marked row to the reviewed rows (the
  * rows module is replaced for every importer, the providers package's own files included) and walk each path that reads
  * the mark: the line-up rule, the answer-seat rule (providers and the publish kit), check-version's code and its step, and
  * the providers page. Each assertion fails if its function stops finding the marked row.
@@ -129,13 +129,17 @@ describe("check-version names a version that seats it", () => {
 });
 
 describe("the providers page leaves out a target that is exactly the marked row", () => {
-  it("its company is not answered for it, and still is for another of its targets", () => {
+  it("its company is not answered for it, and another company's target beside it still is", () => {
+    // NanoGPT's own GPT-6 Luna carries the mark too (the site calls that model at OpenAI), so no NanoGPT target counts.
     const luna = previewTargetJsonRow("preview:gpt-6-luna-nanogpt");
+    const openai = previewTargetJsonRow("preview:gpt-6-luna-openai");
     const lunaOnly = parseProviderDiscoveryTargets(JSON.stringify([luna]), configured(["preview:gpt-6-luna-nanogpt"]));
     const markedOnly = parseProviderDiscoveryTargets(JSON.stringify([MARKED_TARGET]), configured([MARKED_REF]));
     const both = parseProviderDiscoveryTargets(JSON.stringify([luna, MARKED_TARGET]), configured(["preview:gpt-6-luna-nanogpt", MARKED_REF]));
+    const withOpenAi = parseProviderDiscoveryTargets(JSON.stringify([openai, MARKED_TARGET]), configured(["preview:gpt-6-luna-openai", MARKED_REF]));
     expect(providerCompaniesOfTargets(markedOnly)).toEqual([]);
-    expect(providerCompaniesOfTargets(lunaOnly)).toEqual(["nanogpt"]);
-    expect(providerCompaniesOfTargets(both)).toEqual(["nanogpt"]);
+    expect(providerCompaniesOfTargets(lunaOnly)).toEqual([]);
+    expect(providerCompaniesOfTargets(both)).toEqual([]);
+    expect(providerCompaniesOfTargets(withOpenAi)).toEqual(["openai"]);
   });
 });
