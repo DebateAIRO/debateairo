@@ -130,7 +130,7 @@ if the server shows something else.
 | Part | What | The site | The way back |
 |---|---|---|---|
 | 1 | before the upload: the companies, DNS, mail, old debates, your numbers; the preparation (1.8): the checks, the staging, the practice | unchanged | nothing to undo |
-| 2 | the upload day, every lock closed: the gates, the checks, your yes, the downtime, the proofs after it (the step before Start goes on) | the release guide's downtime | the release guide's way back, and part 2's repair map |
+| 2 | the upload day, every lock closed: the gates, the checks, your yes, the downtime, the proofs after it (the step before Start goes on, when you chose it) | the release guide's downtime | the release guide's way back, and part 2's repair map |
 | 3 | your sandbox payment test, on the test name, behind the password | unchanged | close the sandbox records |
 | 4 | mail: allow-list on the new path, then open | password on | MAIL_CLOSE |
 | 5 | the main name, and your staff key on it (5.7) | password on | NAME5 |
@@ -147,9 +147,9 @@ if the server shows something else.
 
 **The upload day, and the days after.** Part 1 ends with the preparation (1.8): the server's names and staging, the
 practice, and the checks that need no downtime. It runs the day before the upload, or earlier on the upload day
-itself. One test debate after the switch serves both SB13b and the proof of the step before Start. Parts 2 to 5, up to and including the review window (5.8), fit in the upload day: the upload, your
-sandbox test, mail, the name, your staff key there (5.7) and the window. The upload switches the step before Start on
-(part 2). The gate steps every upload keeps are LUNAROW, before the practice (1.8), and in part 2 (GATES4 before SB3,
+itself. One test debate after the switch serves both SB13b and, when it is on, the proof of the step before Start. Parts 2 to 5, up to and including the review window (5.8), fit in the upload day: the upload, your
+sandbox test, mail, the name, your staff key there (5.7) and the window. The upload that you choose for it switches
+the step before Start on (part 2). The gate steps every upload keeps are LUNAROW, before the practice (1.8), and in part 2 (GATES4 before SB3,
 the tools' review at SB4, BEDROCK_ENV after DR1 and the proof and fence steps, then RETIRED_ENV, and GATEREADY,
 GATELIVE, AMAZONROWS and REMOVALSCHECK before your yes). RETIRED_ENV and REMOVALSCHECK are not gate steps: they come
 with the upload that removes the retired steps' settings, and every upload after it keeps them (the release guide's
@@ -774,7 +774,8 @@ On any other last line, run nothing more, and ask. With publishing on (5.9), run
 SB1: this upload's cold copy holds the database only, not the keys of the public debates (5.9a).
 
 The practice spends from the gates' daily pots (a day is a Bucharest day). On the same day, the practice and the test
-debate after the switch (part 2: it serves both SB13b and the proof of the step before Start) share the same pots.
+debate after the switch (part 2: it serves both SB13b and, when it is on, the proof of the step before Start) share the
+same pots.
 POTS (step 9) and the gates' own refusals say whether room is left. A test debate refused for lack of room waits for
 the next day: the site is up and correct meanwhile, and only that proof waits. Each legal text's day follows its own
 rule in every case (step 3, and the release guide's section "The legal texts' day"): one the live site already carries
@@ -890,15 +891,17 @@ step"), not with `nohup`: a closed window would stop them half way, and A3 then 
 changes nothing live.
 
 **8. SHAPEON: the row of the step before Start** (the release guide's section "The step before Start, switched on in
-the upload"). It reads the live settings version's debate-shape row and checks what the step needs: the row switched
+the upload"). Only when the upload switches the step before Start on (your choice); it reads the live settings version's debate-shape row and checks what the step needs: the row switched
 on, the engine row in force, two models or more on each plan's line-up and no Luna there, and no scorecard row. It adds
 only the start values, taken from this release's own code, and proves that nothing else changed. It writes two
 one-line files into the upload's archive folder: `shape-on.json`, the row SB3 publishes on the upload day, and
 `shape-base.json`, the row as it is today (the step's own way back), plus a copy of `shape-on.json` for the practice.
 Expect a line like `shape row: base <n> bytes, with the start step <m> bytes; only startStep added; the release's
 parser: accepted`, then `SHAPEON_DONE`. On `SHAPEON_NOT_DONE`, its line names what is missing: ask. Nothing changed.
+On another upload, skip it (`carries startStep already` is then no stop).
 
-**9. POTS: do four Anthropic calls at once fit, and the NanoGPT gate's room** (same section). It only reads. Expect
+**9. POTS: do four Anthropic calls at once fit, and the NanoGPT gate's room** (same section). Only on the upload that
+switches the step before Start on, with SHAPEON; on another upload, skip it. It only reads. Expect
 the Anthropic gate's GO as it is, as one JSON line:
 `Anthropic GO now: {"provider":"anthropic","max_concurrent_calls":2,"max_final_writer_calls":1}`, then the other pots,
 the room they leave for the NanoGPT pot and the smallest NanoGPT pots (on your screen only), the line `four calls at once fit the Anthropic pot: yes`, then `POTS_DONE`.
@@ -970,12 +973,14 @@ live there), with the practice guide's steps, in this order:
 - Mac: the line-up file, then `formats` with it, as SB2 says. Expect `PRACTICE_VERDICT PASS`.
 - Before each of the debate runs below: S-3 again on the server (a fresh gate status), and its copy down again, as SB2
   says.
-- Mac: SB2's debate with the row (`--shape-policy "$P/shape-on.json"`). Expect `PRACTICE_VERDICT PASS` (or
+- Mac: SB2's debate with the row (`--shape-policy "$P/shape-on.json"`), on the upload that switches the step before
+  Start on; on another upload, SB2's debate without it. Expect `PRACTICE_VERDICT PASS` (or
   `PASS_WITH_WARNINGS`). Its line `practising on this code's next version` lists the rows the next version changes
-  and adds: they must be the ones SB3 publishes on the upload day, `debateShapePolicy` among them. Luna sits out.
-- Mac: SB2's run with the step before Start on the Free plan (three paths). Expect `PRACTICE_VERDICT PASS`, and one
+  and adds: they must be the ones SB3 publishes on the upload day (`debateShapePolicy` among them only on that
+  upload). Luna sits out.
+- Mac, only on that upload: SB2's run with the step before Start on the Free plan (three paths). Expect `PRACTICE_VERDICT PASS`, and one
   `PRE_START` line in `$P/start-month/start-month.jsonl` (read it on your screen: it holds amounts).
-- Mac: SB2's run on the Plus plan (five paths), only when the practice's `settings.env` names
+- Mac, only on that upload: SB2's run on the Plus plan (five paths), only when the practice's `settings.env` names
   `perplexity_budget_socket`. Expect `PRACTICE_VERDICT PASS`.
 - Then S-7, on both sides: the relay stopped, and both gates still active (its two status lines are on your screen
   only).
@@ -1014,14 +1019,16 @@ DR6), and the checks after it. Do not restate or change the recipe. Every lock s
 release's own files: a release older than this code refuses a key it does not know, and a way back starts it from its
 own files.
 
-**The step before Start is switched on in this upload.** From DR6 on, a signed-in person who asks a question sees,
+**The step before Start: only on the upload that switches it on (your choice).** SHAPEON in the preparation (1.8,
+step 8) tells you where it stands: `SHAPEON_DONE` means the live row lacks it; `SHAPEON_NOT_DONE: … carries startStep
+already` means it is on already. On any other upload leave `STARTSTEP` empty, move SHAPEON's `shape-on.json` aside if
+it ran, and read this paragraph, POTS's four calls and step 26's card as not this upload's. On that upload: from DR6 on, a signed-in person who asks a question sees,
 after **Next** (Mai departe), a card **What we'll look into** (Ce vom cerceta): the AIs suggest paths to look into, the
 person picks, then presses **Start investigating** (Începeți investigația). The settings version this upload publishes
 carries the step: SHAPEON (1.8) built its row from the live row with only the start values added, and SB3 publishes
 it. What that means today:
 - At SB3, and when you read the delta (step 6), `debateShapePolicy` is among the changed rows, and A9's watch line
-  names it. That is expected this once: the change is your choice. This release's own code moves two more watched
-  rows, `admissionPolicy` and `billingPolicy`; step 6 says what each must show.
+  names it. That is expected this once: the change is your choice. Step 6 says what the watch line must show.
 - In piece 1 the Anthropic gate goes from two calls at once to four (POTS said in the preparation whether its pot carries
   them).
 - After DR6 come three proofs: STEPCHECK, a team member's test debate through the step, and STEPPROOF (steps 24 to
@@ -1048,11 +1055,11 @@ text under that step, or the repair map (after step 23), or ask. Never put a `.b
 ### 2.1 Before the downtime (the site is up)
 
 **1. The texts' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version
-the live site already carries must show its live day (in this upload neither text: both are new), and a new
-version must show today (in this upload the Terms 1.0 and the Privacy Policy 1.0; the release guide's section "The legal texts' day",
-`deploy/preview-release/v1/README.md`). If a line shows another day, stop before piece 1 and ask. PRECHECK (step 14)
-reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.0, new in this release,
-takes <today>` and `legal day: privacy-policy 1.0, new in this release, takes <today>`. Its `legal-date`
+the live site already carries must show its live day, and a new version must show today (the release guide's section
+"The legal texts' day", `deploy/preview-release/v1/README.md`). If a line shows another day, stop before piece 1 and
+ask. PRECHECK (step 14) reads both texts by the same rule. It prints one `legal day:` line per text:
+`new in this release, takes <today>` for a version this upload adds, and the live day for one the site already
+carries. Its `legal-date`
 subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide's
 section says how).
 
@@ -1099,7 +1106,7 @@ guide's "The way back" in that section). Between here and your yes, look at your
 tries. A restart for system updates is a day of its own.
 
 **5. SB3, with your numbers.** Set `STARTSTEP='yes'` at the top of SB3 only on the upload that switches the step
-before Start on (SHAPEON ran in the preparation); otherwise leave it empty. Expect the delta line with the changed rows
+before Start on (your choice; SHAPEON ran for it in the preparation); otherwise leave it empty. Expect the delta line with the changed rows
 the release guide lists for this upload ("The expected changed rows", in SB3), plus the rows of your own choices, then
 `SB3_DONE`; with `STARTSTEP='yes'`, `debate shape: only the start step added` comes first. Anything else: run nothing
 more; before your yes, SB3b sets this plan aside; ask.
@@ -1132,13 +1139,14 @@ member is a stop: SB3b sets the plan aside; ask. Note the `deltaSha256`: your ye
 - **The first run** prints the changed operator files (`LIFECYCLE_FILES`): the first 20 names, then `and <n> more`. The
   full list is on the Mac, in the upload folder:
   `git diff --name-only <OREV> <REV> -- deploy/preview-auth-dev deploy/preview-lifecycle deploy/preview-release`, where
-  `<OREV>` is the live release's commit, the names file's `OREV=` line (1.8, step 7). Review them. The same run stops
-  on `GATE_ROWS_N1` with `changed since the switch: review <digest>`: the DeepInfra and Anthropic gates' files changed
-  in piece 1, and GATES4 was your review of those files. Copy that digest between the quotes of `GRR=''` at the top of
-  SB4. SB4 knows only those two gates; GATES4 is the review of the Perplexity and the NanoGPT gates' files. The first
-  run's last line must be `SB4_NOT_DONE: DRAINED_PATH, and BAD too: <names>: …`, with `GATE_ROWS_N1` and
-  `LIFECYCLE_FILES` as the only names. Any other name there: stop and ask.
-- **The second run**, with `GRR` filled in and `LIFE=yes`, prints `changed (reviewed): <n> files`, and its last line
+  `<OREV>` is the live release's commit, the names file's `OREV=` line (1.8, step 7). Review them. When piece 1 ran
+  (step 3), the same run stops on `GATE_ROWS_N1` with `changed since the switch: review <digest>`: the DeepInfra and
+  Anthropic gates' files changed in piece 1, and GATES4 was your review of those files. Copy that digest between the
+  quotes of `GRR=''` at the top of SB4. SB4 knows only those two gates; GATES4 is the review of the other gates' files.
+  The first run's last line must be `SB4_NOT_DONE: DRAINED_PATH, and BAD too: <names>: …`, with `GATE_ROWS_N1` and
+  `LIFECYCLE_FILES` as the only names (without piece 1, only `LIFECYCLE_FILES`; then `GRR` stays empty). Any other name
+  there: stop and ask.
+- **The second run**, with `GRR` filled in (when piece 1 ran) and `LIFE=yes`, prints `changed (reviewed): <n> files`, and its last line
   must be `SB4_NOT_DONE: DRAINED_PATH (expected on a drained upload): no other check is BAD: use "Drained upload on
   the template layout"`. That is the one expected `_NOT_DONE` of the day: go on.
 
@@ -1293,7 +1301,8 @@ the commit with its release key), it names:
 - `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`;
 - the `deltaSha256` you noted (step 6), and, on the upload that switches the step before Start on, that its
   `debateShapePolicy` change switches it on;
-- the Anthropic gate's calls at once after piece 1: four (or two, if POTS said `no` and you chose two);
+- on the upload that switches the step before Start on, the Anthropic gate's calls at once after piece 1: four (or
+  two, if POTS said `no` and you chose two);
 - the UNFINISHED count, for example "UNFINISHED: 37";
 - your numbers, when `NEWNUM` is not empty (step 5).
 
@@ -1391,7 +1400,9 @@ WB4 takes the word `drained` as its argument: save it as the step file and start
 
 **24. STEPCHECK** (the release guide's "The step before Start, switched on in the upload"), first after `DR6_DONE`. It
 reads the active settings version's row (the step is in it, and on), the engine row, the line-ups (two models or more,
-no Luna), the database step of the charges before Start, then runs the settings check of the active version. Expect
+no Luna), the database step of the charges before Start, then runs the settings check of the active version. When
+the step is off and you did not switch it on in this upload, skip STEPCHECK and STEPPROOF (step 28); step 26's debate
+still serves SB13b, without the card. Expect
 `the step can run on every plan, and one widest debate fits each gate's daily pot`, then `STEPCHECK_DONE`.
 - `STEPCHECK_NOT_DONE: the step is in the row but <codes>: …` names codes of two kinds:
   - `START_STEP_UNREACHABLE:<plan>:…` (for example `…:ONE_MAKER`): the step is off for that plan, and the site works
@@ -1413,18 +1424,21 @@ initialises nothing, and AFTERDR6 asks for `1` only when H11 step 2 ran in this 
 `old release: RETIRED`, `boot target: the new pair`, the runner's line, then `AFTERDR6_DONE`. On `AFTERDR6_NOT_DONE`:
 ask.
 
-**26. The test debate, through the step.** One debate serves both SB13b and the proof of the step. A team member (or
+**26. The test debate, through the step when it is on.** One debate serves both SB13b and, when the step is on, the
+proof of the step. A team member (or
 you), with a team account, behind the site password (asks are closed, so only the team can ask): sign in, open the
-page to ask a question (`/debates`), type a question, press **Next** (Mai departe). The card **What we'll look into** (Ce
+page to ask a question (`/debates`), type a question, press **Next** (Mai departe). When the step is on, the card **What we'll look into** (Ce
 vom cerceta) must appear, with paths the AIs suggest. Keep the paths it picked, or pick others, press **Start
 investigating** (Începeți investigația), and wait until the 5-second **Undo** (Anulați) has passed. The debate's page
-opens. Note its id: the last part of its address (`/debates/<id>`). No card after **Next**: go on with step 27, then
-ask (STEPCHECK and STEPPROOF say why).
+opens. Note its id: the last part of its address (`/debates/<id>`). The step on and no card after **Next**: go on with
+step 27, then ask (STEPCHECK and STEPPROOF say why). The step off: the debate starts without the card; go on with step
+27.
 
 **27. SB13b.** Expect `SB13B_DONE`. A line that says the debate is still READY: run SB13b again in a minute.
 `SB13B_NOT_DONE: the test debate FAILED: ask`: ask.
 
-**28. STEPPROOF** (same section as STEPCHECK), with the debate's id from step 26 in its `RID=''` line. It only reads.
+**28. STEPPROOF** (same section as STEPCHECK), only when the step is on (step 24 says when to skip it), with the
+debate's id from step 26 in its `RID=''` line. It only reads.
 Expect `start paths: MENU width <w> paths <n>`, then `STEPPROOF_DONE`. `STEPPROOF_NOT_DONE: the test debate did not go
 through the step: ask`: the site works; ask.
 

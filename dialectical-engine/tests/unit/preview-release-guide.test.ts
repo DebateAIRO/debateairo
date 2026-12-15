@@ -1203,14 +1203,14 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     expect(runbook).toContain("grep -Ho 'Version [0-9.]* · Effective [0-9]* [A-Za-z]* 20[0-9]*' apps/ui/legal/en/terms-of-service.md apps/ui/legal/en/privacy-policy.md");
     expect(runbook).toContain('The same version must show the same day. A newer version must show the upload day.');
     expect(runbook).toContain('`Legal texts: ready for release.` with each text\'s day right (its live day for a version the site carries, the upload day for a new one: the release guide\'s section "The legal texts\' day")');
-    expect(runbook).toContain('**1. The texts\' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version the live site already carries must show its live day (in this upload neither text: both are new), and a new version must show today (in this upload the Terms 1.0 and the Privacy Policy 1.0; the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`).');
-    // PRECHECK reads each text by its own rule, and the runbook quotes the two lines it prints for this upload.
+    expect(runbook).toContain('**1. The texts\' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version the live site already carries must show its live day, and a new version must show today (the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`).');
+    // PRECHECK reads each text by its own rule, and the runbook says which line it prints for each kind of version.
     const precheck = scriptOf('PRECHECK').lines;
     expect(precheck).toContain('for KT in TERMS:terms-of-service PRIVACY:privacy-policy; do');
     expect(precheck.join('\n')).toContain('echo "legal day: $T ${V:-unread}, in the live release, keeps ${WANT:-unread}"');
     expect(precheck.join('\n')).toContain('echo "legal day: $T ${V:-unread}, new in this release, takes $DAY"');
     expect(guide).not.toContain('for T in terms-of-service privacy-policy; do grep -qF "Effective $DAY "');
-    expect(runbook).toContain('PRECHECK (step 14) reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.0, new in this release, takes <today>` and `legal day: privacy-policy 1.0, new in this release, takes <today>`. Its `legal-date` subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide\'s section says how).');
+    expect(runbook).toContain('PRECHECK (step 14) reads both texts by the same rule. It prints one `legal day:` line per text: `new in this release, takes <today>` for a version this upload adds, and the live day for one the site already carries. Its `legal-date` subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide\'s section says how).');
     for (const gone of ['still asks both texts to take effect today', 'Ask before the upload day how that is settled', 'as both do today']) expect(runbook, gone).not.toContain(gone);
     // The versions the runbook names for this upload are the ones in the texts.
     expect(read('apps/ui/legal/en/terms-of-service.md')).toMatch(/Version 1\.0 · Effective /u);
@@ -2972,11 +2972,25 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
       '(LATELINES for a missing proof or fence line; FENCEDIR for the fence folder; RETIRED_ENV, then REMOVALSCHECK, for the retired steps\' lines in the new runner file), then DR6 again.'])
       expect(flatGuide, text).toContain(text);
     // SB3 and the watch line: what to compare with on any upload, the 2 November rows kept as that upload's.
-    for (const text of ['Set `STARTSTEP=\'yes\'` at the top of SB3 only on the upload that switches the step before Start on (SHAPEON ran in the preparation); otherwise leave it empty.',
+    for (const text of ['Set `STARTSTEP=\'yes\'` at the top of SB3 only on the upload that switches the step before Start on (your choice; SHAPEON ran for it in the preparation); otherwise leave it empty.',
       'The watch line must name exactly the rows SB3\'s `watched row …` lines named, and each must change only as the release guide\'s "The watched rows, in words" says for the upload from the running release, or as your own choices make it (`STARTSTEP`, `NEWNUM`, `LIMITS`). When neither names a watched row, the watch line is `WATCH_LIST_ABSENT`.',
       'On the upload that switched the step before Start on (from the release of 2 November), it was `STOP: admissionPolicy billingPolicy debateShapePolicy`'])
       expect(flatSite, text).toContain(text);
     expect(flatSite).not.toContain('On this upload the watch line must be');
+    // The step before Start is a choice of one upload: the opening, SHAPEON, POTS, STEPCHECK, the test debate and STEPPROOF say so.
+    for (const text of ['**The step before Start: only on the upload that switches it on (your choice).** SHAPEON in the preparation (1.8, step 8) tells you where it stands',
+      'On any other upload leave `STARTSTEP` empty, move SHAPEON\'s `shape-on.json` aside if it ran, and read this paragraph, POTS\'s four calls and step 26\'s card as not this upload\'s. On that upload: from DR6 on,',
+      'Step 6 says what the watch line must show.',
+      'Only when the upload switches the step before Start on (your choice); it reads the live settings version\'s debate-shape row',
+      'On another upload, skip it (`carries startStep already` is then no stop).',
+      'Only on the upload that switches the step before Start on, with SHAPEON; on another upload, skip it.',
+      'When the step is off and you did not switch it on in this upload, skip STEPCHECK and STEPPROOF (step 28); step 26\'s debate still serves SB13b, without the card.',
+      'When the step is on, the card **What we\'ll look into** (Ce vom cerceta) must appear',
+      '**28. STEPPROOF** (same section as STEPCHECK), only when the step is on (step 24 says when to skip it)',
+      'with `GATE_ROWS_N1` and `LIFECYCLE_FILES` as the only names (without piece 1, only `LIFECYCLE_FILES`; then `GRR` stays empty).'])
+      expect(flatSite, text).toContain(text);
+    for (const gone of ['**The step before Start is switched on in this upload.**', 'This release\'s own code moves two more watched rows', 'in this upload the Terms 1.0 and the Privacy Policy 1.0'])
+      expect(flatSite, gone).not.toContain(gone);
     expect(flatGuide).toContain('Those three, changed in exactly that way, were expected on that upload (from the release of 2 November).');
     expect(flatGuide).toContain('Another change in the same upload that moves a watched row names it here, with how it changes.');
     // What the env part counts is said as narrowly as it reads.
