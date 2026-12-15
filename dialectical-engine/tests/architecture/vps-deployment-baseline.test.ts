@@ -1335,9 +1335,10 @@ describe("VPS baseline: runbook and environment templates", () => {
       // The settings register on this host, and the rows a hosted start-up refuses without.
       "### Publishing the settings register on this host", "costEnvelopePolicy", "admissionPolicy",
       "configuredProviderSet",
-      // Task 14b: the hosted publish command, inside the migrator window, and its not-ready line.
-      "pnpm register:publish-hosted --dry-run --file /etc/debateai/register/hosted-register.json",
-      "pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json",
+      // Task 14b: the hosted publish command, which ran inside the migrator window, and its not-ready line, kept as a
+      // record: the command is removed, so its lines are commented out.
+      "# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --dry-run --file /etc/debateai/register/hosted-register.json",
+      "# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json",
       "HOSTED_REGISTER_NOT_BOOT_READY", "HOSTED_REGISTER_MAKER_CAPABILITY_INSUFFICIENT",
       "development-source-refs",
       // Rehearsals as runbook steps.
@@ -1357,13 +1358,39 @@ describe("VPS baseline: runbook and environment templates", () => {
       "Account deletion does not erase the account's support conversations"]) {
       expect(readme, stale).not.toContain(stale);
     }
-    // The first publication runs inside the migrator window: after the principals, before it closes.
-    const publish = readme.indexOf("pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json");
+    // The first publication ran inside the migrator window: after the principals, before it closes.
+    const publish = readme.indexOf("# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json");
     expect(publish).toBeGreaterThan(readme.indexOf("pnpm db:provision-principals"));
     expect(publish).toBeLessThan(readme.indexOf("ALTER ROLE debateai_prod_migrator PASSWORD NULL"));
   });
 
   /** Constraint 10, over the whole runbook now rather than one section. */
+  /**
+   * The direct-key publishing kit is removed: `pnpm register:publish-hosted` and `pnpm hosted:publish-provider-set` no
+   * longer exist. The guides keep the steps that ran them as a record, so a person who pastes a block must never run
+   * either, and the guides must say why before the first such step.
+   */
+  it("README and the register README never offer a removed publish command as a command to run", () => {
+    const packageJson = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+    for (const script of ["register:publish-hosted", "hosted:publish-provider-set"]) {
+      expect(packageJson.scripts, script).not.toHaveProperty(script);
+    }
+    for (const path of ["deploy/vps/README.md", "deploy/vps/register/README.md"]) {
+      const text = read(path);
+      const blocks = [...text.matchAll(/```sh\n([\s\S]*?)```/gu)].map((match) => match[1]!);
+      const runs = blocks.flatMap((block) => block.split("\n"))
+        .filter((line) => /register:publish-hosted|hosted:publish-provider-set/u.test(line));
+      expect(runs.length, path).toBeGreaterThan(0);
+      for (const line of runs) expect(line, `${path}: ${line}`).toMatch(/^# Removed, see the notice at the top of this (guide|file): /u);
+    }
+    const readme = read("deploy/vps/README.md");
+    const notice = readme.indexOf("**The settings publication commands of this guide are removed.**");
+    expect(notice).toBeGreaterThan(0);
+    expect(notice).toBeLessThan(readme.indexOf("register:publish-hosted --dry-run"));
+    expect(readme).toContain("the live site publishes its settings with publish kit v3");
+    expect(read("deploy/vps/register/README.md")).toContain("**That command is removed**");
+  });
+
   it("README: every fenced block is a paste-safe sh block or an explicit text block", () => {
     const readme = read("deploy/vps/README.md");
     const fences = [...readme.matchAll(/^```(\S*)$/gmu)].map((match) => match[1]);
