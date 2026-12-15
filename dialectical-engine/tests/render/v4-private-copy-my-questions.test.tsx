@@ -221,14 +221,16 @@ describe("the person's private copies in My questions", () => {
     expect(lines).toEqual([["Closed. It will be deleted on 31 January 2027."], []]);
   });
 
-  it("closed for good without a day: today's closed line", async () => {
+  it("closed for good without a day: one short closed line, not the page's long sentence", async () => {
     reads.copies = vi.fn(async () => {
       const listed = await listIn("CLOSED_AND_CHANGED")() as { copies: Record<string, unknown>[]; more: boolean };
       const { delete_on: _day, closed_at: _at, ...closed } = listed.copies[0]!;
       return { ...listed, copies: [closed] };
     });
     await mount();
-    expect(cards()[0]!.querySelector("[data-private-copy-card-state]")!.textContent).toBe(EN["v4.privateCopy.takenDown"]);
+    // One short line on the card, never the closed page's long sentence.
+    expect(cards()[0]!.querySelector("[data-private-copy-card-state]")!.textContent).toBe("Closed. The public debate was taken off the site.");
+    expect(cards()[0]!.textContent).not.toContain(EN["v4.privateCopy.takenDown"]);
   });
 
   it("the website's switch off: no request, no line, the page as today", async () => {

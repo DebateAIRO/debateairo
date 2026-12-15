@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
-import { AskRoomResponseSchema, TypicalShareSchema } from "@debateai/contract";
+import { AskRoomResponseSchema, TypicalShareSchema, ReadyMinutesSchema, StartStepRoomSchema } from "@debateai/contract";
 import type { PersonWindow, RunSettingsClass, TypicalCostEstimator, TypicalRunClass } from "@debateai/budget";
 import type { InternalGrant } from "@debateai/kernel";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, type DebateShapePolicy } from "@debateai/register";
@@ -282,5 +282,30 @@ describe("GET /v1/asks/room carries the typical shares", () => {
     expect(AskRoomResponseSchema.safeParse({ ...fits, start_typical_share: share, dig_share_percent: 10 }).success).toBe(false);
     expect(AskRoomResponseSchema.safeParse({ ...fits, dig_typical_share: share, start_share_percent: 10 }).success).toBe(false);
     expect(AskRoomResponseSchema.safeParse({ ...fits, dig_typical_share: share, dig_share_percent: 10 }).success).toBe(true);
+  });
+});
+
+describe("GET /v1/asks/room carries how long a debate usually takes (finding 22, design C)", () => {
+  it("one entry per path count inside the start step, in whole minutes; a width not measured is null", async () => {
+    const body = await readBody(ROOM_URL, (question) => Object.freeze({ ...FITS,
+      startReadyByPaths: Array.from({ length: question.start!.maxPaths }, (_, index) => index === 0 ? null
+        : { lowMinutes: index + 1, highMinutes: 2 * (index + 1), measuredRuns: 5 }) }));
+    expect((body.start_step as Record<string, unknown>).ready_minutes_by_paths)
+      .toEqual([null, ...[2, 3, 4, 5, 6, 7].map((paths) => ({ low: paths, high: 2 * paths }))]);
+  });
+
+  it("none when the room gives none", async () => {
+    const body = await readBody(ROOM_URL, () => Object.freeze({ ...FITS }));
+    expect(body.start_step).not.toHaveProperty("ready_minutes_by_paths");
+  });
+
+  it("the contract keeps the minutes whole: a high below its low, a minute of 0 or past six hours, one entry too few", () => {
+    expect(ReadyMinutesSchema.safeParse({ low: 4, high: 3 }).success).toBe(false);
+    expect(ReadyMinutesSchema.safeParse({ low: 0, high: 3 }).success).toBe(false);
+    expect(ReadyMinutesSchema.safeParse({ low: 4, high: 361 }).success).toBe(false);
+    expect(ReadyMinutesSchema.safeParse({ low: 4, high: 7 }).success).toBe(true);
+    const widths = { options: [1, 3], default: 3 };
+    expect(StartStepRoomSchema.safeParse({ lists: "ON", widths, ready_minutes_by_paths: [null, { low: 2, high: 4 }] }).success).toBe(false);
+    expect(StartStepRoomSchema.safeParse({ lists: "ON", widths, ready_minutes_by_paths: [null, { low: 2, high: 4 }, { low: 3, high: 6 }] }).success).toBe(true);
   });
 });

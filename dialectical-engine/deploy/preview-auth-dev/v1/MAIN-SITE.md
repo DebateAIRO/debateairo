@@ -1358,6 +1358,7 @@ show the next.
 | `pre-start-writer` | the database step that records the charges before Start | ask |
 | `preview-live-payments`, `preview-asks-open`, `saved-question-key-store` | payments, asks, or the saved questions' keys | ask |
 | a bare `PREVIEW_UI_STARTUP_REFUSED` (the website) | first the website's proof line or proof file (SB5c) | DR6AGAIN, then LATELINES, then DR6 |
+| a bare `PREVIEW_API_STARTUP_REFUSED` with no stage line, a bare `PREVIEW_RUNNER_STARTUP_REFUSED`, or a bare `PREVIEW_UI_STARTUP_REFUSED` with the proof lines in place | a line the release does not know; on a way back, for example a `PRIVATE_COPY_OFFERED` line in the old release's own file (5.12) | ask |
 | `PREVIEW_LIFECYCLE_PRESTART_REFUSED`, or any other stage | a start rule outside this table | ask |
 
 DR6AGAIN always comes first: after a refused start the new units keep trying to start by themselves for about two
@@ -5153,6 +5154,46 @@ exit 0
 Expect `the help chat is switched off …` and a `written:` line, or `… off already; nothing changed`, then
 `SUPPORTOFF_DONE`. On `the help chat is still on: ask at once`, the gate's brakes (6.5) stop it meanwhile.
 
+### 5.12 Private copies of public debates: three switches, all off
+
+**What they are.** A person who digs on a public debate may keep the dig private: it then goes on their own private
+copy of that debate, which only they see. Three programs each have a switch named `PRIVATE_COPY_OFFERED`, one line in
+each of the current release's own files: the runner's (`runner-<label>.env`: it writes a kept dig onto the copy), the
+API's (`api-<label>.env`: Start takes such a dig, and the copy's reads, its Delete and its notices work) and the
+website's (`ui-<label>.env`: it shows the box "Keep this dig private" and the copy's page). Each is off unless its line
+says `true`; a line absent or `false` is off. Today none of the files holds the line, so all three are off.
+
+**The order.** On: the runner first, then the API, then the website. The website's box needs an API that takes such a
+dig, and the API must not take one before a runner can write it. Off again: the other way round, the website first,
+then the API, then the runner. A program reads its line only when it starts, so each change needs that program
+restarted before the next one changes. A dig the API took while the runner's switch is off waits, written by nothing,
+until that switch is on again.
+
+**The one order SAME refuses.** The API on while the runner is off: Start would take, and charge, a private dig that
+no runner writes. The release guide's SAME checks refuse it, release by release, as
+`BAD ORDER_API_RUNNER_PRIVATE_COPY_OFFERED:<label>` (a line absent counts as off). Both steps between a right switch-on
+and a right switch-off pass: the runner on with the API still off, and the website on or off with either. SAME runs at
+every upload, so a release whose files break the rule stops the next upload; when you change a line by hand, run it
+yourself after each change, before that program restarts:
+`lc release-env.mjs same --labels "$LABEL" --slots "$SLOT"` (part 10).
+
+**A wrong value.** Each program refuses to start on a value other than `true` or `false`. The website's journal then
+says `PREVIEW_UI_STARTUP_REFUSED PRIVATE_COPY_OFFERED_INVALID`; the API and the runner refuse through their own
+settings check (`PREVIEW_API_STARTUP_REFUSED`, `PREVIEW_RUNNER_STARTUP_REFUSED`), without the setting's name. The
+release guide's SAME checks print `UI_PRIVATE_COPY_OFFERED:<label>` for the website's line.
+
+**Releases.** A release from before private copies refuses the name in all three programs, even as `false`: its
+API, its runner and its website let through only the settings they know, and each refuses to start with a bare
+`PREVIEW_API_STARTUP_REFUSED`, `PREVIEW_RUNNER_STARTUP_REFUSED` or `PREVIEW_UI_STARTUP_REFUSED` that does not name
+it. So the lines go only into the files of a release that knows them, never into `api.env`, `runner.env`, `ui.env` or
+an older release's file, not even "to be ready": absent is already off. Each upload derives the new release's files
+from the old one's, byte for byte, so once a release's files hold the lines every later release carries them. Never
+change one during an upload.
+
+**Before it goes on.** The release being served must carry private copies and the Terms and the Privacy Policy that
+describe them. No key, no secret and no database step is needed beyond that release's own. No step of this document
+turns the switches on yet: ask.
+
 
 ---
 
@@ -7006,6 +7047,8 @@ that service.
 | `PRODUCT_ROLE_POLICY_INVALID` | API start, stage `product-role-policy`; the next line is `PREVIEW_API_STARTUP_REFUSED` alone (this code is not printed) | the API file and the settings version it names disagree about team funding (5.7b): the version holds the funded rows and the file lacks the eight `INTERNAL_ALLOWANCE_` lines, or the file holds them and the version does not; the role row is read first, so either way it is this stage | at an upload: SB5e (it makes the new release's file say what its plan says), then the start again; otherwise FUNDCHECK (5.7b) says which side is off; ask |
 | `STAFF_ACCESS_POLICY_VARIANT_MISMATCH` | API start, stage `staff-activation`; the next line is `PREVIEW_API_STARTUP_REFUSED` alone (this code is not printed) | the staff row of the settings version is in the other variant than the API file names (funded or not), while the role row matched: a version whose three team funding rows are mixed, which no upload of this guide publishes | FUNDCHECK (5.7b); ask |
 | `PREVIEW_ORIGIN_SITE_KEY_MISMATCH` | launcher, website | the website file's Turnstile site key is not the listed one | NAME5; put the site key line back |
+| `NETOPIA_LOGO_ID_INVALID` | launcher, website | the website file's `NETOPIA_LOGO_ID` is not 1 to 12 digits | put back the file before SB5d (`ui-<label>.env.before-logo`), then SB5d again with the right id |
+| `PRIVATE_COPY_OFFERED_INVALID` | launcher, website | the website file's `PRIVATE_COPY_OFFERED` is neither `true` nor `false` (5.12) | put back the file you changed; ask |
 | `PREVIEW_PROVIDER_ORIGIN_INVALID` | the API's own guard | the API was started without the launcher on a name it does not admit (through the launcher, `PREVIEW_ORIGIN_NOT_LISTED` or `PREVIEW_MAIN_ORIGIN_NOT_HOSTED` comes first, so you will not see this code there) | ask |
 | `PREVIEW_ASKS_OPEN_TO_INVALID` | launcher, API or runner | `PREVIEW_ASKS_OPEN_TO` is not exactly `everyone`, `everyone-with-test-payments` or `everyone-with-listed-buyers`; or a release older than the one that carries 6b met `everyone-with-listed-buyers` | ASKS_CLOSE (after PWON when the site is open) |
 | `PREVIEW_ASKS_OPEN_TO_WITHOUT_PREVIEW` | launcher, API or runner | the line is set without the preview's test configuration | ASKS_CLOSE; ask |
@@ -7053,11 +7096,11 @@ that service.
 | bare `PREVIEW_API_STARTUP_REFUSED` after stage `saved-question-key-store` | API start | the saved questions' key store | ask |
 | bare `PREVIEW_API_STARTUP_REFUSED` after stage `corpus-kek`, `publication-secret-domains`, `database-roles`, `publication-key-store` or `publication-key-cleanup` | API start | publication's corpus key, its key store or its clean-up login, set up but not as the code needs (5.9) | PUBON and PUBOFF put the file before back by themselves; PUBCHECK (5.9) reads most of what the start checks; ask |
 | bare `PREVIEW_API_STARTUP_REFUSED` after stage `support-keys` | API start | the support key; with publishing on, also a corpus key that is not the API user's `0600` file of 32 bytes, or holds another key's bytes | as above |
-| bare `PREVIEW_UI_STARTUP_REFUSED` | launcher, website | in an upload, first the website file's proof line or its proof file (SB5c); otherwise a rule outside these locks | in an upload: the stage table of part 2 (DR6); otherwise put back the file you changed; ask |
-| bare `PREVIEW_API_STARTUP_REFUSED`, no stage line | launcher | a rule outside these locks, for example a stray key, or the payments line in local mode or on an older release; or a publication line the API's settings check refuses (for example `PUBLICATION_ENABLED=true` without `CONTENT_ENCRYPTION_ENABLED=true`, a key path missing, or a clean-up line equal to another login's line: PUBON checks these first) | put back the file you changed (PUBON and PUBOFF do it by themselves); ask |
+| bare `PREVIEW_UI_STARTUP_REFUSED` | launcher, website | in an upload, first the website file's proof line or its proof file (SB5c); otherwise a rule outside these locks, for example a line the release does not know (`PRIVATE_COPY_OFFERED` in the file of a release from before private copies, 5.12) | in an upload: the stage table of part 2 (DR6); otherwise put back the file you changed; ask |
+| bare `PREVIEW_API_STARTUP_REFUSED`, no stage line | launcher | a rule outside these locks, for example a stray key (`PRIVATE_COPY_OFFERED` in the file of a release from before private copies, 5.12, or a value other than `true` or `false`), or the payments line in local mode or on an older release; or a publication line the API's settings check refuses (for example `PUBLICATION_ENABLED=true` without `CONTENT_ENCRYPTION_ENABLED=true`, a key path missing, or a clean-up line equal to another login's line: PUBON checks these first) | put back the file you changed (PUBON and PUBOFF do it by themselves); ask |
 | `PREVIEW_EGRESS_REFUSED` | the egress proxy's own journal; the unit fails | a bad label in the drop-in, or both forms at once | PAY_UNDO; check the label |
 | `MODE_OTHER_ACCOUNT` | the egress proxy's journal | the mode question named another Quaderno account | PAY_EGRESS with the label of `live.lines` |
-| bare `PREVIEW_RUNNER_STARTUP_REFUSED` | launcher, runner | the runner file has no preview configuration, or no team and no asks line (`PREVIEW_RUNNER_TEAM_REQUIRED`, not printed by name) | put back the runner file; ask |
+| bare `PREVIEW_RUNNER_STARTUP_REFUSED` | launcher, runner | the runner file has no preview configuration, or no team and no asks line (`PREVIEW_RUNNER_TEAM_REQUIRED`, not printed by name); or a line the release does not know or a value its settings check refuses (`PRIVATE_COPY_OFFERED` in the file of a release from before private copies, or a value other than `true` or `false`, 5.12) | put back the runner file; ask |
 | `PREVIEW_TEAM_GATE_REFUSED` with `RUNNER_PREVIEW_OUTSIDER_CLAIM_LIVE` | runner's journal, then a bare refusal | a non-team debate still holds a live claim | wait a few minutes for the claim to lapse, then start the runner again (`systemctl start debateai-preview-runner@<label>`); ask if it refuses again |
 | `PREVIEW_TEAM_GATE_REFUSED` with `RUNNER_PREVIEW_TEAM_UNSET`, `RUNNER_PREVIEW_ACCOUNT_RULE_UNSET`, `RUNNER_STARTUP_BACKLOG_SATURATED` (more than 100 open jobs) or `RUNNER_PREVIEW_TEAM_REFUSAL_UNRECORDED` | runner's journal, then a bare refusal | the runner could not apply its start rule | ask |
 | `BAD SAME_UI_API_PUBLIC_APP_URL:<label>` | SAME | the website and API files name different names | NAME5 |
@@ -7068,6 +7111,9 @@ that service.
 | `BAD SAME_API_RUNNER_PREVIEW_TEAM_USER_IDS_JSON:<label>` | SAME | the API and runner files hold different team lines (under 6b: different lists of buyers) | ASKS_OPEN, ASKS_CLOSE and BUYERS put both files back by themselves; otherwise ask |
 | `BAD SAME_PREVIEW_TEAM_USER_IDS_JSON` | SAME, two releases | two releases hold different team lines (under 6b: the list changed during an upload) | ask before any switch |
 | `BAD SAME_API_PAYMENT_SYSTEM` | SAME, two releases | two API files name different payment systems | ask before any switch |
+| `BAD UI_NETOPIA_LOGO_ID:<label>` | SAME | the website file's `NETOPIA_LOGO_ID` is not 1 to 12 digits | put back the file before SB5d, then SB5d again with the right id |
+| `BAD UI_PRIVATE_COPY_OFFERED:<label>` | SAME | the website file's `PRIVATE_COPY_OFFERED` is neither `true` nor `false` (5.12) | put back the file you changed; ask |
+| `BAD ORDER_API_RUNNER_PRIVATE_COPY_OFFERED:<label>` | SAME | the API file's `PRIVATE_COPY_OFFERED` is `true` while the runner file's is not: Start would take and charge private digs no runner writes (5.12) | put back the API file you changed (or turn the runner's line on first), then restart the API; ask |
 | `PREVIEW_TEAM_ONLY` (HTTP 403 from `/api/v1/billing/checkout` or `/api/v1/billing/subscription/upgrade`; the order page and the Settings upgrade show "Buying a plan is open only to invited accounts for now. You can keep using the Free plan.") | per request, the API | an account the buyer rule does not admit tried to buy or upgrade a plan: with asks closed, an account not on the team (on NETOPIA's sandbox too, with the release that carries 6b); under `everyone-with-listed-buyers` (6b, 8.1b), an account not on the list. Nothing was charged or written, and no NETOPIA page opened | expected; pay with a team account; under 6b or 8.1b, allow the account on the Team page if it may buy (6b.3; BUYERS on a release before the Team page's list); with real payments and asks closed, open asks (part 8) |
 | `PREVIEW_BUYERS_UNAVAILABLE` (HTTP 503 from the same two addresses; the page shows "Something went wrong. Please try again."; the API's journal holds `{"event":"api.preview.buyer_check_unavailable"}`) | per request, the API | under `everyone-with-listed-buyers` (6b, 8.1b), an account not on the team line tried to buy, and the API could not read the Team page's list within 3 seconds (the database did not answer, or the API's login may not read it). It refuses rather than guess: nothing was charged or written, and no NETOPIA page opened; the team line still buys | OPENCHECK (6b.4) counts it; if it comes back, ask |
 | `PREVIEW_MAIL_REFUSED` (and the API's `AUTH_MAIL_DELIVERY_FAILED … code=SENDMAIL_EXIT_1`) | per mail, the mail program | one mail was refused by the plan's rules (in allow-list mode: an address not on the list); with a correct plan, on every mail: the mail program ran out of time before it handed the mail on | expected in allow-list mode for other addresses; otherwise ask before MAIL_CLOSE (4.2) |

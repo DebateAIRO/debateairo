@@ -7,9 +7,10 @@ import { isSingleDeliverableRecipient, type TemplatedMailChannel } from "./mail-
  * when a team review touches the public debate the copy rests on: the copy is closed (the debate is no longer public; with the day the copy
  * is due to be deleted), part of the debate changed after a review (with whether a dig of theirs is now hidden), or the copy is open again
  * (only after a closed notice). This mails each once, to the account's address as it is now, in the language the person last accepted the
- * Terms in. WHAT IT SAYS: what happened to the copy, the date where there is one, the copy's page and the Terms. Never why the debate was
- * reviewed or closed, who reported it, which team member acted, or any word of the debate (not its question either): the params are a
- * date, a count, a flag and two links.
+ * Terms in. WHAT IT SAYS: what happened to the copy, the date where there is one, the copy's page and the Terms. The closed notice gives
+ * only the general reason, that the debate held content the Terms don't allow (fixed words of the catalogue, the same for every copy); no
+ * notice ever says which rule, what the content was, who reported it, which team member decided, or any word of the debate (not its
+ * question either): the params are a date, a count, a flag and two links.
  */
 const TEMPLATE_OF: Readonly<Record<CopyNoticeKind, MailTemplateId>> = Object.freeze({
   COPY_CLOSED: "COPY_CLOSED",

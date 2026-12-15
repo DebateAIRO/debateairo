@@ -363,6 +363,13 @@ tests/integration/skipped-turn-rows-0268.test.ts
 # back when its row is put back; the copy's review facts; one notice per person per event, none for a review that changed nothing; who may
 # call what; applied twice.
 tests/integration/private-copy-after-a-review-0269.test.ts
+# How long a debate takes (0270): a kind's finished runs timed from the first AI call to the end of the last one before the story, a run
+# with no call or one past six hours left out, five runs make a figure in whole minutes; the sizes checked; who may call it; applied twice.
+tests/integration/run-ready-minutes-0270.test.ts
+# A private copy's loose ends (0271): what the site keeps after deleting a closed copy goes twelve months later; a run its deletion cannot
+# take is noted and the rest is still deleted; a person told of a closure keeps a mark after her own Delete, so what of hers turns up there
+# later is taken with no new mail; who may call what; applied twice.
+tests/integration/private-copy-loose-ends-0271.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

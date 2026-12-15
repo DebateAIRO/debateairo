@@ -216,7 +216,7 @@ function PrivateCopyCard({ entry, catalog, locale }: Readonly<{ entry: PrivateCo
   // One state line at most, closed for good first: with the day the site deletes the copy when the list names it; then a review under way,
   // nothing of the copy left, and last a review that changed the public debate after the person's digs were made.
   const closedOn = entry.page_state === "TAKEN_DOWN" ? entry.delete_on : undefined;
-  const state = entry.page_state === "TAKEN_DOWN" ? (closedOn === undefined ? "v4.privateCopy.takenDown" : "v4.privateCopy.listClosedDeleteOn")
+  const state = entry.page_state === "TAKEN_DOWN" ? (closedOn === undefined ? "v4.privateCopy.listClosed" : "v4.privateCopy.listClosedDeleteOn")
     : entry.page_state === "UNDER_REVIEW" ? "v4.privateCopy.underReview"
       : entry.copy === "GONE" ? "v4.privateCopy.listGone"
         : entry.changed_by_review === true ? "v4.privateCopy.listChangedByReview" : null;

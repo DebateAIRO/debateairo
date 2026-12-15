@@ -9,7 +9,7 @@ import type { ForwardStepAnchor, ForwardStepPlan, PostconditionAmendment } from 
  * guard lets a row go only with it); a dig made on a part a review removed is hidden at every read, and nothing it wrote or anything built
  * on it reaches the copy's view or an AI (0256's line readers, 0262's reserve, 0264's list, 0265's re-open, page read, main answer and
  * newest material, 0266's out-of-date test restated); the copy's reads carry its review facts; the runner's sweep settles each owed page
- * and queues notices to the copy's owners, which the API mails. Its own postcondition pins its three tables and every function it creates
+ * and queues notices to the copy's owners, which the API mails. Its own postcondition pins its five tables and every function it creates
  * or restates (owner, definer, settings, volatility, body and ACL); 0256's, 0262's, 0264's, 0265's and 0266's digests change, so each is
  * declared as amended. It keeps 0130's verifier and carries no verifier of its own.
  */
@@ -66,7 +66,7 @@ const FUNCTIONS: readonly string[] = [
   "held_copy.read_notice(uuid,uuid)",
   "held_copy.complete_notice(uuid,uuid,text)"
 ];
-/** The four tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+/** The five tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
 const TABLES: readonly string[] = ["held_copy.material_drop", "held_copy.notice", "held_copy.page_seen", "held_copy.site_deletion", "held_copy.page_attempt"];
 /** The reason's column on 0126's erasure binding, and its CHECK. */
 const COLUMNS: readonly (readonly [string, string])[] = [[CHECK_BINDING, "reason"]];

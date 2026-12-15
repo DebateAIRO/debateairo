@@ -47,8 +47,10 @@ const EXPECTED: Readonly<Record<string, readonly string[]>> = Object.freeze({
   X18f: ["packages/db/src/identity.ts#readRecoveryCodeForConfirmation"],
   X18g: ["packages/db/src/identity.ts#readRecoveryCodeForUse"],
   X18j: ["packages/db/src/publication.ts#readAuthorPseudonym"],
+  // 0270 (finding 22): readExpectedReadySamples reads the measured minutes from Start to the answer over every account's finished runs.
   X20: ["packages/budget/src/estimate.ts#readRecentRunUsage", "packages/budget/src/expected-estimate.ts#readCallCharges",
-    "packages/budget/src/expected-estimate.ts#readExpectedRunSamples", "packages/budget/src/typical-estimate.ts#readTypicalRunSamples"],
+    "packages/budget/src/expected-estimate.ts#readExpectedReadySamples", "packages/budget/src/expected-estimate.ts#readExpectedRunSamples",
+    "packages/budget/src/typical-estimate.ts#readTypicalRunSamples"],
   X22: ["packages/db/src/run-wait.ts#siteLineBlocking"],
   X23: [
     "packages/budget/src/model-spend.ts#admitNewRun",

@@ -4842,6 +4842,158 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains how long a debate takes 0270 after 0269 as an expand step that adds one read beside 0243's estimator reads, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0270_run_ready_minutes.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0269_private_copy_after_a_review.sql", "0270_run_ready_minutes.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/run-ready-minutes-forward0270.json")).toString("utf8"))).toEqual({
+      version: "run-ready-minutes-forward0270-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0269_private_copy_after_a_review.sql", manifestSha256: sha256(await bytesOf("lineage/private-copy-after-a-review-forward0269.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0270_run_ready_minutes.sql", sha256: sha256(await bytesOf("0270_run_ready_minutes.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/run-ready-minutes-forward0270.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // One new read, the marker's alone; no table, index or trigger, nothing earlier replaced or taken back.
+    const READY = "ledger.read_expected_ready_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])";
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual([READY.slice(0, READY.indexOf("("))]);
+    expect(step.sql).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW|SCHEMA)\b/u);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${READY} TO debateai_rls_all_accounts;`]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP\b|\bALTER\b|\bUPDATE\b|\bDELETE\b|\bINSERT\b|\bEXECUTE format\b/u);
+    // The time is the calls' own, the story's calls left out; 0243's read is never redefined.
+    for (const needle of ["FROM ledger.ledger_entry AS entry", "entry.action_kind = 'MODEL_CALL'", "NOT LIKE 'STORY:%'", "BETWEEN 1 AND 21600"]) {
+      expect(statements, needle).toContain(needle);
+    }
+    expect(statements).not.toContain("FUNCTION ledger.read_expected_samples(");
+    const loader = await readFile(new URL("migration-forward0270.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0269_private_copy_after_a_review.sql";');
+    expect(loader).toContain(`"${READY}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## How long a debate takes (0270)"));
+    expect(section.startsWith("## How long a debate takes (0270)")).toBe(true);
+    for (const needle of ["0269", "0270_run_ready_minutes.sql", "run-ready-minutes-forward0270.json", "packages/db/src/migration-forward0270.ts",
+      "MIGRATION_FORWARD0270_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_rls_all_accounts",
+      "tests/integration/run-ready-minutes-0270.test.ts", READY, "EXPECTED_READY_SAMPLES_INPUT_INVALID", "ready_minutes_by_paths"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and how long a debate takes \(0270, below\) the one hundred and fifty-eighth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0270_run_ready_minutes.sql") {
+      expect(flat).toContain("(0270, below) the one hundred and fifty-eighth. A step is added");
+      for (const needle of ["(after 0270: 0270, `run-ready-minutes-forward0270.json`, and", "0131 to 0270 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
+  it("chains a private copy's loose ends 0271 after 0270 as a drained step that keeps 0130's verifier, declares its amendments, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0271_private_copy_loose_ends.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0270_run_ready_minutes.sql", "0271_private_copy_loose_ends.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const markDeleted = "held_copy.mark_deleted(uuid)";
+    const prepareClosed = "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)";
+    const amendments = [
+      { step: "0256_private_copy.sql", field: "function_definition", functions: [markDeleted] },
+      { step: "0265_private_copy_closed_pages.sql", field: "function_definition", functions: [markDeleted] },
+      { step: "0269_private_copy_after_a_review.sql", field: "function_definition", functions: ["held_copy.page_owed(uuid)", "held_copy.settle_copy_pages(integer)",
+        markDeleted, prepareClosed], relations: ["held_copy.notice"], constraints: ["notice_dropped_reason_check"] }
+    ];
+    expect(JSON.parse((await bytesOf("lineage/private-copy-loose-ends-forward0271.json")).toString("utf8"))).toEqual({
+      version: "private-copy-loose-ends-forward0271-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0270_run_ready_minutes.sql", manifestSha256: sha256(await bytesOf("lineage/run-ready-minutes-forward0270.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0271_private_copy_loose_ends.sql", sha256: sha256(await bytesOf("0271_private_copy_loose_ends.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-copy-loose-ends-forward0271.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    for (const line of ["-- n1: drained", "-- n1: keeps-verifier"]) expect(step.sql.split("\n"), line).toContain(line);
+    expect(step.sql.split("\n").filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    // Two new tables, three new helpers (one a trigger on 0269's notices), four functions restated; the one earlier table it alters is
+    // 0269's notices, for their CHECK and that trigger.
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["held_copy.closure_told", "held_copy.left_behind"]);
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].map((match) => match[1])).toEqual(["held_copy.site_record_expired",
+      "held_copy.owner_has_takeable", "held_copy.keep_closure_told", "held_copy.page_owed", "held_copy.mark_deleted", "held_copy.settle_copy_pages",
+      "erasure_held_copy.prepare_closed_copy_erasures"]);
+    expect([...statements.matchAll(/^ALTER TABLE ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(["held_copy.notice", "held_copy.notice"]);
+    expect(statements).toContain("DROP CONSTRAINT IF EXISTS notice_dropped_reason_check;");
+    expect(statements).toMatch(/ADD CONSTRAINT notice_dropped_reason_check CHECK \(dropped_reason IN \('ACCOUNT_GONE','COPY_GONE','OVERTAKEN',\s*'CLOSED_NOT_TOLD','ADDRESS_REFUSED','MAIL_FAILED','TOLD_BEFORE'\)\);/u);
+    expect(statements).not.toMatch(/\bCREATE SCHEMA\b|\bDROP (?:TABLE|FUNCTION|SCHEMA|INDEX)\b|\bbilling\.|^GRANT\b/mu);
+    expect([...statements.matchAll(/^\s*EXECUTE\b[^\n]*/gimu)].map(([line]) => line.trim())).toEqual([
+      "EXECUTE pg_catalog.format('ALTER TABLE %s OWNER TO %I', v_name, v_owner);", "EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);"]);
+    expect(statements).toContain("PRIVATE_COPY_LOOSE_ENDS_0271_DRIFT");
+    // Each restated body is 0269's with only the lines described changed: what it lost matches the first pattern, what it gained the second.
+    const body = (sql: string, name: string) => {
+      const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+      return sql.slice(start, sql.indexOf("$$;", sql.indexOf("$$", start) + 2)).split("\n");
+    };
+    const sql0269 = (await bytesOf("0269_private_copy_after_a_review.sql")).toString("utf8");
+    for (const [name, dropped, added] of [
+      ["held_copy.page_owed", /-- Closed, and someone with something there was not yet told|-- something of hers appeared again after the site deleted|WHERE NOT EXISTS \(SELECT 1 FROM held_copy\.notice AS told WHERE told\.owner_ref = owner\.owner_ref|AND told\.kind = 'COPY_CLOSED' AND told\.happened_at = held_copy\.page_closed_at\(p_publication_ref\) AND told\.site_deleted_at IS NULL\)\)\)$/u,
+        /closure_told[\s\S]*owner_has_takeable/u],
+      ["held_copy.settle_copy_pages", /DELETE FROM held_copy\.site_deletion AS kept$|WHERE kept\.deleted_at < \(\(pg_catalog\.clock_timestamp\(\) AT TIME ZONE 'UTC'\) - interval '12 months'\) AT TIME ZONE 'UTC';$|AND told\.owner_ref IN \(SELECT owner\.owner_ref FROM held_copy\.page_owners\(v_page\) AS owner\);$/u,
+        /site_record_expired\(kept\.deleted_at\)[\s\S]*site_record_expired\(told\.site_deleted_at\)[\s\S]*site_record_expired\(mark\.marked_at\)[\s\S]*DELETE FROM held_copy\.left_behind[\s\S]*owner_has_takeable[\s\S]*'TOLD_BEFORE'/u],
+      ["held_copy.mark_deleted", null, /INSERT INTO held_copy\.closure_told/u],
+      ["erasure_held_copy.prepare_closed_copy_erasures", /DELETE FROM held_copy\.site_deletion AS kept$|WHERE kept\.deleted_at < \(\(pg_catalog\.clock_timestamp\(\) AT TIME ZONE 'UTC'\) - interval '12 months'\) AT TIME ZONE 'UTC';$|ELSIF NOT EXISTS \(SELECT 1 FROM held_copy\.page_owners\(v_notice\.publication_ref\)|-- Nothing of hers is left on the page|^          INSERT INTO held_copy\.site_deletion \(copy_id|^          VALUES \(v_copy_id, v_notice\.owner_ref|^          v_outcome := 'PREPARED';$|-- Something of hers the run set cannot take|-- every pass: refused with its code|IF EXISTS \(SELECT 1 FROM held_copy\.page_owners\(v_notice\.publication_ref\)|MESSAGE='CLOSED_COPY_ERASURE_LEFT_BEHIND';$/u,
+        /site_record_expired[\s\S]*owner_has_takeable[\s\S]*INSERT INTO held_copy\.closure_told[\s\S]*INSERT INTO held_copy\.left_behind[\s\S]*'CLOSED_COPY_ERASURE_LEFT_BEHIND_'/u]] as const) {
+      const [before, after] = [body(sql0269, name), body(step.sql, name)];
+      const gone = before.filter((line) => !after.includes(line));
+      for (const line of gone) expect(dropped !== null && dropped.test(line), `${name}: ${line}`).toBe(true);
+      expect(after.filter((line) => !before.includes(line)).join("\n"), name).toMatch(added);
+    }
+    // The person's Delete leaves the mark before her notices go.
+    const mark = body(step.sql, "held_copy.mark_deleted").join("\n");
+    expect(mark.indexOf("INSERT INTO held_copy.closure_told")).toBeLessThan(mark.indexOf("DELETE FROM held_copy.notice WHERE copy_id = p_copy_id;"));
+    const loader = await readFile(new URL("migration-forward0271.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0270_run_ready_minutes.sql";');
+    for (const signature of ["held_copy.site_record_expired(timestamp with time zone)", "held_copy.owner_has_takeable(uuid,uuid)", "held_copy.page_owed(uuid)",
+      "held_copy.settle_copy_pages(integer)", markDeleted, prepareClosed, "held_copy.closure_told", "held_copy.left_behind", "notice_dropped_reason_check"]) {
+      expect(loader, signature).toContain(`"${signature}"`);
+    }
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A private copy's loose ends (0271)"));
+    expect(section.startsWith("## A private copy's loose ends (0271)")).toBe(true);
+    for (const needle of ["0270", "run-ready-minutes-forward0270.json", "0271_private_copy_loose_ends.sql", "private-copy-loose-ends-forward0271.json",
+      "packages/db/src/migration-forward0271.ts", "MIGRATION_FORWARD0271_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      "PRIVATE_COPY_LOOSE_ENDS_0271_DRIFT", "held_copy.closure_told", "held_copy.left_behind", "held_copy.site_record_expired", "held_copy.owner_has_takeable",
+      "TOLD_BEFORE", "CLOSED_COPY_ERASURE_LEFT_BEHIND_", "tests/integration/private-copy-loose-ends-0271.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a private copy's loose ends \(0271, below\) the one hundred and fifty-ninth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0271_private_copy_loose_ends.sql") {
+      expect(flat).toContain("(0271, below) the one hundred and fifty-ninth. A step is added");
+      for (const needle of ["(after 0271: 0271, `private-copy-loose-ends-forward0271.json`, and", "0131 to 0271 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

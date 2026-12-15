@@ -1,6 +1,7 @@
 import { PLAN_TIER_ROSTERS } from "@debateai/contract";
 import {
-  plannedCallsOfPathDebate, type ExpectedCostEstimator, type ExpectedFigure, type PlannedCall
+  plannedCallsOfPathDebate, type ExpectedCostEstimator, type ExpectedFigure, type ExpectedReadyEstimator, type ExpectedRunKind,
+  type PlannedCall, type ReadyMinutesFigure
 } from "@debateai/budget";
 import { previewModelRow, previewModelRowForRef, previewPlanTierRosters, type PreviewProviderTestConfig } from "@debateai/providers";
 import {
@@ -19,6 +20,8 @@ import type { ExpectedQuestion, ExpectedRoomEstimator } from "./ask-room.js";
  */
 export function expectedRoomEstimatorOf(input: Readonly<{
   estimator: ExpectedCostEstimator;
+  /** Finding 22 (design C): how long a debate of the question's kind usually takes until its answer is ready; absent: never said. */
+  ready?: ExpectedReadyEstimator | null;
   shapePolicy: DebateShapePolicy | null;
   enginePolicy: EngineVersionPolicy | null;
   /** The version's composed preview configuration (its rosters); undefined off the preview: the code's plan rosters. */
@@ -30,15 +33,20 @@ export function expectedRoomEstimatorOf(input: Readonly<{
       const plan = expectedPlanOf({ question, shapePolicy: input.shapePolicy, enginePolicy: input.enginePolicy,
         panelModels: rosters[question.settingsClass.planTier] });
       if (plan === null) return null;
-      const settings = question.settingsClass;
-      return input.estimator.expectedCost({
-        kind: Object.freeze({ planTier: settings.planTier, panel: settings.shape.plan, depth: settings.depth,
-          depthMode: settings.shape.depthMode, scrutiny: settings.shape.scrutiny, answerLength: settings.shape.answerLength,
-          web: question.web !== null, origin: question.origin, paths: question.paths }),
-        plan
-      });
-    }
+      return input.estimator.expectedCost({ kind: expectedKindOf(question), plan });
+    },
+    ...(input.ready === undefined || input.ready === null ? {} : {
+      ready: (question: ExpectedQuestion): Promise<ReadyMinutesFigure | null> => input.ready!.readyMinutes(expectedKindOf(question))
+    })
   });
+}
+
+/** The question's kind, as the expected figure and the ready minutes both measure it. */
+function expectedKindOf(question: ExpectedQuestion): ExpectedRunKind {
+  const settings = question.settingsClass;
+  return Object.freeze({ planTier: settings.planTier, panel: settings.shape.plan, depth: settings.depth,
+    depthMode: settings.shape.depthMode, scrutiny: settings.shape.scrutiny, answerLength: settings.shape.answerLength,
+    web: question.web !== null, origin: question.origin, paths: question.paths });
 }
 
 /** The maker an AI belongs to, as the reviewed rows name it (the AI itself when no row names it). */

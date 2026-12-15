@@ -202,7 +202,8 @@ describe("privacy policy modal — rendered", () => {
     // 59 since section 5 gained its paragraph on Amazon (Privacy 3.16).
     // 61 since section 8 gained its paragraphs on the publication check and the Report button's check (Privacy 1.2).
     // 62 since section 5 gained its paragraph on the models and checks Anthropic serves.
-    expect(expectedParagraphs).toBe(62);
+    // 63 since section 6 gained its paragraph on private copies of public debates.
+    expect(expectedParagraphs).toBe(63);
     // R22 item 15: section 2's and section 7's "Page settings and visits" rows add two. R22 decisions 35 and 36: the report's rows and the sealed original's row add three.
     // Privacy 3.12 (plan Task 83c): section 2's and section 7's "Questions not started yet" rows add two.
     // 0157 (Privacy 3.11, amended in place): three table rows more.
@@ -220,7 +221,8 @@ describe("privacy policy modal — rendered", () => {
     // the web-page texts and the search words count now that no blank line cuts its table.
     // 116 since section 2 gained the row on debates we could not continue; 118 since sections 4 and 7 each gained its row.
     // 125: the records of AI calls and the allowance add one row in section 2, two in section 4 and four in section 7.
-    expect(expectedBullets).toBe(125);
+    // 129: private copies of public debates add one row in section 2, one in section 4 and two in section 7.
+    expect(expectedBullets).toBe(129);
     expect(dialog.querySelectorAll(".lm-body .sec > div > p").length).toBe(expectedParagraphs);
     expect(dialog.querySelectorAll(".lm-body ul.list > li").length + dialog.querySelectorAll(".lm-body tbody tr").length).toBe(expectedBullets);
   });

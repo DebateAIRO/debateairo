@@ -551,20 +551,91 @@ export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
 
   /** A kept read: fresh, or the last good one while one read refreshes it, or (none yet) that read itself. */
   #fresh<T>(kept: Kept<T>, now: number, keepMs: number, read: () => Promise<T>): Promise<T> {
-    if (kept.value !== null && now - kept.at < keepMs) return Promise.resolve(kept.value);
-    if (kept.pending === null) {
-      const pending = read().then((value) => {
-        kept.value = value;
-        kept.at = now;
-        return value;
-      }).finally(() => {
-        if (kept.pending === pending) kept.pending = null;
-      });
-      kept.pending = pending;
-      // A refresh behind the last good value that fails is not an unhandled failure: the last good value stays.
-      if (kept.value !== null) pending.catch(() => undefined);
+    return freshKept(kept, now, keepMs, read);
+  }
+}
+
+/** A kept read: fresh, or the last good one while one read refreshes it, or (none yet) that read itself. */
+function freshKept<T>(kept: Kept<T>, now: number, keepMs: number, read: () => Promise<T>): Promise<T> {
+  if (kept.value !== null && now - kept.at < keepMs) return Promise.resolve(kept.value);
+  if (kept.pending === null) {
+    const pending = read().then((value) => {
+      kept.value = value;
+      kept.at = now;
+      return value;
+    }).finally(() => {
+      if (kept.pending === pending) kept.pending = null;
+    });
+    kept.pending = pending;
+    // A refresh behind the last good value that fails is not an unhandled failure: the last good value stays.
+    if (kept.value !== null) pending.catch(() => undefined);
+  }
+  return kept.value !== null ? Promise.resolve(kept.value) : kept.pending;
+}
+
+/**
+ * HOW LONG A DEBATE USUALLY TAKES until its answer is ready (UX review finding 22, design C of 14 Dec 2026): "Usually ready in 4 to 7
+ * minutes." Measured, never guessed (the waiting card's law, wait-f8): from the same finished runs of the same KIND the expected figure
+ * is measured from (0270's ledger.read_expected_ready_samples: 0243's runs, each with the seconds from its first AI call to the end of
+ * its last call before its story). From MIN_RUNS runs of the kind at that width: low is the 10th percentile, rounded down to whole
+ * minutes (at least 1), high the 90th, rounded up (never below low); both at most READY_MINUTES_MOST. Fewer runs: none (null).
+ */
+export type ReadyMinutesFigure = Readonly<{ lowMinutes: number; highMinutes: number; measuredRuns: number }>;
+
+export interface ExpectedReadySampleSource {
+  /**
+   * The seconds each recent finished run of `family` took until its answer was ready, by its number of paths (1 to 8), newest first,
+   * at most `perPaths` of one width and `perOwner` of one owner and width.
+   */
+  readExpectedReadySamples(input: Readonly<{ family: ExpectedKindFamily; since: Date; perPaths: number; perOwner: number }>):
+    Promise<ReadonlyMap<number, readonly number[]>>;
+}
+
+export interface ExpectedReadyEstimator {
+  /** The minutes a debate of `kind` usually takes until its answer is ready; null while fewer than MIN_RUNS of its kind finished. */
+  readyMinutes(kind: ExpectedRunKind): Promise<ReadyMinutesFigure | null>;
+}
+
+/** The most minutes a figure names: six hours, the longest run 0270 reads. */
+const READY_MINUTES_MOST = 360;
+
+/** The figure from the seconds of a kind's finished runs at one width (see `ReadyMinutesFigure`); null with fewer than MIN_RUNS. */
+export function readyMinutesOf(seconds: readonly number[]): ReadyMinutesFigure | null {
+  for (const value of seconds) if (!wholeAtLeast(value, 1)) invalid();
+  if (seconds.length < MIN_RUNS) return null;
+  const sorted = sortedOf(seconds);
+  const lowMinutes = Math.min(READY_MINUTES_MOST, Math.max(1, Math.floor(rankOf(sorted, LOW_RANK_HUNDREDTHS) / 60)));
+  const highMinutes = Math.min(READY_MINUTES_MOST, Math.max(lowMinutes, Math.ceil(rankOf(sorted, HIGH_RANK_HUNDREDTHS) / 60)));
+  return Object.freeze({ lowMinutes, highMinutes, measuredRuns: seconds.length });
+}
+
+/**
+ * The ready minutes from the recent finished runs. Per process, a family's sample (every width of a kind, one read) is fresh for
+ * SAMPLE_CACHE_MS; past that the last good one is answered at once while one read refreshes it behind, as the expected figure's.
+ */
+export class RecentRunsReadyEstimator implements ExpectedReadyEstimator {
+  readonly #samples: ExpectedReadySampleSource;
+  readonly #clock: () => Date;
+  readonly #families = new Map<string, Kept<ReadonlyMap<number, readonly number[]>>>();
+
+  constructor(options: Readonly<{ samples: ExpectedReadySampleSource; clock?: () => Date }>) {
+    this.#samples = options.samples;
+    this.#clock = options.clock ?? (() => new Date());
+  }
+
+  async readyMinutes(kind: ExpectedRunKind): Promise<ReadyMinutesFigure | null> {
+    expectedKindKey(kind);
+    const now = this.#clock().getTime();
+    const { paths, ...family } = kind;
+    const familyKey = expectedFamilyKey(family);
+    let kept = this.#families.get(familyKey);
+    if (kept === undefined) {
+      kept = { at: 0, value: null, pending: null };
+      this.#families.set(familyKey, kept);
     }
-    return kept.value !== null ? Promise.resolve(kept.value) : kept.pending;
+    const byWidth = await freshKept(kept, now, SAMPLE_CACHE_MS, () => this.#samples.readExpectedReadySamples({
+      family, since: new Date(now - RUN_LOOKBACK_MS), perPaths: SAMPLE_SIZE, perOwner: MAX_PER_OWNER }));
+    return readyMinutesOf(byWidth.get(paths) ?? []);
   }
 }
 
@@ -652,6 +723,37 @@ export class PostgresExpectedRunSampleSource implements ExpectedRunSampleSource 
         byWidth.set(paths, [...(byWidth.get(paths) ?? []), sampleNumber(row.cost_micros, 0)]);
       }
       return new Map([...byWidth].map(([paths, costs]) => [paths, Object.freeze(costs)] as const));
+    });
+  }
+}
+
+/**
+ * A family's ready seconds through 0270's `ledger.read_expected_ready_samples` (0243's runs and rules, each with the seconds until its
+ * answer was ready), every width in one read, bounded by SAMPLE_READ_TIMEOUT_MS.
+ */
+export class PostgresExpectedReadySampleSource implements ExpectedReadySampleSource {
+  constructor(private readonly pool: Pool) {}
+
+  async readExpectedReadySamples(input: Readonly<{ family: ExpectedKindFamily; since: Date; perPaths: number; perOwner: number }>):
+    Promise<ReadonlyMap<number, readonly number[]>> {
+    // Row-level security S01 (X20): the recent runs of every account, read on the pool's cross-account target.
+    return crossAccount("X20", async () => {
+      expectedFamilyKey(input.family);
+      if (!wholeAtLeast(input.perPaths, 1) || input.perPaths > SAMPLE_SIZE_LIMIT) throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
+      if (!wholeAtLeast(input.perOwner, 1) || input.perOwner > Math.min(input.perPaths, PER_OWNER_LIMIT)) {
+        throw new TypeError("EXPECTED_ESTIMATE_SAMPLE_SIZE_INVALID");
+      }
+      const { family } = input;
+      const rows = await boundedRead(this.pool, SAMPLE_READ_TIMEOUT_MS, async (client) => (await client.query<{ paths: number; ready_seconds: number }>(
+        `SELECT paths, ready_seconds FROM ledger.read_expected_ready_samples($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text[], $13::text[])`,
+        [family.planTier, family.panel, family.depth, family.depthMode, family.scrutiny, family.answerLength, family.web, family.origin === "DIG",
+          input.since, input.perPaths, input.perOwner, [...BUDGET_WALL_STOP_REASONS], [...BUDGET_WALL_STOP_KINDS]])).rows);
+      const byWidth = new Map<number, number[]>();
+      for (const row of rows) {
+        const paths = sampleNumber(row.paths, 1);
+        byWidth.set(paths, [...(byWidth.get(paths) ?? []), sampleNumber(row.ready_seconds, 1)]);
+      }
+      return new Map([...byWidth].map(([paths, seconds]) => [paths, Object.freeze(seconds)] as const));
     });
   }
 }

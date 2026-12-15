@@ -47,7 +47,8 @@ export type AskRoomRead = "LOADING" | "READ" | "FAILED";
 
 /**
  * The room for `query`, re-read whenever the query changes; `refresh` re-reads on demand. The fourth item says how the
- * latest read went (a failed read is `null` like no read, so the room alone cannot say).
+ * latest read went (a failed read is `null` like no read, so the room alone cannot say). The fifth names the query the room
+ * answered (its JSON), since a room stays while a new query is read: a reader keeping rooms by query files each under its own.
  * `enabled` false (a page that knows the visitor is signed out) reads nothing: the API could only refuse, and each refusal
  * makes the browser ask for the site password again. The room is then what a refused read leaves: `null`, FAILED.
  */
@@ -55,14 +56,16 @@ export function useAskRoom(
   client: Pick<ContractClient, "getAskRoom"> | undefined,
   query: AskRoomQuery,
   options: Readonly<{ enabled?: boolean }> = {}
-): readonly [AskRoom | null, (room: AskRoom | null) => void, () => Promise<AskRoom | null>, AskRoomRead] {
+): readonly [AskRoom | null, (room: AskRoom | null) => void, () => Promise<AskRoom | null>, AskRoomRead, string | null] {
   const enabled = options.enabled !== false;
   const [room, setRoom] = useState<AskRoom | null>(null);
+  const [answered, setAnswered] = useState<string | null>(null);
   const [read, setRead] = useState<AskRoomRead>(enabled ? "LOADING" : "FAILED");
   const key = JSON.stringify(query);
   useEffect(() => {
     if (!enabled) {
       setRoom(null);
+      setAnswered(null);
       setRead("FAILED");
       return;
     }
@@ -70,6 +73,7 @@ export function useAskRoom(
     void readAskRoom(client, JSON.parse(key) as AskRoomQuery).then((value) => {
       if (!active) return;
       setRoom(value);
+      setAnswered(key);
       setRead(value === null ? "FAILED" : "READ");
     });
     return () => { active = false; };
@@ -78,8 +82,9 @@ export function useAskRoom(
     if (!enabled) return null;
     const value = await readAskRoom(client, JSON.parse(key) as AskRoomQuery);
     setRoom(value);
+    setAnswered(key);
     setRead(value === null ? "FAILED" : "READ");
     return value;
   }, [client, key, enabled]);
-  return [room, setRoom, refresh, read] as const;
+  return [room, setRoom, refresh, read, answered] as const;
 }

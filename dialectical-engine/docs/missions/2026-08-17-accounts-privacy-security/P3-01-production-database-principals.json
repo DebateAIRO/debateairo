@@ -4651,6 +4651,13 @@
       "grants": [
         "EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0270_run_ready_minutes.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.read_expected_ready_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])"
+      ]
     }
   ],
   "privilegeRevocations": [

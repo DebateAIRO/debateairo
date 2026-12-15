@@ -554,7 +554,7 @@ describe("the copy's page", () => {
     it("closed for good with the day it is deleted: the sentence with that day (a month's end); without the day, today's sentence", async () => {
       await copyPage("CLOSED_DATED");
       expect(host!.querySelector("[data-private-copy-closed-line]")!.textContent)
-        .toBe("The public debate is no longer public, so your private copy is closed. We will delete it, with every dig on it, on 31 January 2027. You can delete it sooner.");
+        .toBe("The public debate was taken off the site because it contained content our Terms don't allow. Your private copy is built on that debate, so it is closed too. This is about the public debate, not about anything you wrote. We will delete your copy, with every dig on it, on 31 January 2027. You can delete it sooner.");
       await act(async () => root?.unmount());
       host?.remove();
       await copyPage("TAKEN_DOWN");
@@ -689,7 +689,7 @@ describe("the copy's page", () => {
       await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
         chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
       expect(host!.querySelector("[data-private-copy-closed-line]")!.textContent)
-        .toBe("The public debate is no longer public, so your private copy is closed. We will delete it, with every dig on it, on 31 January 2027. You can delete it sooner.");
+        .toBe("The public debate was taken off the site because it contained content our Terms don't allow. Your private copy is built on that debate, so it is closed too. This is about the public debate, not about anything you wrote. We will delete your copy, with every dig on it, on 31 January 2027. You can delete it sooner.");
       expect(host!.querySelector("[data-private-copy-strays]") !== null).toBe(left.strays.length > 0);
       expect(host!.querySelector("[data-private-copy-delete-open]")).not.toBeNull();
       expect(client.readPrivateCopyDebate).not.toHaveBeenCalled();
