@@ -28,7 +28,7 @@ function rows(input: Readonly<{ runs?: number; tries?: readonly string[]; readin
     readings: (input.readings ?? []).map((reading) => ({ pageId: reading.page, maker: reading.maker, outcome: "READ" }))
   };
 }
-const BASE = rows({ runs: 2, tries: ["preview:fixture-a", "preview:deepseek-v4-1-flash", "preview:gpt-6-luna"], searches: ["FOUND", "REFUSED"], readings: [{ page: "p1", maker: "z.ai" }] });
+const BASE = rows({ runs: 2, tries: ["preview:fixture-a", "preview:deepseek-v4-1-flash", "preview:gpt-6-luna-nanogpt"], searches: ["FOUND", "REFUSED"], readings: [{ page: "p1", maker: "z.ai" }] });
 const COUNTS_A = pageCountsOf({ publicationRef: PAGE, digRunId: DIG_A, base: BASE,
   dig: rows({ tries: ["preview:gpt-6-luna-nanogpt", "preview:claude-haiku-5-5"], searches: ["FOUND"], readings: [{ page: "p9", maker: "anthropic" }] }) });
 const COUNTS_B = pageCountsOf({ publicationRef: PAGE, digRunId: DIG_B, base: BASE, dig: rows({ tries: ["preview:qwen-3-8-flash"] }) });
@@ -40,9 +40,9 @@ describe("what a page copy keeps", () => {
     expect(COUNTS_A.maker_refs).toHaveLength(2);
     expect(COUNTS_A.base.maker_refs).toHaveLength(3);
     // The same maker is the same digest on one page, and another on another page: a digest says nothing outside its page.
-    const openAi = pageCountsOf({ publicationRef: PAGE, digRunId: DIG_B, base: BASE, dig: rows({ tries: ["preview:gpt-6-luna"] }) }).maker_refs[0]!;
+    const openAi = pageCountsOf({ publicationRef: PAGE, digRunId: DIG_B, base: BASE, dig: rows({ tries: ["preview:gpt-6-luna-nanogpt"] }) }).maker_refs[0]!;
     expect(COUNTS_A.base.maker_refs).toContain(openAi);
-    const elsewhere = pageCountsOf({ publicationRef: OTHER_PAGE, digRunId: DIG_B, base: BASE, dig: rows({ tries: ["preview:gpt-6-luna"] }) }).maker_refs[0]!;
+    const elsewhere = pageCountsOf({ publicationRef: OTHER_PAGE, digRunId: DIG_B, base: BASE, dig: rows({ tries: ["preview:gpt-6-luna-nanogpt"] }) }).maker_refs[0]!;
     expect(elsewhere).not.toBe(openAi);
     // No name and no run id is kept.
     expect(JSON.stringify(COUNTS_A)).not.toMatch(/openai|z\.ai|deepseek|anthropic|preview|a1000000/iu);

@@ -356,6 +356,7 @@
   "v4.digBrief.cancel": "Cancelar",
   "v4.digBrief.none": "No se pudo preparar el planteamiento, así que la indagación preguntará el punto con sus propias palabras. Puede cambiarlas.",
   "v4.digBrief.noneLabel": "La pregunta que hará esta indagación",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Esta indagación no empezó porque se cerró su mapa. Abra el mapa e indague otra vez.",
   "v4.dig.unconfirmed": "No pudimos confirmar que esta indagación empezara. Si empezó, aparecerá en su mapa.",
   "v4.dig.checkAbout": "Sobre su indagación en «{path}»:",

@@ -27,15 +27,23 @@ export const DIG_BRIEF_LIMITS = Object.freeze({
 
 /**
  * POST /v1/asks/dig-brief: which point is dug, and nothing else. The server reads the point's words and its neighbours itself, from the
- * person's own debate (`parent_run_id`) or from the public page (`public_ref`, and `dig_ref` under a contribution), so a page can never
- * hand the AI words of its own. `place` is the map's own name for the point: "w" (what would change the answer), "o:<n>" (an objection),
- * "more-<id>" (a path left out before Start), "p:<node>" (a still-argued point under a path), or "path:<id>" (a whole path).
+ * person's own debate (`parent_run_id`), from the public page (`public_ref`, and `dig_ref` under a contribution), or from the person's
+ * private copy of that public page (`keep_private: true`), so a page can never hand the AI words of its own. `place` is the map's own name
+ * for the point: "w" (what would change the answer), "o:<n>" (an objection), "more-<id>" (a path left out before Start), "p:<node>" (a
+ * still-argued point under a path), or "path:<id>" (a whole path).
+ *
+ * `keep_private: true`: the dig is kept on the person's private copy of the public page `public_ref`, as Start's `keep_private` keeps it (a
+ * dig started inside the copy, or on the public page with "Keep this dig private" ticked). `dig_ref` names the dig the place belongs to as
+ * the copy shows it: a public dig's reference, or the reference of one of the person's own digs' rows on the copy. The brief is written from
+ * the copy's own text of the place and checked as Start would check that dig; with no copy yet, from the public page the dig would make it
+ * from. Only while the site offers private copies: before, a request with it is malformed, as it always was.
  */
 /** The page reads the brief's signed lines (`words_ref`): a page that does not say so gets the brief's older shape, without them. */
 const ReadsWordsRef = z.literal(true).optional();
 export const DigBriefRequestSchema = z.union([
   z.object({ parent_run_id: z.uuid(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef }).strict(),
-  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef }).strict()
+  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef }).strict(),
+  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema, keep_private: z.literal(true), reads_words_ref: ReadsWordsRef }).strict()
 ]);
 export type DigBriefRequest = z.infer<typeof DigBriefRequestSchema>;
 

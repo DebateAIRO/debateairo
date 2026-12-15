@@ -36,7 +36,7 @@ export async function readAnswerRoleRotationPolicy(pool: Pick<Pool, "query">, re
   return row === undefined ? Object.freeze({ state: "ABSENT" }) : answerRoleRotationPolicyFromValue(row.value_json);
 }
 
-/** The row a publisher seals (the preview's v2 kit; the hosted file's optional member). */
+/** The row a publisher seals (the preview's v2 kit). */
 export function answerRoleRotationPolicyRow(enabled: boolean, sourceRef: string): Readonly<{
   rowKey: typeof ANSWER_ROLE_ROTATION_POLICY_ROW_KEY; valueJsonText: CanonicalRegisterJson; sourceRef: string;
 }> {

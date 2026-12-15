@@ -535,8 +535,8 @@ const READ_REMAINING_WITH_POT: GatePotRemainingReader = (_gate, socket, scopeId)
   createPreviewRemainingRpcPort({ budget_socket: socket, scope_id: scopeId }, PREVIEW_REMAINING_TIMEOUT_MS, { dailyPot: true }).remaining();
 
 /**
- * Every gate a case can need, in the order they are asked: the model providers' gates (the Amazon gate among them, so a
- * line-up that seats its model is weighed against its pot too), then the search gate.
+ * Every gate a case can need, in the order they are asked: the model providers' gates (each one, so a line-up that seats
+ * a model there is weighed against that gate's pot too), then the search gate.
  */
 const GATE_POT_GATES: readonly PreviewGateName[] = Object.freeze([...PREVIEW_PROVIDER_NAMES, PERPLEXITY_SEARCH_VENDOR]);
 const NO_GATE_POT_FINDINGS: GatePotFindings = Object.freeze({ refusals: Object.freeze([]), warnings: Object.freeze([]) });

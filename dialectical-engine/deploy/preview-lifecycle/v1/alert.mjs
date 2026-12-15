@@ -16,9 +16,7 @@
 // (DeepInfra's addresses no longer match the gate's allow-list), and the Google gate's twins
 // "google-halted-<reason>" and "google-addresses-mismatch", and the Anthropic gate's
 // "anthropic-halted-<reason>" and "anthropic-addresses-mismatch", and (plan 2026-10-30, task W1-1) the Perplexity
-// web search gate's "perplexity-halted-<reason>" and "perplexity-addresses-mismatch", and the Amazon Bedrock gate's
-// "bedrock-halted-<reason>" and "bedrock-addresses-mismatch" (with "bedrock-unbilled-..." and "bedrock-booked-..." as
-// the other gates'), and the NanoGPT gate's "nanogpt-halted-<reason>", "nanogpt-addresses-mismatch",
+// web search gate's "perplexity-halted-<reason>" and "perplexity-addresses-mismatch", and the NanoGPT gate's "nanogpt-halted-<reason>", "nanogpt-addresses-mismatch",
 // "nanogpt-unbilled-..." and "nanogpt-booked-...". Each carries the one command
 // that fixes it. Fixed wording, no amounts; at most one per notice name per 30 minutes.
 // Daily unbilled alert (2026-10-12 ruling: alert, never halt): "gate-unbilled-<count>_<YYYY>_<MM>_<DD>"
@@ -34,7 +32,7 @@
 // 2026-10-15; owner answer M3), and the gate booked the call's full reservation as its charge and kept working. The
 // email names the gate, the day's count and the day, says nothing was halted, and gives the read-only
 // `status` command. Google has none.
-// Undelivered alert: "<gate>-undelivered-<count>_<YYYY>_<MM>_<DD>" (gate, anthropic, perplexity, bedrock, nanogpt),
+// Undelivered alert: "<gate>-undelivered-<count>_<YYYY>_<MM>_<DD>" (gate, anthropic, perplexity, nanogpt),
 // queued by the halt watcher whenever status's today_undelivered rises: an answer was priced and recorded, but the call
 // that asked for it was gone. The gate stays on; five in a row with none handed over in between halt it. Google has none.
 // Halt reminder: "<gate>-reminder-<span>_<reason>" (same gates), queued by the halt watcher one hour after the halt
@@ -240,7 +238,7 @@ const NOTICES = Object.freeze({
  * re-opened kind needs a valid count and day, a reminder a valid span and reason). */
 export function parseNotice(text) {
   const match = typeof text === 'string'
-    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? BEDROCK_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text) ?? HEALTH_NOTICE.exec(text)) : null;
+    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text) ?? HEALTH_NOTICE.exec(text)) : null;
   if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-booked') || match[1].endsWith('-undelivered') || match[1].endsWith('-reopened')) && unbilledCode(match[2]) === null) return null;
   if (match && match[1].endsWith('-reminder') && reminderCode(match[2]) === null) return null;
   // A release notice's code must read back as a release label, so the runner unit it names is a real instance name.
@@ -303,39 +301,7 @@ const PERPLEXITY_NOTICES = Object.freeze({
   })
 });
 
-// The Amazon Bedrock gate, for OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-bedrock.md): its own notices, kept
-// apart like the other gates'. Its allow-list holds Amazon's published ranges, so its address notice asks root to fetch
-// Amazon's ranges file first; the command then writes the list from that file.
-const BEDROCK_NOTICE = /^(bedrock-halted|bedrock-addresses|bedrock-unbilled|bedrock-booked|bedrock-undelivered|bedrock-reminder|bedrock-reopened)-([a-z0-9_]{1,64})$/;
-const BEDROCK_FOLDER = '/opt/debateai-v3-preview/operator/bedrock-budget-v1';
-const BEDROCK_PRIVATE = '/var/lib/debateai-v3-preview/provider-bedrock-authority-v1';
-const BEDROCK_UNIT = 'debateai-preview-bedrock-budget.service';
-const BEDROCK_ADDRESS_UNIT = 'debateai-preview-bedrock-addresses.service';
-const BEDROCK_NOTICES = Object.freeze({
-  'bedrock-halted': haltNotice({
-    subject: 'Preview: Amazon Bedrock spending gate stopped', stopped: 'The preview\'s Amazon Bedrock spending gate stopped taking paid GPT-6 Luna calls.',
-    effect: 'Debates that use Luna do not start until it is re-opened; other models are not affected.', vendor: 'Amazon Bedrock', guide: 'deploy/preview-gate/v3/README-bedrock.md',
-    folder: BEDROCK_FOLDER, privateDir: BEDROCK_PRIVATE, go: '/etc/debateai-v3-preview/provider-bedrock-go-v1.json', unit: BEDROCK_UNIT,
-    own: {
-      provider_key_refused: {
-        why: 'Amazon refused the key: it is wrong, was deleted, or has passed its end date.',
-        first: 'Put a new key in first (deploy/preview-gate/v3/README-bedrock.md, "A new key"): re-opening with the old key only halts the gate again on the next call.'
-      }
-    }
-  }),
-  'bedrock-unbilled': unbilledNotice('Amazon Bedrock', BEDROCK_FOLDER, BEDROCK_PRIVATE, BEDROCK_UNIT),
-  'bedrock-booked': bookedNotice('Amazon Bedrock', BEDROCK_FOLDER, BEDROCK_PRIVATE, BEDROCK_UNIT),
-  'bedrock-undelivered': undeliveredNotice('Amazon Bedrock', BEDROCK_FOLDER, BEDROCK_PRIVATE, BEDROCK_UNIT),
-  'bedrock-reopened': reopenedNotice('Amazon Bedrock', 'deploy/preview-gate/v3/README-bedrock.md', BEDROCK_FOLDER, BEDROCK_PRIVATE, BEDROCK_UNIT),
-  'bedrock-addresses': code => ({
-    subject: `Preview: Amazon Bedrock gate address list needs an update (${code})`,
-    lead: 'The hourly address check of the Amazon Bedrock spending gate failed. Usually bedrock-runtime.us-east-1.amazonaws.com now answers with an address outside the published Amazon ranges the gate may reach, and Luna calls fail as not sent until the list is updated; the journal lines below say which case it is (BEDROCK_ADDRESSES_OUTSIDE_RANGES, or another error such as an unreadable list). This email blanks addresses; to see them, run the journalctl line under "What to look at". First fetch Amazon\'s current ranges file as README-bedrock.md says ("Addresses": it is saved as /root/preview-archive/aws-ip-ranges.json). Then run the one command below. It writes the list from that file, refuses a file that does not cover today\'s addresses, and restarts the gate.',
-    command: `/usr/bin/python3 -I ${BEDROCK_FOLDER}/bedrock_addresses.py update --dropin /etc/systemd/system/debateai-preview-bedrock-budget.service.d/50-bedrock-addresses.conf --ranges /root/preview-archive/aws-ip-ranges.json && systemctl restart debateai-preview-bedrock-budget`,
-    lookAt: BEDROCK_ADDRESS_UNIT, journal: BEDROCK_ADDRESS_UNIT
-  })
-});
-
-// The NanoGPT gate, a second road to OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-nanogpt.md): its own notices,
+// The NanoGPT gate, OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-nanogpt.md): its own notices,
 // kept apart like the other gates'. NanoGPT is paid in advance, so its halt e-mail says in plain words what to do when
 // the credit ran out (provider_no_credit) or NanoGPT refused the key (provider_key_refused). Its allow-list holds the
 // addresses DNS gave, as Perplexity's does.
@@ -377,7 +343,6 @@ const REMINDER_NOTICES = Object.freeze({
   'gate-reminder': reminderNotice(NOTICES['gate-halted']),
   'anthropic-reminder': reminderNotice(ANTHROPIC_NOTICES['anthropic-halted']),
   'perplexity-reminder': reminderNotice(PERPLEXITY_NOTICES['perplexity-halted']),
-  'bedrock-reminder': reminderNotice(BEDROCK_NOTICES['bedrock-halted']),
   'nanogpt-reminder': reminderNotice(NANOGPT_NOTICES['nanogpt-halted'])
 });
 
@@ -459,7 +424,6 @@ export const RUNNER_AFTER_RESTART_CHECKS = Object.freeze({
  */
 export const RUNNER_NOTES = Object.freeze({
   'old-record': 'RESTART_GO\'s newest record was never finished by RESTART_UP and is more than an hour older than this boot, so this restart was taken as unplanned (its line is below).',
-  'gate-off-bedrock': 'The Amazon gate is not running, by its own switch (its boot drop-in is not in the boot target): the runner started without it, as RESTART_UP allows; restart the runner once that gate runs, when no debate runs, on the owner\'s yes (the Amazon gate guide\'s "Switch it on", step 4).',
   'gate-off-nanogpt': 'The NanoGPT gate is not running, by its own switch (its boot drop-in is not in the boot target): the runner started without it, as RESTART_UP allows; restart the runner once that gate runs, when no debate runs, on the owner\'s yes (the NanoGPT gate guide\'s "Switch it on", step 4).'
 });
 const withNotes = (lead, notes) => [lead, ...notes.map(note => RUNNER_NOTES[note])].join(' ');
@@ -842,6 +806,24 @@ export function parseAlertArgs(argv) {
   return null;
 }
 
+/**
+ * A notice of the Amazon Bedrock gate, which the tools no longer know (the gate is taken off the server). Until the owner
+ * stops its units its halt watcher and address check may still start a notice; it is not mailed, and this names why.
+ */
+const REMOVED_GATE_NOTICE = /^bedrock-(halted|addresses|unbilled|booked|undelivered|reminder|reopened)-[a-z0-9_]{1,64}$/;
+
+/**
+ * The command line's outcome when there is nothing to run: null when the arguments name something to run. Root on Linux
+ * with a notice of the removed Amazon gate gets NOTICE_OF_A_REMOVED_GATE; every other case prints ACTOR_REFUSED, as
+ * before. Nothing is mailed and the unit does not fail either way.
+ */
+export function alertCommandRefusal(argv, actor) {
+  const args = parseAlertArgs(argv);
+  if (actor && args) return null;
+  const removed = actor && argv.length === 2 && argv[0] === '--notice' && REMOVED_GATE_NOTICE.test(argv[1]);
+  return { event: 'PREVIEW_LIFECYCLE_ALERT_FAILED', unit: null, reason: removed ? 'NOTICE_OF_A_REMOVED_GATE' : 'ACTOR_REFUSED' };
+}
+
 export async function runAlert({ unit, layout = LAYOUT, deps = {}, test = false, notice = null, notes = [] }) {
   const log = deps.log ?? (event => logLine(process.stdout, event));
   const now = deps.now ?? Date.now;
@@ -851,7 +833,7 @@ export async function runAlert({ unit, layout = LAYOUT, deps = {}, test = false,
     if (notice !== null && (parseNotice(`${notice.kind}-${notice.code}`)?.unit !== unit)) refuse('NOTICE_REFUSED');
     // Notes are fixed sentences, and only a runner notice carries them.
     if (!Array.isArray(notes) || notes.some(note => !Object.hasOwn(RUNNER_NOTES, note)) || (notes.length > 0 && !notice?.kind?.startsWith('runner-'))) refuse('NOTICE_REFUSED');
-    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? BEDROCK_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? REMINDER_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind] ?? RUNNER_NOTICES[notice.kind] ?? HEALTH_NOTICES[notice.kind])(notice.code, notes) }
+    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? REMINDER_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind] ?? RUNNER_NOTICES[notice.kind] ?? HEALTH_NOTICES[notice.kind])(notice.code, notes) }
       : test ? { kind: 'test', send: true, restarts: null }
       : classifyFailure(await Promise.resolve().then(() => (deps.readUnitState ?? (name => readUnitState(name, { layout })))(unit)).catch(() => null));
     if (!failure.send) return done({ event: 'PREVIEW_LIFECYCLE_ALERT_SKIPPED', unit, state: failure.kind, restarts: failure.restarts });
@@ -951,7 +933,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // The owner runs this by hand: a failure exits non-zero so it cannot be missed.
     const event = actor ? await installOwnerList() : (logLine(process.stdout, { event: 'PREVIEW_LIFECYCLE_OWNER_LIST_FAILED', reason: 'ACTOR_REFUSED' }), { event: 'PREVIEW_LIFECYCLE_OWNER_LIST_FAILED' });
     if (event.event === 'PREVIEW_LIFECYCLE_OWNER_LIST_FAILED') process.exitCode = 1;
-  } else if (!actor || !args) logLine(process.stdout, { event: 'PREVIEW_LIFECYCLE_ALERT_FAILED', unit: null, reason: 'ACTOR_REFUSED' });
+  } else if (!actor || !args) logLine(process.stdout, alertCommandRefusal(process.argv.slice(2), actor));
   else await runAlert(args);
   // Quiet by design: the alert unit itself never fails and never triggers another alert.
 }

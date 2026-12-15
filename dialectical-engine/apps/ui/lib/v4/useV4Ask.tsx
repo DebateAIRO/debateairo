@@ -556,9 +556,11 @@ export function useV4Ask(input: Readonly<{
         return acceptedRewrite === undefined ? { kind: "STOPPED", noticeNeeded: true }
           : { kind: "STOPPED", noticeNeeded: true, acceptedQuestion: acceptedRewrite };
       }
-      // Task 68 (read-d2): the chosen paths are from another reading (a plan change since Next): the question is read again.
+      // Task 68 (read-d2): the chosen paths are from another reading (a plan change since Next): the question is read again. A dig has no
+      // Back or Next: its paths are its brief's, signed for the debate as it was (a review since changed it, or its copy was made or
+      // deleted meanwhile). Nothing started; the dig's own box asks its brief again (startPathsStale), and the plain line stands otherwise.
       const startRefused = startPathsRefusal(exc);
-      if (startRefused === "STALE") return refused(t(now.catalog, "v4.start.readAgainNeeded"), { startPathsStale: true });
+      if (startRefused === "STALE") return refused(t(now.catalog, dig ? "v4.dig.failed" : "v4.start.readAgainNeeded"), { startPathsStale: true });
       // Answer Q8: the site now allows fewer paths than were chosen: the room is read again for its widest, nothing is resent.
       if (startRefused === "NARROWED") return narrowed(widestOf(await readRoomAgain()));
       // W3-4: two quick clicks past the deepest level; the API started nothing and used nothing (label 5.5).

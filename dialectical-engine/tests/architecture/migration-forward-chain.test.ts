@@ -4994,6 +4994,61 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a private copy's dig check 0272 after 0271 as an expand step that adds one read-only check beside 0262's reservation, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0272_private_copy_dig_check.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0271_private_copy_loose_ends.sql", "0272_private_copy_dig_check.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/private-copy-dig-check-forward0272.json")).toString("utf8"))).toEqual({
+      version: "private-copy-dig-check-forward0272-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0271_private_copy_loose_ends.sql", manifestSha256: sha256(await bytesOf("lineage/private-copy-loose-ends-forward0271.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0272_private_copy_dig_check.sql", sha256: sha256(await bytesOf("0272_private_copy_dig_check.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/private-copy-dig-check-forward0272.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // One new read, the billing role's alone; no table, index or trigger, nothing earlier replaced or taken back, nothing written.
+    const CHECK = "held_copy.check_dig(uuid,uuid,uuid,uuid,text)";
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual(["held_copy.check_dig"]);
+    expect(step.sql).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW|SCHEMA)\b/u);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${CHECK} TO debateai_billing_runtime;`]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP\b|\bUPDATE\b|\bDELETE\b|\bINSERT\b/u);
+    // reserve_dig is read beside, never redefined.
+    expect(statements).not.toContain("FUNCTION held_copy.reserve_dig(");
+    const loader = await readFile(new URL("migration-forward0272.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0271_private_copy_loose_ends.sql";');
+    expect(loader).toContain(`"${CHECK}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A private copy's dig check (0272)"));
+    expect(section.startsWith("## A private copy's dig check (0272)")).toBe(true);
+    for (const needle of ["0271", "private-copy-loose-ends-forward0271.json", "0272_private_copy_dig_check.sql", "private-copy-dig-check-forward0272.json",
+      "packages/db/src/migration-forward0272.ts", "MIGRATION_FORWARD0272_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime",
+      "PRIVATE_COPY_DIG_CHECK_0272_DRIFT", "tests/integration/private-copy-dig-check-0272.test.ts", CHECK, "NEWER_THAN_COPY", "BUSY"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a private copy's dig check \(0272, below\) the one hundred and sixtieth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0272_private_copy_dig_check.sql") {
+      expect(flat).toContain("(0272, below) the one hundred and sixtieth. A step is added");
+      for (const needle of ["(after 0272: 0272, `private-copy-dig-check-forward0272.json`, and", "0131 to 0272 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

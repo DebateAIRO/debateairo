@@ -60,7 +60,7 @@ export type PracticeLogLine =
     models: readonly string[]; lanes: readonly PracticeLane[]; samples: number; parallel: boolean;
     /** Each model's budget of busy waits (absent in logs written before it existed). */
     busyWaitMs?: number;
-    /** Each gate the run uses: DeepInfra's and Anthropic's always, NanoGPT's and Bedrock's when it seats an AI there. */
+    /** Each gate the run uses: DeepInfra's and Anthropic's always, NanoGPT's when it seats an AI there. */
     unsentStreakAtStart: Readonly<Partial<Record<PracticeGateName, number>>>;
     remainingBefore: Readonly<Partial<Record<PracticeGateName, PracticeRemainingLine | null>>>;
     /** Spec 2026-10-12 §4.8: each `--levels` model's runs ("high#1", …); only in a `--levels` run's log. */

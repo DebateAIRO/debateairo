@@ -208,7 +208,12 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       } catch {
         return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
       }
-      if (outcome.kind === "REFUSED") return { kind: "REFUSED", message: outcome.message };
+      // A dig pressed from its brief whose signed paths Start found out of date: the box asks the brief again (V4PublicLane), saying whether
+      // the dig was going on the person's private copy (only then may its line say the brief was out of date because of the copy's debate).
+      if (outcome.kind === "REFUSED") {
+        return { kind: "REFUSED", message: outcome.message, ...(outcome.startPathsStale === true && press.brief !== undefined ? { briefStale: true as const } : {}),
+          ...(outcome.startPathsStale === true && press.brief !== undefined && goesPrivate ? { onPrivateCopy: true as const } : {}) };
+      }
       // A screen took over: on this page it is on screen, so the note goes quietly. With the page gone nobody saw it, so
       // the note says the dig did not start and how to start it again (never a silent loss).
       if (outcome.kind !== "STARTED") return mounted.current ? { kind: "STOPPED" } : { kind: "REFUSED", message: t(catalog, "v4.public.dig.notStartedAway") };

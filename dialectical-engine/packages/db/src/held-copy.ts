@@ -203,6 +203,17 @@ export class PostgresHeldCopyRepository {
     return { outcome: row.outcome, reservationId: row.reservation_id, digLevel: row.dig_level };
   }
 
+  /**
+   * 0272: whether a dig could go on the person's copy at this place, with the reservation's own checks and answers but nothing reserved,
+   * locked or tidied (for a dig's brief, asked before any AI call). ALLOWED with the level where `reserveDig` would reserve; never BUSY.
+   */
+  async checkDig(input: Readonly<{ ownerRef: string; publicationRef: string; parentRunId: string; parentRef: string | null; positionRef: string }>):
+    Promise<HeldCopyDigCheck> {
+    const row = (await this.pool.query<{ outcome: HeldCopyDigCheck["outcome"]; dig_level: number | null }>(
+      "SELECT * FROM held_copy.check_dig($1,$2,$3,$4,$5)", [input.ownerRef, input.publicationRef, input.parentRunId, input.parentRef, input.positionRef])).rows[0]!;
+    return { outcome: row.outcome, digLevel: row.dig_level };
+  }
+
   /** 0262: after the dig's debate is made, it joins the copy its reservation was decided on (or is kept as a stray of the page). */
   async joinReserved(ownerRef: string, reservationId: string, digRunId: string): Promise<HeldCopyReservedJoin> {
     const row = (await this.pool.query<{ outcome: HeldCopyReservedJoin["outcome"]; copy_id: string | null; dig_order: number | null; dig_level: number | null;
@@ -233,6 +244,8 @@ export class PostgresHeldCopyRepository {
 export type HeldCopyReservation = Readonly<{ outcome: "RESERVED" | "NOT_PUBLIC" | "HIDDEN" | "PARENT_UNKNOWN" | "NEWER_THAN_COPY" | "TOO_DEEP" | "BUSY"
     | "HIDDEN_BY_REVIEW";
   reservationId: string | null; digLevel: number | null }>;
+/** 0272's check of a dig's place on the copy: ALLOWED, or the reservation's own answer of why not (BUSY is never given). */
+export type HeldCopyDigCheck = Readonly<{ outcome: "ALLOWED" | Exclude<HeldCopyReservation["outcome"], "RESERVED" | "BUSY">; digLevel: number | null }>;
 /** 0262's join of a reserved dig. */
 export type HeldCopyReservedJoin = Readonly<{ outcome: "JOINED" | "ALREADY" | "STRAYED" | "ELSEWHERE" | "NOT_RESERVED" | "NOT_YET" | "GONE" | "NOT_OWNED";
   copyId: string | null; digOrder: number | null; digLevel: number | null; holdsPrivateText: boolean | null }>;

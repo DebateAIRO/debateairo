@@ -122,12 +122,11 @@ const UNANSWERED_SOURCES: ReadonlySet<string> = new Set(["RUN_UNANSWERED", "STOR
 
 /**
  * Who sends the invoice for each spending gate (`PreviewModelRow.provider`): the bill the Owner holds a vendor's line
- * against. Bedrock's calls are billed by Amazon Web Services.
+ * against.
  */
 export const AI_COST_GATE_VENDORS: Readonly<Record<string, string>> = Object.freeze({
   deepinfra: "DeepInfra",
   anthropic: "Anthropic",
-  bedrock: "Amazon Web Services",
   nanogpt: "NanoGPT"
 });
 /** Web searches go through the Perplexity gate and are billed by Perplexity. */

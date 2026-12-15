@@ -91,6 +91,21 @@ describe("the box on the author's own map of their public debate", () => {
     expect(goTo).toHaveBeenCalledWith(`/public/debate/${PUBLIC_REF}/private-copy`);
   });
 
+  it("the brief follows the box: unticked, the author's own debate's; ticked, their private copy's, the only one Start takes for a dig on it", async () => {
+    harness.brief = "AI";
+    const runId = await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true });
+    await openPath(PATHS.renew);
+    await click(digButton());
+    await settle();
+    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew", reads_words_ref: true });
+    await click(box()!);
+    await settle();
+    expect(harness.briefRequests.at(-1)).toStrictEqual({ public_ref: PUBLIC_REF, place: "path:n-renew", keep_private: true, reads_words_ref: true });
+    await click(box()!);
+    await settle();
+    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew", reads_words_ref: true });
+  });
+
   it.each([
     ["the website's switch is off", { privateCopyOn: false }, () => undefined],
     ["the offer says not offered", { privateCopyOn: true }, () => { stage.offered = false; }],

@@ -64,11 +64,9 @@ export const LAYOUT = Object.freeze({
   gates: Object.freeze([
     Object.freeze({ name: 'deepinfra', folder: '/opt/debateai-v3-preview/operator/deepinfra-budget-v3', privateDir: '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', go: '/etc/debateai-v3-preview/provider-deepinfra-go-v3.json' }),
     Object.freeze({ name: 'anthropic', folder: '/opt/debateai-v3-preview/operator/anthropic-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', go: '/etc/debateai-v3-preview/provider-anthropic-go-v1.json' }),
-    // Amazon Bedrock, for OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-bedrock.md). Listed here so a settings
+    // NanoGPT, the road to OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-nanogpt.md). Listed here so a settings
     // activation asks it which models it serves, and a release's runner is never stopped while one of its calls is out.
-    Object.freeze({ name: 'bedrock', folder: '/opt/debateai-v3-preview/operator/bedrock-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-bedrock-authority-v1', go: '/etc/debateai-v3-preview/provider-bedrock-go-v1.json' }),
-    // NanoGPT, a second road to OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-nanogpt.md), listed for the same
-    // two reasons.
+    // The Amazon Bedrock gate is not listed: the app no longer has that route, and the gate is taken off the server.
     Object.freeze({ name: 'nanogpt', folder: '/opt/debateai-v3-preview/operator/nanogpt-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', go: '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json' })
   ]),
   noticeTemplate: 'debateai-preview-notice@',

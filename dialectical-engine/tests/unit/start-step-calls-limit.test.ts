@@ -6,7 +6,6 @@
  * admission row carries the budget. The sealed B10 row and every version published before this ruling carry none, and on those
  * the four calls behave exactly as before.
  */
-import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import {
@@ -16,7 +15,6 @@ import {
   type AdmissionPolicy
 } from "@debateai/register";
 import { AdmissionLimiter } from "../../apps/api/src/admission.js";
-import { parseHostedRegisterFile, planHostedRegisterPublication } from "../../apps/runner/src/hosted-register-publish.js";
 import {
   TEST_APP_ORIGIN,
   testHttpIdentity,
@@ -24,6 +22,7 @@ import {
   testSessionHeaders,
   type TestHttpIdentity
 } from "../support/httpSession.js";
+import { TEST_HOSTED_BILLING_ON, hostedPreviewSourceRows } from "../support/hostedPreviewSource.js";
 
 const START_CALLS = Object.freeze({ key: "owner" as const, limit: 2, window_ms: 60_000, capacity: 1_024 });
 const REFUSED = Object.freeze({ error: "ADMISSION_RATE_LIMITED", message: "ADMISSION_RATE_LIMITED" });
@@ -67,9 +66,8 @@ describe("the register's start_step_calls budget", () => {
   });
 
   it("rides into the next hosted settings publish inside the code-owned admission row", async () => {
-    const example = await readFile(new URL("../../deploy/vps/register/hosted-register.example.json", import.meta.url));
-    const plan = await planHostedRegisterPublication(parseHostedRegisterFile(example));
-    const admission = plan.rows.find((row) => row.rowKey === "admissionPolicy");
+    // Publish kit v3 (the hosted publication the upload runs) adds only the owner's room-read budget to that row.
+    const admission = (await hostedPreviewSourceRows(TEST_HOSTED_BILLING_ON)).find((row) => row.rowKey === "admissionPolicy");
     expect(admission).toBeDefined();
     expect((JSON.parse(admission!.valueJsonText) as Record<string, unknown>).start_step_calls)
       .toEqual({ key: "owner", limit: 30, window_ms: 60_000, capacity: 65_536 });

@@ -350,6 +350,7 @@
   "v4.digBrief.cancel": "रद्द करें",
   "v4.digBrief.none": "खाका तैयार नहीं हो सका, इसलिए गहरी खोज बिंदु को उसके अपने शब्दों में पूछेगी। आप उन्हें बदल सकते हैं।",
   "v4.digBrief.noneLabel": "वह प्रश्न जो यह गहरी खोज पूछेगी",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "यह गहरी खोज शुरू नहीं हुई क्योंकि इसका मानचित्र बंद कर दिया गया था। मानचित्र खोलें और फिर से गहरी खोज करें।",
   "v4.dig.unconfirmed": "हम पुष्टि नहीं कर सके कि यह गहरी खोज शुरू हुई। अगर हुई होगी, तो इसका मानचित्र इसे दिखाएगा।",
   "v4.dig.checkAbout": "“{path}” पर आपकी गहरी खोज के बारे में:",

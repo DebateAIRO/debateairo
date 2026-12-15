@@ -362,6 +362,7 @@
   "v4.digBrief.cancel": "Отмена",
   "v4.digBrief.none": "Не удалось подготовить план, поэтому разбор задаст вопрос своими словами. Вы можете их изменить.",
   "v4.digBrief.noneLabel": "Вопрос, который задаст этот разбор",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Этот разбор не запустился, потому что карта была закрыта. Откройте карту и запустите разбор снова.",
   "v4.dig.unconfirmed": "Мы не смогли подтвердить, что этот разбор запустился. Если он запустился, это покажет его карта.",
   "v4.dig.checkAbout": "О вашем разборе пути «{path}»:",

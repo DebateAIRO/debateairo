@@ -205,8 +205,8 @@ export const BILLING_PLANS_MEMBERS: readonly string[] = Object.freeze(Object.key
 
 /**
  * THE PLANS OF A DEVELOPMENT REGISTER. R22 decision 18: every limit below is MADE UP, a plainly fake multiple of eleven
- * that says nothing about a real one; a hosted site's real limits are the required `billingPlans` member of its
- * operator's file, kept on the server, and a site that sells plans refuses these (`billingPlansAreMadeUp`). The USD
+ * that says nothing about a real one; a hosted site's real limits are the owner's, kept on the server (publish kit
+ * v3 takes them from his plan), and a site that sells plans refuses these (`billingPlansAreMadeUp`). The USD
  * prices are the public ones on the pricing page; the EUR and RON prices are placeholders until the owner publishes a
  * price list (go-live row 73).
  */
@@ -334,7 +334,7 @@ export function planNetPrice(plan: BillingPlan, currency: BillingCurrency): numb
 
 /**
  * A plan's cap in micro-units: `credit x basis points / 10000`, rounded DOWN
- * like every other ceiling share. The hosted publish command reads it.
+ * like every other ceiling share.
  * `@debateai/billing-core` may import register for types only (R-1), so it
  * restates this rule privately (`planShareMicros`);
  * tests/unit/b4-billing-windows.test.ts pins the two equal, so a change here

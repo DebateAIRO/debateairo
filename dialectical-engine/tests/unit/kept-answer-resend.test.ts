@@ -268,9 +268,12 @@ describe("the gate is asked whether it keeps answers, and only a gate that says 
   it("the runner's start asks every model gate once and never the web search gate", async () => {
     const asked: string[] = [];
     const port = (gate: string) => ({ execute: async () => ({ status: 200, body: "{}" }), learnKeepsUntaken: async () => { asked.push(gate); return true; } });
-    await learnPreviewKeepsUntaken({ deepinfra: port("deepinfra"), anthropic: port("anthropic"), nanogpt: port("nanogpt"), perplexity: port("perplexity"),
-      bedrock: { execute: async () => ({ status: 200, body: "{}" }) } });
+    await learnPreviewKeepsUntaken({ deepinfra: port("deepinfra"), anthropic: port("anthropic"), nanogpt: port("nanogpt"), perplexity: port("perplexity") });
     expect(asked.sort()).toEqual(["anthropic", "deepinfra", "nanogpt"]);
+    // A gate's port without the question is passed over, never a failure.
+    asked.length = 0;
+    await learnPreviewKeepsUntaken({ deepinfra: port("deepinfra"), nanogpt: { execute: async () => ({ status: 200, body: "{}" }) } });
+    expect(asked).toEqual(["deepinfra"]);
   });
 
   it("a gate rolled back under a running runner refuses the member and gets the same send without it", async () => {

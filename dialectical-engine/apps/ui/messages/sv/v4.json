@@ -350,6 +350,7 @@
   "v4.digBrief.cancel": "Avbryt",
   "v4.digBrief.none": "Underlaget kunde inte förberedas, så fördjupningen formulerar punkten med egna ord. Du kan ändra dem.",
   "v4.digBrief.noneLabel": "Frågan som den här fördjupningen ska ställa",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Den här fördjupningen startade inte eftersom dess karta stängdes. Öppna kartan och fördjupa dig igen.",
   "v4.dig.unconfirmed": "Vi kunde inte bekräfta att den här fördjupningen startade. Kartan visar den om den gjorde det.",
   "v4.dig.checkAbout": "Om din fördjupning om ”{path}”:",

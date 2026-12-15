@@ -1527,7 +1527,7 @@ function startupCheck(): number {
   check("GET /v1/billing/subscription", C.BillingSubscriptionResponseSchema, billingSubscription());
   check("GET /v1/billing/invoices", C.BillingInvoicesResponseSchema, { invoices: [] });
   check("POST /v1/billing/subscription/withdraw", C.BillingWithdrawResponseSchema, { refund: "18.00", currency: "EUR" });
-  // The Owner's Gates tab (gates-seed.ts): the five example gates.
+  // The Owner's Gates tab (gates-seed.ts): the four example gates.
   check("GET /v1/admin/gates", C.GatesPageSchema, gatesPage());
   for (const country of ["DE", "RO", "US", "CA", "JP", "KR"] as const) {
     check(`GET /v1/billing/plans?country=${country}`, C.BillingPlansResponseSchema, withPurchase(billingPlans(country), true));
@@ -2552,6 +2552,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     } catch {
       body = null;
     }
+    // A brief inside the person's private copy is refused first as Start would refuse that dig (private-copy-seed.ts briefOf).
+    const copyRefused = privateCopyMock.briefOf(body);
+    if (copyRefused !== null) return sendJson(req, res, copyRefused.status, copyRefused.body);
     // A narrower point's place reads the debate the request names: the person's own run, or the public page.
     const answer = mockDigBriefAnswer(body, digBriefScene, (request, under) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

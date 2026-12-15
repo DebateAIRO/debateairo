@@ -385,7 +385,7 @@ export function practiceTurnOrder(targets: readonly ProviderDiscoveryTarget[]): 
  * models; the relay must accept a few more connections, README S-4).
  */
 export const PRACTICE_FORMATS_DEFAULTS: Readonly<{ gateLimits: Readonly<Record<PracticeGateName, number>>; maxInFlight: number }> =
-  Object.freeze({ gateLimits: Object.freeze({ deepinfra: 4, anthropic: 1, nanogpt: 1, bedrock: 1 }), maxInFlight: 5 });
+  Object.freeze({ gateLimits: Object.freeze({ deepinfra: 4, anthropic: 1, nanogpt: 1 }), maxInFlight: 5 });
 
 /** The first wait of a busy model without the gate's retry_after; each wait in a row doubles it, up to the most. */
 const BUSY_WAIT_FIRST_MS = 60_000;

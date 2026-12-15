@@ -757,13 +757,13 @@ export function mostOneRunMaySpendMicros(policy: Readonly<{
  * that holds one run and not its story passes it. This reads BOTH, and refuses
  * a day below the most one run may spend with its story
  * (`mostOneRunMaySpendMicros`) — STORY_DAILY_CEILING_INSUFFICIENT, with no
- * figure in the message. The operator sees that code on stderr (the publish
- * command prints it; a refused boot prints the error), and the runbook's row
+ * figure in the message. The operator sees that code (publish kit v3 refuses
+ * with it before sealing; a refused boot prints the error), and the runbook's row
  * for it (deploy/vps/README.md) gives the figures and the fix: raise
  * `daily_ceiling_micros` in a new register version.
  *
- * Called where both rows are already read: the hosted publication's plan
- * (`planHostedRegisterPublication`, before anything is sealed) and the hosted
+ * Called where both rows are already read: publish kit v3, of the rows it is
+ * about to seal, and the hosted
  * boots of the runner and the API (the policy their `CostEnvelopeGuard` is
  * built from). `story` is the story family as `readStoryPolicy` returns it, or
  * null when the version sealed none (or it could not be read): a story with no
@@ -807,11 +807,8 @@ export function costEnvelopeGuardPolicy(
  * no plan. It refuses when the ceiling is below the LARGEST of the per-group
  * minima; equality fits, as it does in the seam; no group (or only empty ones)
  * means nothing to refuse. The prices live in the environment, not the
- * register, so both boots ask it; the hosted publish command asks it too, of
- * the operator file's priced targets (which must equal the environment's) and
- * the JUDGE bound it is about to seal, so a dry run refuses by the same code
- * (final review Part 1b, Important 3). No figure in the message; the runbook
- * gives the fix.
+ * register, so both boots ask it, each of its own environment's priced
+ * targets. No figure in the message; the runbook gives the fix.
  */
 export function assertRunCeilingCoversOneCall(input: Readonly<{
   bodyCeilingMicros: number;
