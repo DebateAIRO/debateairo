@@ -8,10 +8,10 @@
  * same model, stays reviewed but no new settings version may seat it.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { chargeMicrosForUsage, chargeableUsage, settledChargeForUsage } from "@debateai/budget";
 import {
-  OPENAI_BASE_URL, OPENAI_CHAT_COMPLETIONS_URL, OPENAI_REQUIRED_MEMBERS, OPENAI_SETTLEMENT_STEPS, OpenAICompatibleProviderGateway,
+  OPENAI_BASE_URL, OPENAI_CHAT_COMPLETIONS_URL, OPENAI_REQUIRED_MEMBERS, openAiDatedName, OPENAI_SETTLEMENT_STEPS, OpenAICompatibleProviderGateway,
   PREVIEW_CACHE_MEMBER_GATES, PREVIEW_CALL_TIER_LIMITS, PREVIEW_GATE_SOCKET_KEYS, PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS,
   PREVIEW_MODEL_ROWS_BY_PROVIDER, PREVIEW_NANOGPT_BASE_URL, PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL, PREVIEW_PROVIDER_NAMES,
   PREVIEW_PROVIDER_SOCKET_KEYS, PREVIEW_REVIEWED_PROVIDER_REFS, ProviderCallFailedError, assertPreviewLineUpSeatable, assertPreviewProviderTargets,
@@ -419,8 +419,15 @@ describe("OpenAI's Luna gateway, through the guarded fetch, sends the body its g
       expect(failure, model).toBeInstanceOf(ProviderCallFailedError);
       expect((failure as ProviderCallFailedError).cause, model).toMatchObject({ code: "PROVIDER_MODEL_IDENTITY_CHANGED" });
     }
+    // OpenAI's usual way to name the build that ran: every call would raise the same alarm, so none does.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { gateway } = lunaGateway(JSON.stringify({ ...JSON.parse(lunaReply("{}")), model: `${LUNA}-2026-12-01` }));
     await expect(gateway.call(AT_HIGH)).resolves.toMatchObject({ model: `${LUNA}-2026-12-01` });
+    expect(warn.mock.calls.filter((call) => String(call[0]).includes("PROVIDER_MODEL"))).toEqual([]);
+    warn.mockRestore();
+    expect(openAiDatedName(OPENAI_BASE_URL, LUNA, `${LUNA}-2026-12-01`)).toBe(true);
+    for (const named of [LUNA, `${LUNA}-mini`, `${LUNA}-20261201`, `${LUNA}-2026-12-01-x`]) expect(openAiDatedName(OPENAI_BASE_URL, LUNA, named), named).toBe(false);
+    expect(openAiDatedName("https://api.deepinfra.com/v1/openai", "zai-org/GLM-5.3-Flash", "zai-org/GLM-5.3-Flash-2026-12-01")).toBe(false);
   });
 });
 

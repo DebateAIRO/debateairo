@@ -854,6 +854,15 @@ export function openAiRequiredMembers(baseUrl: string, model: string): Readonly<
   return previewModelRowForEndpoint(baseUrl, model)?.provider === "openai" ? OPENAI_REQUIRED_MEMBERS : Object.freeze({});
 }
 
+/**
+ * Whether a reply from OpenAI's own row names that row's model with a build's date after its id (`gpt-6-luna-2026-12-01`): the
+ * same model at the same price, as its gate reads it (OpenAiProfile.reply_model). Every other provider: false.
+ */
+export function openAiDatedName(baseUrl: string, model: string, named: string): boolean {
+  return previewModelRowForEndpoint(baseUrl, model)?.provider === "openai" && named.startsWith(`${model}-`)
+    && /^\d{4}-\d{2}-\d{2}$/u.test(named.slice(model.length + 1));
+}
+
 /** The two-maker rule (contract A §6/§7): with two or more makers in the union, each roster names two or more. */
 export function previewRostersHonourMakerRule(free: readonly string[], premium: readonly string[]): boolean {
   const makers = (ids: readonly string[]) => new Set(ids.map((id) => previewModelRow(id)?.maker));

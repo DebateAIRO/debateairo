@@ -21,7 +21,7 @@ import {
   isAnthropicThinkingControl,
   readAnthropicMessagesReply
 } from "./anthropic-messages.js";
-import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, PREVIEW_RETIRED_PROVIDER_REFS, openAiRequiredMembers, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
+import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, PREVIEW_RETIRED_PROVIDER_REFS, openAiDatedName, openAiRequiredMembers, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
 import { promptCacheVariants } from "./prompt-cache.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { PROMPT_CHECK_REFUSALS, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
@@ -2679,11 +2679,13 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     /**
      * Whether a reply's model is the seat's (`sameModelAsPinned`). A name other than the pinned one alarms the team, once per call:
      * PROVIDER_MODEL_NAME_DIFFERS when it is the same model, PROVIDER_MODEL_OTHER_ANSWERED when it is not (ids and names only).
+     * OpenAI's own row answering with its id and a build's date alarms nobody: that is how OpenAI names the model it ran, and
+     * every call would raise the same alarm.
      */
     let modelNameAlarmed = false;
     const modelAnswered = (vendorModel: string, rawArtifactRef: string): boolean => {
       const same = sameModelAsPinned(vendorModel, this.#options.model);
-      if (vendorModel !== this.#options.model && !modelNameAlarmed) {
+      if (vendorModel !== this.#options.model && !openAiDatedName(this.#options.endpoint, this.#options.model, vendorModel) && !modelNameAlarmed) {
         modelNameAlarmed = true;
         teamAlarm(same ? PROVIDER_MODEL_NAME_DIFFERS : PROVIDER_MODEL_OTHER_ANSWERED, { code: "PROVIDER_MODEL_IDENTITY_CHANGED", runId: request.runId,
           callSiteKey: request.callSiteKey, providerRef: request.providerRef, pinnedModel: this.#options.model, vendorModel, rawArtifactRef });

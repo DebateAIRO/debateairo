@@ -135,7 +135,7 @@ describe('production preview spending guard optional JSON mode', () => {
     const result = runPython('tests/unit/preview_budget_authority_openai_test.py', 30000);
     const last = result.stderr.split('\n').filter(line => line.trim()).slice(-12).join(' | ');
     expect(result.status, `status=${result.status} signal=${result.signal} ${String(result.error ?? '')} LAST: ${last}\n${result.stderr.slice(-6000)}`).toBe(0);
-    expect(result.stderr).toContain('Ran 31 tests');
+    expect(result.stderr).toContain('Ran 32 tests');
     expect(summaryLine(result.stderr)).toBe('OK');
   });
   it('checks the OpenAI gate systemd files, its address check, its key shape and its README offline', () => {
