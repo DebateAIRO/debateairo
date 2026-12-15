@@ -2059,7 +2059,7 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       'right after the env files (SB5; on the drained path, DR1)', 'right before the owner\'s yes (SB6; on the drained path, the yes before DR2)',
       'once the old release is retired (right after DR6 on the drained path; SB14\'s receipt side by side), on the owner\'s yes, once'
     ]);
-    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV', 'GATEREADY, then GATELIVE', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
+    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV', 'GATEREADY, then GATELIVE, then AMAZONROWS', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
     expect(named('GATES4').join('\n')).not.toContain('InaccessiblePaths');
     for (const text of ['**Removed.** From the release that carries this change on, the app has no route to Amazon Bedrock',
       'the new API and runner refuse to start while their files name the socket or the address',
@@ -2083,7 +2083,7 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       'no yes and no downtime. Do not redeploy, restart or `activate` a gate now: stop and ask.',
       '`MISSING (piece 1): the NanoGPT gate\'s service is not running` after a reboot (`systemctl show -p Result,NRestarts debateai-preview-nanogpt-budget` shows `success` and `0`): run `systemctl start debateai-preview-nanogpt-budget`, then GATEREADY again; any other case, stop and ask.'])
       expect(flat, text).toContain(text);
-    expect(flat).toContain('Give the yes only after `GATEREADY_DONE` and `GATELIVE_DONE`.');
+    expect(flat).toContain('Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`.');
     expect(drained.replace(/\s+/g, ' ')).toContain('Run BEDROCK_ENV (piece 3) right after DR1 too, and GATEREADY right before the yes before DR2');
     // Neither guide sends the owner to the removed gate's guide, installs its units, puts its key in or switches it on.
     const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
@@ -2337,6 +2337,44 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     expect(flatSite).toContain('on the upload that removes the Amazon route there is no piece 1, so they work as before');
     expect(flatSite).toContain('On the upload that removes the Amazon route the gate code did not change (no piece 1), so they work as before');
     expect(flat).toContain('its settings activations work as before');
+  });
+
+  it('AMAZONROWS, before the yes: read-only, done only when no sealed row but configuredProviderSet and providerFamilyMap names Amazon\'s Luna', () => {
+    const lines = named('AMAZONROWS');
+    expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
+    expect(lines.filter(line => line !== 'exit 0').at(-1)).toBe('echo AMAZONROWS_DONE');
+    for (const line of lines) {
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('AMAZONROWS');
+      if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
+    }
+    // The query: one read-only transaction over the register's rows, by version and row key, the reference with its quotes.
+    const query = lines.find(line => line.startsWith('Q=')) ?? '';
+    expect(query).toContain('START TRANSACTION READ ONLY; SELECT \'row \' || register_version || \' \' || row_key FROM register.register_row WHERE value_json::text LIKE \'%us.openai.gpt-6-luna%\' OR value_json::text LIKE \'%\\"preview:gpt-6-luna\\"%\' ORDER BY register_version, row_key; COMMIT;');
+    expect(query).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/u);
+    // The table and its columns are the ones the code reads.
+    expect(read('packages/register/src/preview-line-up-policy.ts')).toContain('SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2');
+    expect(guide.replace(/\s+/g, ' ')).toContain('On 15 December 2026 the live server was read once, read-only: only those two row keys name it, each in 26 sealed versions (24 to 49).');
+    // Run by bash with psqlq answering as psql does with -XAt: the command tags, then the rows.
+    const run = (rows: readonly string[], fails = false) => {
+      const out = spawnSync('bash', ['-c', ['set -euo pipefail',
+        `psqlq() { ${fails ? 'echo "psql: error: connection refused"; return 2' : `printf '%s\\n' 'START TRANSACTION' ${rows.map(row => `'${row}'`).join(' ')} COMMIT`}; }`,
+        ...lines.slice(2)].join('\n')], { encoding: 'utf8' });
+      return { status: out.status, lines: out.stdout.trim().split('\n') };
+    };
+    const today = Array.from({ length: 26 }, (_, index) => [`row ${24 + index} configuredProviderSet`, `row ${24 + index} providerFamilyMap`]).flat();
+    const ok = run(today);
+    expect(ok.lines).toEqual(['sealed rows that name Amazon\'s Luna: 52, in versions 24 to 49', 'row keys: configuredProviderSet (26) providerFamilyMap (26) ',
+      'only configuredProviderSet and providerFamilyMap rows name Amazon\'s Luna', 'AMAZONROWS_DONE']);
+    const seat = run([...today, 'row 31 previewLineUpPolicy', 'row 33 thinkingTable']);
+    expect(seat.status).toBe(1);
+    expect(seat.lines).toContain('names Amazon\'s Luna: version 31, row key previewLineUpPolicy');
+    expect(seat.lines).toContain('names Amazon\'s Luna: version 33, row key thinkingTable');
+    expect(seat.lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: version 31, row key previewLineUpPolicy names Amazon\'s Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask');
+    expect(run([]).lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: no sealed row names Amazon\'s Luna at all: the read did not find what the running release\'s versions hold: ask');
+    expect(run([], true).lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: the register could not be read (above): ask');
+    // The owner's guide runs it before the yes, after GATELIVE.
+    const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    expect(site.indexOf('**16a. AMAZONROWS**')).toBeGreaterThan(site.indexOf('**16. GATELIVE**'));
   });
 
   describe('AMAZON_OFF_UNITS and AMAZON_OFF_FOLDERS, run by bash on a made-up server', () => {

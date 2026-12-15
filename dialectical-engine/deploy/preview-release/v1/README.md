@@ -3421,7 +3421,7 @@ In the order the upload meets them:
 | after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every installed gate on this release's gate code | GATESBEFORE first, then GATES4 |
 | SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV |
-| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates | GATEREADY, then GATELIVE |
+| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS |
 | once the old release is retired (right after DR6 on the drained path; SB14's receipt side by side), on the owner's yes, once | the Amazon gate taken off the server ("Taking the Amazon gate off the server") | AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS |
 
 Piece 1 restarts gates and runs `activate`, so it never runs inside an upload's window from SB3 to the end of the
@@ -3715,7 +3715,8 @@ runs, so what you may do depends on the name:
 - `ask` (anything else, for example a model address or a configuration line the new code would refuse at its start,
   with the code's own refusal in brackets): no yes; stop and ask.
 
-Then GATELIVE (below). Give the yes only after `GATEREADY_DONE` and `GATELIVE_DONE`.
+Then GATELIVE and AMAZONROWS (below). Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE` and
+`AMAZONROWS_DONE`.
 
 **What GATEREADY checks, and what only DR5 and DR6 can show.** Before DR5 every `lc` command runs the running release's
 tools. So GATEREADY asks the same questions as this release's tools, with plain commands and with this release's own
@@ -3775,6 +3776,42 @@ state active; window open true; calls at once <n>; models <k>`, then `GATELIVE_D
 step before Start on, the Anthropic line says `calls at once 4` (piece 1); otherwise the gates' own numbers. A gate
 whose `activate` went wrong in piece 1 answers `window open false`, or no answer: no yes; stop and ask. Do not
 redeploy, restart or `activate` a gate now.
+
+**AMAZONROWS: no sealed version seats or plans Amazon's Luna** (read-only, before the yes, beside GATEREADY and
+GATELIVE). The new code no longer knows Amazon's Luna (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`). It accepts
+a sealed register version that lists it only in `configuredProviderSet` and `providerFamilyMap` (it seats nothing there).
+A sealed version that names it in any other row (its line-up policy, a role, a seat or a thinking-table entry) would
+not load in the new code: the site's settings version and the base are refused at SB3 already, but a debate or a retry
+pinned to such a version would fail. On 15 December 2026 the live server was read once, read-only: only those two row
+keys name it, each in 26 sealed versions (24 to 49). This check says it is still so. It runs in a read-only transaction
+and changes nothing.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# AMAZONROWS: read-only. Every sealed register row whose value names Amazon's Luna (its reference or its model), by version and row key; only configuredProviderSet and providerFamilyMap rows may. Prints versions and row keys only.
+Q="START TRANSACTION READ ONLY; SELECT 'row ' || register_version || ' ' || row_key FROM register.register_row WHERE value_json::text LIKE '%us.openai.gpt-6-luna%' OR value_json::text LIKE '%\"preview:gpt-6-luna\"%' ORDER BY register_version, row_key; COMMIT;"
+OUT=$(psqlq "$Q" 2>&1) || { printf '%s\n' "$OUT" | cut -c1-200; echo "AMAZONROWS_NOT_DONE: the register could not be read (above): ask"; exit 1; }
+ROWS=$(grep -E '^row [0-9]+ [A-Za-z0-9_]+$' <<<"$OUT" || true)
+N=$(grep -c . <<<"$ROWS" || true)
+[ "$N" -ge 1 ] || { echo "AMAZONROWS_NOT_DONE: no sealed row names Amazon's Luna at all: the read did not find what the running release's versions hold: ask"; exit 1; }
+OTHER=$(grep -vE '^row [0-9]+ (configuredProviderSet|providerFamilyMap)$' <<<"$ROWS" || true)
+echo "sealed rows that name Amazon's Luna: $N, in versions $(sed -n 's/^row \([0-9]*\) .*/\1/p' <<<"$ROWS" | LC_ALL=C sort -un | sed -n '1p;$p' | tr '\n' ' ' | sed 's/ $//; s/ / to /')"
+echo "row keys: $(sed 's/^row [0-9]* //' <<<"$ROWS" | LC_ALL=C sort | uniq -c | awk '{ print $2 " (" $1 ")" }' | tr '\n' ' ')"
+if [ -n "$OTHER" ]; then
+  printf '%s\n' "$OTHER" | sed 's/^row \([0-9]*\) /names Amazon'"'"'s Luna: version \1, row key /'
+  F=$(sed -n '1s/^row \([0-9]*\) \(.*\)$/version \1, row key \2/p' <<<"$OTHER"); echo "AMAZONROWS_NOT_DONE: $F names Amazon's Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask"; exit 1
+fi
+echo "only configuredProviderSet and providerFamilyMap rows name Amazon's Luna"
+echo AMAZONROWS_DONE
+exit 0
+```
+
+What to expect today: `sealed rows that name Amazon's Luna: 52, in versions 24 to 49`, `row keys:
+configuredProviderSet (26) providerFamilyMap (26)`, the `only configuredProviderSet and providerFamilyMap rows` line,
+then `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` naming a version and a row key: no yes. Nothing changed and the site is
+up. The code then needs a narrow tolerance for that version before this upload (ask); the lines above name every such
+row.
 
 **The way back.** Nothing of this change is undone on the server by a way back:
 - **The upload stops before the downtime** (a `_NOT_DONE` before DR2, or no yes). The running release keeps serving with

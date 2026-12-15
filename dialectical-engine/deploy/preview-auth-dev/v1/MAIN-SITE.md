@@ -150,7 +150,8 @@ practice, and the checks that need no downtime. It runs the day before the uploa
 itself. One test debate after the switch serves both SB13b and the proof of the step before Start. Parts 2 to 5, up to and including the review window (5.8), fit in the upload day: the upload, your
 sandbox test, mail, the name, your staff key there (5.7) and the window. The upload switches the step before Start on
 (part 2). The gate steps every upload keeps are LUNAROW, before the practice (1.8), and in part 2 (GATES4 before SB3,
-the tools' review at SB4, BEDROCK_ENV after DR1 and the proof and fence steps, GATEREADY and GATELIVE before your yes).
+the tools' review at SB4, BEDROCK_ENV after DR1 and the proof and fence steps, GATEREADY, GATELIVE and AMAZONROWS
+before your yes).
 The Amazon gate is removed: the app has no route to it, and it is taken off the server after the upload that carries
 that change, once the old release is retired (the release guide's "Taking the Amazon gate off the server").
 Real payments do not fit in the upload day: NETOPIA's
@@ -1239,6 +1240,11 @@ running gate what the new API will ask it, as the new API's user, and changes no
 `<gate>: service active; socket there; asked as the API: state active; window open true; calls at once <n>; models
 <k>` (no amount), then
 `GATELIVE_DONE`. On `GATELIVE_NOT_DONE`: no yes; ask.
+
+**16a. AMAZONROWS** (the release guide's Amazon section, right after GATELIVE; read-only). It reads which sealed
+register rows name Amazon's Luna. Expect `sealed rows that name Amazon's Luna: 52, in versions 24 to 49`, `row keys:
+configuredProviderSet (26) providerFamilyMap (26)`, `only configuredProviderSet and providerFamilyMap rows name
+Amazon's Luna`, then `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` (it names a version and a row key): no yes; ask.
 
 **What was tried before the downtime, and what was not.** Read this before your yes. Tried: the practice (on the
 Mac, with billing off: this code's ask and the runner's wiring on the live settings plus this code's next version, the
