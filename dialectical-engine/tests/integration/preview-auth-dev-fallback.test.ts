@@ -156,8 +156,8 @@ describe('the general preview guard on each complete 0108 lineage (PR-59)',()=>{
  // Each ends with 0108, 0110, 0111 and the auth DB batch (0112) applied: the live preview's shape after apply-and-plan, which must not be refused.
  const lineages:ReadonlyArray<readonly [string,(pool:pg.Pool)=>Promise<void>]>=[
   ['integrated-original-108',seedDevLineage108],['integrated-compatibility-108',seedInstalledAuth106],['integrated-fresh-resolutions-108',async()=>{}]];
- it('resolves on every complete 0108 lineage and refuses missing forward steps without changing the ledger',async()=>{
- for(const [lineage,seed] of lineages){
+ // One test per lineage: each starts its own database and applies every migration, so each needs its own time limit.
+ it.each(lineages)('resolves on the complete 0108 lineage %s and refuses missing forward steps without changing the ledger',async(lineage,seed)=>{
   const db=await startTestDatabase();
   try{
    const plan=await loadMigrationPlan(),pending=[plan.forward110.name,...plan.forwardChain.map(step=>step.name)];
@@ -194,6 +194,5 @@ describe('the general preview guard on each complete 0108 lineage (PR-59)',()=>{
    }finally{await client.query('ROLLBACK');client.release();}
    expect(await ledger()).toEqual(complete);
   }finally{await db.stop();}
- }
  },180000);
 });
