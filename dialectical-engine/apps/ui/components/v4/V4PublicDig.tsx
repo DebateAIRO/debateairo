@@ -24,7 +24,7 @@ import { DIG_MODES, type DigMode } from "@/lib/v4/types";
  *    and opens their result on the page instead. After the Undo window the person stays on the page: a card under the
  *    path says the dig is running, with "Open it". Nothing moves on the page while they wait: the card is read again when
  *    the person comes back to the page (it shows again in the same tab), and then shows the two stops, "Dig done" and
- *    "Checked", and one outcome: on the public page (before and after, new words underlined, "See it on the page", which
+ *    "Checked" ("No check needed" instead, for a dig the server says went public with nothing new to check), and one outcome:on the public page (before and after, new words underlined, "See it on the page", which
  *    glows the path once), "Kept with you: the public page is unchanged." in grey, or "Confirmed: the answer holds."
  *  - journey-f2: a dig being looked into has the map's one look for that (hatched paper, one slow pulse ring), never a
  *    dashed card; a settled one is a plain card.
@@ -160,7 +160,12 @@ function Stops({ progress, catalog }: Readonly<{ progress: PublicDigProgress | n
   return (
     <ol className="row g16" data-public-dig-stops="">
       {stop("v4.public.digCard.stopDone", reached.dug)}
-      {stop("v4.public.digCard.stopChecked", reached.checked)}
+      {reached.noCheck === true ? (
+        // A dig that needed no check: the stop is passed, and its words say all of it, so no "done" or "not yet" is read out after them.
+        <li data-reached="true" data-public-dig-stop data-public-dig-no-check="">
+          <State kind="done">{t(catalog, "v4.public.digCard.stopNoCheck")}</State>
+        </li>
+      ) : stop("v4.public.digCard.stopChecked", reached.checked)}
     </ol>
   );
 }

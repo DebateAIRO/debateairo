@@ -924,6 +924,7 @@
   "v4.public.digCard.resultShowsHere": "このページに戻ってくると、ここに結果が表示されます。",
   "v4.public.digCard.stopDone": "掘り下げ完了",
   "v4.public.digCard.stopChecked": "確認済み",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "完了",
   "v4.public.digCard.stopOpen": "未完了",
   "v4.public.digCard.onPage": "公開ページに反映",

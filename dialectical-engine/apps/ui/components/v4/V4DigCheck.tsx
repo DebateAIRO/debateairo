@@ -9,7 +9,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import {
   choicesFor, digCheckWhyKey, draftProblems, draftsForRead, firstDrafts, holdsOwnWords, nextRound, pressBasisPoints, readDigCheck, sendDigCheckVersion,
-  versionRequestOf, versionWasSent, type DigCheckChoice, type DigCheckDrafts, type DigCheckGuard, type DigCheckNamedText, type DigCheckRead,
+  versionRequestOf, versionWasSent, wentPublicWithNoCheck, type DigCheckChoice, type DigCheckDrafts, type DigCheckGuard, type DigCheckNamedText, type DigCheckRead,
   type DigCheckRefusal
 } from "@/lib/v4/digCheck";
 import { digCheckShareLine } from "@/lib/v4/money";
@@ -236,6 +236,9 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
       return stateLine(sent ? "v4.digCheck.state.CHECKING_VERSION" : "v4.digCheck.state.CHECKING");
     case "ON_THE_PAGE":
       if (!sent && noteState === "ON_THE_PAGE") return null;
+      // A dig that went public with nothing new to check was never checked: "passed the check" would be untrue, and the note above says
+      // where it stands.
+      if (!sent && wentPublicWithNoCheck(check)) return null;
       return stateLine(sent ? "v4.digCheck.state.ON_THE_PAGE_VERSION" : "v4.digCheck.state.ON_THE_PAGE",
         <p><Link className="link" href={`/public/debate/${encodeURIComponent(publicRef)}`}>{t(catalog, "v4.contribution.seePage")}</Link></p>);
     case "WAITING_FOR_ROOM": return stateLine("v4.digCheck.state.WAITING_FOR_ROOM");

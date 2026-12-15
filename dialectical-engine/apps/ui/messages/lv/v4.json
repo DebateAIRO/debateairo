@@ -948,6 +948,7 @@
   "v4.public.digCard.resultShowsHere": "Kad atgriezīsieties šajā lapā, rezultāts būs redzams šeit.",
   "v4.public.digCard.stopDone": "Iedziļināšanās pabeigta",
   "v4.public.digCard.stopChecked": "Pārbaudīts",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "gatavs",
   "v4.public.digCard.stopOpen": "vēl ne",
   "v4.public.digCard.onPage": "Publiskajā lapā",

@@ -1,10 +1,11 @@
 import { useMemo, useSyncExternalStore } from "react";
 import {
   ContractHttpError, DigSuggestionSchema, WEB_CONTRACT_LIMITS,
-  type Answer, type ContractClient, type DigSuggestion, type PublicDebate, type RunProjection, type PublicRefusalReason
+  type Answer, type ContractClient, type DigSuggestion, type OwnDigCheck, type PublicDebate, type RunProjection, type PublicRefusalReason
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
 import type { AskRoom } from "../billing/room.js";
+import { wentPublicWithNoCheck } from "./digCheck.js";
 import type { DigUndoEntry } from "./digUndo.js";
 import { digUpToPercent } from "./money.js";
 import { waitStateOfRun, type WaitState } from "./stateWords.js";
@@ -16,7 +17,8 @@ import { waitStateOfRun, type WaitState } from "./stateWords.js";
  *    reference (and the dig it hangs under), never a run id: a public page carries none, by design.
  *  - After the Undo window the person stays on the page; a card under the path says the dig is running, then shows two
  *    stops ("Dig done", "Checked") and one outcome, read from the dig's own run (its `contribution`, served to the
- *    digger only). This visit's started digs are kept in the page's memory only, so the card is still there when the
+ *    digger only). A dig that went public with no check (nothing typed, no web page read: the check's own read says so) has
+ *    "No check needed" as its second stop.This visit's started digs are kept in the page's memory only, so the card is still there when the
  *    person comes back to the page in the same tab; after a reload the server has to say it (written in the track's
  *    server notes: the reader's own digs on a public debate).
  *  - The box starts with the path's own suggestions as chips, when the public read carries them (an OPTIONAL field the
@@ -119,23 +121,28 @@ export function resetPublicDigs(): void {
 // What became of a started dig: the return card's stops and outcome
 // ---------------------------------------------------------------------------------------------------------------
 
+/**
+ * `noCheck` (on the kinds a dig that went public reaches): the server says the dig needed no AI check, because the person typed nothing of
+ * their own and the dig read no web page (its check's only round is NOTHING_NEW, `wentPublicWithNoCheck`). Absent: it was checked, or the
+ * server does not say.
+ */
 export type PublicDigProgress =
   /** Still running (or waiting, or paused): stop 1 open. `wait` is the run's one state word. */
   | Readonly<{ kind: "RUNNING"; wait: WaitState }>
   /** The dig is done; the AI check on it runs: stop 2 open. */
   | Readonly<{ kind: "CHECKING" }>
   /** It changed the public page: the path's text after it (null: the server has not given the new text yet). */
-  | Readonly<{ kind: "ON_THE_PAGE"; after: string | null }>
+  | Readonly<{ kind: "ON_THE_PAGE"; after: string | null; noCheck?: true }>
   /** It went on the page and changed nothing: "Confirmed: the answer holds." */
-  | Readonly<{ kind: "CONFIRMED" }>
+  | Readonly<{ kind: "CONFIRMED"; noCheck?: true }>
   /** The check kept it with the digger: the page is unchanged. `refusal`: why, when the server says it (migration 0206). */
   | Readonly<{ kind: "KEPT_PRIVATE"; refusal?: PublicRefusalReason }>
   /** It was on the page and was taken off after a review. */
-  | Readonly<{ kind: "REMOVED" }>
+  | Readonly<{ kind: "REMOVED"; noCheck?: true }>
   /** 0157 (gap 5): kept with the digger because the debate was hidden for a review, not for anything in the dig. */
-  | Readonly<{ kind: "KEPT_BY_REVIEW" }>
+  | Readonly<{ kind: "KEPT_BY_REVIEW"; noCheck?: true }>
   /** 0157 (gap 5): off the page while a review checks the debate; nothing was found in the dig. */
-  | Readonly<{ kind: "OFF_FOR_REVIEW" }>
+  | Readonly<{ kind: "OFF_FOR_REVIEW"; noCheck?: true }>
   /** The dig is done, and finishing it failed on our side: the runner tries again, so it is read again until its result is there. */
   | Readonly<{ kind: "DELAYED" }>
   /** The dig is done, and it could finally not be finished because of a problem on our side: the page is unchanged. */
@@ -147,11 +154,28 @@ export function progressSettled(progress: PublicDigProgress | null): boolean {
   return progress !== null && progress.kind !== "RUNNING" && progress.kind !== "CHECKING" && progress.kind !== "DELAYED";
 }
 
-/** Which of the card's two stops are reached: "Dig done", then "Checked". */
-export function stopsReached(progress: PublicDigProgress | null): Readonly<{ dug: boolean; checked: boolean }> {
+/**
+ * Which of the card's two stops are reached: "Dig done", then "Checked". `noCheck`: the dig needed no check, so its second stop reads "No
+ * check needed" (reached) in place of "Checked", and `checked` stays false: nothing checked it.
+ */
+export function stopsReached(progress: PublicDigProgress | null): Readonly<{ dug: boolean; checked: boolean; noCheck?: true }> {
   if (progress === null || progress.kind === "RUNNING" || progress.kind === "FAILED") return { dug: false, checked: false };
   if (progress.kind === "CHECKING" || progress.kind === "DELAYED" || progress.kind === "NOT_FINISHED") return { dug: true, checked: false };
+  if ("noCheck" in progress && progress.noCheck === true) return { dug: true, checked: false, noCheck: true };
   return { dug: true, checked: true };
+}
+
+/**
+ * The kinds a dig reaches only after its check's verdict let it on the page (the server's ALLOWED outcome, which a dig with nothing new to
+ * check also gets): only these can be a dig that needed no check. Never KEPT_PRIVATE, so the read below never opens a version of the
+ * person's that waits for room (the dig's own page does that).
+ */
+const AFTER_AN_ALLOWING_VERDICT: ReadonlySet<PublicDigProgress["kind"]> = new Set(["ON_THE_PAGE", "CONFIRMED", "REMOVED", "KEPT_BY_REVIEW", "OFF_FOR_REVIEW"]);
+
+/** The progress, marked as a dig that needed no check when the check's own read says so (`wentPublicWithNoCheck`). */
+export function withNoCheck(progress: PublicDigProgress, check: OwnDigCheck | null): PublicDigProgress {
+  if (check === null || !AFTER_AN_ALLOWING_VERDICT.has(progress.kind) || !wentPublicWithNoCheck(check)) return progress;
+  return { ...progress, noCheck: true } as PublicDigProgress;
 }
 
 function oneLine(text: string): string {
@@ -195,9 +219,14 @@ export function progressOfAnswer(answer: Answer, before: string): PublicDigProgr
   }
 }
 
-type ProgressClient = Pick<ContractClient, "readRun" | "readRunAnswer">;
+type ProgressClient = Pick<ContractClient, "readRun" | "readRunAnswer" | "readOwnDigCheck">;
 
-/** Reads the dig's own run (and, once settled, its answer). Throws only when the server cannot be reached. */
+/**
+ * Reads the dig's own run (and, once settled, its answer). Once the answer says the dig went on the page, the dig's own check is read too
+ * (GET /v1/runs/{id}/dig-check, the digger's only), which says whether it went public with nothing new to check. Not found there (no check
+ * of this kind is known for it): as before. Throws only when the server cannot be reached, or either read fails otherwise: the card keeps
+ * what it shows and reads again when the person comes back.
+ */
 export async function readPublicDigProgress(childRunId: string, before: string, client: ProgressClient = contractClient): Promise<PublicDigProgress> {
   let run: RunProjection;
   try {
@@ -208,11 +237,19 @@ export async function readPublicDigProgress(childRunId: string, before: string, 
   }
   if (run.state === "FAILED") return { kind: "FAILED" };
   if (run.state !== "SETTLED") return { kind: "RUNNING", wait: waitStateOfRun(run) };
+  let progress: PublicDigProgress;
   try {
-    return progressOfAnswer(await client.readRunAnswer(childRunId), before);
+    progress = progressOfAnswer(await client.readRunAnswer(childRunId), before);
   } catch (failure) {
     // Settled, its answer not readable yet: still finishing.
     if (isNotFound(failure)) return { kind: "RUNNING", wait: { kind: "LOOKING" } };
+    throw failure;
+  }
+  if (!AFTER_AN_ALLOWING_VERDICT.has(progress.kind)) return progress;
+  try {
+    return withNoCheck(progress, await Promise.resolve().then(() => client.readOwnDigCheck(childRunId)));
+  } catch (failure) {
+    if (isNotFound(failure)) return progress;
     throw failure;
   }
 }

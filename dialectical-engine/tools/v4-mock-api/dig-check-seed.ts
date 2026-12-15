@@ -16,6 +16,8 @@
  *    or a round that is not the one after the newest refusal, 409 DIG_CHECK_NO_PROPOSAL; a text that was not named, or taken out where
  *    the page cannot do without it, 400 DIG_CHECK_VERSION_INVALID with no text named; own words longer than that text may be, 400 with
  *    TOO_LONG; own words (or a removal the check did not offer) with no tries left, 409 DIG_CHECK_NO_OWN_EDITS_LEFT.
+ *  - A public dig started while `/__mock/set?publicdigcheck=NOTHING_NEW` is set (server.ts) answers the GET with
+ *    `digCheckNothingNewReadOf`: it went on the page with nothing new to check, so its card's second stop reads "No check needed".
  * Shares are made-up basis points, multiples of eleven. Every body is the contract's and is checked before it is sent; server.ts checks
  * `digCheckSamples` at its start.
  */
@@ -77,6 +79,17 @@ export function digCheckReadOf(scene: Exclude<DigCheckScene, "OFF">): OwnDigChec
     default:
       return exhaustive(scene);
   }
+}
+
+/**
+ * The GET's body for a public dig that went on the page with nothing new to check (the server's NOTHING_NEW: the person typed nothing of
+ * their own and the dig read no web page, so no AI checked it): CHECKING while the runner has not decided yet, then ON_THE_PAGE with that
+ * one round. Nothing can be sent for it.
+ */
+export function digCheckNothingNewReadOf(decidedAt: string | null): OwnDigCheck {
+  if (decidedAt === null) return { state: "CHECKING", round: 1, rounds: [], proposal: null, may_send: false, own_edits_left: 3 };
+  return { state: "ON_THE_PAGE", round: 1, rounds: [{ round: 1, verdict: "NOTHING_NEW", reason: null, recorded_at: decidedAt }], proposal: null, may_send: false,
+    own_edits_left: 3 };
 }
 
 /** What a POST answered: its status and body. */
@@ -164,6 +177,8 @@ export function digCheckSamples(): readonly Readonly<{ label: string; schema: { 
     .map((scene) => ({ label: `GET /v1/runs/{id}/dig-check (${scene})`, schema: OwnDigCheckSchema, body: digCheckReadOf(scene) }));
   return [
     ...reads,
+    { label: "GET /v1/runs/{id}/dig-check (a public dig with nothing new, not decided yet)", schema: OwnDigCheckSchema, body: digCheckNothingNewReadOf(null) },
+    { label: "GET /v1/runs/{id}/dig-check (a public dig with nothing new)", schema: OwnDigCheckSchema, body: digCheckNothingNewReadOf(LATER_AT) },
     { label: "POST /v1/runs/{id}/dig-check (202 CHECKING)", schema: DigCheckVersionAcceptedSchema, body: { state: "CHECKING", round: 2 } },
     { label: "POST /v1/runs/{id}/dig-check (202 WAITING_FOR_ROOM)", schema: DigCheckVersionAcceptedSchema, body: { state: "WAITING_FOR_ROOM", round: 2 } },
     { label: "POST /v1/runs/{id}/dig-check (400 a text refused)", schema: DigCheckVersionRefusedSchema,

@@ -87,6 +87,8 @@ describe("the public page's words", () => {
     "v4.public.dig.dugNear": "Someone dug near here on {date}",
     "v4.public.digCard.stopDone": "Dig done",
     "v4.public.digCard.stopChecked": "Checked",
+    // The second stop of a dig that went public with nothing new to check, word for word.
+    "v4.public.digCard.stopNoCheck": "No check needed",
     "v4.public.digCard.onPage": "On the public page",
     "v4.public.digCard.seeOnPage": "See it on the page",
     "v4.public.digCard.keptPrivate": "Kept with you: the public page is unchanged.",

@@ -960,6 +960,7 @@
   "v4.public.digCard.resultShowsHere": "Когда вы вернётесь на эту страницу, его результат появится здесь.",
   "v4.public.digCard.stopDone": "Разбор готов",
   "v4.public.digCard.stopChecked": "Проверено",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "готово",
   "v4.public.digCard.stopOpen": "пока нет",
   "v4.public.digCard.onPage": "На публичной странице",

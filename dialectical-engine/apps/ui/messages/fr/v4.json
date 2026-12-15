@@ -953,6 +953,7 @@
   "v4.public.digCard.resultShowsHere": "Quand vous reviendrez sur cette page, son résultat s’affichera ici.",
   "v4.public.digCard.stopDone": "Approfondissement terminé",
   "v4.public.digCard.stopChecked": "Vérifié",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "terminé",
   "v4.public.digCard.stopOpen": "pas encore",
   "v4.public.digCard.onPage": "Sur la page publique",

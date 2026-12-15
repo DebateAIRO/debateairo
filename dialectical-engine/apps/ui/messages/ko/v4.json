@@ -924,6 +924,7 @@
   "v4.public.digCard.resultShowsHere": "이 페이지로 돌아오면 결과가 여기에 표시됩니다.",
   "v4.public.digCard.stopDone": "파고들기 완료",
   "v4.public.digCard.stopChecked": "확인됨",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "완료",
   "v4.public.digCard.stopOpen": "아직",
   "v4.public.digCard.onPage": "공개 페이지에 반영됨",
