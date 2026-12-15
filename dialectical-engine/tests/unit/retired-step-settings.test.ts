@@ -242,6 +242,18 @@ describe("the claim time covers the bounds the debate's calls run under, and kee
       CONFORMANCE: { ...OLD_FORM.organs.CONFORMANCE, deadlineMs: 900_000 } } };
     expect(await smallestClaimMs(await registerPool({ acceptanceOrganCostBounds: longer }), false)).toBe(1_740_000 + MARGIN_MS);
   });
+
+  it("follows the answer writer's deadline when it is the longest, and the answer checker's when that is", async () => {
+    const rows = await codeRows();
+    const writer = rows.get("synthesizerCallBound")!.value_json as Record<string, unknown>;
+    const checker = rows.get("evaluatorCallBound")!.value_json as Record<string, unknown>;
+    // The writer's deadline above the judge's (180,000): 2 x (600,000 + 400,000) + 400,000 + 1,000 = 2,401,000.
+    expect(await smallestClaimMs(await registerPool({ synthesizerCallBound: { ...writer, deadlineMs: 400_000 } }), false))
+      .toBe(2_401_000);
+    // The checker's above both: 2 x (600,000 + 500,000) + 500,000 + 1,000 = 2,701,000.
+    expect(await smallestClaimMs(await registerPool({ synthesizerCallBound: { ...writer, deadlineMs: 400_000 },
+      evaluatorCallBound: { ...checker, deadlineMs: 500_000 } }), false)).toBe(2_701_000);
+  });
 });
 
 describe("the estimate prices every debate call as before", () => {
