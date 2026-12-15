@@ -936,6 +936,7 @@
   "v4.public.digCard.resultShowsHere": "Όταν επιστρέψετε σε αυτή τη σελίδα, το αποτέλεσμά της θα εμφανιστεί εδώ.",
   "v4.public.digCard.stopDone": "Η εμβάθυνση ολοκληρώθηκε",
   "v4.public.digCard.stopChecked": "Ελέγχθηκε",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "ολοκληρώθηκε",
   "v4.public.digCard.stopOpen": "ακόμη όχι",
   "v4.public.digCard.onPage": "Στη δημόσια σελίδα",

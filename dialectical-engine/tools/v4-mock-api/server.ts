@@ -44,7 +44,7 @@ import {
   publicDigRowPart, type PublicMode, type PublicState
 } from "./public-seed.js";
 import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, type KeptOffMode, type OnOff, type RefusalMode } from "./refusal-reasons.js";
-import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckSamples } from "./dig-check-seed.js";
+import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckNothingNewReadOf, digCheckSamples } from "./dig-check-seed.js";
 import { COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_LISTS, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples } from "./private-copy-seed.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from "./live-seed.js";
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
@@ -269,6 +269,13 @@ function mockEditedPart(debate: any): Readonly<{ contributions?: unknown[] }> {
  */
 const PUBLIC_DIG_SHARE_MODES = ["OFF", "ON"] as const;
 let publicDigShareMode: (typeof PUBLIC_DIG_SHARE_MODES)[number] = choice("MOCK_PUBLIC_DIG_SHARE", process.env.MOCK_PUBLIC_DIG_SHARE, PUBLIC_DIG_SHARE_MODES, "OFF");
+/**
+ * What the one check does with a public dig started from now on: CHECKED (default) as before; NOTHING_NEW plays a dig the server found nothing
+ * new in (the person typed nothing of their own and it read no web page), which goes on the page with no AI check, and whose own check read
+ * says so (dig-check-seed.ts `digCheckNothingNewReadOf`). A dig with "#refuse" in the view is refused either way.
+ */
+const PUBLIC_DIG_CHECK_MODES = ["CHECKED", "NOTHING_NEW"] as const;
+let publicDigCheckMode: (typeof PUBLIC_DIG_CHECK_MODES)[number] = choice("MOCK_PUBLIC_DIG_CHECK", process.env.MOCK_PUBLIC_DIG_CHECK, PUBLIC_DIG_CHECK_MODES, "CHECKED");
 let sessionOut = false;
 /**
  * The buyer rule's answer for a signed-in browser (one with the session cookie, `/api/__mock/sign-in`): ADMIT, or REFUSE,
@@ -396,6 +403,8 @@ type MockRun = {
   mainAnswerReadyAt?: number;
   /** Task 79c (owner answer Q33 A): a dig made on someone else's public page, with its first pick's words (null: it had none). */
   publicDig?: Readonly<{ pick: string | null; publicRef?: string; place?: string | null }>;
+  /** A public dig started with `publicdigcheck=NOTHING_NEW`: when it went on the page with no check (null until then). */
+  publicNothingNew?: Readonly<{ decidedAt: string | null }>;
   /** V4 start step, Task 81 (branches.ts): a new question argued as a path debate (the paths sent at Start, or none: the AIs choose). */
   paths?: MockPathRun;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1869,6 +1878,7 @@ function startPublicCheck(run: MockRun, parent: any, question: string, settleAt:
       answer.contribution = { public_ref: parent.public_ref, state: "KEPT_PRIVATE" };
       return;
     }
+    if (run.publicNothingNew !== undefined) run.publicNothingNew = { decidedAt: iso(Date.now()) };
     const pathPlace = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"));
     // A narrower point a dig left open ("open:<path ref>") lands on its path.
     const openUnder = (parent.places as readonly string[]).map((candidate) => C.openPointPathOf(candidate)).find((under) => under !== null) ?? null;
@@ -2065,6 +2075,7 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     ...(publicParent === undefined ? {} : { dig: digPartOf({ parent_run_id: RUN_SETTLED, places: publicParent.places, mode: publicParent.mode, picks: publicParent.picks } as DraftAskParent, 1) })
   });
   if (publicDig !== undefined) run.publicDig = publicDig;
+  if (publicParent !== undefined && publicDigCheckMode === "NOTHING_NEW" && !/#refuse/iu.test(question)) run.publicNothingNew = { decidedAt: null };
   if (publicParent !== undefined) startPublicCheck(run, publicParent, question, settleAt);
   // Owner review 3 Nov (dig=PAUSE): a new dig reaches the month wall at once; Continue (once pause=CAN_CONTINUE) lets it finish.
   if (parent !== null && digEndMode === "PAUSE") {
@@ -2127,6 +2138,7 @@ function mockState() {
     publish: publishOutcome,
     publish_delay_seconds: publishDelaySeconds,
     public_dig_share: publicDigShareMode,
+    public_dig_check: publicDigCheckMode,
     report: reportMode,
     session: sessionOut ? "OUT" : "IN",
     buyer: buyerMode,
@@ -2296,6 +2308,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
         const publicPageSetting = url.searchParams.get("publicpage");
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
+        const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
+        if (publicDigCheckSetting !== null) publicDigCheckMode = choice("publicdigcheck", publicDigCheckSetting, PUBLIC_DIG_CHECK_MODES, publicDigCheckMode);
         const publicDigShareSetting = url.searchParams.get("publicdigshare");
         if (publicDigShareSetting !== null) {
           publicDigShareMode = choice("publicdigshare", publicDigShareSetting, PUBLIC_DIG_SHARE_MODES, publicDigShareMode);
@@ -2317,7 +2331,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2328,7 +2342,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2651,6 +2665,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // ---- runs: the one check on the person's own dig of a public debate (migration 0250, dig-check-seed.ts); a stranger has none (401) ----
   if (parts[1] === "runs" && parts.length === 4 && parts[3] === "dig-check" && (isGet || method === "POST")) {
     if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const nothingNew = runs.get(parts[2]!)?.publicNothingNew;
+    if (isGet && nothingNew !== undefined) return sendJson(req, res, 200, digCheckNothingNewReadOf(nothingNew.decidedAt), C.OwnDigCheckSchema);
     if (isGet) {
       const read = digCheckMock.read(parts[2]!);
       return sendJson(req, res, read.status, read.body, read.status === 200 ? C.OwnDigCheckSchema : undefined);

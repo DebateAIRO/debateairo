@@ -936,6 +936,7 @@
   "v4.public.digCard.resultShowsHere": "Kun palaat tälle sivulle, sen tulos näkyy tässä.",
   "v4.public.digCard.stopDone": "Syväluotaus valmis",
   "v4.public.digCard.stopChecked": "Tarkistettu",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "valmis",
   "v4.public.digCard.stopOpen": "ei vielä",
   "v4.public.digCard.onPage": "Julkisella sivulla",

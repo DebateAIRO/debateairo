@@ -924,6 +924,7 @@
   "v4.public.digCard.resultShowsHere": "当您回到此页面时，结果会显示在这里。",
   "v4.public.digCard.stopDone": "深挖完成",
   "v4.public.digCard.stopChecked": "已核查",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "已完成",
   "v4.public.digCard.stopOpen": "尚未完成",
   "v4.public.digCard.onPage": "在公开页面上",

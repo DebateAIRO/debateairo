@@ -5,6 +5,7 @@ import {
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
 import type { AskRoom } from "../billing/room.js";
+import { wentPublicWithNoCheck } from "./digCheck.js";
 import type { DigUndoEntry } from "./digUndo.js";
 import { digUpToPercent } from "./money.js";
 import { waitStateOfRun, type WaitState } from "./stateWords.js";
@@ -16,7 +17,8 @@ import { waitStateOfRun, type WaitState } from "./stateWords.js";
  *    reference (and the dig it hangs under), never a run id: a public page carries none, by design.
  *  - After the Undo window the person stays on the page; a card under the path says the dig is running, then shows two
  *    stops ("Dig done", "Checked") and one outcome, read from the dig's own run (its `contribution`, served to the
- *    digger only). This visit's started digs are kept in the page's memory only, so the card is still there when the
+ *    digger only). A dig that went public with no check (nothing typed, no web page read: the dig's own check read says
+ *    so) has "No check needed" as its second stop. This visit's started digs are kept in the page's memory only, so the card is still there when the
  *    person comes back to the page in the same tab; after a reload the server has to say it (written in the track's
  *    server notes: the reader's own digs on a public debate).
  *  - The box starts with the path's own suggestions as chips, when the public read carries them (an OPTIONAL field the
@@ -147,10 +149,37 @@ export function progressSettled(progress: PublicDigProgress | null): boolean {
   return progress !== null && progress.kind !== "RUNNING" && progress.kind !== "CHECKING" && progress.kind !== "DELAYED";
 }
 
-/** Which of the card's two stops are reached: "Dig done", then "Checked". */
-export function stopsReached(progress: PublicDigProgress | null): Readonly<{ dug: boolean; checked: boolean }> {
+/**
+ * The kinds whose second stop is said from the dig's own check read (`readPublicDigCheckStop`), the only kinds a dig that needed no check
+ * can show. ON_THE_PAGE, CONFIRMED and OFF_FOR_REVIEW come only from the server's ALLOWED outcome, which a dig with nothing new to check
+ * also gets. REMOVED and KEPT_BY_REVIEW come from a review whatever the outcome (the server says them before it looks at the outcome), so a
+ * refused or never-settled dig can be one too: it has no NOTHING_NEW round, so its stop reads "Checked", as before.
+ * The read is safe for all five: it writes only to open a version of the person's that waits for room, which needs a REFUSED outcome on a
+ * dig no review took out. ALLOWED is final, and a review's taking out cannot be undone (its rows are never updated or deleted).
+ * KEPT_PRIVATE is not one of them: there that read could open such a version (the dig's own page does that).
+ */
+const STOP_FROM_CHECK_READ: ReadonlySet<PublicDigProgress["kind"]> = new Set(["ON_THE_PAGE", "CONFIRMED", "REMOVED", "KEPT_BY_REVIEW", "OFF_FOR_REVIEW"]);
+
+/** Whether the card's second stop waits for the dig's own check read. */
+export function secondStopNeedsCheckRead(progress: PublicDigProgress | null): boolean {
+  return progress !== null && STOP_FROM_CHECK_READ.has(progress.kind);
+}
+
+/** What the dig's own check read says for the card's second stop: checked, or the dig needed no check. */
+export type PublicDigCheckStop = "CHECKED" | "NO_CHECK";
+
+/**
+ * Which of the card's two stops are reached: "Dig done", then "Checked". `check`: what the dig's own check read said, null while it has
+ * not answered (still under way, or failed). It matters only for the kinds `secondStopNeedsCheckRead` names: there, `noCheck` means the
+ * second stop reads "No check needed" (reached; `checked` stays false, as nothing checked it), and `checkUnread` means the second stop is
+ * left out until the read answers, so the card never says "Checked" of a dig whose check it does not know.
+ */
+export function stopsReached(progress: PublicDigProgress | null, check: PublicDigCheckStop | null):
+  Readonly<{ dug: boolean; checked: boolean; noCheck?: true; checkUnread?: true }> {
   if (progress === null || progress.kind === "RUNNING" || progress.kind === "FAILED") return { dug: false, checked: false };
   if (progress.kind === "CHECKING" || progress.kind === "DELAYED" || progress.kind === "NOT_FINISHED") return { dug: true, checked: false };
+  if (secondStopNeedsCheckRead(progress) && check === null) return { dug: true, checked: false, checkUnread: true };
+  if (secondStopNeedsCheckRead(progress) && check === "NO_CHECK") return { dug: true, checked: false, noCheck: true };
   return { dug: true, checked: true };
 }
 
@@ -213,6 +242,20 @@ export async function readPublicDigProgress(childRunId: string, before: string, 
   } catch (failure) {
     // Settled, its answer not readable yet: still finishing.
     if (isNotFound(failure)) return { kind: "RUNNING", wait: { kind: "LOOKING" } };
+    throw failure;
+  }
+}
+
+/**
+ * The dig's own check (GET /v1/runs/{id}/dig-check, the digger's only), for the card's second stop: NO_CHECK when it went public with
+ * nothing new to check (`wentPublicWithNoCheck`), CHECKED for any other read and when the server knows no such check for it (not found:
+ * as before this read). Any other failure throws: the stop stays left out and the read is made again when the person comes back.
+ */
+export async function readPublicDigCheckStop(childRunId: string, client: Pick<ContractClient, "readOwnDigCheck"> = contractClient): Promise<PublicDigCheckStop> {
+  try {
+    return wentPublicWithNoCheck(await Promise.resolve().then(() => client.readOwnDigCheck(childRunId))) ? "NO_CHECK" : "CHECKED";
+  } catch (failure) {
+    if (isNotFound(failure)) return "CHECKED";
     throw failure;
   }
 }

@@ -936,6 +936,7 @@
   "v4.public.digCard.resultShowsHere": "Kui sellele lehele tagasi tulete, ilmub selle tulemus siia.",
   "v4.public.digCard.stopDone": "Süvauuring valmis",
   "v4.public.digCard.stopChecked": "Kontrollitud",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "valmis",
   "v4.public.digCard.stopOpen": "veel mitte",
   "v4.public.digCard.onPage": "Avalikul lehel",

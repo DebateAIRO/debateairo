@@ -936,6 +936,7 @@
   "v4.public.digCard.resultShowsHere": "When you come back to this page, its result shows here.",
   "v4.public.digCard.stopDone": "Dig done",
   "v4.public.digCard.stopChecked": "Checked",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "done",
   "v4.public.digCard.stopOpen": "not yet",
   "v4.public.digCard.onPage": "On the public page",

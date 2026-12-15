@@ -987,6 +987,7 @@
   "v4.public.digCard.resultShowsHere": "Nuair a fhillfidh tú ar an leathanach seo, taispeánfar a toradh anseo.",
   "v4.public.digCard.stopDone": "Tochailt déanta",
   "v4.public.digCard.stopChecked": "Seiceáilte",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "déanta",
   "v4.public.digCard.stopOpen": "fós le teacht",
   "v4.public.digCard.onPage": "Ar an leathanach poiblí",

@@ -1004,6 +1004,7 @@
   "v4.public.digCard.resultShowsHere": "عندما تعود إلى هذه الصفحة، تظهر نتيجته هنا.",
   "v4.public.digCard.stopDone": "اكتمل التعمّق",
   "v4.public.digCard.stopChecked": "جرى التحقق",
+  "v4.public.digCard.stopNoCheck": "No check needed",
   "v4.public.digCard.stopReached": "تم",
   "v4.public.digCard.stopOpen": "ليس بعد",
   "v4.public.digCard.onPage": "على الصفحة العامة",
