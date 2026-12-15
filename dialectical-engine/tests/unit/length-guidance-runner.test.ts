@@ -107,17 +107,16 @@ describe("the runner's length call sites (source pins)", () => {
 });
 
 describe("the runner never reads the row (Review Focus 2)", () => {
-  // apps/runner/src is flat, so the scan also reads Task 8's hosted publisher, which reads the row for its boot-readiness
-  // check only; it is exempt for both names (pre-flight PF-C3.4).
+  // apps/runner/src is flat, so the scan reads every runner source. (The direct-key kit's hosted publisher, which read the
+  // row for its boot-readiness check only and was exempt for both names, is removed, and so is its exemption.)
   // Engine redesign (R1d Task 5, controller ruling Q6): engine-boot.ts reads the row's PRESENCE for the reader name only (never a number, never the key).
   it("no runner source names the row's reader or key", () => {
     const dir = new URL("../../apps/runner/src/", import.meta.url);
     for (const name of readdirSync(dir).filter((file) => file.endsWith(".ts"))) {
       const source = readFileSync(new URL(name, dir), "utf8");
-      const publisher = name === "hosted-register-publish.ts";
       const presenceOnly = name === "engine-boot.ts";
-      expect(source.includes("readLengthGuidancePolicy") && !publisher && !presenceOnly, name).toBe(false);
-      expect(source.includes("LENGTH_GUIDANCE_POLICY_ROW_KEY") && !publisher, name).toBe(false);
+      expect(source.includes("readLengthGuidancePolicy") && !presenceOnly, name).toBe(false);
+      expect(source.includes("LENGTH_GUIDANCE_POLICY_ROW_KEY"), name).toBe(false);
     }
     const engineBoot = readFileSync(new URL("engine-boot.ts", dir), "utf8");
     expect(engineBoot).toContain("(await readLengthGuidancePolicy(pool, registerVersion)) !== null");
@@ -125,20 +124,5 @@ describe("the runner never reads the row (Review Focus 2)", () => {
     // Task 5 review 1 (final wave B3): the bare name too, so an alias or a passed-on reference cannot dodge the pin:
     // exactly the import and the one call.
     expect(engineBoot.split("readLengthGuidancePolicy")).toHaveLength(3);
-  });
-  // Task 7 review 4: the publisher's exemption is ONE read, inside its boot-readiness check.
-  it("the hosted publisher reads the row exactly once, inside verifyHostedRegisterBootReadiness", () => {
-    const source = readFileSync(new URL("../../apps/runner/src/hosted-register-publish.ts", import.meta.url), "utf8");
-    expect(source.split("readLengthGuidancePolicy(").length - 1).toBe(1);
-    const start = source.indexOf("export async function verifyHostedRegisterBootReadiness(");
-    expect(start).toBeGreaterThanOrEqual(0);
-    const body = source.slice(start, source.indexOf("\n}\n", start));
-    expect(body.split("readLengthGuidancePolicy(").length - 1).toBe(1);
-    // Task 8 review 2: the read is awaited (a malformed sealed row throws LENGTH_GUIDANCE_POLICY_INVALID and the version is
-    // never reported ready), in main.ts's order: after the question-language step, before the scorecard.
-    const read = body.indexOf("  await readLengthGuidancePolicy(pool, version);\n");
-    expect(read).toBeGreaterThan(body.indexOf("await assertHostedQuestionLanguageBootReady(pool, version);"));
-    expect(body.indexOf("await assertHostedQuestionLanguageBootReady(pool, version);")).toBeGreaterThanOrEqual(0);
-    expect(read).toBeLessThan(body.indexOf("await readModelScorecard(pool, version,"));
   });
 });

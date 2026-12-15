@@ -24,13 +24,6 @@ describe("S04 question-check register publication", () => {
     expect(rows.filter(row => row.rowKey === "questionCheckPolicy")).toHaveLength(1);
   });
 
-  it("accepts a hosted file member and replaces its code-owned twin after validation", () => {
-    const source = read("apps/runner/src/hosted-register-publish.ts");
-    expect(source).toContain('"questionCheckPolicy",');
-    expect(source).toContain("questionCheckPolicyFromValue(file.questionCheckPolicy, file.sourceRef)");
-    expect(source).toContain("operatorRows.set(QUESTION_CHECK_POLICY_ROW_KEY");
-  });
-
   it("names the optional member, refusal and startup row in the operator runbooks", () => {
     const member = read("deploy/vps/register/README.md");
     const runbook = read("deploy/vps/README.md");

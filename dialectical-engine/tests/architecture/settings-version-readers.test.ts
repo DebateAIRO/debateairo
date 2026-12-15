@@ -28,8 +28,6 @@ const READER_KINDS: readonly ReaderKind[] = Object.freeze(["site version", "the 
 type ReaderEntry = Readonly<{ file: string; kinds: readonly ReaderKind[]; use: string }>;
 
 const REGISTER_VERSION_READERS: readonly ReaderEntry[] = Object.freeze([
-  { file: "acceptance/pes-s01-publish-set-acceptance.ts", kinds: ["publisher"],
-    use: "sets the hosted provider-set publish command's REGISTER_VERSION to the role's version" },
   { file: "apps/api/src/admission-settings.ts", kinds: ["site version"],
     use: "the admission site context's siteVersion (the release's own); every other version is loaded as itself" },
   { file: "apps/api/src/billing/check-cli.ts", kinds: ["site version"],
@@ -45,8 +43,6 @@ const REGISTER_VERSION_READERS: readonly ReaderEntry[] = Object.freeze([
     use: "the dev stack rewrites api.env only when a newer published version is expected (values.get)" },
   { file: "apps/runner/src/dev-runner-process.ts", kinds: ["the process's handshake"],
     use: "forwards the dev API's REGISTER_VERSION to the dev runner and checks its ready line names it" },
-  { file: "apps/runner/src/hosted-provider-set-publish-cli.ts", kinds: ["publisher"],
-    use: "the hosted provider-set publish targets the environment's version" },
   { file: "apps/runner/src/main.ts", kinds: ["site version", "the process's handshake"],
     use: "the runner boot's site settings, call-concurrency row and settings preload; the ready line's registerVersion" },
   { file: "apps/runner/src/run-settings.ts", kinds: ["site version"],
@@ -87,10 +83,10 @@ const EVALUATOR_WORKER_FILE = "apps/evaluator-worker/src/index.ts";
 
 /** The brief's list (grep at 47293e3ca) plus the site-version entries of run-settings.ts and admission-settings.ts. */
 const BRIEF_NAMED_READERS = Object.freeze([
-  "apps/runner/src/main.ts", "apps/runner/src/hosted-provider-set-publish-cli.ts", "apps/api/src/main.ts",
+  "apps/runner/src/main.ts", "apps/api/src/main.ts",
   "apps/api/src/billing/withdraw-cli.ts", "apps/api/src/billing/refund-done-cli.ts", "apps/api/src/billing/tax-summary-cli.ts",
   "tools/preview-practice/practice-ask-composition.ts", "tools/preview-practice/practice-runner-composition.ts",
-  "acceptance/pes-s01-publish-set-acceptance.ts", "deploy/preview-auth-dev/v1/launch-runner.mjs",
+  "deploy/preview-auth-dev/v1/launch-runner.mjs",
   "deploy/preview-auth-dev/v1/launch-api.mjs", "deploy/preview-auth-dev/v1/stage-runtime.mjs",
   "apps/runner/src/run-settings.ts", "apps/api/src/admission-settings.ts"
 ]);

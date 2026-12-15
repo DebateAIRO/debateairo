@@ -110,8 +110,7 @@ describe("S2 · both hosted boots hand the check the picker's lists", () => {
   // Paid plans S4b (Part 3b re-review M-2): with billing on the picker seats a Free ask from the Free
   // roster only, so the API's boot prices Free on that roster then, and only then. Without the member,
   // a billing-on boot could pass a ceiling below every Free-roster first call; hard-coded to ["free"], a
-  // billing-off boot with a scorecard could refuse a ceiling that the picker's cheaper models fit. The
-  // hosted publish's twin is guarded in tests/unit/hosted-register-publish.test.ts.
+  // billing-off boot with a scorecard could refuse a ceiling that the picker's cheaper models fit.
   it("the API, keeping Free to the Free roster exactly when billing is on (paid plans S4b)", async () => {
     // Side-by-side spec §13 (S9): in the admission loader, over the site's billing switch (main.ts: the room's readiness).
     const main = await readFile(new URL("../../apps/api/src/admission-settings.ts", import.meta.url), "utf8");
