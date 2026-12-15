@@ -48,7 +48,7 @@ test("Croatian catalogues use the numeral forms for minutes and model counts", (
   );
   assert.deepEqual(
     numbers(1, 2, 5).map((count) => tPlural(homeCatalog, "home.models", count, "hr")),
-    ["1 model", "2 modela", "5 modela"]
+    ["1 model umjetne inteligencije", "2 modela umjetne inteligencije", "5 modela umjetne inteligencije"]
   );
 });
 
@@ -63,16 +63,16 @@ test("count catalogues render the numeral in the grammatical position and form",
   const numbers = (...values) => values;
 
   assert.deepEqual(rendered("cs", "home", "home.models", numbers(1, 2, 1.5, 5)), [
-    "1 model", "2 modely", "1.5 modelu", "5 modelů"
+    "1 model AI", "2 modely AI", "1.5 modelu AI", "5 modelů AI"
   ]);
   assert.deepEqual(rendered("ro", "home", "home.models", numbers(1, 2, 20)), [
-    "1 model", "2 modele", "20 de modele"
+    "1 model IA", "2 modele IA", "20 de modele IA"
   ]);
   assert.deepEqual(rendered("sk", "home", "home.models", numbers(1, 2, 1.5, 5)), [
-    "1 model", "2 modely", "1.5 modelu", "5 modelov"
+    "1 model AI", "2 modely AI", "1.5 modelu AI", "5 modelov AI"
   ]);
   assert.deepEqual(rendered("sl", "home", "home.models", numbers(1, 2, 3, 5)), [
-    "1 model", "2 modela", "3 modeli", "5 modelov"
+    "1 model UI", "2 modela UI", "3 modeli UI", "5 modelov UI"
   ]);
   for (const [key, expected] of Object.entries({
     "time.minutes": ["преди 1 минута", "преди 5 минути"],
@@ -82,8 +82,8 @@ test("count catalogues render the numeral in the grammatical position and form",
   })) {
     assert.deepEqual(rendered("bg", "time", key, numbers(1, 5)), expected, `bg ${key}`);
   }
-  assert.deepEqual(rendered("bg", "home", "home.models", numbers(1, 5)), ["1 модел", "5 модела"]);
-  assert.deepEqual(rendered("ar", "home", "home.models", numbers(100)), ["100 نموذج"]);
+  assert.deepEqual(rendered("bg", "home", "home.models", numbers(1, 5)), ["1 модел с ИИ", "5 модела с ИИ"]);
+  assert.deepEqual(rendered("ar", "home", "home.models", numbers(100)), ["100 نموذج ذكاء اصطناعي"]);
   assert.deepEqual(rendered("ar", "time", "time.minutes", numbers(100)), ["قبل 100 دقيقة"]);
 });
 
