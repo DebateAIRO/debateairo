@@ -2055,9 +2055,9 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     expect(rows.map(row => row.split('|')[1]!.trim())).toEqual([
       'before SB2, on the Mac', 'after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file', 'SB4',
       'right after the env files (SB5; on the drained path, DR1)', 'right before the owner\'s yes (SB6; on the drained path, the yes before DR2)',
-      'after the old release is retired (SB14), on the owner\'s yes, once'
+      'once the old release is retired (right after DR6 on the drained path; SB14\'s receipt side by side), on the owner\'s yes, once'
     ]);
-    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV', 'GATEREADY, then GATELIVE', '"Taking the Amazon gate off the server"']);
+    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV', 'GATEREADY, then GATELIVE', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
     expect(named('GATES4').join('\n')).not.toContain('InaccessiblePaths');
     for (const text of ['**Removed.** From the release that carries this change on, the app has no route to Amazon Bedrock',
       'the new API and runner refuse to start while their files name the socket or the address',
@@ -2265,23 +2265,135 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 60_000);
 
-  it('"Taking the Amazon gate off the server": in order, after the old release is retired, everything moved aside and nothing deleted, and the key deleted at AWS', () => {
+  it('"Taking the Amazon gate off the server": in order, once the old release is retired, two scripts, everything moved aside and nothing deleted, and the key deleted at AWS', () => {
     const off = sectionOf(guide, '### Taking the Amazon gate off the server');
     const text = off.replace(/\s+/g, ' ');
-    const order = ['1. **Before the upload: nothing.**', '2. **During the upload:**', '3. **Wait until the old release is retired**', '4. **Stop the gate and its units**',
-      '5. **Move the gate\'s folders into the same archive folder**', '6. **At AWS (the owner, in the AWS console):**'].map(step => text.indexOf(step));
+    const order = ['1. **Before the upload: nothing.**', '2. **During the upload:**', '3. **Wait until the old release is retired.**', '4. **Stop the gate and move its units away: AMAZON_OFF_UNITS**',
+      '5. **Move the gate\'s folders into the same archive folder: AMAZON_OFF_FOLDERS**', '6. **At AWS (the owner, in the AWS console):**', '**If an Amazon unit fails before step 4.**'].map(step => text.indexOf(step));
     expect(Math.min(...order), text).toBeGreaterThan(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    // Each unit, the address drop-in, the boot drop-in and each folder the removed gate used is named; nothing is removed for good.
-    for (const part of ['stop --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1', 'systemctl disable --now debateai-preview-bedrock-halt-watch.timer debateai-preview-bedrock-addresses.timer',
-      'systemctl stop debateai-preview-bedrock-budget.service debateai-preview-bedrock-halt-watch.service debateai-preview-bedrock-addresses.service',
-      'debateai-preview-bedrock-budget.service.d', 'debateai-preview.target.d/50-bedrock-gate.conf', 'systemctl daemon-reload; systemctl reset-failed',
-      '/opt/debateai-v3-preview/operator/bedrock-budget-v1', '/etc/debateai-v3-preview/provider-bedrock-go-v1.json', '/var/lib/debateai-preview-bedrock-addresses',
-      '/var/lib/debateai-preview-bedrock-halt-watch', 'install -d -o root -g root -m 0700 "$A"', 'delete the Bedrock API key in IAM'])
+    // When the wait ends, on each path, and why.
+    for (const part of ['On the drained path (the one MAIN-SITE.md part 2 prescribes for this upload) that is right after DR6, which marks the old release RETIRED',
+      'but rbD-B asks only for its start line, and that runner starts without the Amazon gate', 'Side by side, wait for SB14\'s receipt',
+      'SB14b, after a reboot in that time, refuses any `GATE_CAPACITY_UNREAD` line', 'delete the Bedrock API key in IAM',
+      'the notice unit prints `NOTICE_OF_A_REMOVED_GATE` (as root) and mails nothing', 'The health watch then mails once about that unit and stays "announced"',
+      '`systemctl reset-failed <that unit>`, or steps 4 and 5 now'])
       expect(text, part).toContain(part);
     expect(off).not.toMatch(/(^|[\s;&|(])rm\s/m);
-    // The units are the ones the removed gate's own files installed, and the gate program counts a missing GO as nothing.
     expect(read('packages/providers/ops/preview_budget_authority.py')).toContain('A missing file counts 0 (that gate is not installed).');
+    // Both are scripts of the runbook's form, and the failed state is cleared for the Amazon units alone.
+    for (const name of ['AMAZON_OFF_UNITS', 'AMAZON_OFF_FOLDERS']) {
+      const lines = named(name);
+      expect(lines.slice(0, 2), name).toEqual(['set -euo pipefail', NAMES_LINE]);
+      expect(lines.filter(line => line !== 'exit 0').at(-1), name).toBe(`echo ${name}_DONE`);
+      for (const line of lines) {
+        for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], `${name}: ${line}`).toBe(name);
+        if (line.includes('_NOT_DONE')) expect(line, `${name}: ${line}`).toMatch(/exit 1/);
+        expect(line, line).not.toMatch(/systemctl reset-failed\s*($|[;&|])/);
+      }
+      expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status, name).toBe(0);
+    }
+    expect(named('AMAZON_OFF_UNITS')).toContain("systemctl reset-failed 'debateai-preview-bedrock-*' 2>/dev/null || true");
+  });
+
+  describe('AMAZON_OFF_UNITS and AMAZON_OFF_FOLDERS, run by bash on a made-up server', () => {
+    const UNITS = ['debateai-preview-bedrock-budget.service', 'debateai-preview-bedrock-halt-watch.service', 'debateai-preview-bedrock-addresses.service',
+      'debateai-preview-bedrock-halt-watch.timer', 'debateai-preview-bedrock-addresses.timer'];
+    /** A made-up server: the Amazon gate's units, drop-ins and folders, and the NanoGPT gate's, which must stay. */
+    function offServer(options: Readonly<{ stopRefused?: boolean }> = {}) {
+      const dir = mkdtempSync(join(tmpdir(), 'guide-amazon-off-'));
+      for (const folder of ['etc-systemd/debateai-preview-bedrock-budget.service.d', 'etc-systemd/debateai-preview.target.d', 'opt/bedrock-budget-v1', 'opt/nanogpt-budget-v1',
+        'var/lib/debateai-v3-preview/provider-bedrock-authority-v1', 'var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', 'var/lib/private/debateai-preview-bedrock-addresses',
+        'var/lib/debateai-preview-bedrock-halt-watch', 'etc', 'root/preview-archive']) mkdirSync(join(dir, folder), { recursive: true });
+      for (const unit of [...UNITS, 'debateai-preview-nanogpt-budget.service']) writeFileSync(join(dir, 'etc-systemd', unit), '[Unit]\n');
+      writeFileSync(join(dir, 'etc-systemd/debateai-preview-bedrock-budget.service.d/50-bedrock-addresses.conf'), '[Service]\n');
+      writeFileSync(join(dir, 'etc-systemd/debateai-preview.target.d/50-bedrock-gate.conf'), '[Unit]\n');
+      writeFileSync(join(dir, 'etc-systemd/debateai-preview.target.d/50-nanogpt-gate.conf'), '[Unit]\n');
+      writeFileSync(join(dir, 'opt/bedrock-budget-v1/preview_budget_authority.py'), '# made up\n');
+      writeFileSync(join(dir, 'var/lib/debateai-v3-preview/provider-bedrock-authority-v1/api-key.txt'), 'made-up\n');
+      writeFileSync(join(dir, 'etc/provider-bedrock-go-v1.json'), '{}\n');
+      writeFileSync(join(dir, 'etc/provider-nanogpt-go-v1.json'), '{}\n');
+      symlinkSync(join(dir, 'var/lib/private/debateai-preview-bedrock-addresses'), join(dir, 'var/lib/debateai-preview-bedrock-addresses'));
+      if (options.stopRefused === true) writeFileSync(join(dir, 'stop-refused'), '');
+      return dir;
+    }
+    /** A block on that server: its paths moved into it; python, install and systemctl answered from it, systemctl's calls kept. */
+    function offRun(dir: string, name: string) {
+      const body = named(name).slice(2).map(line => line
+        .replaceAll('/etc/systemd/system', `${dir}/etc-systemd`).replaceAll('/root/preview-archive/', `${dir}/root/preview-archive/`)
+        .replaceAll('/opt/debateai-v3-preview/operator/', `${dir}/opt/`).replaceAll('/var/lib/', `${dir}/var/lib/`)
+        .replaceAll('/etc/debateai-v3-preview/', `${dir}/etc/`).replaceAll('/usr/bin/python3 -I', 'stubpy'));
+      const setup = ['set -euo pipefail',
+        `stubpy() { if [ -e '${dir}/stop-refused' ]; then echo '{"status": "refused", "error_class": "SafetyError", "error": "MADE_UP"}'; return 2; fi; echo '{"status": "ok", "state": "halted"}'; }`,
+        'install() { local d; for d; do :; done; mkdir -p "$d"; chmod 700 "$d"; }',
+        `systemctl() { echo "$*" >> '${dir}/systemctl.log'; case "$1" in
+          show) if [ -e '${dir}/etc-systemd/'"$5" ]; then echo loaded; else echo not-found; fi;;
+          list-unit-files) ls '${dir}/etc-systemd' | grep '^debateai-preview-bedrock-' || true;;
+          list-units) ;;
+          *) ;; esac; }`];
+      const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8' });
+      return { status: out.status, lines: out.stdout.trim().split('\n') };
+    }
+    const archive = (dir: string) => readdirSync(join(dir, 'root/preview-archive/amazon-gate-off')).sort();
+    const calls = (dir: string) => (existsSync(join(dir, 'systemctl.log')) ? readFileSync(join(dir, 'systemctl.log'), 'utf8') : '').trim().split('\n').filter(Boolean);
+
+    it('step 4 brakes the gate, stops and moves away its units and drop-ins alone, clears only their failed state, and runs twice', () => {
+      const dir = offServer();
+      try {
+        const first = offRun(dir, 'AMAZON_OFF_UNITS');
+        expect(first.lines[0]).toBe('the gate\'s stop: state halted');
+        expect(first.lines.slice(-2)).toEqual(['Amazon units still installed: 0; still running: 0', 'AMAZON_OFF_UNITS_DONE']);
+        expect(archive(dir)).toEqual([...UNITS, 'debateai-preview-bedrock-budget.service.d', '50-bedrock-gate.conf'].sort());
+        expect(existsSync(join(dir, 'etc-systemd/debateai-preview-nanogpt-budget.service'))).toBe(true);
+        expect(existsSync(join(dir, 'etc-systemd/debateai-preview.target.d/50-nanogpt-gate.conf'))).toBe(true);
+        const made = calls(dir);
+        expect(made).toContain('disable --now debateai-preview-bedrock-halt-watch.timer');
+        expect(made).toContain('stop debateai-preview-bedrock-budget.service');
+        expect(made).toContain('daemon-reload');
+        expect(made.filter(call => call.startsWith('reset-failed'))).toEqual(['reset-failed debateai-preview-bedrock-*']);
+        // The second run: nothing left to move, and the gate is still braked.
+        const again = offRun(dir, 'AMAZON_OFF_UNITS');
+        expect(again.lines.at(-1)).toBe('AMAZON_OFF_UNITS_DONE');
+        expect(again.lines.some(line => line.startsWith('moved into the archive:'))).toBe(false);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+
+    it('a refused stop ends step 4 with nothing else changed', () => {
+      const dir = offServer({ stopRefused: true });
+      try {
+        const out = offRun(dir, 'AMAZON_OFF_UNITS');
+        expect(out.status).toBe(1);
+        expect(out.lines.at(-1)).toBe('AMAZON_OFF_UNITS_NOT_DONE: the gate\'s stop was refused (above); nothing else changed: ask');
+        expect(archive(dir)).toEqual([]);
+        expect(calls(dir).filter(call => !call.startsWith('show '))).toEqual([]);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+
+    it('step 5 in a fresh shell before step 4 refuses and moves nothing; after it, it moves every folder, the link and its real folder, and runs twice', () => {
+      const dir = offServer();
+      try {
+        // A fresh shell, before step 4: no archive folder yet.
+        const early = offRun(dir, 'AMAZON_OFF_FOLDERS');
+        expect([early.status, early.lines.at(-1)]).toEqual([1, `AMAZON_OFF_FOLDERS_NOT_DONE: the archive folder ${dir}/root/preview-archive/amazon-gate-off is not there: run AMAZON_OFF_UNITS first (nothing moved)`]);
+        expect(existsSync(join(dir, 'opt/bedrock-budget-v1'))).toBe(true);
+        // The archive folder there but a unit put back: refused too.
+        mkdirSync(join(dir, 'root/preview-archive/amazon-gate-off'));
+        expect(offRun(dir, 'AMAZON_OFF_FOLDERS').lines.at(-1)).toBe('AMAZON_OFF_FOLDERS_NOT_DONE: an Amazon unit is still installed: run AMAZON_OFF_UNITS first (nothing moved)');
+        expect(offRun(dir, 'AMAZON_OFF_UNITS').lines.at(-1)).toBe('AMAZON_OFF_UNITS_DONE');
+        // Step 5 in another fresh shell: it finds the archive folder itself.
+        const done = offRun(dir, 'AMAZON_OFF_FOLDERS');
+        expect(done.lines.at(-1), done.lines.join('\n')).toBe('AMAZON_OFF_FOLDERS_DONE');
+        const prefix = `${dir}/`.slice(1).replaceAll('/', '_');
+        expect(archive(dir).filter(entry => entry.startsWith(prefix)).map(entry => entry.slice(prefix.length)).sort()).toEqual([
+          'etc_provider-bedrock-go-v1.json', 'opt_bedrock-budget-v1', 'var_lib_debateai-preview-bedrock-addresses', 'var_lib_debateai-preview-bedrock-halt-watch',
+          'var_lib_debateai-v3-preview_provider-bedrock-authority-v1', 'var_lib_private_debateai-preview-bedrock-addresses'].sort());
+        for (const left of ['opt/nanogpt-budget-v1', 'var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', 'etc/provider-nanogpt-go-v1.json']) expect(existsSync(join(dir, left)), left).toBe(true);
+        expect(readFileSync(join(dir, 'root/preview-archive/amazon-gate-off', `${prefix}var_lib_debateai-v3-preview_provider-bedrock-authority-v1`, 'api-key.txt'), 'utf8')).toBe('made-up\n');
+        const again = offRun(dir, 'AMAZON_OFF_FOLDERS');
+        expect(again.lines.at(-1)).toBe('AMAZON_OFF_FOLDERS_DONE');
+        expect(again.lines.some(line => line.startsWith('moved into the archive:'))).toBe(false);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
   });
 });
 

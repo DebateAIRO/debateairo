@@ -3410,7 +3410,7 @@ In the order the upload meets them:
 | SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV |
 | right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates | GATEREADY, then GATELIVE |
-| after the old release is retired (SB14), on the owner's yes, once | the Amazon gate taken off the server | "Taking the Amazon gate off the server" |
+| once the old release is retired (right after DR6 on the drained path; SB14's receipt side by side), on the owner's yes, once | the Amazon gate taken off the server ("Taking the Amazon gate off the server") | AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS |
 
 Piece 1 restarts gates and runs `activate`, so it never runs inside an upload's window from SB3 to the end of the
 switch (SB13; on the drained path, DR6), where only the brakes may run (`deploy/preview-auth-dev/v1/MAIN-SITE.md`,
@@ -3767,38 +3767,115 @@ On the owner's yes, once, after the upload that carries this change, and in this
    settings version can seat Amazon's Luna since the app marked it as not served to us, and the running release needs
    its files as they are: its register version lists Luna's Amazon address, and its code refuses to start without it.
 2. **During the upload:** LUNAROW before the practice (SB2), BEDROCK_ENV right after SB5 (on the drained path, after
-   DR1 and the steps that add lines), then GATEREADY and GATELIVE before the yes, as above. The new release starts
-   without the Amazon gate; the Amazon gate stays installed and running, unused.
-3. **Wait until the old release is retired** (SB14's receipt). Until then its runner's file still names the Amazon
-   socket, and a way back would start it with that file.
-4. **Stop the gate and its units** (as root, at a quiet moment). First the gate's own brake, then its units, then the
-   unit files moved into this step's archive folder (never deleted), then systemd reads its folder again:
-
-   ```sh
-   A=/root/preview-archive/amazon-gate-off-$(date -u +%Y%m%dT%H%M%SZ); install -d -o root -g root -m 0700 "$A"
-   /usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/preview_budget_authority.py stop --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1
-   systemctl disable --now debateai-preview-bedrock-halt-watch.timer debateai-preview-bedrock-addresses.timer
-   systemctl stop debateai-preview-bedrock-budget.service debateai-preview-bedrock-halt-watch.service debateai-preview-bedrock-addresses.service
-   for U in debateai-preview-bedrock-budget.service debateai-preview-bedrock-addresses.service debateai-preview-bedrock-halt-watch.service debateai-preview-bedrock-addresses.timer debateai-preview-bedrock-halt-watch.timer debateai-preview-bedrock-budget.service.d debateai-preview.target.d/50-bedrock-gate.conf; do [ ! -e "/etc/systemd/system/$U" ] || mv "/etc/systemd/system/$U" "$A/"; done
-   systemctl daemon-reload; systemctl reset-failed
-   systemctl list-unit-files 'debateai-preview-bedrock-*' --no-legend | wc -l
-   ```
-
-   Read the `stop` line's own answer: a refusal there means stop and ask. The last line must print `0`. Keep `A` for
-   the next step (the same root shell).
-5. **Move the gate's folders into the same archive folder** (root only, mode 0700: the state folder holds the key file
-   and the gate's records):
-
-   ```sh
-   for P in /opt/debateai-v3-preview/operator/bedrock-budget-v1 /var/lib/debateai-v3-preview/provider-bedrock-authority-v1 /etc/debateai-v3-preview/provider-bedrock-go-v1.json /var/lib/debateai-preview-bedrock-addresses /var/lib/debateai-preview-bedrock-halt-watch; do [ ! -e "$P" ] || mv "$P" "$A/"; done
-   ls "$A"
-   ```
-
-   This is safe for the other gates: the gate program counts a missing Amazon GO as nothing in the team total, the
-   other gates' units hide these paths with a `-` (a path that is not there is fine), and this release's tools no
-   longer list the Amazon gate. GATES4 and MAIN-SITE.md's GATESTATE never read it.
+   DR1 and the steps that add lines), then GATEREADY, GATELIVE and AMAZONROWS before the yes, as above. The new release
+   starts without the Amazon gate; the Amazon gate stays installed and running, unused.
+3. **Wait until the old release is retired.** On the drained path (the one MAIN-SITE.md part 2 prescribes for this
+   upload) that is right after DR6, which marks the old release RETIRED: a later rbD-B still starts the old runner with
+   its own file, which names the Amazon socket, but rbD-B asks only for its start line, and that runner starts without
+   the Amazon gate (one `GATE_CAPACITY_UNREAD` line for it, and one call at a time for a gate no line-up seats).
+   Side by side, wait for SB14's receipt: until then the old runner drains, and SB14b, after a reboot in that time,
+   refuses any `GATE_CAPACITY_UNREAD` line, so the Amazon gate must still answer then.
+4. **Stop the gate and move its units away: AMAZON_OFF_UNITS** (as root, at a quiet moment, run as a script). First
+   the gate's own brake; a refused `stop` ends the step with nothing else changed. Then its two timers disabled and
+   its three services stopped, the unit files, its address drop-in folder and its boot drop-in (when there is one)
+   moved into the archive folder `/root/preview-archive/amazon-gate-off` (never deleted), systemd's view read again,
+   and the failed state cleared for the Amazon units alone (never for the whole server: the health watch and RESTART_UP
+   read the others' failed state). It is safe to run twice: what is already moved, stopped or disabled is passed over.
+5. **Move the gate's folders into the same archive folder: AMAZON_OFF_FOLDERS** (as root, run as a script, in any
+   shell). It finds the archive folder itself and refuses, moving nothing, when the folder is not there (AMAZON_OFF_UNITS
+   not run) or when an Amazon unit is still installed. It moves the gate's program folder, its state folder (the key
+   file and the gate's records), its GO, and the state folders of its two watchers, including the real folder of the
+   address check, which systemd keeps under `/var/lib/private` and links from `/var/lib` (that unit runs as a
+   throwaway user). Each keeps its path in its name in the archive. It is safe to run twice.
 6. **At AWS (the owner, in the AWS console):** delete the Bedrock API key in IAM, so that the copy in the archive is
    worth nothing, and remove the budget alert set up for it.
+
+Steps 4 and 5 are safe for the other gates: the gate program counts a missing Amazon GO as nothing in the team total,
+the other gates' units hide these paths with a `-` (a path that is not there is fine), and this release's tools no
+longer list the Amazon gate. GATES4 and MAIN-SITE.md's GATESTATE never read it.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# AMAZON_OFF_UNITS: step 4 of "Taking the Amazon gate off the server": the Amazon gate's brake, its timers disabled and services stopped, its unit files and drop-ins moved into the archive folder, systemd's view read again, the failed state cleared for the Amazon units alone. Safe to run twice; prints no amount and no key.
+A=/root/preview-archive/amazon-gate-off; UD=/etc/systemd/system
+G=/opt/debateai-v3-preview/operator/bedrock-budget-v1; P=/var/lib/debateai-v3-preview/provider-bedrock-authority-v1
+loaded() { [ "$(systemctl show -p LoadState --value "$1" 2>/dev/null || true)" = loaded ]; }
+[ ! -L "$A" ] || { echo "AMAZON_OFF_UNITS_NOT_DONE: $A is a link: ask"; exit 1; }
+install -d -o root -g root -m 0700 "$A" || { echo "AMAZON_OFF_UNITS_NOT_DONE: the archive folder $A could not be made"; exit 1; }
+[ -d "$A" ] || { echo "AMAZON_OFF_UNITS_NOT_DONE: $A is not a folder: ask"; exit 1; }
+if [ -f "$G/preview_budget_authority.py" ] && [ -d "$P" ]; then
+  OUT=$(/usr/bin/python3 -I "$G/preview_budget_authority.py" stop --private "$P" 2>&1 | tail -n 1) || { echo "the gate's stop: $(printf '%s' "$OUT" | cut -c1-200)"; echo "AMAZON_OFF_UNITS_NOT_DONE: the gate's stop was refused (above); nothing else changed: ask"; exit 1; }
+  case "$OUT" in *'"refused"'*) echo "the gate's stop: $(printf '%s' "$OUT" | cut -c1-200)"; echo "AMAZON_OFF_UNITS_NOT_DONE: the gate's stop was refused (above); nothing else changed: ask"; exit 1;; esac
+  echo "the gate's stop: $(printf '%s' "$OUT" | jq -r '"state \(.state // "unread")"' 2>/dev/null || echo answered)"
+else
+  echo "the gate's program or state folder is not in place any more (AMAZON_OFF_FOLDERS ran): no stop"
+fi
+for T in debateai-preview-bedrock-halt-watch.timer debateai-preview-bedrock-addresses.timer; do
+  if loaded "$T"; then systemctl disable --now "$T" || { echo "AMAZON_OFF_UNITS_NOT_DONE: $T could not be disabled and stopped: ask"; exit 1; }; fi
+done
+for U in debateai-preview-bedrock-budget.service debateai-preview-bedrock-halt-watch.service debateai-preview-bedrock-addresses.service; do
+  if loaded "$U"; then systemctl stop "$U" || { echo "AMAZON_OFF_UNITS_NOT_DONE: $U could not be stopped: ask"; exit 1; }; fi
+done
+for N in debateai-preview-bedrock-budget.service debateai-preview-bedrock-halt-watch.service debateai-preview-bedrock-addresses.service debateai-preview-bedrock-halt-watch.timer debateai-preview-bedrock-addresses.timer debateai-preview-bedrock-budget.service.d debateai-preview.target.d/50-bedrock-gate.conf; do
+  [ -e "$UD/$N" ] || [ -L "$UD/$N" ] || continue
+  [ ! -e "$A/${N##*/}" ] || { echo "AMAZON_OFF_UNITS_NOT_DONE: $A/${N##*/} is already in the archive while $UD/$N is back: ask"; exit 1; }
+  mv "$UD/$N" "$A/" || { echo "AMAZON_OFF_UNITS_NOT_DONE: $UD/$N could not be moved: ask"; exit 1; }
+  echo "moved into the archive: $N"
+done
+systemctl daemon-reload || { echo "AMAZON_OFF_UNITS_NOT_DONE: systemctl daemon-reload failed: ask"; exit 1; }
+# Only the Amazon units' failed state is cleared; a pattern no loaded unit matches is not an error.
+systemctl reset-failed 'debateai-preview-bedrock-*' 2>/dev/null || true
+LEFT=$(systemctl list-unit-files 'debateai-preview-bedrock-*' --no-legend 2>/dev/null | grep -c . || true)
+RUN=$(systemctl list-units 'debateai-preview-bedrock-*' --state=active,activating --no-legend 2>/dev/null | grep -c . || true)
+echo "Amazon units still installed: $LEFT; still running: $RUN"
+[ "$LEFT" = 0 ] && [ "$RUN" = 0 ] || { echo "AMAZON_OFF_UNITS_NOT_DONE: an Amazon unit is still installed or running (above): ask"; exit 1; }
+echo AMAZON_OFF_UNITS_DONE
+exit 0
+```
+
+What to expect: the stop's line `the gate's stop: state halted`, one `moved into the archive:` line for each unit file and
+drop-in that was there, `Amazon units still installed: 0; still running: 0`, then `AMAZON_OFF_UNITS_DONE`. A second run
+prints no `moved` line. Any `_NOT_DONE`: stop and ask.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# AMAZON_OFF_FOLDERS: step 5 of "Taking the Amazon gate off the server": the gate's program folder, state folder (its key file and records), GO and its watchers' state folders moved into the archive folder AMAZON_OFF_UNITS made. Refuses, moving nothing, before AMAZON_OFF_UNITS. Safe to run twice in any shell; prints no amount and no key.
+A=/root/preview-archive/amazon-gate-off
+[ -n "$A" ] && [ -d "$A" ] && [ ! -L "$A" ] || { echo "AMAZON_OFF_FOLDERS_NOT_DONE: the archive folder $A is not there: run AMAZON_OFF_UNITS first (nothing moved)"; exit 1; }
+LEFT=$(systemctl list-unit-files 'debateai-preview-bedrock-*' --no-legend 2>/dev/null | grep -c . || true)
+[ "$LEFT" = 0 ] || { echo "AMAZON_OFF_FOLDERS_NOT_DONE: an Amazon unit is still installed: run AMAZON_OFF_UNITS first (nothing moved)"; exit 1; }
+chmod 0700 "$A"
+for F in /opt/debateai-v3-preview/operator/bedrock-budget-v1 /var/lib/debateai-v3-preview/provider-bedrock-authority-v1 /etc/debateai-v3-preview/provider-bedrock-go-v1.json /var/lib/debateai-preview-bedrock-addresses /var/lib/private/debateai-preview-bedrock-addresses /var/lib/debateai-preview-bedrock-halt-watch /var/lib/private/debateai-preview-bedrock-halt-watch; do
+  [ -e "$F" ] || [ -L "$F" ] || continue
+  D=$A/$(printf '%s' "${F#/}" | tr / _)
+  [ ! -e "$D" ] && [ ! -L "$D" ] || { echo "AMAZON_OFF_FOLDERS_NOT_DONE: $D is already in the archive while $F is back: ask"; exit 1; }
+  mv "$F" "$D" || { echo "AMAZON_OFF_FOLDERS_NOT_DONE: $F could not be moved: ask"; exit 1; }
+  echo "moved into the archive: $F"
+done
+for F in /opt/debateai-v3-preview/operator/bedrock-budget-v1 /var/lib/debateai-v3-preview/provider-bedrock-authority-v1 /etc/debateai-v3-preview/provider-bedrock-go-v1.json /var/lib/debateai-preview-bedrock-addresses /var/lib/private/debateai-preview-bedrock-addresses /var/lib/debateai-preview-bedrock-halt-watch /var/lib/private/debateai-preview-bedrock-halt-watch; do
+  [ ! -e "$F" ] && [ ! -L "$F" ] || { echo "AMAZON_OFF_FOLDERS_NOT_DONE: $F is still there: ask"; exit 1; }
+done
+echo "the archive holds: $(ls "$A" | grep -c .) entries"
+echo AMAZON_OFF_FOLDERS_DONE
+exit 0
+```
+
+What to expect: one `moved into the archive:` line for each folder or file that was there (the address check's link and
+its real folder are two lines), `the archive holds: <n> entries`, then `AMAZON_OFF_FOLDERS_DONE`. A second run prints no
+`moved` line. Any `_NOT_DONE`: stop and ask.
+
+**If an Amazon unit fails before step 4.** Until AMAZON_OFF_UNITS, the Amazon gate's halt watcher and address check
+still run. Their e-mails are silent now: this release's `alert.mjs` no longer knows the Amazon gate's notices, so the
+notice unit prints `NOTICE_OF_A_REMOVED_GATE` (as root) and mails nothing. But the source unit, for example
+`debateai-preview-bedrock-addresses.service` after an address mismatch, stays `failed`. The health watch then mails once
+about that unit and stays "announced", so a later real failure of another unit sends no new e-mail until every check
+passes again. So when `systemctl list-units --failed` names an Amazon unit, do one of two things on the owner's yes:
+`systemctl reset-failed <that unit>`, or steps 4 and 5 now. Doing them early is safe on the drained path once DR6 is
+done, and side by side once the old release is retired: the new release never names the Amazon gate, and an old runner
+that still names its socket starts without it (RESTART_BACK, RESTART_UP and `runner-after-restart.mjs` accept its one
+`GATE_CAPACITY_UNREAD` line for the Amazon gate). Before that point, `systemctl reset-failed <that unit>` is the way.
 
 ## The NanoGPT gate: the upload that brings it
 
