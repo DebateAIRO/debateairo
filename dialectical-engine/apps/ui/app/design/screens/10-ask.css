@@ -168,8 +168,8 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
 .ak-lines:empty{display:none}
 /* the shelf: a card's dig is a link of its own above the card's stretched one */
 .ak-digs{display:flex;flex-direction:column;gap:8px}
-/* a public dig's mark on the shelf: the question of the public debate it was made on, two lines at most */
-.a4ShelfOn{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* a public dig's mark on the shelf (.a4ShelfOn, the question of the public debate it was made on) has no rule of its own here:
+   V4TitleFade holds it to two lines and fades the second (app.css .tf) */
 .ak-dig{text-decoration:none;color:inherit}
 .ak-dig:hover .sm.t2{color:var(--ink)}
 .ak-ns button.cardLink{display:inline;width:auto;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
@@ -263,15 +263,15 @@ html:has(.ap-start:not([data-aside])):not(:has(.appShell .consentBar)){scroll-pa
 .ap-ownField{resize:none;overflow:hidden;white-space:nowrap}
 /* the cookie bar sits over the window's foot: the start bar then stays in the page, so it is never covered */
 .appShell:has(.consentBar) .ap-start{position:static}
-/* a question on the shelf or not started yet is cut cleanly after two lines (its whole words stay in its title) */
-.ak-q2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* a question on the shelf or not started yet is held to two lines, the second fading out when its words run longer (V4TitleFade,
+   app.css .tf; no dots). Its whole words stay in the page, and in its title where it is not a link. */
 /* read-f16: a long word (a 40-letter German title, say) wraps on a 320px phone instead of running past the card. The answer
    pills and the viewpoint chips keep their one-line height for short words and grow only for a word that cannot fit. */
 .ap-title,.ap-qs .b,.ap-other .label,.ap-path .t2,.ap-drop,.ak-q2,.ap-wrap .h-page{min-width:0;overflow-wrap:anywhere}
 .ap-pill{white-space:normal;height:auto;min-height:36px;max-width:100%;min-width:0;padding-block:6px;overflow-wrap:anywhere}
 .ap-chip{white-space:normal;height:auto;min-height:26px;padding-block:4px;max-width:100%;min-width:0;overflow-wrap:anywhere}
 /* CSS-7: while the keyboard's ring is anywhere in the "Not started yet" list, every question there shows whole. */
-.a4NotStartedList:has(:focus-visible) .ak-q2{-webkit-line-clamp:unset;overflow:visible}
+.a4NotStartedList:has(:focus-visible) .tf{max-height:none;-webkit-mask-image:none;mask-image:none}
 /* the suggestions' list takes the focus after a press: no ring for a pointer, the ring for a keyboard */
 .ap-suggest:focus:not(:focus-visible){outline:none}
 /* UX review finding 22, design C (owner, 14 Dec 2026): ONE meter, the same on step 1 and in the start bar. The fill is this choice,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CardGo, Mix, State, Tile } from "@/components/ui/kit";
 import { PendingMark } from "@/components/ui/PendingMark";
+import { V4TitleFade } from "@/components/v4/V4TitleFade";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -127,6 +128,7 @@ function MapCard({ map, catalog, locale, digsMax }: Readonly<{
 }>) {
   const bar = map.bar;
   const questionId = useId();
+  const digOn = map.kind === "PUBLIC_DIG" && map.mainQuestion !== null ? t(catalog, "v4.maps.digOn", { question: map.mainQuestion }) : null;
   return (
     <li className="card tight a4ShelfItem">
       <span className="row between top nowrap g16">
@@ -134,15 +136,12 @@ function MapCard({ map, catalog, locale, digsMax }: Readonly<{
             card ("Dig: {its pick}") keeps its mark, as a dig's line under a card does (who wrote the pick is not known here). */}
         <Link className="q grow ak-q2 cardLink a4ShelfCard a4ShelfQuestion" href={shelfCardHref(map)} dir="auto" id={questionId}
           data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}>
-          {map.question}
-          <PendingMark />
+          <V4TitleFade text={map.question} lines={2}><PendingMark /></V4TitleFade>
         </Link>
         <CardGo />
       </span>
       {/* A public dig's card is marked with the question of the public debate it was made on (that page's author's own words). */}
-      {map.kind !== "PUBLIC_DIG" || map.mainQuestion === null ? null : (
-        <span className="sm t2 a4ShelfOn" dir="auto" data-shelf-dig-on="">{t(catalog, "v4.maps.digOn", { question: map.mainQuestion })}</span>
-      )}
+      {digOn === null ? null : <span className="sm t2 a4ShelfOn" dir="auto" data-shelf-dig-on=""><V4TitleFade text={digOn} lines={2} plain /></span>}
       {/* A question's totals line, its digs counted in, as its page says it (a public dig's card has none). */}
       {map.kind === "QUESTION" ? <V4Totals totals={map.totals} catalog={catalog} locale={locale} className="a4ShelfTotals" /> : null}
       {bar === null ? null : (

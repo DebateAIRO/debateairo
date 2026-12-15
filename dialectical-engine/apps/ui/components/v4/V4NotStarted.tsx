@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { SAVED_QUESTION_LIMITS, type SavedQuestionSummary } from "@debateai/contract";
 import { CardGo, Tile } from "@/components/ui/kit";
+import { V4TitleFade } from "@/components/v4/V4TitleFade";
 import { V4UndoNote } from "@/components/v4/V4UndoNote";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { DIG_UNDO_MS } from "@/lib/v4/digUndo";
@@ -54,7 +55,7 @@ export function V4NotStarted(props: Readonly<{
         {shown.map((item, at) => (
           <li key={item.id} className="card tight dash ak-ns a4NotStartedItem" data-saved-id={item.id} data-saved-line="">
             <span className="row between top nowrap g16">
-              <span id={`${ids}-q${at}`} className="q grow ak-q2 a4NotStartedQuestion" dir="auto" title={item.question}>{item.question}</span>
+              <span id={`${ids}-q${at}`} className="q grow ak-q2 a4NotStartedQuestion" dir="auto" title={item.question}><V4TitleFade text={item.question} lines={2} /></span>
               <CardGo />
             </span>
             <span className="row between g8">
