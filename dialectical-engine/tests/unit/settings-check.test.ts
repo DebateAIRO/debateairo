@@ -82,8 +82,7 @@ const lineUp = (free: readonly string[] = [GLM], premium: readonly string[] = fr
   table: SealedPreviewLineUp["thinking_levels"] = null): SealedPreviewLineUp => ({ free_model_ids: free, premium_model_ids: premium, thinking_levels: table });
 /** SA10: the development register's sealed bounds (2,048 organs and checkers, 12,000 storyteller): far below every row. */
 const BOUNDS: readonly SettingsCallBound[] = [
-  { rowKey: "acceptanceOrganCostBounds.JUDGE", tokenCeiling: 2048 }, { rowKey: "acceptanceOrganCostBounds.COMPOSER", tokenCeiling: 2048 },
-  { rowKey: "acceptanceOrganCostBounds.CONFORMANCE", tokenCeiling: 2048 }, { rowKey: "synthesizerCallBound", tokenCeiling: 2048 },
+  { rowKey: "acceptanceOrganCostBounds.JUDGE", tokenCeiling: 2048 }, { rowKey: "synthesizerCallBound", tokenCeiling: 2048 },
   { rowKey: "evaluatorCallBound", tokenCeiling: 2048 }, { rowKey: "storytellerCallBound", tokenCeiling: 12000 },
   { rowKey: "storyCheckerCallBound", tokenCeiling: 2048 }
 ];

@@ -491,9 +491,13 @@ export function previewTargetGatewayControls(
 export function previewCallBound(bound: CallBound, config: PreviewGateSettings | undefined): CallBound {
   return config === undefined ? bound : Object.freeze({ maxAttempts: bound.maxAttempts, tokenCeiling: Math.max(bound.tokenCeiling, PREVIEW_GLM_GENERATION_TOKEN_FLOOR), deadlineMs: PREVIEW_GLM_DEADLINE_MS });
 }
-export function previewRunnerPolicy<T extends { bounds: Readonly<Record<"JUDGE" | "COMPOSER" | "CONFORMANCE", CallBound>>; synthesisRolePolicy: { synthesizerBound: CallBound; evaluatorBound: CallBound } }>(policy: T, config: PreviewGateSettings | undefined): T {
+/**
+ * The preview's floor and deadline on every bound a debate's calls run under: the judge's, the answer writer's and the
+ * answer checker's. The judge's is the only member of `bounds` a debate reads.
+ */
+export function previewRunnerPolicy<T extends { bounds: Readonly<{ JUDGE: CallBound }>; synthesisRolePolicy: { synthesizerBound: CallBound; evaluatorBound: CallBound } }>(policy: T, config: PreviewGateSettings | undefined): T {
   if (config === undefined) return policy;
-  return { ...policy, bounds: { JUDGE: previewCallBound(policy.bounds.JUDGE, config), COMPOSER: previewCallBound(policy.bounds.COMPOSER, config), CONFORMANCE: previewCallBound(policy.bounds.CONFORMANCE, config) }, synthesisRolePolicy: { ...policy.synthesisRolePolicy, synthesizerBound: previewCallBound(policy.synthesisRolePolicy.synthesizerBound, config), evaluatorBound: previewCallBound(policy.synthesisRolePolicy.evaluatorBound, config) } };
+  return { ...policy, bounds: { JUDGE: previewCallBound(policy.bounds.JUDGE, config) }, synthesisRolePolicy: { ...policy.synthesisRolePolicy, synthesizerBound: previewCallBound(policy.synthesisRolePolicy.synthesizerBound, config), evaluatorBound: previewCallBound(policy.synthesisRolePolicy.evaluatorBound, config) } };
 }
 /**
  * A story call site on the story lane, by its own role: the storyteller (SYNTHESIZER) or the story checker (EVALUATOR). The key is

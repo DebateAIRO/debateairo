@@ -642,7 +642,7 @@ describe("runnerSettingsOfVersion: the debate members of one version, written on
     const { policy } = version;
     const members = runnerSettingsOfVersion(version);
     expect(members).toEqual({
-      judgeBound: policy.bounds.JUDGE, composerBound: policy.bounds.COMPOSER, conformanceBound: policy.bounds.CONFORMANCE,
+      judgeBound: policy.bounds.JUDGE,
       judgeContractHash: policy.hashes.judge, composerContractHash: policy.hashes.composer,
       conformanceContractHash: policy.hashes.conformance, propagationContractHash: policy.hashes.propagation,
       serveContractHash: policy.hashes.serve,

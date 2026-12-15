@@ -70,8 +70,6 @@ function gated(change: Partial<Record<keyof RunnerGatedSettings, unknown>> = {})
     claimMs: 10000,
     claimMarginMs: 1000,
     judgeBound: bound(),
-    composerBound: bound(),
-    conformanceBound: bound(),
     compositionRow: { sentinel: "compositionRow" },
     servePolicy: { sentinel: "servePolicy" },
     judgementPolicy: { sentinel: "judgementPolicy" },
@@ -134,8 +132,10 @@ describe("mergeRunnerSettings: one debate's settings (side-by-side spec §13)", 
   it("replaces exactly the debate members and keeps every process member", () => {
     const debate = runnerSettingsOfVersion(versionSettings());
     const debateKeys = Object.keys(debate);
-    // 24: grouped panel scoring's panelScoring is the newest debate member.
-    expect(debateKeys.length).toBe(24);
+    // 22: grouped panel scoring's panelScoring is the newest debate member; the two retired steps' bounds are gone.
+    expect(debateKeys.length).toBe(22);
+    expect(debateKeys).not.toContain("composerBound");
+    expect(debateKeys).not.toContain("conformanceBound");
     // A process settings object with a sentinel under EVERY key, the debate members included (main.ts spreads the
     // site version's), plus the process-only members.
     const processOnly = ["workerId", "claimMs", "claimMarginMs", "providerRef", "maker", "maxRecompose", "releaseKey",
@@ -210,6 +210,9 @@ describe("assertRunnerSettingsGates: today's claim-time refusals, against one de
     // The margin counts: 9 001 ms of deadline plus 1 000 of margin is over a 10 000 ms claim.
     expect(gate(gated({ judgeBound: bound(9001) }))).toMatch(/^TypeError:CLAIM_BOUND_MISMATCH/u);
     expect(gate(gated({ judgeBound: bound(9000) }))).toBe("NO_REFUSAL");
+    // The two retired steps' bounds are no settings any more: a debate's settings that still carried one (a caller
+    // that defeats the type) is never read, so it never raises the claim it must cover.
+    expect(gate(gated({ composerBound: bound(20000), conformanceBound: bound(20000) } as never))).toBe("NO_REFUSAL");
   });
 
   it("refuses a sealed role ref no configured maker carries (J24), naming the role and the version", () => {

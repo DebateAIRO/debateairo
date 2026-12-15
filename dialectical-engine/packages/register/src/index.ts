@@ -35,6 +35,7 @@ import {
 import { lengthGuidanceReceipt, type LengthGuidance } from "./length-guidance-policy.js";
 import { engineReceipt, withPathDebateInvestigations, type EngineSettings } from "./engine-version-policy.js";
 import { webReceipt, type WebSites } from "./web-sites.js";
+import { withoutRetiredOrganBounds } from "./organ-cost-bounds.js";
 
 export const CLAIM_TYPE_COMPOSITION_MAP_ROW_KEY = "claimTypeCompositionMap" as const;
 export {
@@ -617,9 +618,7 @@ export function computeStructuralCeilingBasis(input: StructuralCeilingInput): Re
 const structuralBoundSchema = z.object({
   kind: z.literal("ACCEPTANCE_ORGAN_COST_BOUNDS"),
   organs: z.object({
-    JUDGE: z.object({ maxAttempts: z.number().int().positive() }).passthrough(),
-    COMPOSER: z.object({ maxAttempts: z.number().int().positive() }).passthrough(),
-    CONFORMANCE: z.object({ maxAttempts: z.number().int().positive() }).passthrough()
+    JUDGE: z.object({ maxAttempts: z.number().int().positive() }).passthrough()
   }).passthrough()
 }).passthrough();
 
@@ -629,6 +628,21 @@ const structuralDeathSchema = z.object({
   max_cooldown_holds_per_run: z.number().int().positive()
 }).passthrough();
 
+/** The answer writer's and the answer checker's own sealed bounds: only their attempt counts are read here. */
+const structuralWriterSchema = z.object({
+  kind: z.literal("SYNTHESIZER_CALL_BOUND"),
+  maxAttempts: z.number().int().positive()
+}).passthrough();
+const structuralCheckerSchema = z.object({
+  kind: z.literal("EVALUATOR_CALL_BOUND"),
+  maxAttempts: z.number().int().positive()
+}).passthrough();
+
+/**
+ * The attempt terms of the structural ceiling, read from one settings version. `organMaxAttempts` is the attempts of
+ * one answer call: the larger of the answer writer's and the answer checker's own sealed bounds, the bounds those calls
+ * really run under. A version without either row is refused by the same code as a version without the judge's bound.
+ */
 export async function readStructuralCeilingPolicyInputs(pool: Pool, registerVersion: number): Promise<{
   readonly judgeMaxAttempts: number;
   readonly organMaxAttempts: number;
@@ -638,17 +652,23 @@ export async function readStructuralCeilingPolicyInputs(pool: Pool, registerVers
   const result = await pool.query<{ row_key: string; value_json: unknown }>(
     `SELECT row_key, value_json FROM register.register_row
      WHERE register_version=$1 AND row_key=ANY($2::text[])`,
-    [registerVersion, ["acceptanceOrganCostBounds", "runDeathPolicy"]]
+    [registerVersion, ["acceptanceOrganCostBounds", "runDeathPolicy", "synthesizerCallBound", "evaluatorCallBound"]]
   );
   const byKey = new Map(result.rows.map((row) => [row.row_key, row.value_json]));
-  const bounds = structuralBoundSchema.safeParse(byKey.get("acceptanceOrganCostBounds"));
+  // Either lawful form of the row (organ-cost-bounds.ts); the retired steps' members are never read.
+  const bounds = structuralBoundSchema.safeParse(withoutRetiredOrganBounds(byKey.get("acceptanceOrganCostBounds")));
   const death = structuralDeathSchema.safeParse(byKey.get("runDeathPolicy"));
+  const writer = structuralWriterSchema.safeParse(byKey.get("synthesizerCallBound"));
+  const checker = structuralCheckerSchema.safeParse(byKey.get("evaluatorCallBound"));
   if (!bounds.success || !death.success) {
     throw new TypedDomainError("STRUCTURAL_CEILING_INPUTS_UNRESOLVED", "The engine attempt bounds or death policy are absent");
   }
+  if (!writer.success || !checker.success) {
+    throw new TypedDomainError("STRUCTURAL_CEILING_INPUTS_UNRESOLVED", "The answer writer's or checker's own bound is absent");
+  }
   return Object.freeze({
     judgeMaxAttempts: bounds.data.organs.JUDGE.maxAttempts,
-    organMaxAttempts: Math.max(bounds.data.organs.COMPOSER.maxAttempts, bounds.data.organs.CONFORMANCE.maxAttempts),
+    organMaxAttempts: Math.max(writer.data.maxAttempts, checker.data.maxAttempts),
     finalRetryAttempts: death.data.final_retry_attempts,
     maxCooldownHoldsPerRun: death.data.max_cooldown_holds_per_run
   });
@@ -675,12 +695,13 @@ export async function readJudgeTokenCeiling(pool: Pool, registerVersion: number)
  * malformed value both refuse STRUCTURAL_CEILING_INPUTS_UNRESOLVED.
  */
 export function judgeTokenCeilingFromValue(value: unknown): number {
+  // Either lawful form of the row (organ-cost-bounds.ts).
   const parsed = z.object({
     kind: z.literal("ACCEPTANCE_ORGAN_COST_BOUNDS"),
     organs: z.object({
       JUDGE: z.object({ tokenCeiling: z.number().int().positive() }).passthrough()
     }).passthrough()
-  }).passthrough().safeParse(value);
+  }).passthrough().safeParse(withoutRetiredOrganBounds(value));
   if (!parsed.success) {
     throw new TypedDomainError("STRUCTURAL_CEILING_INPUTS_UNRESOLVED", "The judge bound's token ceiling is absent");
   }
@@ -729,7 +750,8 @@ export function callTokenCeilingsFromValues(valueOf: (rowKey: string) => unknown
   readonly synthesizer: number;
   readonly evaluator: number;
 } {
-  const organs = organTokenCeilingsSchema.safeParse(valueOf("acceptanceOrganCostBounds"));
+  // Either lawful form of the row (organ-cost-bounds.ts).
+  const organs = organTokenCeilingsSchema.safeParse(withoutRetiredOrganBounds(valueOf("acceptanceOrganCostBounds")));
   const synthesizer = callTokenCeilingSchema.safeParse(valueOf("synthesizerCallBound"));
   const evaluator = callTokenCeilingSchema.safeParse(valueOf("evaluatorCallBound"));
   if (!organs.success || !synthesizer.success || !evaluator.success) {
@@ -1048,6 +1070,12 @@ export async function assertBootstrapEquality(pool: Pool, bootstrap: BootstrapRe
 }
 
 export {
+  ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED,
+  RETIRED_ORGAN_BOUND_MEMBERS,
+  withoutRetiredOrganBounds
+} from "./organ-cost-bounds.js";
+
+export {
   ADAPTIVE_STOPPING_ROW_KEYS,
   ALGORITHM_REGISTER_ROW_FAMILIES,
   ALGORITHM_REGISTER_ROW_KEYS,
@@ -1065,6 +1093,7 @@ export {
   readPanelWeightingControls,
   readSynthesisRoleControls,
   readVerdictLabelControls,
+  synthesisRoleCallBounds,
   type AdaptiveStoppingControls,
   type AlgorithmRegisterRow,
   type AlgorithmRegisterRowFamily,
