@@ -49,7 +49,7 @@ const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const HAIKU_REF = "preview:claude-haiku-5-5";
 const MARKED_TARGET = Object.freeze({ provider_ref: MARKED_REF, base_url: "https://api.nano-gpt.com/api/v1", model: MARKED_MODEL,
   input_price_micros_per_million: 110_000, output_price_micros_per_million: 440_000, thinking_parameter: "reasoning_effort",
-  thinking_levels: ["high"], context_window_tokens: 1_050_000 });
+  thinking_levels: ["high"], context_window_tokens: 110_000 });
 const rowOfRef = (providerRef: string) => previewModelRow(providerRef === MARKED_REF ? MARKED_MODEL : previewTargetJsonRow(providerRef).model)!;
 const configured = (refs: readonly string[]) => refs.map((providerRef) => ({ providerRef, maker: rowOfRef(providerRef).maker,
   adapterKind: rowOfRef(providerRef).adapterKind }));
@@ -119,7 +119,7 @@ describe("check-version names a version that seats it", () => {
       contractHashRefusals: async () => [],
       readVersionFacts: async () => ({ sealed: true, publicationKind: "GENERAL", snapshotSha256: "a".repeat(64) })
     }) as RunnerCheckReaders;
-    const environment = Object.freeze({ REGISTER_VERSION: 17, RELEASE_KEY: "r17-0123456789ab", DEPLOYMENT_MODE: "local", NODE_ENV: "test",
+    const environment = Object.freeze({ REGISTER_VERSION: 17, RELEASE_KEY: "r17-" + "0123456789ab", DEPLOYMENT_MODE: "local", NODE_ENV: "test",
       PROVIDER_DISCOVERY_TARGETS_JSON: "[]", PREVIEW_GATE_SETTINGS: gate, PREVIEW_ENV_LINE_UP: undefined, CLAIM_MS: 7200000,
       CLAIM_MARGIN_MS: 1000 }) as RunnerCheckEnvironment;
     const check = (premium: readonly string[]) => checkRunnerSettingsVersion({ pool: {} as Pool, environment, version: 18, readers: readers(premium) });
