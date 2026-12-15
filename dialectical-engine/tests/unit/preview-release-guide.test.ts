@@ -2390,6 +2390,17 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     expect(seat.lines).toContain('names Amazon\'s Luna: version 31, row key previewLineUpPolicy');
     expect(seat.lines).toContain('names Amazon\'s Luna: version 33, row key thinkingTable');
     expect(seat.lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: version 31, row key previewLineUpPolicy names Amazon\'s Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask');
+    // A row key of any shape is counted: one holding '.' or '-' is another row, never dropped.
+    for (const odd of ['row 31 answer.seats', 'row 31 line-up', 'row 31 a b', 'row x configuredProviderSet']) {
+      const out = run([...today, odd]);
+      expect([out.status, out.lines.at(-1)?.startsWith('AMAZONROWS_NOT_DONE: version '), out.lines.some(line => line.startsWith('names Amazon\'s Luna: version '))], odd).toEqual([1, true, true]);
+    }
+    expect(run([...today, 'row 31 answer.seats']).lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: version 31, row key answer.seats names Amazon\'s Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask');
+    // More sealed versions of the old release: more rows, still done (no count is pinned).
+    const later = run([...today, 'row 50 configuredProviderSet', 'row 50 providerFamilyMap']);
+    expect(later.lines.slice(0, 1).concat(later.lines.slice(-1))).toEqual(['sealed rows that name Amazon\'s Luna: 54, in versions 24 to 50', 'AMAZONROWS_DONE']);
+    for (const text of [guide.replace(/\s+/g, ' '), read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')])
+      expect(text).toContain('the number grows by two with each settings version the old release seals'.replace(/^t/u, text === guide.replace(/\s+/g, ' ') ? 'T' : 't'));
     expect(run([]).lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: no sealed row names Amazon\'s Luna at all: the read did not find what the running release\'s versions hold: ask');
     expect(run([], true).lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: the register could not be read (above): ask');
     // The owner's guide runs it before the yes, after GATELIVE.

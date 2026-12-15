@@ -1244,8 +1244,9 @@ running gate what the new API will ask it, as the new API's user, and changes no
 
 **16a. AMAZONROWS** (the release guide's Amazon section, right after GATELIVE; read-only). It reads which sealed
 register rows name Amazon's Luna. Expect `sealed rows that name Amazon's Luna: 52, in versions 24 to 49`, `row keys:
-configuredProviderSet (26) providerFamilyMap (26)`, `only configuredProviderSet and providerFamilyMap rows name
-Amazon's Luna`, then `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` (it names a version and a row key): no yes; ask.
+configuredProviderSet (26) providerFamilyMap (26)` as on 15 December: the number grows by two with each settings
+version the old release seals, so a larger number is expected (only the two row keys matter); then `only
+configuredProviderSet and providerFamilyMap rows name Amazon's Luna` and `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` (it names a version and a row key): no yes; ask.
 
 **What was tried before the downtime, and what was not.** Read this before your yes. Tried: the practice (on the
 Mac, with billing off: this code's ask and the runner's wiring on the live settings plus this code's next version, the

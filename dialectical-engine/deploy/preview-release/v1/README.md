@@ -3795,24 +3795,26 @@ set -euo pipefail
 # AMAZONROWS: read-only. Every sealed register row whose value names Amazon's Luna (its reference or its model), by version and row key; only configuredProviderSet and providerFamilyMap rows may. Prints versions and row keys only.
 Q="START TRANSACTION READ ONLY; SELECT 'row ' || register_version || ' ' || row_key FROM register.register_row WHERE value_json::text LIKE '%us.openai.gpt-6-luna%' OR value_json::text LIKE '%\"preview:gpt-6-luna\"%' ORDER BY register_version, row_key; COMMIT;"
 OUT=$(psqlq "$Q" 2>&1) || { printf '%s\n' "$OUT" | cut -c1-200; echo "AMAZONROWS_NOT_DONE: the register could not be read (above): ask"; exit 1; }
-ROWS=$(grep -E '^row [0-9]+ [A-Za-z0-9_]+$' <<<"$OUT" || true)
+# Every line that starts with 'row ' counts; one that is not exactly a version and one of the two keys is another row.
+ROWS=$(grep '^row ' <<<"$OUT" || true)
 N=$(grep -c . <<<"$ROWS" || true)
 [ "$N" -ge 1 ] || { echo "AMAZONROWS_NOT_DONE: no sealed row names Amazon's Luna at all: the read did not find what the running release's versions hold: ask"; exit 1; }
-OTHER=$(grep -vE '^row [0-9]+ (configuredProviderSet|providerFamilyMap)$' <<<"$ROWS" || true)
+OTHER=$(grep -vxE 'row [0-9]+ (configuredProviderSet|providerFamilyMap)' <<<"$ROWS" | grep . || true)
 echo "sealed rows that name Amazon's Luna: $N, in versions $(sed -n 's/^row \([0-9]*\) .*/\1/p' <<<"$ROWS" | LC_ALL=C sort -un | sed -n '1p;$p' | tr '\n' ' ' | sed 's/ $//; s/ / to /')"
 echo "row keys: $(sed 's/^row [0-9]* //' <<<"$ROWS" | LC_ALL=C sort | uniq -c | awk '{ print $2 " (" $1 ")" }' | tr '\n' ' ')"
 if [ -n "$OTHER" ]; then
-  printf '%s\n' "$OTHER" | sed 's/^row \([0-9]*\) /names Amazon'"'"'s Luna: version \1, row key /'
-  F=$(sed -n '1s/^row \([0-9]*\) \(.*\)$/version \1, row key \2/p' <<<"$OTHER"); echo "AMAZONROWS_NOT_DONE: $F names Amazon's Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask"; exit 1
+  printf '%s\n' "$OTHER" | sed 's/^row \([^ ]*\) /names Amazon'"'"'s Luna: version \1, row key /'
+  F=$(sed -n '1s/^row \([^ ]*\) \(.*\)$/version \1, row key \2/p' <<<"$OTHER"); echo "AMAZONROWS_NOT_DONE: $F names Amazon's Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask"; exit 1
 fi
 echo "only configuredProviderSet and providerFamilyMap rows name Amazon's Luna"
 echo AMAZONROWS_DONE
 exit 0
 ```
 
-What to expect today: `sealed rows that name Amazon's Luna: 52, in versions 24 to 49`, `row keys:
-configuredProviderSet (26) providerFamilyMap (26)`, the `only configuredProviderSet and providerFamilyMap rows` line,
-then `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` naming a version and a row key: no yes. Nothing changed and the site is
+What to expect: on 15 December `sealed rows that name Amazon's Luna: 52, in versions 24 to 49`, `row keys:
+configuredProviderSet (26) providerFamilyMap (26)`. The number grows by two with each settings version the old release
+seals before the upload, so a larger number is expected; only the two row keys matter. Then the `only
+configuredProviderSet and providerFamilyMap rows` line and `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` naming a version and a row key: no yes. Nothing changed and the site is
 up. The code then needs a narrow tolerance for that version before this upload (ask); the lines above name every such
 row.
 
