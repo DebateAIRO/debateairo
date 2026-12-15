@@ -362,6 +362,7 @@
   "v4.digBrief.cancel": "Atšaukti",
   "v4.digBrief.none": "Užduoties aprašo nepavyko parengti, todėl gilinimasis šį punktą suformuluos savais žodžiais. Juos galite pakeisti.",
   "v4.digBrief.noneLabel": "Klausimas, kurį užduos šis gilinimasis",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Šis gilinimasis neprasidėjo, nes jo žemėlapis buvo uždarytas. Atidarykite žemėlapį ir gilinkitės dar kartą.",
   "v4.dig.unconfirmed": "Nepavyko patvirtinti, kad šis gilinimasis prasidėjo. Jei prasidėjo, jis bus matomas žemėlapyje.",
   "v4.dig.checkAbout": "Apie jūsų gilinimąsi į „{path}“:",

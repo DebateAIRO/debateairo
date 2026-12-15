@@ -80,16 +80,19 @@ export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal
   }
 }
 
-/** The brief for `request` (null: none is asked), read once per point while the brief is on screen. */
+/**
+ * The brief for `request` (null: none is asked), read once per point while the brief is on screen. `round`: a new number asks the same
+ * request again (the brief already read was found out of date at Start).
+ */
 export function useDigBrief(request: DigBriefRequest | null,
-  read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>): DigBriefState {
-  const key = request === null ? null : JSON.stringify(request);
+  read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>, round = 0): DigBriefState {
+  const key = request === null ? null : `${String(round)}|${JSON.stringify(request)}`;
   const [state, setState] = useState<Readonly<{ key: string | null; state: DigBriefState }>>({ key: null, state: WAITING });
   useEffect(() => {
     if (key === null) return undefined;
     const controller = new AbortController();
     setState({ key, state: WAITING });
-    void readDigBrief(JSON.parse(key) as DigBriefRequest, controller.signal, read).then((next) => {
+    void readDigBrief(JSON.parse(key.slice(key.indexOf("|") + 1)) as DigBriefRequest, controller.signal, read).then((next) => {
       if (!controller.signal.aborted) setState({ key, state: next });
     });
     return () => controller.abort();

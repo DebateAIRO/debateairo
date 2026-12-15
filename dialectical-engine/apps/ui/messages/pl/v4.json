@@ -362,6 +362,7 @@
   "v4.digBrief.cancel": "Anuluj",
   "v4.digBrief.none": "Nie udało się przygotować planu, więc pogłębienie zada pytanie o tę kwestię własnymi słowami. Możesz je zmienić.",
   "v4.digBrief.noneLabel": "Pytanie, które zada to pogłębienie",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "To pogłębienie się nie rozpoczęło, bo jego mapa została zamknięta. Otwórz mapę i pogłęb ponownie.",
   "v4.dig.unconfirmed": "Nie udało nam się potwierdzić, że to pogłębienie się rozpoczęło. Jego mapa to pokaże, jeśli tak.",
   "v4.dig.checkAbout": "O Twoim pogłębieniu ścieżki „{path}”:",

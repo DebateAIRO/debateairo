@@ -356,6 +356,7 @@
   "v4.digBrief.cancel": "Annuler",
   "v4.digBrief.none": "Le cadrage n’a pas pu être préparé, donc l’approfondissement posera le point dans ses propres termes. Vous pouvez les modifier.",
   "v4.digBrief.noneLabel": "La question que cet approfondissement posera",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Cet approfondissement n’a pas démarré parce que sa carte a été fermée. Ouvrez la carte et relancez l’approfondissement.",
   "v4.dig.unconfirmed": "Nous n’avons pas pu confirmer que cet approfondissement a démarré. Sa carte le montrera s’il a démarré.",
   "v4.dig.checkAbout": "À propos de votre approfondissement sur « {path} » :",

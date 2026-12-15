@@ -374,6 +374,7 @@
   "v4.digBrief.cancel": "إلغاء",
   "v4.digBrief.none": "تعذّر إعداد الموجز، لذلك سيطرح التعمّق النقطة بكلماتها. يمكنك تغييرها.",
   "v4.digBrief.noneLabel": "السؤال الذي سيطرحه هذا التعمّق",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "لم يبدأ هذا التعمّق لأن خريطته أُغلقت. افتح الخريطة وتعمّق مجددًا.",
   "v4.dig.unconfirmed": "تعذّر علينا التأكد من أن هذا التعمّق قد بدأ. ستُظهره خريطته إن كان قد بدأ.",
   "v4.dig.checkAbout": "بخصوص تعمّقك في «{path}»:",

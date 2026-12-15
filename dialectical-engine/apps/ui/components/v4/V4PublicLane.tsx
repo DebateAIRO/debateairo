@@ -324,8 +324,14 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   const [checking, setChecking] = useState(false);
   // The box "Keep this dig private": unticked every time the dig box opens, never remembered.
   const [keepPrivate, setKeepPrivate] = useState(false);
+  // The brief asked again after Start found it out of date: at most once while the box is open (a box opened again asks afresh anyway).
+  const [briefRound, setBriefRound] = useState(0);
+  const [briefAskedAgain, setBriefAskedAgain] = useState(false);
   useEffect(() => {
-    if (!open) setKeepPrivate(false);
+    if (!open) {
+      setKeepPrivate(false);
+      setBriefAskedAgain(false);
+    }
   }, [open]);
   // On the person's private copy: its digs' states where they show, and every dig started here private.
   const copy = usePrivateCopyLane();
@@ -436,13 +442,21 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
       setOpen(false);
     } else if (phase === "REFUSED") {
       const result = pending?.result;
-      setRefusal(result?.kind === "REFUSED" ? result.message : t(catalog, "v4.dig.failed"));
+      // Start found the brief out of date (the debate changed since it was prepared): it is asked again once, and the box says so. Refused
+      // the same way again, the plain line, and nothing more is asked.
+      if (result?.kind === "REFUSED" && result.briefStale === true && !briefAskedAgain) {
+        setBriefAskedAgain(true);
+        setBriefRound((round) => round + 1);
+        setRefusal(t(catalog, "v4.digBrief.preparedAgain"));
+      } else {
+        setRefusal(result?.kind === "REFUSED" ? result.message : t(catalog, "v4.dig.failed"));
+      }
       dismissDig(pendingId);
       setPendingId(null);
     } else if (phase === null || phase === "CANCELLED") {
       setPendingId(null);
     }
-  }, [pendingId, phase, pending, catalog]);
+  }, [pendingId, phase, pending, catalog, briefAskedAgain]);
   if (actions === null) return null;
   if (actions.signedIn === null) return <HeldPlace label={t(catalog, "v4.public.dig.open")} />;
   if (!actions.signedIn) return <SignInChoice lead="v4.public.signedOut.dig" returnPath={actions.returnPath(path)} catalog={catalog} />;
@@ -644,7 +658,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           {...(questionOffer === null ? {} : { questionOffer })}
           shareLine={actions.shareFor?.(mode)?.line ?? (actions.share === null ? null
             : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`)}
-          onStart={(choice) => start(choice)} onCancel={close} />
+          onStart={(choice) => start(choice)} onCancel={close} round={briefRound} />
         {/* dig-f8: while it waits, the box says so, with the same Undo as the note. */}
         {waiting === null ? null : <V4DigStartingLine entry={waiting} onUndo={(id) => void undoDig(id)} catalog={catalog} />}
         {refusal === null ? null : <p className="err" role="alert"><I.warn /><span>{refusal}</span></p>}

@@ -344,6 +344,7 @@
   "v4.digBrief.cancel": "Hủy",
   "v4.digBrief.none": "Không thể chuẩn bị bản tóm tắt định hướng, nên lần đào sâu sẽ nêu điểm này bằng lời của chính nó. Bạn có thể thay đổi lời đó.",
   "v4.digBrief.noneLabel": "Câu hỏi mà lần đào sâu này sẽ đặt ra",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Lần đào sâu này chưa bắt đầu vì bản đồ của nó đã đóng. Hãy mở bản đồ và đào sâu lại.",
   "v4.dig.unconfirmed": "Chúng tôi không xác nhận được lần đào sâu này đã bắt đầu. Nếu đã bắt đầu, nó sẽ hiện trên bản đồ của nó.",
   "v4.dig.checkAbout": "Về lần đào sâu của bạn ở “{path}”:",

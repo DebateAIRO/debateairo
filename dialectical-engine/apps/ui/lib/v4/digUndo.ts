@@ -35,7 +35,8 @@ export const DIG_SEND_GIVE_UP_MS = 60_000;
 export type DigUndoResult =
   /** `privateCopyHref`: a dig kept private whose page did not take the person to their copy; the note offers the way there. */
   | Readonly<{ kind: "STARTED"; childRunId: string; startedAt: string; privateCopyHref?: string }>
-  | Readonly<{ kind: "REFUSED"; message: string }>
+  /** `briefStale`: Start found the brief the dig was pressed from out of date (its signed paths refused); its box asks the brief again. */
+  | Readonly<{ kind: "REFUSED"; message: string; briefStale?: true }>
   /** A pop-up took over, or nothing was sent: the note goes quietly. */
   | Readonly<{ kind: "STOPPED" }>;
 

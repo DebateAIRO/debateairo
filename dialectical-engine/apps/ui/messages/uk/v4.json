@@ -362,6 +362,7 @@
   "v4.digBrief.cancel": "Скасувати",
   "v4.digBrief.none": "Не вдалося підготувати план, тож поглиблення поставить питання своїми словами. Ви можете їх змінити.",
   "v4.digBrief.noneLabel": "Запитання, яке поставить це поглиблення",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Це поглиблення не почалося, бо його карту було закрито. Відкрийте карту й запустіть поглиблення ще раз.",
   "v4.dig.unconfirmed": "Ми не змогли підтвердити, що це поглиблення почалося. Якщо воно почалося, це буде видно на його карті.",
   "v4.dig.checkAbout": "Про ваше поглиблення щодо «{path}»:",

@@ -350,6 +350,7 @@
   "v4.digBrief.cancel": "Peruuta",
   "v4.digBrief.none": "Lähtökohtaa ei voitu valmistella, joten syväluotaus kysyy kohdan sen omin sanoin. Voit muuttaa niitä.",
   "v4.digBrief.noneLabel": "Kysymys, jonka tämä syväluotaus esittää",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Tätä syväluotausta ei aloitettu, koska sen kartta suljettiin. Avaa kartta ja aloita syväluotaus uudelleen.",
   "v4.dig.unconfirmed": "Emme voineet varmistaa, että tämä syväluotaus alkoi. Sen kartta näyttää sen, jos se alkoi.",
   "v4.dig.checkAbout": "Polkua ”{path}” koskevasta syväluotauksestasi:",

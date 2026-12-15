@@ -362,6 +362,7 @@
   "v4.digBrief.cancel": "Prekliči",
   "v4.digBrief.none": "Načrta poglobitve ni bilo mogoče pripraviti, zato bo poglobitev točko zastavila s svojimi besedami. Lahko jih spremenite.",
   "v4.digBrief.noneLabel": "Vprašanje, ki ga bo zastavila ta poglobitev",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Ta poglobitev se ni začela, ker je bil njen zemljevid zaprt. Odprite zemljevid in poskusite znova.",
   "v4.dig.unconfirmed": "Nismo mogli potrditi, da se je ta poglobitev začela. Če se je, bo prikazana na njenem zemljevidu.",
   "v4.dig.checkAbout": "O vaši poglobitvi v »{path}«:",

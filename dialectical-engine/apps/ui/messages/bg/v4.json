@@ -350,6 +350,7 @@
   "v4.digBrief.cancel": "Отказ",
   "v4.digBrief.none": "Насоките не можаха да бъдат подготвени, затова задълбочаването ще зададе точката със собствените ѝ думи. Можете да ги промените.",
   "v4.digBrief.noneLabel": "Въпросът, който това задълбочаване ще зададе",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Това задълбочаване не започна, защото картата му беше затворена. Отворете картата и започнете задълбочаването отново.",
   "v4.dig.unconfirmed": "Не успяхме да потвърдим, че това задълбочаване е започнало. Картата му ще го покаже, ако е започнало.",
   "v4.dig.checkAbout": "За Вашето задълбочаване по „{path}“:",

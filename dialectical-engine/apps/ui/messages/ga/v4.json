@@ -368,6 +368,7 @@
   "v4.digBrief.cancel": "Cealaigh",
   "v4.digBrief.none": "Níorbh fhéidir an treoir a ullmhú, mar sin fiafróidh an tochailt an pointe ina fhocail féin. Is féidir leat iad a athrú.",
   "v4.digBrief.noneLabel": "An cheist a chuirfidh an tochailt seo",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Níor thosaigh an tochailt seo mar gur dúnadh a léarscáil. Oscail an léarscáil agus tochail arís.",
   "v4.dig.unconfirmed": "Níorbh fhéidir linn a dheimhniú gur thosaigh an tochailt seo. Taispeánfaidh a léarscáil í má thosaigh.",
   "v4.dig.checkAbout": "Faoi do thochailt ar “{path}”:",

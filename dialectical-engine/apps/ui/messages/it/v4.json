@@ -356,6 +356,7 @@
   "v4.digBrief.cancel": "Annulla",
   "v4.digBrief.none": "Non è stato possibile preparare l’impostazione, quindi l’approfondimento porrà il punto con le sue parole. Puoi cambiarle.",
   "v4.digBrief.noneLabel": "La domanda che porrà questo approfondimento",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Questo approfondimento non è partito perché la sua mappa era chiusa. Apri la mappa e riprova.",
   "v4.dig.unconfirmed": "Non siamo riusciti a confermare che questo approfondimento sia partito. Se è partito, lo vedrai sulla sua mappa.",
   "v4.dig.checkAbout": "A proposito del tuo approfondimento su “{path}”:",

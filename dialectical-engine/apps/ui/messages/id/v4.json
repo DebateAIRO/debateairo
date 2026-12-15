@@ -344,6 +344,7 @@
   "v4.digBrief.cancel": "Batal",
   "v4.digBrief.none": "Ringkasan awal tidak dapat disiapkan, jadi penelusuran akan menanyakan poin itu dengan kata-katanya sendiri. Anda dapat mengubahnya.",
   "v4.digBrief.noneLabel": "Pertanyaan yang akan diajukan penelusuran ini",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Penelusuran ini tidak dimulai karena petanya ditutup. Buka peta dan telusuri lagi.",
   "v4.dig.unconfirmed": "Kami tidak dapat memastikan penelusuran ini dimulai. Petanya akan menampilkannya jika memang dimulai.",
   "v4.dig.checkAbout": "Tentang penelusuran Anda pada “{path}”:",

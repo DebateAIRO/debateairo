@@ -350,6 +350,7 @@
   "v4.digBrief.cancel": "Annuller",
   "v4.digBrief.none": "Oplægget kunne ikke forberedes, så fordybelsen vil spørge om punktet med dets egne ord. Du kan ændre dem.",
   "v4.digBrief.noneLabel": "Det spørgsmål, denne fordybelse vil stille",
+  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Denne fordybelse startede ikke, fordi dens kort blev lukket. Åbn kortet, og fordyb dig igen.",
   "v4.dig.unconfirmed": "Vi kunne ikke bekræfte, at denne fordybelse startede. Dens kort viser det, hvis den gjorde.",
   "v4.dig.checkAbout": "Om din fordybelse i »{path}«:",

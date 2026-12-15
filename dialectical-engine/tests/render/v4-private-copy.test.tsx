@@ -442,6 +442,70 @@ describe("the copy's page", () => {
     expect(startLane).toMatchObject({ digBriefRef: "copy-brief-words.signed" });
   });
 
+  it("Start finds the copy's brief out of date (a review changed the debate): the brief is asked again once, the box says so, and nothing loops", async () => {
+    vi.useFakeTimers();
+    const brief = { goal_question: "Which night routes would people actually ride?", candidates: ["The hospital route", "The station route"],
+      done_when: "Each route has a reason it would or would not be ridden.", already_found: [], questions: [], needs_facts: false,
+      note_for_debaters: "Weigh the two routes against each other." };
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief, words_ref: "copy-brief-words.signed" }));
+    lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.dig.failed"], startPathsStale: true }));
+    await copyPage("ONE_DIG");
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    await arrive();
+    expect(lane.digBrief).toHaveBeenCalledTimes(1);
+    await click(startButton());
+    await undoRunsOut();
+    await arrive();
+    // Asked again, with the same request; nothing started; the box says what happened.
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    expect(lane.digBrief).toHaveBeenCalledTimes(2);
+    expect((lane.digBrief.mock.calls as unknown[][]).map((call) => call[0])).toEqual([0, 1].map(() => ({ public_ref: PUBLIC_REF, place: "path:p-fares",
+      keep_private: true, reads_words_ref: true })));
+    expect(panel().querySelector("[data-public-dig] .err")!.textContent).toBe(V4["v4.digBrief.preparedAgain"]);
+    expect(panel().querySelector("[data-dig-brief-goal]")!.textContent).toBe(brief.goal_question);
+    // Refused the same way with the fresh brief: the plain line, and the brief is not asked a third time.
+    await click(startButton());
+    await undoRunsOut();
+    await arrive();
+    expect(lane.submit).toHaveBeenCalledTimes(2);
+    expect(lane.digBrief).toHaveBeenCalledTimes(2);
+    expect(panel().querySelector("[data-public-dig] .err")!.textContent).toBe(V4["v4.dig.failed"]);
+    expect(lane.push).not.toHaveBeenCalled();
+  });
+
+  it("any other refusal of a dig pressed from its brief keeps the brief: it is not asked again", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: { goal_question: "Which route?", candidates: ["One", "Two"],
+      done_when: "Settled.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh them." } }));
+    lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_NEWER"] }));
+    await copyPage("ONE_DIG");
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    await arrive();
+    await click(startButton());
+    await undoRunsOut();
+    await arrive();
+    expect(lane.digBrief).toHaveBeenCalledTimes(1);
+    expect(panel().querySelector("[data-public-dig] .err")!.textContent).toBe(V4["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_NEWER"]);
+  });
+
+  it("the public page's dig shares the path: its brief found out of date is asked again the same way", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: { goal_question: "Which fare?", candidates: ["One", "Two"],
+      done_when: "Settled.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh them." } }));
+    lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.dig.failed"], startPathsStale: true }));
+    await mount(publicPage());
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    await arrive();
+    await click(startButton());
+    await undoRunsOut();
+    await arrive();
+    expect(lane.digBrief).toHaveBeenCalledTimes(2);
+    expect(panel().querySelector("[data-public-dig] .err")!.textContent).toBe(V4["v4.digBrief.preparedAgain"]);
+  });
+
   it("a copy's brief Start would refuse (the place changed after the copy was made): said at once in Start's own words, and nothing can start", async () => {
     lane.digBrief = vi.fn(async (): Promise<unknown> => {
       throw new ContractHttpError("CONFLICT" as never, 409, "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_PLACE_NEWER");

@@ -97,10 +97,12 @@ export function V4DigBrief(props: Readonly<{
   catalog: MessageCatalog;
   /** A test's stand-in for the server read. */
   read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>;
+  /** A new number asks the brief again for the same point (the one read was found out of date at Start). Absent: 0. */
+  round?: number;
 }>) {
   const { catalog } = props;
   const ids = useId();
-  const state = useDigBrief(props.asks === false ? null : props.request, props.read);
+  const state = useDigBrief(props.asks === false ? null : props.request, props.read, props.round ?? 0);
   const brief = state.kind === "READY" ? state.brief : null;
   const offered = brief?.goal_question ?? props.fallback;
   const [question, setQuestion] = useState<string | null>(null);
