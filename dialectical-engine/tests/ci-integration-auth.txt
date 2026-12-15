@@ -337,6 +337,10 @@ tests/integration/private-copy-way-out-0262.test.ts
 # A private copy from Start to its one Delete through the API's routes: the owner's reads, a retry, the Delete leaving nothing of the copy
 # anywhere and nothing public changed; with the switch off every route answers as a site without private copies.
 tests/integration/private-copy-routes-e2e.test.ts
+# A dig's brief inside a private copy through the API's routes: after a review removed a public dig, the brief of another place of the
+# copy sends the AI no word of the person's dig hidden by it nor of the removed text; nothing under the hidden dig is briefed; a brief written
+# before the review is out of date at Start, one written after it starts.
+tests/integration/private-copy-dig-brief.test.ts
 # The list of a person's private copies (0264): the owner sees only their own, newest activity first, at most 50 with "more"; a copy gone
 # with strays still listed; under review and taken down listed with their state and no text; the public references of the page rows a
 # copy's digs hang under; who may call what; applied twice.
