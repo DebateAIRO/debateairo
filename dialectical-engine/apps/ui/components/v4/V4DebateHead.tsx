@@ -5,6 +5,7 @@ import { cx, Tile, VoteArrow } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { shortVoteCount } from "@/lib/upvoteWords";
 import { publicPageHref } from "@/lib/v4/publicState";
+import { V4TitleHead } from "./V4TitleFade";
 import { V4PublicFlag } from "./V4PublicFlag";
 import { V4CopyLink } from "./V4PublicMark";
 
@@ -73,14 +74,14 @@ function bylineText(byline: V4HeadByline, props: V4DebateHeadProps): string {
 export function V4DebateHead(props: V4DebateHeadProps) {
   const { byline, votes, acts, owner } = props;
   const held = byline?.kind === "HOLD";
-  const drawn = props.shownQuestion !== undefined && props.shownQuestion !== props.question;
   return (
     <header className={cx("pd-head v4DebateHead", props.className)} data-debate-head="">
       <div className="stack g12">
         {props.steps ?? null}
-        <h1 ref={props.titleRef} tabIndex={-1} className="h-page pd-title" lang={props.lang} dir="auto" data-debate-title="">
-          {drawn ? <><span className="sr">{props.question}</span><span aria-hidden="true">{props.shownQuestion}</span></> : props.question}
-        </h1>
+        {/* The title keeps to three lines, the last fading out when the question runs longer, and opens where it stands (V4TitleHead). */}
+        <V4TitleHead text={props.shownQuestion ?? props.question} said={props.question}
+          opens={{ all: t(props.catalog, "v4.paths.lineAll"), less: t(props.catalog, "v4.paths.lineLess") }}
+          heading={{ ref: props.titleRef, tabIndex: -1, className: "h-page pd-title", lang: props.lang, dir: "auto", "data-debate-title": "" }} />
         {byline === null && votes === undefined ? null : (
           <div className={cx("pd-by", held && "v4HeadHeld")} aria-hidden={held ? "true" : undefined} data-debate-byline-row=""
             {...(held ? { "data-debate-byline-held": "" } : {})}>

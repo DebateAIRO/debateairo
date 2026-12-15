@@ -16,6 +16,7 @@ import { LibraryVote } from "@/components/LibraryVote";
 import { upvoteMessageCatalog } from "@/lib/upvoteWords";
 import { Beam, CardGo, Mix, Spot, State } from "@/components/ui/kit";
 import { PendingMark } from "@/components/ui/PendingMark";
+import { V4TitleFade } from "@/components/v4/V4TitleFade";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { shelfDigHref, shelfStateText, type ShelfState } from "@/lib/v4/mapShelf";
@@ -138,6 +139,8 @@ export function DebatesBuffer({
         const running = state === "generating" && !checking;
         const shelf = debate.shelf;
         const publicDig = shelf?.kind === "PUBLIC_DIG";
+        const digOn = shelf !== undefined && shelf.kind === "PUBLIC_DIG" && shelf.mainQuestion !== null
+          ? t(cardWords, "v4.maps.digOn", { question: shelf.mainQuestion }) : null;
         return (
           <li key={debate.id} className="card lb-card" data-library-row="" data-flagged={flagged ? "true" : undefined}
             {...(publicDig ? { "data-shelf-public-dig": "" } : {})}>
@@ -153,12 +156,11 @@ export function DebatesBuffer({
                     served row's own id is its answer's id; an open run's id is already the run). */}
                 <h2 className="q" dir="auto">
                   {shelf === undefined
-                    ? <Link className="cardLink" href={`/debates/${encodeURIComponent(debate.run_ref ?? debate.id)}`}>{debate.topic}<PendingMark /></Link>
-                    : <Link className="cardLink" href={shelf.href} id={`own-${shelf.runRef}`} data-ai-generated={publicDig ? "true" : undefined}>{shelf.title}<PendingMark /></Link>}
+                    ? <Link className="cardLink" href={`/debates/${encodeURIComponent(debate.run_ref ?? debate.id)}`}><V4TitleFade text={debate.topic} lines={2}><PendingMark /></V4TitleFade></Link>
+                    : <Link className="cardLink" href={shelf.href} id={`own-${shelf.runRef}`} data-ai-generated={publicDig ? "true" : undefined}><V4TitleFade text={shelf.title} lines={2}><PendingMark /></V4TitleFade></Link>}
                 </h2>
                 {/* A public dig's card is marked with the question of the public debate it was made on (that page's author's own words). */}
-                {shelf !== undefined && shelf.kind === "PUBLIC_DIG" && shelf.mainQuestion !== null
-                  ? <p className="sm t2 mq-on" dir="auto" data-shelf-dig-on="">{t(cardWords, "v4.maps.digOn", { question: shelf.mainQuestion })}</p> : null}
+                {digOn === null ? null : <p className="sm t2 mq-on" dir="auto" data-shelf-dig-on=""><V4TitleFade text={digOn} lines={2} plain /></p>}
                 {/* The debate's totals line, its digs counted in, as its page says it (none on a dig's card). */}
                 {shelf?.kind === "QUESTION" ? <V4Totals totals={shelf.totals} catalog={cardWords} locale={locale} className="lb-totals" /> : null}
               </div>
@@ -267,7 +269,7 @@ export function PublicDebatesBuffer({
           <div className="grow">
             <div className="lb-title">
               <h2 className="q" dir="auto" id={claimId} lang={spoken}>
-                <Link className="cardLink" href={`/public/debate/${encodeURIComponent(debate.public_ref)}`}>{debate.question}<PendingMark /></Link>
+                <Link className="cardLink" href={`/public/debate/${encodeURIComponent(debate.public_ref)}`}><V4TitleFade text={debate.question} lines={2}><PendingMark /></V4TitleFade></Link>
               </h2>
               <Meta parts={[
                 { key: "by", text: t(catalog, "home.by", { name: debate.author_pseudonym }) },

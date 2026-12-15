@@ -47,6 +47,7 @@ import { useLiveShare, V4LiveShareLine } from "@/components/v4/V4LiveShare";
 import { AiNotice } from "@/components/AiNotice";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
 import { V4DebateHead, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
+import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { V4OwnerHeadLines } from "@/components/v4/V4PublicOwner";
 import { usePublicCopy } from "@/lib/v4/publicOwner";
 import { isLocale } from "@/lib/i18n/locales";
@@ -2165,6 +2166,8 @@ function V4Debate({
     // under "Your question", which holds the waiting card. A paused run keeps MapPaused's narrow page.
     const firstRun = load !== null && load.kind === "RUN" && load.run.state !== "FAILED" ? load.run : null;
     const runningFirst = firstRun !== null && pauseOfRun(firstRun) === null;
+    // The question as the page's title keeps to three lines and opens where it stands (V4TitleHead): its button's words.
+    const titleOpens = { all: t(catalog, "v4.paths.lineAll"), less: t(catalog, "v4.paths.lineLess") };
     const runRootAlone = load === null || load.kind !== "RUN" ? null : (
       // Owner review 3 Nov (wait-f5): paused at the month wall, the one pause block stands in the waiting card's place.
       <V4RunRoot
@@ -2239,7 +2242,7 @@ function V4Debate({
               <header className="stack g16" data-quiet="1">
                 <V4Steps current="map" shape="line" catalog={catalog} />
                 {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
-                <h1 className="q big mp-runQ m4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
+                <V4TitleHead text={ownWords(load.run.question_line)} opens={titleOpens} heading={{ className: "q big mp-runQ m4DebStatusQuestion" }} />
                 {/* A question about to go public says so from the start, as the head says it once the map is drawn. */}
                 <V4PublicMark stage={publicStage} catalog={catalog} />
               </header>
@@ -2256,7 +2259,7 @@ function V4Debate({
               <div className="stack g8">
                 <p className="sm mut m4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>
                 {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
-                <h1 className="q big m4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
+                <V4TitleHead text={ownWords(load.run.question_line)} opens={titleOpens} heading={{ className: "q big m4DebStatusQuestion" }} />
                 <V4PublicMark stage={publicStage} catalog={catalog} />
               </div>
               {runRootAlone}

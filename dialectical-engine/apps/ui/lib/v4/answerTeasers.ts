@@ -20,14 +20,34 @@ const REST_MIN = 80;
 
 const CLOSERS = String.raw`)\]"'”’»›」』）`;
 /**
- * The end of a sentence, with the space after it: a Latin-style stop and a space (group 1: the stop); a Chinese or Japanese stop,
- * with or without a space; an Arabic question mark, an Urdu stop or a Hindi danda and a space.
+ * The Greek question mark: written as a semicolon, and read as one only where it follows a Greek letter in text written in Greek
+ * (inGreek). In other writing a Greek letter is a symbol ("the value of μ; then we compare it") and the mark after it a semicolon.
  */
-const ENDS = new RegExp(String.raw`([.!?…‽]+)[${CLOSERS}]*\s+|[。！？｡]+[${CLOSERS}]*\s*|[؟۔।॥]+[${CLOSERS}]*\s+`, "gu");
+const GREEK_ASKS = String.raw`\p{Script=Greek}[;\u037E]`;
+/**
+ * The end of a sentence, with the space after it: a Latin-style stop and a space (group 1: the stop); a Chinese or Japanese stop,
+ * with or without a space; an Arabic question mark, an Urdu stop or a Hindi danda and a space; a Greek question mark and a space
+ * (group 2; the match then begins at the letter before it, which changes nothing: only its end is read).
+ */
+const ENDS = new RegExp(
+  String.raw`([.!?…‽]+)[${CLOSERS}]*\s+|[。！？｡]+[${CLOSERS}]*\s*|[؟۔।॥]+[${CLOSERS}]*\s+|(${GREEK_ASKS}+)[${CLOSERS}]*\s+`,
+  "gu"
+);
 /** What a new sentence may begin with after a Latin-style stop: a capital, a letter of a script with no capitals, a number, an opening mark. */
 const STARTS = /^[\p{Lu}\p{Lt}\p{Lo}\p{N}"'“„‘«‹([¿¡]/u;
 const WORD_BEFORE = /(\p{L}+|\p{N}+)$/u;
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+
+/**
+ * Whether a text is written in Greek: more than half of its letters are Greek. The whole text is counted, not the sentence
+ * around the mark: a short stretch ("α, β, γ; then ...") can be all Greek letters in text that is not Greek, and a cut that is
+ * missed costs nothing while a wrong one shows half a sentence.
+ */
+function inGreek(text: string): boolean {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  const greek = text.match(/(?=\p{L})\p{Script=Greek}/gu)?.length ?? 0;
+  return greek * 2 > letters;
+}
 
 /** How much room a text takes, in Latin letters: a Chinese, Japanese or Korean sign counts as two. */
 function width(text: string): number {
@@ -52,10 +72,12 @@ function abbreviation(before: string, next: string): boolean {
 /** The paragraph's sentences, each with the space that follows it. Put together they are the paragraph. */
 function sentencesOf(paragraph: string): string[] {
   const sentences: string[] = [];
+  const greek = inGreek(paragraph);
   let from = 0;
   for (const found of paragraph.matchAll(ENDS)) {
     const end = found.index + found[0].length;
     if (end >= paragraph.length) break;
+    if (found[2] !== undefined && !greek) continue;
     const stop = found[1];
     if (stop !== undefined) {
       if (!STARTS.test(paragraph.slice(end))) continue;
@@ -134,6 +156,70 @@ export function headingCutOf(text: string): HeadingCut | null {
     .filter((block) => block.length > 0)
     .flatMap((block) => inParts(block, Math.ceil(block.length / PARAGRAPH_SENTENCES)).map((paragraph) => paragraph.trim()));
   return paragraphs.length === 0 ? null : { first: first.trim(), paragraphs };
+}
+
+/**
+ * A long debate title is held to a few lines, the last of
+ * which fades out. The lines cut it, not this rule. The rule says which of its words stand in full ink, and which stand lighter
+ * behind them: `lead` is the title's own sentence, `before` and `after` are what the person wrote around it. Put together in that
+ * order they are the title to the letter, typed on one line. `parts` is how many marks to draw for what stands behind.
+ */
+export type TitleInk = Readonly<{ before: string; lead: string; after: string; parts: number }>;
+
+/** The most a title may hold and stay all in full ink. */
+const TITLE_WHOLE_MAX = 110;
+/** The most one sentence may hold and stay whole as the lead; a longer one is cut where the person paused. */
+const TITLE_SENTENCE_MAX = 140;
+/** The least a cut sentence may leave as the lead: a pause after a word or two ("Honestly, ...") is no place to cut. */
+const TITLE_LEAD_MIN = 40;
+
+/** A sentence that asks: it ends in a question mark (Latin-style, Chinese or Japanese, Arabic), with whatever closes it. */
+const ASKS = new RegExp(String.raw`[?？؟‽][${CLOSERS}]*\s*$`, "u");
+/** A sentence that ends in the Greek question mark: it asks only in a title written in Greek (inGreek). */
+const ASKS_IN_GREEK = new RegExp(String.raw`${GREEK_ASKS}[${CLOSERS}]*\s*$`, "u");
+/** Where a person pauses inside a sentence: after a comma, a semicolon or a colon; before a dash that stands between two spaces. */
+const PAUSES = /[,;:،؛]\s+|[，；：、]\s*|\s+(?=[—–-]\s)/gu;
+
+/** Where a sentence too long for a title is cut: at its last pause that leaves no more than a title's worth. -1: nowhere. */
+function pauseOf(sentence: string): number {
+  if (width(sentence) <= TITLE_SENTENCE_MAX) return -1;
+  let at = -1;
+  for (const found of sentence.matchAll(PAUSES)) {
+    const end = found.index + found[0].length;
+    if (width(sentence.slice(0, end)) > TITLE_WHOLE_MAX) break;
+    at = end;
+  }
+  return at !== -1 && width(sentence.slice(0, at)) >= TITLE_LEAD_MIN ? at : -1;
+}
+
+/**
+ * The words of a long title that stand in full ink; null when the title stays whole, all in full ink (short, or too little to
+ * set lighter). The lead is the first sentence that asks: people often give the background first, and the background is a poor
+ * title. When no sentence asks, it is the first sentence. A lead of a few letters ("Why?") takes the sentence before it.
+ */
+export function titleInkOf(title: string): TitleInk | null {
+  const text = title.replace(/\s+/gu, " ").trim();
+  if (width(text) <= TITLE_WHOLE_MAX) return null;
+  const sentences = sentencesOf(text);
+  const greek = inGreek(text);
+  let from = Math.max(0, sentences.findIndex((sentence) => ASKS.test(sentence) || (greek && ASKS_IN_GREEK.test(sentence))));
+  let to = from + 1;
+  while (width(sentences.slice(from, to).join("")) < FIRST_MIN && (from > 0 || to < sentences.length)) {
+    if (from > 0) from -= 1;
+    else to += 1;
+  }
+  const before = sentences.slice(0, from).join("");
+  let lead = sentences.slice(from, to).join("");
+  let after = sentences.slice(to).join("");
+  let parts = sentences.length - (to - from);
+  const pause = to - from === 1 ? pauseOf(lead) : -1;
+  if (pause !== -1) {
+    after = lead.slice(pause) + after;
+    lead = lead.slice(0, pause);
+    parts += 1;
+  }
+  if (width(before) + width(after) < REST_MIN) return null;
+  return { before, lead, after, parts: Math.min(parts, TEASER_MARKS_MAX) };
 }
 
 /** A box's top and bottom edges, in the window's own pixels. */

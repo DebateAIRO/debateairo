@@ -420,6 +420,10 @@
 .de .topQ::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .de .topItem:hover .topQ{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
 .de .topLead .topQ{font-family:var(--f-head);font-optical-sizing:auto;font-size:2.25rem;line-height:1.15;letter-spacing:-.01em}
+/* a top debate's question is held to its lines, the last fading out (V4TitleFade, app.css .tf): one line of each type, for browsers
+   without the lh unit */
+.de .topQ .tf{--tf-lh:1.45em}
+.de .topLead .topQ .tf{--tf-lh:1.15em}
 .de .topA{margin:16px 0 0;color:var(--text-2)}
 .de .topA .aLbl{display:block;margin-bottom:2px;font-size:.875rem;font-weight:600;line-height:1.45;color:var(--ink)}
 .de .topMeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:10px 0 0;font-size:.875rem;line-height:1.45;color:var(--text-2)}

@@ -89,6 +89,22 @@ describe("where a paragraph of the answer is cut", () => {
     expect(cut.rest.map((part) => part.match(/Sentence number/gu)!.length)).toEqual([3, 3, 2, 2]);
   });
 
+  it("cuts text written in Greek after its question mark, which is written as a semicolon", () => {
+    const text = "Ένα ρεαλιστικό σημείο εκκίνησης είναι μια περιορισμένη συμφωνία. Αρκεί όμως αυτό; "
+      + "Ο έλεγχος θα μπορούσε να γίνει από ανεξάρτητο ελεγκτή, ώστε τα κράτη να μη χρειαστεί να ανοίξουν πλήρως τα συστήματά τους.";
+    const cut = teaserOf(text)!;
+    expect(cut.first).toBe("Ένα ρεαλιστικό σημείο εκκίνησης είναι μια περιορισμένη συμφωνία. ");
+    expect(cut.rest).toEqual(["Αρκεί όμως αυτό; ", "Ο έλεγχος θα μπορούσε να γίνει από ανεξάρτητο ελεγκτή, ώστε τα κράτη να μη χρειαστεί να ανοίξουν πλήρως τα συστήματά τους."]);
+  });
+
+  it("does not cut after a Greek letter and a semicolon in text that is not Greek: there the letter is a symbol and the mark a semicolon", () => {
+    const text = "We measure the value of μ; then we compare it with what the older instruments found. "
+      + "The two numbers differ by about one part in eleven thousand, which is more than either instrument's error allows.";
+    const cut = teaserOf(text)!;
+    expect(cut.first).toBe("We measure the value of μ; then we compare it with what the older instruments found. ");
+    expect(cut.first + cut.rest.join("")).toBe(text);
+  });
+
   it("keeps a line break inside the paragraph where it was", () => {
     const text = "The first sentence of this paragraph is long enough to stand alone as its teaser.\n"
       + "The second one comes after a single line break, which the page draws as a space, and it is long enough to be worth hiding.";

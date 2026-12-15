@@ -20,8 +20,10 @@ import { focusInPlace, useFocusHandOff } from "@/lib/v4/useFocusHandOff";
  *    fires (dig-f17, with a small × to close it), the Undo and ready notes for their few seconds (never floating over
  *    anything), and the picks folded to one line ("Your picks ▸", which opens them: dig-f4, in the Map sheet, since a
  *    phone has no tray); a tour's pinned bar sits right
- *    above the bar (dig-f18). It never takes more than about a
- *    quarter of the screen, steps aside while the keyboard is open, and sits in the page while the cookie bar shows.
+ *    above the bar (dig-f18). It takes at most a quarter of the screen, or up to 192 px on a shorter screen, and what is
+ *    above the bar scrolls inside it; while the box "Keep this dig private" shows, it grows by what the box needs so the
+ *    bar stays whole, never past three quarters of the screen (app/design/screens/12-map.css). It steps aside while the
+ *    keyboard is open, and sits in the page while the cookie bar shows.
  *  - Computer: the Undo and ready notes bottom-left, then the tray, in one column.
  * The owner's answers of 5 Nov 2026: a paused dig's "Continue on 1 December" is a greyed button in the bar before the new
  * month (question 19 A). The pause's one sentence stays where it is, in the panel's pause block on the same screen (wait-f5:
