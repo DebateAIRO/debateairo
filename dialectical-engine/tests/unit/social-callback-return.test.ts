@@ -59,7 +59,7 @@ describe("the sign-in company's return address on the website", () => {
 
   it("gives the browser the API's redirect after an account link", async () => {
     upstream(303, { location: "/settings/security" }, [clearedFlow]);
-    const response = await comeBack("x");
+    const response = await comeBack("google");
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/settings/security");
   });
@@ -99,7 +99,7 @@ describe("the sign-in company's return address on the website", () => {
     expect(response.headers.get("location")).toBe(FAILED);
   });
 
-  it.each([["apple (its return is a form post, not this address)", "apple"], ["an unknown company", "github"], ["a hostile name", "..%2F..%2Fasks"]])(
+  it.each([["apple, which the site no longer signs in with", "apple"], ["facebook, which the site no longer signs in with", "facebook"], ["x, which the site no longer signs in with", "x"], ["an unknown company", "github"], ["a hostile name", "..%2F..%2Fasks"]])(
     "does not call the API for %s", async (_name, provider) => {
       upstream(303, { location: COMPLETE });
       const response = await comeBack(provider);
@@ -120,6 +120,13 @@ describe("the /api proxy outside the return address", () => {
   it("still passes no Location header on for any other path", async () => {
     upstream(303, { location: COMPLETE });
     const response = await proxy.GET(new Request("https://ui.example.test/api/v1/auth/providers"), { params: Promise.resolve({ path: ["v1", "auth", "providers"] }) });
+    expect(seen[0]!.init?.redirect).toBeUndefined();
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it.each(["facebook", "x"])("passes no Location on for the return address of %s, which the site no longer signs in with", async (provider) => {
+    upstream(303, { location: COMPLETE });
+    const response = await proxy.GET(new Request(`https://ui.example.test/api/v1/auth/social/${provider}/callback?state=${TOKEN}&code=c`), { params: Promise.resolve({ path: ["v1", "auth", "social", provider, "callback"] }) });
     expect(seen[0]!.init?.redirect).toBeUndefined();
     expect(response.headers.get("location")).toBeNull();
   });

@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
 import { readFileSync } from "node:fs";
 import { collectSnapshot, RAW_SECTIONS, type RawExportRows } from "../../apps/api/src/data-export/snapshot.js";
+import { buildArchive } from "../../apps/api/src/data-export/archive.js";
+import { loadArchiveCatalog } from "../../apps/api/src/data-export/archive-catalog.js";
+import { readZip } from "../support/zip-reader.js";
+import { snapshotA } from "../fixtures/data-export/snapshot-a.js";
 
 const rawFixture = JSON.parse(readFileSync(new URL("../fixtures/data-export/raw-a.json", import.meta.url), "utf8"));
 // owner-read.ts:72 passes through answer.answer_version from the owner answer.
@@ -284,5 +288,21 @@ describe("data-export snapshot", () => {
     const h = harness();
     h.decrypt.openRecord.mockImplementation(() => { throw new Error("records key unavailable"); });
     await expect(h.collect()).rejects.toMatchObject({ code: "DATA_EXPORT_DECRYPT_FAILED" });
+  });
+
+  // Google is the one company the site signs in with, but the database still accepts the names Apple, Facebook and X.
+  // A link stored under one of them is the person's data like any other: the export carries it as stored and still builds.
+  it("carries a stored link to a company the site no longer signs in with, as stored, and still builds the archive", async () => {
+    const h = harness();
+    const apple = { provider: "apple", issuer: "https://appleid.apple.com", subject: "stored-subject", created_at: "2026-10-02T00:00:00.000Z", revoked_at: null };
+    h.raw.social_identities = [...h.raw.social_identities, apple];
+    const snapshot = await h.collect();
+    expect(snapshot.security.social_identities.map((row) => row.provider)).toEqual(["google", "apple"]);
+    expect(snapshot.security.social_identities[1]).toEqual(apple);
+    // raw-a.json's support message carries a column the archive's key check refuses, so the archive is built from the
+    // archive tests' own snapshot with this link added.
+    const withLink = { ...snapshotA, security: { ...snapshotA.security, social_identities: [apple] } };
+    const entry = readZip(buildArchive(withLink, loadArchiveCatalog("en")).zip).find((item) => item.name === "security.json");
+    expect(entry?.bytes.toString("utf8")).toContain('"provider": "apple"');
   });
 });

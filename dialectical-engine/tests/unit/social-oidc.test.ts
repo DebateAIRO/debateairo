@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { verifyOidcIdentity } from '../../apps/api/src/social-providers/oidc.js';
 const key = generateKeyPairSync('rsa', { modulusLength: 2048 }), other = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -39,28 +39,32 @@ describe('real signed provider identity assertions', () => {
     ])('does not treat all verified Google email as current mailbox authority %#', (payload, trust) => {
         expect(verifyOidcIdentity(jwt(payload), { keys: [jwk] }, expected)).toMatchObject({ emailTrust: trust });
     });
-    it.each([[true, 'apple-verified'], ['true', 'apple-verified'], [false, 'local'], ['false', 'local'], ['TRUE', 'local']])('normalizes Apple email_verified exactly (%s)', (verified, trust) => {
-        expect(verifyOidcIdentity(jwt({ iss: 'https://appleid.apple.com', email: 'hidden@privaterelay.appleid.com', email_verified: verified }), { keys: [jwk] }, { ...expected, provider: 'apple' })).toMatchObject({ issuer: 'https://appleid.apple.com', email: 'hidden@privaterelay.appleid.com', emailTrust: trust });
+    it('refuses a token Apple signed, since Google is the one company the site signs in with', () => {
+        expect(() => verifyOidcIdentity(jwt({ iss: 'https://appleid.apple.com', email: 'hidden@privaterelay.appleid.com', email_verified: true }), { keys: [jwk] }, expected)).toThrow('SOCIAL_PROOF_INVALID');
     });
 });
 import { SocialProviders, socialAuthorizationUrl, socialConfigurations } from '../../apps/api/src/social-providers/provider.js';
-it('uses minimal exact provider URLs, real S256 PKCE and confidential Apple nonce/form_post without fake PKCE', () => {
-    for (const provider of ['google', 'apple', 'facebook', 'x']) {
-        const c = socialConfigurations(JSON.stringify([{ provider, clientId: 'our-client', appScope: 'scope', access: 'existing-approved' }]), 'https://app.example.test')[0]!;
-        const u = new URL(socialAuthorizationUrl(c, 's'.repeat(43), 'n'.repeat(43), 'v'.repeat(43)));
-        expect(u.searchParams.get('redirect_uri')).toBe(`https://app.example.test/v1/auth/social/${provider}/callback`);
-        expect(u.toString()).not.toMatch(/People|phone|contacts|offline|picture/);
-        if (provider === 'apple') {
-            expect(u.searchParams.get('response_mode')).toBe('form_post');
-            expect(u.searchParams.has('code_challenge')).toBe(false);
-            expect(u.searchParams.get('nonce')).toBe('n'.repeat(43));
-        }
-        if (provider === 'google' || provider === 'x')
-            expect(u.searchParams.get('code_challenge_method')).toBe('S256');
+it('sends Google the same exact sign-in address as before: openid email profile, the nonce and S256 PKCE', () => {
+    const c = socialConfigurations(JSON.stringify([{ provider: 'google', clientId: 'our-client', appScope: 'scope', access: 'existing-approved' }]), 'https://app.example.test')[0]!;
+    // The configuration binding is unchanged, so the Google links and flows already stored still match it.
+    expect(c.configuration).toBe('sha256:38fde70d4a96eef0d7ab3fe12712d40030bbaed25edcfa2830db0119683befb0');
+    expect(socialAuthorizationUrl(c, 's'.repeat(43), 'n'.repeat(43), 'v'.repeat(43))).toBe('https://accounts.google.com/o/oauth2/v2/auth?client_id=our-client&redirect_uri=https%3A%2F%2Fapp.example.test%2Fv1%2Fauth%2Fsocial%2Fgoogle%2Fcallback&response_type=code&state=' + 's'.repeat(43) + '&scope=openid+email+profile&nonce=' + 'n'.repeat(43) + '&code_challenge=' + createHash('sha256').update('v'.repeat(43)).digest('base64url') + '&code_challenge_method=S256');
+});
+it.each(['apple', 'facebook', 'x'])('refuses the whole sign-in settings line when it names %s, as it refuses an unknown company, so no company is offered', (removed) => {
+    for (const provider of [removed, 'github']) {
+        expect(() => socialConfigurations(JSON.stringify([{ provider: 'google', clientId: 'our-client', appScope: 'scope', access: 'existing-approved' }, { provider, clientId: 'other', appScope: 'other', access: 'existing-approved' }]), 'https://app.example.test')).toThrow('SOCIAL_CONFIGURATION_INVALID');
+        expect(() => socialConfigurations(JSON.stringify([{ provider, clientId: 'other', appScope: 'other', access: 'existing-approved' }]), 'https://app.example.test')).toThrow('SOCIAL_CONFIGURATION_INVALID');
     }
 });
+it('keeps Google working when the relay also lists a company it still has credentials for', async () => {
+    const [google] = socialConfigurations(JSON.stringify([{ provider: 'google', clientId: 'our-client', appScope: 'scope', access: 'existing-approved' }]), 'https://app.example.test');
+    const listed = [{ provider: 'google', clientId: 'our-client', appScope: 'scope', callback: google!.callback }, { provider: 'apple', clientId: 'apple-client', appScope: 'TEAM.apple-client', callback: 'https://app.example.test/v1/auth/social/apple/callback' }, { provider: 'x', clientId: 'x-client', appScope: 'x-client', callback: 'https://app.example.test/v1/auth/social/x/callback' }];
+    expect(await new SocialProviders([google!], { operation: async () => ({ providers: listed }) }).available()).toEqual([google]);
+    // A name the relay itself does not know is still a broken answer, as before: nothing is offered.
+    expect(await new SocialProviders([google!], { operation: async () => ({ providers: [...listed, { provider: 'github', clientId: 'g', appScope: 'g', callback: 'https://app.example.test/v1/auth/social/github/callback' }] }) }).available()).toEqual([]);
+});
 it('never activates providers from a transport success without matching public configuration and worker custody/access capability', async () => {
-    const c = socialConfigurations(JSON.stringify([{ provider: 'google', clientId: 'our-client', appScope: 'scope', access: 'existing-approved' }, { provider: 'facebook', clientId: 'fb', appScope: 'fb', access: 'existing-approved' }]), 'https://app.example.test');
+    const c = socialConfigurations(JSON.stringify([{ provider: 'google', clientId: 'our-client', appScope: 'scope', access: 'existing-approved' }]), 'https://app.example.test');
     expect(await new SocialProviders(c).available()).toEqual([]);
     expect(await new SocialProviders(c, { operation: async () => ({ providers: [{ provider: 'google', clientId: 'wrong', appScope: 'scope', callback: c[0]!.callback }] }) }).available()).toEqual([]);
     expect(await new SocialProviders(c, { operation: async () => ({ providers: c.map(p => ({ provider: p.provider, clientId: p.clientId, appScope: p.appScope, callback: p.callback })) }) }).available()).toEqual([c[0]]);
@@ -84,14 +88,4 @@ it('bounds unknown-kid refreshes and accepts actual rotation only after the refr
     clock += 31000;
     expect(await provider.verify(c, 'fresh-code', 'transaction-nonce', 'v'.repeat(43))).toMatchObject({ subject: 'immutable-subject' });
     expect(requests).toBe(2);
-});
-it('checks Meta app, debug subject, validity, both expiries and scopes, keeping email local-proof only', async () => {
-    const c = socialConfigurations(JSON.stringify([{ provider: 'facebook', clientId: 'app', appScope: 'app', access: 'existing-approved' }]), 'https://app.example.test')[0]!;
-    const debug = { app_id: 'app', user_id: 'user', is_valid: true, expires_at: seconds + 300, data_access_expires_at: seconds + 300, scopes: ['email', 'public_profile'] }, user = { id: 'user', email: 'profile@example.test', name: 'Person', verified: true };
-    const valid = new SocialProviders([c], { operation: async () => ({ debug, user }) }, () => now);
-    expect(await valid.verify(c, 'code', 'nonce', 'verifier')).toMatchObject({ subject: 'user', emailTrust: 'local' });
-    for (const changed of [{ app_id: 'another-app' }, { user_id: 'another-user' }, { is_valid: false }, { expires_at: seconds }, { data_access_expires_at: seconds }, { scopes: ['email'] }]) {
-        const invalid = new SocialProviders([c], { operation: async () => ({ debug: { ...debug, ...changed }, user }) }, () => now);
-        await expect(invalid.verify(c, 'code', 'nonce', 'verifier')).rejects.toThrow('SOCIAL_PROOF_INVALID');
-    }
 });

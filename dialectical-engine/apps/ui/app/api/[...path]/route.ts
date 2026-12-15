@@ -70,9 +70,9 @@ const RUN_PUBLISH_PATH = /^v1\/runs\/[^/]+\/publish$/u;
 /**
  * A sign-in company's return (apps/api/src/index.ts, socialCallback): the API answers 303 to a page of this site,
  * /social/complete#... or the page a linked account goes back to. Only for this one GET does the proxy leave the
- * redirect unfollowed and pass its Location on, and only a path on this site. Apple's return is a form post.
+ * redirect unfollowed and pass its Location on, and only a path on this site.
  */
-const SOCIAL_RETURN_PATH = /^v1\/auth\/social\/(?:google|facebook|x)\/callback$/u;
+const SOCIAL_RETURN_PATH = /^v1\/auth\/social\/google\/callback$/u;
 const SOCIAL_RETURN_LOCATION = /^\/(?![/\\])[\x21-\x7e]{0,4095}$/u;
 function socialReturn(request: Request, path: readonly string[]): boolean {
   return request.method === "GET" && SOCIAL_RETURN_PATH.test(path.join("/"));
@@ -85,12 +85,11 @@ const PASSWORD_RESET_COOKIE_NAME = "__Host-debateai-password-reset";
 const PASSWORD_RESET_CSRF_COOKIE_NAME = "__Host-debateai-password-reset-csrf";
 const MFA_RECOVERY_COOKIE_NAME = "__Host-debateai-mfa-recovery";
 const MFA_RECOVERY_CSRF_COOKIE_NAME = "__Host-debateai-mfa-recovery-csrf";
-/** Social sign-in (apps/api/src/social-auth.ts): five-minute flow and continuation cookies; only the Apple flow cookie is SameSite=None (Apple's form_post callback). */
+/** Social sign-in (apps/api/src/social-auth.ts): five-minute flow and continuation cookies, both SameSite=Lax. */
 const SOCIAL_FLOW_COOKIE_NAME = "__Host-debateai-social-flow";
-const SOCIAL_APPLE_FLOW_COOKIE_NAME = "__Host-debateai-social-apple";
 const SOCIAL_BROWSER_COOKIE_NAME = "__Host-debateai-social-browser";
 const SOCIAL_COOKIE_MAX_AGE_SECONDS = 300;
-const SOCIAL_COOKIE_NAMES = [SOCIAL_FLOW_COOKIE_NAME, SOCIAL_APPLE_FLOW_COOKIE_NAME, SOCIAL_BROWSER_COOKIE_NAME] as const;
+const SOCIAL_COOKIE_NAMES = [SOCIAL_FLOW_COOKIE_NAME, SOCIAL_BROWSER_COOKIE_NAME] as const;
 /**
  * Remember this device (apps/api/src/index.ts DEVICE_COOKIE_NAME, migration 0208): the browser's device token, 30 days,
  * HttpOnly and SameSite=Strict. Forwarded as the API's exactCookie reads it; a malformed or repeated one is left out on its
@@ -262,7 +261,7 @@ function lawfulSetCookie(value: string): boolean {
     return value === `${DEVICE_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`
       || /^__Host-debateai-device=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=(\d+); HttpOnly; Secure; SameSite=Strict$/u.exec(value)?.[1] === String(DEVICE_COOKIE_MAX_AGE_SECONDS);
   }
-  if (name === SOCIAL_FLOW_COOKIE_NAME || name === SOCIAL_APPLE_FLOW_COOKIE_NAME || name === SOCIAL_BROWSER_COOKIE_NAME) {
+  if (name === SOCIAL_FLOW_COOKIE_NAME || name === SOCIAL_BROWSER_COOKIE_NAME) {
     // Exactly the API's socialCookie / clearedSocialCookie shapes.
     if (value.split(";", 1)[0] !== pair) return false;
     const cookieValue = pair.slice(pairSeparator + 1);
@@ -270,7 +269,7 @@ function lawfulSetCookie(value: string): boolean {
     const age = attributes[1]?.match(/^Max-Age=(0|[1-9][0-9]{0,2})$/u);
     if (age === undefined || age === null) return false;
     const seconds = Number(age[1]);
-    const expected = ["Path=/", `Max-Age=${seconds}`, "HttpOnly", "Secure", `SameSite=${name === SOCIAL_APPLE_FLOW_COOKIE_NAME ? "None" : "Lax"}`];
+    const expected = ["Path=/", `Max-Age=${seconds}`, "HttpOnly", "Secure", "SameSite=Lax"];
     return (cookieValue === "" ? seconds === 0 : /^[A-Za-z0-9_-]{43}$/.test(cookieValue) && seconds > 0 && seconds <= SOCIAL_COOKIE_MAX_AGE_SECONDS)
       && attributes.length === expected.length && attributes.every((attribute, index) => attribute === expected[index]);
   }
