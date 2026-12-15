@@ -2038,8 +2038,8 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     for (const service of ['api', 'runner']) writeFileSync(join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`), `REGISTER_VERSION=20\nPREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(config)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(rows)}\nNODE_ENV=production\n`, { mode: 0o600 });
     return dir;
   }
-  /** A server step run by bash on that made-up server: its own lines after the names file, the paths moved into it, python, systemctl and stat answered from it. */
-  function step(dir: string, lines: readonly string[]) {
+  /** A server step run by bash on that made-up server: its own lines after the names file, the paths moved into it, python, systemctl and stat answered from it; `bin` puts stand-in commands first on PATH. */
+  function step(dir: string, lines: readonly string[], bin?: string) {
     const body = lines.slice(2).map(line => line
       .replaceAll('/opt/debateai-v3-preview/operator/', `${dir}/operator/`).replaceAll('/var/lib/debateai-v3-preview/', `${dir}/var/`)
       .replaceAll('/etc/debateai-v3-preview/', `${dir}/etc/`).replaceAll('/usr/bin/python3 -I', 'stubpy').replaceAll(NODE, process.execPath));
@@ -2047,7 +2047,8 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       'stubpy() { [ -f "$1" ] && cat "$4/state.json"; }',
       `systemctl() { if [ "$(cat '${dir}/service')" = active ]; then echo active; else echo inactive; return 3; fi; }`,
       "stat() { echo '600 root:root'; }"];
-    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8' });
+    const env = bin === undefined ? process.env : { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` };
+    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8', env });
     return out.stdout.trim().split('\n');
   }
 
@@ -2234,6 +2235,38 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
         writeFileSync(file, bad, { mode: 0o600 });
         expect(step(dir, named('BEDROCK_ENV')).at(-1)).toMatch(reason);
         expect(readFileSync(file, 'utf8')).toBe(bad);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+  }, 60_000);
+
+  it('BEDROCK_ENV stops, changing nothing, when its draft cannot be written or is cut short, and never ends done on it', () => {
+    const real = spawnSync('bash', ['-c', 'command -v awk'], { encoding: 'utf8' }).stdout.trim();
+    // A stand-in awk for BEDROCK_ENV's one awk call: it writes its output 9 bytes short, then exits as told (2 as on a full disk; 0 as a silent short write).
+    const shortAwk = (dir: string, exit: number) => {
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'awk'), `#!/bin/bash\nif [ "$1" = -v ]; then out=$('${real}' "$@"; printf x); out=\${out%x}; printf '%s' "\${out%?????????}"; exit ${exit}; fi\nexec '${real}' "$@"\n`, { mode: 0o755 });
+      return bin;
+    };
+    const files = (dir: string) => ['api', 'runner'].map(service => readFileSync(join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`), 'utf8'));
+    for (const [exit, lastLine, reason] of [
+      [2, false, /^BEDROCK_ENV_NOT_DONE: the draft could not be written \(.*api-rX\.env\.bedrock is only a draft; api-rX\.env did not change\): ask$/u],
+      [0, false, /^BEDROCK_ENV_NOT_DONE: another line of api-rX\.env would change \(.*api-rX\.env\.bedrock is only a draft\)$/u],
+      // The address line last: a cut inside it changes no other line, so only the read-back of the two lines sees it.
+      [0, true, /^BEDROCK_ENV_NOT_DONE: the draft's two lines are not the ones meant \(.*api-rX\.env\.bedrock is only a draft; api-rX\.env did not change\): ask$/u]
+    ] as const) {
+      const dir = server('the old release\'s files');
+      try {
+        if (lastLine) for (const service of ['api', 'runner']) {
+          const file = join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`);
+          const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
+          writeFileSync(file, `${[...lines.filter(line => !line.startsWith('PROVIDER_DISCOVERY_TARGETS_JSON=')), ...lines.filter(line => line.startsWith('PROVIDER_DISCOVERY_TARGETS_JSON='))].join('\n')}\n`, { mode: 0o600 });
+        }
+        const before = files(dir);
+        const out = step(dir, named('BEDROCK_ENV'), shortAwk(dir, exit));
+        expect(out.at(-1), `${exit} ${lastLine}: ${out.join('\n')}`).toMatch(reason);
+        expect(out).not.toContain('BEDROCK_ENV_DONE');
+        expect(files(dir)).toEqual(before);
       } finally { rmSync(dir, { recursive: true, force: true }); }
     }
   }, 60_000);

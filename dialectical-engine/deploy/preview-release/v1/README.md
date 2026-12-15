@@ -3620,7 +3620,8 @@ the code refuses an empty list), and keeps `nanogpt_budget_socket` and NanoGPT's
 file lacks them). The old release's files stay as they are (see "In plain words", above). NanoGPT's row is printed by
 the new release's own code, so it is exactly the reviewed row; no value is typed by hand and none is printed here. Each
 run takes its own copy of each file first (`$S/<service>-$LABEL.env.before-bedrock`, and on a later run that name with
-the time added) and checks that only its two lines differ from that copy. On the drained path it runs after FENCEDIR,
+the time added) and checks that only its two lines differ from that copy, and that those two lines, read back, are the
+ones it meant to write. A failed write (a full disk, for example) ends `BEDROCK_ENV_NOT_DONE` with the file as it was. On the drained path it runs after FENCEDIR,
 SB5c and H11 step 2, which add their own lines to the api file ("Drained upload on the template layout", "The order
 before the yes").
 
@@ -3635,15 +3636,17 @@ for SVC in api runner; do
   F=$E/$SVC-$LABEL.env; D=$S/$SVC-$LABEL.env.before-bedrock; [ ! -e "$D" ] || D=$D-$TS
   for K in $KC $KT; do [ "$(grep -c "^$K=" "$F")" = 1 ] || { echo "BEDROCK_ENV_NOT_DONE: $K is not in $SVC-$LABEL.env exactly once"; exit 1; }; done
   [ ! -e "$D" ] || { echo "BEDROCK_ENV_NOT_DONE: $D exists (run it again a second later)"; exit 1; }
-  cp -p "$F" "$D"
-  MODE=$(stat -c '%a %U:%G' "$F")
+  cp -p "$F" "$D" && cmp -s "$F" "$D" || { echo "BEDROCK_ENV_NOT_DONE: the copy $D could not be made ($SVC-$LABEL.env did not change): ask"; exit 1; }
+  MODE=$(stat -c '%a %U:%G' "$F") || { echo "BEDROCK_ENV_NOT_DONE: the mode and owner of $SVC-$LABEL.env could not be read (it did not change): ask"; exit 1; }
   C=$(sed -n "s/^$KC=//p" "$F" | jq -ce --arg n "$NSOCK" 'del(.bedrock_budget_socket) | if has("cache_member_gates") then .cache_member_gates -= ["bedrock"] | if .cache_member_gates == [] then del(.cache_member_gates) else . end else . end | if has("nanogpt_budget_socket") then . else . + {nanogpt_budget_socket: $n} end | select(.nanogpt_budget_socket == $n)') || { echo "BEDROCK_ENV_NOT_DONE: $SVC-$LABEL.env names another NanoGPT socket: ask"; exit 1; }
   T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'map(select(.provider_ref != "preview:gpt-6-luna")) | if any(.[]; .provider_ref == $row.provider_ref) then . else . + [$row] end | select(.[-1:] == [$row])') || { echo "BEDROCK_ENV_NOT_DONE: $SVC-$LABEL.env holds another row for Luna, or NanoGPT's row for Luna is not last: ask"; exit 1; }
-  cp -p "$F" "$F.bedrock"
-  C="$C" T="$T" awk -v kc="$KC" -v kt="$KT" 'index($0, kc "=") == 1 { print kc "=" ENVIRON["C"]; next } index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.bedrock"
+  cp -p "$F" "$F.bedrock" || { echo "BEDROCK_ENV_NOT_DONE: the draft $F.bedrock could not be made ($SVC-$LABEL.env did not change): ask"; exit 1; }
+  C="$C" T="$T" awk -v kc="$KC" -v kt="$KT" 'index($0, kc "=") == 1 { print kc "=" ENVIRON["C"]; next } index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.bedrock" || { echo "BEDROCK_ENV_NOT_DONE: the draft could not be written ($F.bedrock is only a draft; $SVC-$LABEL.env did not change): ask"; exit 1; }
   diff <(grep -v -e "^$KC=" -e "^$KT=" "$D") <(grep -v -e "^$KC=" -e "^$KT=" "$F.bedrock") > /dev/null || { echo "BEDROCK_ENV_NOT_DONE: another line of $SVC-$LABEL.env would change ($F.bedrock is only a draft)"; exit 1; }
+  # The two lines it changes, read back from the draft, are exactly the ones meant, and no line came or went.
+  [ "$(sed -n "s/^$KC=//p" "$F.bedrock")" = "$C" ] && [ "$(sed -n "s/^$KT=//p" "$F.bedrock")" = "$T" ] && [ "$(grep -c '' "$F.bedrock")" = "$(grep -c '' "$D")" ] || { echo "BEDROCK_ENV_NOT_DONE: the draft's two lines are not the ones meant ($F.bedrock is only a draft; $SVC-$LABEL.env did not change): ask"; exit 1; }
   [ "$(stat -c '%a %U:%G' "$F.bedrock")" = "$MODE" ] || { echo "BEDROCK_ENV_NOT_DONE: the draft's mode or owner differs ($F.bedrock)"; exit 1; }
-  mv "$F.bedrock" "$F"
+  mv "$F.bedrock" "$F" || { echo "BEDROCK_ENV_NOT_DONE: the draft could not take the place of $SVC-$LABEL.env (it is as before; the draft is $F.bedrock): ask"; exit 1; }
   echo "$SVC-$LABEL.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, the Amazon socket $(sed -n "s/^$KC=//p" "$F" | jq -r 'if has("bedrock_budget_socket") or ((.cache_member_gates // []) | index("bedrock")) != null then "STILL THERE" else "out" end'), Luna's Amazon address $(sed -n "s/^$KT=//p" "$F" | jq -r 'if any(.[]; .provider_ref == "preview:gpt-6-luna") then "STILL THERE" else "out" end'), the NanoGPT socket $(sed -n "s/^$KC=//p" "$F" | jq -r 'if .nanogpt_budget_socket then "named" else "MISSING" end')"
 done
 [ "$(sed -n "s/^$KC=//p" "$E/api-$LABEL.env")" = "$(sed -n "s/^$KC=//p" "$E/runner-$LABEL.env")" ] && [ "$(sed -n "s/^$KT=//p" "$E/api-$LABEL.env" | jq -cS .)" = "$(sed -n "s/^$KT=//p" "$E/runner-$LABEL.env" | jq -cS .)" ] || { echo "BEDROCK_ENV_NOT_DONE: the API's and the runner's two lines differ (the copies before: $S/*-$LABEL.env.before-bedrock)"; exit 1; }
