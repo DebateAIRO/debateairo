@@ -5,11 +5,12 @@ import { verifyOidcIdentity, type SocialIdentityAssertion } from './oidc.js';
 /** Google is the one company this site signs people in with. */
 export type SocialProvider = 'google';
 /**
- * The names the sign-in relay (deploy/social/social-relay.mjs) knows. Its capability answer lists every company its
- * credential file holds, so that answer is read in the relay's own words: an entry for another company there leaves
- * Google working. Only a Google configuration is ever matched against it.
+ * The four company names the site once knew. The sign-in settings line and the sign-in relay's capability answer
+ * (deploy/social/social-relay.mjs) are both read in these names, so an entry for Apple, Facebook or X in either one
+ * is ignored and leaves Google working. Only Google entries are kept; a name outside these four is still a broken line
+ * or a broken answer.
  */
-const RELAY_PROVIDER_NAMES = ['google', 'apple', 'facebook', 'x'] as const;
+const KNOWN_PROVIDER_NAMES = ['google', 'apple', 'facebook', 'x'] as const;
 export interface SocialProviderConfiguration {
     readonly provider: SocialProvider;
     readonly clientId: string;
@@ -17,23 +18,28 @@ export interface SocialProviderConfiguration {
     readonly callback: string;
     readonly configuration: string;
 }
-// A settings line that names any other company is refused whole, as an unknown name always was: no company is offered.
-const schema = z.array(z.object({ provider: z.enum(['google']), clientId: z.string().min(1).max(256).regex(/^[A-Za-z0-9._-]+$/), appScope: z.string().min(1).max(256).regex(/^[A-Za-z0-9._-]+$/), access: z.literal('existing-approved') }).strict()).max(4);
-export function socialConfigurations(value: string | undefined, origin: string): readonly SocialProviderConfiguration[] {
+// Every check runs on all entries, the ignored ones included (shape, the four names, no name twice, at most four).
+const schema = z.array(z.object({ provider: z.enum(KNOWN_PROVIDER_NAMES), clientId: z.string().min(1).max(256).regex(/^[A-Za-z0-9._-]+$/), appScope: z.string().min(1).max(256).regex(/^[A-Za-z0-9._-]+$/), access: z.literal('existing-approved') }).strict()).max(4);
+/** `onIgnored` is called once when the line names Apple, Facebook or X, whose entries are left out. */
+export function socialConfigurations(value: string | undefined, origin: string, onIgnored?: () => void): readonly SocialProviderConfiguration[] {
     if (value === undefined)
         return [];
     const base = new URL(origin);
     if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash || base.pathname !== '/')
         throw new Error('SOCIAL_CONFIGURATION_INVALID');
+    let inputs: z.infer<typeof schema>;
     try {
-        const inputs = schema.parse(JSON.parse(value));
+        inputs = schema.parse(JSON.parse(value));
         if (new Set(inputs.map(x => x.provider)).size !== inputs.length)
             throw new Error();
-        return inputs.map(input => { const callback = base.origin + `/v1/auth/social/${input.provider}/callback`; return Object.freeze({ provider: input.provider, clientId: input.clientId, appScope: input.appScope, callback, configuration: 'sha256:' + createHash('sha256').update(JSON.stringify([input.provider, input.clientId, input.appScope, callback])).digest('hex') }); });
     }
     catch {
         throw new Error('SOCIAL_CONFIGURATION_INVALID');
     }
+    const google = inputs.filter((input): input is typeof input & { provider: SocialProvider } => input.provider === 'google');
+    if (google.length !== inputs.length)
+        onIgnored?.();
+    return google.map(input => { const callback = base.origin + `/v1/auth/social/${input.provider}/callback`; return Object.freeze({ provider: input.provider, clientId: input.clientId, appScope: input.appScope, callback, configuration: 'sha256:' + createHash('sha256').update(JSON.stringify([input.provider, input.clientId, input.appScope, callback])).digest('hex') }); });
 }
 export interface SocialTransport {
     operation(input: Readonly<Record<string, string>>): Promise<unknown>;
@@ -103,7 +109,7 @@ export class SocialProviders {
         if (!this.transport || this.configurations.length === 0)
             return [];
         try {
-            const capabilities = z.object({ providers: z.array(z.object({ provider: z.enum(RELAY_PROVIDER_NAMES), clientId: z.string().max(256), appScope: z.string().max(256), callback: z.string().max(2048) }).strict()).max(4) }).strict().parse(await this.transport.operation({ operation: 'capabilities' }));
+            const capabilities = z.object({ providers: z.array(z.object({ provider: z.enum(KNOWN_PROVIDER_NAMES), clientId: z.string().max(256), appScope: z.string().max(256), callback: z.string().max(2048) }).strict()).max(4) }).strict().parse(await this.transport.operation({ operation: 'capabilities' }));
             return this.configurations.filter(c => capabilities.providers.some(p => p.provider === c.provider && p.clientId === c.clientId && p.appScope === c.appScope && p.callback === c.callback));
         }
         catch {

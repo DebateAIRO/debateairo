@@ -82,7 +82,8 @@ describe("sign-in methods, in the English legal texts", () => {
   it("the one company the texts name is the one the code can offer: Google", () => {
     const provider = readFileSync(resolve(root, "apps/api/src/social-providers/provider.ts"), "utf8");
     expect(provider).toContain("export type SocialProvider = 'google';");
-    expect(provider).toContain("provider: z.enum(['google'])");
+    // A settings line may still name the three old companies; only its Google entries are kept.
+    expect(provider).toContain("const google = inputs.filter((input): input is typeof input & { provider: SocialProvider } => input.provider === 'google');");
     expect(provider).not.toMatch(/appleid|facebook\.com|x\.com/u);
     expect(readFileSync(resolve(root, "packages/contract/src/social-auth.ts"), "utf8")).toContain("export const SocialProviderSchema = z.enum(['google']);");
     for (const text of [terms, privacy]) expect(text).not.toContain("Facebook");
