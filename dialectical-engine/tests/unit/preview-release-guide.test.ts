@@ -2306,20 +2306,40 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
 
   it('A10 says what a changed gate file is, and that on this upload A2 lists none: no piece 1, no step 3a, no unit re-install', () => {
     const a10 = sectionOf(guide, '### A10. Gate files').replace(/\s+/g, ' ');
-    for (const part of ['A gate file is a file a gate runs: the two gate files `packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes)',
-      'A guide (`*.md`), a lifecycle file (SB4 reviews those: `LIFE=yes`) and a file of the removed Amazon gate are not gate files',
-      'No file under `packages/providers/ops` is among them: none of them is a file the gates run. So on that upload: no piece 1, no README-nanogpt.md install step 3a and no unit re-install; GATES4 prints four `this release` lines at once.'])
+    for (const part of ['A gate file is any file under `deploy/preview-gate/` (v2 and v3: the gates\' checks, watchers, unit files, timers and drop-ins) except a guide (`*.md`) and the removed Amazon gate\'s own files',
+      'and the two gate files `packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes)',
+      'that line, not the longer "gate and lifecycle files changed (A10)", decides piece 1',
+      'No file under `packages/providers/ops` is among them: none of them is a file the gates run, and A2\'s line "gate files changed (A10: piece 1 when any)" is empty. So on that upload: no piece 1, no README-nanogpt.md install step 3a and no unit re-install; GATES4 prints four `this release` lines at once.'])
       expect(a10, part).toContain(part);
+    // A2's line, run by bash on made-up lists of changed files: what it prints is what decides piece 1.
+    const line = named('A2').find(text => text.startsWith('echo "gate files changed (A10: piece 1 when any):'))!;
+    expect(line).toBeDefined();
+    const gateFiles = (changed: readonly string[]) => spawnSync('bash', ['-c', ['set -euo pipefail', 'ART=/a; OREV=o; REV=r',
+      `git() { printf '%s\\n' ${changed.map(file => `'dialectical-engine/${file}'`).join(' ') || "''"} | grep . || true; }`, line].join('\n')], { encoding: 'utf8' }).stdout.trim()
+      .replace('gate files changed (A10: piece 1 when any):', '').trim();
+    // This upload's ten lines under deploy/preview-gate: none counts.
+    const thisUpload = ['deploy/preview-gate/v3/README-bedrock.md', 'deploy/preview-gate/v3/README-nanogpt.md', 'deploy/preview-gate/v3/README.md',
+      'deploy/preview-gate/v3/bedrock_addresses.py', ...['addresses.service', 'addresses.timer', 'budget.service', 'halt-watch.service', 'halt-watch.timer']
+        .map(unit => `deploy/preview-gate/v3/systemd/debateai-preview-bedrock-${unit}`), 'deploy/preview-gate/v3/systemd/debateai-preview.target.d/50-bedrock-gate.conf'];
+    expect(gateFiles(thisUpload)).toBe('');
+    // A changed v2 file counts (the DeepInfra gate's address check, its timers, its drop-in), and so do v3 checks, units and the two gate files.
+    for (const file of ['deploy/preview-gate/v2/deepinfra_addresses.py', 'deploy/preview-gate/v2/gate_watch.py', 'deploy/preview-gate/v2/systemd/debateai-preview-gate-addresses.timer',
+      'deploy/preview-gate/v2/systemd/debateai-preview-gate-halt-watch.timer', 'deploy/preview-gate/v2/systemd/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf',
+      'deploy/preview-gate/v3/nanogpt_addresses.py', 'deploy/preview-gate/v3/systemd/debateai-preview-nanogpt-budget.service',
+      'packages/providers/ops/preview_budget_authority.py', 'packages/providers/ops/preview_budget_helper.py'])
+      expect(gateFiles([...thisUpload, file]), file).toBe(`dialectical-engine/${file}`);
+    // A guide does not, in v2 or v3.
+    expect(gateFiles(['deploy/preview-gate/v2/README.md', 'deploy/preview-gate/v3/README-perplexity.md'])).toBe('');
     // Each file named as this upload's A2 line under deploy/preview-gate is a guide or a file of the removed gate.
-    const named = [...a10.slice(a10.indexOf('**On the upload that removes the Amazon route**')).matchAll(/`([^`]+)`/gu)].map(match => match[1]!)
+    const listed = [...a10.slice(a10.indexOf('**On the upload that removes the Amazon route**')).matchAll(/`([^`]+)`/gu)].map(match => match[1]!)
       .filter(name => name.endsWith('.md') || name.endsWith('.py') || name.includes('bedrock'));
-    expect(named.length).toBeGreaterThanOrEqual(5);
-    for (const name of named) expect(name.endsWith('.md') || /bedrock/u.test(name), name).toBe(true);
+    expect(listed.length).toBeGreaterThanOrEqual(5);
+    for (const name of listed) expect(name.endsWith('.md') || /bedrock/u.test(name), name).toBe(true);
     for (const name of ['bedrock_addresses.py', 'debateai-preview.target.d/50-bedrock-gate.conf'])
       expect(existsSync(resolve(import.meta.dirname, '../../deploy/preview-gate/v3', name.includes('/') ? `systemd/${name}` : name)), name).toBe(false);
     // The piece-1 rule points at the definition, here and in the owner's guide.
-    expect(flat).toContain('only when A2 listed a changed gate file (a file the gates run: A10, "What a changed gate file is"; not on the upload that removes the Amazon route)');
-    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('On the upload that removes the Amazon route A2 lists only guides, the removed Amazon gate\'s files and lifecycle files, none of them a file the gates run (`packages/providers/ops` is unchanged): no piece 1, no README-nanogpt.md step 3a, no unit re-install.');
+    expect(flat).toContain('only when A2 listed a changed gate file (its line "gate files changed (A10: piece 1 when any)": A10, "What a changed gate file is"; not on the upload that removes the Amazon route)');
+    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('On the upload that removes the Amazon route A2 lists only guides, the removed Amazon gate\'s files and lifecycle files, none of them a file the gates run (`packages/providers/ops` is unchanged), and that line is empty: no piece 1, no README-nanogpt.md step 3a, no unit re-install.');
   });
 
   it('SB4 names every lifecycle file this change touches, and the owner\'s guide has the cure of each start refusal a skipped BEDROCK_ENV leaves', () => {

@@ -1897,6 +1897,8 @@ git -C "$ART/source-reference" diff --name-only --no-renames --diff-filter=A "$O
 echo "new migrations: $(tr '\n' ' ' < "$S/new-migrations.txt")"
 echo "package files changed:"; git -C "$ART/source-reference" diff --name-only "$OREV" "$REV" -- '*package.json' dialectical-engine/pnpm-workspace.yaml dialectical-engine/pnpm-lock.yaml
 echo "gate and lifecycle files changed (A10):"; git -C "$ART/source-reference" diff --name-only "$OREV" "$REV" -- dialectical-engine/deploy/preview-gate dialectical-engine/deploy/preview-lifecycle dialectical-engine/packages/providers/ops
+# A10's gate files among them: every file under deploy/preview-gate except a guide (*.md) and the removed Amazon gate's own files, and the two gate files under packages/providers/ops.
+echo "gate files changed (A10: piece 1 when any): $(git -C "$ART/source-reference" diff --name-only "$OREV" "$REV" -- dialectical-engine/deploy/preview-gate dialectical-engine/packages/providers/ops/preview_budget_authority.py dialectical-engine/packages/providers/ops/preview_budget_helper.py | grep -vE '\.md$|/bedrock_addresses\.py$|/debateai-preview-bedrock-[a-z-]+\.(service|timer)$|/50-bedrock-gate\.conf$' | tr '\n' ' ' || true)"
 for KIND in candidate fallback; do for ROLE in api ui runner; do
   D=$RELS/auth-dev-$KIND-$LABEL-$ROLE
   [ ! -e "$D" ] || { echo "A2_NOT_DONE: $D exists"; exit 1; }
@@ -2116,17 +2118,18 @@ gate is redeployed first, as `deploy/preview-gate/v3/README.md` says, with the o
 so there was nothing to install. GATES4 checks all four installed gates instead (DeepInfra, Anthropic, Perplexity and
 NanoGPT: "The Amazon Bedrock gate: removed, and the steps every upload keeps").
 
-**What a changed gate file is.** A gate file is a file a gate runs: the two gate files
-`packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes),
-`deploy/preview-gate/v2/gate_watch.py` and the `*.py` checks under `deploy/preview-gate/v3` of an installed gate (install
-step 1 copies them into its folder), and an installed gate's unit file under `deploy/preview-gate/v3/systemd`. A guide
-(`*.md`), a lifecycle file (SB4 reviews those: `LIFE=yes`) and a file of the removed Amazon gate are not gate files,
-whatever A2's line "gate and lifecycle files changed (A10)" lists. **On the upload that removes the Amazon route** that
+**What a changed gate file is.** A gate file is any file under `deploy/preview-gate/` (v2 and v3: the gates' checks,
+watchers, unit files, timers and drop-ins) except a guide (`*.md`) and the removed Amazon gate's own files
+(`bedrock_addresses.py`, the `debateai-preview-bedrock-*` unit files and `50-bedrock-gate.conf`), and the two gate files
+`packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes). A
+lifecycle file is not one (SB4 reviews those: `LIFE=yes`). A2 prints them on its line "gate files changed (A10: piece 1
+when any)"; that line, not the longer "gate and lifecycle files changed (A10)", decides piece 1. **On the upload that removes the Amazon route** that
 line lists, under `deploy/preview-gate`, only guides and the removed gate's files: the removed gate's own guide,
 `README-nanogpt.md`, `README.md`, `bedrock_addresses.py`, the five `debateai-preview-bedrock-*` unit files and
 `debateai-preview.target.d/50-bedrock-gate.conf`; and lifecycle files under `deploy/preview-lifecycle`. No file under
-`packages/providers/ops` is among them: none of them is a file the gates run. So on that upload: no piece 1, no
-README-nanogpt.md install step 3a and no unit re-install; GATES4 prints four `this release` lines at once.
+`packages/providers/ops` is among them: none of them is a file the gates run, and A2's line "gate files changed (A10:
+piece 1 when any)" is empty. So on that upload: no piece 1, no README-nanogpt.md install step 3a and no unit re-install;
+GATES4 prints four `this release` lines at once.
 
 ### The practice (on the Mac; owner rule: before every upload)
 
@@ -3513,8 +3516,8 @@ What to expect: three lines `<gate>: start checks ok; state active; in flight 0;
 then `GATESBEFORE_DONE`. Nothing has changed. A calls-in-flight count above 0 means a debate runs: wait for a quieter
 moment and run it again. Any other gate named on the last line: no piece 1 yet.
 
-**Piece 1, after SB2 and before SB3, only when A2 listed a changed gate file (a file the gates run: A10, "What a
-changed gate file is"; not on the upload that removes the Amazon route): every installed gate on this release's gate
+**Piece 1, after SB2 and before SB3, only when A2 listed a changed gate file (its line "gate files changed (A10: piece 1 when any)":
+A10, "What a changed gate file is"; not on the upload that removes the Amazon route): every installed gate on this release's gate
 code.** It needs the owner's yes and a quiet hour: each gate's `status` shows `in_flight` 0. Open one root shell
 (`sudo -i`) and keep it for the whole piece. Paste each block into it in turn: a later block reads a value, such as
 `R`, that an earlier block set. (These blocks are not scripts of MAIN-SITE.md's form.) For the DeepInfra, Anthropic,

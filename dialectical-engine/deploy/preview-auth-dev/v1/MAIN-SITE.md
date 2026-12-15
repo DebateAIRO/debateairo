@@ -1056,10 +1056,11 @@ by hand as systemd would run them, then its state and its calls in flight. Expec
 checks ok; state active; in flight 0`, then `GATESBEFORE_DONE`. On `GATESBEFORE_NOT_DONE`, its line names the gate and
 what to do: repair it with that gate's own steps before piece 1, or ask.
 
-**3. Piece 1: the gates' new code** (server; the release guide's piece 1), only when A2 listed a changed gate file: a
-file the gates run (the release guide's A10, "What a changed gate file is"). On the upload that removes the Amazon route
-A2 lists only guides, the removed Amazon gate's files and lifecycle files, none of them a file the gates run
-(`packages/providers/ops` is unchanged): no piece 1, no README-nanogpt.md step 3a, no unit re-install.
+**3. Piece 1: the gates' new code** (server; the release guide's piece 1), only when A2 listed a changed gate file: its
+line "gate files changed (A10: piece 1 when any)" is not empty (the release guide's A10, "What a changed gate file
+is"). On the upload that removes the Amazon route A2 lists only guides, the removed Amazon gate's files and lifecycle
+files, none of them a file the gates run (`packages/providers/ops` is unchanged), and that line is empty: no piece 1,
+no README-nanogpt.md step 3a, no unit re-install.
 Before SB3, never later: from SB3 to the end of DR6 only the brakes may run (the order rules). These steps restart the
 gates and run `activate`. Have ready a quiet hour, and your yes for the gates' restarts. Then, in one root shell
 (`sudo -i`), as the release guide's piece 1 says:
