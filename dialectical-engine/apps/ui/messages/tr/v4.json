@@ -350,7 +350,7 @@
   "v4.digBrief.cancel": "İptal",
   "v4.digBrief.none": "Ön bilgi hazırlanamadı, bu yüzden derinlemesine inceleme noktayı kendi sözcükleriyle soracak. Bu sözcükleri değiştirebilirsiniz.",
   "v4.digBrief.noneLabel": "Bu derinlemesine incelemenin soracağı soru",
-  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Haritası kapatıldığı için bu derinlemesine inceleme başlamadı. Haritayı açıp yeniden derinlemesine inceleyin.",
   "v4.dig.unconfirmed": "Bu derinlemesine incelemenin başladığını doğrulayamadık. Başladıysa haritası bunu gösterecek.",
   "v4.dig.checkAbout": "“{path}” yolundaki derinlemesine incelemeniz hakkında:",

@@ -442,42 +442,82 @@ describe("the copy's page", () => {
     expect(startLane).toMatchObject({ digBriefRef: "copy-brief-words.signed" });
   });
 
-  it("Start finds the copy's brief out of date (a review changed the debate): the brief is asked again once, the box says so, and nothing loops", async () => {
-    vi.useFakeTimers();
-    const brief = { goal_question: "Which night routes would people actually ride?", candidates: ["The hospital route", "The station route"],
-      done_when: "Each route has a reason it would or would not be ridden.", already_found: [], questions: [], needs_facts: false,
-      note_for_debaters: "Weigh the two routes against each other." };
-    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief, words_ref: "copy-brief-words.signed" }));
+  const AGAIN_BRIEF = { goal_question: "Which night routes would people actually ride?", candidates: ["The hospital route", "The station route"],
+    done_when: "Each route has a reason it would or would not be ridden.", already_found: [], questions: [], needs_facts: false,
+    note_for_debaters: "Weigh the two routes against each other." };
+  const PREPARED_AGAIN = V4["v4.digBrief.preparedAgain"]!;
+  const againLine = (): string | null => panel().querySelector("[data-dig-brief-again]")?.textContent ?? null;
+  /** Opens the copy's (or the page's) dig box on "Free fares", its brief shown, and presses Start: Start finds the brief out of date. */
+  async function staleOnce(page: () => Promise<unknown>): Promise<void> {
     lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.dig.failed"], startPathsStale: true }));
-    await copyPage("ONE_DIG");
+    await page();
     await openPlace("path:p-fares");
     await click(digOpen());
     await arrive();
     expect(lane.digBrief).toHaveBeenCalledTimes(1);
     await click(startButton());
     await undoRunsOut();
-    await arrive();
-    // Asked again, with the same request; nothing started; the box says what happened.
+  }
+
+  it("Start finds the copy's brief out of date: asked again once; the new line only once the fresh brief is shown; a second refusal does not loop", async () => {
+    vi.useFakeTimers();
+    let arrived: ((value: unknown) => void) | null = null;
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: AGAIN_BRIEF, words_ref: "copy-brief-words.signed" }));
+    lane.digBrief.mockImplementationOnce(async () => ({ source: "AI", brief: AGAIN_BRIEF, words_ref: "copy-brief-words.signed" }))
+      .mockImplementationOnce(() => new Promise((resolve) => { arrived = resolve; }));
+    await staleOnce(() => copyPage("ONE_DIG"));
+    // Asked again with the same request; nothing started; while it is asked, the usual waiting line and nothing about pressing Start.
     expect(lane.submit).toHaveBeenCalledTimes(1);
     expect(lane.digBrief).toHaveBeenCalledTimes(2);
     expect((lane.digBrief.mock.calls as unknown[][]).map((call) => call[0])).toEqual([0, 1].map(() => ({ public_ref: PUBLIC_REF, place: "path:p-fares",
       keep_private: true, reads_words_ref: true })));
-    expect(panel().querySelector("[data-public-dig] .err")!.textContent).toBe(V4["v4.digBrief.preparedAgain"]);
-    expect(panel().querySelector("[data-dig-brief-goal]")!.textContent).toBe(brief.goal_question);
-    // Refused the same way with the fresh brief: the plain line, and the brief is not asked a third time.
+    expect(panel().querySelector("[data-dig-brief-waiting]")).not.toBeNull();
+    expect(panel().textContent).not.toContain(PREPARED_AGAIN);
+    expect(panel().querySelector("[data-public-dig] .err")).toBeNull();
+    // The fresh brief arrives and is shown: now the line says it was prepared again.
+    await act(async () => { arrived!({ source: "AI", brief: AGAIN_BRIEF, words_ref: "copy-brief-words.fresh" }); });
+    await arrive();
+    expect(panel().querySelector("[data-dig-brief-goal]")!.textContent).toBe(AGAIN_BRIEF.goal_question);
+    expect(againLine()).toBe(PREPARED_AGAIN);
+    // Refused the same way with the fresh brief: the plain line, the brief not asked a third time, and its line gone.
     await click(startButton());
     await undoRunsOut();
     await arrive();
     expect(lane.submit).toHaveBeenCalledTimes(2);
     expect(lane.digBrief).toHaveBeenCalledTimes(2);
+    expect(againLine()).toBeNull();
     expect(panel().querySelector("[data-public-dig] .err")!.textContent).toBe(V4["v4.dig.failed"]);
+    expect(panel().textContent).not.toContain(PREPARED_AGAIN);
     expect(lane.push).not.toHaveBeenCalled();
+  });
+
+  it("the brief asked again is refused (the place changed after the copy was made): that refusal's own sentence, and nothing says to press Start", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: AGAIN_BRIEF }));
+    lane.digBrief.mockImplementationOnce(async () => ({ source: "AI", brief: AGAIN_BRIEF }))
+      .mockImplementationOnce(async () => { throw new ContractHttpError("CONFLICT" as never, 409, "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_PLACE_NEWER"); });
+    await staleOnce(() => copyPage("ONE_DIG"));
+    await arrive();
+    expect(panel().querySelector("[data-dig-brief-refused]")!.textContent).toBe(V4["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_NEWER"]);
+    expect(againLine()).toBeNull();
+    expect(panel().querySelector("[data-dig-brief-start]")).toBeNull();
+    expect(panel().textContent).not.toContain("press Start again");
+  });
+
+  it("the brief asked again comes back with no brief: the plain line beside the point's own words, never \"press Start again\"", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: AGAIN_BRIEF }));
+    lane.digBrief.mockImplementationOnce(async () => ({ source: "AI", brief: AGAIN_BRIEF })).mockImplementationOnce(async () => ({ source: "NONE" }));
+    await staleOnce(() => copyPage("ONE_DIG"));
+    await arrive();
+    expect(panel().querySelector("[data-dig-brief-none]")).not.toBeNull();
+    expect(againLine()).toBe(V4["v4.dig.failed"]);
+    expect(panel().textContent).not.toContain("press Start again");
   });
 
   it("any other refusal of a dig pressed from its brief keeps the brief: it is not asked again", async () => {
     vi.useFakeTimers();
-    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: { goal_question: "Which route?", candidates: ["One", "Two"],
-      done_when: "Settled.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh them." } }));
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: AGAIN_BRIEF }));
     lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_NEWER"] }));
     await copyPage("ONE_DIG");
     await openPlace("path:p-fares");
@@ -488,22 +528,53 @@ describe("the copy's page", () => {
     await arrive();
     expect(lane.digBrief).toHaveBeenCalledTimes(1);
     expect(panel().querySelector("[data-public-dig] .err")!.textContent).toBe(V4["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_NEWER"]);
+    expect(againLine()).toBeNull();
   });
 
-  it("the public page's dig shares the path: its brief found out of date is asked again the same way", async () => {
+  it("with the website's switch off, a public dig's brief found out of date: asked again once, the plain line, and never the copy's sentence", async () => {
     vi.useFakeTimers();
-    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: { goal_question: "Which fare?", candidates: ["One", "Two"],
-      done_when: "Settled.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh them." } }));
-    lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.dig.failed"], startPathsStale: true }));
-    await mount(publicPage());
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: AGAIN_BRIEF }));
+    const never = (): void => { expect(document.body.textContent).not.toContain(PREPARED_AGAIN); };
+    lane.submit = vi.fn(async () => {
+      never();
+      return { kind: "REFUSED", message: V4["v4.dig.failed"], startPathsStale: true };
+    });
+    await mount(publicPage(false));
     await openPlace("path:p-fares");
     await click(digOpen());
     await arrive();
+    never();
+    expect(lane.offer).not.toHaveBeenCalled();
+    await click(startButton());
+    await undoRunsOut();
+    never();
+    await arrive();
+    expect(lane.digBrief).toHaveBeenCalledTimes(2);
+    expect(lane.digBrief.mock.calls.every((call) => !("keep_private" in ((call as unknown[])[0] as object)))).toBe(true);
+    expect(againLine()).toBe(V4["v4.dig.failed"]);
+    never();
+    // Refused the same way again: the plain line, no third ask, and still never the copy's sentence.
     await click(startButton());
     await undoRunsOut();
     await arrive();
     expect(lane.digBrief).toHaveBeenCalledTimes(2);
-    expect(panel().querySelector("[data-public-dig] .err")!.textContent).toBe(V4["v4.digBrief.preparedAgain"]);
+    expect(panel().querySelector("[data-public-dig] .err")!.textContent).toBe(V4["v4.dig.failed"]);
+    never();
+  });
+
+  it("on the public page with the box ticked (the dig going on her copy), the copy's sentence once the fresh brief is shown", async () => {
+    vi.useFakeTimers();
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: AGAIN_BRIEF }));
+    lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.dig.failed"], startPathsStale: true }));
+    await mount(publicPage());
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    await click(panel().querySelector<HTMLInputElement>("[data-private-copy-keep]")!);
+    await arrive();
+    await click(startButton());
+    await undoRunsOut();
+    await arrive();
+    expect(againLine()).toBe(PREPARED_AGAIN);
   });
 
   it("a copy's brief Start would refuse (the place changed after the copy was made): said at once in Start's own words, and nothing can start", async () => {

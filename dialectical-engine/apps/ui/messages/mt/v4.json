@@ -368,7 +368,7 @@
   "v4.digBrief.cancel": "Ikkanċella",
   "v4.digBrief.none": "Is-sommarju tat-tħaffira ma setax jitħejja, għalhekk it-tħaffira se tistaqsi l-punt bi kliemha stess. Tista’ tibdilhom.",
   "v4.digBrief.noneLabel": "Il-mistoqsija li se tistaqsi din it-tħaffira",
-  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Din it-tħaffira ma bdietx għax il-mappa tagħha ngħalqet. Iftaħ il-mappa u erġa’ ħaffer.",
   "v4.dig.unconfirmed": "Ma stajniex nikkonfermaw li din it-tħaffira bdiet. Jekk bdiet, il-mappa tagħha turiha.",
   "v4.dig.checkAbout": "Dwar it-tħaffira tiegħek fuq “{path}”:",

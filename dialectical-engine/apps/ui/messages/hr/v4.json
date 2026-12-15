@@ -356,7 +356,7 @@
   "v4.digBrief.cancel": "Odustanite",
   "v4.digBrief.none": "Polazište nije moglo biti pripremljeno, pa će produbljivanje točku postaviti njezinim vlastitim riječima. Možete ih promijeniti.",
   "v4.digBrief.noneLabel": "Pitanje koje će ovo produbljivanje postaviti",
-  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Ovo produbljivanje nije počelo jer je njegova karta bila zatvorena. Otvorite kartu i ponovno pokrenite produbljivanje.",
   "v4.dig.unconfirmed": "Nismo mogli potvrditi da je ovo produbljivanje počelo. Ako jest, vidjet ćete ga na njegovoj karti.",
   "v4.dig.checkAbout": "O vašem produbljivanju pravca „{path}”:",

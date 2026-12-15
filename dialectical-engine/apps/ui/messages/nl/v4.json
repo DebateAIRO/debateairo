@@ -350,7 +350,7 @@
   "v4.digBrief.cancel": "Annuleren",
   "v4.digBrief.none": "De opdracht kon niet worden voorbereid, dus de verdieping stelt het punt in haar eigen woorden. U kunt die woorden wijzigen.",
   "v4.digBrief.noneLabel": "De vraag die deze verdieping zal stellen",
-  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Deze verdieping is niet gestart omdat de kaart ervan was gesloten. Open de kaart en start de verdieping opnieuw.",
   "v4.dig.unconfirmed": "We konden niet bevestigen dat deze verdieping is gestart. De kaart toont het als dat wel zo is.",
   "v4.dig.checkAbout": "Over uw verdieping van “{path}”:",

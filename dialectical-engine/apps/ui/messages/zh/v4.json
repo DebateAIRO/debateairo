@@ -344,7 +344,7 @@
   "v4.digBrief.cancel": "取消",
   "v4.digBrief.none": "未能准备好简报，因此深挖将用它自己的措辞提出这一点。您可以修改这些措辞。",
   "v4.digBrief.noneLabel": "这次深挖将提出的问题",
-  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "这次深挖的地图已关闭，因此没有开始。请打开地图，重新深挖。",
   "v4.dig.unconfirmed": "我们无法确认这次深挖是否已开始。如果已开始，它会显示在地图上。",
   "v4.dig.checkAbout": "关于您针对“{path}”的深挖：",

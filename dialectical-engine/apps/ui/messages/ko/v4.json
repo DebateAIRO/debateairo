@@ -344,7 +344,7 @@
   "v4.digBrief.cancel": "취소",
   "v4.digBrief.none": "사전 요약을 준비하지 못해, 파고들기가 쟁점을 자체 표현으로 묻습니다. 표현은 바꿀 수 있습니다.",
   "v4.digBrief.noneLabel": "이 파고들기가 물을 질문",
-  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "맵이 닫혀서 이 파고들기가 시작되지 않았습니다. 맵을 열고 다시 파고들어 보세요.",
   "v4.dig.unconfirmed": "이 파고들기가 시작되었는지 확인하지 못했습니다. 시작되었다면 맵에 표시됩니다.",
   "v4.dig.checkAbout": "“{path}”에 대한 파고들기 관련:",

@@ -99,6 +99,12 @@ export function V4DigBrief(props: Readonly<{
   read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>;
   /** A new number asks the brief again for the same point (the one read was found out of date at Start). Absent: 0. */
   round?: number;
+  /**
+   * The line the box says about a brief asked again after Start found the last one out of date: `ready` once the fresh brief is shown,
+   * `none` when none came. Nothing while it is being asked (the usual waiting line), and nothing of it when the fresh ask is refused (that
+   * refusal's own sentence stands), so the box never says to press Start when there is nothing new to press it on. Absent: no such line.
+   */
+  againWords?: Readonly<{ ready: string; none: string }>;
 }>) {
   const { catalog } = props;
   const ids = useId();
@@ -188,6 +194,9 @@ export function V4DigBrief(props: Readonly<{
         {waiting ? t(catalog, "v4.digBrief.preparing") : state.kind === "NONE" ? t(catalog, "v4.digBrief.none")
           : refused ? t(catalog, refusalKey(state.code, props.refusalWords ?? "PUBLIC")) : t(catalog, "v4.digBrief.ready")}
       </p>
+      {props.againWords === undefined || (state.kind !== "READY" && state.kind !== "NONE") ? null : (
+        <p className="err" role="alert" data-dig-brief-again="">{state.kind === "READY" ? props.againWords.ready : props.againWords.none}</p>
+      )}
       {state.kind === "NONE" ? editor : null}
       {brief === null ? null : (
         <>

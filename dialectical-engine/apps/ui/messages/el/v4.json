@@ -350,7 +350,7 @@
   "v4.digBrief.cancel": "Ακύρωση",
   "v4.digBrief.none": "Δεν ήταν δυνατό να προετοιμαστεί το σκεπτικό, οπότε η εμβάθυνση θα θέσει το σημείο με τα δικά του λόγια. Μπορείτε να τα αλλάξετε.",
   "v4.digBrief.noneLabel": "Η ερώτηση που θα θέσει αυτή η εμβάθυνση",
-  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Αυτή η εμβάθυνση δεν ξεκίνησε, επειδή ο χάρτης της ήταν κλειστός. Ανοίξτε τον χάρτη και εμβαθύνετε ξανά.",
   "v4.dig.unconfirmed": "Δεν μπορέσαμε να επιβεβαιώσουμε ότι ξεκίνησε αυτή η εμβάθυνση. Ο χάρτης της θα το δείξει, αν ξεκίνησε.",
   "v4.dig.checkAbout": "Για την εμβάθυνσή σας στη διαδρομή «{path}»:",

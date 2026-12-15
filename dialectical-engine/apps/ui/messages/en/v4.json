@@ -350,7 +350,7 @@
   "v4.digBrief.cancel": "Cancel",
   "v4.digBrief.none": "The brief could not be prepared, so the dig will ask the point in its own words. You can change them.",
   "v4.digBrief.noneLabel": "The question this dig will ask",
-  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "This dig didn't start because its map was closed. Open the map and dig again.",
   "v4.dig.unconfirmed": "We couldn't confirm that this dig started. Its map will show it if it did.",
   "v4.dig.checkAbout": "About your dig on “{path}”:",

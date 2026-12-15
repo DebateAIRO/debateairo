@@ -356,7 +356,7 @@
   "v4.digBrief.cancel": "Atcelt",
   "v4.digBrief.none": "Uzdevuma aprakstu neizdevās sagatavot, tāpēc iedziļināšanās šo punktu formulēs saviem vārdiem. Tos varat mainīt.",
   "v4.digBrief.noneLabel": "Jautājums, ko uzdos šī iedziļināšanās",
-  "v4.digBrief.preparedAgain": "The debate changed after this was prepared, so we prepared it again. Nothing was started. Have a look and press Start again.",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Šī iedziļināšanās nesākās, jo tās karte tika aizvērta. Atveriet karti un iedziļinieties vēlreiz.",
   "v4.dig.unconfirmed": "Neizdevās apstiprināt, ka šī iedziļināšanās sākās. Ja tā sākās, tas būs redzams kartē.",
   "v4.dig.checkAbout": "Par jūsu iedziļināšanos ceļā „{path}”:",
