@@ -6,7 +6,7 @@
 // the server. Only the new sections are read; the R19 recipe above them stays as it ran.
 import { describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -2059,7 +2059,8 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       'right after the env files (SB5; on the drained path, DR1)', 'right before the owner\'s yes (SB6; on the drained path, the yes before DR2)',
       'once the old release is retired (right after DR6 on the drained path; SB14\'s receipt side by side), on the owner\'s yes, once'
     ]);
-    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV', 'GATEREADY, then GATELIVE, then AMAZONROWS', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
+    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV (then RETIRED_ENV, next section)',
+      'GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section)', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
     expect(named('GATES4').join('\n')).not.toContain('InaccessiblePaths');
     for (const text of ['**Removed.** From the release that carries this change on, the app has no route to Amazon Bedrock',
       'the new API and runner refuse to start while their files name the socket or the address',
@@ -2083,7 +2084,7 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       'no yes and no downtime. Do not redeploy, restart or `activate` a gate now: stop and ask.',
       '`MISSING (piece 1): the NanoGPT gate\'s service is not running` after a reboot (`systemctl show -p Result,NRestarts debateai-preview-nanogpt-budget` shows `success` and `0`): run `systemctl start debateai-preview-nanogpt-budget`, then GATEREADY again; any other case, stop and ask.'])
       expect(flat, text).toContain(text);
-    expect(flat).toContain('Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`.');
+    expect(flat).toContain('Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.');
     expect(drained.replace(/\s+/g, ' ')).toContain('Run BEDROCK_ENV (piece 3) right after DR1 too, and GATEREADY right before the yes before DR2');
     // Neither guide sends the owner to the removed gate's guide, installs its units, puts its key in or switches it on.
     const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
@@ -2558,6 +2559,364 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The retired steps' six limit lines leave the new release's runner file (RETIRED_ENV), and one read-only check before
+// the yes (REMOVALSCHECK) holds the runner file to the new runner's own key list and reads the engine part. Both run by
+// bash on a made-up server; the key rule is the real one of this code.
+describe('the retired steps\' settings and the older grading: RETIRED_ENV and REMOVALSCHECK, run by bash on a made-up server', async () => {
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
+  const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+  const section = sectionOf(guide, '## The retired steps\' settings and the older grading: RETIRED_ENV and REMOVALSCHECK');
+  const whole = blocksOf(guide);
+  const named = (step: string) => {
+    const found = whole.filter(block => block.lines.some(line => line.startsWith(`# ${step}: `)));
+    expect(found, step).toHaveLength(1);
+    return [...found[0]!.lines];
+  };
+  const { RUNNER_ENVIRONMENT_KEYS } = await import('../../packages/register/src/runtime-environment.js');
+  const RETIRED = ['COMPOSER_MAX_ATTEMPTS', 'COMPOSER_TOKEN_CEILING', 'COMPOSER_DEADLINE_MS', 'CONFORMANCE_MAX_ATTEMPTS', 'CONFORMANCE_TOKEN_CEILING', 'CONFORMANCE_DEADLINE_MS'];
+  const HASHES = ['COMPOSER_CONTRACT_HASH', 'CONFORMANCE_CONTRACT_HASH'];
+  // Made-up values, each one distinct, so a printed value would be seen.
+  const valueOf = (key: string, index: number) => `made-up-${index * 11}-${key.length}`;
+  /** A runner file as DR1 derives it from the old release's: every key this code requires, three optional ones, and the six retired lines among them. */
+  const NEW_KEYS = [...RUNNER_ENVIRONMENT_KEYS.required, 'NODE_ENV', 'DEBATEAI_DEPLOYMENT_MODE', 'PROVIDER_DISCOVERY_TARGETS_JSON'];
+  const OLD_KEYS = [...NEW_KEYS.slice(0, 9), ...RETIRED.slice(0, 3), ...NEW_KEYS.slice(9, 14), ...RETIRED.slice(3), ...NEW_KEYS.slice(14)];
+  const fileOf = (keys: readonly string[], end = '\n') => keys.map((key, index) => `${key}=${valueOf(key, index)}`).join('\n') + end;
+  const OLD_TEXT = fileOf(OLD_KEYS);
+  const values = OLD_KEYS.map((key, index) => valueOf(key, index));
+
+  type Server = Readonly<{ dir: string; file: string; old: string; copy: string }>;
+  /** A made-up server: the env folder with the new and the old release's runner files, SB1's copy of the old one, and the staged runner folder (this code). */
+  function server(newText: string = OLD_TEXT): Server {
+    const dir = mkdtempSync(join(tmpdir(), 'guide-retired-'));
+    mkdirSync(join(dir, 'etc', 'auth-dev-v1'), { recursive: true });
+    mkdirSync(join(dir, 'S'));
+    mkdirSync(join(dir, 'crun'));
+    symlinkSync(ROOT, join(dir, 'crun', 'dialectical-engine'));
+    const file = join(dir, 'etc', 'auth-dev-v1', 'runner-rX.env'), old = join(dir, 'etc', 'auth-dev-v1', 'runner-rOLD.env'), copy = join(dir, 'S', 'runner-rOLD.env.before');
+    writeFileSync(file, newText, { mode: 0o640 });
+    writeFileSync(old, OLD_TEXT, { mode: 0o640 });
+    writeFileSync(copy, OLD_TEXT, { mode: 0o600 });
+    // writeFileSync's mode passes through the umask; on the server both release files are root's 0640 files.
+    for (const path of [file, old]) chmodSync(path, 0o640);
+    writeFileSync(join(dir, 'runner-state'), 'inactive');
+    writeFileSync(join(dir, 'active'), '48');
+    writeFileSync(join(dir, 'psql'), ['START TRANSACTION', 'engine 1 unset', 'length 1', 'older 6 0 4 2', 'COMMIT'].join('\n'));
+    return { dir, file, old, copy };
+  }
+  /** A step's own lines after the names file, run by bash on that server: stat as GNU stat answers it, systemctl, activev and psqlq answered from the server's files. */
+  function run(server: Server, name: string, names: Readonly<{ LABEL?: string; OLABEL?: string }> = {}) {
+    const { dir } = server;
+    const body = named(name).slice(2).map(line => line.replaceAll(NODE, process.execPath));
+    const setup = ['set -euo pipefail',
+      `E='${dir}/etc/auth-dev-v1'; S='${dir}/S'; LABEL='${names.LABEL ?? 'rX'}'; OLABEL='${names.OLABEL ?? 'rOLD'}'; CRUN='${dir}/crun'`,
+      // macOS's stat takes -f; the server's takes -c. The same question either way: mode, owner and group.
+      `if ! command stat -c %a / >/dev/null 2>&1; then stat() { if [ "$1" = -c ]; then command stat -f '%Lp %Su:%Sg' "$3"; else command stat "$@"; fi; }; fi`,
+      `systemctl() { cat '${dir}/runner-state'; }`,
+      `activev() { cat '${dir}/active'; }`,
+      `psqlq() { echo "$1" > '${dir}/psql-query'; if [ -e '${dir}/psql-fails' ]; then echo 'psql: error: connection to server failed'; return 2; fi; cat '${dir}/psql'; }`];
+    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8' });
+    return { status: out.status, lines: out.stdout.trim().split('\n'), all: `${out.stdout}\n${out.stderr}` };
+  }
+  const keysOf = (text: string) => text.split('\n').filter(Boolean).map(line => line.slice(0, line.indexOf('=')));
+  const modeOf = (path: string) => statSync(path).mode & 0o777;
+  const withServer = (text: string | undefined, work: (s: Server) => void) => { const s = server(text); try { work(s); } finally { rmSync(s.dir, { recursive: true, force: true }); } };
+  const noValue = (out: { all: string }) => { for (const value of values) expect(out.all, value).not.toContain(value); };
+
+  it('the section says what goes, what stays and when each step runs; the key rule is this code\'s own', () => {
+    const headings = guide.split('\n').filter(line => line.startsWith('## '));
+    expect(headings.indexOf('## The retired steps\' settings and the older grading: RETIRED_ENV and REMOVALSCHECK'))
+      .toBe(headings.indexOf('## The Amazon Bedrock gate: removed, and the steps every upload keeps') + 1);
+    const rows = section.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When'));
+    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['RETIRED_ENV', 'REMOVALSCHECK']);
+    expect(rows.map(row => row.split('|')[1]!.trim())).toEqual(['right after BEDROCK_ENV (SB5; on the drained path, after DR1 and the steps that add lines)',
+      'right after AMAZONROWS, last before the owner\'s yes (SB6; on the drained path, the yes before DR2)']);
+    const flat = section.replace(/\s+/g, ' ');
+    for (const text of ['The old release\'s `runner-<OLD>.env` keeps them. Its runner requires all six, and every way back starts it from that file.',
+      'It refuses with `PREVIEW_ENVIRONMENT_REFUSED`, which its journal shows as a bare `PREVIEW_RUNNER_STARTUP_REFUSED`',
+      'in `acceptanceOrganCostBounds` the retired steps\' two entries leave and the judge\'s entry stays, with the same numbers',
+      'It only reads, so it runs the same on an upload that carries only the settings removal and on one that also removes the older grading.',
+      'DR6AGAIN (it stops the new units and clears their count of starts; it changes no env file), then RETIRED_ENV (it refuses while the new runner runs or still tries to start), then REMOVALSCHECK, which must end `REMOVALSCHECK_DONE`, then DR6.'])
+      expect(flat, text).toContain(text);
+    // The key list the check uses is the launcher's own: what narrowEnvironment refuses by, from the release's own runner folder.
+    expect(read('deploy/preview-auth-dev/v1/environment.mjs')).toContain("service==='runner'?runtime.RUNNER_ENVIRONMENT_KEYS");
+    expect(read('deploy/preview-auth-dev/v1/launch-runner.mjs')).toContain("tsImport(join(engine,'packages/register/src/runtime-environment.ts'),import.meta.url)");
+    // This code knows none of the six, and still requires the two contract hash lines RETIRED_ENV keeps.
+    const known = [...RUNNER_ENVIRONMENT_KEYS.required, ...RUNNER_ENVIRONMENT_KEYS.optional];
+    for (const key of RETIRED) expect(known, key).not.toContain(key);
+    for (const key of HASHES) expect(RUNNER_ENVIRONMENT_KEYS.required, key).toContain(key);
+    // DR6AGAIN, the repair before RETIRED_ENV in the downtime, changes no env file: it only stops units and clears their counts.
+    const again = scriptOf('DR6AGAIN').lines.filter(code);
+    for (const line of again) expect(line, line).not.toMatch(/(^|[\s;&|(])(cp|mv|install|tee|sed -i)\s|\$E\/|\.env/);
+    // A launch plan holds the file's path, owner and mode, not its lines: the guide's own reason LATELINES may add a line after DR5.
+    expect(guide.replace(/\s+/g, ' ')).toContain('a launch plan holds the env file\'s path, owner and mode, not its lines, so a line can still go in');
+    // AGAINSAME's ENVAGAIN moves the copies RETIRED_ENV keeps (`runner-<LABEL>.env.before-retired`) with the files.
+    expect(scriptOf('AGAINSAME').lines.join('\n')).toContain('for F in "$S"/*-"$LABEL".env.before-*; do');
+  });
+
+  it('both are scripts of the runbook\'s form and parse; REMOVALSCHECK only reads, in one read-only transaction', () => {
+    for (const name of ['RETIRED_ENV', 'REMOVALSCHECK']) {
+      const lines = named(name);
+      expect(lines.slice(0, 2), name).toEqual(['set -euo pipefail', NAMES_LINE]);
+      expect(lines.slice(-2), name).toEqual([`echo ${name}_DONE`, 'exit 0']);
+      for (const line of lines) {
+        for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], `${name}: ${line}`).toBe(name);
+        if (line.includes('_NOT_DONE')) expect(line, `${name}: ${line}`).toMatch(/exit 1/);
+      }
+      expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status, name).toBe(0);
+    }
+    const check = named('REMOVALSCHECK');
+    for (const line of check.filter(code)) {
+      expect(line, line).not.toMatch(/(^|[\s;&|(])(cp|mv|install|chown|chmod|tee|rm)\s|systemctl (start|stop|restart|reset-failed)/);
+      expect(line.replace(/2?>\s*\/dev\/null|2>&1/g, ''), line).not.toMatch(/[^<2&]>{1,2}\s*["$\/\w]/);
+    }
+    const query = check.find(line => line.startsWith('Q=')) ?? '';
+    expect(query.startsWith('Q="START TRANSACTION READ ONLY; ')).toBe(true);
+    expect(query.endsWith(' COMMIT;"')).toBe(true);
+    expect(query).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|TRUNCATE|GRANT)\b/u);
+    // The rows and columns are the ones the code reads: the engine and length rows by version, the receipt's engine member.
+    expect(read('packages/register/src/engine-version-policy.ts')).toContain('SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2');
+    expect(read('packages/register/src/engine-version-policy.ts')).toContain('export const ENGINE_VERSION_POLICY_ROW_KEY = "engineVersionPolicy" as const;');
+    expect(read('packages/register/src/length-guidance-policy.ts')).toContain('export const LENGTH_GUIDANCE_POLICY_ROW_KEY = "lengthGuidancePolicy" as const;');
+    expect(read('packages/register/src/engine-version-policy.ts')).toContain('return policy === null || policy.enabled === false ? null : policy;');
+    expect(query).toContain('FROM core.run r WHERE NOT (r.envelope_basis ? \'engine\')');
+    // The runner file's values never reach the code: only the names are given to it.
+    expect(check.find(line => line.startsWith('NAMES='))).toBe('NAMES=$(grep -oE \'^[A-Z][A-Z0-9_]*=\' "$RF" | tr -d \'=\' || true)');
+  });
+
+  it('RETIRED_ENV takes exactly the six lines out of the new file, keeps every other line, its mode and owner and a copy; the old file stays byte for byte', () => {
+    withServer(undefined, s => {
+      const owner = statSync(s.file).uid;
+      const out = run(s, 'RETIRED_ENV');
+      expect([out.status, out.lines], out.all).toEqual([0, ['runner-rX.env: 6 retired line(s) taken out now, 0 left, the two contract hash lines kept; runner-rOLD.env: as SB1 copied it', 'RETIRED_ENV_DONE']]);
+      const after = readFileSync(s.file, 'utf8');
+      expect(after).toBe(OLD_TEXT.split('\n').filter(line => !RETIRED.some(key => line.startsWith(`${key}=`))).join('\n'));
+      expect(keysOf(after)).toEqual(NEW_KEYS);
+      for (const key of HASHES) expect(after.split('\n').filter(line => line.startsWith(`${key}=`))).toEqual(OLD_TEXT.split('\n').filter(line => line.startsWith(`${key}=`)));
+      expect([modeOf(s.file), statSync(s.file).uid]).toEqual([0o640, owner]);
+      expect(readFileSync(join(s.dir, 'S', 'runner-rX.env.before-retired'), 'utf8')).toBe(OLD_TEXT);
+      expect(modeOf(join(s.dir, 'S', 'runner-rX.env.before-retired'))).toBe(0o640);
+      expect(readFileSync(s.old, 'utf8')).toBe(OLD_TEXT);
+      expect(existsSync(`${s.file}.retired`)).toBe(false);
+      noValue(out);
+      // A second run changes nothing in the file and keeps no second copy.
+      const again = run(s, 'RETIRED_ENV');
+      expect([again.status, again.lines]).toEqual([0, ['runner-rX.env: no retired line in it, nothing to take out (nothing changed)',
+        'runner-rX.env: 0 retired line(s) taken out now, 0 left, the two contract hash lines kept; runner-rOLD.env: as SB1 copied it', 'RETIRED_ENV_DONE']]);
+      expect(readFileSync(s.file, 'utf8')).toBe(after);
+      expect(readdirSync(join(s.dir, 'S')).sort()).toEqual(['runner-rOLD.env.before', 'runner-rX.env.before-retired']);
+      expect(readFileSync(s.old, 'utf8')).toBe(OLD_TEXT);
+    });
+  });
+
+  it('RETIRED_ENV on a file whose last line is a retired one without a newline, and on a file that never held them', () => {
+    const lastRetired = fileOf([...NEW_KEYS, 'CONFORMANCE_DEADLINE_MS'], '');
+    withServer(lastRetired, s => {
+      const out = run(s, 'RETIRED_ENV');
+      expect(out.lines.at(-1), out.all).toBe('RETIRED_ENV_DONE');
+      expect(out.lines[0]).toBe('runner-rX.env: 1 retired line(s) taken out now, 0 left, the two contract hash lines kept; runner-rOLD.env: as SB1 copied it');
+      expect(keysOf(readFileSync(s.file, 'utf8'))).toEqual(NEW_KEYS);
+    });
+    // The line already gone (a later upload): done, nothing changed, no copy.
+    const clean = fileOf(NEW_KEYS);
+    withServer(clean, s => {
+      const out = run(s, 'RETIRED_ENV');
+      expect([out.status, out.lines.at(-1)]).toEqual([0, 'RETIRED_ENV_DONE']);
+      expect(out.lines[0]).toBe('runner-rX.env: no retired line in it, nothing to take out (nothing changed)');
+      expect(readFileSync(s.file, 'utf8')).toBe(clean);
+      expect(readdirSync(join(s.dir, 'S'))).toEqual(['runner-rOLD.env.before']);
+    });
+  });
+
+  it('RETIRED_ENV stops, changing nothing, in every state it must not touch', () => {
+    const twice = OLD_TEXT + 'COMPOSER_TOKEN_CEILING=made-up-2\n';
+    const noHash = fileOf(OLD_KEYS.filter(key => key !== 'CONFORMANCE_CONTRACT_HASH'));
+    const hashTwice = OLD_TEXT + 'COMPOSER_CONTRACT_HASH=made-up-3\n';
+    const cases: ReadonlyArray<readonly [string, string | undefined, (s: Server) => void, Readonly<{ LABEL?: string; OLABEL?: string }>, string]> = [
+      ['the file does not exist', undefined, s => rmSync(s.file), {}, 'RETIRED_ENV_NOT_DONE: runner-rX.env does not exist, or is a link (DR1, or SB5, first; nothing changed)'],
+      ['LABEL names the old release', undefined, () => {}, { LABEL: 'rOLD' }, 'RETIRED_ENV_NOT_DONE: LABEL names the old release (the names file is wrong; nothing changed): ask'],
+      ['a retired key twice', twice, () => {}, {}, 'RETIRED_ENV_NOT_DONE: COMPOSER_TOKEN_CEILING is in runner-rX.env 2 times (nothing changed): ask'],
+      ['a contract hash key twice', hashTwice, () => {}, {}, 'RETIRED_ENV_NOT_DONE: COMPOSER_CONTRACT_HASH is in runner-rX.env 2 times (nothing changed): ask'],
+      ['a contract hash key missing', noHash, () => {}, {}, 'RETIRED_ENV_NOT_DONE: CONFORMANCE_CONTRACT_HASH is not in runner-rX.env (it stays, and the new runner requires it; nothing changed): ask'],
+      ['the old file moved since SB1', undefined, s => writeFileSync(s.old, `${OLD_TEXT}PRIVATE_COPY_OFFERED=false\n`), {}, 'RETIRED_ENV_NOT_DONE: runner-rOLD.env is not SB1\'s copy, or the copy is missing (the way back starts the old release from it; nothing changed): ask'],
+      ['SB1\'s copy missing', undefined, s => rmSync(s.copy), {}, 'RETIRED_ENV_NOT_DONE: runner-rOLD.env is not SB1\'s copy, or the copy is missing (the way back starts the old release from it; nothing changed): ask'],
+      ['the new runner tries to start', undefined, s => writeFileSync(join(s.dir, 'runner-state'), 'activating'), {}, 'RETIRED_ENV_NOT_DONE: the new runner runs or still tries to start (on the drained path: DR6AGAIN first, then RETIRED_ENV again; nothing changed)'],
+      ['the names file set no LABEL', undefined, () => {}, { LABEL: '' }, 'RETIRED_ENV_NOT_DONE: the names file did not set LABEL, OLABEL, E and S (nothing changed): ask']
+    ];
+    for (const [state, text, change, names, last] of cases) {
+      withServer(text, s => {
+        change(s);
+        const before = existsSync(s.file) ? readFileSync(s.file, 'utf8') : null, old = readFileSync(s.old, 'utf8');
+        const out = run(s, 'RETIRED_ENV', names);
+        expect([out.status, out.lines.at(-1)], `${state}: ${out.all}`).toEqual([1, last]);
+        expect(existsSync(s.file) ? readFileSync(s.file, 'utf8') : null, state).toBe(before);
+        expect(readFileSync(s.old, 'utf8'), state).toBe(old);
+        expect(readdirSync(join(s.dir, 'S')).filter(name => name.includes('before-retired')), state).toEqual([]);
+        noValue(out);
+      });
+    }
+    // A file grep reads as binary: the draft is not the file less six lines, so the file stays as it was.
+    const binary = `${OLD_TEXT}JUDGE_NOTE=a\u0000b\n`;
+    withServer(binary, s => {
+      const out = run(s, 'RETIRED_ENV');
+      expect(out.status, out.all).toBe(1);
+      expect(out.lines.at(-1)).toMatch(/^RETIRED_ENV_NOT_DONE: (another line of runner-rX\.env would change|the draft still holds a retired line) \(.*runner-rX\.env\.retired is only a draft; the file did not change\): ask$/u);
+      expect(readFileSync(s.file, 'utf8')).toBe(binary);
+    });
+  });
+
+  it('REMOVALSCHECK, with the real key list of this code: done on the file RETIRED_ENV leaves, and on the live site as read; never a value', () => {
+    withServer(undefined, s => {
+      // Before RETIRED_ENV: the six lines are named (names only), and the yes waits.
+      const early = run(s, 'REMOVALSCHECK');
+      expect(early.status, early.all).toBe(1);
+      expect(early.lines[0]).toBe(`runner-rX.env: ${OLD_KEYS.length} keys; keys this release does not know: ${OLD_KEYS.filter(key => RETIRED.includes(key)).join(' ')}; keys it requires that are missing: none; keys named twice: none; lines its launcher cannot read: 0`);
+      expect(early.lines).toContain(`BAD (retired-lines): runner-rX.env still holds retired lines (${OLD_KEYS.filter(key => RETIRED.includes(key)).join(' ')}): run RETIRED_ENV, then REMOVALSCHECK again`);
+      expect(early.lines.at(-1)).toBe('REMOVALSCHECK_NOT_DONE: retired-lines (the BAD lines above say what to do); this check changed nothing: no yes');
+      noValue(early);
+      expect(readFileSync(s.file, 'utf8')).toBe(OLD_TEXT);
+      expect(run(s, 'RETIRED_ENV').lines.at(-1)).toBe('RETIRED_ENV_DONE');
+      const done = run(s, 'REMOVALSCHECK');
+      expect([done.status, done.lines], done.all).toEqual([0, [
+        `runner-rX.env: ${NEW_KEYS.length} keys; keys this release does not know: none; keys it requires that are missing: none; keys named twice: none; lines its launcher cannot read: 0`,
+        'settings version new debates use: 48; its engine row: in force; its length row: there',
+        'debates of the older grading (no engine member in their receipt): 6; waiting or running: 0; failed: 4 and done: 2 (for the record only)',
+        'REMOVALSCHECK_DONE']]);
+      noValue(done);
+      // The query names the version read by activev, and nothing of the file.
+      expect(readFileSync(join(s.dir, 'psql-query'), 'utf8')).toContain('WHERE register_version = 48 AND row_key = \'engineVersionPolicy\'');
+      // More failed debates of the older grading decide nothing.
+      writeFileSync(join(s.dir, 'psql'), ['START TRANSACTION', 'engine 1 true', 'length 1', 'older 7 0 5 2', 'COMMIT'].join('\n'));
+      expect(run(s, 'REMOVALSCHECK').lines.at(-1)).toBe('REMOVALSCHECK_DONE');
+    });
+  });
+
+  it('REMOVALSCHECK stops on a key the launcher would refuse, a required key missing, a key twice or a line it cannot read, naming keys only', () => {
+    const clean = NEW_KEYS;
+    const cases: ReadonlyArray<readonly [string, string, string]> = [
+      ['a leftover unknown key', fileOf([...clean, 'BEDROCK_LEFTOVER']), 'BAD (env-keys): runner-rX.env names keys this release does not know (BEDROCK_LEFTOVER): its launcher would refuse the start: ask'],
+      ['a required key missing', fileOf(clean.filter(key => key !== 'JUDGE_DEADLINE_MS')), 'BAD (env-keys): runner-rX.env lacks keys this release requires (JUDGE_DEADLINE_MS): ask'],
+      ['a contract hash key missing', fileOf(clean.filter(key => key !== 'COMPOSER_CONTRACT_HASH')), 'BAD (env-keys): runner-rX.env lacks keys this release requires (COMPOSER_CONTRACT_HASH): ask'],
+      ['a key twice', `${fileOf(clean)}MAX_RECOMPOSE=made-up-4\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line its launcher cannot read: ask'],
+      ['a line it cannot read', `${fileOf(clean)}# a note\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line its launcher cannot read: ask'],
+      ['an empty value', `${fileOf(clean)}VLLM_MODEL=\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line its launcher cannot read: ask']
+    ];
+    for (const [state, text, bad] of cases) {
+      withServer(text, s => {
+        const out = run(s, 'REMOVALSCHECK');
+        expect(out.status, `${state}: ${out.all}`).toBe(1);
+        expect(out.lines, state).toContain(bad);
+        expect(out.lines.at(-1), state).toBe('REMOVALSCHECK_NOT_DONE: env-keys (the BAD lines above say what to do); this check changed nothing: no yes');
+        expect(readFileSync(s.file, 'utf8'), state).toBe(text);
+        noValue(out);
+      });
+    }
+    withServer(`${fileOf(clean)}MAX_RECOMPOSE=made-up-4\n`, s => expect(run(s, 'REMOVALSCHECK').lines[0]).toContain('keys named twice: MAX_RECOMPOSE; lines its launcher cannot read: 0'));
+    withServer(`${fileOf(clean)}# a note\n`, s => expect(run(s, 'REMOVALSCHECK').lines[0]).toContain('keys named twice: none; lines its launcher cannot read: 1'));
+  });
+
+  it('REMOVALSCHECK\'s engine part: no engine row in force, no length row, an open debate of the older grading, or anything unread ends NOT_DONE', () => {
+    const clean = fileOf(NEW_KEYS);
+    const answers: ReadonlyArray<readonly [string, readonly string[], string, string]> = [
+      ['the engine row switched off', ['engine 1 false', 'length 1', 'older 6 0 4 2'], 'settings version new debates use: 48; its engine row: switched off (enabled false); its length row: there', 'BAD (engine): version 48 has no engine row in force: ask'],
+      ['no engine row', ['engine 0 unset', 'length 1', 'older 6 0 4 2'], 'settings version new debates use: 48; its engine row: MISSING; its length row: there', 'BAD (engine): version 48 has no engine row in force: ask'],
+      ['an engine row with another enabled value', ['engine 1 maybe', 'length 1', 'older 6 0 4 2'], 'settings version new debates use: 48; its engine row: NOT in force; its length row: there', 'BAD (engine): version 48 has no engine row in force: ask'],
+      ['no length row', ['engine 1 unset', 'length 0', 'older 6 0 4 2'], 'settings version new debates use: 48; its engine row: in force; its length row: MISSING', 'BAD (engine): version 48 has no length row: ask'],
+      ['an open debate of the older grading', ['engine 1 unset', 'length 1', 'older 6 1 4 1'], 'debates of the older grading (no engine member in their receipt): 6; waiting or running: 1; failed: 4 and done: 1 (for the record only)', 'BAD (older-debates): 1 debate(s) of the older grading wait or run: ask']
+    ];
+    for (const [state, rows, line, bad] of answers) {
+      withServer(clean, s => {
+        writeFileSync(join(s.dir, 'psql'), ['START TRANSACTION', ...rows, 'COMMIT'].join('\n'));
+        const out = run(s, 'REMOVALSCHECK');
+        expect(out.status, `${state}: ${out.all}`).toBe(1);
+        expect(out.lines, state).toContain(line);
+        expect(out.lines, state).toContain(bad);
+        expect(out.lines.at(-1), state).toMatch(/^REMOVALSCHECK_NOT_DONE: (engine|older-debates) \(the BAD lines above say what to do\); this check changed nothing: no yes$/u);
+      });
+    }
+    const unread: ReadonlyArray<readonly [string, (s: Server) => void, string]> = [
+      ['a psql error', s => writeFileSync(join(s.dir, 'psql-fails'), ''), 'REMOVALSCHECK_NOT_DONE: the register or the debates could not be read (above): ask'],
+      ['0 rows (the command tags only)', s => writeFileSync(join(s.dir, 'psql'), 'START TRANSACTION\nCOMMIT'), 'REMOVALSCHECK_NOT_DONE: the answer is not the three lines this check reads (above): ask'],
+      ['a line twice', s => writeFileSync(join(s.dir, 'psql'), ['START TRANSACTION', 'engine 1 unset', 'engine 1 unset', 'length 1', 'older 6 0 4 2', 'COMMIT'].join('\n')), 'REMOVALSCHECK_NOT_DONE: the answer is not the three lines this check reads (above): ask'],
+      ['a count that is not a number', s => writeFileSync(join(s.dir, 'psql'), ['START TRANSACTION', 'engine 1 unset', 'length 1', 'older 6 x 4 2', 'COMMIT'].join('\n')), 'REMOVALSCHECK_NOT_DONE: the answer is not the three lines this check reads (above): ask'],
+      ['the active version unread', s => writeFileSync(join(s.dir, 'active'), ''), 'REMOVALSCHECK_NOT_DONE: the settings version new debates use is unread (settings-version.mjs status): ask'],
+      ['the active version not a number', s => writeFileSync(join(s.dir, 'active'), '48; SELECT 1'), 'REMOVALSCHECK_NOT_DONE: the settings version new debates use is unread (settings-version.mjs status): ask'],
+      ['the runner file missing', s => rmSync(s.file), 'REMOVALSCHECK_NOT_DONE: runner-rX.env does not exist, or is a link (DR1, or SB5, first)'],
+      ['the runner folder not staged', s => { rmSync(join(s.dir, 'crun', 'dialectical-engine')); mkdirSync(join(s.dir, 'crun', 'dialectical-engine')); }, `REMOVALSCHECK_NOT_DONE: the new runner's folder ${'<dir>'}/crun is not staged: ask`],
+      ['the runner\'s code does not load', s => {
+        const engine = join(s.dir, 'crun', 'dialectical-engine');
+        rmSync(engine); mkdirSync(join(engine, 'packages', 'register', 'src'), { recursive: true }); mkdirSync(join(engine, 'node_modules', 'tsx', 'dist'), { recursive: true });
+        writeFileSync(join(engine, 'packages', 'register', 'src', 'runtime-environment.ts'), 'throw new Error("MADE_UP_LOAD_FAILURE");\n');
+        writeFileSync(join(engine, 'node_modules', 'tsx', 'dist', 'loader.mjs'), '');
+      }, 'REMOVALSCHECK_NOT_DONE: the new runner\'s code did not read its key list (above): ask']
+    ];
+    for (const [state, change, last] of unread) {
+      withServer(clean, s => {
+        change(s);
+        const out = run(s, 'REMOVALSCHECK');
+        expect([out.status, out.lines.at(-1)], `${state}: ${out.all}`).toEqual([1, last.replace('<dir>', s.dir)]);
+      });
+    }
+    withServer(clean, s => expect(run(s, 'REMOVALSCHECK', { LABEL: 'rOLD' }).lines.at(-1)).toBe('REMOVALSCHECK_NOT_DONE: LABEL names the old release (the names file is wrong): ask'));
+  });
+
+  it('every place in both guides that lists the steps after DR1 or what the yes needs names RETIRED_ENV and REMOVALSCHECK', () => {
+    const flatGuide = guide.replace(/\s+/g, ' '), flatSite = site.replace(/\s+/g, ' ');
+    for (const text of ['Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.',
+      'then BEDROCK_ENV, RETIRED_ENV, SB5d (when NETOPIA\'s logo id is first set or changes)',
+      'PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK',
+      'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`, and says so.',
+      'then BEDROCK_ENV, RETIRED_ENV, and SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK',
+      'It only reads, and it runs right before GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK',
+      'again: DR1, then FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV, RETIRED_ENV and SB5d as this upload needs them.',
+      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.'])
+      expect(flatGuide, text).toContain(text);
+    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2"');
+    expect(drained).toContain('ENVAGAIN=\'\'                                               # yes: the three new env files are made again too (DR1, FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV, RETIRED_ENV, SB5d); else empty');
+    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.',
+      '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`;',
+      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2 |',
+      'and PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK, which read the new files',
+      'BEDROCK_ENV after DR1 and the proof and fence steps, then RETIRED_ENV, and GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK before your yes)'])
+      expect(flatSite, text).toContain(text);
+    // Every order of the steps after DR1 that names BEDROCK_ENV with FENCEDIR or SB5d names RETIRED_ENV too.
+    let orders = 0;
+    for (const [name, text] of [['release guide', guide], ['MAIN-SITE.md', site]] as const) {
+      for (const part of text.replace(/\s+/g, ' ').split(/[.;](?=\s|$)/u)) {
+        if (!/\bBEDROCK_ENV\b/u.test(part) || !/\b(FENCEDIR|SB5d)\b/u.test(part)) continue;
+        orders += 1;
+        expect(part, `${name}: ${part}`).toMatch(/\bRETIRED_ENV\b/u);
+      }
+    }
+    expect(orders).toBeGreaterThanOrEqual(5);
+    // The owner's steps, in order: 11 BEDROCK_ENV, 11a RETIRED_ENV, 12 SB5d; 16 GATELIVE, 16a AMAZONROWS, 16b REMOVALSCHECK, 17 the yes.
+    const order = ['**11. BEDROCK_ENV**', '**11a. RETIRED_ENV**', '**12. SB5d', '**16. GATELIVE**', '**16a. AMAZONROWS**', '**16b. REMOVALSCHECK**', '**17. Your yes before DR2.**'].map(mark => site.indexOf(mark));
+    expect(order.every(at => at > 0), String(order)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // The repair of a skipped RETIRED_ENV, in the owner's stage table, the repair map and the named codes, and in the release guide.
+    expect(site).toContain('| a bare `PREVIEW_RUNNER_STARTUP_REFUSED`, on the upload that removes the retired steps\' settings | first the six retired lines (`COMPOSER_*`, `CONFORMANCE_*`) still in the new runner file: RETIRED_ENV did not run | DR6AGAIN, then RETIRED_ENV, then REMOVALSCHECK (it must end `REMOVALSCHECK_DONE`), then DR6; when RETIRED_ENV says `no retired line in it`, or REMOVALSCHECK names anything else: ask |');
+    expect(site.indexOf('| a bare `PREVIEW_RUNNER_STARTUP_REFUSED`, on the upload that removes')).toBeLessThan(site.indexOf('| a bare `PREVIEW_API_STARTUP_REFUSED` with no stage line'));
+    expect(site).toContain('| DR6, a service did not start | the three journals and the stage table (step 23) | DR6AGAIN first, then LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK, as the stage table says (or none) | DR6 |');
+    const named10 = site.split('\n').find(line => line.startsWith('| bare `PREVIEW_RUNNER_STARTUP_REFUSED` |'))!;
+    expect(named10).toContain('RETIRED_ENV did not run | in an upload: the stage table of part 2 (DR6): DR6AGAIN, then RETIRED_ENV, then REMOVALSCHECK (it must end `REMOVALSCHECK_DONE`), then DR6;');
+    // The runner's own guide no longer keeps nine bounds, and no file under deploy/ names a retired line but the guides that take it out.
+    const runnerGuide = read('deploy/preview-auth-dev/v1/README.md');
+    expect(runnerGuide).not.toContain('the nine `JUDGE_*`/`COMPOSER_*`/`CONFORMANCE_*` bounds');
+    expect(runnerGuide).toContain('the three `JUDGE_*` bounds (`JUDGE_MAX_ATTEMPTS`, `JUDGE_TOKEN_CEILING`, `JUDGE_DEADLINE_MS`;');
+    expect(read('deploy/vps/env/runner.env.example')).not.toMatch(/^(COMPOSER|CONFORMANCE)_(MAX_ATTEMPTS|TOKEN_CEILING|DEADLINE_MS)=/mu);
+  });
+
+  it('the expected changed rows of the upload from r48 name the organ bounds row, in words, as this code builds it', async () => {
+    const flat = guide.replace(/\s+/g, ' ');
+    expect(flat).toContain('changed `acceptanceOrganCostBounds` (the retired steps\' two entries, `COMPOSER` and `CONFORMANCE`, leave; the judge\'s entry, `JUDGE`, stays with the same numbers), `configuredProviderSet` and `providerFamilyMap` (Amazon\'s Luna leaves both), `engineContractHash` and `serveContractHash` (new seals); added none.');
+    expect(flat).toContain('SB3\'s `changedKeys` and `addedKeys` must be the same rows, plus `nodeRuntimeVersion` among the changed ones (its source reference only)');
+    // The row this code publishes holds the judge's entry alone.
+    const { DEVELOPMENT_ORGAN_COST_BOUNDS } = await import('../../apps/runner/src/dev-deployment-register.js');
+    expect(Object.keys(DEVELOPMENT_ORGAN_COST_BOUNDS.organs)).toEqual(['JUDGE']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
 // The drained path's checks before the yes, its repair blocks and its ways back: each block's guards come before what it
 // changes, a repair never moves what a later step compares, and the pieces that decide are run by bash on made-up files.
 describe('the drained path: PRECHECK before the yes, a repair block for each stop, and the ways back', () => {
@@ -2568,20 +2927,39 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
   it('the order before the yes, and how the downtime steps run, are written down', () => {
     const flat = drained.replace(/\s+/g, ' ');
     for (const text of ['FENCEDIR (H11 step 1: the fence folder and its drop-in), SB5c (the proof copies and lines), H11 step 2 (the fence line)',
-      'PRECHECK (below), GATEREADY, GATELIVE and AMAZONROWS', 'run as MAIN-SITE.md\'s detached run ("How to run a server step")',
-      'Never paste a downtime step a second time without reading its log first.', 'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`',
-      'then PRECHECK, GATEREADY, GATELIVE and AMAZONROWS ("The order before the yes", above)',
-      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`'])
+      'PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK', 'run as MAIN-SITE.md\'s detached run ("How to run a server step")',
+      'Never paste a downtime step a second time without reading its log first.', 'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`',
+      'then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK ("The order before the yes", above)',
+      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`'])
       expect(flat, text).toContain(text);
-    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, a new yes, DR2"');
-    // Every place in either guide that lists the _DONE lines the yes needs names AMAZONROWS_DONE too.
+    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2"');
+    // Every place in either guide that lists the checks before the yes names AMAZONROWS and REMOVALSCHECK too, whether
+    // it writes them as `_DONE` lines or as bare names: a sentence (up to a full stop or a semicolon) that names two of
+    // PRECHECK, GATEREADY, GATELIVE and AMAZONROWS, or AMAZONROWS_DONE, is such a list. The few sentences that only
+    // compare two checks, or tell what one of them reads, are named here one by one.
+    const NOT_LISTS = Object.freeze([
+      '**Right after GATEREADY: GATELIVE.** GATEREADY reads files and each gate\'s state on disk',
+      'The steps every upload keeps (LUNAROW, GATES4, BEDROCK_ENV, GATEREADY, GATELIVE) carry the NanoGPT gate as one of the four gates',
+      'GATES4, GATEREADY and GATELIVE read the four other gates',
+      'GATELIVE** (the release guide\'s Amazon section, right after GATEREADY)',
+      'AMAZONROWS** (the release guide\'s Amazon section, right after GATELIVE'
+    ]);
+    const CHECKS = ['PRECHECK', 'GATEREADY', 'GATELIVE', 'AMAZONROWS'];
+    let lists = 0;
     for (const [name, text] of [['release guide', guide], ['MAIN-SITE.md', read('deploy/preview-auth-dev/v1/MAIN-SITE.md')]] as const) {
-      const lists = text.replace(/\s+/g, ' ').match(/[^.;]*`GATELIVE_DONE`[^.;]*/gu) ?? [];
-      for (const list of lists.filter(part => /yes|`GATEREADY_DONE`/u.test(part))) expect(list, `${name}: ${list}`).toContain('AMAZONROWS_DONE');
+      for (const part of text.replace(/\s+/g, ' ').split(/[.;](?=\s|$)/u)) {
+        const named = CHECKS.filter(check => new RegExp(`\\b${check}(_DONE)?\\b`, 'u').test(part));
+        if (part.includes('`AMAZONROWS_DONE`') && /\byes\b|`GATELIVE_DONE`/u.test(part)) expect(part, `${name}: ${part}`).toContain('`REMOVALSCHECK_DONE`');
+        if (named.length < 2 || /_NOT_DONE/u.test(part) || NOT_LISTS.some(text => part.includes(text))) continue;
+        lists += 1;
+        expect(part, `${name}: ${part}`).toMatch(/AMAZONROWS/u);
+        expect(part, `${name}: ${part}`).toMatch(/REMOVALSCHECK/u);
+      }
     }
+    expect(lists).toBeGreaterThanOrEqual(15);
     const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ');
-    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE`', '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`;',
-      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, a new yes, DR2 |'])
+    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`', '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`;',
+      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2 |'])
       expect(site, text).toContain(text);
     // The order table names the repair of each downtime step.
     const rows = drained.split('\n').filter(line => /^\| (DR[2-6]|SWAP) \|/.test(line)).map(line => line.split('|')[5]!.trim());
