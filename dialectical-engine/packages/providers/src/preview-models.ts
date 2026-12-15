@@ -571,7 +571,11 @@ export function previewModelRow(model: unknown): PreviewModelRow | undefined {
  */
 export type PreviewUnseatableReason = "partner_served" | "not_served_to_us" | "replaced";
 export function previewModelUnseatableReason(model: unknown): PreviewUnseatableReason | null {
-  const reviewed = previewModelRow(model);
+  return previewRowUnseatableReason(previewModelRow(model));
+}
+
+/** The same answer for a row already looked up (undefined: no reviewed row, so null): the one place a mark becomes a reason. */
+export function previewRowUnseatableReason(reviewed: PreviewModelRow | undefined): PreviewUnseatableReason | null {
   return reviewed?.partnerServed === true ? "partner_served" : reviewed?.notServedToUs === true ? "not_served_to_us"
     : reviewed?.replaced === true ? "replaced" : null;
 }

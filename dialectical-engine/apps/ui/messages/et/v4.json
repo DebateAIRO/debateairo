@@ -350,6 +350,7 @@
   "v4.digBrief.cancel": "Tühistage",
   "v4.digBrief.none": "Lähteülesannet ei õnnestunud ette valmistada, seega küsib süvauuring punkti selle enda sõnadega. Võite neid muuta.",
   "v4.digBrief.noneLabel": "Küsimus, mille see süvauuring esitab",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "See süvauuring ei alanud, sest selle kaart suleti. Avage kaart ja süvenege uuesti.",
   "v4.dig.unconfirmed": "Me ei saanud kinnitada, et see süvauuring algas. Kui see algas, näitab selle kaart seda.",
   "v4.dig.checkAbout": "Teie süvauuringu kohta (suund „{path}“):",

@@ -398,11 +398,16 @@ for G in $GL; do
   GOF=$(systemctl show -p ExecStart --value "debateai-preview-$GU" 2>/dev/null | grep -o -- '--go [^ ;]*' | head -n 1 | cut -d' ' -f2 || true)
   GH=$(same "$HN" "$(jq -r '.target_host // empty' "$GOF" 2>/dev/null || true)")
   echo "$GN gate: service $SA; socket $SK; state $GS; window open $GW; calls in flight $GI; window closes ${GO:-never} (in $HL hours); the server's name and its GO's target host: $GH"
-  [ "$GS" = active ] || stop gates "the $GN gate is $GS (reason $GR): its reason is read and it is re-opened only on the owner's yes, before any restart"
-  [ "$GW" = true ] || stop gates "the $GN gate's window is closed: its stop, then its activate (MAIN-SITE.md 6.5), on the owner's yes, before the restart (PWOFF1's gatesok needs all four open)"
+  # The Amazon gate takes no calls and is taken off the server by AMAZON_OFF_UNITS: its state and window hold no restart.
+  if [ "$GN" = bedrock ]; then
+    [ "$GS" = active ] && [ "$GW" = true ] || note "the Amazon gate is $GS with its window open $GW (reason $GR): it takes no calls, so no restart waits for it; AMAZON_OFF_UNITS takes it off the server (the release guide, 'Taking the Amazon gate off the server')"
+  else
+    [ "$GS" = active ] || stop gates "the $GN gate is $GS (reason $GR): its reason is read and it is re-opened only on the owner's yes, before any restart"
+    [ "$GW" = true ] || stop gates "the $GN gate's window is closed: its stop, then its activate (MAIN-SITE.md 6.5), on the owner's yes, before the restart (PWOFF1's gatesok needs all four open)"
+  fi
   [ "$GI" = 0 ] || stop work "the $GN gate has a call in flight"
   case "$GN:$SA" in bedrock:active|nanogpt:active) ;; bedrock:*) note "the Amazon gate's service does not run now; RESTART_UP starts it when its start check passes (it takes no calls; it stays until it is taken off the server)";; nanogpt:*) note "the NanoGPT gate's service does not run now; RESTART_UP starts it when its start check passes";; *:active) ;; *) stop not-running "the $GN gate's service is $SA";; esac
-  case "$HL" in unread) ;; *) [ "$HL" -ge 48 ] || note "the $GN gate's window closes within two days: PWOFF1 and ASKS_OPEN need it open (its stop, then its activate, MAIN-SITE.md 6.5)";; esac
+  case "$GN:$HL" in bedrock:*|*:unread) ;; *) [ "$HL" -ge 48 ] || note "the $GN gate's window closes within two days: PWOFF1 and ASKS_OPEN need it open (its stop, then its activate, MAIN-SITE.md 6.5)";; esac
   gcheck "debateai-preview-$GU"
   if [ "$GN" = bedrock ]; then
     [ "$GH" = SAME ] || note "the Amazon gate's GO names another host: it would not run (it takes no calls; it stays until it is taken off the server)"
@@ -654,8 +659,9 @@ Read the `NOTE:` lines too (below). Otherwise the last line is
 - The NanoGPT gate's lines (`service does not run now`, `start check does not pass now`, `GO names another host`): it
   is not needed before "Switch it on". RESTART_UP starts it only when its start check passes.
 - The Amazon gate's lines, printed only while its unit is installed (until the release guide's "Taking the Amazon gate
-  off the server", step 4): it takes no calls, and RESTART_UP starts it only when its start check passes. Taking it off
-  the server first is just as good.
+  off the server", step 4), its state or closed window included: it takes no calls, so they never stop a restart, and
+  RESTART_UP starts it only when its start check passes. Taking it off the server first (AMAZON_OFF_UNITS, once the old
+  release is retired) is just as good. Its window closes 31 days after its last `activate`, so a closed one is expected.
 - `the <gate> gate's window closes within two days`: settle it soon (MAIN-SITE.md 6.5).
 - `cloud-init manages the server's name at boot`, or `instance id differs`: read the cloud-init line with the owner. A
   new instance id at the boot would give the server new ssh host keys, and ssh would then warn.
@@ -808,10 +814,10 @@ if [ "$(psqlq "SELECT count(*) FROM core.work_item WHERE state IN ('READY', 'CLA
 fi
 systemctl stop "$RUN" || { echo "RESTART_GO_NOT_DONE: the stop of the runner failed (the site is DOWN): RESTART_BACK, then ask"; exit 1; }
 case "$(systemctl is-active "$RUN" || true)" in inactive|failed) ;; *) echo "RESTART_GO_NOT_DONE: the runner still runs (the site is DOWN): RESTART_BACK, then ask"; exit 1;; esac
-# 5. The gates: nothing in flight, all four (and the Amazon gate while it is installed) active with their window open (a cut call would halt a gate at its next start).
+# 5. The gates: nothing in flight (the Amazon gate too, while it is installed), and all four active with their window open (a cut call would halt a gate at its next start). The Amazon gate is left out of the active-and-open check: it takes no calls, and AMAZON_OFF_UNITS takes it off the server.
 for i in $(seq 1 30); do [ "$(gline | awk '$4 != "0"' | grep -c . || true)" = 0 ] && break; sleep 2; done
 gline | awk '{ print $1 " gate: state " $2 "; window open " $3 "; calls in flight " $4 }'
-[ "$(gline | awk '$2 != "active" || $3 != "true" || $4 != "0"' | grep -c . || true)" = 0 ] || { echo "RESTART_GO_NOT_DONE: a gate is not active with its window open, or still has a call in flight; the website, API and runner are stopped (the site is DOWN; no restart is scheduled): ask now; RESTART_BACK brings the site back"; exit 1; }
+[ "$(gline | awk '($1 != "bedrock" && ($2 != "active" || $3 != "true")) || $4 != "0"' | grep -c . || true)" = 0 ] || { echo "RESTART_GO_NOT_DONE: a gate is not active with its window open, or still has a call in flight; the website, API and runner are stopped (the site is DOWN; no restart is scheduled): ask now; RESTART_BACK brings the site back"; exit 1; }
 # 6. MT1's flag: no switch or rollback starts until RESTART_UP (or MT2) moves it into S.
 install -o root -g root -m 0600 /dev/null "$MF"
 echo "MAINTENANCE_PENDING since $(date -u)"
@@ -1006,8 +1012,12 @@ for G in $GL; do
   echo "$GN gate: service $SA; socket $SKS; state $GS; window open $GW; calls in flight $GI"
   # A gate the runner needs that is halted, or whose window is closed, holds the runner as SB14B does: the DeepInfra and Anthropic gates always, the web search gate when the runner's file names its socket. The NanoGPT gate and the Amazon gate do not hold it (above).
   if [ "$GS" != active ] || [ "$GW" != true ]; then
-    bad gates "the $GN gate is $GS with its window open $GW (reason $GR): its reason is read first; it is re-opened only on the owner's yes (PWOFF1's gatesok needs all four)"
-    case "$GN" in deepinfra|anthropic) norun gates;; perplexity) [ "$PXN" = 'not named' ] || norun gates;; esac
+    if [ "$GN" = bedrock ]; then
+      ask amazon-gate "the Amazon gate is $GS with its window open $GW (reason $GR): it takes no calls; AMAZON_OFF_UNITS takes it off the server (the release guide, 'Taking the Amazon gate off the server')"
+    else
+      bad gates "the $GN gate is $GS with its window open $GW (reason $GR): its reason is read first; it is re-opened only on the owner's yes (PWOFF1's gatesok needs all four)"
+      case "$GN" in deepinfra|anthropic) norun gates;; perplexity) [ "$PXN" = 'not named' ] || norun gates;; esac
+    fi
   fi
   if [ "$SA" != active ] || [ "$SKS" != there ]; then
     case "$GN" in

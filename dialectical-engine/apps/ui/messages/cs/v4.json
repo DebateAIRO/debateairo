@@ -362,6 +362,7 @@
   "v4.digBrief.cancel": "Zrušit",
   "v4.digBrief.none": "Zadání se nepodařilo připravit, takže se hlubší zkoumání zeptá na bod jeho vlastními slovy. Můžete je změnit.",
   "v4.digBrief.noneLabel": "Otázka, kterou toto hlubší zkoumání položí",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Toto hlubší zkoumání se nespustilo, protože jeho mapa byla zavřena. Otevřete mapu a spusťte hlubší zkoumání znovu.",
   "v4.dig.unconfirmed": "Nepodařilo se nám potvrdit, že se toto hlubší zkoumání spustilo. Jeho mapa to ukáže, pokud se spustilo.",
   "v4.dig.checkAbout": "K vašemu hlubšímu zkoumání cesty „{path}“:",

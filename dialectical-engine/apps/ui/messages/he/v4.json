@@ -356,6 +356,7 @@
   "v4.digBrief.cancel": "ביטול",
   "v4.digBrief.none": "לא ניתן היה להכין את התדריך, ולכן ההעמקה תשאל על הנקודה במילים שלה. אפשר לשנות אותן.",
   "v4.digBrief.noneLabel": "השאלה שההעמקה הזו תשאל",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "ההעמקה הזו לא התחילה כי המפה שלה נסגרה. פתחו את המפה והעמיקו שוב.",
   "v4.dig.unconfirmed": "לא הצלחנו לוודא שההעמקה הזו התחילה. אם היא התחילה, המפה שלה תציג אותה.",
   "v4.dig.checkAbout": "לגבי ההעמקה שלכם במסלול ״{path}״:",

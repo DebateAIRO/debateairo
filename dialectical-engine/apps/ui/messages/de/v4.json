@@ -350,6 +350,7 @@
   "v4.digBrief.cancel": "Abbrechen",
   "v4.digBrief.none": "Die Vorbereitung konnte nicht erstellt werden, daher fragt die Vertiefung den Punkt in seinem eigenen Wortlaut. Sie können ihn ändern.",
   "v4.digBrief.noneLabel": "Die Frage, die diese Vertiefung stellen wird",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Diese Vertiefung wurde nicht gestartet, weil ihre Karte geschlossen war. Öffnen Sie die Karte und starten Sie die Vertiefung erneut.",
   "v4.dig.unconfirmed": "Wir konnten nicht bestätigen, dass diese Vertiefung gestartet ist. Die zugehörige Karte zeigt es, falls ja.",
   "v4.dig.checkAbout": "Zu Ihrer Vertiefung „{path}“:",

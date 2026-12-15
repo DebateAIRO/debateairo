@@ -54,8 +54,9 @@ import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-f
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
-  hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyDebateOf, privateCopyDelete, privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyPageOf, privateCopyParentOf, privateCopyRefusedAnswer,
-  privateCopyReserve, privateCopyRetry, type PrivateCopyDig, type PrivateCopyPorts
+  hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
+  privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
+  privateCopyRefusedAnswer, privateCopyReserve, privateCopyRetry, type PrivateCopyBriefScope, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
@@ -5287,6 +5288,23 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (reserved.kind === "REFUSED") return refusedWith(reserved.answer);
       reservation.held = Object.freeze({ ports: copyOffered, ownerRef: owner.ownerRef, id: reserved.reservationId });
     }
+    // The copy a brief for this dig must have been written from: a dig that goes on the person's live copy takes only a brief signed for that
+    // copy (its id, version, moment and the page's text revision, so a brief written before a review changed what the copy shows is out of
+    // date), never one of the public page or of another copy; with no live copy yet, the dig makes one from the page as it is now, and a brief
+    // of the page itself stands as before. Read only when the ask carries something a brief signed; a copy or revision that cannot be read
+    // starts nothing (the reservation is given back), as Start's other copy reads do.
+    let briefCopy: PrivateCopyBriefScope | null = null;
+    if (held !== null && copyOffered !== null && owner !== null && (extras.digBriefRef !== undefined || ask.start_paths !== undefined)) {
+      try {
+        const live = await copyOffered.copies.readOwnCopy(owner.ownerRef, held.publicationRef);
+        briefCopy = live === null ? null : await privateCopyBriefScopeRead(copyOffered, owner.ownerRef, live);
+      } catch {
+        return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+      }
+    }
+    // A copy's brief is signed with the ids as the database spells them (lower case); a page's brief as before, with the ids as they came.
+    const briefParentOf = (runId: string): string => (briefCopy === null ? runId : runId.toLowerCase());
+    const briefPageOf = (publicationRef: string): string => (briefCopy === null ? publicationRef : publicationRef.toLowerCase());
     if (options.questionCheck === undefined) {
       return refusedWith({ status: 503, body: { error: "QUESTION_CHECK_UNAVAILABLE", message: "QUESTION_CHECK_UNAVAILABLE" } });
     }
@@ -5314,6 +5332,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const digRuns = digOfStart !== null && binding !== null && startWidthsOfView(view, binding.planKey) !== null;
       const dig: StartDig | null = digOfStart === null || !digRuns ? null : Object.freeze({ parentRunId: digOfStart.parentRunId, picks: digOfStart.picks,
         place: digOfStart.places.length === 1 ? digOfStart.places[0]! : null,
+        ...(briefCopy === null || held === null ? {} : { briefCopy: { ...briefCopy, publicationRef: held.publicationRef } }),
         pickAuthors: Object.freeze(await Promise.all(digOfStart.picks.map(async (pick) => digPickAuthorOf(pick,
           pick.suggestion_id === null || !digOfStart.own ? null : await digSuggestionText(owner.ownerRef, digOfStart.parentRunId, pick.suggestion_id))))) });
       try {
@@ -5368,9 +5387,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const ownerScope = ownerScopeOf({ kind: "server", ownerRef: owner.ownerRef });
       const places = [...new Set([...publicAdmission.places, ...publicAdmission.picks.map((pick) => pick.place)])];
       const now = new Date();
+      // A dig on the person's live copy reads only a brief signed for that copy (`briefCopy`).
+      const copyBinding = briefCopy === null ? {} : { copy: briefCopy };
       const briefLines = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
-        : places.map((place) => digBriefLineHashes(options.startStepKey!, { ownerScope, parentRunId: publicAdmission.parentRunId, place,
-          publicationRef: publicAdmission.publicationRef }, extras.digBriefRef, now)).find((lines) => lines !== null) ?? null;
+        : places.map((place) => digBriefLineHashes(options.startStepKey!, { ownerScope, parentRunId: briefParentOf(publicAdmission.parentRunId), place,
+          publicationRef: briefPageOf(publicAdmission.publicationRef), ...copyBinding }, extras.digBriefRef, now)).find((lines) => lines !== null) ?? null;
       // Only the texts a person reads on the page prove anything: never its ids, dates, numbers or links. The dug card and the picks taken as
       // stored are the page's own words whatever their shape (a one-word suggestion is still one).
       const proven = eitherProven(provenTextsOf(debate.texts, true),
@@ -5391,9 +5412,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // stricter. The question counts as not typed only when it is exactly the one the server builds itself from a brief written from the
       // public page; a pick, only when it is a suggestion the public page offers now, by its id and in its words (publicDigStartDecision).
       // A brief written before the page was changed after a review no longer vouches once it was (the page names no later review apart).
+      // A brief signed for a copy carries no slots, and none is read for a dig on a live copy whatever it carries.
       const signedSlots = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
-        : places.map((place) => digBriefSlotsOf(options.startStepKey!, { ownerScope, parentRunId: publicAdmission.parentRunId, place,
-          publicationRef: publicAdmission.publicationRef }, extras.digBriefRef, now)).find((found) => found !== null) ?? null;
+        : places.map((place) => digBriefSlotsOf(options.startStepKey!, { ownerScope, parentRunId: briefParentOf(publicAdmission.parentRunId), place,
+          publicationRef: briefPageOf(publicAdmission.publicationRef), ...copyBinding }, extras.digBriefRef, now)).find((found) => found !== null) ?? null;
       const slots = signedSlots !== null && signedSlots.reviewed === debate.changedAfterReview ? signedSlots : null;
       // One path per candidate goes untyped only when the paths are exactly the candidates of this same brief, which the server verified.
       const chosenPaths = ask.start_paths?.paths ?? null;
@@ -5579,16 +5601,132 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   });
 
   /**
+   * A DIG'S BRIEF INSIDE THE PERSON'S PRIVATE COPY of a public debate (./private-copy.ts): the place is checked as Start would check that dig,
+   * then the brief is written from the copy's own text of the place. `target`: the copy's page and its place, named by the page (a public
+   * dig's reference shown on the copy, or one of the person's own digs' rows on it), or by the server for a dig of the person's own dig of
+   * the copy (`ownRunId`, found from its rows when the page names that dig's own debate). Refused, in Start's order and with its codes: a plan
+   * that is not paid (403), the public debate hidden for a review (409), the public page's own admission of the place (its codes; too deep is
+   * the copy's own), a copy closed for good or deleted (404), and the copy's reservation, asked read only (0272: the place newer than the copy,
+   * the parent unknown, removed or hidden by a review, the level): nothing is charged and no AI is asked. A check that cannot be made is
+   * "try again" (503). With no live copy the dig would make one from the public page as it is now, so the brief is written from that page.
+   * The source is the copy as its page and its digs' material read it, so what a review hid from the copy never reaches the AI. The brief is
+   * signed for the copy (its id, version, the page change it rests on and the page's text revision), or, with no copy yet, for the page;
+   * never with lines that vouch that nothing was typed.
+   */
+  type CopyBrief = Readonly<{ kind: "REFUSED"; answer: Readonly<{ status: number; body: unknown }> }> | Readonly<{ kind: "NONE" }>
+    | Readonly<{ kind: "SOURCE"; source: DigBriefSource | null; language: string | null; digsRunId: string; publicationRef: string; scope: PrivateCopyBriefScope | null }>;
+  const copyBriefOf = async (request: AskerOfRequest & Readonly<{ authenticatedSession: Pick<AuthenticatedSession, "ownerRef" | "userId"> }>, ports: PrivateCopyPorts,
+    target: Readonly<{ publicationRef: string; digRef: string | null; ownRunId: string | null; place: string }>): Promise<CopyBrief> => {
+    const refused = (answer: Readonly<{ status: number; body: unknown }>): CopyBrief => Object.freeze({ kind: "REFUSED" as const, answer });
+    const ownerRef = request.authenticatedSession.ownerRef;
+    const settings = Object.freeze({ plan_tier: "premium" as const, composition_budget_tier: "low" as const,
+      depth_params: roomDepthParams(AskRoomQuerySchema.parse({ plan_tier: "premium", composition_budget_tier: "low", depth: "1" })) });
+    // Paid only, as Start decides it: a site with no plans has no paid plan to read.
+    const decided = await decideRoomSettingsAndPlan(settings, ownerRef, options.askBilling);
+    if (options.askBilling === undefined || decided.planId === null || decided.settings.plan_tier !== "premium") {
+      return refused(privateCopyRefusedAnswer("KEEP_PRIVATE_NEEDS_PAID_PLAN"));
+    }
+    if (await ports.isUnderReview(target.publicationRef)) return refused(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
+    let copy: Awaited<ReturnType<PrivateCopyPorts["copies"]["readOwnCopy"]>>;
+    try {
+      copy = await ports.copies.readOwnCopy(ownerRef, target.publicationRef);
+    } catch {
+      return refused(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+    }
+    if (copy?.state === "TAKEN_DOWN") return refused({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+    if (copy?.state === "UNDER_REVIEW") return refused(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
+    // The place's dig: one of the person's own digs of the copy (by its run, or by its row the page names), else a public dig or the debate.
+    const own = target.ownRunId !== null
+      ? (copy === null ? null : copy.digs.find((dig) => dig.dig_run_id.toLowerCase() === target.ownRunId!.toLowerCase()) ?? null)
+      : copy === null || target.digRef === null ? null : privateCopyOwnDigOf(copy, target.digRef);
+    if (target.ownRunId !== null && own === null) return refused({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+    let digsRunId: string;
+    let positionRef: string;
+    let publicationRef = target.publicationRef;
+    let sourceRef: string | null;
+    if (own !== null && copy !== null) {
+      const runId = "runId" in own ? own.runId : own.dig_run_id;
+      const level = "digLevel" in own ? own.digLevel : own.dig_level;
+      if (level + 1 > DIG_LEVEL_MAX) return refused(privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP"));
+      // A spent pool starts no dig on a public debate's copy either, as on its page.
+      if ((await roomOfPerson(request, ownerRef)).waitsForReset) {
+        return refused({ status: 409, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DEBATE_WAITS_FOR_RESET", message: "PUBLIC_DEBATE_WAITS_FOR_RESET" }) });
+      }
+      // The place on the private dig's own map, as Start finds it for a dig under it.
+      const anchored = await admitDig({ ownerRef, parent: { parent_run_id: runId, places: [target.place], mode: "quick" }, free: false }, {
+        readDigLevel: async () => level, readPathIndex: (_owner, parentRunId) => digPathIndexFor(request, parentRunId) });
+      if (anchored.kind === "MALFORMED") return refused({ status: 400, body: DigPicksOnePathSchema.parse({ error: DIG_PICKS_ONE_PATH, message: DIG_PICKS_ONE_PATH }) });
+      if (anchored.kind !== "ADMIT") {
+        return refused(anchored.kind === "TOO_DEEP" ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : { status: 404, body: { error: "RUN_NOT_FOUND" } });
+      }
+      if (anchored.positionRef === null) {
+        return refused({ status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) });
+      }
+      digsRunId = runId;
+      positionRef = anchored.positionRef;
+      publicationRef = copy.publication_ref;
+      sourceRef = privateCopyOwnRowOf(copy, runId);
+    } else {
+      const publicParent: PublicDigParent = Object.freeze({ public_ref: target.publicationRef, ...(target.digRef === null ? {} : { dig_ref: target.digRef }),
+        places: [target.place], mode: "quick" as const, keep_private: true });
+      const admitted = await publicDigRefusal(request, publicParent, { ...settings, public_parent: publicParent });
+      if ("refused" in admitted) {
+        const tooDeep = (admitted.refused.body as Readonly<{ error?: unknown }>).error === DIG_TOO_DEEP;
+        return refused(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : admitted.refused);
+      }
+      digsRunId = admitted.admission.parentRunId;
+      positionRef = admitted.admission.positionRef;
+      publicationRef = admitted.admission.publicationRef;
+      sourceRef = target.digRef;
+    }
+    const checked = await privateCopyCheck(ports, { ownerRef, publicationRef, parentRunId: digsRunId,
+      parentRef: own === null ? target.digRef : null, positionRef });
+    if (checked.kind === "REFUSED") return refused(checked.answer);
+    if (copy === null) {
+      // No live copy: the dig would make one from the public page as it is now, which the brief is then written from.
+      const debate = await ports.readPublicDebate(publicationRef);
+      if (debate === null) return refused({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+      return Object.freeze({ kind: "SOURCE" as const, source: briefSourceOfPublic(debate, sourceRef, new Date()), language: languageNameOf(debate.language),
+        digsRunId, publicationRef, scope: null });
+    }
+    // The copy's scope, with the page's text revision, read before any copy text that reaches the AI. The copy read above (for its state
+    // and her digs' places) is never the text: the copy is read again after the revision, so neither her own rows nor the public part the
+    // AI is given can be older than the revision the brief is signed with. A review landing after the revision read only makes the text
+    // newer than the signature, so Start finds the brief out of date (never a brief signed as current over text a review has since hidden).
+    let scope: PrivateCopyBriefScope;
+    let fresh: Awaited<ReturnType<PrivateCopyPorts["copies"]["readOwnCopy"]>>;
+    try {
+      scope = await privateCopyBriefScopeRead(ports, ownerRef, copy);
+      fresh = await ports.copies.readOwnCopy(ownerRef, publicationRef);
+    } catch {
+      return refused(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+    }
+    // The copy as its page and its digs' material read it: the public page as of the copy's moment, with its review corrections and the rows a
+    // review took off left out, and the copy's own rows, less every dig a review hid and what was built on it. A dig of hers hidden since the
+    // first read is in neither, and a place under it is then no place of the copy: no brief.
+    const read = await privateCopyDebateFrom(ports, fresh).catch(() => Object.freeze({ kind: "UNREAD" as const }));
+    if (read.kind === "UNDER_REVIEW") return refused(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
+    if (read.kind === "NOT_FOUND") return refused({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+    if (read.kind !== "DEBATE") return Object.freeze({ kind: "NONE" as const });
+    return Object.freeze({ kind: "SOURCE" as const, source: sourceRef === null && own !== null ? null : briefSourceOfPublic(read.debate, sourceRef, new Date()),
+      language: languageNameOf(read.debate.language), digsRunId: digsRunId.toLowerCase(), publicationRef: publicationRef.toLowerCase(),
+      scope });
+  };
+
+  /**
    * THE DIG BRIEF: before a dig starts, what it will try to settle (./dig-brief.ts). The page names the point only (a debate the person owns,
-   * or a public page, and the point's place); the server reads the point and only what stands beside it (./dig-brief-material.ts). In order:
+   * a public page, or the person's private copy of a public page, and the point's place); the server reads the point and only what stands
+   * beside it (./dig-brief-material.ts). In order:
    *  - the calls before Start's own admission budget (`startStepCalls`), first, when the version in force seals one;
    *  - the dig's own admission, exactly as POST /v1/asks would answer this dig (a debate not the person's or not public: 404; too deep: 409;
-   *    a card on a public page someone is digging or has dug: 409 PUBLIC_DIG_CARD_DIGGING or PUBLIC_DIG_CARD_DUG): no brief for a dig that
-   *    would be refused;
+   *    a card on a public page someone is digging or has dug: 409 PUBLIC_DIG_CARD_DIGGING or PUBLIC_DIG_CARD_DUG; a dig on the private copy:
+   *    Start's refusals of a dig kept private, `copyBriefOf`): no brief for a dig that would be refused;
    *  - then the clarifying call's own rules, each answered NONE: never on crisis words in the person's own words that would reach the AI (the
    *    main question, a path they wrote), never before the sensitive-data consent, never off the preview's team, never from a blocked country,
    *    never on an empty pool; and NONE for a point the debate does not show. NONE is never a refusal: the page offers the point's own words
    *    as the dig's question, and the person digs as before.
+   * While the site does not offer private copies (PRIVATE_COPY_OFFERED off, or no copy ports) nothing of a copy is read and the route is
+   * exactly as before: a request for a copy's place is malformed, as it was before copies existed.
    */
   api.post("/v1/asks/dig-brief", routePolicy("POST /v1/asks/dig-brief"), async (request, reply) => {
     const asker = request.authenticatedSession;
@@ -5597,7 +5735,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return reply;
     }
     const body = DigBriefRequestSchema.safeParse(request.body);
-    if (!body.success) return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    const copyOffered = options.privateCopy !== undefined && options.privateCopy.offered ? options.privateCopy : null;
+    if (!body.success || ("keep_private" in body.data && copyOffered === null)) {
+      return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    }
     const asked = body.data;
     const none = { source: "NONE" as const };
     const place = asked.place;
@@ -5610,14 +5751,38 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     let digsRunId: string;
     // The public page the debate is on now (null: it is private): the brief's signed lines vouch for a dig of that page only.
     let publicationRef: string | null;
-    // Whether the brief is written from the public page itself (someone's dig of a public page), not from the owner's own debate.
-    const fromPublicPage = !("parent_run_id" in asked);
+    // Whether the brief is written from the public page itself (someone's dig of a public page), not from the owner's own debate or a copy.
+    let fromPublicPage = !("parent_run_id" in asked) && !("keep_private" in asked);
     // Whether that public page had been changed after a review when the brief was written from it.
     let publicChangedAfterReview = false;
-    if ("parent_run_id" in asked) {
+    // The person's private copy the brief is written from, which it is signed for (null: none, or a dig that would make the copy).
+    let copyScope: PrivateCopyBriefScope | null = null;
+    // A dig on the person's private copy: named so by the page, or (as Start decides it) a dig of their own dig of a copy.
+    let copyTarget: Readonly<{ publicationRef: string; digRef: string | null; ownRunId: string | null }> | null = "keep_private" in asked
+      ? Object.freeze({ publicationRef: asked.public_ref, digRef: asked.dig_ref ?? null, ownRunId: null }) : null;
+    const tree = "parent_run_id" in asked && options.publicTree !== undefined ? await options.publicTree.tree.readTreeOfRun(asked.parent_run_id) : null;
+    if ("parent_run_id" in asked && tree === null && copyOffered !== null) {
+      // As Start: a parent the public tree does not hold may be a dig on the person's copy, which digs as a dig of the copy. Unsure: nothing.
+      let found: Awaited<ReturnType<typeof privateCopyParentOf>>;
+      try {
+        found = await privateCopyParentOf(copyOffered, asker.ownerRef, asked.parent_run_id);
+      } catch {
+        const unavailable = privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE");
+        return reply.status(unavailable.status).send(unavailable.body);
+      }
+      if (found?.kind === "GONE") return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      if (found?.kind === "MINE") copyTarget = Object.freeze({ publicationRef: found.dig.publication_ref, digRef: null, ownRunId: asked.parent_run_id });
+    }
+    if (copyTarget !== null && copyOffered !== null) {
+      const copied = await copyBriefOf({ session: request.session, authenticatedSession: asker }, copyOffered, { ...copyTarget, place });
+      if (copied.kind === "REFUSED") return reply.status(copied.answer.status).send(copied.answer.body);
+      if (copied.kind === "NONE") return reply.send(none);
+      ({ source, language, digsRunId, publicationRef } = copied);
+      copyScope = copied.scope;
+      fromPublicPage = false;
+    } else if ("parent_run_id" in asked) {
       const parent: AskParent = Object.freeze({ parent_run_id: asked.parent_run_id, places: [place], mode: "quick" });
       // The person's own debate goes public-side once it is public (publicParentOf): its cards keep the one-dig-per-card rule.
-      const tree = options.publicTree === undefined ? null : await options.publicTree.tree.readTreeOfRun(asked.parent_run_id);
       const refused = tree !== null
         ? await publicDigRefusal(request, { public_ref: tree.publication_ref, ...(tree.dig_update_id === null ? {} : { dig_ref: tree.dig_update_id }),
           places: [place], mode: "quick" }, { ...settings, parent })
@@ -5667,18 +5832,22 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
     const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding);
+    // A brief written from the person's private copy is signed for that copy (its id, version, moment and text revision) and its page: it
+    // never verifies for a public dig, nor after a review changed what the copy shows, and a brief of the page itself never for a dig on it.
+    const copyOf = copyScope === null || publicationRef === null ? {} : { copy: copyScope };
     // "How wide": each candidate signed as a path of its own for this person, debate and point, where this site signs the start step's
     // references and the brief wrote the note that tells such a dig's debaters what to argue; else the page offers one path only.
     const signed = read.source !== "AI" || options.startStepKey === undefined || read.brief.note_per_candidate === undefined ? {}
       : { candidate_paths: signBriefCandidatePaths(options.startStepKey,
-      { ownerScope: ownerScopeOf({ kind: "server", ownerRef: asker.ownerRef }), parentRunId: digsRunId, place }, read.brief.candidates) };
+      { ownerScope: ownerScopeOf({ kind: "server", ownerRef: asker.ownerRef }), parentRunId: digsRunId, place,
+        ...(copyScope === null || publicationRef === null ? {} : { copy: { ...copyScope, publicationRef } }) }, read.brief.candidates) };
     // The brief's own lines, signed for this person, debate, point and page, with the time, so Start can tell the ones the person kept
     // from the ones they wrote. Only to a page that says it reads them: an older page's brief keeps its old shape.
     const words = read.source !== "AI" || options.startStepKey === undefined || asked.reads_words_ref !== true ? {}
       : { words_ref: signDigBriefWords(options.startStepKey, { ownerScope: ownerScopeOf({ kind: "server", ownerRef: asker.ownerRef }),
-        parentRunId: digsRunId, place, publicationRef }, digBriefLinesOf(read.brief), new Date(),
+        parentRunId: digsRunId, place, publicationRef, ...copyOf }, digBriefLinesOf(read.brief), new Date(),
         // Its lines by their place in a dig's question, only for a brief written from the public page itself: a brief written from the owner's
-        // own debate may hold what the public page does not show, so it never vouches that nothing was typed.
+        // own debate, or from or for a private copy, may hold what the public page does not show, so it never vouches that nothing was typed.
         fromPublicPage ? digBriefSlotLinesOf(read.brief, publicChangedAfterReview) : undefined) };
     return reply.send(DigBriefResponseSchema.parse({ ...read, ...signed, ...words }));
   });

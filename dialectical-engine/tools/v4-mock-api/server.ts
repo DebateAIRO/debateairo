@@ -2552,6 +2552,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     } catch {
       body = null;
     }
+    // A brief inside the person's private copy is refused first as Start would refuse that dig (private-copy-seed.ts briefOf).
+    const copyRefused = privateCopyMock.briefOf(body);
+    if (copyRefused !== null) return sendJson(req, res, copyRefused.status, copyRefused.body);
     // A narrower point's place reads the debate the request names: the person's own run, or the public page.
     const answer = mockDigBriefAnswer(body, digBriefScene, (request, under) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

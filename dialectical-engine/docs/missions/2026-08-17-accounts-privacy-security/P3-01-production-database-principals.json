@@ -4642,6 +4642,13 @@
       "grants": [
         "EXECUTE ON FUNCTION ledger.read_expected_ready_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0272_private_copy_dig_check.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION held_copy.check_dig(uuid,uuid,uuid,uuid,text)"
+      ]
     }
   ],
   "privilegeRevocations": [
