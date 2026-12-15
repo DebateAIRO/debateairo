@@ -7781,8 +7781,8 @@ upload that carries them, right after DR1 and in this order: FENCEDIR (H11 step 
 SB5c (the proof copies and lines), H11 step 2 (the fence line); then BEDROCK_ENV, SB5d (when NETOPIA's logo id is first set or changes), SB5e (when SB3's `NEWNUM` names `teamFunding`) and
 MAIN-SITE.md's UNFINISHED. BEDROCK_ENV compares its
 file with the copy it takes when it runs, so it comes after the three that add lines. Last, in this order and right
-before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY and GATELIVE ("The Amazon Bedrock gate:
-removed, and the steps every upload keeps"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
+before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY, GATELIVE and AMAZONROWS ("The Amazon
+Bedrock gate: removed, and the steps every upload keeps"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
 H11 step 3's `INITIALISED` line.
 
 **How the downtime steps run.** DR2 to DR6, SWAP, the repair blocks below (DBBACK, DR4AGAIN, DR5RESUME, LATELINES,
@@ -7794,7 +7794,7 @@ is "stop and ask".
 
 **The owner's yes, fresh in the live chat right before DR2.** It names the downtime, the cold copy, the migrations by
 number (and which one is not expand-only), the publish with its delta hash, and the new commit with its release key.
-It comes after `PRECHECK_DONE`, `GATEREADY_DONE` and `GATELIVE_DONE`, and
+It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`, and
 says so. On the upload that switches the step before Start on, it also names the debate shape row in the delta (the
 start step added, nothing else), the Anthropic gate's four calls at once, and MAIN-SITE.md's count of unfinished
 sign-ups.
@@ -7868,11 +7868,11 @@ echo DR1_DONE
 
 The first release that carries NV-07 also needs H11 step 2 after this step and before DR5. On the first upload that
 carries the proof and the fence, the order after DR1 is FENCEDIR (H11 step 1), SB5c, H11 step 2, then BEDROCK_ENV, and
-SB5d when this upload needs it, then PRECHECK, GATEREADY and GATELIVE ("The order before the yes", above).
+SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE and AMAZONROWS ("The order before the yes", above).
 
 #### PRECHECK. Everything that can be read with the site up, right before the yes
 
-It only reads, and it runs right before GATEREADY and GATELIVE, after every step that writes the new release's env
+It only reads, and it runs right before GATEREADY, GATELIVE and AMAZONROWS, after every step that writes the new release's env
 files. It asks, with the site still up, what DR2 to DR6 and the way back will need: the three new env files (root's
 `0640`, no key twice) and the old release's files as SB1 copied them; the UI-to-API proof lines and copies (SB5c); the
 fence line, folder and drop-in (FENCEDIR, H11 step 2), read for the upload it is: on the first upload with the fence
@@ -7901,7 +7901,7 @@ counts, `same`, `DIFFERENT` and states, never a value or a path of a key.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# PRECHECK: read-only, right before GATEREADY, GATELIVE and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
+# PRECHECK: read-only, right before GATEREADY, GATELIVE, AMAZONROWS and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
 A=$E/api-$LABEL.env; U=$E/ui-$LABEL.env; PRF=/etc/debateai-v3-preview/ui-api-proof; FENCE=/var/lib/debateai-v3-preview/api/restore-fence/fence; PGP=/var/lib/postgresql/18
 for SVC in api ui runner; do [ -f "$E/$SVC-$LABEL.env" ] || { echo "PRECHECK_NOT_DONE: $SVC-$LABEL.env does not exist (DR1 first)"; exit 1; }; done
 BAD=''; bad() { echo "BAD ($1): $2"; case " $BAD " in *" $1 "*) ;; *) BAD="$BAD $1";; esac; }
@@ -8828,12 +8828,12 @@ fi
 put "$ART/native-plan-plan.json" || { echo "AGAINSAME_NOT_DONE: put of SB3's plan failed (the first attempt's files are in $D): ask"; exit 1; }
 cmp -s "$ART/native-plan-plan.json" "$NP" || { echo "AGAINSAME_NOT_DONE: this release's native-plan file is not SB3's plan: ask"; exit 1; }
 echo "the first attempt's files: $D; SB3's plan is in place; env files $([ "$ENVAGAIN" = yes ] && echo "moved too: DR1 next" || echo kept)"
-echo "then: PRECHECK, GATEREADY, GATELIVE, a new yes, DR2"
+echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, a new yes, DR2"
 echo AGAINSAME_DONE
 ```
 
 What to expect: the line naming the folder, the line naming what comes next, then `AGAINSAME_DONE`. The yes before
-DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE` and `GATELIVE_DONE`. SWAP of the second attempt
+DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`. SWAP of the second attempt
 says `OPERATOR_FOLDER_ALREADY_THIS_RELEASE` when rbD-B left this release's tools in place: never skip SWAP by hand.
 
 **A second attempt with a new number** (a new SB1, for example with a fixed commit) needs no AGAINSAME: it has its own

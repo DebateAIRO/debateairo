@@ -2509,9 +2509,21 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
   it('the order before the yes, and how the downtime steps run, are written down', () => {
     const flat = drained.replace(/\s+/g, ' ');
     for (const text of ['FENCEDIR (H11 step 1: the fence folder and its drop-in), SB5c (the proof copies and lines), H11 step 2 (the fence line)',
-      'PRECHECK (below), GATEREADY and GATELIVE', 'run as MAIN-SITE.md\'s detached run ("How to run a server step")',
-      'Never paste a downtime step a second time without reading its log first.', 'It comes after `PRECHECK_DONE`, `GATEREADY_DONE` and `GATELIVE_DONE`'])
+      'PRECHECK (below), GATEREADY, GATELIVE and AMAZONROWS', 'run as MAIN-SITE.md\'s detached run ("How to run a server step")',
+      'Never paste a downtime step a second time without reading its log first.', 'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`',
+      'then PRECHECK, GATEREADY, GATELIVE and AMAZONROWS ("The order before the yes", above)',
+      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`'])
       expect(flat, text).toContain(text);
+    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, a new yes, DR2"');
+    // Every place in either guide that lists the _DONE lines the yes needs names AMAZONROWS_DONE too.
+    for (const [name, text] of [['release guide', guide], ['MAIN-SITE.md', read('deploy/preview-auth-dev/v1/MAIN-SITE.md')]] as const) {
+      const lists = text.replace(/\s+/g, ' ').match(/[^.;]*`GATELIVE_DONE`[^.;]*/gu) ?? [];
+      for (const list of lists.filter(part => /yes|`GATEREADY_DONE`/u.test(part))) expect(list, `${name}: ${list}`).toContain('AMAZONROWS_DONE');
+    }
+    const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ');
+    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE`', '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`;',
+      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, a new yes, DR2 |'])
+      expect(site, text).toContain(text);
     // The order table names the repair of each downtime step.
     const rows = drained.split('\n').filter(line => /^\| (DR[2-6]|SWAP) \|/.test(line)).map(line => line.split('|')[5]!.trim());
     expect(rows).toEqual(['–', 'DBBACK', 'DR4AGAIN (only the cases DR4 names)', 'SWAP again', 'DR5RESUME', 'DR6AGAIN first, then LATELINES or FENCEDIR when the journal names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL']);
