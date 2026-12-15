@@ -17,22 +17,26 @@ vi.mock("../../packages/providers/src/preview-models.js", async (importOriginal)
   const original = await importOriginal<typeof import("../../packages/providers/src/preview-models.js")>();
   const luna = original.previewModelRow("openai/gpt-6-luna")!;
   const marked = Object.freeze({ ...luna, model: MARKED_MODEL, notServedToUs: true as const });
+  const rowOf = (model: unknown) => model === MARKED_MODEL ? marked : original.previewModelRow(model);
+  // The real functions look rows up inside their own module, where the made-up row is not; these two only add that row
+  // to the lookup and leave the decision to the real previewRowUnseatableReason, which is what is under test.
   return {
     ...original,
     PREVIEW_MODEL_ROWS: Object.freeze([...original.PREVIEW_MODEL_ROWS, marked]),
     PREVIEW_REVIEWED_PROVIDER_REFS: Object.freeze([...original.PREVIEW_REVIEWED_PROVIDER_REFS, MARKED_REF]),
-    previewModelRow: (model: unknown) => model === MARKED_MODEL ? marked : original.previewModelRow(model),
+    previewModelRow: rowOf,
     previewModelRowForRef: (ref: unknown) => ref === MARKED_REF ? marked : original.previewModelRowForRef(ref),
     previewModelRowForEndpoint: (baseUrl: string, model: string) =>
       model === MARKED_MODEL && baseUrl === marked.baseUrl ? marked : original.previewModelRowForEndpoint(baseUrl, model),
-    previewModelUnseatableReason: (model: unknown) => model === MARKED_MODEL ? "not_served_to_us" : original.previewModelUnseatableReason(model),
-    previewModelSeatable: (model: unknown) => model === MARKED_MODEL ? false : original.previewModelSeatable(model)
+    previewModelUnseatableReason: (model: unknown) => original.previewRowUnseatableReason(rowOf(model)),
+    previewModelSeatable: (model: unknown) => rowOf(model) !== undefined && original.previewRowUnseatableReason(rowOf(model)) === null
   };
 });
 
 const {
   PREVIEW_REVIEWED_PROVIDER_REFS, assertPreviewLineUpSeatable, parsePreviewEnvironmentConfig, parseProviderDiscoveryTargets,
-  previewModelRow, previewNotServedToUsSeatRefs, previewTargetJsonRow, providerCompaniesOfTargets
+  previewModelRow, previewModelSeatable, previewModelUnseatableReason, previewNotServedToUsSeatRefs, previewRowUnseatableReason,
+  previewTargetJsonRow, providerCompaniesOfTargets
 } = await import("@debateai/providers");
 const { sealedPreviewLineUpFromValue, settingsGateNotServedToUsCodes } = await import("@debateai/register");
 const { checkRunnerSettingsVersion } = await import("../../apps/runner/src/settings-check.js");
@@ -54,6 +58,19 @@ describe("the made-up marked row stands where a real one would", () => {
   it("is a reviewed row with the mark", () => {
     expect(previewModelRow(MARKED_MODEL)).toMatchObject({ provider: "nanogpt", notServedToUs: true });
     expect(PREVIEW_REVIEWED_PROVIDER_REFS.at(-1)).toBe(MARKED_REF);
+  });
+
+  it("the mark becomes the reason not_served_to_us, in the real decision, and only the mark does", () => {
+    const marked = previewModelRow(MARKED_MODEL)!;
+    expect(previewRowUnseatableReason(marked)).toBe("not_served_to_us");
+    const { notServedToUs: _mark, ...unmarked } = marked;
+    expect(previewRowUnseatableReason(unmarked)).toBeNull();
+    expect(previewRowUnseatableReason(undefined)).toBeNull();
+    // Through the model-level functions every path below asks.
+    expect(previewModelUnseatableReason(MARKED_MODEL)).toBe("not_served_to_us");
+    expect(previewModelSeatable(MARKED_MODEL)).toBe(false);
+    expect(previewModelUnseatableReason(GLM)).toBeNull();
+    expect(previewModelSeatable(GLM)).toBe(true);
   });
 });
 
