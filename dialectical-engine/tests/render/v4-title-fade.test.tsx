@@ -268,11 +268,20 @@ describe("the stylesheet of a title held to its lines", () => {
     expect(app).toMatch(/\n\.tfHead\[data-tf-more\]\{width:fit-content;max-width:100%\}/);
   });
 
-  it("opens the page's title to the height of its words, without the fade; keeps still for reduced motion; prints it whole", () => {
+  it("opens the page's title to the height of its words, without the fade; prints it whole", () => {
     expect(app).toMatch(/\n\.tfHead \.tf\[data-tf-open\]\{max-height:var\(--tf-full,none\);-webkit-mask-image:none;mask-image:none\}/);
     expect(app).toMatch(/\n\.tfRing:focus-visible\{outline:2px solid var\(--pro\);outline-offset:2px\}/);
-    expect(app).toMatch(/prefers-reduced-motion: reduce\)\{[^@]*\.tfHead \.tf,[^{]*\{transition:none\}/);
     expect(app).toMatch(/@media print\{\.tf,\.tf\[data-tf-clipped\]\{max-height:none;-webkit-mask-image:none;mask-image:none\}/);
+  });
+
+  it("for reduced motion the page title opens at once: the rule that stops its slide is the very rule that sets it, so it weighs as much and wins by coming later", () => {
+    // A media query adds no weight: a lighter selector inside it (".tfHead .tf") loses to the heavier one that sets the slide.
+    const slides = [...app.matchAll(/\n([^{}\n]+)\{[^}]*transition:max-height[^}]*\}/g)].map((found) => found[1]);
+    expect(slides).toEqual([".tfHead[data-tf-more] .tf"]);
+    const still = /@media \(prefers-reduced-motion: reduce\)\{([^@]*?)\n\}/.exec(app)!;
+    const stops = [...still[1]!.matchAll(/\n\s*([^{}\n]+)\{transition:none\}/g)].flatMap((found) => found[1]!.split(","));
+    expect(stops).toContain(".tfHead[data-tf-more] .tf");
+    expect(still.index).toBeGreaterThan(app.indexOf("\n.tfHead[data-tf-more] .tf{"));
   });
 
   it("the old cuts with dots are gone from the lists, and the keyboard still shows a question not started yet whole", () => {

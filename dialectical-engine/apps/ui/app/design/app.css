@@ -665,7 +665,7 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
   .tile{transition:none}
   :is(.card,.rowLink,.fact.live):is(:hover,:focus-visible,:focus-within) .tile{transform:none}
   .spin,.state.run i{animation:none}
-  .tfHead .tf,.tfHead .tfRest,.tfArc,.tfWhole,.tfRing > .ic{transition:none}
+  .tfHead[data-tf-more] .tf,.tfHead .tfRest,.tfArc,.tfWhole,.tfRing > .ic{transition:none}
 }
 
 /* ---------- the theme switch (owner, 10 Dec 2026: light to dark was too sudden for the eye; of the moves tried, the
