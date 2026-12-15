@@ -189,7 +189,7 @@ function engineAst(value: unknown): CanonicalJsonAst {
   ));
 }
 
-/** The row a publisher seals (the preview kit; the hosted file's optional member), re-checked by the parser. */
+/** The row a publisher seals (the preview kit), re-checked by the parser. */
 export function engineVersionPolicyRow(policy: EngineVersionPolicy, sourceRef: string): Readonly<{
   rowKey: typeof ENGINE_VERSION_POLICY_ROW_KEY; valueJsonText: CanonicalRegisterJson; sourceRef: string;
 }> {

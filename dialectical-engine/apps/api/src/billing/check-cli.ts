@@ -347,10 +347,9 @@ const CURRENCY_LINE_ORDER: ReadonlyArray<BillingCurrency> = Object.freeze(["RON"
 /**
  * Spec 2026-10-05 §2.16.2 and §2.17.3 (go-live row 73): what the plans line needs from the published billingPlans.
  * They are the owner's price list only when they are not the engine's own row and do not still carry its placeholder
- * EUR and RON prices. A hosted file's billingPlans is sealed under the file's own sourceRef
- * (apps/runner/src/hosted-register-publish.ts:822-829), so a copy of the kit's example (deploy/vps/README.md §14.4)
- * can only be recognised by those placeholder prices. USD is not compared: those are the owner's own prices of
- * 29 September.
+ * EUR and RON prices. A billingPlans row the owner sealed carries its own sourceRef, so a copy of the example
+ * (deploy/vps/register/hosted-register.example.json) can only be recognised by those placeholder prices. USD is not
+ * compared: those are the owner's own prices of 29 September.
  */
 export function registerPlansFacts(plans: BillingPlans | null): RegisterFacts["plans"] {
   if (plans === null) return null;

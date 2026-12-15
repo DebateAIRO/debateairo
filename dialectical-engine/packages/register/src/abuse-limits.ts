@@ -8,8 +8,7 @@ import type { Pool } from "pg";
  * takes, how many cancel links one account gets, and how many domains this process asks the DNS about.
  *
  * The values below are MADE UP: plainly fake multiples of eleven, sealed only in development. A hosted site's real ones
- * are the required `abuseLimits` member of its operator's file (deploy/vps/register/README.md), which is kept on the
- * server: a hosted publication without it refuses (HOSTED_REGISTER_ROW_MISSING:abuseLimits), and an API whose register
+ * are the owner's, kept on the server: publish kit v3 takes them from his plan, and an API whose register
  * version has no such row refuses to start (ABUSE_LIMITS_UNRESOLVED). There is no default anywhere.
  */
 export const ABUSE_LIMITS_ROW_KEY = "abuseLimits" as const;

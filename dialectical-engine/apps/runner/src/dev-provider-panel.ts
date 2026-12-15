@@ -93,9 +93,9 @@ export function developmentCliProviderRoster(
 
 export type DevelopmentConfiguredProvider = Readonly<{
   providerRef: string;
-  // The dev panel itself only writes "openai-compatible-http"; the hosted
-  // register file (hosted-register-publish.ts) may also name the native
-  // Anthropic Messages adapter (multi-model preview, PR B).
+  // The dev panel itself only writes "openai-compatible-http"; a configured
+  // provider may also name the native Anthropic Messages adapter (multi-model
+  // preview, PR B).
   adapterKind: "openai-compatible-http" | "anthropic-messages-http";
   maker: string;
 }>;

@@ -223,8 +223,8 @@ export function debateShapeLargestBounds(policy: DebateShapePolicy): Readonly<{ 
 }
 
 /**
- * The answer writer's ceiling the Free answer-job eligibility check asks (pre-flight PF-B22), at the API boot and at
- * the hosted publish alike: the sealed writer bound with no row in force, else the larger of it and the row's largest
+ * The answer writer's ceiling the Free answer-job eligibility check asks (pre-flight PF-B22) at the API boot: the
+ * sealed writer bound with no row in force, else the larger of it and the row's largest
  * writer bound (a Free `detailed` answer asks that much, and Free's writer has no fallback).
  */
 export function debateShapeWriterCeiling(sealedWriterBound: number, policyInForce: DebateShapePolicy | null): number {
@@ -242,7 +242,7 @@ function shapeAst(value: unknown): CanonicalJsonAst {
   ));
 }
 
-/** The row a publisher seals (the preview's v2 kit; the hosted file's optional member), re-checked by the parser. */
+/** The row a publisher seals (the preview's v2 kit), re-checked by the parser. */
 export function debateShapePolicyRow(policy: DebateShapePolicy, sourceRef: string): Readonly<{
   rowKey: typeof DEBATE_SHAPE_POLICY_ROW_KEY; valueJsonText: CanonicalRegisterJson; sourceRef: string;
 }> {

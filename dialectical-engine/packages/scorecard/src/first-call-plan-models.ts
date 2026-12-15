@@ -15,8 +15,8 @@
  * Paid plans S4b (final review P3-I2): a plan named in `ownRosterOnly` is seated
  * from its own roster alone even with a scorecard — on a site that sells plans the
  * API keeps a Free ask to the Free roster — so its list is its configured roster
- * members only. Only a caller that knows billing is on names one (the API's boot
- * and the hosted publish); absent, nothing changes.
+ * members only. Only a caller that knows billing is on names one (the API's
+ * boot); absent, nothing changes.
  * Pure: the rosters and the models are the caller's.
  */
 export function firstCallPlanModels(input: Readonly<{
