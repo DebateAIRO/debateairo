@@ -147,8 +147,8 @@ const admissionPolicyValueSchema = z.object({
   billing_checkout: admissionScopeValueSchema("owner").optional(),
   billing_notify: admissionScopeValueSchema("source").optional(),
   billing_cancel_link: admissionScopeValueSchema("source").optional(),
-  // Paid plans P4-G (go-live row 31): the room read, per owner. No code-owned row carries it: the owner seals
-  // its value in the hosted operator's file, in the same version as the budget band (ruling C7).
+  // Paid plans P4-G (go-live row 31): the room read, per owner. No code-owned row carries it: publish kit v3 seals
+  // the owner's value, in the same version as the budget band (ruling C7).
   ask_room_reads: admissionScopeValueSchema("owner").optional(),
   // Owner ruling 2026-11-07: every team page (each route of the staff inventory), per signed-in person.
   staff_requests: admissionScopeValueSchema("owner").optional(),
@@ -481,8 +481,8 @@ export function admissionPolicyFromValue(value: unknown, sourceRef: string): Adm
  * Paid plans P4-G, ruling C7 (go-live row 31). With the budget band sealed, the room read
  * (GET /v1/asks/room) is a real computation on every call, so a version that seals the band must
  * also seal its own admission scope, `ask_room_reads`. Asked at the API's boot (the `ask-room`
- * stage, of the row in force) and by the hosted publish command (its plan and its boot-readiness
- * check), the way `BILLING_ADMISSION_UNSEALED` is. A version without the band is not asked.
+ * stage, of the row in force) and by publish kit v3 of the rows it is about to seal, the way
+ * `BILLING_ADMISSION_UNSEALED` is. A version without the band is not asked.
  */
 export function assertAskRoomAdmissionSealed(input: Readonly<{
   envelope: Pick<CostEnvelopePolicy, "closeBasisPoints" | "finishBasisPoints" | "waitingLinePerPerson">;

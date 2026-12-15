@@ -1,14 +1,12 @@
 // tests/integration/private-copy-loose-ends-0271.test.ts
-// Migration 0269 on real PostgreSQL, on the product's own logins: a private copy after a team review. The page text a copy keeps is
-// deleted once a review that changed text has ended or the page is closed for good, never while the review is open, and never without its
-// drop record; a dig made on a part a review removed is hidden at every read, with what it wrote and what was built on it, and comes back
-// when the part is put back; the copy's reads carry its review facts; each person who keeps a copy is told once per event. Debates and
-// digs are made up.
+// Migration 0271 on real PostgreSQL, on the product's own logins: a private copy's loose ends after the site's deletion. What the site keeps
+// after deleting a closed copy goes twelve months later; a run its deletion cannot take is noted and the rest is still deleted; a person
+// told of a closure keeps a mark after her own Delete, so what of hers turns up there later is taken with no new mail; no login reaches the
+// step's tables or helpers; the step applied again by its receipt changes nothing. Debates and digs are made up.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
-import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PublicDebateSchema } from "@debateai/contract";
 import {
@@ -506,8 +504,10 @@ describe("0271: what the step promises", () => {
       await expect(pool.query("SELECT 1 FROM held_copy.closure_told")).rejects.toMatchObject({ code: "42501" });
       await expect(pool.query("SELECT held_copy.site_record_expired(now())")).rejects.toMatchObject({ code: "42501" });
     }
-    const sql = await readFile(new URL("../../migrations/0271_private_copy_loose_ends.sql", import.meta.url), "utf8");
-    await database.pool.query(sql);
-    await database.pool.query(sql);
+    // Applied again as the chain applies it: migrate() replays each applied step by its receipt and postcondition, and the step's SQL never
+    // runs twice. (Its closing block pins the schema as it was at 0271, so its raw text cannot run again on a database a later step added to.)
+    await migrate(database.pool);
+    expect((await database.pool.query("SELECT count(*)::int AS steps FROM public.debateai_schema_migration WHERE name='0271_private_copy_loose_ends.sql'")).rows)
+      .toEqual([{ steps: 1 }]);
   }, 300_000);
 });

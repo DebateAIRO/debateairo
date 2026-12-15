@@ -61,8 +61,9 @@ describe("question 33 A: a dig made on someone else's public page is a card of i
       <MapList maps={[card("run-dig", "PUBLIC_DIG", "Dig: Cars pollute city air"), card("run-q", "QUESTION", "Should my town close the centre to cars?")]}
         catalog={CATALOG} locale="en" digsMax={2} />
     );
-    // The redesign (10-ask.js Ask): the question is the card's stretched link itself.
-    const cards = [...html.matchAll(/<a class="[^"]*\ba4ShelfCard\b[^"]*"[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/gu)]
+    // The redesign (10-ask.js Ask): the question is the card's stretched link itself. Its words
+    // stand in the title's own part, which holds them to two lines (V4TitleFade); they are still all of them.
+    const cards = [...html.matchAll(/<a class="[^"]*\ba4ShelfCard\b[^"]*"[^>]*href="([^"]+)"[^>]*><span class="tf" data-tf-lines="2"><span class="tfIn">([^<]+)<\/span><\/span><\/a>/gu)]
       .map((match) => [match[1], match[2]]);
     expect(cards).toEqual([["/debates/run-dig", "Dig: Cars pollute city air"], ["/debates/run-q", "Should my town close the centre to cars?"]]);
     expect(html.match(/data-shelf-public-dig/gu)).toHaveLength(1);

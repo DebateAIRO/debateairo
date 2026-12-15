@@ -1897,6 +1897,8 @@ git -C "$ART/source-reference" diff --name-only --no-renames --diff-filter=A "$O
 echo "new migrations: $(tr '\n' ' ' < "$S/new-migrations.txt")"
 echo "package files changed:"; git -C "$ART/source-reference" diff --name-only "$OREV" "$REV" -- '*package.json' dialectical-engine/pnpm-workspace.yaml dialectical-engine/pnpm-lock.yaml
 echo "gate and lifecycle files changed (A10):"; git -C "$ART/source-reference" diff --name-only "$OREV" "$REV" -- dialectical-engine/deploy/preview-gate dialectical-engine/deploy/preview-lifecycle dialectical-engine/packages/providers/ops
+# A10's gate files among them: every file under deploy/preview-gate except a guide (*.md) and the removed Amazon gate's own files, and the two gate files under packages/providers/ops.
+echo "gate files changed (A10: piece 1 when any): $(git -C "$ART/source-reference" diff --name-only "$OREV" "$REV" -- dialectical-engine/deploy/preview-gate dialectical-engine/packages/providers/ops/preview_budget_authority.py dialectical-engine/packages/providers/ops/preview_budget_helper.py | grep -vE '\.md$|/bedrock_addresses\.py$|/debateai-preview-bedrock-[a-z-]+\.(service|timer)$|/50-bedrock-gate\.conf$' | tr '\n' ' ' || true)"
 for KIND in candidate fallback; do for ROLE in api ui runner; do
   D=$RELS/auth-dev-$KIND-$LABEL-$ROLE
   [ ! -e "$D" ] || { echo "A2_NOT_DONE: $D exists"; exit 1; }
@@ -2116,17 +2118,18 @@ gate is redeployed first, as `deploy/preview-gate/v3/README.md` says, with the o
 so there was nothing to install. GATES4 checks all four installed gates instead (DeepInfra, Anthropic, Perplexity and
 NanoGPT: "The Amazon Bedrock gate: removed, and the steps every upload keeps").
 
-**What a changed gate file is.** A gate file is a file a gate runs: the two gate files
-`packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes),
-`deploy/preview-gate/v2/gate_watch.py` and the `*.py` checks under `deploy/preview-gate/v3` of an installed gate (install
-step 1 copies them into its folder), and an installed gate's unit file under `deploy/preview-gate/v3/systemd`. A guide
-(`*.md`), a lifecycle file (SB4 reviews those: `LIFE=yes`) and a file of the removed Amazon gate are not gate files,
-whatever A2's line "gate and lifecycle files changed (A10)" lists. **On the upload that removes the Amazon route** that
+**What a changed gate file is.** A gate file is any file under `deploy/preview-gate/` (v2 and v3: the gates' checks,
+watchers, unit files, timers and drop-ins) except a guide (`*.md`) and the removed Amazon gate's own files
+(`bedrock_addresses.py`, the `debateai-preview-bedrock-*` unit files and `50-bedrock-gate.conf`), and the two gate files
+`packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes). A
+lifecycle file is not one (SB4 reviews those: `LIFE=yes`). A2 prints them on its line "gate files changed (A10: piece 1
+when any)"; that line, not the longer "gate and lifecycle files changed (A10)", decides piece 1. **On the upload that removes the Amazon route** that
 line lists, under `deploy/preview-gate`, only guides and the removed gate's files: the removed gate's own guide,
 `README-nanogpt.md`, `README.md`, `bedrock_addresses.py`, the five `debateai-preview-bedrock-*` unit files and
 `debateai-preview.target.d/50-bedrock-gate.conf`; and lifecycle files under `deploy/preview-lifecycle`. No file under
-`packages/providers/ops` is among them: none of them is a file the gates run. So on that upload: no piece 1, no
-README-nanogpt.md install step 3a and no unit re-install; GATES4 prints four `this release` lines at once.
+`packages/providers/ops` is among them: none of them is a file the gates run, and A2's line "gate files changed (A10:
+piece 1 when any)" is empty. So on that upload: no piece 1, no README-nanogpt.md install step 3a and no unit re-install;
+GATES4 prints four `this release` lines at once.
 
 ### The practice (on the Mac; owner rule: before every upload)
 
@@ -3441,8 +3444,15 @@ NanoGPT), so it stops with
 `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` before the debate starts (nothing is spent). LUNAROW adds NanoGPT's row for
 Luna, printed by this commit's own code (the row BEDROCK_ENV keeps on the server), to the copy in `$P` only, and takes
 Amazon's row out when the copy holds it; the server's files do not change. The copy then holds seven addresses: the
-register's eighth reference, DeepSeek's -1017 build, is one a server's list may lack (a later reference of its
-provider: the runner's start check accepts its absence), and S-2's copy, taken from the shared files, has none for it. Save the block on the Mac, outside the
+register's eighth reference, DeepSeek's -1017 build, is a later reference of its provider, and S-2's copy, taken from
+the shared files, has none for it. `formats` accepts that (it parses the list, and a later reference may be missing),
+and so does the runner's start check. The practice's debate mode does not: it builds the API's discovery resolver,
+which wants every reference, so SB2's debate runs stop at once with `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` (nothing is
+spent) until DS1017ROW adds the -1017 row to the practice's copy. That block is in "A newer build of a seated model: the
+upload that brings it (DeepSeek's -1017)", under "The practice (DS1017ROW, on the Mac)". It is safe to run right after
+LUNAROW, the same way and in the same terminal, and twice: it puts the row right after the older build's, so NanoGPT's
+row for Luna stays last, and the copy then holds eight addresses. Only its block is needed, not that upload's
+`--line-up` file. Save the block on the Mac, outside the
 project folder (`rm -f ~/luna-row.sh; nano ~/luna-row.sh`, paste, Ctrl-O, Enter, Ctrl-X). Run it in S-6's second
 terminal, where you set `P` to S-5's folder (S-5's own terminal is busy with its `ssh -N`): after S-5's `scp`, and
 before S-6's `formats`. Run `bash ~/luna-row.sh <the full path of the dialectical-engine folder> "$P/settings.env"`.
@@ -3475,7 +3485,7 @@ second run changes nothing; the copy before is `$P/settings.env.before-luna`. Th
 `practising on this code's next version` lists the rows the next version changes and adds; they must match SB3's delta
 (the hosted-base recipe's "match"). Luna itself sits out of the practice debate unless the line-up seats it through
 NanoGPT. A new S-2 copy (for a second practice), or S-5's `scp` run again, brings the server's six-row `settings.env`
-back: run LUNAROW again after it.
+back: run LUNAROW, then DS1017ROW, again after it.
 
 **At the start of the quiet hour, before piece 1: GATESBEFORE.** Piece 1 restarts the older gates, so first it
 reads, without changing anything, what each gate's own start checks would say at that restart (the address checks of
@@ -3513,8 +3523,8 @@ What to expect: three lines `<gate>: start checks ok; state active; in flight 0;
 then `GATESBEFORE_DONE`. Nothing has changed. A calls-in-flight count above 0 means a debate runs: wait for a quieter
 moment and run it again. Any other gate named on the last line: no piece 1 yet.
 
-**Piece 1, after SB2 and before SB3, only when A2 listed a changed gate file (a file the gates run: A10, "What a
-changed gate file is"; not on the upload that removes the Amazon route): every installed gate on this release's gate
+**Piece 1, after SB2 and before SB3, only when A2 listed a changed gate file (its line "gate files changed (A10: piece 1 when any)":
+A10, "What a changed gate file is"; not on the upload that removes the Amazon route): every installed gate on this release's gate
 code.** It needs the owner's yes and a quiet hour: each gate's `status` shows `in_flight` 0. Open one root shell
 (`sudo -i`) and keep it for the whole piece. Paste each block into it in turn: a later block reads a value, such as
 `R`, that an earlier block set. (These blocks are not scripts of MAIN-SITE.md's form.) For the DeepInfra, Anthropic,
@@ -3792,24 +3802,26 @@ set -euo pipefail
 # AMAZONROWS: read-only. Every sealed register row whose value names Amazon's Luna (its reference or its model), by version and row key; only configuredProviderSet and providerFamilyMap rows may. Prints versions and row keys only.
 Q="START TRANSACTION READ ONLY; SELECT 'row ' || register_version || ' ' || row_key FROM register.register_row WHERE value_json::text LIKE '%us.openai.gpt-6-luna%' OR value_json::text LIKE '%\"preview:gpt-6-luna\"%' ORDER BY register_version, row_key; COMMIT;"
 OUT=$(psqlq "$Q" 2>&1) || { printf '%s\n' "$OUT" | cut -c1-200; echo "AMAZONROWS_NOT_DONE: the register could not be read (above): ask"; exit 1; }
-ROWS=$(grep -E '^row [0-9]+ [A-Za-z0-9_]+$' <<<"$OUT" || true)
+# Every line that starts with 'row ' counts; one that is not exactly a version and one of the two keys is another row.
+ROWS=$(grep '^row ' <<<"$OUT" || true)
 N=$(grep -c . <<<"$ROWS" || true)
 [ "$N" -ge 1 ] || { echo "AMAZONROWS_NOT_DONE: no sealed row names Amazon's Luna at all: the read did not find what the running release's versions hold: ask"; exit 1; }
-OTHER=$(grep -vE '^row [0-9]+ (configuredProviderSet|providerFamilyMap)$' <<<"$ROWS" || true)
+OTHER=$(grep -vxE 'row [0-9]+ (configuredProviderSet|providerFamilyMap)' <<<"$ROWS" | grep . || true)
 echo "sealed rows that name Amazon's Luna: $N, in versions $(sed -n 's/^row \([0-9]*\) .*/\1/p' <<<"$ROWS" | LC_ALL=C sort -un | sed -n '1p;$p' | tr '\n' ' ' | sed 's/ $//; s/ / to /')"
 echo "row keys: $(sed 's/^row [0-9]* //' <<<"$ROWS" | LC_ALL=C sort | uniq -c | awk '{ print $2 " (" $1 ")" }' | tr '\n' ' ')"
 if [ -n "$OTHER" ]; then
-  printf '%s\n' "$OTHER" | sed 's/^row \([0-9]*\) /names Amazon'"'"'s Luna: version \1, row key /'
-  F=$(sed -n '1s/^row \([0-9]*\) \(.*\)$/version \1, row key \2/p' <<<"$OTHER"); echo "AMAZONROWS_NOT_DONE: $F names Amazon's Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask"; exit 1
+  printf '%s\n' "$OTHER" | sed 's/^row \([^ ]*\) /names Amazon'"'"'s Luna: version \1, row key /'
+  F=$(sed -n '1s/^row \([^ ]*\) \(.*\)$/version \1, row key \2/p' <<<"$OTHER"); echo "AMAZONROWS_NOT_DONE: $F names Amazon's Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask"; exit 1
 fi
 echo "only configuredProviderSet and providerFamilyMap rows name Amazon's Luna"
 echo AMAZONROWS_DONE
 exit 0
 ```
 
-What to expect today: `sealed rows that name Amazon's Luna: 52, in versions 24 to 49`, `row keys:
-configuredProviderSet (26) providerFamilyMap (26)`, the `only configuredProviderSet and providerFamilyMap rows` line,
-then `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` naming a version and a row key: no yes. Nothing changed and the site is
+What to expect: on 15 December `sealed rows that name Amazon's Luna: 52, in versions 24 to 49`, `row keys:
+configuredProviderSet (26) providerFamilyMap (26)`. The number grows by two with each settings version the old release
+seals before the upload, so a larger number is expected; only the two row keys matter. Then the `only
+configuredProviderSet and providerFamilyMap rows` line and `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` naming a version and a row key: no yes. Nothing changed and the site is
 up. The code then needs a narrow tolerance for that version before this upload (ask); the lines above name every such
 row.
 
@@ -7778,8 +7790,8 @@ upload that carries them, right after DR1 and in this order: FENCEDIR (H11 step 
 SB5c (the proof copies and lines), H11 step 2 (the fence line); then BEDROCK_ENV, SB5d (when NETOPIA's logo id is first set or changes), SB5e (when SB3's `NEWNUM` names `teamFunding`) and
 MAIN-SITE.md's UNFINISHED. BEDROCK_ENV compares its
 file with the copy it takes when it runs, so it comes after the three that add lines. Last, in this order and right
-before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY and GATELIVE ("The Amazon Bedrock gate:
-removed, and the steps every upload keeps"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
+before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY, GATELIVE and AMAZONROWS ("The Amazon
+Bedrock gate: removed, and the steps every upload keeps"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
 H11 step 3's `INITIALISED` line.
 
 **How the downtime steps run.** DR2 to DR6, SWAP, the repair blocks below (DBBACK, DR4AGAIN, DR5RESUME, LATELINES,
@@ -7791,7 +7803,7 @@ is "stop and ask".
 
 **The owner's yes, fresh in the live chat right before DR2.** It names the downtime, the cold copy, the migrations by
 number (and which one is not expand-only), the publish with its delta hash, and the new commit with its release key.
-It comes after `PRECHECK_DONE`, `GATEREADY_DONE` and `GATELIVE_DONE`, and
+It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`, and
 says so. On the upload that switches the step before Start on, it also names the debate shape row in the delta (the
 start step added, nothing else), the Anthropic gate's four calls at once, and MAIN-SITE.md's count of unfinished
 sign-ups.
@@ -7865,11 +7877,11 @@ echo DR1_DONE
 
 The first release that carries NV-07 also needs H11 step 2 after this step and before DR5. On the first upload that
 carries the proof and the fence, the order after DR1 is FENCEDIR (H11 step 1), SB5c, H11 step 2, then BEDROCK_ENV, and
-SB5d when this upload needs it, then PRECHECK, GATEREADY and GATELIVE ("The order before the yes", above).
+SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE and AMAZONROWS ("The order before the yes", above).
 
 #### PRECHECK. Everything that can be read with the site up, right before the yes
 
-It only reads, and it runs right before GATEREADY and GATELIVE, after every step that writes the new release's env
+It only reads, and it runs right before GATEREADY, GATELIVE and AMAZONROWS, after every step that writes the new release's env
 files. It asks, with the site still up, what DR2 to DR6 and the way back will need: the three new env files (root's
 `0640`, no key twice) and the old release's files as SB1 copied them; the UI-to-API proof lines and copies (SB5c); the
 fence line, folder and drop-in (FENCEDIR, H11 step 2), read for the upload it is: on the first upload with the fence
@@ -7898,7 +7910,7 @@ counts, `same`, `DIFFERENT` and states, never a value or a path of a key.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# PRECHECK: read-only, right before GATEREADY, GATELIVE and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
+# PRECHECK: read-only, right before GATEREADY, GATELIVE, AMAZONROWS and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
 A=$E/api-$LABEL.env; U=$E/ui-$LABEL.env; PRF=/etc/debateai-v3-preview/ui-api-proof; FENCE=/var/lib/debateai-v3-preview/api/restore-fence/fence; PGP=/var/lib/postgresql/18
 for SVC in api ui runner; do [ -f "$E/$SVC-$LABEL.env" ] || { echo "PRECHECK_NOT_DONE: $SVC-$LABEL.env does not exist (DR1 first)"; exit 1; }; done
 BAD=''; bad() { echo "BAD ($1): $2"; case " $BAD " in *" $1 "*) ;; *) BAD="$BAD $1";; esac; }
@@ -8825,12 +8837,12 @@ fi
 put "$ART/native-plan-plan.json" || { echo "AGAINSAME_NOT_DONE: put of SB3's plan failed (the first attempt's files are in $D): ask"; exit 1; }
 cmp -s "$ART/native-plan-plan.json" "$NP" || { echo "AGAINSAME_NOT_DONE: this release's native-plan file is not SB3's plan: ask"; exit 1; }
 echo "the first attempt's files: $D; SB3's plan is in place; env files $([ "$ENVAGAIN" = yes ] && echo "moved too: DR1 next" || echo kept)"
-echo "then: PRECHECK, GATEREADY, GATELIVE, a new yes, DR2"
+echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, a new yes, DR2"
 echo AGAINSAME_DONE
 ```
 
 What to expect: the line naming the folder, the line naming what comes next, then `AGAINSAME_DONE`. The yes before
-DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE` and `GATELIVE_DONE`. SWAP of the second attempt
+DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`. SWAP of the second attempt
 says `OPERATOR_FOLDER_ALREADY_THIS_RELEASE` when rbD-B left this release's tools in place: never skip SWAP by hand.
 
 **A second attempt with a new number** (a new SB1, for example with a fixed commit) needs no AGAINSAME: it has its own

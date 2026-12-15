@@ -166,7 +166,7 @@ function lengthAst(value: unknown): CanonicalJsonAst {
   ));
 }
 
-/** The row a publisher seals (the preview kit's optional source row; the hosted file's optional member), re-checked. */
+/** The row a publisher seals (the preview kit's optional source row), re-checked. */
 export function lengthGuidancePolicyRow(policy: LengthGuidancePolicy, sourceRef: string): Readonly<{
   rowKey: typeof LENGTH_GUIDANCE_POLICY_ROW_KEY; valueJsonText: CanonicalRegisterJson; sourceRef: string;
 }> {
@@ -380,7 +380,7 @@ export function lengthGuidanceOfReceipt(receipt: LengthGuidanceReceipt): LengthG
 
 /**
  * The answer writer's and answer checker's call ceilings a boot-time eligibility check must ask (the Free answer-job
- * check, API and hosted publish): the sealed bounds, raised by the shape row's largest writer bound and by the largest
+ * check at the API's boot): the sealed bounds, raised by the shape row's largest writer bound and by the largest
  * guided allowance any plan and answer length can ask. Without either row: the sealed bounds.
  */
 export function answerJobTokenCeilings(sealed: Readonly<{ writer: number; checker: number }>,

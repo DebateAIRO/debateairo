@@ -8,6 +8,7 @@ import { Beam, CardGo, Mix, Note, Says, State, Tile, cx } from "@/components/ui/
 import { BusyMark, PendingMark } from "@/components/ui/PendingMark";
 import { shelfStateText, useMapShelf } from "@/components/v4/V4MapShelf";
 import { V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
+import { V4TitleFade } from "@/components/v4/V4TitleFade";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { contractClient } from "@/lib/contractClient";
@@ -166,6 +167,7 @@ function QuestionCard({ map, lead, catalog, locale, kept = null }: Readonly<{
 }>) {
   const working = map.state === "WORKING";
   const questionId = useId();
+  const digOn = map.kind === "PUBLIC_DIG" && map.mainQuestion !== null ? t(catalog, "v4.maps.digOn", { question: map.mainQuestion }) : null;
   return (
     <li className={cx("card", lead && "lead", "mq-card")} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}>
       {working ? <Beam /> : null}
@@ -173,15 +175,15 @@ function QuestionCard({ map, lead, catalog, locale, kept = null }: Readonly<{
         {/* Art. 50(2), the owner's "Never mark the question": the person's own question is never marked as AI text. A public dig's
             card ("Dig: {its pick}") keeps its mark, as a dig's line under a card does (who wrote the pick is not known here). */}
         <h2 className="q" dir="auto">
-          <Link className="cardLink" href={shelfCardHref(map)} id={questionId} data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined}>{map.question}<PendingMark /></Link>
+          <Link className="cardLink" href={shelfCardHref(map)} id={questionId} data-ai-generated={map.kind === "PUBLIC_DIG" ? "true" : undefined}>
+            <V4TitleFade text={map.question} lines={2}><PendingMark /></V4TitleFade>
+          </Link>
         </h2>
         {map.changed ? <span className="tag ink mq-new">{t(catalog, "v4.maps.new")}</span> : null}
         <CardGo />
       </div>
       {/* A public dig's card is marked with the question of the public debate it was made on (that page's author's own words). */}
-      {map.kind !== "PUBLIC_DIG" || map.mainQuestion === null ? null : (
-        <p className="sm t2 mq-on" dir="auto" data-shelf-dig-on="">{t(catalog, "v4.maps.digOn", { question: map.mainQuestion })}</p>
-      )}
+      {digOn === null ? null : <p className="sm t2 mq-on" dir="auto" data-shelf-dig-on=""><V4TitleFade text={digOn} lines={2} plain /></p>}
       {kept === null ? null : (
         <p className="sm t2" data-shelf-kept-off={kept.state} data-refusal-why={kept.state === "KEPT_PRIVATE" ? refusalWhyKey(kept.refusal) : undefined}>
           {keptOffLine(kept, catalog)}
@@ -225,7 +227,7 @@ function PrivateCopyCard({ entry, catalog, locale }: Readonly<{ entry: PrivateCo
         {/* The public debate's question is its author's own words, never marked as AI text. */}
         <h2 className="q" dir="auto">
           <Link className="cardLink" href={privateCopyHref(entry.public_ref)} data-private-copy-card-link="">
-            {entry.question ?? t(catalog, "v4.privateCopy.listTitle")}<PendingMark />
+            <V4TitleFade text={entry.question ?? t(catalog, "v4.privateCopy.listTitle")} lines={2}><PendingMark /></V4TitleFade>
           </Link>
         </h2>
         <CardGo />
@@ -313,7 +315,7 @@ function NotStarted({ items, locale, catalog, onPickUp, pickingUp, onDelete }: R
       <ul ref={list} className="cards mq-drafts">
         {shown.map((item, at) => (
           <li key={item.id} className="card tight mq-draft" data-saved-line="" data-saved-id={item.id}>
-            <h3 className="q" id={`${ids}-q${at}`} dir="auto" title={item.question}>{item.question}</h3>
+            <h3 className="q" id={`${ids}-q${at}`} dir="auto" title={item.question}><V4TitleFade text={item.question} lines={2} /></h3>
             <div className="mq-acts">
               <span className="sm mut">{dayOf(item.saved_at, locale)}</span>
               <span className="row g8 nowrap">

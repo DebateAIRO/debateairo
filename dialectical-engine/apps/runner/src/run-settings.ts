@@ -496,8 +496,8 @@ export async function loadRunnerVersionSettings(pool: Pool, version: number, sit
    * configured model, because the picker seats from all of them. Paid plans S4b:
    * with billing on the picker seats Free from the Free roster only, but this
    * process never reads billingPolicy (amendment A20), so it keeps the looser
-   * all-models groups; the API's boot and the hosted publish, which know billing,
-   * price Free on its own roster (`ownRosterOnly`).
+   * all-models groups; the API's boot, which knows billing, prices Free on its
+   * own roster (`ownRosterOnly`).
    *
    * Final fix wave F9 (ruling R79, owner-visible): the plan groups are the version's own PREVIEW rosters
    * (`previewPlanTierRosters(previewConfig, PLAN_TIER_ROSTERS)`: its line-up's free and premium rosters on the preview,

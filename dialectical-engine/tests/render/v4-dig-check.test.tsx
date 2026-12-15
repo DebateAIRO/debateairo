@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { V4DigCheck } from "../../apps/ui/components/v4/V4DigCheck.js";
-import { digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
+import { digCheckNothingNewReadOf, digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { mount, unmount } from "./task11-harness.js";
 
 /*
@@ -216,6 +216,17 @@ describe("every other state, in one calm sentence", () => {
     const first = { ...digCheckReadOf("CHECKING"), round: 1, rounds: [] };
     expect((await shown(clientWith([first]), "CHECKING")).querySelector("[data-dig-check]")).toBeNull();
     expect((await shown(clientWith([http(404, "RUN_NOT_FOUND")]))).innerHTML).toBe("");
+  });
+
+  it("never says \"passed the check\" of a dig that went public with nothing new to check: there was no check, and the note says where it stands", async () => {
+    for (const noteState of ["CHECKING", "ON_THE_PAGE", "KEPT_PRIVATE"] as const) {
+      const host = await shown(clientWith([digCheckNothingNewReadOf("2026-11-05T08:00:00.000Z")]), noteState);
+      expect(host.innerHTML).toBe("");
+    }
+    // A dig the check allowed still says so where the note does not already.
+    const checked = { ...digCheckNothingNewReadOf("2026-11-05T08:00:00.000Z"), rounds: [{ round: 1, verdict: "ALLOWED" as const, reason: null, recorded_at: "2026-11-05T08:00:00.000Z" }] };
+    expect((await shown(clientWith([checked]), "CHECKING")).querySelector("[data-dig-check]")!.textContent)
+      .toBe("This dig passed the check and is on the public page.See the public page");
   });
 
   it("reads the check again while a version is being checked, then says it is on the page", async () => {

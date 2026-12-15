@@ -46,8 +46,8 @@ const refusal = (code: string): TypedDomainError => new TypedDomainError(code, c
 /**
  * Boot: an owner instruction carrying a frame token, or (on the preview) a model the Anthropic gate does not review
  * or an effort off its reviewed menu, refuses the boot once, by name, never at every ask. The frame-token rule is the
- * providers' one definition (promptTextHasReservedToken, P2L final review I4), the same the hosted publisher and the
- * preview kits ask before sealing; on the hosted route an unpriced model is refused by hostedQuestionLanguageRoute.
+ * providers' one definition (promptTextHasReservedToken, P2L final review I4), the same the preview kits ask before
+ * sealing; on the hosted route an unpriced model is refused by hostedQuestionLanguageRoute.
  */
 export function assertQuestionLanguagePolicyBootable(policy: QuestionLanguagePolicy, route: QuestionLanguagePaidRoute): void {
   if (promptTextHasReservedToken(policy.instruction)) throw refusal("QUESTION_LANGUAGE_INSTRUCTION_RESERVED_TOKEN");

@@ -135,6 +135,14 @@ export function digCheckWhyKey(read: OwnDigCheck): RefusalWhyKey | null {
   return refusalWhyKey(reasons[newest.reason]);
 }
 
+/**
+ * Whether the dig went public with no AI check: the server recorded that nothing new came into it (the person typed nothing of their own
+ * and it read no web page), so its only round is NOTHING_NEW. A dig with no round yet, or with any round the check judged, is not one.
+ */
+export function wentPublicWithNoCheck(read: OwnDigCheck): boolean {
+  return read.rounds.length > 0 && read.rounds.every((round) => round.verdict === "NOTHING_NEW");
+}
+
 /** Whether the newest round is a version the person sent (round 1 is the check after the dig ran). */
 export function versionWasSent(read: OwnDigCheck): boolean {
   return read.round > 1 || read.rounds.some((round) => round.round > 1);

@@ -12,8 +12,7 @@ import type { Pool } from "pg";
  * apps/ui/app/api/[...path]/route.ts) is sized for the cap, so the schema refuses anything above 60 000 ms; below
  * 1 000 ms it refuses a deadline written in seconds. A check that cannot finish refuses the publish (fail closed).
  *
- * Code-owned: every development and hosted publication seals this row, and a hosted operator file may supersede it
- * with its own `publicationCheckPolicy` member (deploy/vps/register/README.md). The API reads it at start-up and
+ * Code-owned: every development and hosted publication seals this row. The API reads it at start-up and
  * refuses a register version without it. Until 2026-10-04 D was the exported constant PUBLICATION_CHECK_DEADLINE_MS,
  * which the source-purity law (tools/orphan-audit) refuses once it sees digit separators.
  */

@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PublicDebateSchema, type PublicDebate } from "../../packages/contract/src/index.js";
+import { ContractHttpError } from "../../packages/contract/src/client.js";
 
 /*
  * One debate page for everyone (the owner's design of 2 December): the public page's body is the map, for every reader. On a computer the
@@ -20,6 +21,8 @@ const lane = vi.hoisted(() => ({
   refresh: vi.fn(),
   readRun: vi.fn(),
   readRunAnswer: vi.fn(),
+  // The dig's own check (GET /v1/runs/{id}/dig-check): not found, so a card says what it said before that read.
+  readOwnDigCheck: vi.fn(async (): Promise<unknown> => { throw new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND", "RUN_NOT_FOUND"); }),
   digBrief: vi.fn(async (): Promise<unknown> => ({ source: "NONE" })),
   phone: false
 }));
@@ -33,6 +36,7 @@ vi.mock("@/lib/api", async (original) => ({
     digBrief: (...args: unknown[]) => lane.digBrief(...args),
     readRun: (...args: unknown[]) => lane.readRun(...args),
     readRunAnswer: (...args: unknown[]) => lane.readRunAnswer(...args),
+    readOwnDigCheck: (...args: unknown[]) => lane.readOwnDigCheck(...args),
     readPublicDebate: async () => { throw new Error("not read here"); },
     readReadingLevel: async () => ({ reading_level: "plain" }),
     saveReadingLevel: async () => ({ reading_level: "plain" })

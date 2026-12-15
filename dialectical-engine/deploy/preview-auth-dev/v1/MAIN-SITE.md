@@ -961,7 +961,10 @@ live there), with the practice guide's steps, in this order:
   `hosted-billing.json`, from which SB2's `HB_ON` line is made (run that line first, in the same terminal). Then, in S-6's second terminal,
   where you set `P` to S-5's folder: LUNAROW (the release guide's Amazon section). Expect `settings.env: 7 model
   addresses, NanoGPT's row for Luna last, the Amazon row out`, then `LUNAROW_DONE`. Without it the practice stops at once with
-  `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` (nothing is spent).
+  `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` (nothing is spent). With it, `formats` passes on those 7 addresses, but the
+  debate runs below stop the same way until DS1017ROW (the release guide's -1017 section, "The practice (DS1017ROW, on
+  the Mac)", its block only) adds DeepSeek's -1017 row: run it right after LUNAROW, in the same terminal. Expect
+  `settings.env: 8 model addresses, the newer build's right after the older one`, then `DS1017ROW_DONE`.
 - Mac: the line-up file, then `formats` with it, as SB2 says. Expect `PRACTICE_VERDICT PASS`.
 - Before each of the debate runs below: S-3 again on the server (a fresh gate status), and its copy down again, as SB2
   says.
@@ -977,7 +980,7 @@ live there), with the practice guide's steps, in this order:
 
 The practice runs on the gates' old code (piece 1 comes in part 2), with the Anthropic gate still at two calls
 at once: its runs before Start are slower, not refused. A new S-2 copy, or S-5's `scp` run again, brings the six-row
-`settings.env` back: run LUNAROW again after it. If your numbers file changes after the practice (1.7), run the
+`settings.env` back: run LUNAROW, then DS1017ROW, again after it. If your numbers file changes after the practice (1.7), run the
 practice again before SB3. A second practice has no row file, because S-7 removed the practice folder and SHAPEON
 runs only once: after S-3 and before S-5, run on the server SHAPEON's `install … /home/ubuntu/practice/shape-on.json` line again
 (the release guide's SHAPEON block), as root, after `. /root/preview-archive/rNN-names.sh`. Part 2 says what the practice proves, and what it does not ("What was tried before the
@@ -1056,10 +1059,11 @@ by hand as systemd would run them, then its state and its calls in flight. Expec
 checks ok; state active; in flight 0`, then `GATESBEFORE_DONE`. On `GATESBEFORE_NOT_DONE`, its line names the gate and
 what to do: repair it with that gate's own steps before piece 1, or ask.
 
-**3. Piece 1: the gates' new code** (server; the release guide's piece 1), only when A2 listed a changed gate file: a
-file the gates run (the release guide's A10, "What a changed gate file is"). On the upload that removes the Amazon route
-A2 lists only guides, the removed Amazon gate's files and lifecycle files, none of them a file the gates run
-(`packages/providers/ops` is unchanged): no piece 1, no README-nanogpt.md step 3a, no unit re-install.
+**3. Piece 1: the gates' new code** (server; the release guide's piece 1), only when A2 listed a changed gate file: its
+line "gate files changed (A10: piece 1 when any)" is not empty (the release guide's A10, "What a changed gate file
+is"). On the upload that removes the Amazon route A2 lists only guides, the removed Amazon gate's files and lifecycle
+files, none of them a file the gates run (`packages/providers/ops` is unchanged), and that line is empty: no piece 1,
+no README-nanogpt.md step 3a, no unit re-install.
 Before SB3, never later: from SB3 to the end of DR6 only the brakes may run (the order rules). These steps restart the
 gates and run `activate`. Have ready a quiet hour, and your yes for the gates' restarts. Then, in one root shell
 (`sudo -i`), as the release guide's piece 1 says:
@@ -1243,24 +1247,25 @@ running gate what the new API will ask it, as the new API's user, and changes no
 
 **16a. AMAZONROWS** (the release guide's Amazon section, right after GATELIVE; read-only). It reads which sealed
 register rows name Amazon's Luna. Expect `sealed rows that name Amazon's Luna: 52, in versions 24 to 49`, `row keys:
-configuredProviderSet (26) providerFamilyMap (26)`, `only configuredProviderSet and providerFamilyMap rows name
-Amazon's Luna`, then `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` (it names a version and a row key): no yes; ask.
+configuredProviderSet (26) providerFamilyMap (26)` as on 15 December: the number grows by two with each settings
+version the old release seals, so a larger number is expected (only the two row keys matter); then `only
+configuredProviderSet and providerFamilyMap rows name Amazon's Luna` and `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` (it names a version and a row key): no yes; ask.
 
 **What was tried before the downtime, and what was not.** Read this before your yes. Tried: the practice (on the
 Mac, with billing off: this code's ask and the runner's wiring on the live settings plus this code's next version, the
 new debate-shape row, and the step's calls before Start through the real DeepInfra and Anthropic gates); the Mac check
 (the tools folder, an install and a website build, every database step on an empty database, the production logins'
-roles); SB3's plan, which writes nothing; and PRECHECK, GATEREADY and GATELIVE, which read the new files, the
-database's shape and the gates as the new API will. Not tried anywhere: this release's database steps on the real data
+roles); SB3's plan, which writes nothing; and PRECHECK, GATEREADY, GATELIVE and AMAZONROWS, which read the new files,
+the database's shape, the gates as the new API will, and the sealed register rows. Not tried anywhere: this release's database steps on the real data
 (PRECHECK reads what they need, but a database function changed by hand would still surprise them); the new API's
 start stages (the stage table under step 23); the tools-folder swap (SWAP); the switch; and the pot check of the step
 before Start (does one widest debate fit each gate's daily pot), which runs only at STEPCHECK, after the upload. These meet the server for
 the first time inside the downtime. That is why every downtime step runs detached, and why the repair map exists.
 
-**17. Your yes before DR2.** Give it in the live chat, fresh, right before DR2, and only after `GATELIVE_DONE`. Besides
+**17. Your yes before DR2.** Give it in the live chat, fresh, right before DR2, and only after `AMAZONROWS_DONE`. Besides
 what the release guide's yes names (the downtime, the cold copy, the migrations, the publish with its delta hash, and
 the commit with its release key), it names:
-- `PRECHECK_DONE`, `GATEREADY_DONE` and `GATELIVE_DONE`;
+- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`;
 - the `deltaSha256` you noted (step 6), and that its `debateShapePolicy` change switches the step before Start on;
 - the Anthropic gate's calls at once after piece 1: four (or two, if POTS said `no` and you chose two);
 - the UNFINISHED count, for example "UNFINISHED: 37";
@@ -1350,7 +1355,7 @@ and WB4 (its "The way back, side by side"). What the last column names is
 | DR6, the switch refused before it wrote | the switch's line | DR6AGAIN, then fix what it names, when that is a gate service that is not running | DR6 | anything else (a gate's `activate` is no brake) |
 | DR6, the switch `bad`, or its outcome unknown | WB4's first two lines (the release guide) | WB4 with the word `drained`, then DR6TAIL | STEPCHECK, then AFTERDR6 (step 24 on) | WB4 refuses |
 | rbD-A or rbD-B | its log | none | – | always: ask. Never run rbD-B a second time |
-| a second attempt with the same number, after a way back | – | AGAINSAME (before DR2, site up) | PRECHECK, GATEREADY, GATELIVE, a new yes, DR2 | free space is short; the old release is not the current one |
+| a second attempt with the same number, after a way back | – | AGAINSAME (before DR2, site up) | PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, a new yes, DR2 | free space is short; the old release is not the current one |
 
 WB4 takes the word `drained` as its argument: save it as the step file and start it with `… /bin/bash
 /root/ms-step.sh drained` at the end of the start line.
