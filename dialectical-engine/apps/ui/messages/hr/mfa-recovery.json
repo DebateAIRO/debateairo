@@ -12,7 +12,7 @@
   "recognized.hint": "Poveznicu šaljemo samo za račune koji upotrebljavaju aplikaciju za autentifikaciju i nikada nisu imali povezan pristupni ključ ni prijavu putem usluge Google. Trebat će vam trenutačna lozinka i adresa e-pošte koju ste potvrdili.",
   "sent.title": "Provjerite svoju e-poštu.",
   "sent.description": "Ako ova adresa pripada računu koji upotrebljava aplikaciju za autentifikaciju i nikada nije imao povezan pristupni ključ ni prijavu putem usluge Google, poveznica za oporavak uskoro će stići. Vrijedi 30 minuta.",
-  "sent.hint": "Prije nego što nastavite, pripremite svoj zamjenski uređaj i aplikaciju za autentifikaciju. Vaša lozinka ostaje ista.",
+  "sent.hint": "Ako poruka e-pošte ne stigne, upotrijebite spremljeni kod za oporavak da biste ponovno pristupili računu. Ako stigne, prije nego što nastavite, pripremite svoj zamjenski uređaj i aplikaciju za autentifikaciju. Vaša lozinka ostaje ista.",
   "sent.another": "Upotrijebite drugu adresu e-pošte",
   "link.title": "Pripremite zamjenu.",
   "link.description": "Unesite svoju trenutačnu lozinku za ovu web-stranicu. Nakon što kliknete Nastavite, imate manje od pet minuta da postavite aplikaciju za autentifikaciju i spremite nove kodove za oporavak.",

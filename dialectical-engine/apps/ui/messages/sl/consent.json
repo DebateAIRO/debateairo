@@ -15,6 +15,6 @@
   "consent.policy.questions": "Vprašanja:",
   "consent.policy.acknowledge": "Prebral/-a sem ga",
   "consent.preferences.factCount": "21 elementov, vsak potreben za delovanje storitve.",
-  "consent.preferences.factNothing": "Nič tukaj ni neobvezno in nič se ne deli z nikomer drugim.",
+  "consent.preferences.factNothing": "Nič tukaj ni neobvezno in nobeden od teh elementov se ne deli z nikomer drugim.",
   "consent.preferences.lasts": "Trajanje"
 }

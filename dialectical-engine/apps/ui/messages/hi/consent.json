@@ -15,6 +15,6 @@
   "consent.policy.questions": "प्रश्न:",
   "consent.policy.acknowledge": "मैंने इसे पढ़ लिया है",
   "consent.preferences.factCount": "21 आइटम, हर एक सेवा के काम करने के लिए ज़रूरी।",
-  "consent.preferences.factNothing": "यहाँ कुछ भी वैकल्पिक नहीं है, और किसी और के साथ कुछ भी साझा नहीं किया जाता।",
+  "consent.preferences.factNothing": "यहाँ कुछ भी वैकल्पिक नहीं है, और इनमें से कोई भी आइटम किसी और के साथ साझा नहीं किया जाता।",
   "consent.preferences.lasts": "अवधि"
 }

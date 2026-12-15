@@ -15,6 +15,6 @@
   "consent.policy.questions": "Questions :",
   "consent.policy.acknowledge": "J’en ai pris connaissance",
   "consent.preferences.factCount": "21 éléments, chacun nécessaire au fonctionnement du service.",
-  "consent.preferences.factNothing": "Rien ici n’est facultatif, et rien n’est partagé avec qui que ce soit.",
+  "consent.preferences.factNothing": "Rien ici n’est facultatif, et aucun de ces éléments n’est partagé avec qui que ce soit d’autre.",
   "consent.preferences.lasts": "Durée"
 }

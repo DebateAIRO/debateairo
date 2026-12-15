@@ -12,7 +12,7 @@
   "recognized.hint": "Trimitem linkul doar conturilor care folosesc o aplicație de autentificare și cărora nu li s-a asociat niciodată o cheie de acces sau o autentificare prin Google. Veți avea nevoie de parola actuală și de o adresă de e-mail pe care ați confirmat-o.",
   "sent.title": "Verificați-vă e-mailul.",
   "sent.description": "Dacă această adresă aparține unui cont care folosește o aplicație de autentificare și căruia nu i s-a asociat niciodată o cheie de acces sau o autentificare prin Google, veți primi în curând un link de recuperare. Linkul este valabil 30 de minute.",
-  "sent.hint": "Pregătiți dispozitivul nou și aplicația de autentificare înainte de a continua. Parola rămâne aceeași.",
+  "sent.hint": "Dacă nu primiți niciun e-mail, folosiți un cod de recuperare salvat pentru a reveni în cont. Dacă îl primiți, pregătiți dispozitivul nou și aplicația de autentificare înainte de a continua. Parola rămâne aceeași.",
   "sent.another": "Folosiți altă adresă de e-mail",
   "link.title": "Pregătiți noua aplicație.",
   "link.description": "Introduceți parola dumneavoastră pentru acest site. După ce continuați, aveți cinci minute pentru a configura aplicația de autentificare și a salva codurile noi.",

@@ -15,6 +15,6 @@
   "consent.policy.questions": "Pytania:",
   "consent.policy.acknowledge": "Zapoznałem(-am) się",
   "consent.preferences.factCount": "21 elementów, każdy niezbędny do działania usługi.",
-  "consent.preferences.factNothing": "Nic tutaj nie jest opcjonalne i nic nie jest udostępniane komukolwiek innemu.",
+  "consent.preferences.factNothing": "Nic tutaj nie jest opcjonalne i żaden z tych elementów nie jest udostępniany nikomu innemu.",
   "consent.preferences.lasts": "Okres ważności"
 }

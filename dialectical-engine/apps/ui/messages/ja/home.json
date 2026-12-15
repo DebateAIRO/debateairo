@@ -36,7 +36,7 @@
   "home.verdict.contested": "僅差の結論",
   "home.verdict.unsupported": "支持なし",
   "home.verdict.split": "見解が対立",
-  "home.models.other": "{count}モデル",
+  "home.models.other": "{count}個のAIモデル",
   "home.practiceEyebrow": "複数のAI、1つのわかりやすい回答",
   "home.heroTitle": "何が持ちこたえるかがわかります。",
   "home.heroLede": "質問してください。異なる会社の複数のAIが、あらゆる角度から議論します。わかりやすい回答が得られます。",

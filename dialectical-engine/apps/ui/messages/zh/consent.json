@@ -15,6 +15,6 @@
   "consent.policy.questions": "如有疑问：",
   "consent.policy.acknowledge": "我已阅读",
   "consent.preferences.factCount": "21个项目，每一项都是服务运行所必需的。",
-  "consent.preferences.factNothing": "这里没有任何可选项，也不与任何其他方共享。",
+  "consent.preferences.factNothing": "这里没有任何可选项，并且这些项目中的任何一项都不与任何其他方共享。",
   "consent.preferences.lasts": "有效期"
 }

@@ -15,6 +15,6 @@
   "consent.policy.questions": "Pitanja:",
   "consent.policy.acknowledge": "Pročitao/la sam",
   "consent.preferences.factCount": "21 stavka, svaka potrebna za rad usluge.",
-  "consent.preferences.factNothing": "Ništa ovdje nije neobavezno i ništa se ne dijeli ni s kim drugim.",
+  "consent.preferences.factNothing": "Ništa ovdje nije neobavezno i nijedna se od ovih stavki ne dijeli ni s kim drugim.",
   "consent.preferences.lasts": "Trajanje"
 }

@@ -12,7 +12,7 @@
   "recognized.hint": "Solo enviamos el enlace a cuentas que usan una aplicación de autenticación y que nunca han tenido vinculada una clave de acceso ni un inicio de sesión con Google. Necesitará su contraseña actual y una dirección de correo electrónico que haya confirmado.",
   "sent.title": "Revise su correo electrónico.",
   "sent.description": "Si esta dirección pertenece a una cuenta que usa una aplicación de autenticación y que nunca ha tenido vinculada una clave de acceso ni un inicio de sesión con Google, pronto le llegará un enlace de recuperación. Es válido durante 30 minutos.",
-  "sent.hint": "Tenga preparados su nuevo dispositivo y la aplicación de autenticación antes de continuar. Su contraseña no cambia.",
+  "sent.hint": "Si no llega ningún correo, use un código de recuperación guardado para volver a entrar. Si llega, tenga preparados su nuevo dispositivo y la aplicación de autenticación antes de continuar. Su contraseña no cambia.",
   "sent.another": "Usar otro correo electrónico",
   "link.title": "Prepare el reemplazo.",
   "link.description": "Introduzca la contraseña actual de este sitio web. Después de pulsar « Continuar », tendrá menos de cinco minutos para configurar la aplicación de autenticación y guardar los nuevos códigos de recuperación.",

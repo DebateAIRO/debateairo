@@ -12,7 +12,7 @@
   "recognized.hint": "Nous n’envoyons le lien qu’aux comptes qui utilisent une application d’authentification et auxquels n’ont jamais été associées une clé d’accès ou une connexion Google. Il vous faudra votre mot de passe actuel et une adresse e-mail que vous avez confirmée.",
   "sent.title": "Consultez votre e-mail.",
   "sent.description": "Si cette adresse appartient à un compte qui utilise une application d’authentification et auquel n’ont jamais été associées une clé d’accès ou une connexion Google, un lien de récupération vous sera bientôt envoyé. Il reste valable 30 minutes.",
-  "sent.hint": "Préparez votre nouvel appareil et votre application d’authentification avant de continuer. Votre mot de passe reste le même.",
+  "sent.hint": "Si aucun e-mail n’arrive, utilisez un code de récupération enregistré pour retrouver l’accès à votre compte. S’il arrive, préparez votre nouvel appareil et votre application d’authentification avant de continuer. Votre mot de passe reste le même.",
   "sent.another": "Utiliser une autre adresse e-mail",
   "link.title": "Préparez votre remplacement.",
   "link.description": "Saisissez le mot de passe actuel de ce site. Après avoir cliqué sur « Continuer », vous avez moins de cinq minutes pour configurer l’application d’authentification et enregistrer de nouveaux codes de récupération.",

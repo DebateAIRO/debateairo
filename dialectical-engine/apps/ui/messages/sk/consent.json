@@ -15,6 +15,6 @@
   "consent.policy.questions": "Otázky:",
   "consent.policy.acknowledge": "Prečítal(-a) som si ich",
   "consent.preferences.factCount": "21 položiek, každá nevyhnutná na fungovanie služby.",
-  "consent.preferences.factNothing": "Nič z toho nie je voliteľné a nič sa nezdieľa s nikým iným.",
+  "consent.preferences.factNothing": "Nič z toho nie je voliteľné a žiadna z týchto položiek sa s nikým iným nezdieľa.",
   "consent.preferences.lasts": "Platnosť"
 }

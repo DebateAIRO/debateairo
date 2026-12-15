@@ -15,6 +15,6 @@
   "consent.policy.questions": "Jautājumi:",
   "consent.policy.acknowledge": "Esmu izlasījis(-usi)",
   "consent.preferences.factCount": "21 ieraksts, katrs nepieciešams, lai pakalpojums darbotos.",
-  "consent.preferences.factNothing": "Šeit nav nekā neobligāta, un nekas netiek kopīgots ar citiem.",
+  "consent.preferences.factNothing": "Šeit nav nekā neobligāta, un neviens no šiem ierakstiem netiek kopīgots ar citiem.",
   "consent.preferences.lasts": "Ilgums"
 }

@@ -15,6 +15,6 @@
   "consent.policy.questions": "Domande:",
   "consent.policy.acknowledge": "Dichiaro di averla letta",
   "consent.preferences.factCount": "21 elementi, ciascuno necessario al funzionamento del servizio.",
-  "consent.preferences.factNothing": "Qui niente è facoltativo e niente viene condiviso con altri.",
+  "consent.preferences.factNothing": "Qui niente è facoltativo, e nessuno di questi elementi viene condiviso con altri.",
   "consent.preferences.lasts": "Durata"
 }

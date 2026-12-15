@@ -15,6 +15,6 @@
   "consent.policy.questions": "Kérdések:",
   "consent.policy.acknowledge": "Elolvastam",
   "consent.preferences.factCount": "21 elem, mindegyik szükséges a szolgáltatás működéséhez.",
-  "consent.preferences.factNothing": "Itt semmi sem opcionális, és semmit sem osztunk meg másokkal.",
+  "consent.preferences.factNothing": "Itt semmi sem opcionális, és ezen elemek egyikét sem osztjuk meg senki mással.",
   "consent.preferences.lasts": "Élettartam"
 }

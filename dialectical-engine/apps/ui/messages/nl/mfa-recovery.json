@@ -12,7 +12,7 @@
   "recognized.hint": "We sturen de link alleen naar accounts die een authenticator-app gebruiken en waaraan nooit een passkey of een aanmelding via Google gekoppeld is geweest. U hebt uw huidige wachtwoord en een e-mailadres nodig dat u hebt bevestigd.",
   "sent.title": "Controleer uw e-mail.",
   "sent.description": "Als dit adres hoort bij een account dat een authenticator-app gebruikt en waaraan nooit een passkey of een aanmelding via Google gekoppeld is geweest, komt er binnenkort een herstellink aan. Die is 30 minuten geldig.",
-  "sent.hint": "Zorg dat uw nieuwe apparaat en de authenticator-app klaarliggen voordat u verdergaat. Uw wachtwoord blijft hetzelfde.",
+  "sent.hint": "Komt er geen e-mail, gebruik dan een opgeslagen herstelcode om weer binnen te komen. Komt die wel, zorg dan dat uw nieuwe apparaat en de authenticator-app klaarliggen voordat u verdergaat. Uw wachtwoord blijft hetzelfde.",
   "sent.another": "Ander e-mailadres gebruiken",
   "link.title": "Bereid de vervanging voor.",
   "link.description": "Vul uw huidige wachtwoord voor deze website in. Na Doorgaan hebt u minder dan vijf minuten om de authenticator-app in te stellen en nieuwe herstelcodes op te slaan.",

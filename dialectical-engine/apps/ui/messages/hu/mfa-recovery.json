@@ -12,7 +12,7 @@
   "recognized.hint": "A hivatkozást csak olyan fiókoknak küldjük el, amelyek hitelesítő alkalmazást használnak, és amelyekhez soha nem kapcsoltak hozzáférési kulcsot vagy Google-bejelentkezést. Szüksége lesz jelenlegi jelszavára és egy Ön által megerősített e-mail-címre.",
   "sent.title": "Ellenőrizze e-mailjeit.",
   "sent.description": "Ha ez a cím olyan fiókhoz tartozik, amely hitelesítő alkalmazást használ, és amelyhez soha nem kapcsoltak hozzáférési kulcsot vagy Google-bejelentkezést, hamarosan megérkezik a helyreállítási hivatkozás. 30 percig érvényes.",
-  "sent.hint": "A folytatás előtt készítse elő az új eszközét és a hitelesítő alkalmazást. Jelszava nem változik.",
+  "sent.hint": "Ha nem érkezik e-mail, egy elmentett helyreállítási kóddal jusson vissza a fiókjába. Ha megérkezik, a folytatás előtt készítse elő az új eszközét és a hitelesítő alkalmazást. Jelszava nem változik.",
   "sent.another": "Másik e-mail-cím használata",
   "link.title": "Készítse elő az új eszközt.",
   "link.description": "Adja meg jelenlegi jelszavát ehhez a weboldalhoz. A Folytatás gombra kattintás után kevesebb mint öt perce lesz a hitelesítő alkalmazás beállítására és az új helyreállítási kódok mentésére.",

@@ -15,6 +15,6 @@
   "consent.policy.questions": "Fragen:",
   "consent.policy.acknowledge": "Ich habe sie gelesen",
   "consent.preferences.factCount": "21 Einträge, jeder für das Funktionieren des Dienstes nötig.",
-  "consent.preferences.factNothing": "Nichts davon ist optional, und nichts wird mit anderen geteilt.",
+  "consent.preferences.factNothing": "Nichts davon ist optional, und keiner dieser Einträge wird mit anderen geteilt.",
   "consent.preferences.lasts": "Laufzeit"
 }

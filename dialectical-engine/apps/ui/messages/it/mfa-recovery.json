@@ -12,7 +12,7 @@
   "recognized.hint": "Inviamo il link solo agli account che usano un’app di autenticazione e a cui non sono mai stati collegati una passkey o un accesso con Google. Ti serviranno la password attuale e un indirizzo email che hai confermato.",
   "sent.title": "Controlla la tua email.",
   "sent.description": "Se questo indirizzo appartiene a un account che usa un’app di autenticazione e a cui non sono mai stati collegati una passkey o un accesso con Google, a breve arriverà un link di recupero. Il link è valido per 30 minuti.",
-  "sent.hint": "Prima di continuare, tieni pronti il nuovo dispositivo e l’app di autenticazione. La tua password resta la stessa.",
+  "sent.hint": "Se non arriva nessuna email, usa un codice di recupero salvato per rientrare. Se arriva, tieni pronti il nuovo dispositivo e l’app di autenticazione prima di continuare. La tua password resta la stessa.",
   "sent.another": "Usa un’altra email",
   "link.title": "Prepara il dispositivo sostitutivo.",
   "link.description": "Inserisci la password attuale di questo sito. Dopo aver premuto Continua, hai meno di cinque minuti per configurare l’app di autenticazione e salvare i nuovi codici di recupero.",

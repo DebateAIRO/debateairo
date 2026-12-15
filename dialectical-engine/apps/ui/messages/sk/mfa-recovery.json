@@ -12,7 +12,7 @@
   "recognized.hint": "Odkaz posielame iba na účty, ktoré používajú overovaciu aplikáciu a ku ktorým nikdy nebol pripojený prístupový kľúč ani prihlásenie cez Google. Budete potrebovať svoje aktuálne heslo a e-mailovú adresu, ktorú ste potvrdili.",
   "sent.title": "Skontrolujte si e-mail.",
   "sent.description": "Ak táto adresa patrí k účtu, ktorý používa overovaciu aplikáciu a ku ktorému nikdy nebol pripojený prístupový kľúč ani prihlásenie cez Google, odkaz na obnovenie čoskoro príde. Platí 30 minút.",
-  "sent.hint": "Pred pokračovaním si pripravte náhradné zariadenie a overovaciu aplikáciu. Vaše heslo zostane rovnaké.",
+  "sent.hint": "Ak e-mail nepríde, použite uložený obnovovací kód, aby ste sa dostali späť do účtu. Ak príde, pred pokračovaním si pripravte náhradné zariadenie a overovaciu aplikáciu. Vaše heslo zostane rovnaké.",
   "sent.another": "Použiť inú e-mailovú adresu",
   "link.title": "Pripravte si náhradu.",
   "link.description": "Zadajte svoje aktuálne heslo pre túto stránku. Po kliknutí na Pokračovať budete mať menej ako päť minút na nastavenie overovacej aplikácie a uloženie nových obnovovacích kódov.",

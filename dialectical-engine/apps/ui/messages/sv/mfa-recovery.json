@@ -12,7 +12,7 @@
   "recognized.hint": "Vi skickar bara länken till konton som använder en autentiseringsapp och som aldrig har haft en nyckel eller en inloggning med Google kopplad. Du behöver ditt nuvarande lösenord och en e-postadress som du har bekräftat.",
   "sent.title": "Kontrollera din e-post.",
   "sent.description": "Om den här adressen hör till ett konto som använder en autentiseringsapp och som aldrig har haft en nyckel eller en inloggning med Google kopplad kommer en återställningslänk snart. Den gäller i 30 minuter.",
-  "sent.hint": "Ha din nya enhet och autentiseringsappen redo innan du fortsätter. Ditt lösenord förblir detsamma.",
+  "sent.hint": "Om ingen e-post kommer kan du använda en sparad återställningskod för att komma in igen. Om den kommer ska du ha din nya enhet och autentiseringsappen redo innan du fortsätter. Ditt lösenord förblir detsamma.",
   "sent.another": "Använd en annan e-postadress",
   "link.title": "Förbered din ersättning.",
   "link.description": "Ange ditt nuvarande lösenord för webbplatsen. När du har tryckt på Fortsätt har du mindre än fem minuter på dig att ställa in autentiseringsappen och spara nya återställningskoder.",

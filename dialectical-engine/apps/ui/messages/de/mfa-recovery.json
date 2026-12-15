@@ -12,7 +12,7 @@
   "recognized.hint": "Wir senden den Link nur an Konten, die eine Authenticator-App nutzen und mit denen nie ein Passkey oder eine Anmeldung über Google verknüpft war. Sie benötigen Ihr aktuelles Passwort und eine E-Mail-Adresse, die Sie bestätigt haben.",
   "sent.title": "Prüfen Sie Ihre E-Mails.",
   "sent.description": "Wenn diese Adresse zu einem Konto gehört, das eine Authenticator-App nutzt und mit dem nie ein Passkey oder eine Anmeldung über Google verknüpft war, kommt in Kürze ein Wiederherstellungslink an. Er ist 30 Minuten gültig.",
-  "sent.hint": "Halten Sie Ihr Ersatzgerät und Ihre Authenticator-App bereit, bevor Sie weitermachen. Ihr Passwort bleibt gleich.",
+  "sent.hint": "Wenn keine E-Mail ankommt, verwenden Sie einen gespeicherten Wiederherstellungscode, um wieder hineinzukommen. Wenn sie ankommt, halten Sie Ihr Ersatzgerät und Ihre Authenticator-App bereit, bevor Sie weitermachen. Ihr Passwort bleibt gleich.",
   "sent.another": "Andere E-Mail-Adresse verwenden",
   "link.title": "Bereiten Sie Ihr Ersatzgerät vor.",
   "link.description": "Geben Sie Ihr aktuelles Passwort für diese Website ein. Nach „Weiter“ haben Sie weniger als fünf Minuten Zeit, um die Authenticator-App einzurichten und neue Wiederherstellungscodes zu speichern.",

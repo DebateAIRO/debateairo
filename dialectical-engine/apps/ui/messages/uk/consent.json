@@ -15,6 +15,6 @@
   "consent.policy.questions": "Запитання:",
   "consent.policy.acknowledge": "Я ознайомився(-лася)",
   "consent.preferences.factCount": "21 елемент, кожен із яких потрібен для роботи сервісу.",
-  "consent.preferences.factNothing": "Тут немає нічого необов’язкового, і нічого не передається іншим.",
+  "consent.preferences.factNothing": "Тут немає нічого необов’язкового, і жоден із цих елементів не передається іншим.",
   "consent.preferences.lasts": "Строк зберігання"
 }

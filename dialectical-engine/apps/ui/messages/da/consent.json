@@ -15,6 +15,6 @@
   "consent.policy.questions": "Spørgsmål:",
   "consent.policy.acknowledge": "Jeg har læst den",
   "consent.preferences.factCount": "21 elementer, som hver især er nødvendige, for at tjenesten virker.",
-  "consent.preferences.factNothing": "Intet her er valgfrit, og intet deles med andre.",
+  "consent.preferences.factNothing": "Intet her er valgfrit, og ingen af disse elementer deles med andre.",
   "consent.preferences.lasts": "Varighed"
 }

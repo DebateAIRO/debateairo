@@ -12,7 +12,7 @@
   "recognized.hint": "Link wysyłamy tylko do kont, które używają aplikacji uwierzytelniającej i do których nigdy nie dodano klucza dostępu ani nie połączono logowania przez Google. Będzie Ci potrzebne obecne hasło i potwierdzony przez Ciebie adres e-mail.",
   "sent.title": "Sprawdź swoją pocztę.",
   "sent.description": "Jeśli ten adres należy do konta, które używa aplikacji uwierzytelniającej i do którego nigdy nie dodano klucza dostępu ani nie połączono logowania przez Google, link do odzyskiwania wkrótce dotrze. Działa przez 30 minut.",
-  "sent.hint": "Zanim przejdziesz dalej, przygotuj nowe urządzenie i aplikację uwierzytelniającą. Hasło pozostaje takie samo.",
+  "sent.hint": "Jeśli e-mail nie dotrze, użyj zapisanego kodu odzyskiwania, aby odzyskać dostęp. Jeśli dotrze, przed przejściem dalej przygotuj nowe urządzenie i aplikację uwierzytelniającą. Hasło pozostaje takie samo.",
   "sent.another": "Użyj innego adresu e-mail",
   "link.title": "Przygotuj zamiennik.",
   "link.description": "Wpisz obecne hasło do tej strony. Po kliknięciu Kontynuuj masz mniej niż pięć minut na konfigurację aplikacji uwierzytelniającej i zapisanie nowych kodów odzyskiwania.",

@@ -15,6 +15,6 @@
   "consent.policy.questions": "Ερωτήσεις:",
   "consent.policy.acknowledge": "Την έχω διαβάσει",
   "consent.preferences.factCount": "21 στοιχεία, το καθένα απαραίτητο για να λειτουργεί η υπηρεσία.",
-  "consent.preferences.factNothing": "Τίποτα εδώ δεν είναι προαιρετικό και τίποτα δεν κοινοποιείται σε άλλους.",
+  "consent.preferences.factNothing": "Τίποτα εδώ δεν είναι προαιρετικό, και κανένα από αυτά τα στοιχεία δεν κοινοποιείται σε άλλους.",
   "consent.preferences.lasts": "Διάρκεια"
 }

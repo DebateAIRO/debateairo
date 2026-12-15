@@ -12,7 +12,7 @@
   "recognized.hint": "Saiti sūtām tikai kontiem, kuros izmanto autentifikācijas lietotni un kuriem nekad nav bijusi piesaistīta piekļuves atslēga vai pierakstīšanās ar Google. Jums būs vajadzīga pašreizējā parole un e-pasta adrese, ko esat apstiprinājuši.",
   "sent.title": "Pārbaudiet savu e-pastu.",
   "sent.description": "Ja šī adrese pieder kontam, kurā izmanto autentifikācijas lietotni un kuram nekad nav bijusi piesaistīta piekļuves atslēga vai pierakstīšanās ar Google, drīz ieradīsies atkopšanas saite. Tā darbojas 30 minūtes.",
-  "sent.hint": "Pirms turpināt, sagatavojiet jauno ierīci un autentifikācijas lietotni. Jūsu parole paliks tā pati.",
+  "sent.hint": "Ja e-pasts neienāk, izmantojiet saglabātu atkopšanas kodu, lai atgūtu piekļuvi. Ja tas ienāk, pirms turpināt, sagatavojiet jauno ierīci un autentifikācijas lietotni. Jūsu parole paliks tā pati.",
   "sent.another": "Izmantot citu e-pasta adresi",
   "link.title": "Sagatavojiet jauno ierīci.",
   "link.description": "Ievadiet savu pašreizējo paroli šai vietnei. Pēc pogas Turpināt jums ir mazāk nekā piecas minūtes, lai iestatītu autentifikācijas lietotni un saglabātu jaunus atkopšanas kodus.",

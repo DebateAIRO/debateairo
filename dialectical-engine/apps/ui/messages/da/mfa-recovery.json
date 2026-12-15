@@ -12,7 +12,7 @@
   "recognized.hint": "Vi sender kun linket til konti, der bruger en godkendelsesapp og aldrig har haft en adgangsnøgle eller et Google-login tilknyttet. Du skal bruge din nuværende adgangskode og en e-mailadresse, du har bekræftet.",
   "sent.title": "Tjek din e-mail.",
   "sent.description": "Hvis denne adresse hører til en konto, der bruger en godkendelsesapp og aldrig har haft en adgangsnøgle eller et Google-login tilknyttet, kommer et gendannelseslink snart. Det virker i 30 minutter.",
-  "sent.hint": "Hav din nye enhed og godkendelsesappen klar, før du fortsætter. Din adgangskode forbliver den samme.",
+  "sent.hint": "Hvis der ikke kommer nogen e-mail, så brug en gemt gendannelseskode for at komme ind igen. Hvis den kommer, så hav din nye enhed og godkendelsesappen klar, før du fortsætter. Din adgangskode forbliver den samme.",
   "sent.another": "Brug en anden e-mail",
   "link.title": "Forbered din erstatning.",
   "link.description": "Indtast din nuværende adgangskode til denne hjemmeside. Når du har trykket på Fortsæt, har du under fem minutter til at opsætte godkendelsesappen og gemme nye gendannelseskoder.",

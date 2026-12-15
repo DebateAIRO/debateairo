@@ -15,6 +15,6 @@
   "consent.policy.questions": "Preguntas:",
   "consent.policy.acknowledge": "Confirmo que la he leído",
   "consent.preferences.factCount": "21 elementos, cada uno necesario para que el servicio funcione.",
-  "consent.preferences.factNothing": "Nada de esto es opcional y nada se comparte con nadie más.",
+  "consent.preferences.factNothing": "Nada de esto es opcional, y ninguno de estos elementos se comparte con nadie más.",
   "consent.preferences.lasts": "Duración"
 }
