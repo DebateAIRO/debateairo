@@ -215,7 +215,7 @@ describe("what the report's PDF prints", () => {
     expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
   }, 120_000);
 
-  it("0260: an answer served not checked says so under the answer in place of the reservation line, in English in every language but Romanian until approved", async () => {
+  it("0260: an answer served not checked says so under the answer in place of the reservation line, in the reader's language", async () => {
     const LINE = "A second AI could not check this answer.";
     const marked = buildInvestigationReportPdfModel({ question: "Q?", catalogs: english,
       version: versionWith(words, { state: "READY_WITH_RESERVATION", answer_not_checked: true }) });
@@ -224,7 +224,8 @@ describe("what the report's PDF prints", () => {
     expect(texts.indexOf(LINE)).toBe(texts.indexOf(words.answer) + 1);
     expect(texts).not.toContain("Parts of this summary could not be fully double-checked.");
     expect(buildInvestigationReportPdfModel({ question: "Q?", catalogs: await catalogsOf("de"),
-      version: versionWith(words, { state: "READY_WITH_RESERVATION", answer_not_checked: true }) }).pointsTo.reservation).toBe(LINE);
+      version: versionWith(words, { state: "READY_WITH_RESERVATION", answer_not_checked: true }) }).pointsTo.reservation)
+      .toBe("Ein zweites KI-Modell konnte diese Antwort nicht überprüfen.");
     expect(buildInvestigationReportPdfModel({ question: "Q?", catalogs: await catalogsOf("ro"),
       version: versionWith(words, { state: "READY_WITH_RESERVATION", answer_not_checked: true }) }).pointsTo.reservation)
       .toBe("Un al doilea model AI nu a putut verifica acest răspuns.");

@@ -1138,7 +1138,7 @@
   "v4.digCheck.error.NO_PROPOSAL": "Această versiune nu mai poate fi trimisă, deoarece răspunsul verificării s-a schimbat. Pagina afișează acum situația cea mai recentă.",
   "v4.digCheck.error.ALREADY_SENT": "Pentru aceasta a fost deja trimisă o versiune. Pagina arată acum în ce stadiu se află.",
   "v4.digCheck.error.NOT_SAVED": "Versiunea dumneavoastră nu a putut fi salvată, așa că nu s-a trimis nimic. Vă rugăm să încercați din nou peste câteva momente.",
-  "v4.digCheck.error.NOT_FOUND": "Nu mai puteți modifica și retrimite această aprofundare.",
+  "v4.digCheck.error.NOT_FOUND": "Această aprofundare nu mai poate fi modificată și trimisă din nou.",
   "v4.digCheck.error.TOO_MANY": "Prea multe trimiteri într-un timp scurt. Așteptați un minut, apoi trimiteți din nou.",
   "v4.digCheck.error.NOT_CONFIRMED": "Nu am putut confirma că versiunea dumneavoastră a fost trimisă. Cuvintele dumneavoastră sunt păstrate aici. Trimiteți din nou; dacă a fost deja trimisă, pagina vă va spune.",
   "v4.digCheck.error.SIGNED_OUT": "Sesiunea dumneavoastră s-a încheiat, așa că nu s-a trimis nimic. Cuvintele dumneavoastră sunt păstrate aici. Autentificați-vă din nou într-o filă nouă, apoi trimiteți din nou.",
