@@ -271,7 +271,7 @@ describe("the stylesheet of a title held to its lines", () => {
   it("opens the page's title to the height of its words, without the fade; prints it whole", () => {
     expect(app).toMatch(/\n\.tfHead \.tf\[data-tf-open\]\{max-height:var\(--tf-full,none\);-webkit-mask-image:none;mask-image:none\}/);
     expect(app).toMatch(/\n\.tfRing:focus-visible\{outline:2px solid var\(--pro\);outline-offset:2px\}/);
-    expect(app).toMatch(/@media print\{\.tf,\.tf\[data-tf-clipped\]\{max-height:none;-webkit-mask-image:none;mask-image:none\}/);
+    expect(app).toMatch(/@media print\{\.tf,\.tf\[data-tf-clipped\],\.tfHead \.tf\[data-tf-open\]\{max-height:none;-webkit-mask-image:none;mask-image:none\}/);
   });
 
   it("for reduced motion the page title opens at once: the rule that stops its slide is the very rule that sets it, so it weighs as much and wins by coming later", () => {
@@ -282,6 +282,17 @@ describe("the stylesheet of a title held to its lines", () => {
     const stops = [...still[1]!.matchAll(/\n\s*([^{}\n]+)\{transition:none\}/g)].flatMap((found) => found[1]!.split(","));
     expect(stops).toContain(".tfHead[data-tf-more] .tf");
     expect(still.index).toBeGreaterThan(app.indexOf("\n.tfHead[data-tf-more] .tf{"));
+  });
+
+  it("prints every title whole, an opened page title too: the print rule names each rule that holds a title's height, so it weighs as much and wins by coming later", () => {
+    // Outside print, an opened page title is as tall as it was measured on screen: printed in a narrower column, its last lines
+    // would be cut. A lighter print rule (".tf[data-tf-clipped]") would lose to it.
+    const print = /@media print\{([^{]+)\{max-height:none;-webkit-mask-image:none;mask-image:none\}/.exec(app)!;
+    const printed = print[1]!.split(",");
+    const screen = app.slice(0, print.index);
+    const holds = [...screen.matchAll(/\n([^{}\n]*\.tf\b[^{}\n]*)\{[^}]*max-height:[^}]*\}/g)].map((found) => found[1]!);
+    expect(holds).toEqual([".tf", ".tfHead .tf[data-tf-open]"]);
+    for (const selector of holds) expect(printed, selector).toContain(selector);
   });
 
   it("the old cuts with dots are gone from the lists, and the keyboard still shows a question not started yet whole", () => {

@@ -97,7 +97,7 @@ svg{flex:none}
 .tfRing[aria-expanded="true"] .tfWhole{stroke-dashoffset:0}
 .tfRing[aria-expanded="true"] .tfArc{opacity:0}
 .tfRing[aria-expanded="true"] > .ic{transform:rotate(180deg)}
-@media print{.tf,.tf[data-tf-clipped]{max-height:none;-webkit-mask-image:none;mask-image:none}.tfRing{display:none}.tfHead[data-tf-more] > :first-child{padding-inline-end:0}}
+@media print{.tf,.tf[data-tf-clipped],.tfHead .tf[data-tf-open]{max-height:none;-webkit-mask-image:none;mask-image:none}.tfRing{display:none}.tfHead[data-tf-more] > :first-child{padding-inline-end:0}}
 .lead:not(.card){font-size:1.125rem;line-height:1.5;color:var(--text-2)}
 .sm{font-size:.875rem;line-height:1.45}
 .t2{color:var(--text-2)}
