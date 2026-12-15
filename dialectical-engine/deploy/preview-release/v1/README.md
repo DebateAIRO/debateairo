@@ -3422,10 +3422,13 @@ from the shared `runner.env` and `api.env`, which no release has read since the 
 `<service>-<label>.env`); S-2 rewrites the two values that differ (the version and the line-up part), and the copy
 lists six model addresses. Whether it names the web search socket (`perplexity_budget_socket`) is read in the copy
 itself: the start step's Plus run of SB2 runs only when the practice's own `settings.env` names it. The practice runs
-this code's next register, which lists seven (Luna once, through NanoGPT), so it stops with
+this code's next register, which lists eight references (seven models: GLM under two references, Luna once, through
+NanoGPT), so it stops with
 `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` before the debate starts (nothing is spent). LUNAROW adds NanoGPT's row for
 Luna, printed by this commit's own code (the row BEDROCK_ENV keeps on the server), to the copy in `$P` only, and takes
-Amazon's row out when the copy holds it; the server's files do not change. Save the block on the Mac, outside the
+Amazon's row out when the copy holds it; the server's files do not change. The copy then holds seven addresses: the
+register's eighth reference, DeepSeek's -1017 build, is one a server's list may lack (a later reference of its
+provider: the runner's start check accepts its absence), and S-2's copy, taken from the shared files, has none for it. Save the block on the Mac, outside the
 project folder (`rm -f ~/luna-row.sh; nano ~/luna-row.sh`, paste, Ctrl-O, Enter, Ctrl-X). Run it in S-6's second
 terminal, where you set `P` to S-5's folder (S-5's own terminal is busy with its `ssh -N`): after S-5's `scp`, and
 before S-6's `formats`. Run `bash ~/luna-row.sh <the full path of the dialectical-engine folder> "$P/settings.env"`.
@@ -3614,9 +3617,9 @@ done
 echo BEDROCK_ENV_DONE
 ```
 
-What to expect: each of the two lines says `7 model addresses, the Amazon socket out, Luna's Amazon address out, the
-NanoGPT socket named` (8 once DS1017_ENV has run, as on today's server: "A newer build of a seated model: the upload
-that brings it"), then `BEDROCK_ENV_DONE`. Run it once; a second run changes nothing in the files and keeps one more copy. After a
+What to expect: each of the two lines says `8 model addresses, the Amazon socket out, Luna's Amazon address out, the
+NanoGPT socket named` on today's server, whose files hold DeepSeek's -1017 row ("A newer build of a seated model: the
+upload that brings it"; 7 on a server whose files do not hold it yet), then `BEDROCK_ENV_DONE`. Run it once; a second run changes nothing in the files and keeps one more copy. After a
 `BEDROCK_ENV_NOT_DONE`, ask; never put a kept copy back by hand: a copy taken before a later step's line would take
 that line out again.
 
@@ -3670,10 +3673,10 @@ exit 0
 ```
 
 What to expect: four gate lines `<gate> gate: code this release; state active; window open true`, two lines
-`<service>-<LABEL>.env: 7 model addresses; Luna's Amazon address out; the Amazon socket out; NanoGPT's Luna address
-there; the NanoGPT socket named; this release's start check of the addresses: accepted 7`, then `GATEREADY_DONE` (8 and
-`accepted 8` once DS1017_ENV has run, as on today's server: "A newer build of a seated model: the upload that brings
-it"). On
+`<service>-<LABEL>.env: 8 model addresses; Luna's Amazon address out; the Amazon socket out; NanoGPT's Luna address
+there; the NanoGPT socket named; this release's start check of the addresses: accepted 8`, then `GATEREADY_DONE` (7 and
+`accepted 7` on a server whose files do not hold DeepSeek's -1017 row yet: "A newer build of a seated model: the upload
+that brings it"). On
 `GATEREADY_NOT_DONE` the last line names what is missing, and each `MISSING` line above it says which gate or file.
 Nothing has changed and the site is up. GATEREADY runs inside the window from SB3 to the switch, where piece 1 never
 runs, so what you may do depends on the name:
@@ -3696,7 +3699,7 @@ naming `gates`, and `GATE_FILES_UNREADABLE` when a folder or GO is missing), and
 model addresses, run by this release's code (`PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` and the reviewed rows). It asks
 for the Perplexity gate too, which this release's tools do not list. Three things it cannot check; DR5 and DR6 do:
 - The register version DR5 publishes is the one the new services compare the addresses with. GATEREADY compares them
-  with the seven models this code publishes, which SB3's delta showed.
+  with the eight references (seven models) this code publishes, which SB3's delta showed.
 - The switch's live check asks each gate, as the new API's user, which models it serves. It needs the new release
   pinned (DR5) and its tools in place. GATELIVE (below) asks the running gates the same way before the downtime, but it
   cannot check the models against the new version, which is published only at DR5.
