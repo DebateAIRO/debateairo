@@ -8,8 +8,8 @@ import { V4DigUndoHost } from "@/components/v4/V4DigUndo";
 import { Beam, I, State } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import {
-  newWordMarks, progressSettled, publicDigAnchor, publicPathAnchor, readPublicDigProgress, stopsReached,
-  type PublicDigProgress, type PublicDigStarted, type PublicDigSuggestion
+  newWordMarks, progressSettled, publicDigAnchor, publicPathAnchor, readPublicDigCheckStop, readPublicDigProgress, secondStopNeedsCheckRead, stopsReached,
+  type PublicDigCheckStop, type PublicDigProgress, type PublicDigStarted, type PublicDigSuggestion
 } from "@/lib/v4/publicDig";
 import type { WaitState } from "@/lib/v4/stateWords";
 import { V4WaitCard } from "./V4WaitCard";
@@ -24,7 +24,7 @@ import { DIG_MODES, type DigMode } from "@/lib/v4/types";
  *    and opens their result on the page instead. After the Undo window the person stays on the page: a card under the
  *    path says the dig is running, with "Open it". Nothing moves on the page while they wait: the card is read again when
  *    the person comes back to the page (it shows again in the same tab), and then shows the two stops, "Dig done" and
- *    "Checked" ("No check needed" instead, for a dig the server says went public with nothing new to check), and one outcome:on the public page (before and after, new words underlined, "See it on the page", which
+ *    "Checked" ("No check needed" instead, for a dig the server says went public with nothing new to check), and one outcome: on the public page (before and after, new words underlined, "See it on the page", which
  *    glows the path once), "Kept with you: the public page is unchanged." in grey, or "Confirmed: the answer holds."
  *  - journey-f2: a dig being looked into has the map's one look for that (hatched paper, one slow pulse ring), never a
  *    dashed card; a settled one is a plain card.
@@ -147,8 +147,8 @@ function BeforeAfter({ before, after, catalog }: Readonly<{ before: string; afte
   );
 }
 
-function Stops({ progress, catalog }: Readonly<{ progress: PublicDigProgress | null; catalog: MessageCatalog }>) {
-  const reached = stopsReached(progress);
+function Stops({ progress, check, catalog }: Readonly<{ progress: PublicDigProgress | null; check: PublicDigCheckStop | null; catalog: MessageCatalog }>) {
+  const reached = stopsReached(progress, check);
   const stop = (key: string, done: boolean) => (
     <li data-reached={done ? "true" : "false"} data-public-dig-stop>
       <State kind={done ? "done" : "wait"}>
@@ -165,7 +165,7 @@ function Stops({ progress, catalog }: Readonly<{ progress: PublicDigProgress | n
         <li data-reached="true" data-public-dig-stop data-public-dig-no-check="">
           <State kind="done">{t(catalog, "v4.public.digCard.stopNoCheck")}</State>
         </li>
-      ) : stop("v4.public.digCard.stopChecked", reached.checked)}
+      ) : reached.checkUnread === true ? null : stop("v4.public.digCard.stopChecked", reached.checked)}
     </ol>
   );
 }
@@ -174,7 +174,10 @@ const LOOKING: WaitState = Object.freeze({ kind: "LOOKING" });
 
 /**
  * public-d2 A: the card under the path for one dig this visit started. It reads the dig's own run when it appears and
- * when the person comes back to the page, until there is an outcome; nothing else moves it.
+ * when the person comes back to the page, until there is an outcome; nothing else moves it. Once the outcome says the dig
+ * went on the page, its own check is read for the second stop: the outcome and "Dig done" show at once, and the second
+ * stop is left out until that read answers. A read that fails is made again when the person comes back, and only that
+ * read: the outcome shown is not read again.
  */
 export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   dig: PublicDigStarted; openHref: string; catalog: MessageCatalog; locale: string;
@@ -182,15 +185,27 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   const router = useRouter();
   const leadTo = useContext(PublicPathLeadContext);
   const [progress, setProgress] = useState<PublicDigProgress | null>(null);
+  /** What the dig's own check read said for the second stop; null until it answers. */
+  const [check, setCheck] = useState<PublicDigCheckStop | null>(null);
   const settled = progressSettled(progress);
+  // Something is still to be read: the outcome, or, with the outcome settled, the second stop's check read.
+  const listening = !settled || (secondStopNeedsCheckRead(progress) && check === null);
+  const readCheck = useCallback(() => {
+    void readPublicDigCheckStop(dig.childRunId).then(setCheck, () => undefined);
+  }, [dig.childRunId]);
   const read = useCallback(() => {
-    void readPublicDigProgress(dig.childRunId, dig.before).then(setProgress, () => undefined);
-  }, [dig.childRunId, dig.before]);
+    void readPublicDigProgress(dig.childRunId, dig.before).then((next) => {
+      setProgress(next);
+      if (secondStopNeedsCheckRead(next)) readCheck();
+    }, () => undefined);
+  }, [dig.childRunId, dig.before, readCheck]);
   useEffect(() => {
-    if (dig.notJoined || settled) return;
-    read();
+    if (dig.notJoined || !listening) return;
+    // Settled: the read that settled it already asked for the check, so nothing is read now; coming back reads the check alone.
+    if (!settled) read();
+    const again = settled ? readCheck : read;
     const back = (): void => {
-      if (document.visibilityState === "visible") read();
+      if (document.visibilityState === "visible") again();
     };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("pageshow", back);
@@ -198,7 +213,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("pageshow", back);
     };
-  }, [dig.notJoined, settled, read]);
+  }, [dig.notJoined, listening, settled, read, readCheck]);
   const openIt = <Link className="link" href={openHref}>{t(catalog, "v4.public.dig.openIt")}</Link>;
   if (dig.notJoined) {
     // public-f10: it runs as the person's own private debate; the page is unchanged. A calm note on the blue tint (we tell), never the red box.
@@ -266,10 +281,10 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       </p>
       {runningWait !== null ? (
         <V4WaitCard variant="inline" state={runningWait} startedAt={dig.startedAt} catalog={catalog} locale={locale}>
-          <Stops progress={progress} catalog={catalog} />
+          <Stops progress={progress} check={check} catalog={catalog} />
           <p className="sm t2" data-public-dig-result-here="">{t(catalog, "v4.public.digCard.resultShowsHere")}</p>
         </V4WaitCard>
-      ) : <Stops progress={progress} catalog={catalog} />}
+      ) : <Stops progress={progress} check={check} catalog={catalog} />}
       {/* The review of 9 Nov: the outcome's status line stays in place from the start, empty while the dig runs, so the outcome is
           read out when it comes (a status line that appears already filled is often not). */}
       <div role="status" data-public-dig-outcome="">{outcome}</div>

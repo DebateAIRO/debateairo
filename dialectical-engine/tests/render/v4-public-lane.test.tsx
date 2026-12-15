@@ -1390,17 +1390,19 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
       expect([...card.querySelectorAll("ins")].map((mark) => mark.textContent)).toEqual(["Rural lines too."]);
     });
 
-    it("a check read that fails keeps what the card shows, and the card reads again when the person comes back", async () => {
+    it("a check read that fails holds back only the second stop: the outcome and \"Dig done\" show at once; coming back reads the check again", async () => {
       await startDig();
       settledOnPage();
       lane.readOwnDigCheck = vi.fn(async () => { throw new ContractHttpError("SERVER_FAILURE", 503, "UNAVAILABLE", "UNAVAILABLE"); });
       await comesBack();
-      expect(host!.querySelector("[data-public-dig-card]")!.getAttribute("data-public-dig-card")).toBe("RUNNING");
+      let card = host!.querySelector("[data-public-dig-card]")!;
+      expect(card.getAttribute("data-public-dig-card")).toBe("ON_THE_PAGE");
+      expect(card.querySelector("[data-public-dig-outcome]")!.textContent).toContain(V4["v4.public.digCard.onPage"]);
+      expect(stops(card)).toEqual([{ reached: "true", shown: "Dig done", read: "Dig done · done" }]);
       lane.readOwnDigCheck = vi.fn(async () => digCheckNothingNewReadOf("2026-11-05T08:00:00.000Z"));
       await comesBack();
-      const card = host!.querySelector("[data-public-dig-card]")!;
-      expect(card.getAttribute("data-public-dig-card")).toBe("ON_THE_PAGE");
-      expect(card.querySelector("[data-public-dig-no-check]")).not.toBeNull();
+      card = host!.querySelector("[data-public-dig-card]")!;
+      expect(stops(card)).toEqual([{ reached: "true", shown: "Dig done", read: "Dig done · done" }, { reached: "true", shown: "No check needed", read: "No check needed" }]);
     });
   });
 

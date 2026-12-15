@@ -4,7 +4,7 @@ import { PublicDebateSchema, type Answer, type RunProjection } from "../../packa
 import { ContractHttpError } from "../../packages/contract/src/client.js";
 import {
   newWordMarks, progressOfAnswer, progressSettled, publicDigAnchor, publicDigParentKey, publicDigShare, publicPathAnchor, publicSuggestionsFor,
-  readPublicDigProgress, stopsReached, waitingPublicDig, withNoCheck, type PublicDigProgress
+  readPublicDigCheckStop, readPublicDigProgress, secondStopNeedsCheckRead, stopsReached, waitingPublicDig, type PublicDigProgress
 } from "../../apps/ui/lib/v4/publicDig.js";
 import { wentPublicWithNoCheck } from "../../apps/ui/lib/v4/digCheck.js";
 import { digCheckNothingNewReadOf, digCheckReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
@@ -65,11 +65,11 @@ describe("what became of a started dig: the card's two stops and one outcome (pu
   });
 
   it("the stops: none while running or failed, the dig once checking, both once there is an outcome", () => {
-    expect(stopsReached(null)).toEqual({ dug: false, checked: false });
-    expect(stopsReached({ kind: "RUNNING", wait: { kind: "LOOKING" } })).toEqual({ dug: false, checked: false });
-    expect(stopsReached({ kind: "FAILED" })).toEqual({ dug: false, checked: false });
-    expect(stopsReached({ kind: "CHECKING" })).toEqual({ dug: true, checked: false });
-    for (const kind of ["CONFIRMED", "KEPT_PRIVATE", "REMOVED"] as const) expect(stopsReached({ kind })).toEqual({ dug: true, checked: true });
+    expect(stopsReached(null, "CHECKED")).toEqual({ dug: false, checked: false });
+    expect(stopsReached({ kind: "RUNNING", wait: { kind: "LOOKING" } }, "CHECKED")).toEqual({ dug: false, checked: false });
+    expect(stopsReached({ kind: "FAILED" }, "CHECKED")).toEqual({ dug: false, checked: false });
+    expect(stopsReached({ kind: "CHECKING" }, "CHECKED")).toEqual({ dug: true, checked: false });
+    for (const kind of ["CONFIRMED", "KEPT_PRIVATE", "REMOVED"] as const) expect(stopsReached({ kind }, "CHECKED")).toEqual({ dug: true, checked: true });
     expect(progressSettled({ kind: "CHECKING" })).toBe(false);
     expect(progressSettled({ kind: "CONFIRMED" })).toBe(true);
     expect(progressSettled(null)).toBe(false);
@@ -80,7 +80,7 @@ describe("what became of a started dig: the card's two stops and one outcome (pu
     expect(progressOfAnswer(answerWith({ public_ref: PUBLIC_REF, state: "NOT_FINISHED" }), BEFORE)).toEqual({ kind: "NOT_FINISHED" });
     expect(progressSettled({ kind: "DELAYED" })).toBe(false);
     expect(progressSettled({ kind: "NOT_FINISHED" })).toBe(true);
-    for (const kind of ["DELAYED", "NOT_FINISHED"] as const) expect(stopsReached({ kind })).toEqual({ dug: true, checked: false });
+    for (const kind of ["DELAYED", "NOT_FINISHED"] as const) expect(stopsReached({ kind }, "CHECKED")).toEqual({ dug: true, checked: false });
   });
 
   it("reads the dig's own run, then its answer once settled; a run that is gone or failed did not finish; an unreachable server throws", async () => {
@@ -104,9 +104,9 @@ describe("a dig that needed no check: its second stop reads \"No check needed\""
   const NOTHING_NEW = digCheckNothingNewReadOf("2026-11-05T08:00:00.000Z");
   const NOT_DECIDED = digCheckNothingNewReadOf(null);
   const ALLOWED = { ...NOTHING_NEW, rounds: [{ round: 1, verdict: "ALLOWED" as const, reason: null, recorded_at: "2026-11-05T08:00:00.000Z" }] };
-  const AFTER_VERDICT = [{ kind: "ON_THE_PAGE", after: "New." }, { kind: "ON_THE_PAGE", after: null }, { kind: "CONFIRMED" }, { kind: "REMOVED" },
+  const FROM_CHECK_READ = [{ kind: "ON_THE_PAGE", after: "New." }, { kind: "ON_THE_PAGE", after: null }, { kind: "CONFIRMED" }, { kind: "REMOVED" },
     { kind: "KEPT_BY_REVIEW" }, { kind: "OFF_FOR_REVIEW" }] as const satisfies readonly PublicDigProgress[];
-  const BEFORE_VERDICT_OR_REFUSED = [{ kind: "RUNNING", wait: { kind: "LOOKING" } }, { kind: "CHECKING" }, { kind: "DELAYED" }, { kind: "NOT_FINISHED" },
+  const NOT_FROM_CHECK_READ = [{ kind: "RUNNING", wait: { kind: "LOOKING" } }, { kind: "CHECKING" }, { kind: "DELAYED" }, { kind: "NOT_FINISHED" },
     { kind: "FAILED" }, { kind: "KEPT_PRIVATE" }] as const satisfies readonly PublicDigProgress[];
 
   it("is a dig whose only round the server recorded as NOTHING_NEW; any round the check judged, or none yet, is not", () => {
@@ -116,53 +116,49 @@ describe("a dig that needed no check: its second stop reads \"No check needed\""
     for (const scene of ["REFUSED", "ON_THE_PAGE", "UNAVAILABLE", "CHECKING"] as const) expect(wentPublicWithNoCheck(digCheckReadOf(scene))).toBe(false);
   });
 
-  it("marks only the kinds a dig reaches after the verdict let it on the page, and only when the check's read says nothing new came in", () => {
-    for (const progress of AFTER_VERDICT) {
-      expect(withNoCheck(progress, NOTHING_NEW)).toEqual({ ...progress, noCheck: true });
-      expect(withNoCheck(progress, ALLOWED)).toBe(progress);
-      expect(withNoCheck(progress, NOT_DECIDED)).toBe(progress);
-      expect(withNoCheck(progress, null)).toBe(progress);
+  it("the stops in every state, for every answer of the check read: a checked dig's are as before; until the read answers, no second stop", () => {
+    expect(secondStopNeedsCheckRead(null)).toBe(false);
+    for (const progress of FROM_CHECK_READ) {
+      expect(secondStopNeedsCheckRead(progress)).toBe(true);
+      expect(stopsReached(progress, "CHECKED")).toEqual({ dug: true, checked: true });
+      expect(stopsReached(progress, "NO_CHECK")).toEqual({ dug: true, checked: false, noCheck: true });
+      expect(stopsReached(progress, null)).toEqual({ dug: true, checked: false, checkUnread: true });
     }
-    for (const progress of BEFORE_VERDICT_OR_REFUSED) expect(withNoCheck(progress, NOTHING_NEW)).toBe(progress);
+    // Before the verdict, or kept private: the check read is not made and changes nothing; these are as before.
+    for (const check of ["CHECKED", "NO_CHECK", null] as const) {
+      expect(stopsReached(null, check)).toEqual({ dug: false, checked: false });
+      for (const progress of NOT_FROM_CHECK_READ) {
+        expect(secondStopNeedsCheckRead(progress)).toBe(false);
+        const before = progress.kind === "RUNNING" || progress.kind === "FAILED" ? { dug: false, checked: false }
+          : progress.kind === "KEPT_PRIVATE" ? { dug: true, checked: true } : { dug: true, checked: false };
+        expect(stopsReached(progress, check)).toEqual(before);
+      }
+    }
   });
 
-  it("the stops in every state: a checked dig's are as before; a dig that needed no check passes its second stop and was never checked", () => {
-    for (const progress of AFTER_VERDICT) {
-      expect(stopsReached(progress)).toEqual({ dug: true, checked: true });
-      expect(stopsReached(withNoCheck(progress, NOTHING_NEW))).toEqual({ dug: true, checked: false, noCheck: true });
-    }
-    // Before the verdict, nothing can say yet that the dig will need no check: these are as before.
-    expect(stopsReached(null)).toEqual({ dug: false, checked: false });
-    expect(stopsReached({ kind: "RUNNING", wait: { kind: "LOOKING" } })).toEqual({ dug: false, checked: false });
-    expect(stopsReached({ kind: "FAILED" })).toEqual({ dug: false, checked: false });
-    for (const kind of ["CHECKING", "DELAYED", "NOT_FINISHED"] as const) expect(stopsReached({ kind })).toEqual({ dug: true, checked: false });
-    expect(stopsReached({ kind: "KEPT_PRIVATE" })).toEqual({ dug: true, checked: true });
-    // Settled or not is the same for both kinds of dig.
-    for (const progress of AFTER_VERDICT) expect(progressSettled(withNoCheck(progress, NOTHING_NEW))).toBe(progressSettled(progress));
-  });
-
-  it("reads the dig's own check once its answer says it went on the page; not found is as before; any other failure throws", async () => {
-    const run = async (): Promise<RunProjection> => ({ state: "SETTLED", hold_until: null } as unknown as RunProjection);
-    const after = "Free fares for everyone: partly held, also in small towns.";
-    const onPage = async (): Promise<Answer> => answerWith({ public_ref: PUBLIC_REF, state: "ON_THE_PAGE", rewrite: { line: after, summary: "s", fate: "PARTLY_HELD", what_changed: ["x"] } });
-    const client = (answer: () => Promise<Answer>, check: () => Promise<unknown>) => {
+  it("the check read: NO_CHECK for nothing new, CHECKED for any other read and for not found; any other failure throws", async () => {
+    const reading = (check: () => Promise<unknown>) => {
       const readOwnDigCheck = vi.fn(check);
-      return { client: { readRun: run, readRunAnswer: answer, readOwnDigCheck } as Loose, readOwnDigCheck };
+      return { client: { readOwnDigCheck } as Loose, readOwnDigCheck };
     };
-    const noCheck = client(onPage, async () => NOTHING_NEW);
-    expect(await readPublicDigProgress("r", BEFORE, noCheck.client)).toEqual({ kind: "ON_THE_PAGE", after, noCheck: true });
+    const noCheck = reading(async () => NOTHING_NEW);
+    expect(await readPublicDigCheckStop("r", noCheck.client)).toBe("NO_CHECK");
     expect(noCheck.readOwnDigCheck).toHaveBeenCalledWith("r");
-    expect(await readPublicDigProgress("r", BEFORE, client(onPage, async () => ALLOWED).client)).toEqual({ kind: "ON_THE_PAGE", after });
+    expect(await readPublicDigCheckStop("r", reading(async () => ALLOWED).client)).toBe("CHECKED");
+    expect(await readPublicDigCheckStop("r", reading(async () => NOT_DECIDED).client)).toBe("CHECKED");
     const notFound = new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND", "RUN_NOT_FOUND");
-    expect(await readPublicDigProgress("r", BEFORE, client(onPage, async () => { throw notFound; }).client)).toEqual({ kind: "ON_THE_PAGE", after });
+    expect(await readPublicDigCheckStop("r", reading(async () => { throw notFound; }).client)).toBe("CHECKED");
     const down = new ContractHttpError("SERVER_FAILURE", 503, "UNAVAILABLE", "UNAVAILABLE");
-    await expect(readPublicDigProgress("r", BEFORE, client(onPage, async () => { throw down; }).client)).rejects.toBe(down);
-    // Still checking, refused or not finished: the check's read is not made (a refused dig's own page opens a version that waits for room).
-    for (const state of ["CHECKING", "KEPT_PRIVATE", "DELAYED", "NOT_FINISHED"]) {
-      const reads = client(async () => answerWith({ public_ref: PUBLIC_REF, state }), async () => NOTHING_NEW);
-      expect("noCheck" in await readPublicDigProgress("r", BEFORE, reads.client)).toBe(false);
-      expect(reads.readOwnDigCheck).not.toHaveBeenCalled();
-    }
+    await expect(readPublicDigCheckStop("r", reading(async () => { throw down; }).client)).rejects.toBe(down);
+  });
+
+  it("the dig's own read is as before: it never reads the check, so a check read that fails cannot hold back the outcome", async () => {
+    const after = "Free fares for everyone: partly held, also in small towns.";
+    const readOwnDigCheck = vi.fn(async () => NOTHING_NEW);
+    const client = { readRun: async () => ({ state: "SETTLED", hold_until: null }), readOwnDigCheck,
+      readRunAnswer: async () => answerWith({ public_ref: PUBLIC_REF, state: "ON_THE_PAGE", rewrite: { line: after, summary: "s", fate: "PARTLY_HELD", what_changed: ["x"] } }) } as Loose;
+    expect(await readPublicDigProgress("r", BEFORE, client)).toEqual({ kind: "ON_THE_PAGE", after });
+    expect(readOwnDigCheck).not.toHaveBeenCalled();
   });
 });
 
