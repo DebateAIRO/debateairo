@@ -73,7 +73,7 @@ svg{flex:none}
 .tfIn{display:block}
 /* a title cut by its lines fills them (balanced lines would leave the faded one half empty) */
 .tf[data-tf-clipped]{text-wrap:wrap;-webkit-mask-image:linear-gradient(#000 0 0),linear-gradient(90deg,#000 0,#000 38%,transparent 94%);mask-image:linear-gradient(#000 0 0),linear-gradient(90deg,#000 0,#000 38%,transparent 94%);-webkit-mask-size:100% calc(100% - var(--tf-l)),100% var(--tf-l);mask-size:100% calc(100% - var(--tf-l)),100% var(--tf-l);-webkit-mask-position:0 0,0 100%;mask-position:0 0,0 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
-.tf[data-tf-clipped]:dir(rtl){-webkit-mask-image:linear-gradient(#000 0 0),linear-gradient(270deg,#000 0,#000 38%,transparent 94%);mask-image:linear-gradient(#000 0 0),linear-gradient(270deg,#000 0,#000 38%,transparent 94%)}
+.tf[data-tf-clipped][data-tf-rtl]{-webkit-mask-image:linear-gradient(#000 0 0),linear-gradient(270deg,#000 0,#000 38%,transparent 94%);mask-image:linear-gradient(#000 0 0),linear-gradient(270deg,#000 0,#000 38%,transparent 94%)}
 .tfRest{font-weight:500;color:var(--text-2)}
 /* a page's title opens where it stands (V4TitleHead): the ring beside the heading is its button ("Read it all"), one arc for each part
    behind the title's sentence, and the heading keeps the ring's room at its end. Opened, the title is as tall as its words (--tf-full,
@@ -97,7 +97,7 @@ svg{flex:none}
 .tfRing[aria-expanded="true"] .tfWhole{stroke-dashoffset:0}
 .tfRing[aria-expanded="true"] .tfArc{opacity:0}
 .tfRing[aria-expanded="true"] > .ic{transform:rotate(180deg)}
-@media print{.tf,.tf[data-tf-clipped],.tfHead .tf[data-tf-open]{max-height:none;-webkit-mask-image:none;mask-image:none}.tfRing{display:none}.tfHead[data-tf-more] > :first-child{padding-inline-end:0}}
+@media print{.tf,.tf[data-tf-clipped],.tf[data-tf-clipped][data-tf-rtl],.tfHead .tf[data-tf-open]{max-height:none;-webkit-mask-image:none;mask-image:none}.tfRing{display:none}.tfHead[data-tf-more] > :first-child{padding-inline-end:0}}
 .lead:not(.card){font-size:1.125rem;line-height:1.5;color:var(--text-2)}
 .sm{font-size:.875rem;line-height:1.45}
 .t2{color:var(--text-2)}

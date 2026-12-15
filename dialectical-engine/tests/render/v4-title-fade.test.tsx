@@ -204,9 +204,27 @@ describe("a debate's title on its own page", () => {
     const page = await mount(<V4TitleHead text={arabic} opens={OPENS} heading={{ className: "h-page", dir: "rtl" }} />);
     expect(page.querySelector(".tfHead")!.hasAttribute("data-tf-rtl")).toBe(true);
     expect(page.querySelector(".tfRing")).not.toBeNull();
+    // The fade is marked too, so it runs to the left on browsers that cannot tell a direction in a stylesheet (:dir()).
+    expect(page.querySelector(".tf")!.hasAttribute("data-tf-rtl")).toBe(true);
     // Left to right, as most titles are: no mark.
     const other = await mount(head(TWO));
     expect(other.querySelector(".tfHead")!.hasAttribute("data-tf-rtl")).toBe(false);
+    expect(other.querySelector(".tf")!.hasAttribute("data-tf-rtl")).toBe(false);
+  });
+
+  it("a card's title written right to left is marked, so its last line fades to the left", async () => {
+    measured.words = 73;
+    measured.lines = 49;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element: Element) => (
+      { lineHeight: "normal", direction: element.closest("[dir='rtl']") === null ? "ltr" : "rtl" } as CSSStyleDeclaration
+    ));
+    const arabic = "\u0647\u0644 \u064A\u0646\u0628\u063A\u064A \u0644\u0644\u062F\u0648\u0644 \u0628\u0646\u0627\u0621 \u0645\u062D\u0637\u0627\u062A \u0646\u0648\u0648\u064A\u0629 \u062C\u062F\u064A\u062F\u0629\u061F";
+    const page = await mount(<h2 className="q" dir="rtl"><V4TitleFade text={arabic} lines={2} /></h2>);
+    const fade = page.querySelector<HTMLElement>(".tf")!;
+    expect(fade.hasAttribute("data-tf-clipped")).toBe(true);
+    expect(fade.hasAttribute("data-tf-rtl")).toBe(true);
+    const other = await mount(card(TWO));
+    expect(other.querySelector(".tf")!.hasAttribute("data-tf-rtl")).toBe(false);
   });
 
   it("a title drawn in other words than it is said in: said first, for a screen reader and the tab; drawn after, for the eye", async () => {
@@ -248,7 +266,10 @@ describe("the stylesheet of a title held to its lines", () => {
   it("fades the last line along the line with a mask, only when the words run longer, and the other way in right-to-left writing", () => {
     expect(app).toMatch(/\n\.tf\[data-tf-clipped\]\{[^}]*mask-image:linear-gradient\(#000 0 0\),linear-gradient\(90deg,#000 0,#000 38%,transparent 94%\)/);
     expect(app).toMatch(/\n\.tf\[data-tf-clipped\]\{[^}]*mask-size:100% calc\(100% - var\(--tf-l\)\),100% var\(--tf-l\)/);
-    expect(app).toMatch(/\n\.tf\[data-tf-clipped\]:dir\(rtl\)\{[^}]*linear-gradient\(270deg,#000 0,#000 38%,transparent 94%\)/);
+    // The direction is the one the component measured (data-tf-rtl), not :dir(rtl): a browser without :dir() (Chrome and Edge
+    // before 120) drops a rule that names it, and would fade a right-to-left title at the start of its last line.
+    expect(app).toMatch(/\n\.tf\[data-tf-clipped\]\[data-tf-rtl\]\{-webkit-mask-image:linear-gradient\(#000 0 0\),linear-gradient\(270deg,#000 0,#000 38%,transparent 94%\);mask-image:linear-gradient\(#000 0 0\),linear-gradient\(270deg,#000 0,#000 38%,transparent 94%\)\}/);
+    expect(app).not.toMatch(/\n[^{}\n]*\.tf\b[^{}\n]*:dir\(/);
     // A title cut by its lines fills them: balanced lines would leave the faded one half empty.
     expect(app).toMatch(/\n\.tf\[data-tf-clipped\]\{text-wrap:wrap;/);
   });
@@ -271,7 +292,7 @@ describe("the stylesheet of a title held to its lines", () => {
   it("opens the page's title to the height of its words, without the fade; prints it whole", () => {
     expect(app).toMatch(/\n\.tfHead \.tf\[data-tf-open\]\{max-height:var\(--tf-full,none\);-webkit-mask-image:none;mask-image:none\}/);
     expect(app).toMatch(/\n\.tfRing:focus-visible\{outline:2px solid var\(--pro\);outline-offset:2px\}/);
-    expect(app).toMatch(/@media print\{\.tf,\.tf\[data-tf-clipped\],\.tfHead \.tf\[data-tf-open\]\{max-height:none;-webkit-mask-image:none;mask-image:none\}/);
+    expect(app).toMatch(/@media print\{\.tf,\.tf\[data-tf-clipped\],\.tf\[data-tf-clipped\]\[data-tf-rtl\],\.tfHead \.tf\[data-tf-open\]\{max-height:none;-webkit-mask-image:none;mask-image:none\}/);
   });
 
   it("for reduced motion the page title opens at once: the rule that stops its slide is the very rule that sets it, so it weighs as much and wins by coming later", () => {
@@ -284,14 +305,14 @@ describe("the stylesheet of a title held to its lines", () => {
     expect(still.index).toBeGreaterThan(app.indexOf("\n.tfHead[data-tf-more] .tf{"));
   });
 
-  it("prints every title whole, an opened page title too: the print rule names each rule that holds a title's height, so it weighs as much and wins by coming later", () => {
+  it("prints every title whole, an opened page title too: the print rule names each rule that holds a title's height or fades it, so it weighs as much and wins by coming later", () => {
     // Outside print, an opened page title is as tall as it was measured on screen: printed in a narrower column, its last lines
-    // would be cut. A lighter print rule (".tf[data-tf-clipped]") would lose to it.
+    // would be cut. A lighter print rule (".tf[data-tf-clipped]") would lose to it; so would it to the right-to-left fade.
     const print = /@media print\{([^{]+)\{max-height:none;-webkit-mask-image:none;mask-image:none\}/.exec(app)!;
     const printed = print[1]!.split(",");
     const screen = app.slice(0, print.index);
-    const holds = [...screen.matchAll(/\n([^{}\n]*\.tf\b[^{}\n]*)\{[^}]*max-height:[^}]*\}/g)].map((found) => found[1]!);
-    expect(holds).toEqual([".tf", ".tfHead .tf[data-tf-open]"]);
+    const holds = [...screen.matchAll(/\n([^{}\n]*\.tf\b[^{}\n]*)\{[^}]*(?:max-height|mask-image):[^}]*\}/g)].map((found) => found[1]!);
+    expect(holds).toEqual([".tf", ".tf[data-tf-clipped]", ".tf[data-tf-clipped][data-tf-rtl]", ".tfHead .tf[data-tf-open]"]);
     for (const selector of holds) expect(printed, selector).toContain(selector);
   });
 

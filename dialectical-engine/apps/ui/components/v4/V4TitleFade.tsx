@@ -33,7 +33,10 @@ type Fade = Readonly<{
   clipped: boolean;
   /** How tall the words are, whole; null until measured. */
   full: number | null;
-  /** The words are written right to left (their own direction, which a title takes from its words; not the page's). */
+  /**
+   * The words are written right to left (their own direction, which a title takes from its words; not the page's). The title
+   * carries it as data-tf-rtl, so its fade runs to the left on every browser, also those that cannot tell it in a stylesheet.
+   */
   rtl: boolean;
 }>;
 
@@ -92,7 +95,8 @@ function Words({ text, said, plain }: Readonly<{ text: string; said: string; pla
 export function V4TitleFade(props: Readonly<{ text: string; lines: 2 | 3; plain?: boolean; children?: ReactNode }>) {
   const fade = useFade(props.text, props.lines);
   return (
-    <span ref={fade.box} className="tf" data-tf-lines={props.lines} {...(fade.clipped ? { "data-tf-clipped": "" } : {})}>
+    <span ref={fade.box} className="tf" data-tf-lines={props.lines} {...(fade.clipped ? { "data-tf-clipped": "" } : {})}
+      {...(fade.rtl ? { "data-tf-rtl": "" } : {})}>
       <span ref={fade.words} className="tfIn">
         <Words text={props.text} said={props.text} plain={props.plain === true} />
         {props.children}
@@ -143,6 +147,7 @@ export function V4TitleHead(props: Readonly<{
     <div className="tfHead" {...(more ? { "data-tf-more": "" } : {})} {...(fade.rtl ? { "data-tf-rtl": "" } : {})}>
       <h1 {...props.heading}>
         <span ref={fade.box} className="tf" data-tf-lines={3} {...(more ? { "data-tf-clipped": "" } : {})} {...(open ? { "data-tf-open": "" } : {})}
+          {...(fade.rtl ? { "data-tf-rtl": "" } : {})}
           style={more && fade.full !== null ? { "--tf-full": `${String(fade.full)}px` } as CSSProperties : undefined} onClick={pressWords}>
           <span ref={fade.words} className="tfIn" id={more ? id : undefined}>
             <Words text={props.text} said={props.said ?? props.text} plain={false} />
