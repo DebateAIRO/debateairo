@@ -76,7 +76,8 @@ describe("the public page's words", () => {
     "v4.public.report": "Report a problem",
     // r2-15's line was untrue for a report stopped before any check (the DSA notices, D5 of 6 Nov): one line, true for every refusal.
     "v4.public.flag.NOT_FOUND": "We have not acted on this report: it was stopped automatically, and no person has read it. If you think that is wrong, write to support@dezbatere.ro and a person will read it, or complain to office@dezbatere.ro within six months; you can also go to a certified out-of-court body or to court.",
-    "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page.",
+    // A dig with nothing typed and no web page read goes public with no check, so the line names that case.
+    "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page, unless you typed nothing of your own and it read no web pages.",
     "v4.public.dig.howItWorks": "How this works",
     "v4.public.signedOut.createAccount": "Create a free account",
     "v4.public.signedOut.signIn": "Sign in",
