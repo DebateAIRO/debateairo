@@ -9,11 +9,7 @@ import {
   COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW,
   countryPolicyFromValue
 } from "../../packages/register/src/index.js";
-import {
-  hostedRegisterRefusalCode,
-  parseHostedRegisterFile,
-  planHostedRegisterPublication
-} from "../../apps/runner/src/hosted-register-publish.js";
+import { hostedPreviewSourceRows } from "../support/hostedPreviewSource.js";
 
 const EXAMPLE = new URL("../../deploy/vps/register/hosted-register.example.json", import.meta.url);
 const EU = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU",
@@ -82,38 +78,19 @@ describe("P16a taxAuthorities v1", () => {
     expect((await readTaxAuthorities(pool(TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW.value), 3))?.entries).toHaveLength(24);
   });
 
-  it("ships the same value in the hosted example, and lets the operator publish a corrected one", async () => {
+  it("ships the same value in the hosted example, and every hosted publication seals the code-owned row", async () => {
     const example = JSON.parse(await readFile(EXAMPLE, "utf8")) as Record<string, unknown>;
     expect(example.taxAuthorities).toEqual(TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW.value);
-    // Left out of the hosted file, the code-owned row is published unchanged (the words P22's register README uses).
-    const { taxAuthorities: _left, ...without } = example;
-    const defaulted = await planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(without))));
-    const published = defaulted.rows.find((candidate) => candidate.rowKey === "taxAuthorities");
-    expect(JSON.parse(published!.valueJsonText)).toEqual(TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW.value);
-    // ... and under the code-owned provenance line, not the file's.
-    expect(published!.sourceRef).toBe(TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW.sourceRef);
-    const corrected = structuredClone(example) as { taxAuthorities: { fallback: { when: string } } };
-    corrected.taxAuthorities.fallback.when = "Ask the accountant, then the owner.";
-    const plan = await planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(corrected))));
-    const row = plan.rows.find((candidate) => candidate.rowKey === "taxAuthorities");
-    expect(JSON.parse(row!.valueJsonText).fallback.when).toBe("Ask the accountant, then the owner.");
-    // The operator's text is sealed under the file's own sourceRef.
-    expect(row!.sourceRef).toBe(example.sourceRef);
-    const refusalOf = async (file: unknown): Promise<string> => {
-      try {
-        await planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(file))));
-        return "NO_REFUSAL";
-      } catch (error) {
-        return hostedRegisterRefusalCode(error);
-      }
-    };
+    // Publish kit v3 (the hosted publication the upload runs) seals the code-owned row, under its own provenance line.
+    const published = (await hostedPreviewSourceRows()).filter((candidate) => candidate.rowKey === "taxAuthorities");
+    expect(published).toHaveLength(1);
+    expect(JSON.parse(published[0]!.valueJsonText)).toEqual(TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW.value);
+    expect(published[0]!.sourceRef).toBe(TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW.sourceRef);
+    // A value with no lines, or no value at all, is refused by the register's own parser.
     const broken = structuredClone(example) as { taxAuthorities: { entries: unknown[] } };
     broken.taxAuthorities.entries = [];
-    expect(await refusalOf(broken)).toBe("TAX_AUTHORITIES_INVALID");
-    // A member present with JSON null is not "left out": it is refused, never defaulted.
-    const withNull = { ...example, taxAuthorities: null };
-    expect(JSON.stringify(withNull)).toContain("\"taxAuthorities\":null");
-    expect(await refusalOf(withNull)).toBe("TAX_AUTHORITIES_INVALID");
+    expect(codeOf(() => taxAuthoritiesFromValue(broken.taxAuthorities, "test"))).toBe("TAX_AUTHORITIES_INVALID");
+    expect(codeOf(() => taxAuthoritiesFromValue(null, "test"))).toBe("TAX_AUTHORITIES_INVALID");
   });
 
   it("is read and confirmed by the accountant, as published, before billing goes on (go-live row 16)", async () => {

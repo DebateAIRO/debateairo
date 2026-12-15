@@ -14,8 +14,8 @@ import {
 import { PAYMENT_REGION_IDS } from "@debateai/kernel";
 import { decideAsk, decideCardCountry, decidePayment, decideSignup } from "@debateai/geo";
 import { buildDevelopmentDeploymentRegisterPublicationRows } from "../../apps/runner/src/dev-deployment-register.js";
-import { parseHostedRegisterFile, planHostedRegisterPublication } from "../../apps/runner/src/hosted-register-publish.js";
 import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderPanel.js";
+import { hostedPreviewSourceRows } from "../support/hostedPreviewSource.js";
 
 const EU27 = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT",
   "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"];
@@ -219,48 +219,33 @@ describe("countryPolicy v1 (paid plans G2, spec §1.5 and §2.3.3)", () => {
     }
   });
 
-  it("is published by the development seeder and by the hosted file, with the same value", async () => {
+  it("is published by the development seeder and by every hosted publication, with the same value", async () => {
     const rows = await buildDevelopmentDeploymentRegisterPublicationRows(
       await loadBootstrapRegister(), TEST_DEVELOPMENT_PROVIDER_PANEL
     );
     const seeded = rows.filter((row) => row.rowKey === COUNTRY_POLICY_ROW_KEY);
     expect(seeded).toHaveLength(1);
     expect(JSON.parse(seeded[0]!.valueJsonText)).toEqual(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value);
+    // Publish kit v3 (the hosted publication the upload runs) seals the same code-owned row.
+    const published = (await hostedPreviewSourceRows()).filter((row) => row.rowKey === COUNTRY_POLICY_ROW_KEY);
+    expect(published).toHaveLength(1);
+    expect(JSON.parse(published[0]!.valueJsonText)).toEqual(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value);
+    expect(published[0]!.sourceRef).toBe(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef);
 
+    // The kit's switches example holds exactly that one member, with the code-owned value; the main example holds none.
     const switches = await readExample(COUNTRY_POLICY_EXAMPLE);
     expect(Object.keys(switches)).toEqual(["countryPolicy"]);
     expect(switches.countryPolicy).toEqual(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value);
-    const example = await gatedExample();
-    expect(example.countryPolicy).toEqual(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value);
-    const plan = await planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(example), "utf8")));
-    const published = plan.rows.filter((row) => row.rowKey === COUNTRY_POLICY_ROW_KEY);
-    expect(published).toHaveLength(1);
-    expect(JSON.parse(published[0]!.valueJsonText)).toEqual(example.countryPolicy);
+    expect(Object.hasOwn(await readExample(HOSTED_EXAMPLE), "countryPolicy")).toBe(false);
+    expect((await gatedExample()).countryPolicy).toEqual(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value);
 
-    const bad = structuredClone(example) as { countryPolicy: { countries: Record<string, unknown> } };
-    bad.countryPolicy.countries.FR = { signup: false, pay: true, reason: "OFFERED" };
-    await expect(planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(bad), "utf8"))))
-      .rejects.toMatchObject({ code: "COUNTRY_POLICY_INVALID" });
+    const bad = structuredClone(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value) as unknown as { countries: Record<string, unknown> };
+    bad.countries.FR = { signup: false, pay: true, reason: "OFFERED" };
+    expect(() => countryPolicyFromValue(bad, "test")).toThrow(expect.objectContaining({ code: "COUNTRY_POLICY_INVALID" }));
   });
 
-  it("publishes NO countryPolicy row from a hosted file without the member: absent row, no gate (A14)", async () => {
-    const withRow = await planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(await gatedExample()), "utf8")));
-    expect(withRow.rows.filter((row) => row.rowKey === COUNTRY_POLICY_ROW_KEY)).toHaveLength(1);
-    // The kit's default is no gate: the main example carries no countryPolicy member (final review I-3),
-    // and neither does an older v1 file republished to change a provider target, say.
-    const older = await readExample(HOSTED_EXAMPLE);
-    expect(Object.hasOwn(older, "countryPolicy")).toBe(false);
-    const plan = await planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(older), "utf8")));
-    expect(plan.rows.some((row) => row.rowKey === COUNTRY_POLICY_ROW_KEY)).toBe(false);
-    expect(plan.rows).toHaveLength(withRow.rows.length - 1);
-  });
-
-  it("refuses a hosted file whose countryPolicy member is present with the value null: null is not \"left out\"", async () => {
-    const withNull: Record<string, unknown> = { ...(await readExample(HOSTED_EXAMPLE)), countryPolicy: null };
-    expect(Object.hasOwn(withNull, "countryPolicy")).toBe(true);
-    const bytes = Buffer.from(JSON.stringify(withNull), "utf8");
-    await expect((async () => planHostedRegisterPublication(parseHostedRegisterFile(bytes)))())
-      .rejects.toMatchObject({ code: "COUNTRY_POLICY_INVALID" });
+  it("refuses the value null: null is never \"no country gate\"", () => {
+    expect(() => countryPolicyFromValue(null, "test")).toThrow(expect.objectContaining({ code: "COUNTRY_POLICY_INVALID" }));
   });
 });
 

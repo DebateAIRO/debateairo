@@ -8,7 +8,7 @@
  *     version in force seals it (429 ADMISSION_RATE_LIMITED, which the page already treats as "no word").
  *  3. Ruling C7: a version that seals the budget band without that scope is refused at publish and at the API boot
  *     (ASK_ROOM_ADMISSION_UNSEALED), the way BILLING_ADMISSION_UNSEALED refuses; the publish rows are in
- *     tests/unit/hosted-register-publish.test.ts and tests/integration/hosted-register-publish.test.ts.
+ *     tests/unit/preview-register-publish-v3.test.ts.
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -313,8 +313,12 @@ describe("P4-G ruling C7: a version that seals the band must seal the room-read 
     expect(main.indexOf("await boot.run(\"ask-room\"")).toBeLessThan(main.indexOf("const room = new AskRoom({"));
   });
 
-  it("is asked by the publish command's plan and its boot-readiness check", async () => {
-    const publish = await readFile("apps/runner/src/hosted-register-publish.ts", "utf8");
-    expect(publish.match(/assertAskRoomAdmissionSealed\(\{/gu)?.length).toBe(2);
+  it("is asked by the hosted publish kit of the composed rows, before anything is sealed", async () => {
+    // Publish kit v3 asks it once, in the API's start-up questions it puts to the rows it is about to seal.
+    const kit = await readFile("deploy/preview-auth-dev/v1/publish-register-v3.ts", "utf8");
+    const boot = kit.slice(kit.indexOf("export function assertHostedPreviewBootRows("), kit.indexOf("export function assertPreviewTeamFundingRows("));
+    expect(boot.length).toBeGreaterThan(0);
+    expect(kit.match(/assertAskRoomAdmissionSealed\(\{/gu)?.length).toBe(1);
+    expect(boot).toContain("assertAskRoomAdmissionSealed({envelope,admission});");
   });
 });

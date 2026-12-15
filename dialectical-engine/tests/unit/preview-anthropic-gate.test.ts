@@ -26,7 +26,6 @@ import {
   type PreviewBudgetGateSettings
 } from "../../apps/api/src/preview-budget-estimate.js";
 import { computeStructuralCeilingBasis } from "@debateai/register";
-import { gateHostedRoster } from "../../apps/runner/src/hosted-provider-set.js";
 import { PREVIEW_MODEL_MAKERS, parsePreviewRosterFlag } from "../../apps/ui/lib/previewPlanRoster.js";
 import { framedFixturePacket } from "../support/framed-packet.js";
 
@@ -226,12 +225,6 @@ describe("the Haiku target is checked against its row, and older reviewed sets k
   it("refuses Haiku registered on the OpenAI wire (the host and the wire are tied)", () => {
     expect(() => parseProviderDiscoveryTargets(JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow)),
       PREVIEW_REVIEWED_PROVIDER_REFS.map(ref => ({ ...configured(ref), adapterKind: "openai-compatible-http" })))).toThrow();
-  });
-  it("the hosted root-broker roster takes Haiku only with the native adapter kind", () => {
-    const broker = (adapterKind: string) => JSON.stringify({ providers: [{ ...previewTargetJsonRow(HAIKU_REF), adapter_kind: adapterKind,
-      maker: "Anthropic", vetting: {}, preview_budget_authority: true }] });
-    expect(() => gateHostedRoster(broker("anthropic-messages-http"))).not.toThrow();
-    expect(() => gateHostedRoster(broker("openai-compatible-http"))).toThrow();
   });
 });
 
