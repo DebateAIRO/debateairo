@@ -770,7 +770,7 @@ describe('spending-gate notices', () => {
     const mail = await mailOf('openai-halted-uncertain_charge');
     expect(mail).toContain('Subject: Preview: OpenAI spending gate stopped: uncertain_charge');
     expect(mail.replace(/\s+/g, ' ')).toContain('The preview\'s OpenAI spending gate stopped taking paid GPT-6 Luna calls. One answer from OpenAI came back in a form the gate could not put a price on, so its full set-aside amount was counted. Reason code: uncertain_charge.');
-    expect(mail.replace(/\s+/g, ' ')).toContain('Debates that use Luna through OpenAI do not start until it is re-opened; other models are not affected.');
+    expect(mail.replace(/\s+/g, ' ')).toContain("While it is halted, debates go on with the other AIs in Luna's seats, as long as the settings version's answer-role rotation is on; with the rotation off, debates that seat Luna do not start until it is re-opened.");
     expect(mail).toContain(activate);
     expect(mail).toContain('systemctl status debateai-preview-openai-budget.service');
     expect(mail).not.toMatch(/\$|usd|deepinfra|anthropic|perplexity|bedrock|amazon|nanogpt/i);

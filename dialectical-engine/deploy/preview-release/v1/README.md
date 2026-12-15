@@ -3531,7 +3531,8 @@ What to expect: three lines `<gate>: start checks ok; state active; in flight 0;
 then `GATESBEFORE_DONE`. Nothing has changed. A calls-in-flight count above 0 means a debate runs: wait for a quieter
 moment and run it again. Any other gate named on the last line: no piece 1 yet.
 
-**Piece 1, after SB2 and before SB3, only when A2 listed a changed gate file (its line "gate files changed (A10: piece 1 when any)":
+**Piece 1, before SB3 (after SB2; on the upload that brings the OpenAI gate before SB2, before that gate's install and
+the practice: "The OpenAI gate: the upload that brings it"), only when A2 listed a changed gate file (its line "gate files changed (A10: piece 1 when any)":
 A10, "What a changed gate file is"; always on the upload that brings the OpenAI gate): every installed gate on this
 release's gate code.** It needs the owner's yes and a quiet hour: each gate's `status` shows `in_flight` 0. Open one root shell
 (`sudo -i`) and keep it for the whole piece. Paste each block into it in turn: a later block reads a value, such as
@@ -3586,9 +3587,11 @@ NEW=$CAPI/dialectical-engine/packages/providers/ops
 NB=$(sha256sum "$NEW/preview_budget_authority.py" | cut -d' ' -f1); NH=$(sha256sum "$NEW/preview_budget_helper.py" | cut -d' ' -f1)
 dg() { { sha256sum "$1" 2>/dev/null || true; } | cut -d' ' -f1; }
 gv() { jq -r "$1 // empty" "$2" 2>/dev/null || true; }
+DROPS=/etc/systemd/system/debateai-preview.target.d
 NOT=''
 for G in deepinfra:deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-deepinfra-go-v3 anthropic:anthropic-budget-v1:provider-anthropic-authority-v1:provider-anthropic-go-v1 perplexity:perplexity-budget-v1:provider-perplexity-authority-v1:provider-perplexity-go-v1 nanogpt:nanogpt-budget-v1:provider-nanogpt-authority-v1:provider-nanogpt-go-v1 openai:openai-budget-v1:provider-openai-authority-v1:provider-openai-go-v1; do
   IFS=: read -r NAME FOLDER STATE GOFILE <<<"$G"
+  case "$NAME" in nanogpt|openai) [ -e "$DROPS/50-$NAME-gate.conf" ] || { echo "$NAME: skipped by its own switch (its boot drop-in is not in place)"; continue; };; esac
   F=/opt/debateai-v3-preview/operator/$FOLDER; GO=/etc/debateai-v3-preview/$GOFILE.json
   if [ "$(dg "$F/preview_budget_authority.py")" = "$NB" ] && [ "$(dg "$F/preview_budget_helper.py")" = "$NH" ] && [ "$(gv .bridge_sha256 "$GO")" = "$NB" ] && [ "$(gv .helper_sha256 "$GO")" = "$NH" ]; then CODE='this release'; else CODE='NOT this release'; fi
   ST=$( { /usr/bin/python3 -I "$F/preview_budget_authority.py" status --private "/var/lib/debateai-v3-preview/$STATE" 2>/dev/null || true; } | jq -r '.state // empty' 2>/dev/null || true)
@@ -3601,9 +3604,28 @@ exit 0
 ```
 
 What to expect: five lines `<gate>: gate code this release; state active` (deepinfra, anthropic, perplexity, nanogpt,
-openai), then `GATES4_DONE` (on the upload that brings the OpenAI gate, `openai` is named until that gate is installed). `GATES4_NOT_DONE` names the gates that are not there yet: `NOT this release` means that gate's
+openai), then `GATES4_DONE`. A gate with a switch of its own whose boot drop-in is not in place prints `<gate>: skipped by
+its own switch (its boot drop-in is not in place)` instead (below). `GATES4_NOT_DONE` names the gates that are not there yet: `NOT this release` means that gate's
 redeploy (piece 1) is not finished; a state other than `active` (or `unread`: the folder or the state folder is
 missing) means that gate's `activate` (piece 1, step 6). Go on to SB3 only after `GATES4_DONE`.
+
+**A gate with a switch of its own** (the NanoGPT and OpenAI gates) may be left out while its boot drop-in
+(`/etc/systemd/system/debateai-preview.target.d/50-<gate>-gate.conf`) is not in place: after its "Switch it on" was
+undone (NANOGPT_OFF, OPENAI_OFF), or before it was done. GATES4, GATEREADY and GATELIVE then print `<gate>: skipped by its
+own switch (its boot drop-in is not in place)` and ask nothing more of it. This release's tools leave out such a gate
+when it is not usable (not `active`, or not on this release's gate code) and then ask whether the settings version in
+force seats one of its AIs:
+- the release check, `GATES_ACTIVE`: `the others active; skipped by its own switch (boot drop-in out): <gate>: <state>;
+  version <v> seats none of their AIs` passes; `...; version <v> needs them: SETTINGS_GATE_UNANSWERED:<gate>` is a miss,
+  and so is `...; pin <label> first, so the check can read whether the version in force seats their AIs`;
+- a settings activation: a line `{"event":"PREVIEW_SETTINGS_GATES_SKIPPED","gates":[…],"why":…}` before the settings
+  operator's line, when the operator took the version; a version that seats one of its AIs is refused
+  (`SETTINGS_GATE_UNANSWERED:<gate>`);
+- the switch (forward and `--finish`): `gatesSkipped` in its result, no `GATE_<GATE>` step after the write, and the
+  version it leaves in force checked live first: one that seats such a gate's AI is refused before anything is written
+  (`SETTINGS_GATE_LIVE_CHECK_FAILED`, codes `SETTINGS_GATE_UNANSWERED:<gate>`). A rollback stays strict: every gate
+  `active`. So before a rollback, run such a gate's `activate` (a gate with no key cannot spend anything).
+A gate whose boot drop-in is in place is checked fully, as every other gate is.
 
 **At SB4.** SB4 runs the running release's tools. After a piece 1 the gates' folders and GOs differ from what the last
 switch recorded, so `GATE_ROWS_N1` prints `changed since the switch: review <sha256>`: the owner reviews the gate files
@@ -3677,10 +3699,12 @@ KC=PREVIEW_PROVIDER_TEST_CONFIG_JSON; KT=PROVIDER_DISCOVERY_TARGETS_JSON
 NB=$(sha256sum "$NEW/preview_budget_authority.py" | cut -d' ' -f1); NH=$(sha256sum "$NEW/preview_budget_helper.py" | cut -d' ' -f1)
 dg() { { sha256sum "$1" 2>/dev/null || true; } | cut -d' ' -f1; }
 gv() { jq -r "$1 // empty" "$2" 2>/dev/null || true; }
+DROPS=/etc/systemd/system/debateai-preview.target.d
 MISS=''; miss() { echo "MISSING ($1): $2"; case "$MISS," in *", $1,"*) ;; *) MISS="$MISS, $1";; esac; }
 for G in deepinfra:deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-deepinfra-go-v3:1 anthropic:anthropic-budget-v1:provider-anthropic-authority-v1:provider-anthropic-go-v1:1 perplexity:perplexity-budget-v1:provider-perplexity-authority-v1:provider-perplexity-go-v1:1 nanogpt:nanogpt-budget-v1:provider-nanogpt-authority-v1:provider-nanogpt-go-v1:1 openai:openai-budget-v1:provider-openai-authority-v1:provider-openai-go-v1:openai; do
   IFS=: read -r NAME FOLDER STATE GOFILE PIECE <<<"$G"
   case "$PIECE" in [0-9]*) PIECE="piece $PIECE";; esac
+  case "$NAME" in nanogpt|openai) [ -e "$DROPS/50-$NAME-gate.conf" ] || { echo "$NAME gate: skipped by its own switch (its boot drop-in is not in place)"; continue; };; esac
   F=/opt/debateai-v3-preview/operator/$FOLDER; GO=/etc/debateai-v3-preview/$GOFILE.json
   if [ "$(dg "$F/preview_budget_authority.py")" = "$NB" ] && [ "$(dg "$F/preview_budget_helper.py")" = "$NH" ] && [ "$(gv .bridge_sha256 "$GO")" = "$NB" ] && [ "$(gv .helper_sha256 "$GO")" = "$NH" ]; then CODE='this release'; else CODE='NOT this release'; fi
   SJ=$(/usr/bin/python3 -I "$F/preview_budget_authority.py" status --private "/var/lib/debateai-v3-preview/$STATE" 2>/dev/null || true)
@@ -3689,8 +3713,8 @@ for G in deepinfra:deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-
   [ "$CODE" = 'this release' ] || miss "$PIECE" "the $NAME gate does not run this release's gate code"
   [ "$ST" = active ] && [ "$WO" = true ] || miss "$PIECE" "the $NAME gate is not active with its window open (its status says why)"
 done
-[ "$(systemctl is-active debateai-preview-nanogpt-budget || true)" = active ] || miss "piece 1" "the NanoGPT gate's service is not running"
-[ "$(systemctl is-active debateai-preview-openai-budget || true)" = active ] || miss openai "the OpenAI gate's service is not running"
+[ ! -e "$DROPS/50-nanogpt-gate.conf" ] || [ "$(systemctl is-active debateai-preview-nanogpt-budget || true)" = active ] || miss "piece 1" "the NanoGPT gate's service is not running"
+[ ! -e "$DROPS/50-openai-gate.conf" ] || [ "$(systemctl is-active debateai-preview-openai-budget || true)" = active ] || miss openai "the OpenAI gate's service is not running"
 for SVC in api runner; do
   EF=$E/$SVC-$LABEL.env
   if [ ! -f "$EF" ]; then miss "piece 3" "$SVC-$LABEL.env does not exist yet (DR1 or SB5 first, then BEDROCK_ENV)"; continue; fi
@@ -3712,7 +3736,7 @@ for SVC in api runner; do
     case "$CHK" in "accepted "*) ;; *) miss ask "the new $SVC would refuse these addresses at its start ($CHK)";; esac
     [ "$CCHK" = accepted ] || miss ask "the new $SVC would refuse its configuration line at its start ($CCHK)"
   fi
-  [ "$OL" = there ] && [ "$OSK" = named ] || miss openai "$SVC-$LABEL.env lacks OpenAI's Luna address (last) or its socket, or names another OpenAI socket (OPENAI_ENV)"
+  [ ! -e "$DROPS/50-openai-gate.conf" ] || { [ "$OL" = there ] && [ "$OSK" = named ]; } || miss openai "$SVC-$LABEL.env lacks OpenAI's Luna address (last) or its socket, or names another OpenAI socket (OPENAI_ENV)"
 done
 if [ -f "$E/api-$LABEL.env" ] && [ -f "$E/runner-$LABEL.env" ]; then
   [ "$(sed -n "s/^$KC=//p" "$E/api-$LABEL.env")" = "$(sed -n "s/^$KC=//p" "$E/runner-$LABEL.env")" ] && [ "$(sed -n "s/^$KT=//p" "$E/api-$LABEL.env" | jq -cS . 2>/dev/null || true)" = "$(sed -n "s/^$KT=//p" "$E/runner-$LABEL.env" | jq -cS . 2>/dev/null || true)" ] || miss ask "the API's and the runner's files differ in these two lines"
@@ -3785,6 +3809,7 @@ OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin SV="$SV" CFG="$CFG" AUID="$AUID
 NOT=''
 while read -r NAME SOCKET ST WO CC NM; do
   case "$NAME" in deepinfra) UNIT=provider-budget;; anthropic|perplexity|nanogpt|openai) UNIT=$NAME-budget;; *) continue;; esac
+  case "$NAME" in nanogpt|openai) [ -e "/etc/systemd/system/debateai-preview.target.d/50-$NAME-gate.conf" ] || { echo "$NAME: skipped by its own switch (its boot drop-in is not in place)"; continue; };; esac
   if [ "$SOCKET" = - ]; then
     echo "$NAME: not named in api-$LABEL.env (not asked)"
     case "$NAME" in deepinfra|anthropic) NOT="$NOT $NAME";; esac
@@ -4011,14 +4036,16 @@ version seat Luna through NanoGPT (`PREVIEW_LINE_UP_POLICY_INVALID:<list>:not_se
 `answer-seat-not-served-to-us` for a seat), so the settings version this upload publishes seats OpenAI's Luna
 (`gpt-6-luna`) where the active one seats NanoGPT's (`openai/gpt-6-luna`). Everything OpenAI needs is done inside the
 upload, before SB3 and the switch: its gate installed, its key, its GO, its probe, its watchers, Luna's OpenAI address
-in the practice's copy and in the new release's two files, and the line-up. After the switch, once no debate runs, the
-owner takes the NanoGPT gate out of use ("Taking the NanoGPT gate out of use", below).
+in the practice's copy and in the new release's two files, and the line-up. Right after the switch and the owner's test
+debate, the owner takes the NanoGPT gate out of use ("Taking the NanoGPT gate out of use", below). When OpenAI's probe
+cannot pass on the upload day, the upload goes on without Luna ("If OpenAI's probe fails", below).
 
 In the order the upload meets them:
 
 | When | What | Its check |
 |---|---|---|
 | after A7, before SB2 (a quiet hour, the owner's yes) | piece 1: every installed gate on this release's gate code ("Every gate on this release's gate code", in the -1017 section), then README-openai.md's install step 3a (the eight older units again, so that they hide the OpenAI gate's folder and GO) | each gate's `activate`; step 3a's lines |
+| right after that, before the OpenAI gate's watchers start | ALERTLIVE: this release's `alert.mjs` in the live tools folder, so that the OpenAI gate's e-mails go out before SB10's swap | ALERTLIVE |
 | right after that, before SB2 | the OpenAI gate: README-openai.md's install steps (the account, the folder, the addresses, the state folder, the owner's key, the GO, `init` and `activate`, the units, the probe twice) and its boot drop-in and watchers, in that guide's order | the probe's fields; GATES4: five `this release` lines |
 | before SB2, on the server | LINEUPOPENAI: the active line-up with OpenAI's Luna in place of NanoGPT's, as `$ART/line-up.json` | LINEUPOPENAI |
 | before SB2, on the Mac | OPENAIROW, after LUNAROW and DS1017ROW: OpenAI's Luna address last in the practice's `settings.env`; then the practice with `--line-up` | OPENAIROW; the practice's verdict |
@@ -4026,7 +4053,7 @@ In the order the upload meets them:
 | SB4 | the gate files reviewed (`GRR`) and the changed lifecycle files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1), after BEDROCK_ENV | OPENAI_ENV: `openai_budget_socket` and Luna's OpenAI address in the new release's api and runner files | OPENAI_ENV |
 | right before the owner's yes | GATEREADY reads the OpenAI gate and its two lines in the files; GATELIVE asks it as the new API will | GATEREADY, GATELIVE |
-| after the switch, once no debate runs | NanoGPT out of use, by the owner | NANOGPT_OFF; later the key at NanoGPT |
+| right after the switch and the owner's test debate | NanoGPT out of use, by the owner | NANOGPT_OFF; later the key at NanoGPT |
 
 None of it runs from SB3 to the switch except OPENAI_ENV, which changes only the new release's own files. Piece 1 and the
 OpenAI gate's install restart gates and run `activate`, so they come before the practice, never later.
@@ -4053,31 +4080,83 @@ holds the OpenAI gate), `alert.mjs` (its halt, unbilled, booked, address and re-
 `LIFE=yes`. From SB10's swap on, the release check, a settings activation and the switch ask that the OpenAI gate is
 installed, runs this release's gate code and is `active` (`SETTINGS_GATE_HELPER_DIFFERS:openai` otherwise).
 
+**The e-mails before the swap (ALERTLIVE, on the server, before the OpenAI gate's watchers start).** The gates' watchers
+and the notice unit mail through the live tools folder (`/opt/debateai-v3-preview/operator/lifecycle-v1`), which stays
+the running release's until SB10's swap (SWAP on the drained path), and the running release's `alert.mjs` refuses every
+`openai-*` notice. A watcher records a halt as announced before it queues the e-mail, so a refused one is never sent
+again. So before README-openai.md's install step 7 starts the OpenAI gate's watchers, ALERTLIVE puts this release's
+`alert.mjs` into the live tools folder, keeps the one before beside it under a dated name, and checks that the live
+folder's own tools still load beside it and that it takes the OpenAI gate's notices and the other gates' as before.
+This release's `alert.mjs` needs nothing new from the live folder: it imports the same names from `common.mjs` and
+`custody.mjs` as the running release's does, and reads only settings those already have. On a refusal it puts the one
+before back. SWAP later replaces the whole folder with this release's, the dated copy moving with the old folder into
+`$S`. From then on, the removed Amazon gate's notices are refused (`NOTICE_OF_A_REMOVED_GATE`), as after the swap.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# ALERTLIVE: this release's alert.mjs (the OpenAI gate's e-mails) in the live tools folder, the one before kept beside it under a dated name; the live folder's tools load beside it and it takes every gate's notices. Nothing else changes.
+OP=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1; NEW=$CAPI/dialectical-engine/deploy/preview-lifecycle/v1/alert.mjs
+NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node; TS=$(date -u +%Y%m%dT%H%M%SZ)
+[ -f "$OP/alert.mjs" ] && [ -f "$NEW" ] || { echo "ALERTLIVE_NOT_DONE: $OP/alert.mjs or this release's $NEW is missing (A2 to A7 first): ask"; exit 1; }
+KEPT=''
+if cmp -s "$NEW" "$OP/alert.mjs"; then echo "the live alert.mjs is this release's already"
+else
+  KEPT=$OP/alert.mjs.before-openai-$TS
+  cp -p "$OP/alert.mjs" "$KEPT" || { echo "ALERTLIVE_NOT_DONE: the live alert.mjs could not be kept (nothing changed)"; exit 1; }
+  install -o root -g root -m 0644 "$NEW" "$OP/.alert.mjs.new" && mv "$OP/.alert.mjs.new" "$OP/alert.mjs" || { echo "ALERTLIVE_NOT_DONE: the new alert.mjs did not move into place (the one before is $KEPT): ask"; exit 1; }
+  echo "alert.mjs: this release's in the live tools folder (the one before: $KEPT)"
+fi
+OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin OP="$OP" "$NODE" --input-type=module -e 'const a = await import(`${process.env.OP}/alert.mjs`); await import(`${process.env.OP}/runner-after-restart.mjs`); await import(`${process.env.OP}/health-watch.mjs`); for (const n of ["openai-halted-provider_key_refused", "openai-unbilled-1_2026_12_16", "openai-addresses-mismatch", "nanogpt-halted-provider_no_credit", "gate-halted-provider_unreachable", "anthropic-booked-1_2026_12_16"]) console.log(`${n}: ${a.parseAlertArgs(["--notice", n]) === null ? "REFUSED" : "taken"}`);' 2>&1) || OUT="the live tools did not load: $(printf '%s' "$OUT" | head -n 3 | cut -c1-200)"
+printf '%s\n' "$OUT"
+if [ "$(grep -c ': taken$' <<<"$OUT" || true)" != 6 ]; then
+  [ -z "$KEPT" ] || cp -p "$KEPT" "$OP/alert.mjs"
+  echo "ALERTLIVE_NOT_DONE: the live tools do not take this release's alert.mjs (above); the one before is back in place: ask"; exit 1
+fi
+echo ALERTLIVE_DONE
+```
+
+What to expect: the line naming the kept copy, six lines `<notice>: taken`, then `ALERTLIVE_DONE`. A second run says the
+live file is this release's already. On the way back before SWAP the running release keeps working with this file
+(its tools load it), and SWAP is not needed for it.
+
 **The line-up (LINEUPOPENAI, on the server, before SB2).** It reads the active settings version's line-up and writes it
 again with OpenAI's Luna in place of NanoGPT's, in both lists and in the thinking table, as `$ART/line-up.json` (root
 0644; it holds no figure) for SB3's `LINEUP` and for the practice. When the active line-up does not seat NanoGPT's Luna,
-it writes nothing and SB3's `LINEUP` stays as the other steps of this upload say. It refuses when `$ART/line-up.json`
-exists already: when another step of this upload wrote it too (LINEUP1017), ask. An answer seat on NanoGPT's Luna is
-refused at SB3 (`answer-seat-not-served-to-us`): ask.
+it writes nothing and SB3's `LINEUP` stays as the other steps of this upload say. With `WITHOUT_LUNA='yes'` at its top
+(only when OpenAI's probe failed: "If OpenAI's probe fails") it takes NanoGPT's Luna out instead, and seats no Luna. Either
+way it checks the new line-up with this release's own rules (the two makers in each list, nothing not served to us, a
+known thinking level), as SB3's publish will, and that each list keeps two models or more (the step before Start needs
+two). It refuses when `$ART/line-up.json` exists already: when another step of this upload wrote it too (LINEUP1017),
+ask. An answer seat on NanoGPT's Luna is refused at SB3 (`answer-seat-not-served-to-us`): ask.
 
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
 # LINEUPOPENAI: the active settings version's line-up with OpenAI's Luna (gpt-6-luna) in place of NanoGPT's (openai/gpt-6-luna), in both lists and the thinking table, as $ART/line-up.json (root 0644) for SB3's LINEUP. Nothing live changes.
+WITHOUT_LUNA=''                                           # leave empty; 'yes' only when OpenAI's probe failed: Luna taken out, no Luna seated
 OLDM=openai/gpt-6-luna; NEWM=gpt-6-luna
+case "$WITHOUT_LUNA" in ''|yes) ;; *) echo "LINEUPOPENAI_NOT_DONE: WITHOUT_LUNA is neither empty nor yes"; exit 1;; esac
 [ -d "$ART" ] && [ -s "$S/active-before" ] || { echo "LINEUPOPENAI_NOT_DONE: SB1 and A2 first"; exit 1; }
 [ ! -e "$ART/line-up.json" ] || { echo "LINEUPOPENAI_NOT_DONE: $ART/line-up.json exists (look first)"; exit 1; }
 AV=$(cat "$S/active-before")
 ROW=$(psqlq "SELECT jsonb_build_object('lineUp', value_json - 'kind') FROM register.register_row WHERE register_version = $AV AND row_key = 'previewLineUpPolicy'") || { echo "LINEUPOPENAI_NOT_DONE: the database is unreadable"; exit 1; }
 [ -n "$ROW" ] || { echo "LINEUPOPENAI_NOT_DONE: the active version $AV has no line-up row: ask"; exit 1; }
-NEW=$(jq -c --arg o "$OLDM" --arg n "$NEWM" 'def swap: map(if . == $o then $n else . end); .lineUp.free_model_ids |= swap | .lineUp.premium_model_ids |= swap | .lineUp.thinking_levels |= (if . == null then null else with_entries(if .key == $o then .key = $n else . end) end)' <<<"$ROW") || { echo "LINEUPOPENAI_NOT_DONE: the line-up row does not read: ask"; exit 1; }
+if [ "$WITHOUT_LUNA" = yes ]; then
+  NEW=$(jq -c --arg o "$OLDM" --arg n "$NEWM" 'def out: map(select(. != $o and . != $n)); .lineUp.free_model_ids |= out | .lineUp.premium_model_ids |= out | .lineUp.thinking_levels |= (if . == null then null else with_entries(select(.key != $o and .key != $n)) end)' <<<"$ROW") || { echo "LINEUPOPENAI_NOT_DONE: the line-up row does not read: ask"; exit 1; }
+else
+  NEW=$(jq -c --arg o "$OLDM" --arg n "$NEWM" 'def swap: map(if . == $o then $n else . end); .lineUp.free_model_ids |= swap | .lineUp.premium_model_ids |= swap | .lineUp.thinking_levels |= (if . == null then null else with_entries(if .key == $o then .key = $n else . end) end)' <<<"$ROW") || { echo "LINEUPOPENAI_NOT_DONE: the line-up row does not read: ask"; exit 1; }
+fi
 jq -e --arg o "$OLDM" '[.lineUp.free_model_ids[], .lineUp.premium_model_ids[], ((.lineUp.thinking_levels // {}) | keys[])] | index($o) == null' <<<"$NEW" > /dev/null || { echo "LINEUPOPENAI_NOT_DONE: NanoGPT's Luna is still named: ask"; exit 1; }
 jq -e '[.lineUp.free_model_ids, .lineUp.premium_model_ids] | all(length == (unique | length))' <<<"$NEW" > /dev/null || { echo "LINEUPOPENAI_NOT_DONE: a list would name OpenAI's Luna twice: ask"; exit 1; }
+jq -e '[.lineUp.free_model_ids, .lineUp.premium_model_ids] | all(length >= 2)' <<<"$NEW" > /dev/null || { echo "LINEUPOPENAI_NOT_DONE: a list would hold fewer than two models (the step before Start needs two): ask"; exit 1; }
+RULES=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin L="$NEW" /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { assertPreviewLineUpSeatable, parsePreviewLineUp } from "./packages/providers/src/preview-line-up.ts"; try { assertPreviewLineUpSeatable(parsePreviewLineUp(JSON.parse(process.env.L).lineUp)); console.log("accepted"); } catch (error) { console.log(`refused ${error instanceof Error ? error.message : "UNREAD"}`); }' 2>/dev/null) || RULES='not run'
+[ "$RULES" = accepted ] || { echo "LINEUPOPENAI_NOT_DONE: this release's line-up rules: $RULES (nothing written): ask"; exit 1; }
 if [ "$(jq -cS . <<<"$NEW")" = "$(jq -cS . <<<"$ROW")" ]; then
-  echo "the active line-up does not seat NanoGPT's Luna: nothing written"
+  echo "the active line-up does not seat NanoGPT's Luna: nothing written (this release's line-up rules: $RULES)"
 else
   ( umask 022; printf '%s\n' "$NEW" > "$ART/line-up.json" )
-  echo "line-up file: $ART/line-up.json (SB3's LINEUP)"
+  echo "line-up file: $ART/line-up.json (SB3's LINEUP; this release's line-up rules: $RULES)"
 fi
 jq -r '.lineUp | "free: \(.free_model_ids | join(", "))\npremium: \(.premium_model_ids | join(", "))\nthinking table: \(if .thinking_levels == null then "none" else (.thinking_levels | keys | join(", ")) end)"' <<<"$NEW"
 echo LINEUPOPENAI_DONE
@@ -4161,6 +4240,62 @@ What to expect: each of the two lines says `9 model addresses, OpenAI's row for 
 (8 on a server whose files do not hold DeepSeek's -1017 row), then `OPENAI_ENV_DONE`. A second run changes nothing in
 the files and keeps one more copy. Never put a kept copy back by hand.
 
+**If OpenAI's probe fails.** When the probe (README-openai.md, install step 8) cannot pass on the upload day, the upload
+goes on without Luna, and Luna comes later, with a settings version of its own once the probe passes:
+1. **OPENAI_OFF** (the owner, as root): it stops the OpenAI gate, stops and disables its two watchers, and moves its boot
+   drop-in `debateai-preview.target.d/50-openai-gate.conf` and its key file `api-key.txt` into the archive folder
+   `/root/preview-archive/openai-off` (moved, never deleted; the key command has no way to take a key out). Then, at
+   platform.openai.com, the owner deletes the key (README-openai.md, "A new key", says where). With its drop-in out and no
+   settings version seating `gpt-6-luna`, the release check, a settings activation and the switch leave the OpenAI gate
+   out ("A gate with a switch of its own", in the Amazon section), and GATES4, GATEREADY and GATELIVE do too. A rollback
+   still asks every gate to be `active`: before one, run the OpenAI gate's `activate` (with no key it cannot spend).
+2. **LINEUPOPENAI with `WITHOUT_LUNA='yes'`**: `$ART/line-up.json` is the active line-up with NanoGPT's Luna taken out of
+   both lists and the thinking table, and no Luna seated. The step checks it with this release's rules: each list keeps
+   two makers (`previewRostersHonourMakerRule`, read by `parsePreviewLineUp`) and two models or more. SB3 and the
+   practice take that file, as above.
+3. **Skip OPENAIROW and OPENAI_ENV**: without Luna, the practice's copy and the new release's files need no OpenAI address
+   (it is an address added later, which a list may lack). GATEREADY asks for OpenAI's two lines only while its boot
+   drop-in is in place.
+4. **Later, for Luna**: the gate's "Switch it on" again (its drop-in, its watchers, a new key, the probe), then a new
+   settings version seating `gpt-6-luna` (SV1 to SV5); its files then need Luna's OpenAI address and socket, which come
+   with the next upload's OPENAI_ENV.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# OPENAI_OFF: when OpenAI's probe cannot pass: the OpenAI gate stopped, its two watchers stopped and disabled, its boot drop-in and its key file moved into the archive folder, systemd's view read again. Its service, folders and GO stay. Safe to run twice; prints no amount and no key.
+A=/root/preview-archive/openai-off; UD=/etc/systemd/system
+G=/opt/debateai-v3-preview/operator/openai-budget-v1; P=/var/lib/debateai-v3-preview/provider-openai-authority-v1
+[ ! -L "$A" ] || { echo "OPENAI_OFF_NOT_DONE: $A is a link: ask"; exit 1; }
+install -d -o root -g root -m 0700 "$A" || { echo "OPENAI_OFF_NOT_DONE: the archive folder $A could not be made"; exit 1; }
+OUT=$(/usr/bin/python3 -I "$G/preview_budget_authority.py" stop --private "$P" 2>&1 | tail -n 1) || { echo "the gate's stop: $(printf '%s' "$OUT" | cut -c1-200)"; echo "OPENAI_OFF_NOT_DONE: the gate's stop was refused (above); nothing else changed: ask"; exit 1; }
+case "$OUT" in *'"refused"'*) echo "the gate's stop: $(printf '%s' "$OUT" | cut -c1-200)"; echo "OPENAI_OFF_NOT_DONE: the gate's stop was refused (above); nothing else changed: ask"; exit 1;; esac
+echo "the gate's stop: $(printf '%s' "$OUT" | jq -r '"state \(.state // "unread")"' 2>/dev/null || echo answered)"
+for T in debateai-preview-openai-halt-watch.timer debateai-preview-openai-addresses.timer; do
+  systemctl disable --now "$T" || { echo "OPENAI_OFF_NOT_DONE: $T could not be disabled and stopped: ask"; exit 1; }
+done
+N=debateai-preview.target.d/50-openai-gate.conf
+if [ -e "$UD/$N" ] || [ -L "$UD/$N" ]; then
+  [ ! -e "$A/${N##*/}" ] || { echo "OPENAI_OFF_NOT_DONE: $A/${N##*/} is already in the archive while $UD/$N is back: ask"; exit 1; }
+  mv "$UD/$N" "$A/" || { echo "OPENAI_OFF_NOT_DONE: $UD/$N could not be moved: ask"; exit 1; }
+  echo "moved into the archive: $N"
+else echo "the boot drop-in is not in place (moved before)"; fi
+if [ -e "$P/api-key.txt" ]; then
+  [ ! -e "$A/api-key.txt" ] || { echo "OPENAI_OFF_NOT_DONE: $A/api-key.txt is already in the archive while a key file is back in the gate's folder: ask"; exit 1; }
+  mv "$P/api-key.txt" "$A/api-key.txt" || { echo "OPENAI_OFF_NOT_DONE: the key file could not be moved: ask"; exit 1; }
+  echo "moved into the archive: the gate's key file"
+else echo "the gate's folder holds no key file"; fi
+systemctl daemon-reload || { echo "OPENAI_OFF_NOT_DONE: systemctl daemon-reload failed: ask"; exit 1; }
+W=$(systemctl show -p Wants --value debateai-preview.target 2>/dev/null | tr ' ' '\n' | grep -c '^debateai-preview-openai-' || true)
+ST=$( { /usr/bin/python3 -I "$G/preview_budget_authority.py" status --private "$P" 2>/dev/null || true; } | jq -r '.state // "unread"' 2>/dev/null || echo unread)
+echo "the boot target still wants OpenAI units: $W; the gate's state: $ST; a key file in the gate's folder: $([ -e "$P/api-key.txt" ] && echo yes || echo no)"
+[ "$W" = 0 ] && [ "$ST" = halted ] && [ ! -e "$P/api-key.txt" ] || { echo "OPENAI_OFF_NOT_DONE: the boot still wants an OpenAI unit, the gate is not halted, or a key file is still there (above): ask"; exit 1; }
+echo OPENAI_OFF_DONE
+```
+
+What to expect: `the gate's stop: state halted`, the two `moved into the archive` lines, `the boot target still wants
+OpenAI units: 0; the gate's state: halted; a key file in the gate's folder: no`, then `OPENAI_OFF_DONE`.
+
 **When GATEREADY names `openai`.** GATEREADY runs inside the window from SB3 to the switch, where a gate is never
 installed, redeployed, restarted or activated. So:
 - a line about `api-<LABEL>.env` or `runner-<LABEL>.env` (OpenAI's address or socket): run OPENAI_ENV, then GATEREADY
@@ -4178,15 +4313,20 @@ run that gate's `activate` again.
 
 ### Taking the NanoGPT gate out of use
 
-After the upload that brings the OpenAI gate. The owner runs this, once, after the switch, when no debate runs: a debate admitted on an older settings version still
-calls NanoGPT's Luna until it finishes. Never inside an upload.
+After the upload that brings the OpenAI gate. The owner runs this, once, right after the switch and the owner's test
+debate: that upload is drained, so no debate runs across the switch, and no settings version the switch leaves in force
+seats NanoGPT's Luna. Work of an older version taken up later goes on without her: a debate continued later is claimed
+again, and at every claim the runner asks each of its AIs first, finds her gate halted (`AUTHORITY_HALTED`, read as the gate
+being unavailable) and drops her seat or gives it to its runner-up (`CLAIM_PANEL_REVISED`, `apps/runner/src/index.ts`);
+during a run a halted gate makes every AI behind it sit out (`apps/runner/src/run-sit-out.ts`); and a story tried again
+later asks the run's own AIs and the backups of other makers (`apps/runner/src/late-work.ts`). A halted gate refuses
+before anything is set aside, so none of that costs anything. Never inside an upload.
 
 1. **The gate's brake and its boot switch: NANOGPT_OFF** (as root, a detached run is not needed). It stops the NanoGPT
    gate (its `stop`: the emergency off, level 1), stops and disables its two watchers (otherwise its halt watcher would
    e-mail about the stop every day), moves its boot drop-in `debateai-preview.target.d/50-nanogpt-gate.conf` into the
    archive folder `/root/preview-archive/nanogpt-off` (moved, never deleted), and makes systemd read its files again.
-   The gate's service, its folders, its GO and its key file stay as they are. It refuses while a debate is queued,
-   running or waiting.
+   The gate's service, its folders, its GO and its key file stay as they are.
 2. **Later, at NanoGPT (the owner, in a browser):** delete the API key in the NanoGPT account, so that the copy on the
    server is worth nothing. Leave the account's credit as it is, or ask NanoGPT what happens to it.
 
@@ -4196,8 +4336,6 @@ set -euo pipefail
 # NANOGPT_OFF: the NanoGPT gate stopped (its emergency off), its two watchers stopped and disabled, its boot drop-in moved into the archive folder, systemd's view read again. Its service, folders, GO and key file stay. Safe to run twice; prints no amount and no key.
 A=/root/preview-archive/nanogpt-off; UD=/etc/systemd/system
 G=/opt/debateai-v3-preview/operator/nanogpt-budget-v1; P=/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1
-WI=$(psqlq "SELECT count(*) FROM core.work_item WHERE state IN ('READY', 'CLAIMED')" || echo unread); WW=$(psqlq "SELECT count(*) FROM core.run_waiting_v" || echo unread)
-[ "$WI" = 0 ] && [ "$WW" = 0 ] || { echo "NANOGPT_OFF_NOT_DONE: debates queued or running: $WI; waiting in line: $WW: wait until none (nothing changed)"; exit 1; }
 [ ! -L "$A" ] || { echo "NANOGPT_OFF_NOT_DONE: $A is a link: ask"; exit 1; }
 install -d -o root -g root -m 0700 "$A" || { echo "NANOGPT_OFF_NOT_DONE: the archive folder $A could not be made"; exit 1; }
 OUT=$(/usr/bin/python3 -I "$G/preview_budget_authority.py" stop --private "$P" 2>&1 | tail -n 1) || { echo "the gate's stop: $(printf '%s' "$OUT" | cut -c1-200)"; echo "NANOGPT_OFF_NOT_DONE: the gate's stop was refused (above); nothing else changed: ask"; exit 1; }
@@ -4225,12 +4363,14 @@ wants NanoGPT units: 0; the gate's state: halted`, then `NANOGPT_OFF_DONE`. To u
 archive folder, `systemctl daemon-reload`, enable and start the two timers, then the gate's `activate`
 (README-nanogpt.md, "Re-open after a halt").
 
-**What the stop means for the tools, until a release takes NanoGPT out of them.** This release's tools still list the
-NanoGPT gate, and a stopped gate is `halted`. So, from NANOGPT_OFF on: the release check names it (`GATES_ACTIVE`), the
-next upload's switch refuses (`SWITCH_PRECONDITION_FAILED` naming `gates`), RESTART_LOOK stops on it, and `gatesok`
-(PWOFF1, OPENCHECK) says a gate is not active. Until a release takes the NanoGPT gate out of the tools, as the Amazon
-removal did for the Amazon gate, run its `activate` before any of those (it takes no call: no settings version of this
-release seats it), and its `stop` again after.
+**What the stop means for the tools.** From NANOGPT_OFF on, the NanoGPT gate's boot drop-in is out and no settings
+version in force seats its model, so the tools leave it out ("A gate with a switch of its own", in the Amazon section):
+the release check (`skipped by its own switch (boot drop-in out): nanogpt: halted; version <v> seats none of their AIs`),
+a settings activation and the next upload's switch; GATES4, GATEREADY, GATELIVE and `gatesok` (PWOFF1, OPENCHECK) too.
+A rollback still asks every gate to be `active`: before one, run the NanoGPT gate's `activate` (no version seats it, so it
+takes no call). A settings version that seats NanoGPT's Luna again is refused
+(`SETTINGS_GATE_UNANSWERED:nanogpt`, and this release's line-up rules refuse it anyway). Its address and socket stay in the
+release's files: the register still lists its reference.
 
 ## A newer build of a seated model: the upload that brings it (DeepSeek's -1017)
 

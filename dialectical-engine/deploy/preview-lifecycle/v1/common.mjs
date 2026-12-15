@@ -67,14 +67,31 @@ export const LAYOUT = Object.freeze({
     // NanoGPT, the road to OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-nanogpt.md). Listed here so a settings
     // activation asks it which models it serves, and a release's runner is never stopped while one of its calls is out.
     // The Amazon Bedrock gate is not listed: the app no longer has that route, and the gate is taken off the server.
-    Object.freeze({ name: 'nanogpt', folder: '/opt/debateai-v3-preview/operator/nanogpt-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', go: '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json' }),
-    // OpenAI's own API, for its GPT-6 Luna (deploy/preview-gate/v3/README-openai.md), listed for the same two reasons.
-    Object.freeze({ name: 'openai', folder: '/opt/debateai-v3-preview/operator/openai-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-openai-authority-v1', go: '/etc/debateai-v3-preview/provider-openai-go-v1.json' })
+    // `ownSwitch`: the gate starts at boot only through its own drop-in (`bootDropIn`). While that drop-in is out, the
+    // checks that want every gate installed, on this release's code and active may leave the gate out (gateSkippable),
+    // as long as the settings version in question seats none of its models.
+    Object.freeze({ name: 'nanogpt', folder: '/opt/debateai-v3-preview/operator/nanogpt-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', go: '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json', ownSwitch: true, bootDropIn: '/etc/systemd/system/debateai-preview.target.d/50-nanogpt-gate.conf' }),
+    // OpenAI's own API, for its GPT-6 Luna (deploy/preview-gate/v3/README-openai.md), listed for the same reasons.
+    Object.freeze({ name: 'openai', folder: '/opt/debateai-v3-preview/operator/openai-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-openai-authority-v1', go: '/etc/debateai-v3-preview/provider-openai-go-v1.json', ownSwitch: true, bootDropIn: '/etc/systemd/system/debateai-preview.target.d/50-openai-gate.conf' })
   ]),
   noticeTemplate: 'debateai-preview-notice@',
   retiredLines: Object.freeze(['DEBATEAI_RUNNER_RETIRED', 'PREVIEW_RUNNER_RETIRED']),
   startedLines: Object.freeze({ runner: 'PREVIEW_RUNNER_STARTED', api: 'PREVIEW_API_STARTED' })
 });
+
+/** Whether a gate's boot drop-in is in place. Only a missing file is "not in place"; any other error counts as in place. */
+export const bootDropInPresent = path => lstat(path).then(() => true, error => error?.code !== 'ENOENT');
+
+/**
+ * Whether a check may leave this gate out: it has a switch of its own (`ownSwitch`) and its boot drop-in is not in place
+ * (`present` answers for that path). A gate that may be left out is still checked when it is fine; it is left out only
+ * when it is not installed, not on this release's code, or not active, and then the check also proves, by the settings
+ * operator's live condition 6 with this gate's answer withheld, that the version in question seats none of its models
+ * (settings-version.mjs: a seated model then refuses SETTINGS_GATE_UNANSWERED:<gate>).
+ */
+export async function gateSkippable(gate, present) {
+  return gate?.ownSwitch === true && typeof gate.bootDropIn === 'string' && !await present(gate.bootDropIn);
+}
 
 /**
  * Side-by-side spec §10, Phase 3 (plan D16b): the public server's layout, for deploy/vps/release.mjs. The same release

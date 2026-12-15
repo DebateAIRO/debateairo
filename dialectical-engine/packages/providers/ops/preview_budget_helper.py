@@ -604,9 +604,9 @@ class DeepInfraProfile:
     final_writer_max_request_bytes = 1024 * 1024
     final_writer_per_call_cap_usd = Decimal('0.75')
     redaction_patterns = ()  # DeepInfra keys have no fixed shape; the key itself and Bearer are always blanked.
-    # No fixed shape either, but never another provider's key (Anthropic sk-ant-, Google AIza, Perplexity pplx-: plan
-    # 2026-10-30 task W1-1; Amazon Bedrock ABSK and bedrock-api-key-; NanoGPT sk-nano-; OpenAI sk-proj-, sk-svcacct- and
-    # sk-admin-).
+    # No fixed shape either, but never another provider's key, so a key pasted at the wrong gate is never sent: Anthropic
+    # sk-ant-, Google AIza, Perplexity pplx-, Amazon Bedrock ABSK and bedrock-api-key-, NanoGPT sk-nano-, OpenAI sk-proj-,
+    # sk-svcacct- and sk-admin-.
     key_pattern = r'(?!sk-ant-|AIza|pplx-|ABSK|bedrock-api-key-|sk-nano-|sk-proj-|sk-svcacct-|sk-admin-)[!-~]{16,512}'
     # Reviewed sampling (2026-10-12): the members a row may set, in the order the app's body carries them.
     sampling_keys = ('temperature', 'top_p', 'top_k')

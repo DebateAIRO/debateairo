@@ -9,9 +9,10 @@ settings. It is the only program on the server that holds the OpenAI key.
 
 **It takes Luna over from NanoGPT.** Until now Luna was reached through NanoGPT, which passes each question on to a
 company it does not name. At the upload that brings this gate, the new settings version seats OpenAI's Luna
-(`gpt-6-luna`) in place of NanoGPT's (`openai/gpt-6-luna`), and once no debate runs on an older version the NanoGPT gate
-is taken out of use (`deploy/preview-release/v1/README.md`, "Taking the NanoGPT gate out of use"). Until then both
-gates run side by side; each keeps its own key, pot and records.
+(`gpt-6-luna`) in place of NanoGPT's (`openai/gpt-6-luna`). That upload is a drained one, so right after its switch and
+the owner's test debate the NanoGPT gate is taken out of use (`deploy/preview-release/v1/README.md`, "Taking the NanoGPT
+gate out of use"); work an older version left, retried or continued later, goes on without NanoGPT's Luna. Until then
+both gates run side by side; each keeps its own key, pot and records.
 
 How a call works: the website (API) and the runner ask the gate for each Luna call through a local socket file. The
 gate sets aside the most the call can cost from today's OpenAI pot, makes the call, records what it really cost, and
@@ -143,9 +144,13 @@ steps 1-6, each with its own folder, GO and service (the release guide's piece 1
 `init` and `activate` (step 6). An older gate's code does not know this gate's pot, so its `activate` would not count it
 in the team total.
 
-The release tools count this gate among the server's gates, with a switch of its own, as NanoGPT's: while it is not
-installed or its boot drop-in is not in place, an upload, a release check or a restart goes on without it and asks the
-owner instead of stopping. Once installed, it must run this release's gate code and be `active`.
+The release tools count this gate among the server's gates, with a switch of its own, as NanoGPT's. While its boot
+drop-in is not in place and the settings version in question seats none of its AIs, the release check (GATES_ACTIVE),
+the switch and a settings activation leave it out when it is not installed, not on this release's gate code or not
+`active`, and name it (`skipped by its own switch`, `gatesSkipped`, `PREVIEW_SETTINGS_GATES_SKIPPED`); a restart asks
+the owner instead of stopping. A version that seats `gpt-6-luna` still needs this gate installed, on this release's
+gate code and `active` (`SETTINGS_GATE_UNANSWERED:openai` otherwise), and so does any check once the boot drop-in is in
+place. A rollback wants every gate `active`.
 
 ## Install (operator, as root: `sudo -i`, in this order)
 
@@ -391,7 +396,10 @@ What to expect:
   `"provider": "openai"` and `"max_concurrent_calls"` the owner's figure.
 - The socket is `666 root:root socket`. Anyone may connect, but the gate answers only uids 994 and 992.
 
-Then the boot drop-in and the two watchers. Each watcher run by hand should print `"status": "ok"`.
+Then the boot drop-in and the two watchers. Each watcher run by hand should print `"status": "ok"`. Before they start,
+run ALERTLIVE (the release guide's "The OpenAI gate: the upload that brings it"): until the upload's swap the e-mails go
+through the running release's `alert.mjs`, which refuses this gate's notices, and a refused halt e-mail is never sent
+again.
 
 ```sh
 ( set -eu; test -f "$R/deploy/preview-gate/v3/systemd/debateai-preview.target.d/50-openai-gate.conf"
@@ -425,6 +433,9 @@ makes the question long enough for the cache to save it, so the probe also shows
 
 **Run it twice, a minute or two apart.** The first run should show a cache write, the second a cache read of the same
 question.
+
+If the probe cannot pass on the upload day, the upload goes on without Luna: the release guide's "If OpenAI's probe
+fails" (in "The OpenAI gate: the upload that brings it").
 
 If it prints `"status": "refused"` instead of a result, the probe did not pass:
 - `PROBE_FENCE_REQUIRED`: the command was not copied whole. Nothing was read or spent.
@@ -489,14 +500,14 @@ release's files (OPENAI_ENV, right after BEDROCK_ENV; and Luna's address to the 
   (`preview:gpt-6-luna-openai`), last.
 
 **6. The line-up, in the upload's settings version.** The new version's line-up names `gpt-6-luna` in
-`free_model_ids` and `premium_model_ids` (the owner's choice) and no longer NanoGPT's `openai/gpt-6-luna`, which a new
+`free_model_ids` and `premium_model_ids` (in the lists where NanoGPT's Luna was) and no longer NanoGPT's `openai/gpt-6-luna`, which a new
 version may not seat any more. Luna's thinking menu is `high`, `medium`, `low`, `none`. The settings check (the release
 guide's SV3) asks this gate what it serves and weighs one widest debate against this gate's daily pot: a pot too small
 for it fails the check with `GATE_POT_BELOW_ONE_DEBATE:openai:...`, and a gate that does not answer gives
 `GATE_POT_UNANSWERED:openai`. So this gate is installed, `active` and probed before SV3.
 
-After the switch, once no debate runs on an older version, the NanoGPT gate is taken out of use (the release guide's
-"Taking the NanoGPT gate out of use").
+Right after the switch and the owner's test debate, the NanoGPT gate is taken out of use (the release guide's "Taking
+the NanoGPT gate out of use"): the upload is a drained one, so no debate on an older version is running.
 
 To take Luna through OpenAI out again: first an activation with a line-up without it, then (once the debates on the
 older version have finished) a GO without it.

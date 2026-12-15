@@ -41,13 +41,13 @@ import { basename, dirname, isAbsolute, join, normalize } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { strictJson, withPrivateBytes } from '../../preview-auth-dev/v1/custody.mjs';
 import { labelOfSourceRoot, parsePublicArtifactBytes } from '../../preview-auth-dev/v1/launch-plan.mjs';
-import { LAYOUT, RELEASE_LABEL, canonicalJson, logLine, runBounded, sha256, unitNameFor } from './common.mjs';
+import { LAYOUT, RELEASE_LABEL, bootDropInPresent, canonicalJson, gateSkippable, logLine, runBounded, sha256, unitNameFor } from './common.mjs';
 import { addedMigrations, n1Headers } from './migration-steps.mjs';
 import { releaseInfo, releaseInfos, slotsOf } from './release-info.mjs';
 import { gateState, retiredLinesFound } from './release-retire.mjs';
 import { GATE_FILES_SCHEMA, MAINTENANCE_PENDING_NAME, MAX_LABEL_LENGTH, gateFilesDigest, gateFilesPathFor } from './release-switch.mjs';
 import { countOpenWork, psqlArgv, readCurrentRelease, readReleaseEvents, readReleaseState } from './release-table.mjs';
-import { planSettingsForSwitch, readSettingsStatus } from './settings-version.mjs';
+import { checkSettingsGatesLive, planSettingsForSwitch, readSettingsStatus } from './settings-version.mjs';
 
 /** The checks, in the order the verdict lists them (side-by-side plan D, Task D11). */
 export const CHECK_NAMES = Object.freeze(['N1_HEADERS', 'N1_BASELINE', 'CURRENT_PINNED', 'PREVIOUS_RETIRED', 'GATES_ACTIVE', 'GATE_ROWS_N1', 'CONNECTIONS', 'DISK', 'MEMORY', 'HATCHET', 'NO_MAINTENANCE', 'SLOT_FREE', 'LIFECYCLE_FILES', 'SETTINGS']);
@@ -158,6 +158,10 @@ function withDefaults(layout, deps) {
     readReleaseEvents: deps.readReleaseEvents ?? (input => readReleaseEvents({ ...input, layout, run })),
     countOpenWork: deps.countOpenWork ?? (input => countOpenWork({ ...input, layout, run })),
     gateState: deps.gateState ?? (gate => gateState(gate, { run })),
+    // Whether a gate with a switch of its own has its boot drop-in in place (common.mjs gateSkippable).
+    bootDropInPresent: deps.bootDropInPresent ?? bootDropInPresent,
+    // The live condition 6 for the version the switch would leave in force, a left-out gate's answer withheld.
+    checkGatesLive: deps.checkGatesLive ?? (input => checkSettingsGatesLive({ ...input, layout, deps: { run } })),
     gateFilesDigest: deps.gateFilesDigest ?? (() => gateFilesDigest(layout.gates)),
     // The switch's own copy (0600 in root's 0700 state folder); none yet before the first switch on this layout.
     readGateSnapshot: deps.readGateSnapshot ?? (async path => {
@@ -300,6 +304,8 @@ async function baselineCommit(newerManifest, io) {
 
 const listed = paths => (paths.length > MAX_LISTED_PATHS ? `${paths.slice(0, MAX_LISTED_PATHS).join(', ')} and ${paths.length - MAX_LISTED_PATHS} more` : paths.join(', '));
 const pass = detail => ({ ok: true, detail });
+/** A release key's own site version: the number after `r` (D1), as the switch reads it. */
+const siteVersionOfKey = key => Number(/^r([1-9][0-9]*)-/.exec(key)[1]);
 const miss = detail => ({ ok: false, detail });
 
 /**
@@ -389,12 +395,35 @@ export async function releaseCheck({ label, olderManifest, newerManifest, gateRo
       return notRetired.length ? miss(notRetired.join(', ')) : pass('all retired');
     },
     // A server without spending gates (the public server) has none to be off, and no gate files to review.
+    // A gate that is not active but may be left out (common.mjs gateSkippable: a switch of its own, its boot drop-in out)
+    // is named as skipped, once the version the switch would leave in force (its --activate, else the one the switch
+    // plan keeps) is shown to seat none of its models: the live condition 6 with that gate's answer withheld.
     GATES_ACTIVE: async () => {
       if (layout.gates.length === 0) return pass('no gates on this server');
-      const states = [];
-      for (const gate of layout.gates) states.push([gate.name, await io.gateState(gate)]);
+      const states = [], skipped = [];
+      for (const gate of layout.gates) {
+        const state = await io.gateState(gate);
+        if (state !== 'active' && await gateSkippable(gate, io.bootDropInPresent)) skipped.push(`${gate.name}: ${state}`);
+        else states.push([gate.name, state]);
+      }
       const off = states.filter(([, state]) => state !== 'active');
-      return off.length ? miss(off.map(([name, state]) => `${name}: ${state}`).join(', ')) : pass('both active');
+      if (off.length) return miss(off.map(([name, state]) => `${name}: ${state}`).join(', '));
+      if (skipped.length === 0) return pass('both active');
+      const names = skipped.map(text => text.slice(0, text.indexOf(':')));
+      const left = `skipped by its own switch (boot drop-in out): ${skipped.join(', ')}`;
+      const { releases, current, label: older } = await currentLabel();
+      const pinned = own(releases, label);
+      if (!pinned) return miss(`${left}; pin ${label} first, so the check can read whether the version in force seats their AIs`);
+      const plan = await io.planSettings({ newKey: pinned.releaseKey, labels: [label, older], activate });
+      // No settings pointer in these releases' code: the new release runs its own site version.
+      const version = plan.planned ? plan.activate ?? plan.expectedActiveSettings ?? siteVersionOfKey(current.releaseKey) : siteVersionOfKey(pinned.releaseKey);
+      try {
+        await io.checkGatesLive({ label, version, withhold: names });
+      } catch (error) {
+        const codes = Array.isArray(error?.fields?.codes) ? error.fields.codes.filter(item => typeof item === 'string') : [];
+        return miss(`${left}; version ${version} needs them: ${codes.length ? codes.join(', ') : codeOf(error)}`);
+      }
+      return pass(`the others active; ${left}; version ${version} seats none of their AIs`);
     },
     // The gates' GO files and operator folders are the bytes the last switch recorded, or the owner reviewed exactly
     // these bytes (the digest printed here is what --gate-rows-reviewed must repeat).

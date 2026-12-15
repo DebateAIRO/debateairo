@@ -401,6 +401,8 @@ for G in $GL; do
   # The Amazon gate takes no calls and is taken off the server by AMAZON_OFF_UNITS: its state and window hold no restart.
   if [ "$GN" = bedrock ]; then
     [ "$GS" = active ] && [ "$GW" = true ] || note "the Amazon gate is $GS with its window open $GW (reason $GR): it takes no calls, so no restart waits for it; AMAZON_OFF_UNITS takes it off the server (the release guide, 'Taking the Amazon gate off the server')"
+  elif { [ "$GN" = nanogpt ] || [ "$GN" = openai ]; } && [ ! -e "/etc/systemd/system/debateai-preview.target.d/50-$GN-gate.conf" ]; then
+    [ "$GS" = active ] && [ "$GW" = true ] || note "the $GN gate is $GS with its window open $GW (reason $GR): it is skipped by its own switch (its boot drop-in is not in place), so no restart waits for it"
   else
     [ "$GS" = active ] || stop gates "the $GN gate is $GS (reason $GR): its reason is read and it is re-opened only on the owner's yes, before any restart"
     [ "$GW" = true ] || stop gates "the $GN gate's window is closed: its stop, then its activate (MAIN-SITE.md 6.5), on the owner's yes, before the restart (PWOFF1's gatesok needs all five open)"
@@ -820,7 +822,7 @@ case "$(systemctl is-active "$RUN" || true)" in inactive|failed) ;; *) echo "RES
 # 5. The gates: nothing in flight (the Amazon gate too, while it is installed), and all five active with their window open (a cut call would halt a gate at its next start). The Amazon gate is left out of the active-and-open check: it takes no calls, and AMAZON_OFF_UNITS takes it off the server.
 for i in $(seq 1 30); do [ "$(gline | awk '$4 != "0"' | grep -c . || true)" = 0 ] && break; sleep 2; done
 gline | awk '{ print $1 " gate: state " $2 "; window open " $3 "; calls in flight " $4 }'
-[ "$(gline | awk '($1 != "bedrock" && ($2 != "active" || $3 != "true")) || $4 != "0"' | grep -c . || true)" = 0 ] || { echo "RESTART_GO_NOT_DONE: a gate is not active with its window open, or still has a call in flight; the website, API and runner are stopped (the site is DOWN; no restart is scheduled): ask now; RESTART_BACK brings the site back"; exit 1; }
+[ "$(gline | awk -v off=" $(for G in nanogpt openai; do [ -e "/etc/systemd/system/debateai-preview.target.d/50-$G-gate.conf" ] || printf '%s ' "$G"; done)" '($1 != "bedrock" && index(off, " " $1 " ") == 0 && ($2 != "active" || $3 != "true")) || $4 != "0"' | grep -c . || true)" = 0 ] || { echo "RESTART_GO_NOT_DONE: a gate is not active with its window open, or still has a call in flight; the website, API and runner are stopped (the site is DOWN; no restart is scheduled): ask now; RESTART_BACK brings the site back"; exit 1; }
 # 6. MT1's flag: no switch or rollback starts until RESTART_UP (or MT2) moves it into S.
 install -o root -g root -m 0600 /dev/null "$MF"
 echo "MAINTENANCE_PENDING since $(date -u)"
@@ -1017,6 +1019,8 @@ for G in $GL; do
   if [ "$GS" != active ] || [ "$GW" != true ]; then
     if [ "$GN" = bedrock ]; then
       ask amazon-gate "the Amazon gate is $GS with its window open $GW (reason $GR): it takes no calls; AMAZON_OFF_UNITS takes it off the server (the release guide, 'Taking the Amazon gate off the server')"
+    elif { [ "$GN" = nanogpt ] || [ "$GN" = openai ]; } && [ ! -e "/etc/systemd/system/debateai-preview.target.d/50-$GN-gate.conf" ]; then
+      echo "the $GN gate is $GS with its window open $GW: skipped by its own switch (its boot drop-in is not in place)"
     else
       bad gates "the $GN gate is $GS with its window open $GW (reason $GR): its reason is read first; it is re-opened only on the owner's yes (PWOFF1's gatesok needs all five)"
       case "$GN" in deepinfra|anthropic) norun gates;; perplexity) [ "$PXN" = 'not named' ] || norun gates;; esac

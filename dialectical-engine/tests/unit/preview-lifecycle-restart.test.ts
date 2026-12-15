@@ -7,8 +7,9 @@
 // The owner's runbook (deploy/preview-auth-dev/v1/MAIN-SITE.md) and the release guide point at the section, and the
 // runbook's GATESTATE (6.2) shows the five gates' states without an amount.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -259,7 +260,10 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
     // The gate part of RESTART_UP, then its runner decision; the gates' services, sockets and status stood in for.
     const start = at(UP, "GL='deepinfra:provider-budget:deepinfra-budget-v3 ");
     const end = UP.findIndex((line, index) => index > start && line === 'done');
-    const gates = UP.slice(start, end + 1).join('\n').replace('[ -S "/run/debateai-v3-preview/$GK.sock" ]', '[ "$(svc "$GN")" = active ]');
+    // No own-switch gate's boot drop-in in place here (an empty folder): their states hold nothing, as after NANOGPT_OFF.
+    const noDrops = mkdtempSync(join(tmpdir(), 'restart-up-drops-'));
+    const gates = UP.slice(start, end + 1).join('\n').replace('[ -S "/run/debateai-v3-preview/$GK.sock" ]', '[ "$(svc "$GN")" = active ]')
+      .replaceAll('/etc/systemd/system/debateai-preview.target.d', noDrops);
     expect(gates).toContain('[ "$(svc "$GN")" = active ]');
     const run = (halted: Readonly<Record<string, string>>, pxn = 'named', down = '', amazon = 'no') => bash([
       'set -euo pipefail', lineOf(UP, "BAD=''; bad()"), lineOf(UP, "ASK=''; ask()"), lineOf(UP, "NORUN=''"),
@@ -267,8 +271,9 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
       `svc() { case " ${down} " in *" $1 "*) echo inactive;; *) echo active;; esac; }`,
       'systemctl() { case "$2" in debateai-preview-provider-budget) svc deepinfra;; debateai-preview-anthropic-budget) svc anthropic;; debateai-preview-perplexity-budget) svc perplexity;; debateai-preview-bedrock-budget) svc bedrock;; debateai-preview-openai-budget) svc openai;; *) svc nanogpt;; esac; }',
       `gs() { case "$1" in ${Object.entries(halted).map(([gate, status]) => `${gate}) printf '%s\\n' '${status}';;`).join(' ')} *) printf '%s\\n' '{"state":"active","window_open":true,"in_flight":0}';; esac; }`,
-      // PWOFF1's gatesok (the names file) reads the five gates, never the Amazon gate.
-      `gatesok() { [ -z '${Object.keys(halted).filter(gate => gate !== 'bedrock').join(' ')}' ]; }`,
+      // PWOFF1's gatesok (the names file) reads the five gates, never the Amazon gate, and a gate with its own switch only
+      // while its boot drop-in is in place (none is, here).
+      `gatesok() { [ -z '${Object.keys(halted).filter(gate => !['bedrock', 'nanogpt', 'openai'].includes(gate)).join(' ')}' ]; }`,
       gates, lineOf(UP, 'gatesok || bad gates'),
       lineOf(UP, 'if [ -n "$NORUN" ]; then bad runner'), 'else echo WOULD START THE RUNNER', 'fi'
     ].join('\n'));
@@ -312,6 +317,12 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
     expect(openAiDown.lines.at(-1)).toBe('WOULD START THE RUNNER');
     // A halted gate whose service is also down is named once.
     expect(run({ deepinfra: HALTED }, 'named', 'deepinfra').lines.at(-1)).toBe(WAITS);
+    // A gate with its own switch whose boot drop-in is out (NANOGPT_OFF): its halt is said, never a BAD line.
+    const nanoOff = run({ nanogpt: HALTED });
+    expect(nanoOff.lines).toContain('the nanogpt gate is halted with its window open true: skipped by its own switch (its boot drop-in is not in place)');
+    expect(nanoOff.out).not.toContain('BAD (');
+    expect(nanoOff.lines.at(-1)).toBe('WOULD START THE RUNNER');
+    rmSync(noDrops, { recursive: true, force: true });
   });
 });
 
@@ -348,12 +359,17 @@ describe('RESTART_UP and the Amazon gate until it is taken off the server', () =
     const start = LOOK.findIndex(line => line.startsWith("GL='deepinfra:provider-budget:"));
     const end = LOOK.findIndex((line, index) => index > start && line === 'done');
     expect(start).toBeGreaterThan(0);
+    // The two own-switch gates' boot drop-ins: in place unless a case takes one out.
+    const drops = mkdtempSync(join(tmpdir(), 'restart-drops-'));
+    const setDrops = (out: readonly string[]) => { for (const gate of ['nanogpt', 'openai']) { const file = join(drops, `50-${gate}-gate.conf`); if (out.includes(gate)) rmSync(file, { force: true }); else writeFileSync(file, '[Unit]\n'); } };
+    const atDrops = (line: string) => line.replaceAll('/etc/systemd/system/debateai-preview.target.d', drops);
+    setDrops([]);
     const look = (amazon: string, status: Readonly<Record<string, string>>) => bash(['set -euo pipefail',
       lineOf(LOOK, "STOPS=''; stop()"), lineOf(LOOK, 'note() {'),
       `AMAZON=${amazon}; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; GOA=openai; POA=p; GBR=bedrock; PBR=p; HN=h; NOW=0`,
       `gs() { case "$1" in ${Object.entries(status).map(([gate, json]) => `${gate}) printf '%s\\n' '${json}';;`).join(' ')} *) printf '%s\\n' '${OPEN}';; esac; }`,
       'ac() { printf active; }', 'same() { echo SAME; }', 'gcheck() { GCN=1; GCBAD=0; }', 'systemctl() { :; }',
-      ...LOOK.slice(start, end + 1).map(line => line.replace('[ -S "/run/debateai-v3-preview/$GK.sock" ]', 'true')),
+      ...LOOK.slice(start, end + 1).map(line => atDrops(line.replace('[ -S "/run/debateai-v3-preview/$GK.sock" ]', 'true'))),
       'echo "STOPS:${STOPS:- none}"'].join('\n'));
     for (const [state, json] of [['halted', HALTED], ['closed', CLOSED]] as const) {
       const installed = look('yes', { bedrock: json });
@@ -368,7 +384,7 @@ describe('RESTART_UP and the Amazon gate until it is taken off the server', () =
     const go = (amazon: string, status: Readonly<Record<string, string>>) => bash(['set -euo pipefail',
       `AMAZON=${amazon}; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; GOA=openai; POA=p; GBR=bedrock; PBR=p`,
       `gs() { case "$1" in ${Object.entries(status).map(([gate, json]) => `${gate}) printf '%s\\n' '${json}';;`).join(' ')} *) printf '%s\\n' '${OPEN}';; esac; }`,
-      lineOf(GO, 'gline() {'), lineOf(GO, '[ "$(gline | awk \'($1 != "bedrock"'), 'echo GO ON'].join('\n'));
+      lineOf(GO, 'gline() {'), atDrops(lineOf(GO, '[ "$(gline | awk -v off=')), 'echo GO ON'].join('\n'));
     for (const json of [HALTED, CLOSED]) {
       expect(go('yes', { bedrock: json }).lines.at(-1)).toBe('GO ON');
       expect(go('no', { bedrock: json }).lines.at(-1)).toBe('GO ON');
@@ -376,6 +392,20 @@ describe('RESTART_UP and the Amazon gate until it is taken off the server', () =
     }
     // A call in flight still counts, the Amazon gate's too.
     expect(go('yes', { bedrock: '{"state":"active","window_open":true,"in_flight":1}' }).lines.at(-1)).toMatch(/^RESTART_GO_NOT_DONE/u);
+    // A gate with its own switch (NanoGPT, OpenAI): halted with its boot drop-in in place, it stops a restart as any gate
+    // does; with its drop-in out (NANOGPT_OFF, OPENAI_OFF) it is a NOTE in RESTART_LOOK and left out of RESTART_GO's check.
+    for (const gate of ['nanogpt', 'openai']) {
+      setDrops([]);
+      expect(look('no', { [gate]: HALTED }).lines.at(-1), gate).toBe('STOPS: gates');
+      expect(go('no', { [gate]: HALTED }).lines.at(-1), gate).toMatch(/^RESTART_GO_NOT_DONE: a gate is not active with its window open/u);
+      setDrops([gate]);
+      const off = look('no', { [gate]: HALTED });
+      expect(off.lines.at(-1), gate).toBe('STOPS: none');
+      expect(off.out, gate).toContain(`NOTE: the ${gate} gate is halted with its window open true (reason a reason): it is skipped by its own switch (its boot drop-in is not in place), so no restart waits for it`);
+      expect(go('no', { [gate]: HALTED }).lines.at(-1), gate).toBe('GO ON');
+      expect(go('no', { [gate]: '{"state":"halted","window_open":true,"in_flight":1}' }).lines.at(-1), gate).toMatch(/^RESTART_GO_NOT_DONE/u);
+    }
+    rmSync(drops, { recursive: true, force: true });
   });
 
   it('each restart step lists the Amazon gate only while its unit is installed, and RESTART_UP still starts it by hand as before', () => {

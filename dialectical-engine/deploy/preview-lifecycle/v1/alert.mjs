@@ -356,7 +356,7 @@ const openAiCreditParagraph = day => `With OpenAI this may mean that the month's
 const OPENAI_NOTICES = Object.freeze({
   'openai-halted': haltNotice({
     subject: 'Preview: OpenAI spending gate stopped', stopped: 'The preview\'s OpenAI spending gate stopped taking paid GPT-6 Luna calls.',
-    effect: 'Debates that use Luna through OpenAI do not start until it is re-opened; other models are not affected.', vendor: 'OpenAI', guide: 'deploy/preview-gate/v3/README-openai.md',
+    effect: 'While it is halted, debates go on with the other AIs in Luna\'s seats, as long as the settings version\'s answer-role rotation is on; with the rotation off, debates that seat Luna do not start until it is re-opened.', vendor: 'OpenAI', guide: 'deploy/preview-gate/v3/README-openai.md',
     folder: OPENAI_FOLDER, privateDir: OPENAI_PRIVATE, go: '/etc/debateai-v3-preview/provider-openai-go-v1.json', unit: OPENAI_UNIT,
     own: {
       provider_key_refused: {

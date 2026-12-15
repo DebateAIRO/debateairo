@@ -10,10 +10,11 @@ so that route was removed from the app and its gate is taken off the server (`de
 only program on the server that holds the NanoGPT key.
 
 **OpenAI's own gate takes Luna over.** The upload that brings the OpenAI gate (README-openai.md) seats Luna at OpenAI
-itself in its settings version, and a new settings version can no longer seat Luna through NanoGPT. This gate keeps
-running until the debates on older versions have finished; then it is taken out of use
-(`deploy/preview-release/v1/README.md`, "Taking the NanoGPT gate out of use"). Until then it takes this release's gate
-code and units like every installed gate.
+itself in its settings version, and a new settings version can no longer seat Luna through NanoGPT. That upload is a
+drained one, so no debate on an older version runs at its switch: right after the switch and the owner's test debate,
+this gate is taken out of use (`deploy/preview-release/v1/README.md`, "Taking the NanoGPT gate out of use"). Work an
+older version left, retried or continued later, goes on without NanoGPT's Luna: her seat sits out or another AI takes it.
+Until then this gate takes this release's gate code and units like every installed gate.
 
 How a call works: the website (API) and the runner ask the gate for each Luna call through a local socket file. The
 gate sets aside the most the call can cost from today's NanoGPT pot, makes the call, records what it really cost, and

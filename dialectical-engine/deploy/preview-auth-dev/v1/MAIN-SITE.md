@@ -1018,24 +1018,31 @@ release guide's section "The OpenAI gate: the upload that brings it" has the ste
    part 2, step 3 says, but now, before the practice; then README-openai.md's install step 3a (the eight older units
    again, so that they hide the OpenAI gate's folder and GO). Expect step 3a's `active` lines and its eight `1` lines; a
    `0`: stop and ask.
-2. **The OpenAI gate** (server, in README-openai.md's order): the OpenAI account (in the browser), the folder, the
+2. **ALERTLIVE** (server): this release's `alert.mjs` in the live tools folder, so that the OpenAI gate's e-mails go out
+   before the swap (the running release's refuses them, and a refused one is never sent again). Expect six lines
+   `<notice>: taken`, then `ALERTLIVE_DONE`. Before the OpenAI gate's watchers start.
+3. **The OpenAI gate** (server, in README-openai.md's order): the OpenAI account (in the browser), the folder, the
    addresses, the state folder, your key (you type it at the hidden prompt), the GO with your three figures (its daily
    pot inside the room POTS printed for it, at least its smallest pot for your number of calls at once; its daily number
    of calls; its calls at once), `init` and `activate`, the units, the probe twice, the boot drop-in and the watchers.
-   Every probe field must show its "Good" value. Then GATES4: five lines `gate code this release; state active`.
-3. **LINEUPOPENAI** (server): the active line-up with `gpt-6-luna` in place of `openai/gpt-6-luna`, as
+   Every probe field must show its "Good" value. Then GATES4: five lines `gate code this release; state active`. If the
+   probe cannot pass today: the release guide's "If OpenAI's probe fails" (OPENAI_OFF, then LINEUPOPENAI with
+   `WITHOUT_LUNA='yes'`, no OPENAIROW and no OPENAI_ENV); the upload goes on without Luna, and GATES4 prints
+   `openai: skipped by its own switch`.
+4. **LINEUPOPENAI** (server): the active line-up with `gpt-6-luna` in place of `openai/gpt-6-luna`, as
    `$ART/line-up.json`. Expect the file's line, the two lists and the thinking table, then `LINEUPOPENAI_DONE`. Copy the
    file down beside the practice's files as `$P/line-up.json`.
-4. **In the practice** (1.8, step 11): after LUNAROW and DS1017ROW, OPENAIROW (Mac). Expect `settings.env: 9 model
+5. **In the practice** (1.8, step 11): after LUNAROW and DS1017ROW, OPENAIROW (Mac). Expect `settings.env: 9 model
    addresses, OpenAI's row for Luna last`, then `OPENAIROW_DONE`. Give `--line-up "$P/line-up.json"` to `formats` and to
    the debate.
-5. **On the upload day:** piece 1 is done (part 2, step 3); SB3 with `LINEUP="$ART/line-up.json"` (step 5); OPENAI_ENV
+6. **On the upload day:** piece 1 is done (part 2, step 3); SB3 with `LINEUP="$ART/line-up.json"` (step 5); OPENAI_ENV
    right after BEDROCK_ENV (step 11), expect `9 model addresses, OpenAI's row for Luna last, the OpenAI socket named`
    twice, then `OPENAI_ENV_DONE`; GATEREADY and GATELIVE then read the OpenAI gate as the fifth (steps 15 and 16).
-6. **After the switch, when no debate runs:** the release guide's "Taking the NanoGPT gate out of use" (NANOGPT_OFF, then
-   the key deleted at NanoGPT). It leaves the NanoGPT gate halted, and this release's tools still list it: until a
-   release takes it out of them, run its `activate` before a release check, the next upload's switch, RESTART_LOOK,
-   PWOFF1 or OPENCHECK.
+7. **Right after the switch and your test debate:** the release guide's "Taking the NanoGPT gate out of use"
+   (NANOGPT_OFF, then the key deleted at NanoGPT). The upload is drained, so no debate runs across the switch, and work of
+   an older version taken up later goes on without NanoGPT's Luna (her seat sits out or her runner-up takes it). From then
+   on the tools skip the NanoGPT gate (its boot drop-in is out and no version in force seats it): the release check, a
+   settings activation, the next switch, GATES4, GATEREADY, GATELIVE and `gatesok`.
 
 People's questions reach OpenAI only from the switch on, with the new release, whose texts must name OpenAI; before it,
 only your probe and the practice do. What the Privacy Policy in force asks before a new recipient receives anything (the
@@ -1735,7 +1742,7 @@ hsts() { curl -s -o /dev/null -D - -X POST -H 'Content-Type: application/json' -
 order() { cad adapt --config "$1" --adapter caddyfile 2>/dev/null | jq -r --arg h "$2" '[.apps.http.servers[].routes[] | select(.match[0].host[0]==$h) | .handle[] | .. | objects | select(has("handler")) | .handler] | join(" > ")'; }
 nblock() { awk -v site="$2 {" '{t=$0; sub(/^[ \t]+/,"",t)} !s&&$0==site{s=1;next} s&&!p&&t=="@netopia_notify {"{p=1} p{print t; d+=gsub(/\{/,"{",t)-gsub(/\}/,"}",t); if(t=="handle @netopia_notify {")h=1; if(h&&d==0)exit}' "$1"; }
 gates() { printf 'deepinfra '; gs "$GD" "$PD" | jq -c '{state, window_open, today_spend_usd, remaining_today_usd}'; printf 'anthropic '; gs "$GAN" "$PAN" | jq -c '{state, window_open, today_spend_usd, remaining_today_usd}'; printf 'perplexity '; gs "$GPX" "$PPX" | jq -c '{state, window_open, today_spend_usd, remaining_today_usd}'; printf 'nanogpt '; gs "$GNG" "$PNG" | jq -c '{state, window_open, today_spend_usd, remaining_today_usd}'; printf 'openai '; gs "$GOA" "$POA" | jq -c '{state, window_open, today_spend_usd, remaining_today_usd}'; }
-gatesok() { [ "$(gs "$GD" "$PD" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ] && [ "$(gs "$GAN" "$PAN" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ] && [ "$(gs "$GPX" "$PPX" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ] && [ "$(gs "$GNG" "$PNG" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ] && [ "$(gs "$GOA" "$POA" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ]; }
+gatesok() { [ "$(gs "$GD" "$PD" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ] && [ "$(gs "$GAN" "$PAN" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ] && [ "$(gs "$GPX" "$PPX" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ] && { [ ! -e /etc/systemd/system/debateai-preview.target.d/50-nanogpt-gate.conf ] || [ "$(gs "$GNG" "$PNG" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ]; } && { [ ! -e /etc/systemd/system/debateai-preview.target.d/50-openai-gate.conf ] || [ "$(gs "$GOA" "$POA" | jq -r '"\(.state) \(.window_open)"')" = 'active true' ]; }; }
 RUNAPI() { systemd-run --quiet --pipe --wait --collect --uid="$AU" --gid="$AGRP" --property=EnvironmentFile="$A" --setenv=NODE_USE_ENV_PROXY=1 --setenv=HTTPS_PROXY=http://127.0.0.1:3180 "--setenv=NO_PROXY=localhost,127.0.0.1,[::1],$HOST" --working-directory="$CAPI/dialectical-engine" "$N" --import tsx "$@"; }
 modecheck() { ( cd "$CAPI/dialectical-engine" && "$N" --input-type=module -e "const m=await import('./deploy/preview-auth-dev/v1/start-check-payments.mjs'); const r=await import('./deploy/preview-auth-dev/v1/startup-refusals.mjs'); await m.assertEgressIsLive({quadernoHost:process.argv[1]+'.quadernoapp.com'}).then(()=>console.log('egress: live'),e=>console.log('egress:',r.namedRefusal(e)??'refused'))" "$1" ); }
 put_secret() { runuser -u "$AU" -- /bin/sh -c 'umask 077; f=$1; [ ! -e "$f" ] || { echo "$f exists: stop" >&2; exit 1; }; IFS= read -r v && [ -n "$v" ] && printf "%s\n" "$v" > "$f.new" && mv -n "$f.new" "$f" && echo "saved $f"' sh "$1"; }
@@ -1814,7 +1821,8 @@ What the helpers do, in short:
 - `inv` shows a service's journal since its last start; `said` asks whether the API's journal since its last start
   holds a line.
 - `gates` shows the five spending gates (DeepInfra, Anthropic, Perplexity, NanoGPT, OpenAI); `gatesok` says whether all
-  five are active with their window open.
+  five are active with their window open, a gate with a switch of its own (NanoGPT, OpenAI) only while its boot drop-in
+  (`/etc/systemd/system/debateai-preview.target.d/50-<gate>-gate.conf`) is in place.
 - `RUNAPI` runs one of the API's billing tools as the API's user, with the API's settings.
 - `modecheck` asks the egress proxy which form it runs in; `swap` replaces the payment lines of the API file;
   `livedrop` and `sandboxdrop` put the egress proxy in its live or its sandbox form.
