@@ -5,6 +5,7 @@ import {
   createPostgresRegisterPublicationPort,
   loadBootstrapRegister,
   parseRegisterVersionText,
+  registerVersionToSafeLegacyNumber,
   type RegisterPublicationRow
 } from "@debateai/register";
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from "../../packages/register/src/staff-access-policy.js";
@@ -72,5 +73,5 @@ export async function publishHostedPreviewVersion(
       snapshotSha256: snapshot.snapshotSha256, deltaSha256: snapshot.deltaSha256
     }
   });
-  return Object.freeze({ baseVersion: 4, hostedVersion: Number(receipt.registerVersion) });
+  return Object.freeze({ baseVersion: 4, hostedVersion: registerVersionToSafeLegacyNumber(receipt.registerVersion) });
 }
