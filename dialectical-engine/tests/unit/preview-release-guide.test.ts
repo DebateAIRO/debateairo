@@ -1295,7 +1295,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('No Privacy Policy section 14 notice is owed for the Amazon gate\'s removal: Amazon never received anything from the site');
     expect(providers.indexOf('A company listed before it receives anything')).toBeLessThan(providers.indexOf('A company leaves the targets one release later.'));
     expect(sb6).toContain('- only when this upload lists a company that no line-up seats yet: that no §14 notice is owed now, and why,');
-    expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('the yes before DR2 says instead that no notice is owed, and why, and comes after GATEREADY_DONE.');
+    expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('the yes before DR2 says instead that no notice is owed, and why, and comes after the same five lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.');
     // The page's old promise and the step that said no notice goes out stay gone.
     for (const gone of ['Advance notice first', 'We tell you before a new provider receives any data', 'No notice goes out first'])
       expect(guide.replace(/\s+/g, ' '), gone).not.toContain(gone);
@@ -2669,7 +2669,8 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
     for (const text of ['The old release\'s `runner-<OLD>.env` keeps them. Its runner requires all six, and every way back starts it from that file.',
       'It refuses with `PREVIEW_ENVIRONMENT_REFUSED`, which its journal shows as a bare `PREVIEW_RUNNER_STARTUP_REFUSED`',
       'in `acceptanceOrganCostBounds` the retired steps\' two entries leave and the judge\'s entry stays, with the same numbers',
-      'It only reads, so it runs the same on an upload that carries only the settings removal and on one that also removes the older grading.',
+      'The older grading (the first version of the debate engine) is removed from the code in a later upload, not in this one.',
+      'It only reads, so it runs the same on this upload and on that one.',
       'DR6AGAIN (it stops the new units and clears their count of starts; it changes no env file), then RETIRED_ENV (it refuses while the new runner runs or still tries to start), then REMOVALSCHECK, which must end `REMOVALSCHECK_DONE`, then DR6.'])
       expect(flat, text).toContain(text);
     // The key list the check uses is the launcher's own: what narrowEnvironment refuses by, from the release's own runner folder.
@@ -2836,7 +2837,7 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
       // Before RETIRED_ENV: the six lines are named (names only), and the yes waits.
       const early = run(s, 'REMOVALSCHECK');
       expect(early.status, early.all).toBe(1);
-      expect(early.lines[0]).toBe(`runner-rX.env: ${OLD_KEYS.length} keys; keys this release does not know: ${OLD_KEYS.filter(key => RETIRED.includes(key)).join(' ')}; keys it requires that are missing: none; keys named twice: none; lines its launcher cannot read: 0`);
+      expect(early.lines[0]).toBe(`runner-rX.env: ${OLD_KEYS.length} keys; keys this release does not know: ${OLD_KEYS.filter(key => RETIRED.includes(key)).join(' ')}; keys it requires that are missing: none; keys named twice: none; lines not of the form KEY=value: 0`);
       expect(early.lines).toContain(`BAD (retired-lines): runner-rX.env still holds retired lines (${OLD_KEYS.filter(key => RETIRED.includes(key)).join(' ')}): run RETIRED_ENV, then REMOVALSCHECK again`);
       expect(early.lines.at(-1)).toBe('REMOVALSCHECK_NOT_DONE: retired-lines (the BAD lines above say what to do); this check changed nothing: no yes');
       noValue(early);
@@ -2844,7 +2845,7 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
       expect(run(s, 'RETIRED_ENV').lines.at(-1)).toBe('RETIRED_ENV_DONE');
       const done = run(s, 'REMOVALSCHECK');
       expect([done.status, done.lines], done.all).toEqual([0, [
-        `runner-rX.env: ${NEW_KEYS.length} keys; keys this release does not know: none; keys it requires that are missing: none; keys named twice: none; lines its launcher cannot read: 0`,
+        `runner-rX.env: ${NEW_KEYS.length} keys; keys this release does not know: none; keys it requires that are missing: none; keys named twice: none; lines not of the form KEY=value: 0`,
         'settings version new debates use: 48; its engine row: in force; its length row: there',
         'debates of the older grading (no engine member in their receipt): 6; waiting or running: 0; failed: 4 and done: 2 (for the record only)',
         'REMOVALSCHECK_DONE']]);
@@ -2863,9 +2864,9 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
       ['a leftover unknown key', fileOf([...clean, 'BEDROCK_LEFTOVER']), 'BAD (env-keys): runner-rX.env names keys this release does not know (BEDROCK_LEFTOVER): its launcher would refuse the start: ask'],
       ['a required key missing', fileOf(clean.filter(key => key !== 'JUDGE_DEADLINE_MS')), 'BAD (env-keys): runner-rX.env lacks keys this release requires (JUDGE_DEADLINE_MS): ask'],
       ['a contract hash key missing', fileOf(clean.filter(key => key !== 'COMPOSER_CONTRACT_HASH')), 'BAD (env-keys): runner-rX.env lacks keys this release requires (COMPOSER_CONTRACT_HASH): ask'],
-      ['a key twice', `${fileOf(clean)}MAX_RECOMPOSE=made-up-4\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line its launcher cannot read: ask'],
-      ['a line it cannot read', `${fileOf(clean)}# a note\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line its launcher cannot read: ask'],
-      ['an empty value', `${fileOf(clean)}VLLM_MODEL=\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line its launcher cannot read: ask']
+      ['a key twice', `${fileOf(clean)}MAX_RECOMPOSE=made-up-4\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line not of the form KEY=value: ask'],
+      ['a line it cannot read', `${fileOf(clean)}# a note\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line not of the form KEY=value: ask'],
+      ['an empty value', `${fileOf(clean)}VLLM_MODEL=\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line not of the form KEY=value: ask']
     ];
     for (const [state, text, bad] of cases) {
       withServer(text, s => {
@@ -2877,8 +2878,8 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
         noValue(out);
       });
     }
-    withServer(`${fileOf(clean)}MAX_RECOMPOSE=made-up-4\n`, s => expect(run(s, 'REMOVALSCHECK').lines[0]).toContain('keys named twice: MAX_RECOMPOSE; lines its launcher cannot read: 0'));
-    withServer(`${fileOf(clean)}# a note\n`, s => expect(run(s, 'REMOVALSCHECK').lines[0]).toContain('keys named twice: none; lines its launcher cannot read: 1'));
+    withServer(`${fileOf(clean)}MAX_RECOMPOSE=made-up-4\n`, s => expect(run(s, 'REMOVALSCHECK').lines[0]).toContain('keys named twice: MAX_RECOMPOSE; lines not of the form KEY=value: 0'));
+    withServer(`${fileOf(clean)}# a note\n`, s => expect(run(s, 'REMOVALSCHECK').lines[0]).toContain('keys named twice: none; lines not of the form KEY=value: 1'));
   });
 
   it('REMOVALSCHECK\'s engine part: no engine row in force, no length row, an open debate of the older grading, or anything unread ends NOT_DONE', () => {
@@ -2965,6 +2966,21 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
     expect(site).toContain('| DR6, a service did not start | the three journals and the stage table (step 23) | DR6AGAIN first, then LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK, as the stage table says (or none) | DR6 |');
     const named10 = site.split('\n').find(line => line.startsWith('| bare `PREVIEW_RUNNER_STARTUP_REFUSED` |'))!;
     expect(named10).toContain('RETIRED_ENV did not run | in an upload: the stage table of part 2 (DR6): DR6AGAIN, then RETIRED_ENV, then REMOVALSCHECK (it must end `REMOVALSCHECK_DONE`), then DR6;');
+    // After a refused DR6, DR6AGAIN's own last line, its prose, the order table and "When DR6 stops" name the third fix too.
+    expect(scriptOf('DR6AGAIN').lines).toContain('echo "now fix the cause (LATELINES, FENCEDIR, or RETIRED_ENV then REMOVALSCHECK, as the stage table names them), then run DR6 again (the old release stays CURRENT; the site stays down)"');
+    for (const text of ['Then the cause is fixed (LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK when MAIN-SITE.md\'s stage table names them), then DR6 runs again.',
+      '(LATELINES for a missing proof or fence line; FENCEDIR for the fence folder; RETIRED_ENV, then REMOVALSCHECK, for the retired steps\' lines in the new runner file), then DR6 again.'])
+      expect(flatGuide, text).toContain(text);
+    // SB3 and the watch line: what to compare with on any upload, the 2 November rows kept as that upload's.
+    for (const text of ['Set `STARTSTEP=\'yes\'` at the top of SB3 only on the upload that switches the step before Start on (SHAPEON ran in the preparation); otherwise leave it empty.',
+      'The watch line must name exactly the rows SB3\'s `watched row …` lines named, and each must change only as the release guide\'s "The watched rows, in words" says for the upload from the running release, or as your own choices make it (`STARTSTEP`, `NEWNUM`, `LIMITS`). When neither names a watched row, the watch line is `WATCH_LIST_ABSENT`.',
+      'On the upload that switched the step before Start on (from the release of 2 November), it was `STOP: admissionPolicy billingPolicy debateShapePolicy`'])
+      expect(flatSite, text).toContain(text);
+    expect(flatSite).not.toContain('On this upload the watch line must be');
+    expect(flatGuide).toContain('Those three, changed in exactly that way, were expected on that upload (from the release of 2 November).');
+    expect(flatGuide).toContain('Another change in the same upload that moves a watched row names it here, with how it changes.');
+    // What the env part counts is said as narrowly as it reads.
+    expect(flatGuide).toContain('how many lines are not of the form `KEY=value` (a comment, a line with no key, an empty value). The launcher also refuses a few values this check does not read');
     // The runner's own guide no longer keeps nine bounds, and no file under deploy/ names a retired line but the guides that take it out.
     const runnerGuide = read('deploy/preview-auth-dev/v1/README.md');
     expect(runnerGuide).not.toContain('the nine `JUDGE_*`/`COMPOSER_*`/`CONFORMANCE_*` bounds');
@@ -3016,6 +3032,11 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
       for (const part of text.replace(/\s+/g, ' ').split(/[.;](?=\s|$)/u)) {
         const named = CHECKS.filter(check => new RegExp(`\\b${check}(_DONE)?\\b`, 'u').test(part));
         if (part.includes('`AMAZONROWS_DONE`') && /\byes\b|`GATELIVE_DONE`/u.test(part)) expect(part, `${name}: ${part}`).toContain('`REMOVALSCHECK_DONE`');
+        // A yes given "after" one check's _DONE line, even one named alone, names the last two the yes needs.
+        if (/\byes\b/u.test(part) && /\bafter\b/u.test(part) && /\b(PRECHECK|GATEREADY|GATELIVE|AMAZONROWS|REMOVALSCHECK)_DONE\b/u.test(part) && !/_NOT_DONE/u.test(part)) {
+          expect(part, `${name}: ${part}`).toMatch(/\bAMAZONROWS_DONE\b/u);
+          expect(part, `${name}: ${part}`).toMatch(/\bREMOVALSCHECK_DONE\b/u);
+        }
         if (named.length < 2 || /_NOT_DONE/u.test(part) || NOT_LISTS.some(text => part.includes(text))) continue;
         lists += 1;
         expect(part, `${name}: ${part}`).toMatch(/AMAZONROWS/u);
@@ -3029,7 +3050,7 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
       expect(site, text).toContain(text);
     // The order table names the repair of each downtime step.
     const rows = drained.split('\n').filter(line => /^\| (DR[2-6]|SWAP) \|/.test(line)).map(line => line.split('|')[5]!.trim());
-    expect(rows).toEqual(['–', 'DBBACK', 'DR4AGAIN (only the cases DR4 names)', 'SWAP again', 'DR5RESUME', 'DR6AGAIN first, then LATELINES or FENCEDIR when the journal names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL']);
+    expect(rows).toEqual(['–', 'DBBACK', 'DR4AGAIN (only the cases DR4 names)', 'SWAP again', 'DR5RESUME', 'DR6AGAIN first, then LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK, as MAIN-SITE.md\'s stage table names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL']);
     // The long staging steps run as the detached run too: a background job ends with the ssh window.
     expect(guide.replace(/\s+/g, ' ')).toContain('Long steps (A3, A4, A6, A7) run as MAIN-SITE.md\'s detached run ("How to run a server step"), like every downtime step');
     expect(guide).not.toContain('nohup bash "$S/jobs/');

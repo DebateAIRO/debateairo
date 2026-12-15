@@ -3982,12 +3982,11 @@ of nothing else:
 The settings version the upload publishes changes one row for this (see "The expected changed rows", SB3): in
 `acceptanceOrganCostBounds` the retired steps' two entries leave and the judge's entry stays, with the same numbers.
 
-The older grading (the first version of the debate engine) is being removed from the code too, in an upload after this
-one or in the same one. REMOVALSCHECK reads, before the yes, what both removals need. It only reads, so it runs the
-same on an upload that carries only the settings removal and on one that also removes the older grading. On the first,
-its engine part asks for what the live site already has (on 15 December 2026 the active settings version, 48, had both
-rows, and no debate of the older grading was waiting or running), so it passes; on the second, it is the guard that
-upload needs.
+The older grading (the first version of the debate engine) is removed from the code in a later upload, not in this
+one. REMOVALSCHECK reads, before the yes, what both removals need. It only reads, so it runs the same on this upload
+and on that one. On this one, its engine part asks for what the live site already has (on 15 December 2026 the active
+settings version, 48, had both rows, and no debate of the older grading was waiting or running), so it passes; on the
+later one, it is the guard that upload needs.
 
 In the order the upload meets them:
 
@@ -4060,8 +4059,10 @@ before a later step's line would take that line out again.
 - **The runner file's keys.** It gives the key names of the new `runner-<LABEL>.env`, never a value, to the new
   runner's own key list (`RUNNER_ENVIRONMENT_KEYS` in the staged runner folder `$CRUN`): the list its launcher refuses
   by at DR6 (SB11 side by side). It prints the keys that release does not know, the keys it requires that are missing,
-  the keys named twice, and how many lines its launcher could not read at all. It does not run the runner's
-  prepare-only launcher: its database proof lives only 180 seconds.
+  the keys named twice, and how many lines are not of the form `KEY=value` (a comment, a line with no key, an empty value).
+  The launcher also refuses a few values this check does not read, for example one with a carriage return, a backtick
+  or `$(`: DR1 never writes such a value. It does not run the runner's prepare-only launcher: its database proof lives
+  only 180 seconds.
 - **The engine part.** With the names file's `psqlq`, in one read-only transaction: the settings version new debates use
   (`activev`, as PRECHECK reads it) has an engine row in force (`engineVersionPolicy` there, and its `enabled` not
   `false`) and a length row (`lengthGuidancePolicy`); no debate whose receipt has no engine member (the older grading)
@@ -4086,13 +4087,13 @@ TWICE=$(printf '%s\n' "$NAMES" | grep . | LC_ALL=C sort | uniq -d | tr '\n' ' ' 
 J=$(cd "$RD" && printf '%s\n' "$NAMES" | /usr/bin/env -i PATH=/usr/bin:/bin TSX_DISABLE_CACHE=1 /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { readFileSync } from "node:fs"; import { RUNNER_ENVIRONMENT_KEYS as R } from "./packages/register/src/runtime-environment.ts"; const have = readFileSync(0, "utf8").split("\n").filter(Boolean); const known = new Set([...R.required, ...R.optional]); console.log(JSON.stringify({ unknown: [...new Set(have.filter((n) => !known.has(n)))], missing: R.required.filter((n) => !have.includes(n)) }));' 2>&1) || { printf '%s\n' "$J" | head -n 3 | cut -c1-200; echo "REMOVALSCHECK_NOT_DONE: the new runner's code did not read its key list (above): ask"; exit 1; }
 JL=$(grep '^{' <<<"$J" | tail -n 1 || true)
 U=$(jq -er '.unknown | join(" ")' <<<"$JL" 2>/dev/null) && M=$(jq -er '.missing | join(" ")' <<<"$JL" 2>/dev/null) || { echo "REMOVALSCHECK_NOT_DONE: the new runner's code gave no key list: ask"; exit 1; }
-echo "runner-$LABEL.env: $(grep -c . <<<"$NAMES" || true) keys; keys this release does not know: ${U:-none}; keys it requires that are missing: ${M:-none}; keys named twice: ${TWICE:-none}; lines its launcher cannot read: $ODD"
+echo "runner-$LABEL.env: $(grep -c . <<<"$NAMES" || true) keys; keys this release does not know: ${U:-none}; keys it requires that are missing: ${M:-none}; keys named twice: ${TWICE:-none}; lines not of the form KEY=value: $ODD"
 RET=$(printf '%s\n' $U | grep -xE '(COMPOSER|CONFORMANCE)_(MAX_ATTEMPTS|TOKEN_CEILING|DEADLINE_MS)' | tr '\n' ' ' | sed 's/ $//' || true)
 OTHER=$(printf '%s\n' $U | grep . | grep -vxE '(COMPOSER|CONFORMANCE)_(MAX_ATTEMPTS|TOKEN_CEILING|DEADLINE_MS)' | tr '\n' ' ' | sed 's/ $//' || true)
 [ -z "$RET" ] || bad retired-lines "runner-$LABEL.env still holds retired lines ($RET): run RETIRED_ENV, then REMOVALSCHECK again"
 [ -z "$OTHER" ] || bad env-keys "runner-$LABEL.env names keys this release does not know ($OTHER): its launcher would refuse the start: ask"
 [ -z "$M" ] || bad env-keys "runner-$LABEL.env lacks keys this release requires ($M): ask"
-[ -z "$TWICE" ] && [ "$ODD" = 0 ] || bad env-keys "runner-$LABEL.env names a key twice, or holds a line its launcher cannot read: ask"
+[ -z "$TWICE" ] && [ "$ODD" = 0 ] || bad env-keys "runner-$LABEL.env names a key twice, or holds a line not of the form KEY=value: ask"
 # The engine part: one read-only transaction; version numbers and counts only.
 AV=$(activev 2>/dev/null || true)
 printf '%s\n' "$AV" | grep -qxE '[1-9][0-9]*' || { echo "REMOVALSCHECK_NOT_DONE: the settings version new debates use is unread (settings-version.mjs status): ask"; exit 1; }
@@ -4114,7 +4115,7 @@ exit 0
 ```
 
 What to expect: `runner-<LABEL>.env: <n> keys; keys this release does not know: none; keys it requires that are missing:
-none; keys named twice: none; lines its launcher cannot read: 0`; `settings version new debates use: <V>; its engine
+none; keys named twice: none; lines not of the form KEY=value: 0`; `settings version new debates use: <V>; its engine
 row: in force; its length row: there`; the line of the older grading's debates (on 15 December: `6; waiting or running:
 0; failed: 4 and done: 2`); then `REMOVALSCHECK_DONE`. On `REMOVALSCHECK_NOT_DONE` its `BAD` lines say what to do:
 - `BAD (retired-lines)`: RETIRED_ENV did not run, or did not finish. Run RETIRED_ENV, then REMOVALSCHECK again.
@@ -6296,13 +6297,15 @@ release's own code may move a watched row too, and these lines say how. On the u
 - `watched row debateShapePolicy (changed): members added [startStep], removed [], changed []`: the owner's choice.
 
 A9's watch line then prints `STOP: admissionPolicy billingPolicy debateShapePolicy`. Those three, changed in exactly
-that way, are expected on this upload. A fourth row on the watch line, a `removed` member, or a `changed` member other
-than the ones above is a stop: SB3b sets the plan aside; ask.
+that way, were expected on that upload (from the release of 2 November). On any upload, a row on the watch line that
+this paragraph or the owner's own choices do not name, a `removed` member, or a `changed` member other than the ones
+named is a stop: SB3b sets the plan aside; ask.
 
-On the upload from r48 (commit `8fedd114b`) to the code that removes the retired steps' settings, the code itself moves
-no watched row (its changed rows are in "The expected changed rows", below): a `watched row` line then comes only from
-the owner's own choices (`NEWNUM`, `LIMITS`, `STARTSTEP`). With none of them, SB3 prints no such line and A9's watch
-line is `WATCH_LIST_ABSENT`.
+On the upload from r48 (commit `8fedd114b`) to the code that removes the retired steps' settings, that code moves no
+watched row (read from both commits' code on 15 December 2026; its changed rows are in "The expected changed rows",
+below). Another change in the same upload that moves a watched row names it here, with how it changes. A `watched
+row` line then comes only from such a change or from the owner's own choices (`NEWNUM`, `LIMITS`, `STARTSTEP`). With
+none of them, SB3 prints no such line and A9's watch line is `WATCH_LIST_ABSENT`.
 
 **The expected changed rows.** The practice (SB2) prints the rows the next version changes and adds, in its line
 `practising on this code's next version`. SB3's `changedKeys` and `addedKeys` must be the same rows, plus
@@ -8011,7 +8014,7 @@ start step added, nothing else), the Anthropic gate's four calls at once, and MA
 sign-ups.
 When this upload adds the Caddy payment-marks rule, the yes before DR2 names PM2 too, and comes before MT1.
 When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice and the dated
-Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after GATEREADY_DONE. When
+Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same five lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`. When
 someone outside the team already has an account then, ask before that yes ("The providers page").
 When SB3's `NEWNUM` is not empty, the yes before DR2 names the inputs it names; and, with plans in `LIMITS`, those
 plans, and for each one whose limit goes lower or is said to have changed either that nobody holds it or the date the
@@ -8029,7 +8032,7 @@ once more) is for before that yes, and never after DR4 or DR5.
 | DR4 | migrations | down | **only the cold copy: rbD-B** | DR4AGAIN (only the cases DR4 names) |
 | SWAP | only when SB4 said `changed (reviewed)`: the operator tools folder | down | rbD-B | SWAP again |
 | DR5 | publish, verify plan, first proof, launch plans, pins, drop-ins, stage | down | rbD-B | DR5RESUME |
-| DR6 | the new runner, API and website; the switch with the old pair stopped; the old release marked retired (the downtime ends) | up | rbD-B | DR6AGAIN first, then LATELINES or FENCEDIR when the journal names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL |
+| DR6 | the new runner, API and website; the switch with the old pair stopped; the old release marked retired (the downtime ends) | up | rbD-B | DR6AGAIN first, then LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK, as MAIN-SITE.md's stage table names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL |
 | AFTERDR6 | read-only: the state after the switch | up | – | – |
 | AGAINSAME | only for a second attempt with the same names file, after rbD-A or rbD-B | up | nothing to undo (files move into `$S`) | – |
 
@@ -8698,7 +8701,8 @@ stopped:
 - **A start was refused, before the switch** (the release table still names the old release current): DR6AGAIN
   first. After a refused start the new API and website keep trying to start by themselves for about two minutes;
   DR6AGAIN stops them and clears their count of starts. Then fix the cause the table names (LATELINES for a missing
-  proof or fence line; FENCEDIR for the fence folder), then DR6 again. A cause the table does not name: ask; the way
+  proof or fence line; FENCEDIR for the fence folder; RETIRED_ENV, then REMOVALSCHECK, for the retired steps' lines in
+  the new runner file), then DR6 again. A cause the table does not name: ask; the way
   back is rbD-B.
 - **The switch refused before its write** (its line names why): DR6AGAIN, then fix what it names, then DR6 again. When
   it names a gate, ask: a gate's `activate` is not a brake.
@@ -8837,7 +8841,8 @@ DR6 refuses to run while any of the new runner, API and website runs. After a re
 to start again by themselves (every 30 seconds), and systemd refuses a fifth start of a unit within 15 minutes. So after
 a stopped DR6 whose switch did not write, DR6AGAIN runs first: it stops the new website and API, stops the new runner
 only when nothing is open (as rbD-B does), and clears systemd's count of failed starts for the three. Then the cause is
-fixed (LATELINES or FENCEDIR when MAIN-SITE.md's stage table names them), then DR6 runs again. It refuses when the
+fixed (LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK when MAIN-SITE.md's stage table names them), then DR6
+runs again. It refuses when the
 release table names the new release current: then the switch wrote, and the way on is WB4 with `drained`, then DR6TAIL,
 never DR6 again.
 
@@ -8857,7 +8862,7 @@ esac
 for U in runner api ui; do case "$(systemctl is-active "debateai-preview-$U@$LABEL" || true)" in inactive|failed) ;; *) echo "DR6AGAIN_NOT_DONE: the new $U is still running: ask"; exit 1;; esac; done
 systemctl reset-failed "debateai-preview-runner@$LABEL" "debateai-preview-api@$LABEL" "debateai-preview-ui@$LABEL" || true
 for U in runner api ui; do echo "$U@$LABEL: $(systemctl show -p ActiveState --value "debateai-preview-$U@$LABEL"), restarts $(systemctl show -p NRestarts --value "debateai-preview-$U@$LABEL")"; done
-echo "now fix the cause (LATELINES or FENCEDIR when the stage table names them), then run DR6 again (the old release stays CURRENT; the site stays down)"
+echo "now fix the cause (LATELINES, FENCEDIR, or RETIRED_ENV then REMOVALSCHECK, as the stage table names them), then run DR6 again (the old release stays CURRENT; the site stays down)"
 echo DR6AGAIN_DONE
 ```
 

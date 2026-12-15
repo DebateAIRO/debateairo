@@ -1098,10 +1098,11 @@ gate code; on the upload that removes the Amazon route there is no piece 1, so t
 guide's "The way back" in that section). Between here and your yes, look at your mail now and then: a gate that could not start mails you after four
 tries. A restart for system updates is a day of its own.
 
-**5. SB3, with the step before Start and your numbers.** At the top of SB3 set `STARTSTEP='yes'`: SB3 then publishes
-SHAPEON's row. Expect `debate shape: only the start step added`, then the delta line with `debateShapePolicy` among
-`changedKeys` (with the rows this release's code moves), then `SB3_DONE`. Anything else: run nothing more; before your
-yes, SB3b sets this plan aside; ask.
+**5. SB3, with your numbers.** Set `STARTSTEP='yes'` at the top of SB3 only on the upload that switches the step
+before Start on (SHAPEON ran in the preparation); otherwise leave it empty. Expect the delta line with the changed rows
+the release guide lists for this upload ("The expected changed rows", in SB3), plus the rows of your own choices, then
+`SB3_DONE`; with `STARTSTEP='yes'`, `debate shape: only the start step added` comes first. Anything else: run nothing
+more; before your yes, SB3b sets this plan aside; ask.
 
 Your numbers (1.7): SB3 publishes a number from `hosted-billing-v1.json` only where you name it in `NEWNUM` (and a plan
 whose limits change, up or down, in `LIMITS`), and stops when the file differs anywhere you did not name. SITEINPUTS
@@ -1113,16 +1114,19 @@ the number twice.
 
 **6. The delta, read by you.** In a root shell, paste as one block: first `. /root/preview-archive/rNN-names.sh` (its
 own first line: the lines below read `$ART`), then A9's two lines (the release guide's "A9. The owner reads the
-delta"). They print each changed row, old against new, then the watch line. On this upload the watch line must be
-`STOP: admissionPolicy billingPolicy debateShapePolicy` and nothing else. SB3 has already said, in its three
-`watched row …` lines, how each of them changes, with names and counts only:
-- `admissionPolicy`: members added only (the request budgets of this release's new pages), none removed, none changed;
+delta"). They print each changed row, old against new, then the watch line. The watch line must name exactly the rows
+SB3's `watched row …` lines named, and each must change only as the release guide's "The watched rows, in words" says
+for the upload from the running release, or as your own choices make it (`STARTSTEP`, `NEWNUM`, `LIMITS`). When
+neither names a watched row, the watch line is `WATCH_LIST_ABSENT`. On the upload that switched the step before Start
+on (from the release of 2 November), it was `STOP: admissionPolicy billingPolicy debateShapePolicy`, and SB3's three
+`watched row …` lines said, with names and counts only:
+- `admissionPolicy`: members added only (the request budgets of that release's new pages), none removed, none changed;
 - `billingPolicy`: `changed [withdrawal_countries: +7 -0]` and nothing else: the 14-day withdrawal right now covers
   seven more countries the site serves;
 - `debateShapePolicy`: `members added [startStep]` and nothing else: the step before Start, your choice.
 
-A fourth row on the watch line, a removed member, or another changed member is a stop: SB3b sets the plan
-aside; ask. Note the `deltaSha256`: your yes names it, and DR5's `YES` is that hash in full.
+A row on the watch line that neither the release guide nor your choices name, a removed member, or another changed
+member is a stop: SB3b sets the plan aside; ask. Note the `deltaSha256`: your yes names it, and DR5's `YES` is that hash in full.
 
 **7. SB4, twice.** On this upload SB4 stops twice, and both stops are expected.
 - **The first run** prints the changed operator files (`LIFECYCLE_FILES`): the first 20 names, then `and <n> more`. The
@@ -1264,8 +1268,8 @@ configuredProviderSet and providerFamilyMap rows name Amazon's Luna` and `AMAZON
 AMAZONROWS, last before your yes; read-only). It reads the key names of the new runner file against the new runner's
 own list (never a value), and, in the database, that the settings version new debates use has its engine row in force
 and its length row, and that no debate of the older grading waits or runs. Expect `runner-<LABEL>.env: <n> keys; keys
-this release does not know: none; keys it requires that are missing: none; keys named twice: none; lines its launcher
-cannot read: 0`, then `settings version new debates use: <V>; its engine row: in force; its length row: there`, then
+this release does not know: none; keys it requires that are missing: none; keys named twice: none; lines not of the form
+KEY=value: 0`, then `settings version new debates use: <V>; its engine row: in force; its length row: there`, then
 the line that counts the older grading's debates (on 15 December: 6, none waiting or running, 4 failed and 2 done; the
 failed and done counts are for the record only), then `REMOVALSCHECK_DONE`. On `REMOVALSCHECK_NOT_DONE`:
 `BAD (retired-lines)` means run RETIRED_ENV (step 11a), then REMOVALSCHECK again; anything else: no yes; ask.
@@ -1287,7 +1291,8 @@ the first time inside the downtime. That is why every downtime step runs detache
 what the release guide's yes names (the downtime, the cold copy, the migrations, the publish with its delta hash, and
 the commit with its release key), it names:
 - `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`;
-- the `deltaSha256` you noted (step 6), and that its `debateShapePolicy` change switches the step before Start on;
+- the `deltaSha256` you noted (step 6), and, on the upload that switches the step before Start on, that its
+  `debateShapePolicy` change switches it on;
 - the Anthropic gate's calls at once after piece 1: four (or two, if POTS said `no` and you chose two);
 - the UNFINISHED count, for example "UNFINISHED: 37";
 - your numbers, when `NEWNUM` is not empty (step 5).
