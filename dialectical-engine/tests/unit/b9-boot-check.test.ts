@@ -311,14 +311,12 @@ describe("B9d · both hosted boots run the check, under the new settings only", 
     }
   });
 
-  // Task 12 review 1: the first-call checks (the API's admission loader, which the practice ask shares, and the hosted
-  // publish) frame the lengthed variant exactly when they price the guided opening: one `lengthed:` line inside each
-  // one's firstPositionCallProjections call.
+  // Task 12 review 1: the first-call check (the API's admission loader, which the practice ask shares) frames the lengthed
+  // variant exactly when it prices the guided opening: one `lengthed:` line inside its firstPositionCallProjections call.
   it.each([
     // Side-by-side spec §13 (S9): the API's check (and so the practice ask's, which composes through the same loader)
     // is the admission loader's.
-    ["apps/api/src/admission-settings.ts", "lengthed: lengthGuidancePolicy !== null"],
-    ["apps/runner/src/hosted-register-publish.ts", "lengthed: lengthGuidance !== null"]
+    ["apps/api/src/admission-settings.ts", "lengthed: lengthGuidancePolicy !== null"]
   ])("%s frames the first call lengthed with the row", async (file, line) => {
     const source = await readFile(new URL(`../../${file}`, import.meta.url), "utf8");
     const start = source.indexOf("const firstCalls = firstPositionCallProjections({");

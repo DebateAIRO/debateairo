@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import * as providers from "@debateai/providers";
 import { evaluateAskAdmission, type RunCreationSettings } from "@debateai/api";
 import { PLAN_TIER_ROSTERS, type AskRequest } from "@debateai/contract";
-import { deriveHostedProviderTargets, gateHostedRoster } from "../../apps/runner/src/hosted-provider-set.js";
 import { createRunnerProviderTopology } from "../../apps/runner/src/provider-topology.js";
 import { framedFixturePacket } from "../support/framed-packet.js";
 import { testReleaseKey } from "../support/releaseKey.js";
@@ -25,7 +24,7 @@ function settings(extra:Partial<RunCreationSettings>={}):RunCreationSettings{ret
 describe("preview provider readiness uses native seams",()=>{
  it("admits exact real GLM in a preview Free roster and honestly marks one maker",async()=>{const config=feature("parsePreviewProviderTestConfig")(JSON.stringify(CONFIG));const rosters=feature("previewPlanTierRosters")(config,PLAN_TIER_ROSTERS);const result=await evaluateAskAdmission(settings({previewProviderTestConfig:config}),ask);expect(result.discoveredPanel.map(x=>x.model_id)).toEqual([MODEL]);expect(result.criticUnavailableCap.conditionMarks).toEqual(["SINGLE-LINEAGE","CRITIQUE-UNAVAILABLE"]);expect(result.criticUnavailableCap.confidenceBandCapRequired).toBe(true);expect(PLAN_TIER_ROSTERS.free).toEqual(["gpt-5.6-luna","claude-sonnet-5"]);expect(rosters.premium).toEqual([MODEL]);});
  it("keeps production default admission and refuses unapproved model/configuration",async()=>{await expect(evaluateAskAdmission(settings(),ask)).rejects.toMatchObject({code:"ASK_PLAN_TIER_MODEL_UNAVAILABLE"});const parse=feature("parsePreviewProviderTestConfig");expect(parse(undefined)).toBeUndefined();for(const bad of [{...CONFIG,deployment:"production"},{...CONFIG,free_model_ids:["other/model"]},{...CONFIG,requested_thinking_level:"medium"},{...CONFIG,budget_socket:"https://remote"}])expect(()=>parse(JSON.stringify(bad))).toThrow();});
- it("forwards typed capability fields through the existing hosted roster publisher",()=>{const roster=gateHostedRoster(JSON.stringify({providers:[{...row,adapter_kind:"openai-compatible-http",maker:"Z.AI",vetting:{},runner_authorization_file:"/root/fixture/runner.header",api_authorization_file:"/root/fixture/api.header"}]}));const targets=deriveHostedProviderTargets(roster);const target=providers.parseProviderDiscoveryTargets(targets.runner,configured)[0]!;expect(providers.providerTargetGatewayControls(target)).toEqual({thinking:{parameter:"reasoning_effort",levels:["high"]},contextWindowTokens:1048576,supportsJsonObjectResponse:true});expect(providers.providerTargetPrice(target)).toEqual({inputMicrosPerMillionTokens:150000,outputMicrosPerMillionTokens:500000});});
+ it("keeps a target's typed capability fields and prices when it parses the declared targets",()=>{const target=providers.parseProviderDiscoveryTargets(JSON.stringify([{...row,authorization_file:"/root/fixture/runner.header"}]),configured)[0]!;expect(providers.providerTargetGatewayControls(target)).toEqual({thinking:{parameter:"reasoning_effort",levels:["high"]},contextWindowTokens:1048576,supportsJsonObjectResponse:true});expect(providers.providerTargetPrice(target)).toEqual({inputMicrosPerMillionTokens:150000,outputMicrosPerMillionTokens:500000});});
  it("real native gateway sends requested high with one attempt and the approved deadline",async()=>{const calls:any[]=[];const gateway=feature("withPreviewProviderCallPolicy")(nativeGateway(async(_input,init)=>{calls.push(init);return new Response(success());}),feature("parsePreviewProviderTestConfig")(JSON.stringify(CONFIG)),{model:MODEL});const result=await gateway.call(request);expect(calls).toHaveLength(1);expect(decoded(calls[0])).toMatchObject({model:MODEL,reasoning_effort:"high",max_tokens:8192});expect(result.model).toBe(MODEL);
   // One POST per call although the step's bound allows three: a billed failure is not resent here.
   const failed:any[]=[];const failing=feature("withPreviewProviderCallPolicy")(nativeGateway(async(_input,init)=>{failed.push(init);return new Response("{}",{status:503});}),feature("parsePreviewProviderTestConfig")(JSON.stringify(CONFIG)),{model:MODEL});await expect(failing.call(request)).rejects.toMatchObject({code:"PROVIDER_CALL_FAILED"});expect(failed).toHaveLength(1);});
@@ -33,12 +32,15 @@ describe("preview provider readiness uses native seams",()=>{
  it("no unknown-charge or unauthorized endpoint is retried inside the native gateway",async()=>{let count=0;const fetcher=feature("createPreviewGuardedFetch")({execute:async()=>{count++;throw new Error("PREVIEW_TEST_BUDGET_UNCERTAIN");}});await expect(feature("withPreviewProviderCallPolicy")(nativeGateway(fetcher),feature("parsePreviewProviderTestConfig")(JSON.stringify(CONFIG)),{model:MODEL}).call(request)).rejects.toThrow();expect(count).toBe(1);await expect(fetcher("https://other.example/v1/chat/completions",{method:"POST",body:JSON.stringify({model:MODEL,max_tokens:8,messages:[]})})).rejects.toThrow();expect(count).toBe(1);});
 });
 
-describe("root-budget credential custody is explicit in the native publisher",()=>{
- it("publishes a target with no application credential only for the exact preview broker profile",()=>{
-  const roster=gateHostedRoster(JSON.stringify({providers:[{...row,adapter_kind:"openai-compatible-http",maker:"Z.AI",vetting:{},preview_budget_authority:true}]}));
-  const target=providers.parseProviderDiscoveryTargets(deriveHostedProviderTargets(roster).api,configured)[0]!;
+describe("a gate target carries no application credential",()=>{
+ it("parses a declared target without any credential, and the preview's target check refuses one with a credential file",()=>{
+  const target=providers.parseProviderDiscoveryTargets(JSON.stringify([row]),configured)[0]!;
   expect(target.authorizationFile).toBeUndefined();expect(target.authorizationHeader).toBeUndefined();
-  expect(()=>gateHostedRoster(JSON.stringify({providers:[{...row,model:"other/model",adapter_kind:"openai-compatible-http",maker:"Z.AI",vetting:{},preview_budget_authority:true}]}))).toThrow();
+  const refs=[...providers.PREVIEW_REVIEWED_PROVIDER_REFS];
+  const declared=(change:Record<string,unknown>)=>providers.parseProviderDiscoveryTargets(JSON.stringify(refs.map((ref,index)=>({...providers.previewTargetJsonRow(ref),...(index===0?change:{})}))),refs.map(ref=>({providerRef:ref,maker:providers.previewModelRowForRef(ref)!.maker,adapterKind:providers.previewModelRowForRef(ref)!.adapterKind})));
+  expect(()=>providers.assertPreviewTargetSet(declared({}))).not.toThrow();
+  expect(()=>providers.assertPreviewTargetSet(declared({authorization_file:"/root/fixture/api.header"}))).toThrow("PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID");
+  expect(()=>providers.assertPreviewTargetSet(declared({model:"other/model"}))).toThrow("PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID");
  });
 });
 
@@ -99,9 +101,6 @@ it('refuses malformed explicit preview config and a VALID scorecard before disco
  await expect(evaluateAskAdmission(settings({resolveDiscoveredPanel,previewProviderTestConfig:{...CONFIG,free_model_ids:['other/model']} as never}),ask)).rejects.toThrow('PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID');
  await expect(evaluateAskAdmission(settings({resolveDiscoveredPanel,previewProviderTestConfig:feature('parsePreviewProviderTestConfig')(JSON.stringify(CONFIG)),modelPicker:{scorecard:{state:'VALID'}} as never}),ask)).rejects.toMatchObject({code:'PREVIEW_SCORECARD_CONFLICT'});
  expect(discoveries).toBe(0);
-});
-it.each([{adapter_kind:'cli-relay'},{base_url:'https://other.test/v1'},{model:'other/model'},{provider_ref:'preview:other'},{maker:'Other'},{thinking_levels:['medium']},{context_window_tokens:42},{input_price_micros_per_million:1},{output_price_micros_per_million:1},{api_authorization_file:null},{runner_authorization_file:null},{unapproved:true}])('refuses widened credential-less preview authority %j',change=>{
- expect(()=>gateHostedRoster(JSON.stringify({providers:[{...row,adapter_kind:'openai-compatible-http',maker:'Z.AI',vetting:{},preview_budget_authority:true,...change}]}))).toThrow();
 });
 it.each([0,-1,163841,1.5,Number.MAX_SAFE_INTEGER+1])('refuses an invalid optional probe ceiling %s before fetch',async tokenCeiling=>{
  let calls=0;const target={providerRef:REF,maker:'Z.AI',baseUrl:'https://api.deepinfra.com/v1/openai',model:MODEL,thinkingParameter:'reasoning_effort' as const,thinkingLevels:['high']};

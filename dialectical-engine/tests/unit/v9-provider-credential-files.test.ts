@@ -785,7 +785,7 @@ describe("S03 §11 says what the shipped code does", () => {
     const paragraph = section.split(/\n[ \t]*\n/u)
       .find((block) => block.includes("max_tokens")) ?? "";
     expect(paragraph.replace(/\s+/gu, " "), "the hosted sentence, independent of the seed's value").toContain(
-      "The hosted publish command (`pnpm register:publish-hosted`) publishes the code-owned `panelDiscoveryPolicy` row with `probe_freshness_ms` set to `600000`, and its file has no member to change it; a different window needs a code change."
+      "The hosted publish command (`pnpm register:publish-hosted`, removed, see the notice at the top) published the code-owned `panelDiscoveryPolicy` row with `probe_freshness_ms` set to `600000`, and its file had no member to change it; a different window needed a code change."
     );
   });
 

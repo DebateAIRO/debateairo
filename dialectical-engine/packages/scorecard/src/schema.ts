@@ -14,10 +14,8 @@ import { DEBATE_ROLES, MODEL_STRENGTHS } from "@debateai/kernel";
  * Numbers must also be sealable by the register (`isRegisterSealableNumber`, ./parse.ts).
  * That rule is checked on the raw value, unknown fields included.
  *
- * Hosted publish (apps/runner/src/hosted-register-publish.ts, `firstUndefinedScorecardKey`)
- * compares this schema's parsed OUTPUT keys with the input document's to refuse a field the
- * format does not define before it is sealed; a transform, a rename or `.passthrough()` here
- * changes what that guard sees, so update the hosted check and its tests together with it.
+ * The parsed OUTPUT keeps only the fields this schema defines: a field it does not define is
+ * dropped, never refused, so a document read in local mode works with an unknown field.
  *
  * TOKEN UNITS (final review I3). A role entry's `typicalCall` counts VENDOR-STYLE tokens, as a
  * vendor's usage block reports them: about 4 characters of text each. The engine's context-window

@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseHostedRegisterFile } from "../../apps/runner/src/hosted-register-publish.js";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW,
   BILLING_POLICY_DEPLOYMENT_REGISTER_ROW,
@@ -761,23 +760,17 @@ describe("P22 the Billing runbook", () => {
   });
 
   it("the hosted example carries the billing rows, equal to the development values, with billing OFF", () => {
-    const hosted = readFileSync(resolve("deploy/vps/register/hosted-register.example.json"));
-    const file = parseHostedRegisterFile(hosted);
-    // B11a wraps its two members (`{value}`, null when absent); G2's countryPolicy and P16a's taxAuthorities are the
-    // raw values. The typed shape is read as it is, so a change to either convention fails here.
-    expect(file.billingPlans?.value).toEqual(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value);
-    expect(file.billingPolicy?.value).toEqual(BILLING_POLICY_DEPLOYMENT_REGISTER_ROW.value);
+    const file = JSON.parse(read("deploy/vps/register/hosted-register.example.json")) as Record<string, unknown>;
+    expect(file.billingPlans).toEqual(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value);
+    expect(file.billingPolicy).toEqual(BILLING_POLICY_DEPLOYMENT_REGISTER_ROW.value);
     expect(file.taxAuthorities).toEqual(TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW.value);
-    expect((file.billingPolicy?.value as { enabled?: unknown }).enabled).toBe(false);
-    // G5 (final review Part 1a I-3): the main example carries NO countryPolicy, so the file bring-up copies has no
-    // country gate; the switches live in their own example, and a hosted file gains them by merging that one in.
-    expect(file.countryPolicy).toBeNull();
+    expect((file.billingPolicy as { enabled?: unknown }).enabled).toBe(false);
+    // G5 (final review Part 1a I-3): the main example carries NO countryPolicy, so a copy of it has no country gate;
+    // the switches live in their own example, and a copy gains them by merging that one in.
+    expect(Object.hasOwn(file, "countryPolicy")).toBe(false);
     const switches = JSON.parse(read("deploy/vps/register/country-policy.example.json")) as Record<string, unknown>;
     expect(Object.keys(switches)).toEqual(["countryPolicy"]);
-    const gated = parseHostedRegisterFile(new TextEncoder().encode(JSON.stringify({
-      ...(JSON.parse(hosted.toString("utf8")) as Record<string, unknown>), ...switches
-    })));
-    expect(gated.countryPolicy).toEqual(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value);
+    expect({ ...file, ...switches }.countryPolicy).toEqual(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value);
   });
 
   it("the register README describes the four members, and what leaving each out means (A14)", () => {

@@ -5,8 +5,8 @@ import type { Pool } from "pg";
 /**
  * Paid plans (spec 2026-09-29 §2.5.9) — WHERE AND WHEN EACH TAX IS PAID, as data. The owner's tax summary
  * (`pnpm billing:tax-summary`, the quarterly O1 email) prints these lines under each country. They are the
- * research of 29 September 2026 for the accountant to confirm; correcting one is a NEW version of this row
- * (a hosted file may carry its own `taxAuthorities`), never an edit of a sealed one.
+ * research of 29 September 2026 for the accountant to confirm; correcting one is a NEW version of this row,
+ * never an edit of a sealed one.
  */
 export const TAX_AUTHORITIES_ROW_KEY = "taxAuthorities" as const;
 

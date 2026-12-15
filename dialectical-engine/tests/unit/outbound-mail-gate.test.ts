@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { createEmailBlindIndex } from "@debateai/crypto";
 import { MAIL_TEMPLATES, MAIL_TEMPLATE_IDS, renderMail } from "@debateai/mail-templates";
@@ -7,7 +6,7 @@ import {
   outboundMailPolicyFromValue,
   settingsRowKind
 } from "@debateai/register";
-import { hostedRegisterRefusalCode, parseHostedRegisterFile, planHostedRegisterPublication } from "../../apps/runner/src/hosted-register-publish.js";
+import { hostedPreviewSourceRows } from "../support/hostedPreviewSource.js";
 import {
   OutboundMailGate,
   OutboundMailRefusal,
@@ -277,25 +276,13 @@ describe("the outboundMailPolicy register row", () => {
     expect(settingsRowKind("outboundMailPolicy")).toBe("SITE");
   });
 
-  it("is sealed by every hosted publication, and the live site's file supersedes it (10000 a day)", async () => {
+  it("is sealed by every hosted publication at the code-owned values", async () => {
+    // Publish kit v3 (the hosted publication the upload runs) seals the code-owned row as it is.
     const row = OUTBOUND_MAIL_POLICY_DEPLOYMENT_REGISTER_ROW;
-    const example = JSON.parse(await readFile(new URL("../../deploy/vps/register/hosted-register.example.json", import.meta.url), "utf8")) as Record<string, unknown>;
-    const plan = async (file: unknown) => planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(file))));
-    const sealedIn = async (file: unknown) => (await plan(file)).rows.filter((candidate) => candidate.rowKey === "outboundMailPolicy");
-    expect(Object.hasOwn(example, "outboundMailPolicy")).toBe(false);
-    const defaulted = await sealedIn(example);
-    expect(defaulted).toHaveLength(1);
-    expect(JSON.parse(defaulted[0]!.valueJsonText)).toEqual(row.value);
-    const live = { kind: "OUTBOUND_MAIL_POLICY", daily_limit: 10000, reserved_for_security_pct: 20, alert_at_pct: 50 };
-    const supplied = await sealedIn({ ...example, outboundMailPolicy: live });
-    expect(supplied).toHaveLength(1);
-    expect(JSON.parse(supplied[0]!.valueJsonText)).toEqual(live);
-    const refusalOf = async (file: unknown): Promise<string> => {
-      try { await plan(file); return "NO_REFUSAL"; } catch (error) { return hostedRegisterRefusalCode(error); }
-    };
-    expect(await refusalOf({ ...example, outboundMailPolicy: null })).toBe("OUTBOUND_MAIL_POLICY_INVALID");
-    expect(await refusalOf({ ...example, outboundMailPolicy: { ...live, daily_limit: 0 } })).toBe("OUTBOUND_MAIL_POLICY_INVALID");
-    expect(await refusalOf({ ...example, outboundMailPolicy: { ...live, reserved_for_security_pct: 95 } })).toBe("OUTBOUND_MAIL_POLICY_INVALID");
+    const sealed = (await hostedPreviewSourceRows()).filter((candidate) => candidate.rowKey === "outboundMailPolicy");
+    expect(sealed).toHaveLength(1);
+    expect(JSON.parse(sealed[0]!.valueJsonText)).toEqual(row.value);
+    expect(sealed[0]!.sourceRef).toBe(row.sourceRef);
   });
 
   it("refuses anything malformed", () => {

@@ -14,8 +14,8 @@ import { TEST_OWNER_BILLING_PLANS } from "../support/hostedRegisterRows.js";
 /**
  * R22 decision 18 (owner: "we shouldn't let anybody seeing our GitHub repo know the limits that we have"). The real limits
  * live only on the server; the code's rows are made up, and nothing in the code stands in for a missing row. Every figure
- * here is made up. The hosted file's and the kit's refusals are in hosted-register-publish.test.ts and
- * preview-register-publish-v3.test.ts; the clarifying questions' limits in ask-clarify.test.ts.
+ * here is made up. The publish kit's refusals are in preview-register-publish-v3.test.ts; the clarifying questions' limits
+ * in ask-clarify.test.ts.
  */
 const VALID = Object.freeze({
   kind: "ABUSE_LIMITS", clarify_per_hour: 2, clarify_per_day: 3, flag_per_person_hour: 4, flag_per_debate_day: 5, flag_per_site_day: 6,
