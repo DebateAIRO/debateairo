@@ -17,6 +17,15 @@ the support CLIs' URL shapes (`DL7-F6`), unwired principals provisioned expired 
 group (V-19), master-key rotation (V-3), the hosted deployment and its vendors (V-9, V-30) and the
 cost envelopes (V-28). §10 lists what is still NOT true of this kit.
 
+**The settings publication commands of this guide are removed.** `pnpm register:publish-hosted` and
+`pnpm hosted:publish-provider-set` sealed settings for a server whose programs hold the AI companies' keys
+themselves (the credential files of §11). Every live call now goes through a gate (a small program per AI company,
+on the server, that holds the key), and the live site publishes its settings with publish kit v3
+(`deploy/preview-release/v1/README.md`). Both commands and their code are gone, so a server set up from this guide
+can no longer seal a settings version. Every step below that ran one of them is kept as a record only: its command
+line is commented out, and its prose says the command is removed. The files in `deploy/vps/register/` stay as the
+reference for the shape of each settings row.
+
 ---
 
 ## 1. Topology
@@ -925,8 +934,9 @@ provisioner gives them `VALID UNTIL '-infinity'`: the role exists with its verif
 login is refused. Their passwords are still required in the envelope; nothing ever uses them. The
 day one is wired, its manifest binding changes and the next provisioning run makes it usable.
 
-**4b. Publish the settings register (Task 14b)** — still inside the migrator window, because the
-publish command connects as the migrator through the `MIGRATION_DATABASE_URL` exported in step 2.
+**4b. Publish the settings register (Task 14b): removed, kept as a record** (see the notice at the top of this
+guide). It ran still inside the migrator window, because the publish command connected as the migrator
+through the `MIGRATION_DATABASE_URL` exported in step 2.
 What the command does, what the file holds and every refusal code are in §11 "Publishing the
 settings register on this host"; read it first. Put the kit's example into custody (a `0600` file
 in a `0700` directory, both root's; an existing file is never overwritten):
@@ -944,11 +954,11 @@ vetting, `providerTargets` equal to `runner.env`'s `PROVIDER_DISCOVERY_TARGETS_J
 validate it without writing anything, then publish:
 
 ```sh
-pnpm register:publish-hosted --dry-run --file /etc/debateai/register/hosted-register.json
+# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --dry-run --file /etc/debateai/register/hosted-register.json
 ```
 
 ```sh
-pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json
+# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json
 ```
 
 Copy the printed `REGISTER_VERSION=` line into both `api.env` and `runner.env`: these are the base
@@ -1272,11 +1282,11 @@ printf '%s\n' "$new" | grep -Eqx '[a-z0-9]([a-z0-9-]{0,70}[a-z0-9])?' && pnpm --
 printf '%s\n' "$new" | grep -Eqx '[a-z0-9]([a-z0-9-]{0,70}[a-z0-9])?' && sudo -u postgres psql -v ON_ERROR_STOP=1 -f "/opt/debateai/releases/$new/dialectical-engine/deploy/postgres/hardening.sql"
 ```
 
-**8. Publish the new register version**, still inside the window, from the new release's folder
-(§11 "Publishing the settings register on this host"; run it with `--dry-run` first):
+**8. Publish the new register version: removed, kept as a record** (see the notice at the top of this guide). It ran
+still inside the window, from the new release's folder (§11 "Publishing the settings register on this host"):
 
 ```sh
-printf '%s\n' "$new" | grep -Eqx '[a-z0-9]([a-z0-9-]{0,70}[a-z0-9])?' && pnpm --dir "/opt/debateai/releases/$new/dialectical-engine" register:publish-hosted --file /etc/debateai/register/hosted-register.json
+# Removed, see the notice at the top of this guide: printf '%s\n' "$new" | grep -Eqx '[a-z0-9]([a-z0-9-]{0,70}[a-z0-9])?' && pnpm --dir "/opt/debateai/releases/$new/dialectical-engine" register:publish-hosted --file /etc/debateai/register/hosted-register.json
 ```
 
 The printed `REGISTER_VERSION=` must be the number in the new release key; the overlays already
@@ -1444,7 +1454,7 @@ Five things change at once. Do them in this order:
   sealed. Edit the three places before the restart of the next bullet, which reads them.
 - **Publish a new hosted register version.** The release edits `packages/serve/src/index.ts`, whose digest is the
   code-owned row `serveContractHash`. Publish the same `/etc/debateai/register/hosted-register.json` again with
-  `pnpm register:publish-hosted` (§11): the command rebuilds the code-owned rows from this checkout and seals a
+  `pnpm register:publish-hosted` (§11; removed, see the notice at the top): the command rebuilds the code-owned rows from this checkout and seals a
   new version. Pin it in both `EnvironmentFile`s and restart both units. Until then, answer-writing calls are
   recorded under the old fingerprint.
 - **The runner is never older than the API.** Debates admitted with a runner-up carry a `DR-184-v5` cost receipt
@@ -1475,10 +1485,10 @@ the code and into the register, as the code-owned row `publicationCheckPolicy` (
 reads it at start-up and refuses a register version without it (`PUBLICATION_CHECK_POLICY_UNRESOLVED`). No migration.
 
 - **Publish a new hosted register version before the API restarts on this code.** From the new checkout, run
-  `pnpm register:publish-hosted` with the same `/etc/debateai/register/hosted-register.json` (§11): it seals this
+  `pnpm register:publish-hosted` (removed, see the notice at the top) with the same `/etc/debateai/register/hosted-register.json` (§11): it seals this
   checkout's code-owned rows, `publicationCheckPolicy` among them, as a new version and runs the start-up readers
   against it. Pin that version in both `EnvironmentFile`s and restart both units. Do this before any later
-  `pnpm hosted:publish-provider-set`: that command copies the rows of the version it starts from, so on an older
+  `pnpm hosted:publish-provider-set` (removed, see the notice at the top): that command copies the rows of the version it starts from, so on an older
   version it seals one this API refuses.
 - **To change the deadline**, add the optional `publicationCheckPolicy` member to the hosted file
   (`deploy/vps/register/README.md`) and publish again: whole milliseconds from 1000 to 60000.
@@ -1545,10 +1555,10 @@ This release supersedes the answer writer's sealed prompt `serve.synthesizer.v1`
 also tells the model the exact name of the one served-number slot (`number:final-strength`) and the identifier form
 the runner accepts. Its fingerprint is the code-owned row `composerContractHash`, so it moves. No migration.
 
-- **Publish a new hosted register version** from the new checkout with `pnpm register:publish-hosted` and the same
+- **Publish a new hosted register version** from the new checkout with `pnpm register:publish-hosted` (removed, see the notice at the top) and the same
   `/etc/debateai/register/hosted-register.json` (§11), pin it in both `EnvironmentFile`s and restart both units.
   Until then the runner sends the v2 prompt but records answer-writing calls under the v1 fingerprint the pinned
-  version carries. Do this before any later `pnpm hosted:publish-provider-set`, for the reason given in the
+  version carries. Do this before any later `pnpm hosted:publish-provider-set` (removed, see the notice at the top), for the reason given in the
   publication-check section above.
 - **Restart once, with no debate writing its answer.** The fingerprint is also the key under which the runner
   finds a debate's earlier answer-writing attempts. A debate that is writing its answer when the new version is
@@ -1567,7 +1577,7 @@ This release supersedes `serve.synthesizer.v2` with `serve.synthesizer.v3` and `
 answer is for the person who asked, with no score, number, field name or engine mechanics in it. Both fingerprints
 move: `composerContractHash` and `conformanceContractHash`. No migration, no new environment key.
 
-- **Publish a new hosted register version first**, exactly as for v2 above (`pnpm register:publish-hosted`, pin it
+- **Publish a new hosted register version first**, exactly as for v2 above (`pnpm register:publish-hosted` (removed, see the notice at the top), pin it
   in both `EnvironmentFile`s, restart both units in one step with `unfinished` at 0).
 - **New in this release: the runner refuses to start on a register that does not carry the fingerprints of the
   prompts it sends.** It stops at boot with `REGISTER_PROMPT_CONTRACT_HASH_MISMATCH`, naming the row and both
@@ -1614,7 +1624,7 @@ Do these in this order, with the new checkout in place:
 1. **Apply the migrations (0117 and 0118, after 0116 if it is not applied yet).** Open the migrator window (§4 step 2), run `pnpm db:migrate` and then `hardening.sql` as
    §4 step 3 does, and close the window (§4 step 5).
 2. **Publish a new hosted register version** from the new checkout (`pnpm register:publish-hosted --file
-   /etc/debateai/register/hosted-register.json`, §11) and write the printed `REGISTER_VERSION=` line into both
+   /etc/debateai/register/hosted-register.json`, §11; removed, see the notice at the top) and write the printed `REGISTER_VERSION=` line into both
    `api.env` and `runner.env`. Nothing changes yet: the running units read the version only when they start.
 3. **Wait until no debate is queued or running.** Run the command from the verdict-story section above and wait
    until `unfinished` is 0:
@@ -1669,7 +1679,7 @@ hosted version (hosted mode is not deployed anywhere today).
    `length_settings` members) before any version carrying the member is published: an older page open in a browser
    refuses a room read with members it does not know.
 2. **The new seals before a runner restart.** Let running debates finish and admit none; publish the new version from
-   this release (`pnpm register:publish-hosted`, with the member to switch length guidance on, without it to keep
+   this release (`pnpm register:publish-hosted` (removed, see the notice at the top), with the member to switch length guidance on, without it to keep
    today's requests) and pin it in `REGISTER_VERSION` in both the API's and the runner's environment. Never restart a
    runner on this code before that version exists: it refuses to start on a version without this code's three seals.
 3. **Restart the API, then the runner,** on the pinned version.
@@ -1696,7 +1706,7 @@ seal (the runner reads it only beside the engine row), so there is no separate s
 running across the switch:
 
 1. Let running debates finish and admit none.
-2. Publish the new version from this release (`pnpm register:publish-hosted`) with BOTH members, `lengthGuidancePolicy` and
+2. Publish the new version from this release (`pnpm register:publish-hosted` (removed, see the notice at the top)) with BOTH members, `lengthGuidancePolicy` and
    `engineVersionPolicy`: the plan prints `length_guidance=present` and `engine_version=present`. A file with the engine member
    and without the length member is refused (`HOSTED_REGISTER_ENGINE_REQUIRES_LENGTH`). Pin the version in `REGISTER_VERSION`.
 3. Restart the API, then the runner.
@@ -1779,7 +1789,7 @@ Every account mail now asks one gate before it goes: is the address on the suppr
 shared count? The count is in the database, so it survives restarts and uploads and every API copy shares it.
 
 1. **Register first.** The API refuses to start without the `outboundMailPolicy` row (`OUTBOUND_MAIL_POLICY_UNRESOLVED`). Run
-   `pnpm register:publish-hosted` from the new checkout and repin `REGISTER_VERSION` before restarting. **On the live site, add
+   `pnpm register:publish-hosted` (removed, see the notice at the top) from the new checkout and repin `REGISTER_VERSION` before restarting. **On the live site, add
    `outboundMailPolicy` with `daily_limit` 10000 to the hosted file first** (`deploy/vps/register/README.md`); without it the live
    site seals the preview's 2000.
 2. **Then the migration, then the API.** 0170 is an expand step: the release before keeps running beside it.
@@ -2483,7 +2493,7 @@ Each is a fact about the tree at this commit, not a plan. Several are go-live it
   exists, the hosted site cannot serve a debate unless its vendor targets' `model` values are
   exactly the roster's names.
 - **A hosted register carries development source refs on its code-owned rows.** `pnpm
-  register:publish-hosted` (§11) reuses the development seeder's row builder byte for byte, because
+  register:publish-hosted` (§11; removed, see the notice at the top) reused the development seeder's row builder byte for byte, because
   the runner's start-up reader (`readDevelopmentRunnerPolicy`) refuses runner and algorithm rows
   whose source ref is not one of its `DEVELOPMENT_*` constants. No hosted-mode check is relaxed by
   it — it is provenance only, and the command's plan says so (`provenance=development-source-refs
@@ -2573,7 +2583,7 @@ answer, or any part of either.
 can start without answering the question. A production unit that omits it refuses with
 `DEPLOYMENT_MODE_UNRESOLVED`; a typo refuses with `DEPLOYMENT_MODE_INVALID`.
 
-The paid-vendor probe spends at most `max_tokens: 512` per target per staleness window (a model that thinks before it answers spends its thinking out of that room; a model that does not answers in a token or two); the window is the `panelDiscoveryPolicy` register row's `probe_freshness_ms`, validated only as a positive integer. The development seed publishes `600000`. Hosted mode enforces no minimum, so the number an operator publishes is the whole control. The hosted publish command (`pnpm register:publish-hosted`) publishes the code-owned `panelDiscoveryPolicy` row with `probe_freshness_ms` set to `600000`, and its file has no member to change it; a different window needs a code change.
+The paid-vendor probe spends at most `max_tokens: 512` per target per staleness window (a model that thinks before it answers spends its thinking out of that room; a model that does not answers in a token or two); the window is the `panelDiscoveryPolicy` register row's `probe_freshness_ms`, validated only as a positive integer. The development seed publishes `600000`. Hosted mode enforces no minimum, so the number an operator publishes is the whole control. The hosted publish command (`pnpm register:publish-hosted`, removed, see the notice at the top) published the code-owned `panelDiscoveryPolicy` row with `probe_freshness_ms` set to `600000`, and its file had no member to change it; a different window needed a code change.
 
 ### What the hosted mode refuses, in code
 
@@ -2689,7 +2699,7 @@ call takes the deployment (`"hosted"` or `"local"`) and a hosted publication car
 vendor is refused there rather than at boot.
 
 Publishing it is §11 "Publishing the settings register on this host": add the vendor to
-`/etc/debateai/register/hosted-register.json` and run `pnpm register:publish-hosted` inside a
+`/etc/debateai/register/hosted-register.json` and run `pnpm register:publish-hosted` (removed, see the notice at the top) inside a
 migrator window. The new version then reaches the services as a new release whose overlays name it
 (§5 "A new register version is a new release"). Every `provider_ref` in step 3 must appear in this
 row and in the same order, or both services refuse at boot with
@@ -3003,11 +3013,11 @@ journalctl -u 'debateai-runner@*' --since today -o cat | grep -E 'DEBATEAI_SERVE
 | A failed debate whose reason is `RUN_SETUP_FAILED:ADMISSION_RELEASE`, `RUN_SETUP_FAILED:MODEL_ASSIGNMENT`, `RUN_SETUP_FAILED:ROLE_ROTATION`, `RUN_SETUP_FAILED:MEMORY_QUESTION`, `RUN_SETUP_FAILED:WORK_QUEUE`, `RUN_SETUP_FAILED:DISPATCH`, `RUN_SETUP_FAILED:WAITING_LINE`, `RUN_SETUP_FAILED:ROOM_HOLD`, `RUN_SETUP_FAILED:PLAN_CHANGED` or `RUN_SETUP_FAILED:COST_RECORD`, kept the same way (the asker sees "Something went wrong on our side before this debate began…", or for `PLAN_CHANGED` "Your paid plan ended or was paused while this question waited…", see [below](#what-the-asker-sees-when-a-debate-fails)) | The API accepted the ask and wrote the debate's record, then a later step of starting it failed: letting go of the owner's ask lock, which keeps one owner's asks from colliding (`ADMISSION_RELEASE`, usually a dropped database connection), saving the AI models chosen for the debate (`MODEL_ASSIGNMENT`, only while a model scorecard is in force), saving which AI models take the debate's answer and story writing and checking roles when those roles rotate between debates (`ROLE_ROTATION`, only while role rotation is on, in `core.run_role_rotation`), recording the question for the owner's history (`MEMORY_QUESTION`), putting the debate's first job in the queue (`WORK_QUEUE`), handing that job to the job system (`DISPATCH`), writing the question's place in the waiting line (`WAITING_LINE`), or writing the hold that reserves the debate's cost on the site's day and on its owner's allowance (`ROOM_HOLD`). With the waiting line on, the first job and the hold are written together, so a debate that failed at `ROOM_HOLD` or `WORK_QUEUE` has no job any runner could pick up. The asker got an error at that moment, and the debate never started, so no model argued in it. Before this reason existed, such a debate showed as "generating" forever. If the job system had in fact taken the job and a runner had already started it, the debate is left running and ends normally. `PLAN_CHANGED` is not a fault: the question waited in line on a paid plan, and by the time there was room its owner's plan had ended (back to Free), so it was not started on the paid plan's models; the owner can ask again under the plan they have now. `COST_RECORD` means a paid question that did not fit its owner's remaining allowance was moved to the Free plan's models, and the owner's record of that move (`core.run_cost_substitution`) could not be written, so the debate was stopped before its first job: no debate runs on cheaper models without that record. On the private preview only (see `api.wait.preview_team_only`), `RUN_SETUP_FAILED:PREVIEW_TEAM_ONLY` is kept the same way, and its owner reads the same "Something went wrong on our side before this debate began…": the question's owner is not on the preview's team, so the question was never started. It is not a fault. | A single one: nothing; the asker can ask again. Several in a row: read the API's `api.request.failed` lines from the same minutes. `DISPATCH` points at the job system, the others at the database. `PLAN_CHANGED`: nothing to do. |
 | `"kind":"DEBATEAI_STORY"`, `"event":"STORY_PACK_INVALID"`, with `reason` (once, when the runner starts) | The story shapes (`story-shapes/`, or the directory `DEBATEAI_STORY_SHAPES_DIR` names) broke a rule or could not be read. `reason` names the rule, for example `STORY_PACK_DIR_UNRESOLVED`. The runner starts anyway, but every story is then stored as failed (`STORY_PACK_INVALID`) and the pages show the answer without one. | Fix the files or the variable, then restart the runner. |
 | `"event":"STORY_POLICY_UNREADABLE"`, with `code` (once, when the runner starts) | The register version pinned by `REGISTER_VERSION` holds the story's rows only in part, or malformed. Every story is then stored as failed with `STORY_NOT_CONFIGURED`. | Publish a new register version (the publication seals the story's code-owned rows whole) and pin it (§5 "A new register version is a new release"). |
-| `"event":"STORY_STORED"` with `"failureCode":"STORY_NOT_CONFIGURED"` (per debate) | The pinned register version has no story rows at all, as with every version published before the verdict story. **This is expected on this host until the next hosted publish** (`pnpm register:publish-hosted`, below), which seals them. No model is called for the story, and the pages show the answer without one. | Publish once and pin the new version: a new release (§5 "A new register version is a new release"). |
+| `"event":"STORY_STORED"` with `"failureCode":"STORY_NOT_CONFIGURED"` (per debate) | The pinned register version has no story rows at all, as with every version published before the verdict story. **This is expected on this host until the next hosted publish** (`pnpm register:publish-hosted` (removed, see the notice at the top), below), which seals them. No model is called for the story, and the pages show the answer without one. | Publish once and pin the new version: a new release (§5 "A new register version is a new release"). |
 | `"event":"STORY_LOOP_FAILED"` or `"STORY_STORED"` with `"failureCode":"STORY_ENVELOPE_EXHAUSTED"` (per debate) | The story's own money cap could not pay for a call on any of the debate's models. **This is expected at premium prices**: the storyteller's output bound of 12,000 tokens can cost more than the whole cap. The answer is untouched, and the page shows it without a story. | Nothing, unless every story fails this way. The cap is a code-owned row, so changing it is a code change and a new publish. |
 | `"kind":"DEBATEAI_BODY_COST_FALLBACK"`, `"event":"RUN_COST_SUBSTITUTION_WRITE_FAILED"`, with `code`, `sqlState`, `runId`, `callSiteKey` | An arguing call was moved to one of the debate's cheaper models (the `runner.body.cheaper_model` line just before it), and the owner's record of that move (`core.run_cost_substitution`) could not be written. The debate is exactly what it would have been. What is lost is that one row, so the operator's run report and the owner's read do not show that move. | Nothing writes the row later. A typed `code` is a defect to report. `UNTYPED` with a `sqlState` is the database refusing or a lost connection. More than one in a day is worth investigating. |
 | `"kind":"DEBATEAI_SPEND"`, `"event":"UNANSWERED_CHARGE_WRITE_FAILED"`, with `code`, `sqlState`, `runId`, `callSiteKey`, `attemptId` | A call to a model was sent and never answered, and its charge could not be written to `ledger.model_spend`. The runner stopped that call (the debate goes on as after any failed call), so no further attempt was sent on unrecorded money, but that attempt's possible cost is missing from the debate's and the day's totals. | A typed `code` is a defect to report. `UNTYPED` with a `sqlState` is the database refusing or a lost connection. Compare the day's vendor usage with the day's totals if it happens more than once. |
-| `{"kind":"DEBATEAI_PERSON_WALL","event":"PLANS_UNRESOLVED"}` (once, when the runner starts) | The pinned register version has a `costEnvelopePolicy` row but no `billingPlans` row, so the runner cannot read a person's windows. A debate pinned to a person (billing on at the API) would then have every walled arguing call refused as that person's month: the arguing stops and the answer is still written. A debate with no person pin, which is every debate while billing is off, is untouched. **This is expected on this host until the next hosted publish** (`pnpm register:publish-hosted`, below), which seals the engine's own billing rows (billing off). | While billing is off: nothing; it stops once you publish and pin the new version (a new release, §5 "A new register version is a new release"). After billing is switched on it means the API and the runner are on different register versions, which one release's overlays never allow: check that both overlays of the current release name the same `REGISTER_VERSION`. |
+| `{"kind":"DEBATEAI_PERSON_WALL","event":"PLANS_UNRESOLVED"}` (once, when the runner starts) | The pinned register version has a `costEnvelopePolicy` row but no `billingPlans` row, so the runner cannot read a person's windows. A debate pinned to a person (billing on at the API) would then have every walled arguing call refused as that person's month: the arguing stops and the answer is still written. A debate with no person pin, which is every debate while billing is off, is untouched. **This is expected on this host until the next hosted publish** (`pnpm register:publish-hosted` (removed, see the notice at the top), below), which seals the engine's own billing rows (billing off). | While billing is off: nothing; it stops once you publish and pin the new version (a new release, §5 "A new register version is a new release"). After billing is switched on it means the API and the runner are on different register versions, which one release's overlays never allow: check that both overlays of the current release name the same `REGISTER_VERSION`. |
 | `"kind":"DEBATEAI_POINT_INVESTIGATION"`, `"event":"INVESTIGATION_UNAVAILABLE"`, with `runId`, `callSiteKey`, `code` (engine 2 only: never while no register version carries the engine row) | Written once per investigation that ended unavailable: one more AI was to look into a point a reviewer could not assess, and no usable answer came back (the call failed or was refused, the money stopped it, or `code` `INVESTIGATOR_SEAT_UNPLANNED`: no investigator was planned). `code` is the error's code or class name, never AI or vendor text. The point keeps its reduced "cannot assess" weight and the debate goes on; the investigation's record says unavailable. | A single one: nothing. Many in a day: read the vendor's status and the runner's other lines from the same minutes. |
 | `"kind":"DEBATEAI_COMPARING_JUDGE"`, `"event":"JUDGE_FAILED"`, with `runId`, `callSiteKey`, `code` (engine 2 only: never while no register version carries the engine row) | Written once per comparing judge whose call ended without a usable answer: one of the up to three AIs that compare the debate's answers side by side gave no vote (the call failed or was refused, or the money stopped it). `callSiteKey` names the judge's seat (`VERDICT:judge:<n>`, the judge's seat number). `code` is the error's code or class name, never AI or vendor text. The judge is recorded as failed and its vote is missing; the debate goes on and the other judges' votes decide. With no judge left, the answer is chosen by its honest strength and labelled at most "Close call". | A single one: nothing. Many in a day: read the vendor's status and the runner's other lines from the same minutes. |
 | `DEBATEAI_RUNNER_SETTINGS {"releaseKey":…,"siteVersion":…,"loaded":[…],"unsupported":[…]}` (once, right after the runner's ready line; side-by-side §13) | The settings versions the runner preloaded at start-up: its release's own site version, the versions of its open debates and every version its release has passed a check of. `unsupported` lists, as `{"version","code"}`, a version this code cannot run. It never reads which version is active: only the debates' own stamps. | Nothing while `unsupported` is empty. A listed version is a defect to report: its debates are set aside (next row). |
@@ -3085,9 +3095,9 @@ version must carry, besides the algorithm's own rows:
 | Row key | Without it |
 |---|---|
 | `costEnvelopePolicy` | both services refuse: `COST_ENVELOPE_POLICY_UNRESOLVED` |
-| `publicationCheckPolicy` | the API refuses: `PUBLICATION_CHECK_POLICY_UNRESOLVED`. Every version `pnpm register:publish-hosted` seals from the publication-check deadline release on carries it (the code-owned 60000 ms, or the file's member); a version sealed before that release does not |
-| `questionCheckPolicy` | the API refuses: `QUESTION_CHECK_POLICY_UNRESOLVED`. Every version `pnpm register:publish-hosted` seals from S04's release on carries it (the code-owned 15000 ms, or the file's member); a version sealed before that release does not |
-| `outboundMailPolicy` | the API refuses: `OUTBOUND_MAIL_POLICY_UNRESOLVED`. Every version `pnpm register:publish-hosted` seals from the mail limit's release on carries it (the code-owned 2000 a day, or the file's member); a version sealed before it does not, so publish first and repin `REGISTER_VERSION` before restarting on that release |
+| `publicationCheckPolicy` | the API refuses: `PUBLICATION_CHECK_POLICY_UNRESOLVED`. Every version `pnpm register:publish-hosted` (removed, see the notice at the top) seals from the publication-check deadline release on carries it (the code-owned 60000 ms, or the file's member); a version sealed before that release does not |
+| `questionCheckPolicy` | the API refuses: `QUESTION_CHECK_POLICY_UNRESOLVED`. Every version `pnpm register:publish-hosted` (removed, see the notice at the top) seals from S04's release on carries it (the code-owned 15000 ms, or the file's member); a version sealed before that release does not |
+| `outboundMailPolicy` | the API refuses: `OUTBOUND_MAIL_POLICY_UNRESOLVED`. Every version `pnpm register:publish-hosted` (removed, see the notice at the top) seals from the mail limit's release on carries it (the code-owned 2000 a day, or the file's member); a version sealed before it does not, so publish first and repin `REGISTER_VERSION` before restarting on that release |
 | `billingPlans`, `billingPolicy` | optional: without them in the file, the engine's own rows are sealed (billing OFF); a file that supplies either supersedes it, and a version with `enabled: true` also needs `billingPlans` and the three budget members of `costEnvelopePolicy` |
 | `answerRoleRotationPolicy` | optional: without it the engine keeps its fixed roles. The file's `answerRoleRotation` member seals it (`"Upgrading to role rotation"` below); the API reads it at start-up, and a malformed row refuses the boot (`ANSWER_ROLE_ROTATION_POLICY_INVALID`) |
 | `lengthGuidancePolicy` | optional: without it every request keeps today's bytes; the API reads it at start-up, and a malformed row refuses the boot (`LENGTH_GUIDANCE_POLICY_INVALID:<path>`) |
@@ -3096,9 +3106,10 @@ version must carry, besides the algorithm's own rows:
 | `configuredProviderSet`, every vendor vetted | the publication refuses `PROVIDER_VENDOR_NOT_VETTED`; a target not in it refuses `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` |
 | the support configuration rows (`support_enabled`, `support_model_ref`, the limits) | the support chat has no configuration; §13's commands change these rows, each change a new version |
 
-**The hosted publish command is `pnpm register:publish-hosted` (Task 14b)**
-(`apps/runner/src/hosted-register-publish.ts`). Never use the development seeder
-(`pnpm dev:auth:seed-register`) here, and never publish by hand. The command:
+**The hosted publish command was `pnpm register:publish-hosted` (Task 14b). It is removed**, with its code
+(`apps/runner/src/hosted-register-publish.ts`), and so is `pnpm hosted:publish-provider-set`: see the notice at the
+top of this guide. What follows records what it did, what it printed and how it refused, for the versions it sealed.
+Never use the development seeder (`pnpm dev:auth:seed-register`) here, and never publish by hand. The command:
 
 - reads ONE operator file, `/etc/debateai/register/hosted-register.json` (custody-checked: `0600`
   in a `0700` directory, both root's, no symlink; strict JSON, unknown members refused). Its
@@ -3243,7 +3254,7 @@ next start on this code:
    debate whose panel has models from two or more companies is rotated once the API runs the new version; a panel
    from one company keeps the fixed roles.
 
-`pnpm hosted:publish-provider-set` copies the rows of the version it starts from, this row included, so a later
+`pnpm hosted:publish-provider-set` (removed, see the notice at the top) copies the rows of the version it starts from, this row included, so a later
 vendor change does not switch the rotation off. Pin the newest version that command prints.
 
 **Rolling back** needs no migration step. Remove the `answerRoleRotation` member from the file, publish again (a new
@@ -3780,11 +3791,11 @@ its placeholder EUR and RON prices, as a copy of the kit's example does.
 Then, inside a migrator window (§4 steps 2 and 5), check and publish:
 
 ```sh
-pnpm register:publish-hosted --dry-run --file /etc/debateai/register/hosted-register.json
+# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --dry-run --file /etc/debateai/register/hosted-register.json
 ```
 
 ```sh
-pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json
+# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json
 ```
 
 Copy the printed `REGISTER_VERSION=` line into both `api.env` and `runner.env`, then restart both. Every change

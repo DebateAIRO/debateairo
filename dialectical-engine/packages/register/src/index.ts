@@ -671,8 +671,7 @@ export async function readJudgeTokenCeiling(pool: Pool, registerVersion: number)
 
 /**
  * The same member read from an `acceptanceOrganCostBounds` value already in
- * hand: the hosted publish command's plan asks the boot check of the rows it is
- * about to seal (final review Part 1b, Important 3). `undefined` (no row) and a
+ * hand, for a check of rows not yet sealed. `undefined` (no row) and a
  * malformed value both refuse STRUCTURAL_CEILING_INPUTS_UNRESOLVED.
  */
 export function judgeTokenCeilingFromValue(value: unknown): number {
@@ -722,8 +721,8 @@ export async function readCallTokenCeilings(pool: Pool, registerVersion: number)
 
 /**
  * The same three bounds read from row values already in hand (`valueOf(rowKey)`, undefined for no
- * row): the hosted publish command's plan asks them of the rows it is about to seal (paid plans
- * P4-E), as it asks the judge bound (`judgeTokenCeilingFromValue`). Refuses by the same code.
+ * row), for a check of rows not yet sealed, like the judge bound (`judgeTokenCeilingFromValue`).
+ * Refuses by the same code.
  */
 export function callTokenCeilingsFromValues(valueOf: (rowKey: string) => unknown): {
   readonly judge: number;
@@ -1261,7 +1260,7 @@ export {
   type TaxAuthorityStatus,
   type TaxDueRule
 } from "./tax-authorities.js";
-// hate-speech S02: the pre-publish check's deadline, a code-owned row a hosted file may supersede (owner, 2026-10-04).
+// hate-speech S02: the pre-publish check's deadline, a code-owned row (owner, 2026-10-04).
 export {
   PUBLICATION_CHECK_POLICY_DEPLOYMENT_REGISTER_ROW,
   PUBLICATION_CHECK_POLICY_ROW_KEY,

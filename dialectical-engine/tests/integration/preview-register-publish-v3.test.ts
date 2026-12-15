@@ -9,7 +9,7 @@ import {
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from '../../packages/register/src/staff-access-policy.js';
 import { parseStaffAccessEnvironment } from '../../packages/register/src/runtime-environment.js';
 import { PREVIEW_REVIEWED_PROVIDER_REFS, previewTargetJsonRow } from '../../packages/providers/src/preview-models.js';
-import { verifyHostedRegisterBootReadiness } from '../../apps/runner/src/hosted-register-publish.js';
+import { verifyHostedBootReadiness } from '../support/hostedBootReadiness.js';
 import { buildPreviewSourceRowsV2 } from '../../deploy/preview-auth-dev/v1/publish-register-v2.js';
 import { buildPreviewSourceRowsV3, composePreviewSnapshotV3, publishPreviewRegisterV3, readSealedSnapshot } from '../../deploy/preview-auth-dev/v1/publish-register-v3.js';
 import { startTestDatabase } from '../support/testDatabase.js';
@@ -36,7 +36,7 @@ describe('publish kit v3 on PostgreSQL 18 (source evidence, not the Linux operat
       await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation), ...owned] });
       const v4 = await readSealedSnapshot(pool, '4');
       // The local version does not pass the hosted boot: no room-read budget beside the band.
-      await expect(verifyHostedRegisterBootReadiness(pool, parseRegisterVersionText('4'), TARGETS)).rejects.toThrow();
+      await expect(verifyHostedBootReadiness(pool, parseRegisterVersionText('4'), TARGETS)).rejects.toThrow();
 
       // 1. Provider-only: hosted rows, billing off.
       const first = composePreviewSnapshotV3({ sourceRows: await buildPreviewSourceRowsV3(bootstrap, observation, OFF), baseRows: v4.rows, baseRegisterVersion: '4', baseSnapshotSha256: v4.snapshotSha256 });
@@ -45,7 +45,7 @@ describe('publish kit v3 on PostgreSQL 18 (source evidence, not the Linux operat
       const v5 = await publishPreviewRegisterV3(pool, firstInput);
       expect(v5).toMatchObject({ registerVersion: '5', baseRegisterVersion: '4', rowCount: v4.rows.length + 2, snapshotSha256: first.snapshotSha256 });
       expect(await publishPreviewRegisterV3(pool, firstInput)).toEqual(v5);
-      await verifyHostedRegisterBootReadiness(pool, parseRegisterVersionText('5'), TARGETS);
+      await verifyHostedBootReadiness(pool, parseRegisterVersionText('5'), TARGETS);
       expect((await readBillingPolicy(pool, 5))?.enabled).toBe(false);
       const envelope = await readCostEnvelopePolicy(pool, 5);
       expect([envelope.perRunCeilingMicros, envelope.dailyCeilingMicros]).toEqual([3_300_000, 11_000_000]);
@@ -61,7 +61,7 @@ describe('publish kit v3 on PostgreSQL 18 (source evidence, not the Linux operat
       expect(second.changedKeys).toEqual(['billingPolicy']);
       const v6 = await publishPreviewRegisterV3(pool, { publicationId: randomUUID(), sourceRef: 'publish kit v3 fixture', snapshot: second, approval: approvalOf(second) });
       expect(v6).toMatchObject({ registerVersion: '6', baseRegisterVersion: '5' });
-      await verifyHostedRegisterBootReadiness(pool, parseRegisterVersionText('6'), TARGETS);
+      await verifyHostedBootReadiness(pool, parseRegisterVersionText('6'), TARGETS);
       const billing = await readBillingPolicy(pool, 6);
       expect(billing?.enabled).toBe(true);
       expect(billing?.withdrawalCountries).toContain('US');

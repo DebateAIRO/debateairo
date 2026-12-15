@@ -704,7 +704,7 @@ const askRoomReadiness = environment.DEPLOYMENT_MODE === "hosted" && siteCostEnv
   ? await boot.run("ask-room", async () => {
       // Side-by-side spec §13 (S14, ruling R57): the one decision check-version and the practice ask too
       // (admission-settings.ts): billing ready, the band, then (with the band) the sealed askRoomReads budget (paid plans
-      // P4-G, ruling C7, go-live row 31: ASK_ROOM_ADMISSION_UNSEALED; the hosted publish asks the same question).
+      // P4-G, ruling C7, go-live row 31: ASK_ROOM_ADMISSION_UNSEALED; publish kit v3 asks the same question before sealing).
       const readiness = decideAskRoomReadiness({
         envelope: siteCostEnvelopePolicy,
         admission: admissionPolicy,
@@ -2199,7 +2199,6 @@ const billingRuntime = billingConnectors === null
     }
     // Paid plans P8b: the quote route charges the owner's billingQuote budget (contract §2), so billing on with an
     // admission row that does not seal it is refused at boot by name.
-    // The hosted publish asks the same question in verifyHostedRegisterBootReadiness, so a billing admission scope required here is required there too.
     if (admissionPolicy.billingQuote === null) {
       throw new TypedDomainError("BILLING_ADMISSION_UNSEALED",
         "Billing is on, so the register must seal the billingQuote admission scope");

@@ -14,7 +14,6 @@ import {
   type PreviewBudgetExecution, type ProviderCallRequest, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { PLAN_TIER_ROSTERS } from "@debateai/contract";
-import { gateHostedRoster } from "../../apps/runner/src/hosted-provider-set.js";
 import { framedFixturePacket } from "../support/framed-packet.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
@@ -178,7 +177,10 @@ describe("each declared target is checked against its reviewed row", () => {
     ["another base URL", 2, { base_url: "https://api.deepinfra.com/v1" }],
     ["Qwen with a thinking switch", 5, { thinking_parameter: "reasoning_effort", thinking_levels: ["high"] }],
     ["Qwen at the shared window instead of its own", 5, SHARED_WINDOW],
-    ["Qwen at its cached-input price", 5, { input_price_micros_per_million: 14_000 }]
+    ["Qwen at its cached-input price", 5, { input_price_micros_per_million: 14_000 }],
+    ["Qwen on another model id", 5, { model: "Qwen/Qwen3.8" }],
+    ["DeepSeek at GLM's output price", 2, { output_price_micros_per_million: 500_000 }],
+    ["a credential file", 4, { authorization_file: "/root/fixture/api.header" }]
   ])("refuses %s", (_name, index, change) => {
     expect(() => assertPreviewProviderTargets(parse(MULTI), mutate(index, change))).toThrow();
   });
@@ -318,20 +320,6 @@ describe("discovery probes use each row's own controls", () => {
     expect(refused.state).toBe("ABSENT");
     expect(bodies).toHaveLength(1);
   });
-});
-
-describe("the hosted root-broker rule accepts any reviewed row, exactly", () => {
-  const broker = (ref: string, change: Record<string, unknown> = {}) => JSON.stringify({ providers: [{
-    ...previewTargetJsonRow(ref), adapter_kind: previewModelRow(previewTargetJsonRow(ref).model)!.adapterKind, maker: previewModelRow(previewTargetJsonRow(ref).model)!.maker,
-    vetting: {}, preview_budget_authority: true, ...change }] });
-  it.each(PREVIEW_REVIEWED_PROVIDER_REFS)("accepts %s", ref => { expect(() => gateHostedRoster(broker(ref))).not.toThrow(); });
-  it.each([
-    ["MiMo with a thinking switch", "preview:mimo-v2-6-pro", { thinking_parameter: "reasoning_effort", thinking_levels: ["high"] }],
-    ["DeepSeek at GLM's price", "preview:deepseek-v4-1-flash", { output_price_micros_per_million: 500_000 }],
-    ["DeepSeek under GLM's maker", "preview:deepseek-v4-1-flash", { maker: "Z.AI" }],
-    ["an unreviewed ref", "preview:fixture-a", { provider_ref: "preview:other" }],
-    ["a credential file", "preview:mimo-v2-6-pro", { api_authorization_file: "/root/fixture/api.header" }]
-  ])("refuses %s", (_name, ref, change) => { expect(() => gateHostedRoster(broker(ref, change))).toThrow(); });
 });
 
 describe("every register role is a declared target on the preview (boot check)", () => {
@@ -498,14 +486,6 @@ describe("Qwen3.8-Flash (owner swap 2026-10-10): no effort, no JSON, bound 32768
     await expect((async () => gateway.call({ ...RESULT_REQUEST, thinkingLevel: "high" }))()).rejects.toMatchObject({ code: "PROVIDER_THINKING_LEVEL_UNSUPPORTED" });
     expect(executions).toHaveLength(1);
     expect(previewProbeControls({ model: QWEN })).toEqual({ tokenCeiling: 8192 });
-  });
-  it("the hosted root-broker rule refuses Qwen off its exact row", () => {
-    const broker = (change: Record<string, unknown>) => JSON.stringify({ providers: [{ ...previewTargetJsonRow("preview:qwen-3-8-flash"),
-      adapter_kind: "openai-compatible-http", maker: "Alibaba", vetting: {}, preview_budget_authority: true, ...change }] });
-    expect(() => gateHostedRoster(broker({}))).not.toThrow();
-    for (const change of [{ maker: "Qwen" }, { context_window_tokens: 1_048_576 }, { input_price_micros_per_million: 14_000 },
-      { thinking_parameter: "reasoning_effort", thinking_levels: ["high"] }, { model: "Qwen/Qwen3.8" }])
-      expect(() => gateHostedRoster(broker(change))).toThrow();
   });
 });
 

@@ -6,11 +6,7 @@ import {
   publicationCheckPolicyFromValue,
   readPublicationCheckPolicy
 } from "../../packages/register/src/index.js";
-import {
-  hostedRegisterRefusalCode,
-  parseHostedRegisterFile,
-  planHostedRegisterPublication
-} from "../../apps/runner/src/hosted-register-publish.js";
+import { hostedPreviewSourceRows } from "../support/hostedPreviewSource.js";
 
 const row = PUBLICATION_CHECK_POLICY_DEPLOYMENT_REGISTER_ROW;
 const codeOf = async (run: () => unknown): Promise<string> => {
@@ -60,38 +56,15 @@ describe("publicationCheckPolicy: the pre-publish check's deadline D as a regist
     expect(await codeOf(() => readPublicationCheckPolicy(pool(null), 7))).toBe("PUBLICATION_CHECK_POLICY_UNRESOLVED");
   });
 
-  it("is sealed by every hosted publication, and the operator's file may supersede it", async () => {
-    const example = JSON.parse(await readFile(
-      new URL("../../deploy/vps/register/hosted-register.example.json", import.meta.url), "utf8")) as Record<string, unknown>;
-    const plan = async (file: unknown) =>
-      planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(file))));
-    const sealedIn = async (file: unknown) =>
-      (await plan(file)).rows.filter((candidate) => candidate.rowKey === "publicationCheckPolicy");
-    // The kit's example leaves the member out, so a file copied from it seals the code-owned row, under its provenance.
-    expect(Object.hasOwn(example, "publicationCheckPolicy")).toBe(false);
-    const defaulted = await sealedIn(example);
-    expect(defaulted).toHaveLength(1);
-    expect(JSON.parse(defaulted[0]!.valueJsonText)).toEqual(row.value);
-    expect(defaulted[0]!.sourceRef).toBe(row.sourceRef);
-    // The operator's member supersedes it, sealed under the file's own sourceRef.
-    const supplied = await sealedIn({ ...example, publicationCheckPolicy: { kind: "PUBLICATION_CHECK_POLICY", deadline_ms: 45_000 } });
-    expect(supplied).toHaveLength(1);
-    expect(JSON.parse(supplied[0]!.valueJsonText)).toEqual({ kind: "PUBLICATION_CHECK_POLICY", deadline_ms: 45_000 });
-    expect(supplied[0]!.sourceRef).toBe(example.sourceRef);
-    const refusalOf = async (file: unknown): Promise<string> => {
-      try {
-        await plan(file);
-        return "NO_REFUSAL";
-      } catch (error) {
-        return hostedRegisterRefusalCode(error);
-      }
-    };
-    expect(await refusalOf({ ...example, publicationCheckPolicy: { kind: "PUBLICATION_CHECK_POLICY", deadline_ms: 60_001 } }))
-      .toBe("PUBLICATION_CHECK_POLICY_INVALID");
-    expect(await refusalOf({ ...example, publicationCheckPolicy: { kind: "PUBLICATION_CHECK_POLICY", deadline_ms: 60 } }))
-      .toBe("PUBLICATION_CHECK_POLICY_INVALID");
-    // A member present with JSON null is not "left out": it is refused, never defaulted.
-    expect(await refusalOf({ ...example, publicationCheckPolicy: null })).toBe("PUBLICATION_CHECK_POLICY_INVALID");
+  it("is sealed by every hosted publication, under its code-owned provenance", async () => {
+    // Publish kit v3 (the hosted publication the upload runs) seals the code-owned row as it is.
+    const sealed = (await hostedPreviewSourceRows()).filter((candidate) => candidate.rowKey === "publicationCheckPolicy");
+    expect(sealed).toHaveLength(1);
+    expect(JSON.parse(sealed[0]!.valueJsonText)).toEqual(row.value);
+    expect(sealed[0]!.sourceRef).toBe(row.sourceRef);
+  });
+
+  it("is named in the operator runbooks, with its refusals and the upgrade order", async () => {
     // The runbooks name the member, the refusals and the upgrade order.
     const registerReadme = await readFile(new URL("../../deploy/vps/register/README.md", import.meta.url), "utf8");
     expect(registerReadme).toContain("| `publicationCheckPolicy` |");

@@ -4,8 +4,8 @@
  *
  * With billing on, a Free ask's answer writer and answer checker take a scored Free-roster model or
  * none (S4b fix round 1), so publish and boot refuse a scorecard under which no declared Free-roster
- * model can take one of them (SCORECARD_FREE_ANSWER_UNSCORED; the publish and boot rows are in
- * hosted-register-publish.test.ts and model-picker-boot-stages.test.ts). The rule reads the picker's
+ * model can take one of them (SCORECARD_FREE_ANSWER_UNSCORED; the boot rows are in
+ * model-picker-boot-stages.test.ts). The rule reads the picker's
  * own eligibility, so its answer is the picker's: the last block checks that, case by case, against
  * a real Free ask.
  */
