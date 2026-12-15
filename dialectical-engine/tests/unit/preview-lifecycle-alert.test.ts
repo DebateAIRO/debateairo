@@ -660,53 +660,18 @@ describe('spending-gate notices', () => {
     expect(b.sent[0]!).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/perplexity-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-perplexity-authority-v1');
   });
 
-  it('the Amazon Bedrock gate has its own four notices, and a refused key says to put a new key in first', async () => {
-    const halted = 'debateai-preview-notice@bedrock-halted-uncertain_charge.service';
-    expect(alert.parseAlertArgs(['--notice', 'bedrock-halted-uncertain_charge'])).toEqual({ unit: halted, test: false, notice: { kind: 'bedrock-halted', code: 'uncertain_charge', unit: halted } });
-    expect(alert.parseAlertArgs(['--notice', 'bedrock-addresses-mismatch'])).toMatchObject({ notice: { kind: 'bedrock-addresses', code: 'mismatch' } });
-    expect(alert.parseAlertArgs(['--notice', 'bedrock-unbilled-3_2026_11_20'])).toMatchObject({ notice: { kind: 'bedrock-unbilled', code: '3_2026_11_20' } });
-    expect(alert.parseAlertArgs(['--notice', 'bedrock-booked-1_2026_11_20'])).toMatchObject({ notice: { kind: 'bedrock-booked', code: '1_2026_11_20' } });
-    for (const name of ['bedrock-halted-Bad', 'bedrock-unbilled-x_2026_11_20', 'bedrock-booked-1_2026_02_31', 'bedrock-other-x']) {
+  it('the removed Amazon Bedrock gate has no notices any more: each of its kinds is refused, so nothing is mailed', async () => {
+    for (const name of ['bedrock-halted-uncertain_charge', 'bedrock-addresses-mismatch', 'bedrock-unbilled-3_2026_11_20', 'bedrock-booked-1_2026_11_20',
+      'bedrock-undelivered-1_2026_12_05', 'bedrock-reminder-3d_provider_key_refused', 'bedrock-reopened-1_2026_12_06']) {
       expect(alert.parseAlertArgs(['--notice', name]), name).toBeNull();
+      expect(alert.parseNotice(name), name).toBeNull();
     }
-    const activate = '  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1 --go /etc/debateai-v3-preview/provider-bedrock-go-v1.json';
     const layout = server();
-    const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('a halt notice reads no journal'); } });
-    await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'bedrock-halted-uncertain_charge']), layout, deps: h.deps });
-    const mail = h.sent[0]!;
-    expect(mail).toContain('Subject: Preview: Amazon Bedrock spending gate stopped: uncertain_charge');
-    expect(mail.replace(/\s+/g, ' ')).toContain('One answer from Amazon Bedrock came back in a form the gate could not put a price on, so its full set-aside amount was counted. Reason code: uncertain_charge.');
-    expect(mail.replace(/\s+/g, ' ')).toContain('Before re-opening, check Amazon Bedrock\'s usage page for the minute of the halt (deploy/preview-gate/v3/README-bedrock.md, "Re-open after a halt").');
-    expect(mail).not.toContain('Amazon refused the key');
-    expect(mail).toContain(activate);
-    expect(mail).toContain('systemctl status debateai-preview-bedrock-budget.service');
-    expect(mail).not.toMatch(/\$|usd|deepinfra|anthropic|perplexity/i);
-    // The gate's own name for a key Amazon refused (wrong, deleted or past its end date).
-    const keyLayout = server();
-    const k = harness(keyLayout, { ...notMe, readJournal: async () => { throw new Error('a halt notice reads no journal'); } });
-    await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'bedrock-halted-provider_key_refused']), layout: keyLayout, deps: k.deps });
-    const refused = k.sent[0]!.replace(/\s+/g, ' ');
-    expect(refused).toContain('Subject: Preview: Amazon Bedrock spending gate stopped: provider_key_refused');
-    expect(refused).toContain('Amazon refused the key: it is wrong, was deleted, or has passed its end date. Reason code: provider_key_refused.');
-    expect(refused).toContain('other models are not affected. Put a new key in first');
-    expect(refused).not.toContain('refused the gate\'s key');
-    expect(refused).toContain('"A new key"');
-    expect(refused).not.toContain('Check the reason first');
-    expect(k.sent[0]!).toContain(activate);
-    const asked: string[] = [];
-    const second = server();
-    const g = harness(second, { ...notMe, readJournal: async (name: string) => { asked.push(name); return ['{"status": "refused", "error": "BEDROCK_ADDRESSES_OUTSIDE_RANGES", "outside": ["203.0.113.9"]}']; } });
-    await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'bedrock-addresses-mismatch']), layout: second, deps: g.deps });
-    expect(asked).toEqual(['debateai-preview-bedrock-addresses.service']);
-    const update = g.sent[0]!;
-    expect(update).toContain('Subject: Preview: Amazon Bedrock gate address list needs an update (mismatch)');
-    expect(update).not.toContain('203.0.113.9');
-    expect(update).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/bedrock_addresses.py update --dropin /etc/systemd/system/debateai-preview-bedrock-budget.service.d/50-bedrock-addresses.conf --ranges /root/preview-archive/aws-ip-ranges.json && systemctl restart debateai-preview-bedrock-budget');
-    const third = server();
-    const b = harness(third, { ...notMe, readJournal: async () => { throw new Error('a booked notice reads no journal'); } });
-    await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'bedrock-booked-1_2026_11_20']), layout: third, deps: b.deps });
-    expect(b.sent[0]!).toContain('Subject: Preview: Amazon Bedrock gate: 1 call booked at its maximum today (2026-11-20)');
-    expect(b.sent[0]!).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/bedrock-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-bedrock-authority-v1');
+    const h = harness(layout, notMe);
+    const unit = 'debateai-preview-notice@bedrock-halted-uncertain_charge.service';
+    await expect(alert.runAlert({ unit, notice: { kind: 'bedrock-halted', code: 'uncertain_charge', unit }, layout, deps: h.deps }))
+      .resolves.toMatchObject({ reason: 'NOTICE_REFUSED' });
+    expect(h.sent).toEqual([]);
   });
 
   it('the NanoGPT gate has its own four notices, and no credit or a refused key says what to do first', async () => {
@@ -880,7 +845,7 @@ describe('spending-gate notices', () => {
 
     it('takes only <count>_<YYYY>_<MM>_<DD> codes for each gate\'s undelivered kind, and none for Google', () => {
       expect(alert.parseAlertArgs(['--notice', 'nanogpt-undelivered-1_2026_12_05'])).toEqual({ unit: nanogpt, test: false, notice: { kind: 'nanogpt-undelivered', code: '1_2026_12_05', unit: nanogpt } });
-      for (const kind of ['gate', 'anthropic', 'perplexity', 'bedrock']) {
+      for (const kind of ['gate', 'anthropic', 'perplexity']) {
         expect(alert.parseAlertArgs(['--notice', `${kind}-undelivered-4_2026_12_05`]), kind).toMatchObject({ notice: { kind: `${kind}-undelivered`, code: '4_2026_12_05' } });
       }
       for (const name of ['nanogpt-undelivered-0_2026_12_05', 'nanogpt-undelivered-01_2026_12_05', 'nanogpt-undelivered-1_2026_02_31', 'nanogpt-undelivered-1',
@@ -925,7 +890,7 @@ describe('spending-gate notices', () => {
 
     it('takes a span in whole hours or days and the halt\'s reason code, for each gate but Google', () => {
       expect(alert.parseAlertArgs(['--notice', 'nanogpt-reminder-25h_vendor_cost_unreported'])).toEqual({ unit: reminder, test: false, notice: { kind: 'nanogpt-reminder', code: '25h_vendor_cost_unreported', unit: reminder } });
-      for (const kind of ['gate', 'anthropic', 'perplexity', 'bedrock']) {
+      for (const kind of ['gate', 'anthropic', 'perplexity']) {
         expect(alert.parseAlertArgs(['--notice', `${kind}-reminder-3d_uncertain_charge`]), kind).toMatchObject({ notice: { kind: `${kind}-reminder`, code: '3d_uncertain_charge' } });
       }
       expect(alert.parseAlertArgs(['--notice', `gate-reminder-9999d_${'r'.repeat(58)}`])).not.toBeNull();
@@ -949,9 +914,9 @@ describe('spending-gate notices', () => {
       expect(one).toContain('halted for 1 hour and');
       expect(one).toContain('Check the reason first (deploy/preview-gate/v3/README.md');
       expect(one).toContain('/opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py activate');
-      const days = (await mailOf('bedrock-reminder-3d_provider_key_refused')).replace(/\s+/g, ' ');
-      expect(days).toContain('Subject: Preview: reminder: Amazon Bedrock spending gate still stopped after 3 days: provider_key_refused');
-      expect(days).toContain('Amazon refused the key');
+      const days = (await mailOf('nanogpt-reminder-3d_provider_key_refused')).replace(/\s+/g, ' ');
+      expect(days).toContain('Subject: Preview: reminder: NanoGPT spending gate still stopped after 3 days: provider_key_refused');
+      expect(days).toContain('NanoGPT refused the key');
       for (const [name, subject] of [['anthropic-reminder-1d_x', 'Preview: reminder: Anthropic spending gate still stopped after 1 day: x'],
         ['perplexity-reminder-2d_x', 'Preview: reminder: Perplexity web search gate still stopped after 2 days: x']] as const) {
         expect(await mailOf(name)).toContain(`Subject: ${subject}`);
@@ -992,7 +957,6 @@ describe('spending-gate notices', () => {
       for (const [name, vendor, guide] of [['gate-halted-refused_or_lost_calls_limit', 'DeepInfra', 'README.md'],
         ['anthropic-halted-refused_or_lost_calls_limit', 'Anthropic', 'README-anthropic.md'],
         ['perplexity-halted-refused_or_lost_calls_limit', 'Perplexity', 'README-perplexity.md'],
-        ['bedrock-halted-refused_or_lost_calls_limit', 'Amazon Bedrock', 'README-bedrock.md'],
         ['nanogpt-halted-refused_or_lost_calls_limit', 'NanoGPT', 'README-nanogpt.md'],
         ['google-halted-refused_or_lost_calls_limit', 'Google', 'README-google.md']] as const) {
         const mail = await mailOf(name);
@@ -1009,7 +973,7 @@ describe('spending-gate notices', () => {
   describe('plain reason and the link to the Team page', () => {
     const page = 'https://dezbatere.ro/admin/team?tab=gates';
     const general = 'The gate gave a reason this email has no plain sentence for.';
-    const gates = ['gate', 'anthropic', 'perplexity', 'bedrock', 'nanogpt'] as const;
+    const gates = ['gate', 'anthropic', 'perplexity', 'nanogpt'] as const;
     const reopenable = ['provider_unreachable', 'provider_no_credit', 'operator_stop', 'refused_or_lost_calls_limit'];
     const mailOf = async (name: string) => {
       const layout = server();
@@ -1077,7 +1041,7 @@ describe('spending-gate notices', () => {
     });
 
     it('uncertain_charge says to check the vendor\'s usage page for that minute before re-opening, on every gate', async () => {
-      for (const [kind, vendor] of [['gate', 'DeepInfra'], ['anthropic', 'Anthropic'], ['perplexity', 'Perplexity'], ['bedrock', 'Amazon Bedrock'], ['nanogpt', 'NanoGPT']] as const) {
+      for (const [kind, vendor] of [['gate', 'DeepInfra'], ['anthropic', 'Anthropic'], ['perplexity', 'Perplexity'], ['nanogpt', 'NanoGPT']] as const) {
         const mail = (await mailOf(`${kind}-halted-uncertain_charge`)).replace(/\s+/g, ' ');
         expect(mail, kind).toContain(`One answer from ${vendor} came back in a form the gate could not put a price on, so its full set-aside amount was counted. Reason code: uncertain_charge.`);
         expect(mail, kind).toContain(`Before re-opening, check ${vendor}'s usage page for the minute of the halt`);
@@ -1141,7 +1105,7 @@ describe('spending-gate notices', () => {
 
     it('takes only <count>_<YYYY>_<MM>_<DD> codes for each gate\'s re-opened kind, and none for Google', () => {
       expect(alert.parseAlertArgs(['--notice', 'nanogpt-reopened-2_2026_12_06'])).toEqual({ unit: nanogpt, test: false, notice: { kind: 'nanogpt-reopened', code: '2_2026_12_06', unit: nanogpt } });
-      for (const kind of ['gate', 'anthropic', 'perplexity', 'bedrock']) {
+      for (const kind of ['gate', 'anthropic', 'perplexity']) {
         expect(alert.parseAlertArgs(['--notice', `${kind}-reopened-1_2026_12_06`]), kind).toMatchObject({ notice: { kind: `${kind}-reopened`, code: '1_2026_12_06' } });
       }
       for (const name of ['nanogpt-reopened-0_2026_12_06', 'nanogpt-reopened-01_2026_12_06', 'nanogpt-reopened-1_2026_02_31', 'nanogpt-reopened-1',

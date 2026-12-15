@@ -256,7 +256,7 @@ describe('check <label> <version>', () => {
     expect(hintFor('SETTINGS_NEEDS_ENV_CHANGE:ROLE_REF:preview:x')).toBe('the release\'s environment would have to change: that needs an upload');
     expect(hintFor('DEFAULT')).toBe(CHECK_HINTS.DEFAULT);
     // A version that seats an AI it may not seat gets a hint that says which kind, and what to do.
-    expect(hintFor('SETTINGS_GATE_NOT_SERVED_TO_US:us.openai.gpt-6-luna')).toBe('the version seats an AI its provider does not serve to the site\'s account (Amazon\'s Luna): take it out of the line-up and the answer seats; Luna is seated through NanoGPT');
+    expect(hintFor('SETTINGS_GATE_NOT_SERVED_TO_US:made-up/model')).toBe('the version seats an AI its provider does not serve to the site\'s account: take it out of the line-up and the answer seats');
     expect(hintFor('SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash')).toContain('take that AI out of the line-up and the answer seats');
     expect(hintFor('SETTINGS_GATE_REPLACED:deepseek-ai/DeepSeek-V4.1-Flash')).toBe('the version seats an AI\'s older build, which a newer build replaces (DeepSeek\'s, now its -1017 build): put the newer build in its place in the line-up and the answer seats');
   });
@@ -447,14 +447,14 @@ describe('the gate-code fingerprint and the live check for a switch (addition D2
     // An old gate file with its old GO agree with each other, but not with this release.
     const old = gateFilesOf('print("old")\n');
     expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io({ ...old, [`${engineOld}/${RELEASE_GATE_HELPER}`]: HELPER }) }))
-      .toEqual([differs('deepinfra'), differs('anthropic'), differs('bedrock'), differs('nanogpt')]);
+      .toEqual([differs('deepinfra'), differs('anthropic'), differs('nanogpt')]);
     // The GO names another digest; the GO is unreadable; the release's own copy is missing (every gate differs).
     expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io({ ...gateFilesOf(), [deepinfra.go]: JSON.stringify({ helper_sha256: 'a'.repeat(64) }) }) }))
       .toEqual([differs('deepinfra')]);
     expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io({ ...gateFilesOf(), [deepinfra.go]: '{' }) })).toEqual([differs('deepinfra')]);
     const noRelease = gateFilesOf();
     delete noRelease[`${engineOld}/${RELEASE_GATE_HELPER}`];
-    expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io(noRelease) })).toEqual([differs('deepinfra'), differs('anthropic'), differs('bedrock'), differs('nanogpt')]);
+    expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io(noRelease) })).toEqual([differs('deepinfra'), differs('anthropic'), differs('nanogpt')]);
     // R65b: the authority (bridge) file the same way: its installed copy, the release's copy and the GO's bridge_sha256.
     const anthropic = LAYOUT.gates.find((gate: { name: string }) => gate.name === 'anthropic')!;
     expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io({ ...gateFilesOf(), [`${anthropic.folder}/${AUTHORITY_FILE}`]: 'older' }) }))

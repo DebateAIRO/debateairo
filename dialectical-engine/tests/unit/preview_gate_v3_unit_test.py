@@ -435,12 +435,12 @@ class UnitFileTests(unittest.TestCase):
         self.assertTrue(gate.CAPS_PATH.startswith('/etc/debateai-v3-preview/'))
         # Its folder is one the gates already read, and nothing hides it from a gate (the units that serve) or a probe.
         units = sorted((V3 / 'systemd').glob('*-budget.service'))
-        self.assertEqual(len(units), 5)
+        self.assertEqual(len(units), 4)
         for unit in units:
             for hidden in (' '.join(values(unit, 'InaccessiblePaths')) or '').split():
                 with self.subTest(unit=unit.name, hidden=hidden):
                     self.assertFalse(gate.CAPS_PATH.startswith(hidden.lstrip('-')), hidden)
-        for name in ('README.md', 'README-anthropic.md', 'README-perplexity.md', 'README-bedrock.md', 'README-nanogpt.md'):
+        for name in ('README.md', 'README-anthropic.md', 'README-perplexity.md', 'README-nanogpt.md'):
             for line in (V3 / name).read_text().splitlines():
                 if line.startswith('systemd-run') and ' probe ' in line:
                     self.assertNotIn(gate.CAPS_PATH, line)
