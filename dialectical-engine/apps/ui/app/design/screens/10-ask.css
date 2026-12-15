@@ -264,7 +264,7 @@ html:has(.ap-start:not([data-aside])):not(:has(.appShell .consentBar)){scroll-pa
 /* the cookie bar sits over the window's foot: the start bar then stays in the page, so it is never covered */
 .appShell:has(.consentBar) .ap-start{position:static}
 /* a question on the shelf or not started yet is held to two lines, the second fading out when its words run longer (V4TitleFade,
-   app.css .tf; no dots since 14 Dec 2026). Its whole words stay in the page, and in its title where it is not a link. */
+   app.css .tf; no dots). Its whole words stay in the page, and in its title where it is not a link. */
 /* read-f16: a long word (a 40-letter German title, say) wraps on a 320px phone instead of running past the card. The answer
    pills and the viewpoint chips keep their one-line height for short words and grow only for a word that cannot fit. */
 .ap-title,.ap-qs .b,.ap-other .label,.ap-path .t2,.ap-drop,.ak-q2,.ap-wrap .h-page{min-width:0;overflow-wrap:anywhere}

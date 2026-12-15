@@ -5,7 +5,7 @@ import { titleInkOf } from "@/lib/v4/answerTeasers";
 import { I } from "@/components/ui/kit";
 
 /*
- * V 2026-12-14 (UX review, finding 26; draft "B. Two lines that fade", V's pick "B everywhere"): a debate's title is the question
+ * A debate's title is the question
  * as the person typed it, however long. It is no longer cut with dots in the middle of a word, nor printed whole in the largest
  * type: it keeps its own type and is held to a few lines, two on a card and three as a page's title. When its words run longer
  * the last line fades out along the line.

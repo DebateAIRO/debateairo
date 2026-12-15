@@ -2366,7 +2366,7 @@ function V4AskForm({
                 <span className="mut a4ReadAskedLabel">{t(catalog, "v4.read.questionLabel")}</span>
                 <button type="button" className="link ak-linkBtn a4ReadEdit a4AskBack" onClick={toStepOne}>{t(catalog, "v4.read.editMyQuestion")}</button>
               </p>
-              {/* The question as the page's title keeps to three lines and opens where it stands (V4TitleHead, 14 Dec 2026). */}
+              {/* The question as the page's title keeps to three lines and opens where it stands (V4TitleHead). */}
               <V4TitleHead text={askedWords} opens={{ all: t(catalog, "v4.paths.lineAll"), less: t(catalog, "v4.paths.lineLess") }}
                 heading={{ ref: readHeading, tabIndex: -1, className: "h-page a4ReadAskedTitle", style: { maxWidth: "26ch" }, dir: "auto" }} />
             </div>

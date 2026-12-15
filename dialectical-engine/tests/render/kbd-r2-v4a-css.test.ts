@@ -40,7 +40,7 @@ describe("the ask page keeps the keyboard's place in sight", () => {
   });
 
   it("V4A-19: a saved question (and a question on the shelf) wraps to two lines at most instead of one cut line", () => {
-    // V 2026-12-14 (UX review, finding 26, "two lines that fade"): the two lines are held by the title's own part (V4TitleFade,
+    // The two lines are held by the title's own part (V4TitleFade,
     // app.css .tf), which every question on the page is drawn with: whole lines, the second fading out, no dots. Nothing on the
     // question itself brings the one cut line back.
     const app = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8");

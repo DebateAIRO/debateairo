@@ -159,7 +159,7 @@ export function headingCutOf(text: string): HeadingCut | null {
 }
 
 /**
- * V 2026-12-14 (UX review, finding 26; draft "B. Two lines that fade"): a long debate title is held to a few lines, the last of
+ * A long debate title is held to a few lines, the last of
  * which fades out. The lines cut it, not this rule. The rule says which of its words stand in full ink, and which stand lighter
  * behind them: `lead` is the title's own sentence, `before` and `after` are what the person wrote around it. Put together in that
  * order they are the title to the letter, typed on one line. `parts` is how many marks to draw for what stands behind.

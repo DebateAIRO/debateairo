@@ -56,7 +56,7 @@ svg{flex:none}
 .h-sec{font-size:1.125rem;font-weight:600;line-height:1.4;color:var(--ink)}
 .q{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.125rem;line-height:1.35;color:var(--ink);text-wrap:balance}
 .q.big{font-size:2.25rem;line-height:1.15;letter-spacing:-.01em}
-/* V 2026-12-14 (UX review, finding 26; draft "B. Two lines that fade"; components/v4/V4TitleFade.tsx): a debate's title keeps its own
+/* A debate's title (components/v4/V4TitleFade.tsx) keeps its own
    type and is held to whole lines, two on a card and three as a page's title. When its words run longer (measured: data-tf-clipped) the
    last line fades out along the line. The fade is a mask, so it fades into whatever the title stands on (a card, a hovered card, dark
    or light), and there are no dots. The sentence that asks stands in full ink, what the person wrote around it lighter (.tfRest).

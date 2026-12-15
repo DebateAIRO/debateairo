@@ -45,7 +45,7 @@ describe("CSS-7: cut-off V4 text shows whole without a pointer", () => {
     // The redesign (2026-11-28): the ask page's rules are in app/design/screens/10-ask.css; the question is the design's .ak-q2.
     const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
     expect(css).not.toMatch(/\.a4NotStartedItem:has\(:focus-visible\)/);
-    // V 2026-12-14 (finding 26, "two lines that fade"): the question is held to two lines by its own part (V4TitleFade, app.css
+    // The question is held to two lines by its own part (V4TitleFade, app.css
     // .tf), the second fading out. The rule lets that part grow to its words and takes the fade away.
     const rule = /\.a4NotStartedList:has\(:focus-visible\) \.tf\s*\{([^}]*)\}/.exec(css);
     expect(rule, "the unclamp rule").not.toBeNull();

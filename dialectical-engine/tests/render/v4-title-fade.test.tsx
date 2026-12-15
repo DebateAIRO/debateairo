@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { V4TitleFade, V4TitleHead } from "../../apps/ui/components/v4/V4TitleFade.js";
 
 /*
- * V 2026-12-14 (UX review, finding 26; draft "B. Two lines that fade", "B everywhere"): a debate's title keeps its own type and is
+ * A debate's title keeps its own type and is
  * held to a few lines; when its words run longer the last line fades out, with no dots. The sentence that asks stands in full
  * ink and what the person wrote around it stands lighter. A card never opens in place (it opens the debate); the debate's own
  * page title opens where it stands, by a button beside it. The whole title is always in the page.
@@ -19,7 +19,7 @@ import { V4TitleFade, V4TitleHead } from "../../apps/ui/components/v4/V4TitleFad
 const SHORT = "Should my city build a new metro line, or spend the money on buses?";
 const TWO = "Should a small public library with a fixed staffing budget open on Sundays by closing on Mondays instead? "
   + "How could it test the change fairly over eight weeks, and what would count as a success?";
-const BACKGROUND = "I run a bakery with six employees in Cluj. Rent went up 30% this year and flour prices keep changing. "
+const BACKGROUND = "I run a bakery with six employees in Cluj. Rent went up 22% this year and flour prices keep changing. "
   + "Two of my staff have asked for a raise. Should I raise prices now, cut opening hours, or take a loan to get through the winter?";
 const OPENS = { all: "Read it all", less: "Show less" } as const;
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { teaserOf, titleInkOf } from "../../apps/ui/lib/v4/answerTeasers.js";
 
 /*
- * V 2026-12-14 (UX review, finding 26; draft "B. Two lines that fade"): a long debate title is held to a few lines whose last one
+ * A long debate title is held to a few lines whose last one
  * fades out. The lines cut it; this rule only says which of its words stand in full ink (the sentence that asks) and which stand
  * lighter behind it. No word is changed, added or dropped.
  */
@@ -11,7 +11,7 @@ const TWO = "Should a small public library with a fixed staffing budget open on 
   + "How could it test the change fairly over eight weeks, and what would count as a success?";
 const ONE = "Should my city build a new metro line or spend the same money on buses, given that the metro would take twelve years to open, "
   + "cost four times as much, and reach only the northern districts where a third of the people live?";
-const BACKGROUND = "I run a bakery with six employees in Cluj. Rent went up 30% this year and flour prices keep changing. "
+const BACKGROUND = "I run a bakery with six employees in Cluj. Rent went up 22% this year and flour prices keep changing. "
   + "Two of my staff have asked for a raise. Should I raise prices now, cut opening hours, or take a loan to get through the winter?";
 
 const whole = (ink: NonNullable<ReturnType<typeof titleInkOf>>): string => ink.before + ink.lead + ink.after;
@@ -34,7 +34,7 @@ describe("which words of a long debate title stand in full ink", () => {
   it("the sentence that asks is in full ink when the person gave the background first", () => {
     const ink = titleInkOf(BACKGROUND)!;
     expect(ink.lead).toBe("Should I raise prices now, cut opening hours, or take a loan to get through the winter?");
-    expect(ink.before).toBe("I run a bakery with six employees in Cluj. Rent went up 30% this year and flour prices keep changing. Two of my staff have asked for a raise. ");
+    expect(ink.before).toBe("I run a bakery with six employees in Cluj. Rent went up 22% this year and flour prices keep changing. Two of my staff have asked for a raise. ");
     expect(ink.after).toBe("");
     expect(whole(ink)).toBe(BACKGROUND);
     // Three sentences stand before it, counted as two: a stop after a short capitalised word ("Cluj.") is read as a title's
