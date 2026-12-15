@@ -372,7 +372,7 @@ tests/integration/private-copy-after-a-review-0269.test.ts
 tests/integration/run-ready-minutes-0270.test.ts
 # A private copy's loose ends (0271): what the site keeps after deleting a closed copy goes twelve months later; a run its deletion cannot
 # take is noted and the rest is still deleted; a person told of a closure keeps a mark after her own Delete, so what of hers turns up there
-# later is taken with no new mail; who may call what; applied twice.
+# later is taken with no new mail; who may call what; applied again by its receipt.
 tests/integration/private-copy-loose-ends-0271.test.ts
 # A private copy's dig check (0272): reserve_dig's answer for a place of a person's private copy, read only: the same answer as reserve_dig
 # for each refusal and for a place it would reserve, nothing written, only inside the person's own request; who may call it; applied twice.
