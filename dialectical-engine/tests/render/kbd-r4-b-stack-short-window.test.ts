@@ -13,7 +13,7 @@
  * safe area.
  * The box "Keep this dig private" over the bar (the author's map of a public debate) does not fit that cap once ticked, so
  * while the box shows a later rule drops the 192 px term and keeps the window's other promises, and the notes above the bar
- * keep their old budget (the usual cap less the bar), so only the box makes the stack taller.
+ * keep their old budget (the usual cap less the bar), so the notes add nothing to the taller stack.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -124,7 +124,7 @@ describe("B5: the phone's stack in a short window", () => {
       expect(body(topBox)).toContain(` - ${bar}px)`);
     });
 
-    it("the numbers, from the rules: Start shows whole at 375 x 812, 375 x 667 and 320 x 568, only the box makes the stack taller, and the window's promises stay", () => {
+    it("the numbers, from the rules: Start shows whole at 375 x 812, 375 x 667 and 320 x 568, the notes add nothing to the taller stack, and the window's promises stay", () => {
       const at = (selector: string, height: number, whereBar: number): number => evaluate(dvhLine(body(selector)), height, whereBar);
       const capOf = (height: number, whereBar: number): number => at(".mp-sStackPhone", height, whereBar);
       const boxCap = (height: number, whereBar: number): number => at(stackBox, height, whereBar);
@@ -147,7 +147,8 @@ describe("B5: the phone's stack in a short window", () => {
           // "Your picks" alone, the box ticked, the bar: about 240 px, and it fits.
           expect(boxCap(height, whereBar), name).toBeGreaterThanOrEqual(notesFloor + box(3) + bar);
           // With more notes than their budget (Good time, Undo), they scroll inside the top part, the box and the bar
-          // still fit whole, and the stack is the usual cap plus the box, no more.
+          // still fit whole: the notes, the box and the bar together stay within the usual cap plus the box. The tour's
+          // bar and the reason line are not counted here.
           expect(notesBudget(height, whereBar) + box(3) + bar, name).toBeLessThanOrEqual(boxCap(height, whereBar));
           expect(notesBudget(height, whereBar) + bar, name).toBeCloseTo(capOf(height, whereBar), 5);
           expect(notesBudget(height, whereBar), name).toBeGreaterThanOrEqual(notesFloor);

@@ -703,8 +703,9 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .mp-sStackPhone > .mp-sStackTop:not(:empty){min-height:56px}
 /* while the box "Keep this dig private" shows, the notes above the bar keep the room they had without it: the stack's
    usual cap less the bar under them (67 px: the bar's 10 + 12 px padding around its 44 px buttons, and the stack's 1 px
-   line); past that they scroll inside, so only the box makes the stack taller. Not while the report's strip, which sits
-   up here, is open: it shows whole */
+   line); past that they scroll inside, so the notes add nothing to the taller stack. The tour's bar and the greyed
+   button's reason line sit under the notes and still add their own height. Not while the report's strip, which sits up
+   here, is open: it shows whole */
 .mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)}
 .mp-sStackPhone .mp-sNotes,.mp-sStackPhone .mp-sNotesItem,.mp-sStackPhone .toast.mp-sToast,.mp-sStackPhone .mp-sPicksCleared{width:100%;max-width:none}
 .mp-sBar{flex:none;display:flex;align-items:center;gap:8px;padding:10px var(--gut) 12px}
