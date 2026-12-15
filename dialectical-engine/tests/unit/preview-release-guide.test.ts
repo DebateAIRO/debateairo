@@ -1988,9 +1988,9 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
   // The addresses this code publishes, without the later ref (PREVIEW_LATER_PROVIDER_REFS) a server may still lack.
   const ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => !PREVIEW_LATER_PROVIDER_REFS.includes(ref)).map(ref => previewTargetJsonRow(ref));
   const NANO_REF = 'preview:gpt-6-luna-nanogpt';
-  /** Luna's Amazon address as the old release's files hold it (the row the removed code printed): right before NanoGPT's. */
+  /** Luna's Amazon address where the old release's files hold it, right before NanoGPT's (made-up figures: the steps drop it by its reference). */
   const AMAZON_ROW = { provider_ref: 'preview:gpt-6-luna', base_url: 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1', model: 'us.openai.gpt-6-luna',
-    input_price_micros_per_million: 138_000, output_price_micros_per_million: 550_000, thinking_parameter: 'reasoning_effort', thinking_levels: ['high'], context_window_tokens: 1_050_000 };
+    input_price_micros_per_million: 110_000, output_price_micros_per_million: 440_000, thinking_parameter: 'reasoning_effort', thinking_levels: ['high'], context_window_tokens: 110_000 };
   const OLD_ROWS = [...ROWS.slice(0, -1), AMAZON_ROW, ROWS.at(-1)!];
   const OPS = join(ROOT, 'packages/providers/ops');
   const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -2075,7 +2075,7 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     expect(practice).toContain('Leave the `ssh -N` running in its own terminal.');
     expect(practice).toContain('In a second terminal, from the worktree\'s `dialectical-engine` folder (set `D` and `P` to the same folders as in S-5)');
     for (const text of ['Run it in S-6\'s second terminal, where you set `P` to S-5\'s folder (S-5\'s own terminal is busy with its `ssh -N`): after S-5\'s `scp`, and before S-6\'s `formats`.',
-      'or S-5\'s `scp` run again, brings the server\'s six-row `settings.env` back: run LUNAROW again after it.'])
+      'or S-5\'s `scp` run again, brings the server\'s six-row `settings.env` back: run LUNAROW, then DS1017ROW, again after it.'])
       expect(flat, text).toContain(text);
     // GATEREADY runs inside the window from SB3 to the switch: only piece 3 is done there; a gate is never redeployed,
     // restarted or activated then. The one exception, which changes no gate: the NanoGPT gate's service after a reboot.
@@ -2303,6 +2303,54 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     }
     expect(named('AMAZON_OFF_UNITS')).toContain("systemctl reset-failed 'debateai-preview-bedrock-*' 2>/dev/null || true");
   });
+
+  it('the practice copy: seven addresses after LUNAROW pass formats\' parse but not the debate mode\'s resolver; DS1017ROW, right after it and twice, makes eight with NanoGPT\'s Luna last, which the resolver takes', async () => {
+    const { parseProviderDiscoveryTargets, previewModelRowForRef } = await import('../../packages/providers/src/index.js');
+    const { createProviderDiscoveryResolver } = await import('../../apps/api/src/provider-discovery.js');
+    const configured = PREVIEW_REVIEWED_PROVIDER_REFS.map(providerRef => ({ providerRef, maker: previewModelRowForRef(providerRef)!.maker,
+      adapterKind: previewModelRowForRef(providerRef)!.adapterKind }));
+    const resolver = (text: string) => {
+      try {
+        const targets = parseProviderDiscoveryTargets(JSON.stringify(targetsOf(text)), configured);
+        createProviderDiscoveryResolver({ configuredProviders: configured, targets, probes: { readLatest: async () => [], record: async () => undefined } as never,
+          probeFreshnessMs: 60_000, probeTimeoutMs: 1_000 });
+        return 'accepted';
+      } catch (error) { return error instanceof Error ? error.message : 'unread'; }
+    };
+    const parses = (text: string) => { try { parseProviderDiscoveryTargets(JSON.stringify(targetsOf(text)), configured); return true; } catch { return false; } };
+    const dir = mkdtempSync(join(tmpdir(), 'guide-practice-copy-'));
+    try {
+      const env = { ...process.env, PATH: `${resolve(process.execPath, '..')}:${process.env.PATH ?? ''}` };
+      for (const [name, file] of [['LUNAROW', 'luna-row.sh'], ['DS1017ROW', 'ds1017-row.sh']] as const) {
+        const lines = named(name);
+        writeFileSync(join(dir, file), [...lines.slice(0, 3), 'zsh() { shift; bash -c "$1"; }', ...lines.slice(3)].join('\n'));
+      }
+      const run = (file: string, settings: string) => spawnSync('bash', [join(dir, file), ROOT, settings], { encoding: 'utf8', env }).stdout.trim().split('\n');
+      const settings = join(dir, 'settings.env');
+      // S-2's copy from today's shared files: the six older rows with Amazon's Luna in place of NanoGPT's, no -1017.
+      writeFileSync(settings, `PREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(SOCKETS)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify([...ROWS.slice(0, -1), AMAZON_ROW])}\nREGISTER_VERSION=20`, { mode: 0o600 });
+      expect(run('luna-row.sh', settings).at(-1)).toBe('LUNAROW_DONE');
+      const seven = readFileSync(settings, 'utf8');
+      expect(targetsOf(seven)).toHaveLength(7);
+      expect(parses(seven)).toBe(true);
+      expect(resolver(seven)).toBe('PROVIDER_DISCOVERY_TARGET_SET_MISMATCH');
+      expect(run('ds1017-row.sh', settings).slice(-2)).toEqual(['settings.env: 8 model addresses, the newer build\'s right after the older one', 'DS1017ROW_DONE']);
+      const eight = readFileSync(settings, 'utf8');
+      expect(run('ds1017-row.sh', settings).at(-1)).toBe('DS1017ROW_DONE');
+      expect(readFileSync(settings, 'utf8')).toBe(eight);
+      expect(targetsOf(eight).map(row => row.provider_ref)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
+      expect(targetsOf(eight).at(-1)!.provider_ref).toBe('preview:gpt-6-luna-nanogpt');
+      expect(resolver(eight)).toBe('accepted');
+      // LUNAROW run again on the eight-row copy changes nothing either.
+      expect(run('luna-row.sh', settings).at(-1)).toBe('LUNAROW_DONE');
+      expect(targetsOf(readFileSync(settings, 'utf8'))).toEqual(targetsOf(eight));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+    for (const text of ['`formats` accepts that (it parses the list, and a later reference may be missing), and so does the runner\'s start check. The practice\'s debate mode does not',
+      'SB2\'s debate runs stop at once with `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` (nothing is spent) until DS1017ROW adds the -1017 row to the practice\'s copy',
+      'That block is in "A newer build of a seated model: the upload that brings it (DeepSeek\'s -1017)", under "The practice (DS1017ROW, on the Mac)"'])
+      expect(flat, text).toContain(text);
+    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('With it, `formats` passes on those 7 addresses, but the debate runs below stop the same way until DS1017ROW');
+  }, 60_000);
 
   it('A10 says what a changed gate file is, and that on this upload A2 lists none: no piece 1, no step 3a, no unit re-install', () => {
     const a10 = sectionOf(guide, '### A10. Gate files').replace(/\s+/g, ' ');

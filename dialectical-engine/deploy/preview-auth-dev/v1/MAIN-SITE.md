@@ -961,7 +961,10 @@ live there), with the practice guide's steps, in this order:
   `hosted-billing.json`, from which SB2's `HB_ON` line is made (run that line first, in the same terminal). Then, in S-6's second terminal,
   where you set `P` to S-5's folder: LUNAROW (the release guide's Amazon section). Expect `settings.env: 7 model
   addresses, NanoGPT's row for Luna last, the Amazon row out`, then `LUNAROW_DONE`. Without it the practice stops at once with
-  `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` (nothing is spent).
+  `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` (nothing is spent). With it, `formats` passes on those 7 addresses, but the
+  debate runs below stop the same way until DS1017ROW (the release guide's -1017 section, "The practice (DS1017ROW, on
+  the Mac)", its block only) adds DeepSeek's -1017 row: run it right after LUNAROW, in the same terminal. Expect
+  `settings.env: 8 model addresses, the newer build's right after the older one`, then `DS1017ROW_DONE`.
 - Mac: the line-up file, then `formats` with it, as SB2 says. Expect `PRACTICE_VERDICT PASS`.
 - Before each of the debate runs below: S-3 again on the server (a fresh gate status), and its copy down again, as SB2
   says.
@@ -977,7 +980,7 @@ live there), with the practice guide's steps, in this order:
 
 The practice runs on the gates' old code (piece 1 comes in part 2), with the Anthropic gate still at two calls
 at once: its runs before Start are slower, not refused. A new S-2 copy, or S-5's `scp` run again, brings the six-row
-`settings.env` back: run LUNAROW again after it. If your numbers file changes after the practice (1.7), run the
+`settings.env` back: run LUNAROW, then DS1017ROW, again after it. If your numbers file changes after the practice (1.7), run the
 practice again before SB3. A second practice has no row file, because S-7 removed the practice folder and SHAPEON
 runs only once: after S-3 and before S-5, run on the server SHAPEON's `install … /home/ubuntu/practice/shape-on.json` line again
 (the release guide's SHAPEON block), as root, after `. /root/preview-archive/rNN-names.sh`. Part 2 says what the practice proves, and what it does not ("What was tried before the

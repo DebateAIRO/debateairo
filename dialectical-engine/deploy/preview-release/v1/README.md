@@ -3444,8 +3444,15 @@ NanoGPT), so it stops with
 `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` before the debate starts (nothing is spent). LUNAROW adds NanoGPT's row for
 Luna, printed by this commit's own code (the row BEDROCK_ENV keeps on the server), to the copy in `$P` only, and takes
 Amazon's row out when the copy holds it; the server's files do not change. The copy then holds seven addresses: the
-register's eighth reference, DeepSeek's -1017 build, is one a server's list may lack (a later reference of its
-provider: the runner's start check accepts its absence), and S-2's copy, taken from the shared files, has none for it. Save the block on the Mac, outside the
+register's eighth reference, DeepSeek's -1017 build, is a later reference of its provider, and S-2's copy, taken from
+the shared files, has none for it. `formats` accepts that (it parses the list, and a later reference may be missing),
+and so does the runner's start check. The practice's debate mode does not: it builds the API's discovery resolver,
+which wants every reference, so SB2's debate runs stop at once with `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` (nothing is
+spent) until DS1017ROW adds the -1017 row to the practice's copy. That block is in "A newer build of a seated model: the
+upload that brings it (DeepSeek's -1017)", under "The practice (DS1017ROW, on the Mac)". It is safe to run right after
+LUNAROW, the same way and in the same terminal, and twice: it puts the row right after the older build's, so NanoGPT's
+row for Luna stays last, and the copy then holds eight addresses. Only its block is needed, not that upload's
+`--line-up` file. Save the block on the Mac, outside the
 project folder (`rm -f ~/luna-row.sh; nano ~/luna-row.sh`, paste, Ctrl-O, Enter, Ctrl-X). Run it in S-6's second
 terminal, where you set `P` to S-5's folder (S-5's own terminal is busy with its `ssh -N`): after S-5's `scp`, and
 before S-6's `formats`. Run `bash ~/luna-row.sh <the full path of the dialectical-engine folder> "$P/settings.env"`.
@@ -3478,7 +3485,7 @@ second run changes nothing; the copy before is `$P/settings.env.before-luna`. Th
 `practising on this code's next version` lists the rows the next version changes and adds; they must match SB3's delta
 (the hosted-base recipe's "match"). Luna itself sits out of the practice debate unless the line-up seats it through
 NanoGPT. A new S-2 copy (for a second practice), or S-5's `scp` run again, brings the server's six-row `settings.env`
-back: run LUNAROW again after it.
+back: run LUNAROW, then DS1017ROW, again after it.
 
 **At the start of the quiet hour, before piece 1: GATESBEFORE.** Piece 1 restarts the older gates, so first it
 reads, without changing anything, what each gate's own start checks would say at that restart (the address checks of
