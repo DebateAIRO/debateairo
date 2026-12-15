@@ -685,11 +685,14 @@ export const privateCopyBriefScopeOf = (copy: Pick<OwnHeldCopy, "copy_id" | "ver
 /**
  * The scope of the person's live copy for a dig's brief: the copy as read, with the page's text revision read now through one of the copy's
  * digs (0266's read_own_text_revision answers it for any dig of the person's live copy: it is the page's, not the dig's). The brief reads it
- * before the page text it is written from, so a review that lands between the two makes the brief out of date, never the other way round.
- * Throws when it cannot be read (a copy with no dig left, or a read that fails): no brief is signed for a copy whose revision is unknown.
+ * before any copy text it is written from, so a review that lands between the two makes the brief out of date, never the other way round.
+ * Throws when it cannot be read (a read that fails, or the copy deleted meanwhile): no brief is signed for a copy whose revision is unknown.
  */
 export async function privateCopyBriefScopeRead(ports: PrivateCopyPorts, ownerRef: string, copy: OwnHeldCopy): Promise<PrivateCopyBriefScope> {
-  const dig = copy.digs[0];
+  // The copy's first dig (dig_order 1). A live copy always has it: 0256 and 0262 make the copy and its first dig in one statement's
+  // transaction, the copy names that dig's run (first_run_id, ON DELETE CASCADE) so the copy goes when its run goes, and no door deletes
+  // a dig row of a live copy on its own (0256's guard_record). A copy is never made for a reservation that waits, nor for a stray.
+  const dig = [...copy.digs].sort((a, b) => a.dig_order - b.dig_order)[0];
   const revision = dig === undefined ? null : await ports.copies.readOwnTextRevision(ownerRef, dig.dig_run_id);
   if (revision === null) throw new Error("PRIVATE_COPY_REVISION_UNREAD");
   return privateCopyBriefScopeOf(copy, revision);

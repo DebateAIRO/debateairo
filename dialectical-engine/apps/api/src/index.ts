@@ -5689,16 +5689,22 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return Object.freeze({ kind: "SOURCE" as const, source: briefSourceOfPublic(debate, sourceRef, new Date()), language: languageNameOf(debate.language),
         digsRunId, publicationRef, scope: null });
     }
-    // The copy's scope, its page's text revision read before the text: a review landing in between makes the brief out of date, never wrong.
+    // The copy's scope, with the page's text revision, read before any copy text that reaches the AI. The copy read above (for its state
+    // and her digs' places) is never the text: the copy is read again after the revision, so neither her own rows nor the public part the
+    // AI is given can be older than the revision the brief is signed with. A review landing after the revision read only makes the text
+    // newer than the signature, so Start finds the brief out of date (never a brief signed as current over text a review has since hidden).
     let scope: PrivateCopyBriefScope;
+    let fresh: Awaited<ReturnType<PrivateCopyPorts["copies"]["readOwnCopy"]>>;
     try {
       scope = await privateCopyBriefScopeRead(ports, ownerRef, copy);
+      fresh = await ports.copies.readOwnCopy(ownerRef, publicationRef);
     } catch {
       return refused(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
     }
     // The copy as its page and its digs' material read it: the public page as of the copy's moment, with its review corrections and the rows a
-    // review took off left out, and the copy's own rows, less every dig a review hid and what was built on it.
-    const read = await privateCopyDebateFrom(ports, copy).catch(() => Object.freeze({ kind: "UNREAD" as const }));
+    // review took off left out, and the copy's own rows, less every dig a review hid and what was built on it. A dig of hers hidden since the
+    // first read is in neither, and a place under it is then no place of the copy: no brief.
+    const read = await privateCopyDebateFrom(ports, fresh).catch(() => Object.freeze({ kind: "UNREAD" as const }));
     if (read.kind === "UNDER_REVIEW") return refused(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
     if (read.kind === "NOT_FOUND") return refused({ status: 404, body: { error: "RUN_NOT_FOUND" } });
     if (read.kind !== "DEBATE") return Object.freeze({ kind: "NONE" as const });

@@ -20,6 +20,19 @@ import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.j
 import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
+// Sealing and opening under a run's key are stand-ins: what is sealed is kept as it is, so the copy's own rows reach the page's reader.
+vi.mock("@debateai/db", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@debateai/db")>();
+  return { ...real,
+    withRunContentLease: async (_pool: unknown, _runs: readonly string[], use: () => Promise<unknown>) => use(),
+    encryptAttestedContentForRun: async (_pool: unknown, runId: string, carrier: string, id: string, content: unknown) =>
+      ({ envelope: { sealed: { runId, carrier, id, content } }, attestation: Buffer.alloc(32, 7) }),
+    decryptContentForRun: async (_pool: unknown, _runId: string, _carrier: string, _id: string, envelope: { sealed?: { content: unknown } }) => {
+      if (envelope.sealed === undefined) throw new Error("WRONG_SEAL");
+      return envelope.sealed.content;
+    } };
+});
+
 const KEY = newStartStepKey();
 const IDENTITY = testHttpIdentity("private-copy-dig-brief");
 const OWNER = IDENTITY.authenticated.ownerRef;
@@ -87,7 +100,9 @@ type Setup = Readonly<{ offered?: boolean; wired?: false; plan?: PlanId; hidden?
   /** What 0272's check answers for each parent run (ALLOWED unless named); "THROWS": the check fails. */
   check?: Readonly<Record<string, string>>; checkThrows?: true; copyReadThrows?: true;
   /** The page's text revision as the copy's dig reads it (4 unless said); null: it cannot be read. */
-  revision?: number | null }>;
+  revision?: number | null;
+  /** The copy as each read of it answers, in turn (the last one from then on): a review landing between two reads. */
+  copies?: readonly Copy[] }>;
 
 function apiOver(setup: Setup = {}) {
   const seen: DigBriefMaterial[] = [];
@@ -101,7 +116,9 @@ function apiOver(setup: Setup = {}) {
   } as unknown as AskApplication;
   const billing: AskBilling = Object.freeze({ plans: PLANS, coarseFit: {} as never, clock: () => new Date("2026-12-12T10:00:00.000Z"),
     entitlements: { current: async () => ({ planId: setup.plan ?? "PLUS", eventId: "3c1d5e7f-9a2b-4c6d-8e0f-1a3b5c7d9e2f" }) } });
-  const copy = setup.copy === undefined ? COPY : setup.copy;
+  const copy = setup.copy === undefined ? setup.copies?.[0] ?? COPY : setup.copy;
+  let copyReads = 0;
+  const asOfAdded: unknown[] = [];
   const digs: Readonly<Record<string, PrivateCopyDig>> = Object.fromEntries((copy?.digs ?? []).map((dig) => [dig.dig_run_id, { owner_ref: OWNER,
     publication_ref: PUBLIC_REF, dig_level: dig.dig_level, state: copy!.state, deleted: false, hidden_by_review: dig.hidden_by_review === true }]));
   const watch = <F extends (...args: never[]) => unknown>(name: string, use: F): F => ((...args: Parameters<F>) => { touched.push(name); return use(...args); }) as F;
@@ -121,13 +138,20 @@ function apiOver(setup: Setup = {}) {
       recordPicks: watch("recordPicks", async () => "RECORDED" as const),
       recordMaterial: watch("recordMaterial", async () => "RECORDED" as const),
       readOwnTextRevision: watch("readOwnTextRevision", async () => (setup.revision === undefined ? 4 : setup.revision)),
-      readOwnCopy: watch("readOwnCopy", async () => { if (setup.copyReadThrows === true) throw new Error("DOWN"); return copy; }),
+      readOwnCopy: watch("readOwnCopy", async () => {
+        if (setup.copyReadThrows === true) throw new Error("DOWN");
+        copyReads += 1;
+        return setup.copies === undefined ? copy : setup.copies[Math.min(copyReads, setup.copies.length) - 1]!;
+      }),
       readOwnPage: watch("readOwnPage", async () => null),
       reopenDig: watch("reopenDig", async () => "NOT_FOUND" as const),
       listOwnCopies: watch("listOwnCopies", async () => ({ copies: [], more: false }))
     },
     readPublicDebate: watch("readPublicDebate", async (ref: string) => (ref === PUBLIC_REF ? LIVE : null)),
-    readPublicDebateAsOf: watch("readPublicDebateAsOf", async (ref: string) => (ref === PUBLIC_REF ? COPY_VIEW : null)),
+    readPublicDebateAsOf: watch("readPublicDebateAsOf", async (ref: string, _asOf: unknown, added: unknown) => {
+      asOfAdded.push(added);
+      return ref === PUBLIC_REF ? COPY_VIEW : null;
+    }),
     isUnderReview: watch("isUnderReview", async () => setup.hidden === true)
   };
   const api = buildApi({
@@ -151,7 +175,7 @@ function apiOver(setup: Setup = {}) {
   } as never);
   const brief = (payload: Readonly<Record<string, unknown>>) => api.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: HEADERS, payload });
   const ask = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
-  return { api, brief, ask, seen, checked, submitted, released, touched };
+  return { api, brief, ask, seen, checked, submitted, released, touched, asOfAdded };
 }
 
 const copyAt = (place: string, extra: Readonly<Record<string, unknown>> = {}) => ({ public_ref: PUBLIC_REF, place, keep_private: true, reads_words_ref: true, ...extra });
@@ -266,6 +290,49 @@ describe("a dig's brief inside the private copy", () => {
     expect((await h.brief(copyAt("path:pos-a"))).statusCode).toBe(200);
     expect(words(h.seen[0])).toContain("LIVE-PATH-LINE");
     expect(h.checked).toHaveLength(1);
+    await h.api.close();
+  });
+});
+
+describe("the order of the brief's reads: no copy text older than the revision it is signed with", () => {
+  // A climb of one of her digs on the copy, sealed under its key; a review that lands after the first read of the copy hides that dig.
+  const CLIMBER = "dededede-dede-4ede-8ede-dededededede";
+  const CLIMB_ROW = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
+  const climb: Line = { ...ownLine(CLIMBER, CLIMB_ROW), kind: "CLIMB", climb_step: 1, position_ref: "b1",
+    content: { sealed: { content: { text: { line: "SOON-HIDDEN-CLIMB", summary: "On the copy only.", fate: "HELD_UP" }, what_changed: [] } } } as never };
+  const beforeReview: Copy = { ...COPY, digs: [ownDig(OWN_RUN), { ...ownDig(CLIMBER), dig_order: 2 }], line: [ownLine(OWN_RUN, OWN_ROW), climb] };
+  // After the review, as 0269's read_own_copy answers: the dig listed as hidden, its rows left out.
+  const afterReview: Copy = { ...beforeReview, digs: [ownDig(OWN_RUN), { ...ownDig(CLIMBER, true), dig_order: 2 }], line: [ownLine(OWN_RUN, OWN_ROW)] };
+
+  it("reads the revision, then the copy again for the text: a review landing between the first read and the revision reaches no AI", async () => {
+    const h = apiOver({ copies: [beforeReview, afterReview], revision: 5 });
+    const response = await h.brief(copyAt("path:pos-a"));
+    expect(response.statusCode, response.body).toBe(200);
+    // The rows the page's reader was given come from the read after the revision: the hidden climb is not among them.
+    expect(JSON.stringify(h.asOfAdded)).not.toContain("SOON-HIDDEN-CLIMB");
+    const reads = h.touched.filter((name) => ["readOwnCopy", "readOwnTextRevision", "readPublicDebateAsOf"].includes(name));
+    expect(reads).toEqual(["readOwnCopy", "readOwnTextRevision", "readOwnCopy", "readPublicDebateAsOf"]);
+    // And the brief is signed with the revision that text was read after.
+    const answer = DigBriefResponseSchema.parse(response.json());
+    if (answer.source !== "AI" || answer.words_ref === undefined) throw new Error("a signed brief was expected");
+    const binding = { ownerScope: SCOPE, parentRunId: PUBLIC_ROOT, place: "path:pos-a", publicationRef: PUBLIC_REF,
+      copy: { copyId: COPY_ID, version: 1, restsOnSeq: 3, textRevision: 5 } };
+    expect(digBriefLineHashes(KEY, binding, answer.words_ref, new Date())).not.toBeNull();
+    await h.api.close();
+  });
+
+  it("with no review in between, the copy's own rows do reach the page's reader (the stand-in opens them)", async () => {
+    const h = apiOver({ copies: [beforeReview] });
+    expect((await h.brief(copyAt("path:pos-a"))).statusCode).toBe(200);
+    expect(JSON.stringify(h.asOfAdded)).toContain("SOON-HIDDEN-CLIMB");
+    await h.api.close();
+  });
+
+  it("the copy gone by the read after the revision (deleted meanwhile): the closed 404, no AI asked", async () => {
+    const h = apiOver({ copies: [beforeReview, null as never] });
+    const response = await h.brief(copyAt("path:pos-a"));
+    expect(response.statusCode).toBe(404);
+    expect(h.seen).toEqual([]);
     await h.api.close();
   });
 });
