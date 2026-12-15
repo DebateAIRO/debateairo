@@ -34,9 +34,12 @@ const BASE = { deployment: "v3-preview", requested_thinking_level: "high",
 const ROSTERS = { free_model_ids: [GLM, HAIKU, LUNA], premium_model_ids: [GLM, HAIKU, LUNA] };
 /** The reviewed refs as every version sealed before this change lists them: Amazon's Luna right before NanoGPT's. */
 const SEALED_REFS = [...PREVIEW_REVIEWED_PROVIDER_REFS.slice(0, -1), AMAZON_LUNA_REF, PREVIEW_REVIEWED_PROVIDER_REFS.at(-1)!];
-/** Luna's Amazon address as the server's setting carried it (the row the removed code printed). */
+/**
+ * Luna's Amazon address in the shape the server's setting carried it. The prices are made up: the start refuses the row
+ * because its reference has no reviewed row, whatever its figures say.
+ */
 const AMAZON_TARGET_ROW = Object.freeze({ provider_ref: AMAZON_LUNA_REF, base_url: AMAZON_BASE_URL, model: AMAZON_LUNA,
-  input_price_micros_per_million: 138_000, output_price_micros_per_million: 550_000, thinking_parameter: "reasoning_effort",
+  input_price_micros_per_million: 110_000, output_price_micros_per_million: 440_000, thinking_parameter: "reasoning_effort",
   thinking_levels: ["high"], context_window_tokens: 1_050_000 });
 const sealedConfigured = SEALED_REFS.map((providerRef) => ({ providerRef, maker: previewModelRowForRef(providerRef)?.maker ?? "OpenAI",
   adapterKind: previewModelRowForRef(providerRef)?.adapterKind ?? "openai-compatible-http" }));

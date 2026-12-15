@@ -1,7 +1,7 @@
-// An ask probes only the models it may seat. The API declares every reviewed model address (the register's seven), and
+// An ask probes only the models it may seat. The API declares every reviewed model address (the register's eight), and
 // it must keep refusing to start when that list differs from the register's. But a declared model that no line-up seats
 // (GPT-6 Luna on NanoGPT before it is switched on, Qwen3.8-Flash after it was taken out) must receive nothing at an ask:
-// no paid health check through its gate, and no probe row. Everything here is the shipped preview path: the seven
+// no paid health check through its gate, and no probe row. Everything here is the shipped preview path: the eight
 // reviewed targets, the guarded fetch over one port per gate (the NanoGPT gate's included, as on a server where it is
 // installed),
 // the discovery resolver with the preview round main.ts passes, and evaluateAskAdmission. Only the gates' answers, the
@@ -162,7 +162,7 @@ const healthy = (providerRef: string, modelId: string, probedAt: number): Provid
 });
 
 describe("an ask probes only the models it may seat", () => {
-  it("the fixture declares all seven reviewed addresses, Luna's and Qwen's among them, and seats neither", () => {
+  it("the fixture declares all eight reviewed addresses, Luna's and Qwen's among them, and seats neither", () => {
     expect(TARGETS.map((target) => target.providerRef)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
     expect(TARGETS.find((target) => target.providerRef === LUNA_NANOGPT_REF)?.model).toBe(LUNA_NANOGPT);
     expect(TARGETS.find((target) => target.providerRef === QWEN_REF)?.model).toBe(QWEN);
