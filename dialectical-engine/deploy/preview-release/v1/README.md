@@ -3679,9 +3679,14 @@ for SVC in api runner; do
   NL=$(jq -r 'if any(.[]; .provider_ref == "preview:gpt-6-luna-nanogpt") then "there" else "MISSING" end' <<<"$T" 2>/dev/null || echo unread)
   NK=$(sed -n "s/^$KC=//p" "$EF" | jq -r --arg s "$NSOCK" 'if .nanogpt_budget_socket == $s then "named" elif has("nanogpt_budget_socket") then "OTHER" else "MISSING" end' 2>/dev/null || echo unread)
   CHK=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin T="$T" /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_REVIEWED_PROVIDER_REFS, previewModelRowForRef } from "./packages/providers/src/preview-models.ts"; import { assertDeploymentProviderTargets, assertPricedProviderTargets, parseProviderDiscoveryTargets } from "./packages/providers/src/index.ts"; import { assertPreviewTargetSet } from "./packages/providers/src/preview-test.ts"; const configured = PREVIEW_REVIEWED_PROVIDER_REFS.map((providerRef) => ({ providerRef, maker: previewModelRowForRef(providerRef).maker, adapterKind: previewModelRowForRef(providerRef).adapterKind })); try { const targets = parseProviderDiscoveryTargets(process.env.T, configured); assertDeploymentProviderTargets(targets, { mode: "hosted", nodeEnv: "production" }); assertPricedProviderTargets(targets, "hosted"); assertPreviewTargetSet(targets); console.log(`accepted ${targets.length}`); } catch (error) { console.log(`refused ${error instanceof Error ? error.message : "UNREAD"}`); }' 2>/dev/null) || CHK='not run'
-  echo "$SVC-$LABEL.env: $N model addresses; Luna's Amazon address $L; the Amazon socket $K; NanoGPT's Luna address $NL; the NanoGPT socket $NK; this release's start check of the addresses: $CHK"
+  # The configuration line read by this release's own reader, as its API and runner read it at their start.
+  CCHK=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin C="$(sed -n "s/^$KC=//p" "$EF")" /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { parsePreviewEnvironmentConfig } from "./packages/providers/src/preview-line-up.ts"; import { parsePreviewProviderTestConfig } from "./packages/providers/src/preview-test.ts"; try { const parsed = parsePreviewEnvironmentConfig(process.env.C); if (parsed === undefined) throw new TypeError("PREVIEW_PROVIDER_TEST_CONFIGURATION_MISSING"); if (parsed.envLineUp !== null) parsePreviewProviderTestConfig(process.env.C); console.log("accepted"); } catch (error) { console.log(`refused ${error instanceof Error ? error.message : "UNREAD"}`); }' 2>/dev/null) || CCHK='not run'
+  echo "$SVC-$LABEL.env: $N model addresses; Luna's Amazon address $L; the Amazon socket $K; NanoGPT's Luna address $NL; the NanoGPT socket $NK; this release's start check of the addresses: $CHK; of the configuration: $CCHK"
   if [ "$L" != out ] || [ "$K" != out ] || [ "$NL" != there ] || [ "$NK" != named ]; then miss "piece 3" "$SVC-$LABEL.env still names the Amazon gate, or lacks NanoGPT's Luna address or socket (BEDROCK_ENV)"
-  else case "$CHK" in "accepted "*) ;; *) miss ask "the new $SVC would refuse these addresses at its start ($CHK)";; esac; fi
+  else
+    case "$CHK" in "accepted "*) ;; *) miss ask "the new $SVC would refuse these addresses at its start ($CHK)";; esac
+    [ "$CCHK" = accepted ] || miss ask "the new $SVC would refuse its configuration line at its start ($CCHK)"
+  fi
 done
 if [ -f "$E/api-$LABEL.env" ] && [ -f "$E/runner-$LABEL.env" ]; then
   [ "$(sed -n "s/^$KC=//p" "$E/api-$LABEL.env")" = "$(sed -n "s/^$KC=//p" "$E/runner-$LABEL.env")" ] && [ "$(sed -n "s/^$KT=//p" "$E/api-$LABEL.env" | jq -cS . 2>/dev/null || true)" = "$(sed -n "s/^$KT=//p" "$E/runner-$LABEL.env" | jq -cS . 2>/dev/null || true)" ] || miss ask "the API's and the runner's files differ in these two lines"
@@ -3693,7 +3698,8 @@ exit 0
 
 What to expect: four gate lines `<gate> gate: code this release; state active; window open true`, two lines
 `<service>-<LABEL>.env: 8 model addresses; Luna's Amazon address out; the Amazon socket out; NanoGPT's Luna address
-there; the NanoGPT socket named; this release's start check of the addresses: accepted 8`, then `GATEREADY_DONE` (7 and
+there; the NanoGPT socket named; this release's start check of the addresses: accepted 8; of the configuration: accepted`,
+then `GATEREADY_DONE` (7 and
 `accepted 7` on a server whose files do not hold DeepSeek's -1017 row yet: "A newer build of a seated model: the upload
 that brings it"). On
 `GATEREADY_NOT_DONE` the last line names what is missing, and each `MISSING` line above it says which gate or file.
@@ -3706,7 +3712,8 @@ runs, so what you may do depends on the name:
   stopping here means. One exception, which changes no gate: `MISSING (piece 1): the NanoGPT gate's service is not
   running` after a reboot (`systemctl show -p Result,NRestarts debateai-preview-nanogpt-budget` shows `success` and
   `0`): run `systemctl start debateai-preview-nanogpt-budget`, then GATEREADY again; any other case, stop and ask.
-- `ask` (anything else, for example a model address the new code would refuse): no yes; stop and ask.
+- `ask` (anything else, for example a model address or a configuration line the new code would refuse at its start,
+  with the code's own refusal in brackets): no yes; stop and ask.
 
 Then GATELIVE (below). Give the yes only after `GATEREADY_DONE` and `GATELIVE_DONE`.
 

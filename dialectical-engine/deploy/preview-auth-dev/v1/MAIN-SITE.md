@@ -1223,7 +1223,7 @@ system upgrade runs (wait, then DR2 again).
 hashes and their state, the NanoGPT gate's unit, and the new release's two files. Expect four lines `<gate> gate: code
 this release; state active; window open true`, two lines `<service>-<LABEL>.env: 8 model addresses; Luna's Amazon
 address out; the Amazon socket out; NanoGPT's Luna address there; the NanoGPT socket named; this release's start check
-of the addresses: accepted 8`, then `GATEREADY_DONE`. On
+of the addresses: accepted 8; of the configuration: accepted`, then `GATEREADY_DONE`. On
 `GATEREADY_NOT_DONE` its last line names what is missing (`piece 1`, `piece 3` or `ask`) and the `MISSING`
 lines above it say which gate or file. Nothing has changed and the site is up. You are inside the window where only the
 brakes may run (the order rules), so:

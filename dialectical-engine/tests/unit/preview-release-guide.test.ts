@@ -2000,11 +2000,12 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     ['perplexity', 'perplexity-budget-v1', 'provider-perplexity-authority-v1', 'provider-perplexity-go-v1'],
     ['nanogpt', 'nanogpt-budget-v1', 'provider-nanogpt-authority-v1', 'provider-nanogpt-go-v1']
   ] as const;
-  const SOCKETS = { budget_socket: '/run/debateai-v3-preview/budget-v3.sock', deployment: 'preview', requested_thinking_level: 'high', scope_id: 'preview-deepinfra-v3-20261010', anthropic_budget_socket: '/run/debateai-v3-preview/anthropic-budget-v1.sock' };
+  const SOCKETS = { budget_socket: '/run/debateai-v3-preview/budget-v3.sock', deployment: 'v3-preview', requested_thinking_level: 'high', scope_id: 'preview-deepinfra-v3-20261010', anthropic_budget_socket: '/run/debateai-v3-preview/anthropic-budget-v1.sock' };
   const NANO_SOCKET = '/run/debateai-v3-preview/nanogpt-budget-v1.sock';
   const AMAZON_SOCKET = '/run/debateai-v3-preview/bedrock-budget-v1.sock';
   type State = 'all right' | 'one gate on old code' | 'the NanoGPT gate missing' | 'the NanoGPT window closed' | 'the old release\'s files'
-    | 'the Amazon gate in the cache list' | 'the Amazon gate alone in the cache list' | 'six addresses' | 'a row the code refuses';
+    | 'the Amazon gate in the cache list' | 'the Amazon gate alone in the cache list' | 'six addresses' | 'a row the code refuses'
+    | 'a configuration the code refuses';
   const configOf = (value: string) => JSON.parse(/^PREVIEW_PROVIDER_TEST_CONFIG_JSON=(.*)$/m.exec(value)![1]!) as Record<string, unknown>;
   const targetsOf = (value: string) => JSON.parse(/^PROVIDER_DISCOVERY_TARGETS_JSON=(.*)$/m.exec(value)![1]!) as Array<{ provider_ref: string }>;
 
@@ -2032,7 +2033,8 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     const rows = state === 'six addresses' ? ROWS.slice(0, -1) : old ? OLD_ROWS
       : state === 'a row the code refuses' ? ROWS.map((row, index) => index === 2 ? { ...row, context_window_tokens: 1000 } : row) : ROWS;
     const config = state === 'six addresses' ? SOCKETS : { ...SOCKETS, ...(old ? { bedrock_budget_socket: AMAZON_SOCKET } : {}), nanogpt_budget_socket: NANO_SOCKET,
-      ...(state === 'the Amazon gate in the cache list' ? { cache_member_gates: ['deepinfra', 'bedrock'] } : state === 'the Amazon gate alone in the cache list' ? { cache_member_gates: ['bedrock'] } : {}) };
+      ...(state === 'the Amazon gate in the cache list' ? { cache_member_gates: ['deepinfra', 'bedrock'] } : state === 'the Amazon gate alone in the cache list' ? { cache_member_gates: ['bedrock'] } : {}),
+      ...(state === 'a configuration the code refuses' ? { requested_thinking_level: 'low' } : {}) };
     for (const service of ['api', 'runner']) writeFileSync(join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`), `REGISTER_VERSION=20\nPREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(config)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(rows)}\nNODE_ENV=production\n`, { mode: 0o600 });
     return dir;
   }
@@ -2159,7 +2161,8 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       ['the Amazon gate in the cache list', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3 \(/],
       ['the Amazon gate alone in the cache list', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3 \(/],
       ['six addresses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3 \(/],
-      ['a row the code refuses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: ask \(/]
+      ['a row the code refuses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: ask \(/],
+      ['a configuration the code refuses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: ask \(/]
     ];
     const n = ROWS.length;
     for (const [state, gates4, ready] of cases) {
@@ -2171,7 +2174,7 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
         expect(out.join('\n'), state).not.toMatch(/^bedrock/m);
         if (state === 'all right') {
           expect(out).toContain('nanogpt gate: code this release; state active; window open true');
-          expect(out).toContain(`api-rX.env: ${n} model addresses; Luna's Amazon address out; the Amazon socket out; NanoGPT's Luna address there; the NanoGPT socket named; this release's start check of the addresses: accepted ${n}`);
+          expect(out).toContain(`api-rX.env: ${n} model addresses; Luna's Amazon address out; the Amazon socket out; NanoGPT's Luna address there; the NanoGPT socket named; this release's start check of the addresses: accepted ${n}; of the configuration: accepted`);
           expect(last(step(dir, named('GATES2')))).toBe('GATES2_DONE');
         }
         if (state === 'one gate on old code') {
@@ -2181,9 +2184,14 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
         if (state === 'the NanoGPT gate missing') expect(out).toContain('MISSING (piece 1): the NanoGPT gate\'s service is not running');
         if (state === 'the NanoGPT window closed') expect(out).toContain('MISSING (piece 1): the nanogpt gate is not active with its window open (its status says why)');
         if (state === 'a row the code refuses') expect(out.join('\n')).toContain('the new api would refuse these addresses at its start (refused PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID)');
+        // A configuration line the new release would refuse at its start shows before the yes, with the code's own refusal.
+        if (state === 'a configuration the code refuses') {
+          expect(out.join('\n')).toContain('of the configuration: refused PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID');
+          expect(out).toContain('MISSING (ask): the new api would refuse its configuration line at its start (refused PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID)');
+        }
         if (state === 'the old release\'s files') {
           // SB5's copies of the old release's files: the new code refuses the Amazon address at its start.
-          expect(out).toContain(`api-rX.env: ${n + 1} model addresses; Luna's Amazon address STILL THERE; the Amazon socket STILL THERE; NanoGPT's Luna address there; the NanoGPT socket named; this release's start check of the addresses: refused PROVIDER_DISCOVERY_TARGET_SET_MISMATCH`);
+          expect(out).toContain(`api-rX.env: ${n + 1} model addresses; Luna's Amazon address STILL THERE; the Amazon socket STILL THERE; NanoGPT's Luna address there; the NanoGPT socket named; this release's start check of the addresses: refused PROVIDER_DISCOVERY_TARGET_SET_MISMATCH; of the configuration: refused PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID`);
         }
         if (state === 'the old release\'s files' || state.startsWith('the Amazon gate') || state === 'six addresses') {
           // Piece 3: BEDROCK_ENV takes out what names the Amazon gate, adds what is missing of NanoGPT's, and GATEREADY passes.
@@ -3429,7 +3437,7 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
     expect(flat).toContain('The older build stays switched on for the debates admitted on a version that seats it.');
     // SB3 takes the file, and the other places that read the gates and the files point here.
     expect(guide).toContain('# "$ART/line-up.json" when LINEUP1017 wrote it (a seated model moved to its newer build)');
-    expect(guide.replace(/\s+/g, ' ')).toContain('this release\'s start check of the addresses: accepted 8`, then `GATEREADY_DONE` (7 and `accepted 7` on a server whose files do not hold DeepSeek\'s -1017 row yet');
+    expect(guide.replace(/\s+/g, ' ')).toContain('this release\'s start check of the addresses: accepted 8; of the configuration: accepted`, then `GATEREADY_DONE` (7 and `accepted 7` on a server whose files do not hold DeepSeek\'s -1017 row yet');
     expect(guide.replace(/\s+/g, ' ')).toContain('is deployed before the practice (SB2), on every installed gate at once');
   });
 
