@@ -1084,7 +1084,7 @@
   "v4.digCheck.choice.OWN": "Kirjutan selle oma sõnadega",
   "v4.digCheck.choice.REMOVE": "Eemaldage see osa",
   "v4.digCheck.ownLabel": "Teie sõnad selle osa jaoks",
-  "v4.digCheck.count": "{used} tähemärki {max}-st",
+  "v4.digCheck.count": "{used}/{max} tähemärki",
   "v4.digCheck.sourcesOut": "Pakutud versioon jätab ka need veebilehed tervikuna välja:",
   "v4.digCheck.source": "{title} ({site})",
   "v4.digCheck.triesLeft": "Oma sõnadega katseid alles: {count} {max}-st. Pakutud versiooni muutmata saatmine katset ei kuluta.",
