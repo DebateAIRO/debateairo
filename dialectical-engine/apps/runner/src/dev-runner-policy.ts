@@ -6,6 +6,7 @@ import {
   readPanelWeightingControls,
   readSynthesisRoleControls,
   readVerdictLabelControls,
+  withoutRetiredOrganBounds,
   type AdaptiveStoppingControls,
   type CompositionMapRegisterRow
 } from "@debateai/register";
@@ -31,12 +32,12 @@ const costBoundSchema = z.object({
 }).strict();
 
 const runnerRowsSchema = z.object({
+  // The judge's bound is the only organ bound a debate reads. A version in the older form also holds the two retired
+  // steps' bounds; they are taken out before this strict parse (`withoutRetiredOrganBounds`), never read.
   acceptanceOrganCostBounds: z.object({
     kind: z.literal("ACCEPTANCE_ORGAN_COST_BOUNDS"),
     organs: z.object({
-      JUDGE: costBoundSchema,
-      COMPOSER: costBoundSchema,
-      CONFORMANCE: costBoundSchema
+      JUDGE: costBoundSchema
     }).strict()
   }).strict(),
   runDeathPolicy: z.object({
@@ -184,8 +185,11 @@ export async function readDevelopmentRunnerPolicy(
   ))) {
     throw new TypeError("DEV_RUNNER_POLICY_PROVENANCE_INVALID");
   }
+  // A row whose retired members are there only in part is refused by its own typed code (ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED),
+  // so a late item pinned to such a version falls back to today's settings like any other refused version.
   const parsed = runnerRowsSchema.parse(Object.fromEntries(
-    result.rows.map((row) => [row.row_key, row.value_json])
+    result.rows.map((row) => [row.row_key,
+      row.row_key === "acceptanceOrganCostBounds" ? withoutRetiredOrganBounds(row.value_json) : row.value_json])
   ));
   const compositionRow = await readClaimTypeCompositionMap(pool, registerVersion);
   if (compositionRow.sourceRef !== DEVELOPMENT_RUNNER_SOURCE_REF) {

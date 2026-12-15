@@ -679,7 +679,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       expect(frame.fields.at(-2)).toEqual({ name: "answer_length", content: `about ${String(shape.answerWords)} words` });
       expect(frame.fields.at(-1)?.name).toBe("question_language");
       // Final review M-5: exactly max(sealed, writerBound), as the title says — never only "at least the writer bound".
-      expect(Number(writer.body.max_tokens)).toBe(Math.max(POLICY.bounds.COMPOSER.tokenCeiling, shape.writerBound));
+      expect(Number(writer.body.max_tokens)).toBe(Math.max(POLICY.synthesisRolePolicy.synthesizerBound.tokenCeiling, shape.writerBound));
     }
   }, 600_000);
 

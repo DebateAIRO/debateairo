@@ -69,6 +69,7 @@ import {
 } from "@debateai/providers";
 import {
   ANSWER_BACKUP_POLICY, lengthGuidanceAllowanceTokens, PATH_REWRITE_POLICY, readStoryPolicyFromRegister, readStructuralCeilingPolicyInputs,
+  withoutRetiredOrganBounds,
   readSynthesisRoleControls, webReceiptAnySchema, webSitesOfReceipt, type DebateShapeCeilingInput, type DebateShapeV2Input,
   type DebateShapeV2SiteCounts, type EngineSettings, type WebSites
 } from "@debateai/register";
@@ -1983,15 +1984,17 @@ export function previewMeasuredCallUsageFrom(rows: readonly Readonly<{
 }
 
 const ORGAN_BOUNDS_ROW = "acceptanceOrganCostBounds";
-const ORGANS = Object.freeze(["JUDGE", "COMPOSER", "CONFORMANCE"]);
-/** The ceilings of the three organ bounds in the register (judge, composer, conformance). */
+/** The organ bounds a debate's calls run under: the judge's alone (the answer writer's and checker's are their own rows). */
+const ORGANS = Object.freeze(["JUDGE"]);
+/** The token ceilings of those organ bounds in the register. */
 async function readOrganTokenCeilings(pool: Pool, registerVersion: number): Promise<readonly number[]> {
   const result = await pool.query<{ value_json: unknown }>(
     `SELECT value_json FROM register.register_row
      WHERE register_version=$1 AND row_key=$2`,
     [registerVersion, ORGAN_BOUNDS_ROW]
   );
-  const organs = (result.rows[0]?.value_json as { organs?: Record<string, { tokenCeiling?: unknown } | undefined> } | undefined)?.organs;
+  // Either lawful form of the row (withoutRetiredOrganBounds); the retired steps' members are never read.
+  const organs = (withoutRetiredOrganBounds(result.rows[0]?.value_json) as { organs?: Record<string, { tokenCeiling?: unknown } | undefined> } | undefined)?.organs;
   const ceilings = ORGANS.map((organ) => organs?.[organ]?.tokenCeiling);
   if (!ceilings.every(positiveInteger)) throw new TypeError("PREVIEW_ORGAN_BOUNDS_UNRESOLVED");
   return Object.freeze(ceilings as number[]);
@@ -2000,7 +2003,7 @@ async function readOrganTokenCeilings(pool: Pool, registerVersion: number): Prom
 /**
  * Pure: the max_tokens each kind of call sends on the preview, from the register's token ceilings:
  * previewCallBound's ceiling (never below the generation floor) for every debate call (the largest
- * of the three organ bounds and the two synthesis bounds), the story checker at its ceiling. The
+ * of the judge's bound and the two synthesis bounds), the story checker at its ceiling. The
  * storyteller (story format robustness, 2026-10-12) asks for its row's story allowance
  * (previewStorytellerTokenCeiling), whatever the register seals: this is the largest of them, and the
  * pricer prices every row at its own allowance (slow answer, owner ruling 2026-10-12: 16,384 on MiMo, Qwen

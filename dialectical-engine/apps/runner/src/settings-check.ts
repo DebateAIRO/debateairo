@@ -104,8 +104,8 @@ export async function readRunnerRoleRefs(pool: Pool, version: number): Promise<r
 
 /**
  * Addition D20 (SA10): the sealed call bounds one version's calls carry, read by the loader's own readers at the version
- * (`readDevelopmentRunnerPolicy`, `readStoryPolicyFromRegister`): the three organ bounds (row key
- * `acceptanceOrganCostBounds.<organ>`), the synthesizer and evaluator bounds, and with the story rows the storyteller's
+ * (`readDevelopmentRunnerPolicy`, `readStoryPolicyFromRegister`): the judge's bound (row key
+ * `acceptanceOrganCostBounds.JUDGE`), the synthesizer and evaluator bounds, and with the story rows the storyteller's
  * (exempt from the ceiling check: the preview sends the row's allowance) and the story checker's.
  */
 export async function readRunnerCallBounds(pool: Pool, version: number): Promise<readonly SettingsCallBound[]> {
@@ -113,7 +113,7 @@ export async function readRunnerCallBounds(pool: Pool, version: number): Promise
   const story = await readStoryPolicyFromRegister(pool, version);
   const bound = (rowKey: string, tokenCeiling: number): SettingsCallBound => Object.freeze({ rowKey, tokenCeiling });
   return Object.freeze([
-    ...(["JUDGE", "COMPOSER", "CONFORMANCE"] as const).map((organ) => bound(`acceptanceOrganCostBounds.${organ}`, bounds[organ].tokenCeiling)),
+    bound("acceptanceOrganCostBounds.JUDGE", bounds.JUDGE.tokenCeiling),
     bound("synthesizerCallBound", synthesisRolePolicy.synthesizerBound.tokenCeiling),
     bound("evaluatorCallBound", synthesisRolePolicy.evaluatorBound.tokenCeiling),
     ...(story === null ? [] : [

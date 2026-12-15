@@ -417,8 +417,6 @@ function runnerSettings(): WalkingSkeletonSettings {
   return {
     workerId: "runner:t17", claimMs: 1_204_000, claimMarginMs: 1_000,
     judgeBound: { maxAttempts: JUDGE_MAX_ATTEMPTS, tokenCeiling: 256, deadlineMs: 2_000 },
-    composerBound: { maxAttempts: ORGAN_MAX_ATTEMPTS, tokenCeiling: 256, deadlineMs: 2_000 },
-    conformanceBound: { maxAttempts: ORGAN_MAX_ATTEMPTS, tokenCeiling: 256, deadlineMs: 2_000 },
     providerRef: "provider:test-layer", maker: "test-layer",
     judgeContractHash: "contract:judge:t17", composerContractHash: "contract:composer:t17",
     conformanceContractHash: "contract:conformance:t17",
@@ -535,10 +533,10 @@ function runnerSettings(): WalkingSkeletonSettings {
       evaluatorRoleRef: "provider:test-layer",
       evaluatorLoopMaxRounds: EVALUATOR_LOOP_MAX_ROUNDS,
       identicalRoleRefs: true,
-      // W10/3: the synthesis legs now spend their OWN sealed bounds. Held at
-      // ORGAN_MAX_ATTEMPTS — the very value the organ pair carries — so the
-      // attempt budget this suite measures is arithmetically unchanged and the
-      // sealed 106 ceiling is proved, not merely assumed, under the new wiring.
+      // The synthesis legs spend their OWN sealed bounds. Held at
+      // ORGAN_MAX_ATTEMPTS — the answer leg's attempts the ceiling above is
+      // computed with — so the sealed 106 ceiling is proved, not merely
+      // assumed, against the attempts these two roles really spend.
       synthesizerBound: { maxAttempts: ORGAN_MAX_ATTEMPTS, tokenCeiling: 256, deadlineMs: 2_000 },
       evaluatorBound: { maxAttempts: ORGAN_MAX_ATTEMPTS, tokenCeiling: 256, deadlineMs: 2_000 },
       sourceRefs: {

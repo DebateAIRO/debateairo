@@ -83,7 +83,7 @@ import {
   loadStoryPack,
   resolveStoryPackDir
 } from "@debateai/story";
-import { DEVELOPMENT_ORGAN_COST_BOUNDS, DEVELOPMENT_RUN_DEATH_POLICY } from "../../apps/runner/src/dev-deployment-register.js";
+import { DEVELOPMENT_ORGAN_COST_BOUNDS, DEVELOPMENT_RUN_DEATH_POLICY, DEVELOPMENT_SYNTHESIS_CALL_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
 import { createRunnerProviderTopology } from "../../apps/runner/src/provider-topology.js";
 import { createCallScheduler, type CallPriority, type CallScheduler, type DebateCallLane } from "../../apps/runner/src/call-scheduler.js";
 import { applyPreviewGateCapacities, previewCallSubjects, structureRepairThroughLane } from "../../apps/runner/src/call-lane-gateway.js";
@@ -145,8 +145,8 @@ export const TARGETS = parseProviderDiscoveryTargets(
 export const POLICY = previewRunnerPolicy({
   bounds: DEVELOPMENT_ORGAN_COST_BOUNDS.organs,
   synthesisRolePolicy: {
-    synthesizerBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.COMPOSER,
-    evaluatorBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.CONFORMANCE
+    synthesizerBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.synthesizerBound,
+    evaluatorBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.evaluatorBound
   }
 }, PREVIEW);
 /** Register v11's sealed answer roles: GLM writes, DeepSeek checks (deploy/preview-auth-dev/v1/publish-register-v2.ts). */
@@ -296,7 +296,7 @@ export function previewDebateHarness(input: Readonly<{
       workerId: "runner:preview-busy-model", claimMarginMs: 60_000,
       // assertClaimCoversCall: two holds of (cooldown + the preview's 600 s deadline), one more deadline, the margin.
       claimMs: 2 * (DEVELOPMENT_RUN_DEATH_POLICY.cooldown_ms + PREVIEW_GLM_DEADLINE_MS) + PREVIEW_GLM_DEADLINE_MS + 60_000,
-      judgeBound: POLICY.bounds.JUDGE, composerBound: POLICY.bounds.COMPOSER, conformanceBound: POLICY.bounds.CONFORMANCE,
+      judgeBound: POLICY.bounds.JUDGE,
       judgeContractHash: "contract:judge:busy-model", composerContractHash: "contract:composer:busy-model",
       conformanceContractHash: "contract:conformance:busy-model", propagationContractHash: "contract:propagation:busy-model",
       serveContractHash: "contract:serve:busy-model", maxRecompose: 1, factBundleVersion: 1,

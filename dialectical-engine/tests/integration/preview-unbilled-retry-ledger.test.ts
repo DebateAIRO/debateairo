@@ -37,7 +37,7 @@ import {
 } from "@debateai/providers";
 import { createPostgresProviderGateway, withCooldownRetry, type HoldProgressEvent } from "@debateai/runner";
 import { Judge } from "@debateai/judgement";
-import { DEVELOPMENT_ORGAN_COST_BOUNDS, DEVELOPMENT_RUN_DEATH_POLICY } from "../../apps/runner/src/dev-deployment-register.js";
+import { DEVELOPMENT_ORGAN_COST_BOUNDS, DEVELOPMENT_RUN_DEATH_POLICY, DEVELOPMENT_SYNTHESIS_CALL_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
 import { createRunSitOutBook } from "../../apps/runner/src/run-sit-out.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
@@ -62,8 +62,8 @@ const TARGET = parseProviderDiscoveryTargets(JSON.stringify([PREVIEW_GLM_TARGET]
 const POLICY = previewRunnerPolicy({
   bounds: DEVELOPMENT_ORGAN_COST_BOUNDS.organs,
   synthesisRolePolicy: {
-    synthesizerBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.COMPOSER,
-    evaluatorBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.CONFORMANCE
+    synthesizerBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.synthesizerBound,
+    evaluatorBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.evaluatorBound
   }
 }, PREVIEW);
 const DEATH = Object.freeze({

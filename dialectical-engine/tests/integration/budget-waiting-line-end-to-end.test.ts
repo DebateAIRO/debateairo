@@ -251,8 +251,6 @@ function runnerSettings(): WalkingSkeletonSettings {
     // Side-by-side spec §3: the runner runs as the release its runs are stamped with (else RUNNER_RELEASE_MISMATCH).
     releaseKey: TEST_RELEASE_KEY,
     judgeBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
-    composerBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
-    conformanceBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
     providerRef: PRIMARY_REF, maker: "Primary test maker",
     judgeContractHash: "contract:judge:budget-e2e", composerContractHash: "contract:composer:budget-e2e",
     conformanceContractHash: "contract:conformance:budget-e2e",

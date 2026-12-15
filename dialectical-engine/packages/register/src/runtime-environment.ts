@@ -1225,8 +1225,6 @@ const runnerEnvironmentShape = {
     DEBATEAI_DEPLOYMENT_MODE: z.string().min(1).optional(),
     CLAIM_MS: positiveInteger, CLAIM_MARGIN_MS: nonNegativeInteger,
     JUDGE_MAX_ATTEMPTS: positiveInteger, JUDGE_TOKEN_CEILING: positiveInteger, JUDGE_DEADLINE_MS: positiveInteger,
-    COMPOSER_MAX_ATTEMPTS: positiveInteger, COMPOSER_TOKEN_CEILING: positiveInteger, COMPOSER_DEADLINE_MS: positiveInteger,
-    CONFORMANCE_MAX_ATTEMPTS: positiveInteger, CONFORMANCE_TOKEN_CEILING: positiveInteger, CONFORMANCE_DEADLINE_MS: positiveInteger,
     PROVIDER_REF: z.string().min(1), JUDGE_CONTRACT_HASH: z.string().min(1),
     COMPOSER_CONTRACT_HASH: z.string().min(1), CONFORMANCE_CONTRACT_HASH: z.string().min(1),
     PROPAGATION_CONTRACT_HASH: z.string().min(1), SERVE_CONTRACT_HASH: z.string().min(1),

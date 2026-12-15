@@ -337,11 +337,12 @@ describe("W10 C3 · the synthesizer and the evaluator have bounds of their own",
   });
 
   it("gives both roles a deadline no shorter than the judge's", () => {
-    // The two hardest calls in the system had the shortest clock, because they
-    // borrowed COMPOSER and CONFORMANCE — two organs T9 retired, both at 60_000,
-    // while the JUDGE — which answers about a SINGLE node — carried 180_000.
+    // The two hardest calls in the system once had the shortest clock, because
+    // they borrowed the bounds of two retired steps, both at 60_000, while the
+    // JUDGE — which answers about a SINGLE node — carried 180_000. Those two
+    // bounds are no longer sealed at all: the judge's is the only organ bound.
     const judgeDeadlineMs = DEVELOPMENT_ORGAN_COST_BOUNDS.organs.JUDGE.deadlineMs;
-    expect(judgeDeadlineMs).toBeGreaterThan(DEVELOPMENT_ORGAN_COST_BOUNDS.organs.COMPOSER.deadlineMs);
+    expect(Object.keys(DEVELOPMENT_ORGAN_COST_BOUNDS.organs)).toEqual(["JUDGE"]);
     expect(mintedRow("synthesizerCallBound").deadlineMs).toBeGreaterThanOrEqual(judgeDeadlineMs);
     expect(mintedRow("evaluatorCallBound").deadlineMs).toBeGreaterThanOrEqual(judgeDeadlineMs);
   });

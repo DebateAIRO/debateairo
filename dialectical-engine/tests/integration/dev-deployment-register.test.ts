@@ -723,8 +723,7 @@ describe("DEV-05 complete development deployment register", () => {
       // holds, or CLAIM_BOUND_MISMATCH fires BEFORE the panel gate and this test
       // would pass while proving nothing (it did, on the first attempt).
       workerId: "runner:t3c", claimMs: 2_000_000, claimMarginMs: 1_000,
-      judgeBound: policy.bounds.JUDGE, composerBound: policy.bounds.COMPOSER,
-      conformanceBound: policy.bounds.CONFORMANCE,
+      judgeBound: policy.bounds.JUDGE,
       providerRef: "provider:t3c:primary", maker: "maker:primary",
       // T9 x board F33 — the class closure. `synthesisRolePolicy` is REQUIRED on
       // WalkingSkeletonSettings, so a deployment or fixture can no longer omit the
@@ -856,8 +855,7 @@ describe("DEV-05 complete development deployment register", () => {
     });
     const runner = new WalkingSkeletonRunner(runnerPool, gateway("maker:1"), {
       workerId: "runner:t3c-f34", claimMs: 2_000_000, claimMarginMs: 1_000,
-      judgeBound: policy.bounds.JUDGE, composerBound: policy.bounds.COMPOSER,
-      conformanceBound: policy.bounds.CONFORMANCE,
+      judgeBound: policy.bounds.JUDGE,
       // The refs MATCH the discovered panel, so the probe decides.
       providerRef: "provider:test-layer", maker: "maker:1",
       // T9 x board F33 — the class closure. `synthesisRolePolicy` is REQUIRED on
