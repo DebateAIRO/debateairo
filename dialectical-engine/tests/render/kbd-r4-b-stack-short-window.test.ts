@@ -12,19 +12,47 @@
  * the cap together. The bar now sits in the page at its end (sticky) rather than over it; the cap counts 192 px without the
  * safe area.
  * The box "Keep this dig private" over the bar (the author's map of a public debate) does not fit that cap once ticked, so
- * while the box shows a later rule drops the 192 px term and keeps the window's other promises.
+ * while the box shows a later rule drops the 192 px term and keeps the window's other promises, and the notes above the bar
+ * keep their old budget (the usual cap less the bar), so only the box makes the stack taller.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const map = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+const sheet = (file: string): string =>
+  readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design", file), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+const map = sheet("screens/12-map.css");
+const app = sheet("app.css");
 
-function body(selector: string): string {
+function rule(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const found = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`, "mu").exec(map);
+  const found = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`, "mu").exec(css);
   expect(found, `${selector} has a rule`).not.toBeNull();
   return found![1]!;
+}
+
+function body(selector: string): string {
+  return rule(map, selector);
+}
+
+/** A rule's `max-height` written with dvh (the one a current phone uses; the vh line before it is the fallback). */
+function dvhLine(declarations: string): string {
+  const found = /max-height:([^;]*dvh[^;]*)/u.exec(declarations);
+  expect(found, "a max-height in dvh").not.toBeNull();
+  return found![1]!;
+}
+
+/** Works out a max-height written with max(), min(), calc(), px, dvh and the where-bar's room, for one window. */
+function evaluate(expression: string, height: number, whereBar: number): number {
+  const plain = expression
+    .replaceAll("var(--v4-where-room, 0px)", String(whereBar))
+    .replace(/([\d.]+)dvh/gu, (_whole, n: string) => String((Number(n) * height) / 100))
+    .replace(/([\d.]+)px/gu, "$1")
+    .replaceAll("calc(", "(")
+    .replaceAll("max(", "Math.max(")
+    .replaceAll("min(", "Math.min(");
+  expect(plain, expression).toMatch(/^(?:Math\.max|Math\.min|[\d\s.+\-*/(),])*$/u);
+  return Number(new Function(`return ${plain};`)());
 }
 
 describe("B5: the phone's stack in a short window", () => {
@@ -61,34 +89,74 @@ describe("B5: the phone's stack in a short window", () => {
     expect(map).toMatch(/\.appShell:has\(\.consentBar\) \.mp-sStackPhone\{position:static;max-height:none\}/u);
   });
 
-  it("with the box \"Keep this dig private\" over the bar, the stack grows to what it holds, so Start shows whole; the window's promises stay", () => {
-    // The author's map of a public debate, a point picked: "Your picks" (56 px), the box (52 px; 117 px ticked, with its
-    // three-line explanation), the bar with Map and Start (66 px) and the 1 px line on top. Measured in a browser at 375 x 812,
-    // 375 x 667 and 320 x 568: 175 px unticked, 240 px ticked. Under 192 px or a quarter of the window Start was cut.
-    const keep = body(".mp-sStackPhone:has(.mp-sKeep)");
-    expect(keep).toBe(
-      "max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));"
-      + "max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))"
-    );
-    // The stack without the box keeps its cap (pinned above), and the report strip's 85% still wins when both show: the
-    // same weight, written later.
-    expect(map.indexOf(".mp-sStackPhone:has(.mp-sKeep){")).toBeGreaterThan(map.indexOf(".mp-sStackPhone{"));
-    expect(map.indexOf(".mp-sStackPhone:has(.mp-sKeep){")).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
-    // While the cookie bar shows, the stack sits in the page with no cap at all (a heavier selector).
-    expect(map).toMatch(/\.appShell:has\(\.consentBar\) \.mp-sStackPhone\{position:static;max-height:none\}/u);
+  describe("the box \"Keep this dig private\" over the bar (the author's map of a public debate)", () => {
+    const stackBox = ".mp-sStackPhone:has(.mp-sKeep)";
+    const topBox = ".mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop";
+    const cookieTop = ".appShell:has(.consentBar) .mp-sStackPhone > .mp-sStackTop";
 
-    const where = 77;
-    const ticked = 240;
-    const withBox = (height: number, whereBar: number): number =>
-      Math.max(height * 0.25, Math.min(height * 0.75, height - whereBar - 64));
-    for (const height of [812, 667, 568]) {
-      for (const whereBar of [0, where]) {
-        expect(withBox(height, whereBar), `${height} px, where-bar ${whereBar} px`).toBeGreaterThanOrEqual(ticked);
-        // The page still keeps 64 px under the pinned where-bar, and the stack never passes three quarters of the window.
-        expect(height - whereBar - withBox(height, whereBar)).toBeGreaterThanOrEqual(64);
-        expect(withBox(height, whereBar)).toBeLessThanOrEqual(height * 0.75);
+    it("lets the stack grow by what the box needs, and keeps the notes above the bar on their old budget", () => {
+      expect(body(stackBox)).toBe(
+        "max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));"
+        + "max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))"
+      );
+      expect(body(topBox)).toBe(
+        "max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);"
+        + "max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)"
+      );
+      // The stack without the box keeps its cap (pinned above). The report strip's 85% still wins over the box's rule (the
+      // same weight, written later), and the strip, which sits in the top part, is never held to the notes' budget.
+      expect(map.indexOf(`${stackBox}{`)).toBeGreaterThan(map.indexOf(".mp-sStackPhone{"));
+      expect(map.indexOf(`${stackBox}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
+      // While the cookie bar shows, the stack and its top part sit in the page with no cap at all: heavier or later selectors.
+      expect(map).toMatch(/\.appShell:has\(\.consentBar\) \.mp-sStackPhone\{position:static;max-height:none\}/u);
+      expect(body(cookieTop)).toBe("max-height:none");
+      expect(map.indexOf(`${cookieTop}{`)).toBeGreaterThan(map.indexOf(`${topBox}{`));
+    });
+
+    it("the 67 px the notes' budget leaves for the bar is the bar's padding, its buttons' height and the stack's line", () => {
+      const pad = /padding:(\d+)px var\(--gut\) (\d+)px/u.exec(body(".mp-sBar"));
+      expect(pad, ".mp-sBar padding").not.toBeNull();
+      const button = /(?:^|;)height:(\d+)px/u.exec(rule(app, ".btn"));
+      expect(button, ".btn height").not.toBeNull();
+      const line = /border-top:(\d+)px solid/u.exec(body(".mp-sStackPhone"));
+      expect(line, ".mp-sStackPhone border-top").not.toBeNull();
+      const bar = Number(pad![1]) + Number(button![1]) + Number(pad![2]) + Number(line![1]);
+      expect(body(topBox)).toContain(` - ${bar}px)`);
+    });
+
+    it("the numbers, from the rules: Start shows whole at 375 x 812, 375 x 667 and 320 x 568, only the box makes the stack taller, and the window's promises stay", () => {
+      const at = (selector: string, height: number, whereBar: number): number => evaluate(dvhLine(body(selector)), height, whereBar);
+      const capOf = (height: number, whereBar: number): number => at(".mp-sStackPhone", height, whereBar);
+      const boxCap = (height: number, whereBar: number): number => at(stackBox, height, whereBar);
+      const notesBudget = (height: number, whereBar: number): number => at(topBox, height, whereBar);
+      // The parts' heights from their rules: the notes' floor, the bar, and the box (its padding, its 44 px row, the 4 px
+      // gap and the explanation's lines at the small text's line height).
+      const notesFloor = Number(/min-height:(\d+)px/u.exec(body(".mp-sStackPhone > .mp-sStackTop:not(:empty)"))![1]);
+      const bar = capOf(812, 0) - notesBudget(812, 0);
+      const keepPad = Number(/padding:(\d+)px/u.exec(body(".mp-sKeep"))![1]);
+      const keepRow = Number(/min-height:(\d+)px/u.exec(body(".mp-sKeep label"))![1]);
+      const gap = Number(/gap:(\d+)px/u.exec(rule(app, ".stack.g4"))![1]);
+      const small = rule(app, ".sm");
+      const lineHeight = 16 * Number(/font-size:([\d.]+)rem/u.exec(small)![1]) * Number(/line-height:([\d.]+)/u.exec(small)![1]);
+      // How many lines the explanation takes is layout, which jsdom does not do: three at all three sizes in a browser.
+      const box = (lines: number): number => keepPad + keepRow + gap + lines * lineHeight;
+      const where = 77;
+      for (const height of [812, 667, 568]) {
+        for (const whereBar of [0, where]) {
+          const name = `${height} px, where-bar ${whereBar} px`;
+          // "Your picks" alone, the box ticked, the bar: about 240 px, and it fits.
+          expect(boxCap(height, whereBar), name).toBeGreaterThanOrEqual(notesFloor + box(3) + bar);
+          // With more notes than their budget (Good time, Undo), they scroll inside the top part, the box and the bar
+          // still fit whole, and the stack is the usual cap plus the box, no more.
+          expect(notesBudget(height, whereBar) + box(3) + bar, name).toBeLessThanOrEqual(boxCap(height, whereBar));
+          expect(notesBudget(height, whereBar) + bar, name).toBeCloseTo(capOf(height, whereBar), 5);
+          expect(notesBudget(height, whereBar), name).toBeGreaterThanOrEqual(notesFloor);
+          // The page keeps 64 px under the pinned where-bar, and the stack never passes three quarters of the window.
+          expect(height - whereBar - boxCap(height, whereBar), name).toBeGreaterThanOrEqual(64);
+          expect(boxCap(height, whereBar), name).toBeLessThanOrEqual(height * 0.75);
+        }
       }
-    }
+    });
   });
 
   it("adds no --v4-undo-* custom property", () => {

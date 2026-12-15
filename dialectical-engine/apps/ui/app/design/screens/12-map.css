@@ -686,18 +686,26 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.m4DebPage){scroll-p
 html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBar):has(.m4DebPage){scroll-padding-block-end:max(188px,calc(var(--consent-bar-room, 0px) + 90px),calc(var(--v4-stack-room, 0px) + 8px),var(--v4-note-foot, 0px))}
 .appShell:has(.mp-sStackWide:not(:empty)){padding-bottom:max(var(--consent-bar-room, 0px),calc(var(--v4-stack-room, 0px) + 24px))}
 /* a phone (MapPhone): one surface pinned at the window's foot, in the page where the page ends (the design's sticky .mp-bar);
-   what is above the bar scrolls inside it, never more than about a quarter of the window */
+   what is above the bar scrolls inside it. The stack takes at most a quarter of the window, or up to 192 px in a shorter
+   window (never past three quarters of it, always 64 px of page under the pinned where-bar); the box "Keep this dig
+   private", the report's strip and the cookie bar change that below */
 .mp-sStackPhone{position:sticky;bottom:0;z-index:20;display:flex;flex-direction:column;min-width:0;border-top:1px solid var(--line);background:var(--bg);max-height:max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px)));overflow-y:auto;overscroll-behavior:contain}
 /* the box "Keep this dig private" over the bar, with its three-line explanation once ticked, does not fit under 192 px or
-   a quarter of the window: while the box shows, the stack grows to what it holds, so the bar's Start button stays whole
-   without scrolling inside the stack; it still never covers more than three quarters of the window and always leaves
-   64 px of page under the pinned where-bar, and past that it scrolls as before */
+   a quarter of the window: while the box shows, the stack may grow by what the box needs, so the bar's Start button stays
+   whole without scrolling inside the stack; the notes above keep their own budget (the rule on .mp-sStackTop below); it
+   still never covers more than three quarters of the window and always leaves 64 px of page under the pinned where-bar,
+   and past that it scrolls as before */
 .mp-sStackPhone:has(.mp-sKeep){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
 /* the report's strip opened in the bar shows whole */
 .mp-sStackPhone:has(.m4RepStrip-bottom){max-height:85vh;max-height:85dvh}
 .mp-sStackTop{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px var(--gut) 0;overflow-y:auto;overscroll-behavior:contain}
 .mp-sStackTop:empty{display:none}
 .mp-sStackPhone > .mp-sStackTop:not(:empty){min-height:56px}
+/* while the box "Keep this dig private" shows, the notes above the bar keep the room they had without it: the stack's
+   usual cap less the bar under them (67 px: the bar's 10 + 12 px padding around its 44 px buttons, and the stack's 1 px
+   line); past that they scroll inside, so only the box makes the stack taller. Not while the report's strip, which sits
+   up here, is open: it shows whole */
+.mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)}
 .mp-sStackPhone .mp-sNotes,.mp-sStackPhone .mp-sNotesItem,.mp-sStackPhone .toast.mp-sToast,.mp-sStackPhone .mp-sPicksCleared{width:100%;max-width:none}
 .mp-sBar{flex:none;display:flex;align-items:center;gap:8px;padding:10px var(--gut) 12px}
 .mp-sBar > .btn.out:first-child{flex:none}
@@ -722,6 +730,7 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .mp-sAside *{pointer-events:none}
 /* journey-d3: while the cookie bar shows, the stack sits in the page (at its end) instead of over it */
 .appShell:has(.consentBar) .mp-sStackPhone{position:static;max-height:none}
+.appShell:has(.consentBar) .mp-sStackPhone > .mp-sStackTop{max-height:none}
 /* the tour's two buttons (under the panel's crumbs on a computer, above the bar on a phone) */
 .mp-sTour{flex-wrap:wrap}
 .mp-sStackPhone > .mp-sTour{padding:8px var(--gut) 0}
