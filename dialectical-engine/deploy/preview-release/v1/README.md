@@ -3997,9 +3997,11 @@ In the order the upload meets them:
 names a new release that is not the old one; the new runner file is there, and the new runner is not running; the old
 release's runner file is still byte for byte SB1's copy; no retired key and no contract hash key is in the file twice;
 each contract hash key is in it once. Then it keeps a copy (`$S/runner-$LABEL.env.before-retired`, and on a later run
-that name with the time added), writes a draft beside the file with the same owner and mode, and checks the draft: no
-retired line left, exactly the retired lines fewer, the two contract hash lines unchanged, the same mode and owner. Only
-then does the draft take the file's place. When the file holds no retired line, it changes nothing and keeps no copy.
+that name with the time added), writes a draft beside the file with the same owner and mode, and checks the draft: it was written without an error,
+it is byte for byte the copy without its retired lines (read back and compared with a second reader, `awk`), no retired
+line is left, exactly the retired lines are fewer, the two contract hash lines are unchanged, and the mode and owner are
+the same. Only then does the draft take the file's place, and the file is compared once more. Any failed write (a full
+disk, for example) ends `RETIRED_ENV_NOT_DONE` with the file as it was. When the file holds no retired line, it changes nothing and keeps no copy.
 On the drained path RETIRED_ENV runs after BEDROCK_ENV, so after FENCEDIR, SB5c and H11 step 2 too ("The order before
 the yes").
 
@@ -4024,15 +4026,18 @@ if [ "$OUT" = 0 ]; then
 else
   D=$S/runner-$LABEL.env.before-retired; [ ! -e "$D" ] || D=$D-$TS
   [ ! -e "$D" ] || { echo "RETIRED_ENV_NOT_DONE: $D exists (run it again a second later; nothing changed)"; exit 1; }
-  cp -p "$F" "$D"
-  MODE=$(stat -c '%a %U:%G' "$F")
-  cp -p "$F" "$F.retired"
-  { grep -vE "$RE" "$D" || true; } > "$F.retired"
+  cp -p "$F" "$D" && cmp -s "$F" "$D" || { echo "RETIRED_ENV_NOT_DONE: the copy $D could not be made (the file did not change): ask"; exit 1; }
+  MODE=$(stat -c '%a %U:%G' "$F") || { echo "RETIRED_ENV_NOT_DONE: the file's mode and owner could not be read (the file did not change): ask"; exit 1; }
+  cp -p "$F" "$F.retired" || { echo "RETIRED_ENV_NOT_DONE: the draft $F.retired could not be made (the file did not change): ask"; exit 1; }
+  grep -vE "$RE" "$D" > "$F.retired" || { echo "RETIRED_ENV_NOT_DONE: the draft could not be written ($F.retired is only a draft; the file did not change): ask"; exit 1; }
+  # The draft, read back, must be the copy without its retired lines byte for byte, as a second reader (awk) makes it.
+  cmp -s <(awk -v re="$RE" '$0 !~ re' "$D") "$F.retired" || { echo "RETIRED_ENV_NOT_DONE: the draft is not the file without its retired lines ($F.retired is only a draft; the file did not change): ask"; exit 1; }
   [ "$(grep -cE "$RE" "$F.retired" || true)" = 0 ] || { echo "RETIRED_ENV_NOT_DONE: the draft still holds a retired line ($F.retired is only a draft; the file did not change): ask"; exit 1; }
   [ "$(( $(grep -c '' "$D") - $(grep -c '' "$F.retired") ))" = "$OUT" ] || { echo "RETIRED_ENV_NOT_DONE: another line of runner-$LABEL.env would change ($F.retired is only a draft; the file did not change): ask"; exit 1; }
   for K in COMPOSER_CONTRACT_HASH CONFORMANCE_CONTRACT_HASH; do [ "$(grep -c "^$K=" "$F.retired" || true)" = 1 ] && cmp -s <(grep "^$K=" "$D") <(grep "^$K=" "$F.retired") || { echo "RETIRED_ENV_NOT_DONE: $K would change ($F.retired is only a draft; the file did not change): ask"; exit 1; }; done
   [ "$(stat -c '%a %U:%G' "$F.retired")" = "$MODE" ] || { echo "RETIRED_ENV_NOT_DONE: the draft's mode or owner differs ($F.retired is only a draft; the file did not change): ask"; exit 1; }
-  mv "$F.retired" "$F"
+  mv "$F.retired" "$F" || { echo "RETIRED_ENV_NOT_DONE: the draft could not take the file's place (runner-$LABEL.env is as before; the draft is $F.retired): ask"; exit 1; }
+  cmp -s <(awk -v re="$RE" '$0 !~ re' "$D") "$F" || { echo "RETIRED_ENV_NOT_DONE: runner-$LABEL.env is not the copy without its retired lines (the copy before is $D): ask"; exit 1; }
 fi
 LEFT=$(grep -cE "$RE" "$F" || true)
 [ "$LEFT" = 0 ] || { echo "RETIRED_ENV_NOT_DONE: runner-$LABEL.env still holds $LEFT retired line(s): ask"; exit 1; }

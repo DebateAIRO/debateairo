@@ -2605,7 +2605,7 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
     return { dir, file, old, copy };
   }
   /** A step's own lines after the names file, run by bash on that server: stat as GNU stat answers it, systemctl, activev and psqlq answered from the server's files. */
-  function run(server: Server, name: string, names: Readonly<{ LABEL?: string; OLABEL?: string }> = {}) {
+  function run(server: Server, name: string, names: Readonly<{ LABEL?: string; OLABEL?: string }> = {}, bin?: string) {
     const { dir } = server;
     const body = named(name).slice(2).map(line => line.replaceAll(NODE, process.execPath));
     const setup = ['set -euo pipefail',
@@ -2615,7 +2615,8 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
       `systemctl() { cat '${dir}/runner-state'; }`,
       `activev() { cat '${dir}/active'; }`,
       `psqlq() { echo "$1" > '${dir}/psql-query'; if [ -e '${dir}/psql-fails' ]; then echo 'psql: error: connection to server failed'; return 2; fi; cat '${dir}/psql'; }`];
-    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8' });
+    const env = bin === undefined ? process.env : { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` };
+    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8', env });
     return { status: out.status, lines: out.stdout.trim().split('\n'), all: `${out.stdout}\n${out.stderr}` };
   }
   const keysOf = (text: string) => text.split('\n').filter(Boolean).map(line => line.slice(0, line.indexOf('=')));
@@ -2760,9 +2761,41 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
     withServer(binary, s => {
       const out = run(s, 'RETIRED_ENV');
       expect(out.status, out.all).toBe(1);
-      expect(out.lines.at(-1)).toMatch(/^RETIRED_ENV_NOT_DONE: (another line of runner-rX\.env would change|the draft still holds a retired line) \(.*runner-rX\.env\.retired is only a draft; the file did not change\): ask$/u);
+      expect(out.lines.at(-1)).toMatch(/^RETIRED_ENV_NOT_DONE: (another line of runner-rX\.env would change|the draft still holds a retired line|the draft is not the file without its retired lines|the draft could not be written) \(.*runner-rX\.env\.retired is only a draft; the file did not change\): ask$/u);
       expect(readFileSync(s.file, 'utf8')).toBe(binary);
     });
+  });
+
+  it('RETIRED_ENV stops, the file as it was, when a write fails or is cut short: the copy, the draft, or the move', () => {
+    const which = (tool: string) => spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    /** A stand-in for one command, first on PATH: `when` picks the call it spoils, `body` is what it does then; any other call goes to the real command. */
+    const standIn = (s: Server, tool: string, when: string, body: string) => {
+      const bin = join(s.dir, 'bin');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, tool), `#!/bin/bash\nREAL='${which(tool)}'\nif ${when}; then ${body}; fi\nexec "$REAL" "$@"\n`, { mode: 0o755 });
+      return bin;
+    };
+    // grep -v writes the draft 9 bytes short (inside its last line), then exits 2 as on a full disk, or 0 as a silent short write.
+    const shortGrep = (exit: number) => `out=$("$REAL" "$@"; printf x); out=\${out%x}; printf '%s' "\${out%?????????}"; exit ${exit}`;
+    const cases: ReadonlyArray<readonly [string, string, string, string, RegExp]> = [
+      ['the draft cut short, grep exits 2', 'grep', '[ "$1" = -vE ]', shortGrep(2), /^RETIRED_ENV_NOT_DONE: the draft could not be written \(.*runner-rX\.env\.retired is only a draft; the file did not change\): ask$/u],
+      ['the draft cut short, grep exits 0', 'grep', '[ "$1" = -vE ]', shortGrep(0), /^RETIRED_ENV_NOT_DONE: the draft is not the file without its retired lines \(.*runner-rX\.env\.retired is only a draft; the file did not change\): ask$/u],
+      ['the copy fails', 'cp', '[ "\${3%.before-retired}" != "$3" ]', 'exit 1', /^RETIRED_ENV_NOT_DONE: the copy .*runner-rX\.env\.before-retired could not be made \(the file did not change\): ask$/u],
+      ['the draft cannot be made', 'cp', '[ "\${3%.retired}" != "$3" ] && [ "\${3%.before-retired}" = "$3" ]', 'exit 1', /^RETIRED_ENV_NOT_DONE: the draft .*runner-rX\.env\.retired could not be made \(the file did not change\): ask$/u],
+      ['the move fails', 'mv', 'true', 'exit 1', /^RETIRED_ENV_NOT_DONE: the draft could not take the file's place \(runner-rX\.env is as before; the draft is .*runner-rX\.env\.retired\): ask$/u]
+    ];
+    for (const [state, tool, when, body, last] of cases) {
+      withServer(undefined, s => {
+        const out = run(s, 'RETIRED_ENV', {}, standIn(s, tool, when, body));
+        expect([out.status, out.lines.at(-1)], `${state}: ${out.all}`).toEqual([1, expect.stringMatching(last)]);
+        expect(out.lines, state).not.toContain('RETIRED_ENV_DONE');
+        expect(readFileSync(s.file, 'utf8'), state).toBe(OLD_TEXT);
+        expect(readFileSync(s.old, 'utf8'), state).toBe(OLD_TEXT);
+        // On a healthy disk the same server then finishes.
+        expect(run(s, 'RETIRED_ENV').lines.at(-1), state).toBe('RETIRED_ENV_DONE');
+        expect(keysOf(readFileSync(s.file, 'utf8')), state).toEqual(NEW_KEYS);
+      });
+    }
   });
 
   it('REMOVALSCHECK, with the real key list of this code: done on the file RETIRED_ENV leaves, and on the live site as read; never a value', () => {
