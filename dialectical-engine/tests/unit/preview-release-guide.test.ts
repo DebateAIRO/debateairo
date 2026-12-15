@@ -2314,6 +2314,23 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('On the upload that removes the Amazon route A2 lists only guides, the removed Amazon gate\'s files and lifecycle files, none of them a file the gates run (`packages/providers/ops` is unchanged): no piece 1, no README-nanogpt.md step 3a, no unit re-install.');
   });
 
+  it('SB4 names every lifecycle file this change touches, and the owner\'s guide has the cure of each start refusal a skipped BEDROCK_ENV leaves', () => {
+    for (const file of ['`deploy/preview-lifecycle/v1/common.mjs`', '`alert.mjs`', '`runner-after-restart.mjs`', '`settings-version.mjs`', 'the lifecycle `README.md`', '`release-env.mjs`'])
+      expect(flat, file).toContain(file);
+    const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    for (const code of ['PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID', 'PROVIDER_DISCOVERY_TARGET_SET_MISMATCH']) {
+      const row = site.split('\n').find(line => line.startsWith(`| \`${code}\` |`));
+      expect(row, code).toBeDefined();
+      expect(row, code).toMatch(/BEDROCK_ENV did not run \|/u);
+    }
+    expect(site).toContain('| in an upload: DR6AGAIN, then BEDROCK_ENV, then GATEREADY (it must end `GATEREADY_DONE`), then DR6; otherwise put back the file you changed; ask |');
+    // The way back on this upload: no piece 1, so the release before keeps its settings activations, in both guides.
+    const flatSite = site.replace(/\s+/g, ' ');
+    expect(flatSite).toContain('on the upload that removes the Amazon route there is no piece 1, so they work as before');
+    expect(flatSite).toContain('On the upload that removes the Amazon route the gate code did not change (no piece 1), so they work as before');
+    expect(flat).toContain('its settings activations work as before');
+  });
+
   describe('AMAZON_OFF_UNITS and AMAZON_OFF_FOLDERS, run by bash on a made-up server', () => {
     const UNITS = ['debateai-preview-bedrock-budget.service', 'debateai-preview-bedrock-halt-watch.service', 'debateai-preview-bedrock-addresses.service',
       'debateai-preview-bedrock-halt-watch.timer', 'debateai-preview-bedrock-addresses.timer'];

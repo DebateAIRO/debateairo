@@ -3588,9 +3588,13 @@ missing) means that gate's `activate` (piece 1, step 6). Go on to SB3 only after
 **At SB4.** SB4 runs the running release's tools. After a piece 1 the gates' folders and GOs differ from what the last
 switch recorded, so `GATE_ROWS_N1` prints `changed since the switch: review <sha256>`: the owner reviews the gate files
 (GATES4 said they are this release's) and gives that digest as `GRR`. `LIFECYCLE_FILES` prints `changed: …` when this
-release changed the shared operator folder: on the upload that carries this change, among the files is
-`deploy/preview-lifecycle/v1/common.mjs` (the tools' list of gates no longer holds the Amazon gate): the owner reviews
-that change and sets `LIFE=yes`. From SB10's swap on (SWAP on the drained path), the release check, a settings
+release changed the shared operator folder: on the upload that carries this change, the files are
+`deploy/preview-lifecycle/v1/common.mjs` (the tools' list of gates no longer holds the Amazon gate), `alert.mjs` (the
+Amazon gate's notices are gone; a notice of it says `NOTICE_OF_A_REMOVED_GATE`), `runner-after-restart.mjs` (the restart
+check no longer holds the runner on it, and accepts an older runner's one capacity line for it), `settings-version.mjs`
+(one hint's words), the lifecycle `README.md` (the restart steps name the Amazon gate only while its unit is installed),
+and any lifecycle file the release changed for another reason (from the release before this change: `release-env.mjs`,
+for the private copies' line): the owner reviews those changes and sets `LIFE=yes`. From SB10's swap on (SWAP on the drained path), the release check, a settings
 activation and the switch no longer ask for the Amazon gate.
 
 **Piece 3, right after the env files are written (SB5, or DR1 on the drained path): no Amazon socket and no Amazon

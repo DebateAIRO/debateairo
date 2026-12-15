@@ -1085,9 +1085,10 @@ that gate's `/root/preview-archive/redeploy-<time>-<gate folder>` whose time is 
 `status` prints.
 
 **4. GATES4** (the release guide's Amazon section). Expect four lines `<gate>: gate code this release; state active`,
-then `GATES4_DONE`. Go on to SB3 only then. If the upload stops after this step, the running release keeps serving,
-but its settings activations are refused until this release is uploaded (the release guide's "The way back" in that
-section). Between here and your yes, look at your mail now and then: a gate that could not start mails you after four
+then `GATES4_DONE`. Go on to SB3 only then. If the upload stops after this step, the running release keeps serving.
+Its settings activations are refused until this release is uploaded only when piece 1 put the gates on this release's
+gate code; on the upload that removes the Amazon route there is no piece 1, so they work as before (the release
+guide's "The way back" in that section). Between here and your yes, look at your mail now and then: a gate that could not start mails you after four
 tries. A restart for system updates is a day of its own.
 
 **5. SB3, with the step before Start and your numbers.** At the top of SB3 set `STARTSTEP='yes'`: SB3 then publishes
@@ -6951,9 +6952,11 @@ know none of these settings, and they answer only as the test name.
   Before you choose it, run LIVEAFTER (7.12) with this upload's rNN. If it does not end with `LIVEAFTER_DONE`, never
   go back, even after PAY_BACK: the invoice, the credit note and the refund stay in SmartBill, ANAF and NETOPIA,
   while our records of them would be gone. Fix forward, and ask.
-- **Settings activations on the release before** are refused after rbD-B (`SETTINGS_GATE_HELPER_DIFFERS`): the
-  gates keep this release's gate code, and the shared tools stay this release's. The release
-  before runs and its brakes work; a line-up change waits for the next upload of this code. Ask if one cannot wait.
+- **Settings activations on the release before** after rbD-B: when the upload ran piece 1, they are refused
+  (`SETTINGS_GATE_HELPER_DIFFERS`): the gates keep this release's gate code, and the shared tools stay this release's.
+  The release before runs and its brakes work; a line-up change waits for the next upload of this code. Ask if one
+  cannot wait. On the upload that removes the Amazon route the gate code did not change (no piece 1), so they work as
+  before: the tools in place ask only the gates the release before still has.
 - **rbD-B brings back the database only.** Key folders destroyed after DR3 stay destroyed: an account deleted since
   then comes back without its keys, like the unfinished sign-ups below. With publishing on, 5.9a says what it means
   for the public debates and their keys, and that the public library stays held until you release it.
@@ -7054,6 +7057,8 @@ that service.
 | bare `PREVIEW_API_STARTUP_REFUSED`, no stage line | launcher | a rule outside these locks, for example a stray key (`PRIVATE_COPY_OFFERED` in the file of a release from before private copies, 5.12, or a value other than `true` or `false`), or the payments line in local mode or on an older release; or a publication line the API's settings check refuses (for example `PUBLICATION_ENABLED=true` without `CONTENT_ENCRYPTION_ENABLED=true`, a key path missing, or a clean-up line equal to another login's line: PUBON checks these first) | put back the file you changed (PUBON and PUBOFF do it by themselves); ask |
 | `PREVIEW_EGRESS_REFUSED` | the egress proxy's own journal; the unit fails | a bad label in the drop-in, or both forms at once | PAY_UNDO; check the label |
 | `MODE_OTHER_ACCOUNT` | the egress proxy's journal | the mode question named another Quaderno account | PAY_EGRESS with the label of `live.lines` |
+| `PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID` | API and runner start | the files' preview configuration line holds a value this code does not take; in the upload that removes the Amazon route, the Amazon gate's socket (`bedrock_budget_socket`) or `bedrock` in `cache_member_gates`: BEDROCK_ENV did not run | in an upload: DR6AGAIN, then BEDROCK_ENV, then GATEREADY (it must end `GATEREADY_DONE`), then DR6; otherwise put back the file you changed; ask |
+| `PROVIDER_DISCOVERY_TARGET_SET_MISMATCH` | API and runner start | the files' model addresses are not exactly the register version's; in the upload that removes the Amazon route, Luna's Amazon address (`preview:gpt-6-luna`) is still in the new release's files: BEDROCK_ENV did not run | as above |
 | bare `PREVIEW_RUNNER_STARTUP_REFUSED` | launcher, runner | the runner file has no preview configuration, or no team and no asks line (`PREVIEW_RUNNER_TEAM_REQUIRED`, not printed by name); or a line the release does not know or a value its settings check refuses (`PRIVATE_COPY_OFFERED` in the file of a release from before private copies, or a value other than `true` or `false`, 5.12) | put back the runner file; ask |
 | `PREVIEW_TEAM_GATE_REFUSED` with `RUNNER_PREVIEW_OUTSIDER_CLAIM_LIVE` | runner's journal, then a bare refusal | a non-team debate still holds a live claim | wait a few minutes for the claim to lapse, then start the runner again (`systemctl start debateai-preview-runner@<label>`); ask if it refuses again |
 | `PREVIEW_TEAM_GATE_REFUSED` with `RUNNER_PREVIEW_TEAM_UNSET`, `RUNNER_PREVIEW_ACCOUNT_RULE_UNSET`, `RUNNER_STARTUP_BACKLOG_SATURATED` (more than 100 open jobs) or `RUNNER_PREVIEW_TEAM_REFUSAL_UNRECORDED` | runner's journal, then a bare refusal | the runner could not apply its start rule | ask |
