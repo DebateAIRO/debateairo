@@ -23,15 +23,26 @@ export type DigBriefState =
   | Readonly<{ kind: "READY"; brief: DigBrief; candidatePaths: readonly DigBriefCandidatePath[] | null; wordsRef: string | null }>
   /** No brief: the page offers the point's own words. */
   | Readonly<{ kind: "NONE" }>
-  /** The dig's own admission refused it: a public card someone is digging, or one already dug. Said at once; there is nothing to start. */
-  | Readonly<{ kind: "REFUSED"; code: "PUBLIC_DIG_CARD_DIGGING" | "PUBLIC_DIG_CARD_DUG" }>;
+  /**
+   * The dig's own admission refused it: a public card someone is digging, or one already dug; or, for a dig kept on the person's private
+   * copy, a refusal Start would give that dig too (the place changed after the copy was made, the debate is under review, too deep, not a
+   * paid plan). Said at once; there is nothing to start.
+   */
+  | Readonly<{ kind: "REFUSED"; code: DigBriefRefusal }>;
+
+/** The refusals of the brief's route that Start would give the same dig, so the page says them before anything is spent. */
+export const DIG_BRIEF_REFUSALS = Object.freeze(["PUBLIC_DIG_CARD_DIGGING", "PUBLIC_DIG_CARD_DUG", "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_DEBATE_HIDDEN",
+  "KEEP_PRIVATE_TOO_DEEP", "KEEP_PRIVATE_NEEDS_PAID_PLAN"] as const);
+export type DigBriefRefusal = (typeof DIG_BRIEF_REFUSALS)[number];
+const isDigBriefRefusal = (code: string | null): code is DigBriefRefusal => code !== null && (DIG_BRIEF_REFUSALS as readonly string[]).includes(code);
 
 const WAITING: DigBriefState = Object.freeze({ kind: "WAITING" });
 const NONE: DigBriefState = Object.freeze({ kind: "NONE" });
 
 /**
- * One brief read, bounded by DIG_BRIEF_PAGE_WAIT_MS. A card someone is digging or has dug is REFUSED (the dig would be refused too); any
- * other refusal, failure or wait past the bound is NONE.
+ * One brief read, bounded by DIG_BRIEF_PAGE_WAIT_MS. A card someone is digging or has dug, and a dig on the private copy that Start would
+ * refuse for good (DIG_BRIEF_REFUSALS), is REFUSED (the dig would be refused too); any other refusal (one that may pass, as "try again"),
+ * failure or wait past the bound is NONE.
  */
 export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal,
   read: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse> = (asked, stop) => contractClient.digBrief(asked, stop)): Promise<DigBriefState> {
@@ -59,8 +70,7 @@ export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal
     return answer?.source === "AI" ? Object.freeze({ kind: "READY", brief: answer.brief, candidatePaths: answer.candidate_paths ?? null,
       wordsRef: answer.words_ref ?? null }) : NONE;
   } catch (failure) {
-    if (failure instanceof ContractHttpError && failure.status === 409
-      && (failure.serverCode === "PUBLIC_DIG_CARD_DIGGING" || failure.serverCode === "PUBLIC_DIG_CARD_DUG")) {
+    if (failure instanceof ContractHttpError && (failure.status === 409 || failure.status === 403) && isDigBriefRefusal(failure.serverCode)) {
       return Object.freeze({ kind: "REFUSED", code: failure.serverCode });
     }
     return NONE;

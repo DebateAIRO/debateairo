@@ -57,7 +57,7 @@ import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { privateCopyHref } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
-import { COPY_RUNS, createPrivateCopyMock, type PrivateCopyScene } from "../../tools/v4-mock-api/private-copy-seed.js";
+import { COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, type PrivateCopyScene } from "../../tools/v4-mock-api/private-copy-seed.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -161,9 +161,14 @@ describe("the box \"Keep this dig private\" on the public page's Dig press", () 
     await click(digOpen());
     expect(keep().checked).toBe(false);
     expect(panel().querySelector("[data-public-dig-terms]")).not.toBeNull();
-    // The offer is read once for the page; the brief on the public page is asked as before.
+    // The offer is read once for the page; the brief on the public page is asked as before, and asked again as the copy's while the box is
+    // ticked (the dig then goes on the copy, whose brief is the only one Start takes for it), then as the page's once it is unticked.
     expect(lane.offer).toHaveBeenCalledTimes(1);
-    expect(lane.digBrief).toHaveBeenCalled();
+    expect(lane.digBrief.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true },
+      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true },
+      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true }
+    ]);
   });
 
   it("ticked: Start sends the page's dig with keep_private, takes the person to their copy, and keeps no public dig card", async () => {
@@ -374,8 +379,9 @@ describe("the copy's page", () => {
     expect(panel().querySelector("[data-public-dig-terms]")).toBeNull();
     expect(panel().querySelector("[data-public-will-be]")).toBeNull();
     expect(lane.offer).not.toHaveBeenCalled();
-    // No brief is asked from the copy: the public page's brief route reads the public text, never the copy's.
-    expect(lane.digBrief).not.toHaveBeenCalled();
+    // The copy's own brief is asked: marked as for the copy, so the server writes it from the copy's text and signs it for the copy.
+    expect(lane.digBrief.mock.calls.map((call) => (call as unknown[])[0])).toEqual([{ public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true,
+      reads_words_ref: true }]);
     expect(panel().querySelector("[data-dig-brief-start]")).not.toBeNull();
   });
 
@@ -408,8 +414,55 @@ describe("the copy's page", () => {
     // The page reads the copy again after each Start, and stays.
     expect(client.readPrivateCopy.mock.calls.length).toBeGreaterThanOrEqual(4);
     expect(lane.push).not.toHaveBeenCalled();
-    // No brief was asked from any place of the copy.
-    expect(lane.digBrief).not.toHaveBeenCalled();
+    // Each place's brief was the copy's: on the debate's own path, on the public dig's path (named by that public dig), and under the person's
+    // private finding (named by that dig's own row on the copy). None was ever asked as the public page's.
+    expect(lane.digBrief.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true },
+      { public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns", keep_private: true, reads_words_ref: true },
+      { public_ref: PUBLIC_REF, dig_ref: COPY_DIG_REFS.under, place: "path:p-stops", keep_private: true, reads_words_ref: true }
+    ]);
+  });
+
+  it("the copy's brief: shown in the Dig press as on any page, and its signed lines go with the dig, which is still never public", async () => {
+    vi.useFakeTimers();
+    const brief = { goal_question: "Which night routes would people actually ride?", candidates: ["The hospital route", "The station route"],
+      done_when: "Each route has a reason it would or would not be ridden.", already_found: [], questions: [], needs_facts: false,
+      note_for_debaters: "Weigh the two routes against each other." };
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief, words_ref: "copy-brief-words.signed" }));
+    await copyPage("ONE_DIG");
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    expect(panel().querySelector("[data-dig-brief-goal]")!.textContent).toBe(brief.goal_question);
+    await click(startButton());
+    await undoRunsOut();
+    const [question, , kind, parent, , , startLane] = lane.submit.mock.calls[0] as unknown[];
+    expect(kind).toBe("dig");
+    expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["path:p-fares"], mode: "quick", keep_private: true });
+    expect(String(question)).toContain(brief.goal_question);
+    expect(startLane).toMatchObject({ digBriefRef: "copy-brief-words.signed" });
+  });
+
+  it("a copy's brief Start would refuse (the place changed after the copy was made): said at once in Start's own words, and nothing can start", async () => {
+    lane.digBrief = vi.fn(async (): Promise<unknown> => {
+      throw new ContractHttpError("CONFLICT" as never, 409, "KEEP_PRIVATE_PLACE_NEWER", "KEEP_PRIVATE_PLACE_NEWER");
+    });
+    await copyPage("ONE_DIG");
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    expect(panel().querySelector("[data-dig-brief-refused]")!.textContent).toBe(V4["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_NEWER"]);
+    expect(panel().querySelector("[data-dig-brief-start]")).toBeNull();
+    expect(lane.submit).not.toHaveBeenCalled();
+  });
+
+  it("a copy's brief that could not be made just now: no brief, and the point's own words to dig with, as on any page", async () => {
+    lane.digBrief = vi.fn(async (): Promise<unknown> => {
+      throw new ContractHttpError("UNAVAILABLE" as never, 503, "PRIVATE_COPY_UNAVAILABLE", "PRIVATE_COPY_UNAVAILABLE");
+    });
+    await copyPage("ONE_DIG");
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    expect(panel().querySelector("[data-dig-brief-none]")).not.toBeNull();
+    expect(panel().querySelector("[data-dig-brief-start]")).not.toBeNull();
   });
 
   it("a dig still running: the line under the mark, its state where it was dug, and Delete says to wait", async () => {

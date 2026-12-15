@@ -4,12 +4,14 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ClarifyQuestion, DigBriefRequest, DigBriefResponse, PurposeAnswer } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
-import { candidateStartPaths, useDigBrief } from "@/lib/v4/digBrief";
+import { candidateStartPaths, useDigBrief, type DigBriefRefusal } from "@/lib/v4/digBrief";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
 /** The sentence for a brief the dig's own admission refused: a card someone is digging, or one already dug. */
-function refusalKey(code: "PUBLIC_DIG_CARD_DIGGING" | "PUBLIC_DIG_CARD_DUG", where: "MAP" | "PUBLIC"): string {
+function refusalKey(code: DigBriefRefusal, where: "MAP" | "PUBLIC"): string {
+  // A dig on the private copy that Start would refuse: the sentence Start's refusal of it is said in.
+  if (code !== "PUBLIC_DIG_CARD_DIGGING" && code !== "PUBLIC_DIG_CARD_DUG") return `v4.privateCopy.refused.${code}`;
   if (where === "MAP") return code === "PUBLIC_DIG_CARD_DIGGING" ? "v4.nest.publicCardDigging" : "v4.nest.publicCardDug";
   return code === "PUBLIC_DIG_CARD_DIGGING" ? "v4.public.refusal.cardDigging" : "v4.public.refusal.cardDug";
 }

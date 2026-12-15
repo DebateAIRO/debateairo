@@ -484,8 +484,12 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   // debate's own, or a dig's). The box shows its brief, as the owner's map does, and the dig starts from the brief's Start; the person's own
   // views (and a path's suggestions) are welcome, never required.
   const place = path.card?.place ?? path.point?.place ?? `path:${path.ref}`;
-  // The brief of a dig on this public page: its signed lines are asked for, so the check can tell the ones the person kept.
-  const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place, reads_words_ref: true as const };
+  // The brief of a dig on this public page: its signed lines are asked for, so the check can tell the ones the person kept. A dig that goes on
+  // the person's private copy (inside the copy always, on the public page with the box ticked) asks the copy's brief: written from the copy's
+  // own text of the place (one of their own digs' places included, named by its row on the copy), checked as Start checks that dig, and
+  // signed for the copy, which is the only brief Start takes for a dig on it. Ticking or unticking the box asks again.
+  const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place,
+    ...(goesPrivate ? { keep_private: true as const } : {}), reads_words_ref: true as const };
   const start = (brief?: DigBriefChoice): void => {
     if (locked || checking) return;
     setRefusal(null);
@@ -634,8 +638,7 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           </p>
         ) : null}
         {/* public-d3 A / journey-f8: the share, with its period named once, beside the brief's Start where the room read says one. */}
-        {/* Inside the copy no brief is asked: the public page's brief route reads the public text, never the copy's. */}
-        <V4DigBrief request={briefRequest} asks={copy === null} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
+        <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
           {...(actions.digBriefWide === undefined ? {} : { wide: actions.digBriefWide(picked, mode) })}
           blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
           {...(questionOffer === null ? {} : { questionOffer })}

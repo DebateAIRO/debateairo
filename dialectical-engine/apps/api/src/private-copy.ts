@@ -37,6 +37,11 @@ import type { PublicPageAsOf } from "./publications.js";
  * as a public dig reads it; for a later dig, the public page as it was at the copy's moment (its changes up to the newest one the copy rests
  * on, the reports recorded by then, today's review corrections) with the copy's own rows on top (each opened under the key of the dig that
  * wrote it, in the shape the page keeps its own copies in). Nothing of the copy is ever sealed under the publication's key or stored apart.
+ *
+ * A dig's brief inside the copy (POST /v1/asks/dig-brief with `keep_private`): the place is checked as Start would check that dig, the
+ * reservation's own checks asked read only (0272, `privateCopyCheck`), and the brief is written from the copy as its page reads it
+ * (`privateCopyDebateFrom`), so what a team review hid from the copy never reaches the brief's AI. It is signed for the copy
+ * (`privateCopyBriefScopeOf`), and Start takes only such a brief for a dig on a live copy.
  */
 
 /** The server's switch and the readers and doors a dig on the copy needs at Start. */
@@ -49,6 +54,8 @@ export type PrivateCopyPorts = Readonly<{
   digOfRun: (runId: string) => Promise<PrivateCopyDig | null>;
   copies: Readonly<{
     reserveDig: PostgresHeldCopyRepository["reserveDig"];
+    /** 0272: the reservation's checks, read only, for a dig's brief inside the copy. Absent: such a brief is answered as a check that failed. */
+    checkDig?: PostgresHeldCopyRepository["checkDig"];
     joinReserved: PostgresHeldCopyRepository["joinReserved"];
     releaseReservation: PostgresHeldCopyRepository["releaseReservation"];
     recordPicks: PostgresHeldCopyRepository["recordPicks"];
@@ -123,7 +130,7 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
       return dig === null ? null : Object.freeze({ owner_ref: dig.owner_ref, publication_ref: dig.publication_ref, dig_level: dig.dig_level, state: dig.state,
         deleted: dig.deleted, hidden_by_review: dig.hidden_by_review === true });
     },
-    copies: Object.freeze({ reserveDig: copies.reserveDig.bind(copies), joinReserved: copies.joinReserved.bind(copies),
+    copies: Object.freeze({ reserveDig: copies.reserveDig.bind(copies), checkDig: copies.checkDig.bind(copies), joinReserved: copies.joinReserved.bind(copies),
       releaseReservation: copies.releaseReservation.bind(copies), recordPicks: copies.recordPicks.bind(copies),
       recordMaterial: copies.recordMaterial.bind(copies), recordFreshMaterial: copies.recordFreshMaterial.bind(copies),
       readOwnNewestMaterial: copies.readOwnNewestMaterial.bind(copies), confirmMaterial: copies.confirmMaterial.bind(copies),
@@ -256,13 +263,39 @@ export async function privateCopyReserve(ports: PrivateCopyPorts, input: Readonl
     return Object.freeze({ kind: "REFUSED" as const, answer: privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE") });
   }
   if (reserved.outcome === "RESERVED" && reserved.reservationId !== null) return Object.freeze({ kind: "RESERVED" as const, reservationId: reserved.reservationId });
-  const code: PrivateCopyRefusal | null = reserved.outcome === "HIDDEN" ? "KEEP_PRIVATE_DEBATE_HIDDEN" : reserved.outcome === "NEWER_THAN_COPY" ? "KEEP_PRIVATE_PLACE_NEWER"
-    : reserved.outcome === "TOO_DEEP" ? "KEEP_PRIVATE_TOO_DEEP"
+  return Object.freeze({ kind: "REFUSED" as const, answer: placeRefusedAnswer(reserved.outcome) });
+}
+
+/** How Start answers a place the copy's reservation (or its read-only check, 0272) refuses: the same answer from either. */
+function placeRefusedAnswer(outcome: string): PrivateCopyRefusedAt {
+  const code: PrivateCopyRefusal | null = outcome === "HIDDEN" ? "KEEP_PRIVATE_DEBATE_HIDDEN" : outcome === "NEWER_THAN_COPY" ? "KEEP_PRIVATE_PLACE_NEWER"
+    : outcome === "TOO_DEEP" ? "KEEP_PRIVATE_TOO_DEEP"
     // A dig under one of the person's own digs a team review hid (HIDDEN_BY_REVIEW): the page never shows that dig, so its place is not
     // found, as for a parent that is unknown; nothing was reserved.
-    : reserved.outcome === "NOT_PUBLIC" || reserved.outcome === "PARENT_UNKNOWN" || reserved.outcome === "HIDDEN_BY_REVIEW" ? null
+    : outcome === "NOT_PUBLIC" || outcome === "PARENT_UNKNOWN" || outcome === "HIDDEN_BY_REVIEW" ? null
     : "PRIVATE_COPY_UNAVAILABLE";
-  return Object.freeze({ kind: "REFUSED" as const, answer: code === null ? Object.freeze({ status: 404 as const, body: { error: "RUN_NOT_FOUND" } }) : privateCopyRefusedAnswer(code) });
+  return code === null ? Object.freeze({ status: 404 as const, body: { error: "RUN_NOT_FOUND" } }) : privateCopyRefusedAnswer(code);
+}
+
+type PrivateCopyRefusedAt = Readonly<{ status: 400 | 403 | 404 | 409 | 503; body: Readonly<Record<string, unknown>> }>;
+
+/**
+ * Whether a dig could go on the person's copy at this place, as Start's reservation would decide it now, with nothing reserved (0272's read-
+ * only check): for a dig's brief, so no brief is written for a dig Start would refuse. A refusal is Start's own answer for it; a check
+ * that cannot be made (or a site whose ports have none) is "try again" (503), as a reservation that cannot be made is.
+ */
+export async function privateCopyCheck(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; publicationRef: string; parentRunId: string;
+  parentRef: string | null; positionRef: string }>): Promise<Readonly<{ kind: "ALLOWED" }> | Readonly<{ kind: "REFUSED"; answer: PrivateCopyRefusedAt }>> {
+  const check = ports.copies.checkDig;
+  let checked: Awaited<ReturnType<NonNullable<typeof check>>>;
+  try {
+    if (check === undefined) throw new Error("PRIVATE_COPY_CHECK_ABSENT");
+    checked = await check(input);
+  } catch {
+    return Object.freeze({ kind: "REFUSED" as const, answer: privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE") });
+  }
+  return checked.outcome === "ALLOWED" ? Object.freeze({ kind: "ALLOWED" as const })
+    : Object.freeze({ kind: "REFUSED" as const, answer: placeRefusedAnswer(checked.outcome) });
 }
 
 /** For a dig under a place the person's own private dig found: the copy is open and the level is within the limit. */
@@ -617,15 +650,51 @@ export async function privateCopyListOf(ports: PrivateCopyPorts, ownerRef: strin
  */
 export async function privateCopyDebateOf(ports: PrivateCopyPorts, ownerRef: string, publicationRef: string):
   Promise<Readonly<{ kind: "DEBATE"; copy: OwnPrivateCopy; debate: PublicDebate; ownRefs: readonly string[] }> | Readonly<{ kind: "NOT_FOUND" | "UNDER_REVIEW" | "UNREAD" }>> {
-  const copy = await ports.copies.readOwnCopy(ownerRef, publicationRef);
+  return privateCopyDebateFrom(ports, await ports.copies.readOwnCopy(ownerRef, publicationRef));
+}
+
+/**
+ * The copy as a debate (`privateCopyDebateOf`), from the person's copy as already read (`readOwnCopy`). What a team review hid from the copy
+ * is in neither part: the public part is read with today's review corrections and rows taken off, and the copy's read leaves out the rows and
+ * main-answer versions of the digs a review hid (0269). The copy's page, a later dig's material and a dig's brief inside the copy all read it.
+ */
+export async function privateCopyDebateFrom(ports: PrivateCopyPorts, copy: OwnHeldCopy | null):
+  Promise<Readonly<{ kind: "DEBATE"; copy: OwnPrivateCopy; debate: PublicDebate; ownRefs: readonly string[] }> | Readonly<{ kind: "NOT_FOUND" | "UNDER_REVIEW" | "UNREAD" }>> {
   const facts = ownPrivateCopyOf(copy);
   if (copy === null || facts === null) return Object.freeze({ kind: "NOT_FOUND" as const });
   if (copy.state === "UNDER_REVIEW") return Object.freeze({ kind: "UNDER_REVIEW" as const });
   const rows = await privateCopyRowsOf(ports.pool, copy);
-  const debate = await ports.readPublicDebateAsOf(publicationRef, asOfOf(copy), rows);
+  const debate = await ports.readPublicDebateAsOf(copy.publication_ref, asOfOf(copy), rows);
   // The copy's own path rows, by the reference the debate names them with: the page says they are the person's private digs.
   const ownRefs = Object.freeze(rows.filter((row) => row.update.kind === "PATH").map((row) => row.update.update_id));
   return debate === null ? Object.freeze({ kind: "UNREAD" as const }) : Object.freeze({ kind: "DEBATE" as const, copy: facts, debate, ownRefs });
+}
+
+/**
+ * The copy a dig's brief is signed for (./start-step/signing.ts): which copy, its version and the page change it rests on. A brief signed for
+ * one copy at one moment vouches for a dig of that copy at that moment only: never for a public dig, never for another copy of the same
+ * page (the person's earlier one, deleted), never after the copy moved to another moment.
+ */
+export type PrivateCopyBriefScope = Readonly<{ copyId: string; version: number; restsOnSeq: number }>;
+export const privateCopyBriefScopeOf = (copy: Pick<OwnHeldCopy, "copy_id" | "version" | "rests_on_seq">): PrivateCopyBriefScope =>
+  Object.freeze({ copyId: copy.copy_id.toLowerCase(), version: copy.version, restsOnSeq: copy.rests_on_seq });
+
+/**
+ * The person's own private dig whose rewrite a place of the copy names (`dig_ref`, the copy's own row the page names its paths under): its
+ * run, as the copy's read gives it, while its rewrite is written and no review hid it; null for any other reference (a public dig's).
+ */
+export function privateCopyOwnDigOf(copy: OwnHeldCopy, digRef: string): Readonly<{ runId: string; digLevel: number }> | null {
+  const row = copy.line.find((entry) => entry.kind === "DIG" && written(entry.state) && entry.update_id.toLowerCase() === digRef.toLowerCase());
+  const dig = row === undefined ? undefined : copy.digs.find((one) => one.dig_run_id.toLowerCase() === row.run_id.toLowerCase());
+  return dig === undefined || dig.hidden_by_review === true ? null : Object.freeze({ runId: dig.dig_run_id, digLevel: dig.dig_level });
+}
+
+/** The reference of the person's own private dig's written rewrite on the copy (the place the page names its paths under); null when none shows. */
+export function privateCopyOwnRowOf(copy: OwnHeldCopy, runId: string): string | null {
+  const dig = copy.digs.find((one) => one.dig_run_id.toLowerCase() === runId.toLowerCase());
+  if (dig === undefined || dig.hidden_by_review === true) return null;
+  // The newest written one, as the copy's page names the dig's place (`digPlacesOf`).
+  return copy.line.filter((entry) => entry.kind === "DIG" && written(entry.state) && entry.run_id.toLowerCase() === runId.toLowerCase()).at(-1)?.update_id ?? null;
 }
 
 /** What a dig's AIs read, the words only: the material with its keys in order and without the moment it was built (`as_of`). */

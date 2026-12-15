@@ -46,7 +46,10 @@ export type StartRefCheck = Readonly<{ ownerScope: string; questionLine: string 
  * brief's route for one path of its own (the debate the dig digs and the point dug; its members' hash is `startBriefCandidateHash`).
  */
 export type StartCombineContext = Readonly<{ kind: "MENU"; menuId: string } | { kind: "DIG"; parentRunId: string }
-  | { kind: "BRIEF"; parentRunId: string; place: string }>;
+  | { kind: "BRIEF"; parentRunId: string; place: string }
+  // A brief written from the person's private copy of a public debate: the copy, its version and the page change it rests on beside the
+  // debate and point, so its candidates never verify for a public dig, and a public brief's never for a dig on the copy.
+  | { kind: "BRIEF_COPY"; parentRunId: string; place: string; publicationRef: string; copyId: string; version: number; restsOnSeq: number }>;
 
 type Kind = "CHECK" | "LIST" | "MENU" | "COMBINE";
 type LockWithoutOriginal = Omit<QuestionLanguageLock, "originalQuestionLine">;
@@ -343,13 +346,21 @@ export function verifyStartMergeRequest(key: StartStepKey, input: Readonly<{
 }
 
 /**
+ * The person's private copy of a public debate a dig brief was written from: which copy, its version and the page change it rests on.
+ */
+export type BriefCopyScope = Readonly<{ copyId: string; version: number; restsOnSeq: number }>;
+
+/**
  * The debate and point a dig brief was written for: what its own lines are signed with, beside the person. `publicationRef`: the public
  * page the debate was on when the brief was written (null: it was private), so a brief written for a private debate never vouches for a
- * dig of it once it is public.
+ * dig of it once it is public. `copy`: the brief was written from the person's private copy of that page (absent: from the page itself or
+ * the person's own debate), so a copy's brief never vouches for a public dig, and a public brief never for a dig on the copy.
  */
-export type BriefWordsBinding = Readonly<{ ownerScope: string; parentRunId: string; place: string; publicationRef: string | null }>;
+export type BriefWordsBinding = Readonly<{ ownerScope: string; parentRunId: string; place: string; publicationRef: string | null; copy?: BriefCopyScope }>;
+// A brief of no copy keeps the bytes it always had, so a reference signed before copies existed still verifies.
 const briefWordsContext = (b: BriefWordsBinding): string =>
-  startCanonicalJson({ kind: "BRIEF_WORDS", parentRunId: b.parentRunId, place: b.place, publicationRef: b.publicationRef });
+  startCanonicalJson({ kind: "BRIEF_WORDS", parentRunId: b.parentRunId, place: b.place, publicationRef: b.publicationRef,
+    ...(b.copy === undefined ? {} : { copy: { copyId: b.copy.copyId, version: b.copy.version, restsOnSeq: b.copy.restsOnSeq } }) });
 /** One line's hash, as a brief's lines are signed and compared: its words exactly, nothing closed up. */
 export const briefLineHash = (line: string): string => sha(`brief-line:${line}`).slice(0, 32);
 /**
@@ -367,6 +378,9 @@ const BRIEF_WORDS_CLOCK_SKEW_MS = 5 * 60_000;
  * tell a line of the question that is the brief's word for word (an AI's, which the person left as it was) from one the person wrote.
  */
 export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines: readonly string[], now: Date, slots?: DigBriefSlotLines): string {
+  // A brief written from a private copy never carries its lines by place: a dig on a copy may hold earlier private text, so nothing it
+  // signs may ever vouch that nothing was typed.
+  if (b.copy !== undefined && slots !== undefined) throw new TypeError("BRIEF_COPY_SLOTS");
   const hashes = [...new Set(lines.map(briefLineHash))];
   const payload: BriefWordsPayload = { v: 1, t: "BRIEF_WORDS", o: ownerOf(b.ownerScope), c: briefWordsContext(b), h: sha(hashes.join(",")), w: hashes,
     a: now.getTime(), ...(slots === undefined ? {} : { s: { g: briefLineHash(slots.goal), n: slots.notes.map(briefLineHash),
@@ -389,10 +403,10 @@ export const briefCandidatesHash = (candidates: readonly string[]): string => br
 
 /**
  * The slots a brief's reference carries, when it is this key's, of this person, debate, point and page, signed within its lifetime, and
- * written from the public page; null for anything else. Never throws.
+ * written from the public page; null for anything else, and always for a dig on a private copy (`b.copy`). Never throws.
  */
 export function digBriefSlotsOf(key: StartStepKey, b: BriefWordsBinding, ref: unknown, now: Date): DigBriefSlots | null {
-  if (digBriefLineHashes(key, b, ref, now) === null) return null;
+  if (b.copy !== undefined || digBriefLineHashes(key, b, ref, now) === null) return null;
   const slots = (payloadOf(key, ref) as BriefWordsPayload | null)?.s;
   if (!isRecord(slots) || !isText(slots.g) || !Array.isArray(slots.n) || !slots.n.every(isText) || !Array.isArray(slots.q)
     || !slots.q.every((offered) => Array.isArray(offered) && offered.every(isText)) || !isText(slots.c) || typeof slots.r !== "boolean") return null;

@@ -1652,10 +1652,16 @@ function V4Debate({
   // A dig of this debate once it is public: the brief's signed lines are asked for (and its refusal read text by text), so the check can tell
   // the lines the person kept from the ones they wrote. A private debate's digs ask for neither, as before.
   const digsGoPublic = publicStage?.kind === "PUBLIC";
+  // The author's dig with "Keep this dig private" ticked goes on their private copy of the public debate: it asks the copy's brief (written
+  // from the copy, checked as Start checks a dig kept private, signed for the copy), the only brief Start takes for a dig on the copy.
   const digBriefOf = useMemo(() => (servedRunId === null || !canDig ? undefined : (target: DigTarget): DigBriefRequest | null => {
     const place = briefPlaceOf(target);
-    return place === null ? null : { parent_run_id: servedRunId, place, ...(digsGoPublic ? { reads_words_ref: true as const } : {}) };
-  }), [servedRunId, canDig, digsGoPublic]);
+    if (place === null) return null;
+    if (keepPrivateOffered && publicRef !== null && privateTick === privateTickKeyOf(target)) {
+      return { public_ref: publicRef, place, keep_private: true as const, reads_words_ref: true as const };
+    }
+    return { parent_run_id: servedRunId, place, ...(digsGoPublic ? { reads_words_ref: true as const } : {}) };
+  }), [servedRunId, canDig, digsGoPublic, keepPrivateOffered, publicRef, privateTick]);
   // How wide in the brief: one path for each candidate, beside one path, each with its usual share as the room read for the dig gives it,
   // in the panel's own words. Only for a dig that names exactly the place the brief was asked for: the candidates are signed for that
   // place alone, so a dig naming more places could not send them.
