@@ -629,6 +629,21 @@ const structuralDeathSchema = z.object({
   max_cooldown_holds_per_run: z.number().int().positive()
 }).passthrough();
 
+/** The answer writer's and the answer checker's own sealed bounds: only their attempt counts are read here. */
+const structuralWriterSchema = z.object({
+  kind: z.literal("SYNTHESIZER_CALL_BOUND"),
+  maxAttempts: z.number().int().positive()
+}).passthrough();
+const structuralCheckerSchema = z.object({
+  kind: z.literal("EVALUATOR_CALL_BOUND"),
+  maxAttempts: z.number().int().positive()
+}).passthrough();
+
+/**
+ * The attempt terms of the structural ceiling, read from one settings version. `organMaxAttempts` is the attempts of
+ * one answer call: the larger of the answer writer's and the answer checker's own sealed bounds, the bounds those calls
+ * really run under. A version without either row is refused by the same code as a version without the judge's bound.
+ */
 export async function readStructuralCeilingPolicyInputs(pool: Pool, registerVersion: number): Promise<{
   readonly judgeMaxAttempts: number;
   readonly organMaxAttempts: number;
@@ -638,17 +653,22 @@ export async function readStructuralCeilingPolicyInputs(pool: Pool, registerVers
   const result = await pool.query<{ row_key: string; value_json: unknown }>(
     `SELECT row_key, value_json FROM register.register_row
      WHERE register_version=$1 AND row_key=ANY($2::text[])`,
-    [registerVersion, ["acceptanceOrganCostBounds", "runDeathPolicy"]]
+    [registerVersion, ["acceptanceOrganCostBounds", "runDeathPolicy", "synthesizerCallBound", "evaluatorCallBound"]]
   );
   const byKey = new Map(result.rows.map((row) => [row.row_key, row.value_json]));
   const bounds = structuralBoundSchema.safeParse(byKey.get("acceptanceOrganCostBounds"));
   const death = structuralDeathSchema.safeParse(byKey.get("runDeathPolicy"));
+  const writer = structuralWriterSchema.safeParse(byKey.get("synthesizerCallBound"));
+  const checker = structuralCheckerSchema.safeParse(byKey.get("evaluatorCallBound"));
   if (!bounds.success || !death.success) {
     throw new TypedDomainError("STRUCTURAL_CEILING_INPUTS_UNRESOLVED", "The engine attempt bounds or death policy are absent");
   }
+  if (!writer.success || !checker.success) {
+    throw new TypedDomainError("STRUCTURAL_CEILING_INPUTS_UNRESOLVED", "The answer writer's or checker's own bound is absent");
+  }
   return Object.freeze({
     judgeMaxAttempts: bounds.data.organs.JUDGE.maxAttempts,
-    organMaxAttempts: Math.max(bounds.data.organs.COMPOSER.maxAttempts, bounds.data.organs.CONFORMANCE.maxAttempts),
+    organMaxAttempts: Math.max(writer.data.maxAttempts, checker.data.maxAttempts),
     finalRetryAttempts: death.data.final_retry_attempts,
     maxCooldownHoldsPerRun: death.data.max_cooldown_holds_per_run
   });
