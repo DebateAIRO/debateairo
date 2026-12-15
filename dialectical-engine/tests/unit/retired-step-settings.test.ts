@@ -14,6 +14,7 @@
  * code, a row with one retired member and not the other. A version in the older form loads through the runner's own
  * per-version loader, so a late story or report pinned to an old version is refused for its real reason (the engine
  * seal), typed, and falls back to today's settings. The publish kits accept a base in the older form and write the new.
+ * The runner's settings file no longer carries the two retired steps' six limit lines: they are no keys of its shape.
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -52,6 +53,8 @@ import { buildPreviewSourceRowsV3, composePreviewSnapshotV3 } from "../../deploy
 import { DEVELOPMENT_ORGAN_COST_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
 import { loadRunnerVersionSettings, runVersionMapper, type RunnerSiteContext, type RunnerVersionReaders } from "../../apps/runner/src/run-settings.js";
 import { TEST_OWNER_LIMIT_ROWS } from "../support/hostedRegisterRows.js";
+import { parseRunnerEnvironment, RUNNER_ENVIRONMENT_KEYS } from "../../packages/register/src/runtime-environment.js";
+import { validRunnerEnvironmentFixture } from "../support/apiEnvironmentFixture.js";
 import { previewCallOutputTokens, readPreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { readDevelopmentRunnerPolicy } from "../../apps/runner/src/dev-runner-policy.js";
 import { developmentRunnerClaimMs } from "../../apps/runner/src/dev-runner-process.js";
@@ -477,5 +480,26 @@ describe("the publish kits: a base in the older form is accepted, and the new ve
     expect(plan.rows.find((row) => row.rowKey === "acceptanceOrganCostBounds")!.valueJsonText).toBe(NEW_FORM_TEXT);
     expect(plan.changedKeys).toContain("acceptanceOrganCostBounds");
     expect(organEntry(plan.delta)).toMatchObject({ change: "changed", oldValueJsonText: OLD_FORM_TEXT, newValueJsonText: NEW_FORM_TEXT });
+  });
+});
+
+describe("the runner's settings file: the retired steps' six limit lines are no keys of its shape", () => {
+  const RETIRED_KEYS = ["COMPOSER_MAX_ATTEMPTS", "COMPOSER_TOKEN_CEILING", "COMPOSER_DEADLINE_MS",
+    "CONFORMANCE_MAX_ATTEMPTS", "CONFORMANCE_TOKEN_CEILING", "CONFORMANCE_DEADLINE_MS"];
+
+  it("lists none of the six, and keeps the writer's and checker's two seal keys and the judge's three limits", () => {
+    const keys = [...RUNNER_ENVIRONMENT_KEYS.required, ...RUNNER_ENVIRONMENT_KEYS.optional];
+    for (const key of RETIRED_KEYS) expect(keys, key).not.toContain(key);
+    expect(RUNNER_ENVIRONMENT_KEYS.required).toEqual(expect.arrayContaining(["COMPOSER_CONTRACT_HASH", "CONFORMANCE_CONTRACT_HASH",
+      "JUDGE_MAX_ATTEMPTS", "JUDGE_TOKEN_CEILING", "JUDGE_DEADLINE_MS", "MAX_RECOMPOSE"]));
+  });
+
+  it("parses a runner's settings without the six lines; the process's own parser reads only its shape's keys", () => {
+    const parsed = parseRunnerEnvironment(validRunnerEnvironmentFixture());
+    expect(Object.keys(parsed).filter((key) => RETIRED_KEYS.includes(key))).toEqual([]);
+    // The process's parser never sees a key outside its shape; the launcher's key rule is what refuses a leftover line
+    // (tests/unit/preview-auth-dev-environment.test.ts).
+    const withLeftover = parseRunnerEnvironment({ ...validRunnerEnvironmentFixture(), COMPOSER_MAX_ATTEMPTS: "3" });
+    expect(Object.keys(withLeftover)).not.toContain("COMPOSER_MAX_ATTEMPTS");
   });
 });
