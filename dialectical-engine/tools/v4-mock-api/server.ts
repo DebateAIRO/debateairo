@@ -1527,7 +1527,7 @@ function startupCheck(): number {
   check("GET /v1/billing/subscription", C.BillingSubscriptionResponseSchema, billingSubscription());
   check("GET /v1/billing/invoices", C.BillingInvoicesResponseSchema, { invoices: [] });
   check("POST /v1/billing/subscription/withdraw", C.BillingWithdrawResponseSchema, { refund: "18.00", currency: "EUR" });
-  // The Owner's Gates tab (gates-seed.ts): the five example gates.
+  // The Owner's Gates tab (gates-seed.ts): the four example gates.
   check("GET /v1/admin/gates", C.GatesPageSchema, gatesPage());
   for (const country of ["DE", "RO", "US", "CA", "JP", "KR"] as const) {
     check(`GET /v1/billing/plans?country=${country}`, C.BillingPlansResponseSchema, withPurchase(billingPlans(country), true));

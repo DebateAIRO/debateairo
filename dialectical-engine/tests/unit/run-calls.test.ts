@@ -162,9 +162,11 @@ describe("a debate's totals", () => {
   it("counts each maker once, through the reviewed rows, the recorded reply's maker, or the ref itself", () => {
     const totals = runTotalsOf(rows({
       tries: [
-        // Two refs of one GLM model, and Luna on two gates: two makers.
+        // Two refs of one GLM model, and Luna: two makers.
         { actorRef: "preview:fixture-a", maker: null }, { actorRef: "preview:fixture-b", maker: "something else" },
-        { actorRef: "preview:gpt-6-luna", maker: null }, { actorRef: "preview:gpt-6-luna-nanogpt", maker: null },
+        { actorRef: "preview:gpt-6-luna-nanogpt", maker: null },
+        // The removed Amazon route's ref has no reviewed row any more: the maker its reply recorded counts (OpenAI again).
+        { actorRef: "preview:gpt-6-luna", maker: "OpenAI" },
         // A ref with no reviewed row: its maker as another try of it recorded it.
         { actorRef: "provider:hosted-x", maker: null }, { actorRef: "provider:hosted-x", maker: "Maker X" },
         // A ref nobody recorded a maker for stands for one maker of its own.

@@ -1,5 +1,5 @@
-// The practice reaches every model gate the settings name: DeepInfra and Anthropic always, NanoGPT (GPT-6 Luna) and
-// Amazon Bedrock when the line-up seats an AI there. A formats `--levels` run of every seated AI goes through the tool's
+// The practice reaches every model gate the settings name: DeepInfra and Anthropic always, NanoGPT (GPT-6 Luna) when
+// the line-up seats an AI there. A formats `--levels` run of every seated AI goes through the tool's
 // own entry point (runPractice) against the stand-in gates on local unix sockets (tests/support/preview-gate-stubs.ts),
 // with the app's real gate ports, guarded fetch, gateways and prompt builders: each stand-in sees that AI's own thinking
 // member and answer-limit member at the level asked, the report says the level each request REALLY carried and "not
@@ -31,7 +31,6 @@ const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const HAIKU = "claude-haiku-5-5";
 const LUNA = "openai/gpt-6-luna";
-const LUNA_ON_BEDROCK = "us.openai.gpt-6-luna";
 const PACK = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
 
 /** Every seated AI with every level on its own menu: the whole menu of each, once. */
@@ -42,10 +41,10 @@ const LEVELS: Readonly<Record<string, readonly string[]>> = Object.freeze({
 const levelsFlag = (levels: Readonly<Record<string, readonly string[]>>) =>
   Object.entries(levels).map(([model, list]) => `${model}=${list.join(",")}`).join(";");
 
-/** The settings' gate part as the server names it: every gate's socket, Bedrock's too though nothing is seated there. */
+/** The settings' gate part as the server names it: every model gate's socket. */
 const GATE = Object.freeze({ deployment: "v3-preview", requested_thinking_level: "high",
   budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock", anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock",
-  nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock", bedrock_budget_socket: "/run/debateai-v3-preview/bedrock-budget-v1.sock",
+  nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock",
   scope_id: "preview-practice-every-gate" });
 /** Today's line-up: the four DeepInfra and Anthropic AIs and GPT-6 Luna through NanoGPT. */
 const LINE_UP = Object.freeze({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK, MIMO, HAIKU, LUNA], thinking_levels: null });
@@ -90,11 +89,9 @@ async function scenario(extraGates: readonly StubExtraGate[], remaining?: Readon
   const status = join(folder, "status.json");
   const env: Record<string, string> = { PRACTICE_ACK: "spends-real-money", PRACTICE_DEEPINFRA_SOCKET: stubs.sockets.deepinfra,
     PRACTICE_ANTHROPIC_SOCKET: stubs.sockets.anthropic,
-    ...(stubs.sockets.nanogpt === undefined ? {} : { PRACTICE_NANOGPT_SOCKET: stubs.sockets.nanogpt }),
-    ...(stubs.sockets.bedrock === undefined ? {} : { PRACTICE_BEDROCK_SOCKET: stubs.sockets.bedrock }) };
+    ...(stubs.sockets.nanogpt === undefined ? {} : { PRACTICE_NANOGPT_SOCKET: stubs.sockets.nanogpt }) };
   const common = ["--settings", join(folder, "settings.env"), "--gate-status-deepinfra", status, "--gate-status-anthropic", status,
     ...(stubs.sockets.nanogpt === undefined ? [] : ["--gate-status-nanogpt", status]),
-    ...(stubs.sockets.bedrock === undefined ? [] : ["--gate-status-bedrock", status]),
     "--lanes", "PANEL", "--samples", "1", "--gap-ms", "0", "--out", out];
   return { stubs, env, common, out };
 }
@@ -126,11 +123,10 @@ describe("a --levels run with every seated AI, NanoGPT's included, against the s
     result = await practise([...run.common, "--line-up", join(folder, "line-up.json"), "--levels", levelsFlag(LEVELS)], run.env);
   }, 120_000);
 
-  it("passes, every job answered, and nothing reached the Bedrock gate, where nothing is seated", () => {
+  it("passes, every job answered, through the three gates its AIs are seated on", () => {
     expect(result.outcome.report).toMatchObject({ verdict: "PASS", exitCode: 0 });
     expect(run.stubs.requests.length).toBe(Object.values(LEVELS).flat().length);
     expect(run.stubs.requests.every((request) => request.answer === "OK" && request.kind === "PANEL")).toBe(true);
-    expect(run.stubs.sockets.bedrock).toBeUndefined();
     const report = JSON.parse(readFileSync(join(run.out, "report.json"), "utf8")) as { gates: Record<string, unknown> };
     expect(Object.keys(report.gates)).toEqual(["deepinfra", "anthropic", "nanogpt"]);
   });
@@ -243,8 +239,11 @@ describe("refused before any gate is asked", () => {
     const withoutStatus = run.common.filter((flag, index, all) => flag !== "--gate-status-nanogpt" && all[index - 1] !== "--gate-status-nanogpt");
     const noStatus = await practise([...withoutStatus, ...lineUp], run.env);
     expect(noStatus.logged.join("\n")).toContain("PRACTICE_FLAG_REQUIRED: --gate-status-nanogpt");
-    const stray = await practise([...run.common, ...lineUp, "--gate-status-bedrock", join(folder, "status.json")], run.env);
-    expect(stray.logged.join("\n")).toContain("PRACTICE_FLAG_VALUE_INVALID: --gate-status-bedrock (this run seats no AI on the bedrock gate)");
+    const stray = await practise([...run.common, ...lineUp, "--models", `${GLM},${HAIKU}`], run.env);
+    expect(stray.logged.join("\n")).toContain("PRACTICE_FLAG_VALUE_INVALID: --gate-status-nanogpt (this run seats no AI on the nanogpt gate)");
+    // The removed Amazon gate's status flag is no flag of the tool any more.
+    const removed = await practise([...run.common, ...lineUp, "--gate-status-bedrock", join(folder, "status.json")], run.env);
+    expect(removed.logged.join("\n")).toContain("PRACTICE_FLAG_UNKNOWN: --gate-status-bedrock");
     nothingAsked(run.stubs);
   });
 });
@@ -280,7 +279,7 @@ const BROKEN_PANEL = JSON.stringify({ steelman: { summary: "Panel member assessm
   evidence: { quality: 0, relevance: 0 }, context: { fit: 0, ambiguityFlags: [] }, fallacy: { severity: 1, fatalFlags: [] } });
 /** An answer check that leaves out its criteria: refused at a named member, every time. */
 const BROKEN_CHECK = JSON.stringify({ satisfied: true, objection: null });
-/** The answer-limit member a request carries (NanoGPT's and Bedrock's own name, or max_tokens). */
+/** The answer-limit member a request carries (NanoGPT's own name, or max_tokens). */
 const limitOf = (body: Readonly<Record<string, unknown>>): number => Number(body.max_completion_tokens ?? body.max_tokens);
 
 describe("the room printed before the run is a ceiling: a run whose every job uses all its sends stays within it", () => {
@@ -347,28 +346,6 @@ describe("a job's thinking is a whole figure or \"not reported\", never a part o
   }, 120_000);
 });
 
-describe("an AI seated on the Amazon Bedrock gate is reached through that gate", () => {
-  it("its socket and status are needed, and its requests carry its own members", async () => {
-    // An older settings form with the lists of AIs, the Bedrock row seated (no new version may seat it today).
-    writeFileSync(join(folder, "settings-bedrock.env"), settingsText({ ...GATE, free_model_ids: [GLM, DEEPSEEK],
-      premium_model_ids: [GLM, DEEPSEEK, HAIKU, LUNA_ON_BEDROCK] }));
-    const run = await scenario(["bedrock"]);
-    const argv = [...run.common.map((flag) => flag === join(folder, "settings.env") ? join(folder, "settings-bedrock.env") : flag),
-      "--models", `${LUNA_ON_BEDROCK},${HAIKU}`, "--levels", `${LUNA_ON_BEDROCK}=low,none`];
-    const { outcome } = await practise(argv, run.env);
-    expect(outcome.report).toMatchObject({ verdict: "PASS" });
-    const luna = run.stubs.requests.filter((request) => request.model === LUNA_ON_BEDROCK);
-    expect(luna.map((request) => request.provider)).toEqual(["bedrock", "bedrock"]);
-    expect(luna.map(levelSeen).sort()).toEqual(["low", "none"]);
-    for (const request of luna) {
-      expect(request.body).toHaveProperty("max_completion_tokens");
-      expect(request.body).not.toHaveProperty("max_tokens");
-    }
-    const report = JSON.parse(readFileSync(join(run.out, "report.json"), "utf8")) as { gates: Record<string, unknown> };
-    expect(Object.keys(report.gates)).toEqual(["deepinfra", "anthropic", "bedrock"]);
-  }, 120_000);
-});
-
 describe("the README's thinking-level commands", () => {
   const readme = readFileSync(new URL("../../tools/preview-practice/README.md", import.meta.url), "utf8").split("\n");
   const argvOf = (line: string): string[] => line.slice(line.indexOf("practice.ts ") + "practice.ts ".length).trim().split(/\s+/u)
@@ -404,7 +381,7 @@ describe("the pieces", () => {
   it("the level a request carried, read from its body as each gate's vendor reads it", () => {
     expect(practiceLevelSent("deepinfra", JSON.stringify({ model: GLM, reasoning_effort: "low" }))).toBe("low");
     expect(practiceLevelSent("nanogpt", JSON.stringify({ model: LUNA, reasoning_effort: "none" }))).toBe("none");
-    expect(practiceLevelSent("bedrock", JSON.stringify({ model: LUNA_ON_BEDROCK }))).toBe("default");
+    expect(practiceLevelSent("nanogpt", JSON.stringify({ model: LUNA }))).toBe("default");
     expect(practiceLevelSent("anthropic", JSON.stringify({ model: HAIKU, output_config: { effort: "medium" } }))).toBe("medium");
     expect(practiceLevelSent("anthropic", JSON.stringify({ model: HAIKU }))).toBe("default");
     // Anthropic carries no reasoning_effort: a stray one is not its level.
