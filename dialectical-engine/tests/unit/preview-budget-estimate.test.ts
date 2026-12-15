@@ -1697,12 +1697,12 @@ describe("each unfinished debate is held at its own register version's terms (si
     });
     return { pool: { query } as never, readsOf: (version: number) => reads.get(version) ?? 0, unfinishedParams };
   };
-  const registerRows = (writerCeiling: number) => Object.freeze({
+  const registerRows = (writerCeiling: number, checkerCeiling = 1024) => Object.freeze({
     synthesizerRoleRef: { kind: "SYNTHESIZER_ROLE_REF", providerRef: "preview:fixture-a", provisional: false },
     evaluatorRoleRef: { kind: "EVALUATOR_ROLE_REF", providerRef: "preview:fixture-b", provisional: false },
     evaluatorLoopMaxRounds: { kind: "EVALUATOR_LOOP_MAX_ROUNDS", maxRounds: 3 },
     synthesizerCallBound: { kind: "SYNTHESIZER_CALL_BOUND", maxAttempts: 3, tokenCeiling: writerCeiling, deadlineMs: 240_000 },
-    evaluatorCallBound: { kind: "EVALUATOR_CALL_BOUND", maxAttempts: 3, tokenCeiling: 1024, deadlineMs: 240_000 },
+    evaluatorCallBound: { kind: "EVALUATOR_CALL_BOUND", maxAttempts: 3, tokenCeiling: checkerCeiling, deadlineMs: 240_000 },
     acceptanceOrganCostBounds: { kind: "ACCEPTANCE_ORGAN_COST_BOUNDS", organs: {
       JUDGE: { maxAttempts: 3, tokenCeiling: 2048, deadlineMs: 180_000 },
       COMPOSER: { maxAttempts: 3, tokenCeiling: 512, deadlineMs: 60_000 },
@@ -1728,11 +1728,22 @@ describe("each unfinished debate is held at its own register version's terms (si
     expect(first).toEqual({
       roleModels: { answerWriter: GLM, answerChecker: GLM, storyteller: null, storyChecker: null },
       roleProviderRefs: ["preview:fixture-a", "preview:fixture-b"], storyRounds: 0,
-      callOutputTokens: previewCallOutputTokens(PREVIEW, { debate: [2048, 512, 512, 4096, 1024], story: null }), maxCooldownHoldsPerRun: 2
+      callOutputTokens: previewCallOutputTokens(PREVIEW, { debate: [2048, 4096, 1024], story: null }), maxCooldownHoldsPerRun: 2
     });
     expect((await settings.termsForVersion(17)).callOutputTokens)
-      .toEqual(previewCallOutputTokens(PREVIEW, { debate: [2048, 512, 512, 16_384, 1024], story: null }));
+      .toEqual(previewCallOutputTokens(PREVIEW, { debate: [2048, 16_384, 1024], story: null }));
     expect(first.callOutputTokens.debate).not.toBe(settings.callOutputTokens.debate);
+  });
+
+  it("prices every debate call at the largest of the judge's, the writer's and the checker's ceilings, when one is above the floor", async () => {
+    const debateTokens = async (writerCeiling: number, checkerCeiling: number) =>
+      (await readPreviewBudgetGateSettings(registerPool({ 17: registerRows(writerCeiling, checkerCeiling) }).pool, 17, PREVIEW, []))
+        .callOutputTokens.debate;
+    // The judge's 2,048 and the floor 8,192 are below both figures below, so the largest ceiling decides.
+    // The writer's the largest: 20,000 (the checker's 1,024).
+    expect(await debateTokens(20_000, 1024)).toBe(20_000);
+    // The checker's the largest: 24,576 (the writer's 16,384).
+    expect(await debateTokens(16_384, 24_576)).toBe(24_576);
   });
 
   it("a version that cannot be read is not kept, and a version that is not a positive whole number is refused", async () => {

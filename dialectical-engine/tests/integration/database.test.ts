@@ -206,8 +206,6 @@ const evaluatorSatisfied = (): string => JSON.stringify({
 const runnerSettings = (): WalkingSkeletonSettings => ({
   workerId: "runner:test-layer", claimMs: 10_000, claimMarginMs: 1_000,
   judgeBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
-  composerBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
-  conformanceBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
   providerRef: "provider:test-layer", maker: "test-layer", judgeContractHash: "contract:judge:test-layer",
   composerContractHash: "contract:composer:test-layer", conformanceContractHash: "contract:conformance:test-layer",
   propagationContractHash: "contract:propagation:test-layer", serveContractHash: "contract:serve:test-layer",
@@ -335,9 +333,9 @@ const runnerSettings = (): WalkingSkeletonSettings => ({
     evaluatorLoopMaxRounds: 3,
     identicalRoleRefs: true,
     // W10/F3: the two roles' OWN sealed bounds. Deliberately DISTINCT from
-    // `composerBound`/`conformanceBound` above and from each other, so the
-    // recorded-bound assertion can tell which one the call site actually used —
-    // a fixture that repeated the composer values would pass either way.
+    // `judgeBound` above (the values the retired steps' bounds had here too)
+    // and from each other, so the recorded-bound assertion can tell which one
+    // the call site actually used.
     //
     // They differ in `tokenCeiling` and NOT in `deadlineMs`, and that is
     // measured, not stylistic: the synthesis deadlines now enter the claim
@@ -4766,16 +4764,14 @@ describe("apps/runner — legal command lifecycle", () => {
       // callback and the third wire attempt did not exist, and a helper that
       // preserved the contract on its first call but not its second passed.
       // The bound is now the shipped one and the fixture drives all three.
-      // W10/3: the EVALUATOR's attempt budget is its OWN sealed row now, not
-      // CONFORMANCE's. Raising the retired organ's bound here drove nothing:
-      // the evaluator spent `evaluatorBound.maxAttempts` (1) and the run died
-      // on the first schema failure, so the second repair callback and the
-      // third wire attempt this fixture exists to drive never happened.
+      // The EVALUATOR's attempt budget is its OWN sealed row, so that
+      // is the bound raised here: at `evaluatorBound.maxAttempts` (1) the run
+      // died on the first schema failure, so the second repair callback and
+      // the third wire attempt this fixture exists to drive never happened.
       // Patch follow-up (2026-10-12): the second callback now happens only
       // after an unpatchable first answer — the first script above.
       const settings = {
         ...runnerSettings(),
-        conformanceBound: { ...runnerSettings().conformanceBound, maxAttempts: 3 },
         synthesisRolePolicy: {
           ...runnerSettings().synthesisRolePolicy,
           evaluatorBound: { ...runnerSettings().synthesisRolePolicy.evaluatorBound, maxAttempts: 3 }
@@ -4890,11 +4886,11 @@ describe("apps/runner — legal command lifecycle", () => {
    * call site can be redirected by a comment or an alias, and the only thing
    * that must fail is sending the wrong bound.
    *
-   * At the base the SYNTHESIZER was handed `composerBound` and the EVALUATOR
-   * `conformanceBound` — two organs T9 retired. In the development deployment
-   * that is 60_000ms against the JUDGE's 180_000; in this fixture it is the
-   * `{1, 256, 1_000}` pair, which is why the fixture seals two DISTINCT bounds:
-   * the assertion has to be able to tell which object arrived.
+   * The SYNTHESIZER was once handed the composer's bound and the EVALUATOR
+   * the conformance check's — two retired steps, whose bounds are no longer
+   * settings at all. In this fixture those bounds were `{1, 256, 1_000}`, the
+   * judge's, which is why the fixture seals two DISTINCT bounds: the assertion
+   * has to be able to tell which object arrived.
    */
   it("hands the SYNTHESIZER and EVALUATOR their own sealed bounds, not the retired organs'", async () => {
     const provider = await startProviderDouble([
@@ -4923,12 +4919,12 @@ describe("apps/runner — legal command lifecycle", () => {
       for (const [index, call] of synthesizerCalls.entries()) {
         expect(call.bound, `synthesizer attempt ${index}`)
           .toEqual(settings.synthesisRolePolicy.synthesizerBound);
-        expect(call.bound, `synthesizer attempt ${index}`).not.toEqual(settings.composerBound);
+        expect(call.bound, `synthesizer attempt ${index}`).not.toEqual(settings.judgeBound);
       }
       for (const [index, call] of evaluatorCalls.entries()) {
         expect(call.bound, `evaluator attempt ${index}`)
           .toEqual(settings.synthesisRolePolicy.evaluatorBound);
-        expect(call.bound, `evaluator attempt ${index}`).not.toEqual(settings.conformanceBound);
+        expect(call.bound, `evaluator attempt ${index}`).not.toEqual(settings.judgeBound);
       }
 
       // The contract hash names the OUTPUT contract (the composition and verdict
@@ -7892,10 +7888,7 @@ describe("TERM-01 rework 2 — the composer organ is told the ruled reasoning-an
       const settings = runnerSettings();
       const result = await runnerWithEndpoint(provider.endpoint, {
         ...settings,
-        // W10/3: the SYNTHESIZER's attempt budget is its own sealed row. The
-        // composer bound below is left raised because this fixture's subject is
-        // the composer CONTRACT text, and the two now travel separately.
-        composerBound: { ...settings.composerBound, maxAttempts: 2 },
+        // The SYNTHESIZER's attempt budget is its own sealed row.
         synthesisRolePolicy: {
           ...settings.synthesisRolePolicy,
           synthesizerBound: { ...settings.synthesisRolePolicy.synthesizerBound, maxAttempts: 2 }
