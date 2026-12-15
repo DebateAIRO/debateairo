@@ -2296,6 +2296,24 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     expect(named('AMAZON_OFF_UNITS')).toContain("systemctl reset-failed 'debateai-preview-bedrock-*' 2>/dev/null || true");
   });
 
+  it('A10 says what a changed gate file is, and that on this upload A2 lists none: no piece 1, no step 3a, no unit re-install', () => {
+    const a10 = sectionOf(guide, '### A10. Gate files').replace(/\s+/g, ' ');
+    for (const part of ['A gate file is a file a gate runs: the two gate files `packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes)',
+      'A guide (`*.md`), a lifecycle file (SB4 reviews those: `LIFE=yes`) and a file of the removed Amazon gate are not gate files',
+      'No file under `packages/providers/ops` is among them: none of them is a file the gates run. So on that upload: no piece 1, no README-nanogpt.md install step 3a and no unit re-install; GATES4 prints four `this release` lines at once.'])
+      expect(a10, part).toContain(part);
+    // Each file named as this upload's A2 line under deploy/preview-gate is a guide or a file of the removed gate.
+    const named = [...a10.slice(a10.indexOf('**On the upload that removes the Amazon route**')).matchAll(/`([^`]+)`/gu)].map(match => match[1]!)
+      .filter(name => name.endsWith('.md') || name.endsWith('.py') || name.includes('bedrock'));
+    expect(named.length).toBeGreaterThanOrEqual(5);
+    for (const name of named) expect(name.endsWith('.md') || /bedrock/u.test(name), name).toBe(true);
+    for (const name of ['bedrock_addresses.py', 'debateai-preview.target.d/50-bedrock-gate.conf'])
+      expect(existsSync(resolve(import.meta.dirname, '../../deploy/preview-gate/v3', name.includes('/') ? `systemd/${name}` : name)), name).toBe(false);
+    // The piece-1 rule points at the definition, here and in the owner's guide.
+    expect(flat).toContain('only when A2 listed a changed gate file (a file the gates run: A10, "What a changed gate file is"; not on the upload that removes the Amazon route)');
+    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('On the upload that removes the Amazon route A2 lists only guides, the removed Amazon gate\'s files and lifecycle files, none of them a file the gates run (`packages/providers/ops` is unchanged): no piece 1, no README-nanogpt.md step 3a, no unit re-install.');
+  });
+
   describe('AMAZON_OFF_UNITS and AMAZON_OFF_FOLDERS, run by bash on a made-up server', () => {
     const UNITS = ['debateai-preview-bedrock-budget.service', 'debateai-preview-bedrock-halt-watch.service', 'debateai-preview-bedrock-addresses.service',
       'debateai-preview-bedrock-halt-watch.timer', 'debateai-preview-bedrock-addresses.timer'];
@@ -3394,7 +3412,7 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
     expect(flat).toContain('The older build stays switched on for the debates admitted on a version that seats it.');
     // SB3 takes the file, and the other places that read the gates and the files point here.
     expect(guide).toContain('# "$ART/line-up.json" when LINEUP1017 wrote it (a seated model moved to its newer build)');
-    expect(guide.replace(/\s+/g, ' ')).toContain('(8 and `accepted 8` once DS1017_ENV has run, as on today\'s server');
+    expect(guide.replace(/\s+/g, ' ')).toContain('this release\'s start check of the addresses: accepted 8`, then `GATEREADY_DONE` (7 and `accepted 7` on a server whose files do not hold DeepSeek\'s -1017 row yet');
     expect(guide.replace(/\s+/g, ' ')).toContain('is deployed before the practice (SB2), on every installed gate at once');
   });
 

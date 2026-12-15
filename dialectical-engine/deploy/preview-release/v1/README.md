@@ -2116,6 +2116,18 @@ gate is redeployed first, as `deploy/preview-gate/v3/README.md` says, with the o
 so there was nothing to install. GATES4 checks all four installed gates instead (DeepInfra, Anthropic, Perplexity and
 NanoGPT: "The Amazon Bedrock gate: removed, and the steps every upload keeps").
 
+**What a changed gate file is.** A gate file is a file a gate runs: the two gate files
+`packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes),
+`deploy/preview-gate/v2/gate_watch.py` and the `*.py` checks under `deploy/preview-gate/v3` of an installed gate (install
+step 1 copies them into its folder), and an installed gate's unit file under `deploy/preview-gate/v3/systemd`. A guide
+(`*.md`), a lifecycle file (SB4 reviews those: `LIFE=yes`) and a file of the removed Amazon gate are not gate files,
+whatever A2's line "gate and lifecycle files changed (A10)" lists. **On the upload that removes the Amazon route** that
+line lists, under `deploy/preview-gate`, only guides and the removed gate's files: the removed gate's own guide,
+`README-nanogpt.md`, `README.md`, `bedrock_addresses.py`, the five `debateai-preview-bedrock-*` unit files and
+`debateai-preview.target.d/50-bedrock-gate.conf`; and lifecycle files under `deploy/preview-lifecycle`. No file under
+`packages/providers/ops` is among them: none of them is a file the gates run. So on that upload: no piece 1, no
+README-nanogpt.md install step 3a and no unit re-install; GATES4 prints four `this release` lines at once.
+
 ### The practice (on the Mac; owner rule: before every upload)
 
 Follow `tools/preview-practice/README.md`, "Practising the hosted preview" and its steps S-0 to S-7. Practise on
@@ -3415,7 +3427,9 @@ In the order the upload meets them:
 Piece 1 restarts gates and runs `activate`, so it never runs inside an upload's window from SB3 to the end of the
 switch (SB13; on the drained path, DR6), where only the brakes may run (`deploy/preview-auth-dev/v1/MAIN-SITE.md`,
 "The order rules"). The gate files did not change with this release (the gate program keeps its Amazon profile byte
-for byte, so no gate is redeployed for this change): GATES4 then prints four `this release` lines at once.
+for byte, so no gate is redeployed for this change): A2 lists only guides, the removed gate's files and lifecycle
+files, none of them a file the gates run (A10, "What a changed gate file is"), so there is no piece 1, and GATES4 then
+prints four `this release` lines at once.
 
 **Before SB2, on the Mac: NanoGPT's Luna address in the practice's settings (LUNAROW).** S-2 copies `settings.env`
 from the shared `runner.env` and `api.env`, which no release has read since the transition (each release reads its own
@@ -3499,8 +3513,9 @@ What to expect: three lines `<gate>: start checks ok; state active; in flight 0;
 then `GATESBEFORE_DONE`. Nothing has changed. A calls-in-flight count above 0 means a debate runs: wait for a quieter
 moment and run it again. Any other gate named on the last line: no piece 1 yet.
 
-**Piece 1, after SB2 and before SB3, only when A2 listed a changed gate file: every installed gate on this release's
-gate code.** It needs the owner's yes and a quiet hour: each gate's `status` shows `in_flight` 0. Open one root shell
+**Piece 1, after SB2 and before SB3, only when A2 listed a changed gate file (a file the gates run: A10, "What a
+changed gate file is"; not on the upload that removes the Amazon route): every installed gate on this release's gate
+code.** It needs the owner's yes and a quiet hour: each gate's `status` shows `in_flight` 0. Open one root shell
 (`sudo -i`) and keep it for the whole piece. Paste each block into it in turn: a later block reads a value, such as
 `R`, that an earlier block set. (These blocks are not scripts of MAIN-SITE.md's form.) For the DeepInfra, Anthropic,
 Perplexity and NanoGPT gates, one after the other: `deploy/preview-gate/v3/README.md`, "Redeploy (2026-10-12)", steps 1
@@ -3959,7 +3974,7 @@ its `R ok` line must print. Step 4 changes only the GO's two hashes (`ONLY_HASHE
 its calls at once, and no limit changes. Step 6's `activate` must show `"provider": "<this gate>"`, `"state":
 "active"` and `"window_open": true`. A NanoGPT gate with no key is redeployed the same way; its `activate` opens its
 window for another 31 days. Re-install the units (README-nanogpt.md, install step 3a) only when A2 also lists
-a changed unit file under `deploy/preview-gate/v3/systemd`. Then GATES4 ("The Amazon Bedrock gate: removed, and the
+a changed unit file of an installed gate under `deploy/preview-gate/v3/systemd` (the removed Amazon gate's files are none). Then GATES4 ("The Amazon Bedrock gate: removed, and the
 steps every upload keeps") must print four lines `gate code this release; state active` and `GATES4_DONE`. From the first redeploy
 until the switch, the running release's own settings activations are refused (`SETTINGS_GATE_HELPER_DIFFERS`): nobody
 activates settings in that time. The running release keeps serving on the new code: the change only adds a row.
