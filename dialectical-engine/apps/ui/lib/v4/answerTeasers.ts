@@ -19,21 +19,35 @@ const FIRST_MIN = 20;
 const REST_MIN = 80;
 
 const CLOSERS = String.raw`)\]"'”’»›」』）`;
-/** The Greek question mark: written as a semicolon, and one only where it follows a Greek letter (after a Latin one it is a semicolon). */
+/**
+ * The Greek question mark: written as a semicolon, and read as one only where it follows a Greek letter in text written in Greek
+ * (inGreek). In other writing a Greek letter is a symbol ("the value of μ; then we compare it") and the mark after it a semicolon.
+ */
 const GREEK_ASKS = String.raw`\p{Script=Greek}[;\u037E]`;
 /**
  * The end of a sentence, with the space after it: a Latin-style stop and a space (group 1: the stop); a Chinese or Japanese stop,
  * with or without a space; an Arabic question mark, an Urdu stop or a Hindi danda and a space; a Greek question mark and a space
- * (the match then begins at the letter before it, which changes nothing: only its end is read).
+ * (group 2; the match then begins at the letter before it, which changes nothing: only its end is read).
  */
 const ENDS = new RegExp(
-  String.raw`([.!?…‽]+)[${CLOSERS}]*\s+|[。！？｡]+[${CLOSERS}]*\s*|[؟۔।॥]+[${CLOSERS}]*\s+|${GREEK_ASKS}+[${CLOSERS}]*\s+`,
+  String.raw`([.!?…‽]+)[${CLOSERS}]*\s+|[。！？｡]+[${CLOSERS}]*\s*|[؟۔।॥]+[${CLOSERS}]*\s+|(${GREEK_ASKS}+)[${CLOSERS}]*\s+`,
   "gu"
 );
 /** What a new sentence may begin with after a Latin-style stop: a capital, a letter of a script with no capitals, a number, an opening mark. */
 const STARTS = /^[\p{Lu}\p{Lt}\p{Lo}\p{N}"'“„‘«‹([¿¡]/u;
 const WORD_BEFORE = /(\p{L}+|\p{N}+)$/u;
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+
+/**
+ * Whether a text is written in Greek: more than half of its letters are Greek. The whole text is counted, not the sentence
+ * around the mark: a short stretch ("α, β, γ; then ...") can be all Greek letters in text that is not Greek, and a cut that is
+ * missed costs nothing while a wrong one shows half a sentence.
+ */
+function inGreek(text: string): boolean {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  const greek = text.match(/(?=\p{L})\p{Script=Greek}/gu)?.length ?? 0;
+  return greek * 2 > letters;
+}
 
 /** How much room a text takes, in Latin letters: a Chinese, Japanese or Korean sign counts as two. */
 function width(text: string): number {
@@ -58,10 +72,12 @@ function abbreviation(before: string, next: string): boolean {
 /** The paragraph's sentences, each with the space that follows it. Put together they are the paragraph. */
 function sentencesOf(paragraph: string): string[] {
   const sentences: string[] = [];
+  const greek = inGreek(paragraph);
   let from = 0;
   for (const found of paragraph.matchAll(ENDS)) {
     const end = found.index + found[0].length;
     if (end >= paragraph.length) break;
+    if (found[2] !== undefined && !greek) continue;
     const stop = found[1];
     if (stop !== undefined) {
       if (!STARTS.test(paragraph.slice(end))) continue;
@@ -157,8 +173,10 @@ const TITLE_SENTENCE_MAX = 140;
 /** The least a cut sentence may leave as the lead: a pause after a word or two ("Honestly, ...") is no place to cut. */
 const TITLE_LEAD_MIN = 40;
 
-/** A sentence that asks: it ends in a question mark (Latin-style, Chinese or Japanese, Arabic, Greek), with whatever closes it. */
-const ASKS = new RegExp(String.raw`(?:[?？؟‽]|${GREEK_ASKS})[${CLOSERS}]*\s*$`, "u");
+/** A sentence that asks: it ends in a question mark (Latin-style, Chinese or Japanese, Arabic), with whatever closes it. */
+const ASKS = new RegExp(String.raw`[?？؟‽][${CLOSERS}]*\s*$`, "u");
+/** A sentence that ends in the Greek question mark: it asks only in a title written in Greek (inGreek). */
+const ASKS_IN_GREEK = new RegExp(String.raw`${GREEK_ASKS}[${CLOSERS}]*\s*$`, "u");
 /** Where a person pauses inside a sentence: after a comma, a semicolon or a colon; before a dash that stands between two spaces. */
 const PAUSES = /[,;:،؛]\s+|[，；：、]\s*|\s+(?=[—–-]\s)/gu;
 
@@ -183,7 +201,8 @@ export function titleInkOf(title: string): TitleInk | null {
   const text = title.replace(/\s+/gu, " ").trim();
   if (width(text) <= TITLE_WHOLE_MAX) return null;
   const sentences = sentencesOf(text);
-  let from = Math.max(0, sentences.findIndex((sentence) => ASKS.test(sentence)));
+  const greek = inGreek(text);
+  let from = Math.max(0, sentences.findIndex((sentence) => ASKS.test(sentence) || (greek && ASKS_IN_GREEK.test(sentence))));
   let to = from + 1;
   while (width(sentences.slice(from, to).join("")) < FIRST_MIN && (from > 0 || to < sentences.length)) {
     if (from > 0) from -= 1;

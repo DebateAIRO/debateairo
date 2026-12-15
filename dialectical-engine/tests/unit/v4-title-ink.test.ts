@@ -148,4 +148,30 @@ describe("the Greek question mark, which is written as a semicolon", () => {
     expect(cut.rest).toHaveLength(2);
     expect(cut.first + cut.rest.join("")).toBe(GREEK);
   });
+
+  it("ends the last sentence of a title written in Greek, when the question comes after the background", () => {
+    const text = "Ζούμε σε ένα χωριό τετρακοσίων κατοίκων όπου έχει μείνει μόνο ένα μαγαζί ανοιχτό. "
+      + "Κανείς εδώ δεν έχει διαχειριστεί ποτέ κατάστημα και η κοντινότερη αγορά απέχει τριάντα χιλιόμετρα. "
+      + "Πρέπει η κοινότητα να αγοράσει το μαγαζί;";
+    const ink = titleInkOf(text)!;
+    expect(ink.lead).toBe("Πρέπει η κοινότητα να αγοράσει το μαγαζί;");
+    expect(ink.before + ink.lead + ink.after).toBe(text);
+  });
+
+  it("after a Greek letter in text that is not Greek (a symbol: \"the value of μ\") it is a semicolon: the real question stays the title's sentence", () => {
+    const text = "We measure the value of μ; then we compare it with what the older instruments found over the last eleven years. "
+      + "Is that enough for a paper in a good journal?";
+    const ink = titleInkOf(text)!;
+    expect(ink.lead).toBe("Is that enough for a paper in a good journal?");
+    expect(ink.before).toBe("We measure the value of μ; then we compare it with what the older instruments found over the last eleven years. ");
+    expect(ink.before + ink.lead + ink.after).toBe(text);
+  });
+
+  it("a title that is not Greek and ends in a Greek letter and a semicolon does not ask there", () => {
+    const text = "Explain how the drag on a small sphere in our wind tunnel changes with the speed of the air over eleven weeks of runs. "
+      + "In our notes, and in the two older papers we follow, the viscosity of the air is written as μ;";
+    const ink = titleInkOf(text)!;
+    expect(ink.before).toBe("");
+    expect(ink.lead).toBe("Explain how the drag on a small sphere in our wind tunnel changes with the speed of the air over eleven weeks of runs. ");
+  });
 });
