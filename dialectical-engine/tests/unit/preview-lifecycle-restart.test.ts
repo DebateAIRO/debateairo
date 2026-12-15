@@ -257,15 +257,15 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
 
   it('RESTART_UP holds the runner, as SB14B does, while a gate it needs is halted or its window is closed', () => {
     // The gate part of RESTART_UP, then its runner decision; the gates' services, sockets and status stood in for.
-    const start = at(UP, 'for G in deepinfra:provider-budget:deepinfra-budget-v3 ');
+    const start = at(UP, "GL='deepinfra:provider-budget:deepinfra-budget-v3 ");
     const end = UP.findIndex((line, index) => index > start && line === 'done');
     const gates = UP.slice(start, end + 1).join('\n').replace('[ -S "/run/debateai-v3-preview/$GK.sock" ]', '[ "$(svc "$GN")" = active ]');
     expect(gates).toContain('[ "$(svc "$GN")" = active ]');
-    const run = (halted: Readonly<Record<string, string>>, pxn = 'named', down = '') => bash([
+    const run = (halted: Readonly<Record<string, string>>, pxn = 'named', down = '', amazon = 'no') => bash([
       'set -euo pipefail', lineOf(UP, "BAD=''; bad()"), lineOf(UP, "ASK=''; ask()"), lineOf(UP, "NORUN=''"),
-      `PXN='${pxn}'; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p`,
+      `PXN='${pxn}'; GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; AMAZON=${amazon}; GBR=bedrock; PBR=p`,
       `svc() { case " ${down} " in *" $1 "*) echo inactive;; *) echo active;; esac; }`,
-      'systemctl() { case "$2" in debateai-preview-provider-budget) svc deepinfra;; debateai-preview-anthropic-budget) svc anthropic;; debateai-preview-perplexity-budget) svc perplexity;; *) svc nanogpt;; esac; }',
+      'systemctl() { case "$2" in debateai-preview-provider-budget) svc deepinfra;; debateai-preview-anthropic-budget) svc anthropic;; debateai-preview-perplexity-budget) svc perplexity;; debateai-preview-bedrock-budget) svc bedrock;; *) svc nanogpt;; esac; }',
       `gs() { case "$1" in ${Object.entries(halted).map(([gate, status]) => `${gate}) printf '%s\\n' '${status}';;`).join(' ')} *) printf '%s\\n' '{"state":"active","window_open":true,"in_flight":0}';; esac; }`,
       `gatesok() { [ -z '${Object.keys(halted).join(' ')}' ]; }`,
       gates, lineOf(UP, 'gatesok || bad gates'),
@@ -281,13 +281,61 @@ describe('RESTART_GO, RESTART_BACK and RESTART_UP', () => {
     expect(run({ anthropic: CLOSED }).lines.at(-1)).toBe(WAITS);
     expect(run({ perplexity: HALTED }).lines.at(-1)).toBe(WAITS);
     expect(run({ perplexity: HALTED }, 'not named').lines.at(-1)).toBe('WOULD START THE RUNNER');
-    // The Amazon gate is off the server: RESTART_UP neither asks for it nor starts it.
-    expect(gates).not.toMatch(/bedrock|Amazon/u);
+    // Once the Amazon gate is off the server (its unit not installed), RESTART_UP says nothing about it.
+    expect(run({}, 'named', 'bedrock').out).not.toMatch(/bedrock|Amazon/u);
+    // While it is installed, it is treated as before: its service down, or its window closed, never holds the runner; a
+    // service that does not run is the owner's question, a gate that is not active with its window open a BAD line.
+    const installedDown = run({}, 'named', 'bedrock', 'yes');
+    expect(installedDown.lines).toContain('bedrock gate: service inactive; socket missing; state active; window open true; calls in flight 0');
+    expect(installedDown.out).toContain("ASK (amazon-gate): the Amazon gate's service does not run: it takes no calls; start it by hand later once its start check passes, or take it off the server now (the release guide, 'Taking the Amazon gate off the server')");
+    expect(installedDown.out).not.toContain('BAD (');
+    expect(installedDown.lines.at(-1)).toBe('WOULD START THE RUNNER');
+    const installedClosed = run({ bedrock: CLOSED }, 'named', '', 'yes');
+    expect(installedClosed.out).toContain('BAD (gates): the bedrock gate is active with its window open false');
+    expect(installedClosed.lines.at(-1)).toBe('WOULD START THE RUNNER');
     // Nor does the NanoGPT gate, closed or with its service down.
     expect(run({ nanogpt: CLOSED }).lines.at(-1)).toBe('WOULD START THE RUNNER');
     expect(run({}, 'named', 'nanogpt').lines.at(-1)).toBe('WOULD START THE RUNNER');
     // A halted gate whose service is also down is named once.
     expect(run({ deepinfra: HALTED }, 'named', 'deepinfra').lines.at(-1)).toBe(WAITS);
+  });
+});
+
+describe('RESTART_UP and the Amazon gate until it is taken off the server', () => {
+  const RD_UNITS = ['debateai-preview-bedrock-addresses.timer', 'debateai-preview-bedrock-budget.service', 'debateai-preview-bedrock-halt-watch.timer',
+    'debateai-preview-nanogpt-budget.service', 'debateai-preview-provider-budget.service'];
+  /** Section 8 of RESTART_UP (units that ran before, failed units) on a made-up record, the units now and the failed ones. */
+  const units = (now: readonly string[], failed: readonly string[]) => {
+    const start = UP.findIndex(line => line.startsWith('NOWU=$(systemctl list-units'));
+    const end = UP.findIndex(line => line.startsWith('[ -z "$FLA" ] || ask'));
+    expect(start).toBeGreaterThan(0);
+    const body = UP.slice(start + 1, end + 1).join('\n');
+    return bash(['set -euo pipefail', `RD=$(mktemp -d); printf '%s\\n' ${RD_UNITS.join(' ')} > "$RD/units-active"; KNOWN_FAILED=''`,
+      lineOf(UP, "BAD=''; bad()"), lineOf(UP, "ASK=''; ask()"),
+      `NOWU=$(printf '%s\\n' ${now.join(' ')} | LC_ALL=C sort -u)`,
+      `systemctl() { printf '%s\\n' ${failed.map(unit => `'${unit} loaded failed failed x'`).join(' ') || "''"}; }`,
+      body, 'echo "BAD:$BAD ASK:$ASK"'].join('\n'));
+  };
+
+  it('an Amazon unit that ran before and does not run now, or failed, is the owner\'s question, never a BAD line', () => {
+    const out = units(['debateai-preview-nanogpt-budget.service', 'debateai-preview-provider-budget.service'], ['debateai-preview-bedrock-budget.service']);
+    expect(out.out).toContain('ASK (amazon-gate): the Amazon or NanoGPT gate\'s units that ran before do not run now: debateai-preview-bedrock-addresses.timer debateai-preview-bedrock-budget.service debateai-preview-bedrock-halt-watch.timer');
+    expect(out.out).toContain('ASK (amazon-gate): the Amazon or NanoGPT gate\'s units failed: debateai-preview-bedrock-budget.service');
+    expect(out.lines.at(-1)).toBe('BAD: ASK: amazon-gate');
+    // Any other unit that ran before is still a BAD line.
+    expect(units(['debateai-preview-nanogpt-budget.service'], []).out).toContain('BAD (units): a unit that ran before the restart does not run now (above)');
+  });
+
+  it('each restart step lists the Amazon gate only while its unit is installed, and RESTART_UP still starts it by hand as before', () => {
+    for (const step of [LOOK, GO, UP]) {
+      expect(step).toContain('AMAZON=no; if [ "$(systemctl show -p LoadState --value debateai-preview-bedrock-budget.service 2>/dev/null || true)" = loaded ]; then AMAZON=yes; fi');
+      const check = (loadState: string) => bash([`systemctl() { echo ${loadState}; }`, lineOf(step, 'AMAZON=no;'), 'echo "$AMAZON"'].join('\n')).lines.at(-1);
+      expect([check('loaded'), check('not-found')]).toEqual(['yes', 'no']);
+    }
+    const hand = bash([lineOf(UP, 'AMAZON=no;').replace(/\$\(systemctl[^)]*\)/u, 'loaded'), lineOf(UP, "GH2='provider-budget:"), 'echo "$GH2"'].join('\n')).lines.at(-1);
+    expect(hand?.split(' ').at(-1)).toBe('bedrock-budget:bedrock-budget-v1');
+    expect(lineOf(UP, 'if [ "$GA" = inactive ] && [ "$GRS" = success ] && [ "$GNR" = 0 ]')).toContain('[ "$U" = debateai-preview-bedrock-budget ]');
+    expect(lineOf(GO, 'gline() {')).toContain('$( [ "$AMAZON" = no ] || echo bedrock )');
   });
 });
 
