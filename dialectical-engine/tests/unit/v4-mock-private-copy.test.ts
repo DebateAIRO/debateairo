@@ -202,6 +202,39 @@ describe("the private copy in the mock", () => {
     expect(cards.map((card) => [card.page_state, card.delete_on, card.changed_by_review])).toEqual([["TAKEN_DOWN", "2027-01-31", undefined], ["OPEN", undefined, true]]);
   });
 
+  it("a dig's brief inside the copy: refused as Start would refuse that dig, else written; with the switch off as before", () => {
+    const keep = { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true };
+    const byRun = { parent_run_id: COPY_RUNS.first, place: "path:p-night" };
+    // Off: the site offers no copies, so the copy's request is malformed as it always was; a run's own brief is asked of as before.
+    const off = mockIn("OFF");
+    expect(off.briefOf(keep)).toEqual({ status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" } });
+    expect(off.briefOf(byRun)).toBeNull();
+    // A brief that is no copy's is not the copy's to answer.
+    const copy = mockIn("ONE_DIG");
+    expect(copy.briefOf({ public_ref: PUBLIC_REF, place: "path:p-fares" })).toBeNull();
+    expect(copy.briefOf({ parent_run_id: "f6100000-0000-4000-8000-0000000000ff", place: "w" })).toBeNull();
+    // Written: the made-up brief, by the copy's place or by a copy dig's own debate (in upper case too).
+    expect(copy.briefOf(keep)).toBeNull();
+    expect(copy.briefOf({ ...byRun, parent_run_id: COPY_RUNS.first.toUpperCase() })).toBeNull();
+    // Refused by the scene first, then by what Start is set to answer, with Start's own codes; another page's copy is not found.
+    expect(mockIn("FREE").briefOf(keep)).toMatchObject({ status: 403, body: { error: "KEEP_PRIVATE_NEEDS_PAID_PLAN" } });
+    expect(mockIn("UNDER_REVIEW").briefOf(keep)).toMatchObject({ status: 409, body: { error: "KEEP_PRIVATE_DEBATE_HIDDEN" } });
+    expect(mockIn("TAKEN_DOWN").briefOf(keep)).toMatchObject({ status: 404 });
+    expect(copy.briefOf({ ...keep, public_ref: "f1000000-0000-4000-8000-0000000000ff" })).toMatchObject({ status: 404 });
+    for (const [start, status, code] of [["PLACE_NEWER", 409, "KEEP_PRIVATE_PLACE_NEWER"], ["DEBATE_HIDDEN", 409, "KEEP_PRIVATE_DEBATE_HIDDEN"],
+      ["TOO_DEEP", 409, "KEEP_PRIVATE_TOO_DEEP"], ["NEEDS_PAID_PLAN", 403, "KEEP_PRIVATE_NEEDS_PAID_PLAN"], ["UNAVAILABLE", 503, "PRIVATE_COPY_UNAVAILABLE"],
+      ["NOT_OFFERED", 400, "MALFORMED_REQUEST"]] as const) {
+      const refusing = mockIn("ONE_DIG");
+      refusing.setStart(start);
+      expect(refusing.briefOf(keep), start).toMatchObject({ status, body: { error: code } });
+    }
+    const joined = mockIn("ONE_DIG");
+    joined.setStart("NOT_JOINED");
+    expect(joined.briefOf(keep)).toBeNull();
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("privateCopyMock.briefOf(body)");
+  });
+
   it("is wired into the server, its switches checked at the start and named in the README", () => {
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     expect(server).toContain("for (const sample of privateCopySamples(publicDebates.get(PUBLIC_REF))) check(sample.label, sample.schema, sample.body);");

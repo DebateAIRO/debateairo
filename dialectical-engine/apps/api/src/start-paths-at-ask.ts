@@ -16,7 +16,8 @@ import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, 
 import type { QuestionLanguageLock } from "./question-language/decider.js";
 import {
   signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startRefQuestionOf, startRefVersionOf,
-  verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartMenu, type StartCombineContext, type StartRefBinding, type StartRefCheck, type StartStepKey
+  verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartMenu, type BriefCopyScope, type StartCombineContext, type StartRefBinding, type StartRefCheck,
+  type StartStepKey
 } from "./start-step/signing.js";
 import type { StartStepBinding } from "./start-step/step.js";
 
@@ -86,7 +87,12 @@ export function startPathsFit(widths: DebateShapeWidths, plan: DebateShapePlanKe
  * The dig an ask digs, with its picks and who wrote each (`digPickAuthorOf`), as the route read them. `place`: the one point a dig of
  * one point names (its parent's only place), which a brief's candidates were signed for; absent or null for any other dig.
  */
-export type StartDig = Readonly<{ parentRunId: string; picks: readonly DigPick[]; pickAuthors: readonly DigPickAuthor[]; place?: string | null }>;
+/**
+ * `briefCopy`: the dig goes on the person's live private copy, so a brief's candidates verify only as the copy's brief signed them
+ * (absent: as a brief of the page itself or of the person's own debate).
+ */
+export type StartDig = Readonly<{ parentRunId: string; picks: readonly DigPick[]; pickAuthors: readonly DigPickAuthor[]; place?: string | null;
+  briefCopy?: BriefCandidateCopy }>;
 /** The reading the references belong to, and the line each is compared with (null: the line changed, not compared). */
 type Reading = Readonly<{ question: string; version: number; compareLine: string | null }>;
 
@@ -200,11 +206,18 @@ function digMemberOf(member: StartPathMember, dig: StartDig): StoredPathViewpoin
   return pickMemberOf(member.pick_no, dig);
 }
 
-/** A brief's candidates as paths of a dig, signed for one debate, one point and one list of candidates (`signBriefCandidatePaths`). */
-export type BriefCandidateBinding = Readonly<{ ownerScope: string; parentRunId: string; place: string }>;
+/**
+ * A brief's candidates as paths of a dig, signed for one debate, one point and one list of candidates (`signBriefCandidatePaths`). `copy`:
+ * the brief was written from the person's private copy of the public page `publicationRef` (absent: from the page itself or their own
+ * debate); its candidates then verify only for a dig on that copy, at the version, the moment and the page's text revision it was written at.
+ */
+export type BriefCandidateBinding = Readonly<{ ownerScope: string; parentRunId: string; place: string; copy?: BriefCandidateCopy }>;
+export type BriefCandidateCopy = BriefCopyScope & Readonly<{ publicationRef: string }>;
 
-const briefContextOf = (binding: BriefCandidateBinding): StartCombineContext =>
-  Object.freeze({ kind: "BRIEF", parentRunId: binding.parentRunId, place: binding.place });
+const briefContextOf = (binding: BriefCandidateBinding): StartCombineContext => binding.copy === undefined
+  ? Object.freeze({ kind: "BRIEF", parentRunId: binding.parentRunId, place: binding.place })
+  : Object.freeze({ kind: "BRIEF_COPY", parentRunId: binding.parentRunId.toLowerCase(), place: binding.place, publicationRef: binding.copy.publicationRef.toLowerCase(),
+    copyId: binding.copy.copyId, version: binding.copy.version, restsOnSeq: binding.copy.restsOnSeq, textRevision: binding.copy.textRevision });
 
 /**
  * "How wide", one path per candidate: each of a brief's candidates as a path of its own, its words (the candidate as the AI wrote it, its
@@ -242,7 +255,7 @@ function briefCandidatePathsOf(key: StartStepKey, ownerScope: string, chosen: St
   });
   if (numbers.some((no, at) => no !== at + 1)) throw invalid();
   const list = chosen.paths.map((path) => path.question.trim());
-  const context = briefContextOf({ ownerScope, parentRunId: dig.parentRunId, place });
+  const context = briefContextOf({ ownerScope, parentRunId: dig.parentRunId, place, ...(dig.briefCopy === undefined ? {} : { copy: dig.briefCopy }) });
   return Object.freeze(chosen.paths.map((path, at) => {
     verifyStartCombine(key, { ownerScope, context, membersHash: startBriefCandidateHash(list, at + 1), title: path.title, question: path.question,
       ref: path.combine_ref! });

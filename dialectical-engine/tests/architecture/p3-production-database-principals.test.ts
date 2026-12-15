@@ -2530,6 +2530,13 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0270_run_ready_minutes.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.read_expected_ready_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])"]
+},
+// 0272: a private copy's dig check: 0262's reservation's answer for a place, read only, for a dig's brief inside the copy; the API's door in
+// 0256's schema, on the billing role.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0272_private_copy_dig_check.sql",
+  "grants": ["EXECUTE ON FUNCTION held_copy.check_dig(uuid,uuid,uuid,uuid,text)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4390,6 +4397,18 @@ it("discloses exactly 0270's grants and takes none back: the room's ready-minute
   expect(actual).toEqual(declared);
   expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION ledger.read_expected_ready_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[]) TO debateai_rls_all_accounts;"]);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0272's grant and takes none back: the private copy's dig check to the billing role, nothing to any other login", async () => {
+  const SOURCE = "migrations/0272_private_copy_dig_check.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION held_copy.check_dig(uuid,uuid,uuid,uuid,text) TO debateai_billing_runtime;"]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

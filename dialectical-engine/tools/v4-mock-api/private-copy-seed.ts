@@ -26,6 +26,9 @@
  *    NOT_OFFERED, UNAVAILABLE (each refusal with its status and code), NOT_JOINED (202 with `private_copy_not_joined`, which the server no
  *    longer sends). The scene decides first, as the server does: OFF refuses NOT_OFFERED, FREE refuses NEEDS_PAID_PLAN, UNDER_REVIEW refuses
  *    DEBATE_HIDDEN.
+ *  - A dig's brief inside the copy (POST /v1/asks/dig-brief with `keep_private`, or naming a copy dig's own debate) gets the same refusal
+ *    the scene and `privatecopystart=` give Start (TAKEN_DOWN and CLOSED_DATED: 404; NOT_OFFERED and OFF: 400 as a malformed request), and
+ *    otherwise the made-up brief of dig-brief.ts, by the `brief=` scene (`briefOf`).
  * A Delete takes a DELETE_PRIVATE_DEBATE grant for the copy's `delete_target`, as the API's; once deleted the scene has no copy. Every body
  * is the contract's and is checked before it is sent; server.ts checks `privateCopySamples` at its start.
  */
@@ -335,9 +338,39 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
     return { kind: "ACCEPTED", extra: { on_private_copy: ownCopy() } };
   }
 
+  /**
+   * A dig's brief that names a place of the copy (`keep_private`, or a dig of one of the copy's digs by its own debate), answered as the
+   * API's brief route answers it before any brief is written: the refusal (status and body) the scene and `privatecopystart=` give, as
+   * Start would give them; null when the brief is written (the made-up brief of dig-brief.ts), or when the request is no copy's. With the
+   * scene OFF the site does not offer private copies: a `keep_private` brief is malformed (400), as it always was, and a dig's own debate is
+   * asked of as before.
+   */
+  function briefOf(body: unknown): MockAnswer | null {
+    if (body === null || typeof body !== "object") return null;
+    const asked = body as Readonly<{ keep_private?: unknown; public_ref?: unknown; parent_run_id?: unknown }>;
+    const keep = asked.keep_private === true;
+    const underCopyDig = typeof asked.parent_run_id === "string" && (copy?.digs.some((dig) => dig.run_ref === (asked.parent_run_id as string).toLowerCase()) ?? false);
+    if (!keep && !underCopyDig) return null;
+    if (scene === "OFF") return keep ? { status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" } } : null;
+    if (scene === "FREE") return refusedWith("KEEP_PRIVATE_NEEDS_PAID_PLAN");
+    if (scene === "UNDER_REVIEW") return refusedWith("KEEP_PRIVATE_DEBATE_HIDDEN");
+    if (scene === "TAKEN_DOWN" || scene === "CLOSED_DATED" || (keep && String(asked.public_ref).toLowerCase() !== PUBLIC_REF)) {
+      return { status: 404, body: { error: "RUN_NOT_FOUND" } };
+    }
+    switch (start) {
+      case "ACCEPT": case "NOT_JOINED": return null;
+      case "NEEDS_PAID_PLAN": case "PLACE_NEWER": case "DEBATE_HIDDEN": case "TOO_DEEP": return refusedWith(`KEEP_PRIVATE_${start}`);
+      // The brief route has no "not offered" of its own: with the site's switch off its request is malformed.
+      case "NOT_OFFERED": return keep ? { status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" } } : null;
+      case "UNAVAILABLE": return refusedWith("PRIVATE_COPY_UNAVAILABLE");
+      default: return exhaustive(start);
+    }
+  }
+
   return Object.freeze({
     route,
     startOf,
+    briefOf,
     /** A new scene starts afresh: the copy as the scene seeds it. */
     setScene(next: PrivateCopyScene) { scene = next; copy = copyOfScene(next); },
     setStart(next: PrivateCopyStart) { start = next; },

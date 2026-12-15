@@ -362,6 +362,7 @@
   "v4.digBrief.cancel": "Zrušiť",
   "v4.digBrief.none": "Plán sa nepodarilo pripraviť, preto sa prehĺbenie spýta na túto vec vlastnými slovami. Môžete ich zmeniť.",
   "v4.digBrief.noneLabel": "Otázka, ktorú položí toto prehĺbenie",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Toto prehĺbenie sa nespustilo, lebo jeho mapa bola zatvorená. Otvorte mapu a spustite prehĺbenie znova.",
   "v4.dig.unconfirmed": "Nepodarilo sa potvrdiť, že sa toto prehĺbenie spustilo. Ak áno, ukáže sa na jeho mape.",
   "v4.dig.checkAbout": "O vašom prehĺbení na ceste „{path}“:",

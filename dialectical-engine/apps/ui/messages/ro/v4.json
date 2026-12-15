@@ -356,6 +356,7 @@
   "v4.digBrief.cancel": "Anulați",
   "v4.digBrief.none": "Rezumatul de pornire nu a putut fi pregătit, așa că aprofundarea va întreba punctul cu propriile lui cuvinte. Le puteți schimba.",
   "v4.digBrief.noneLabel": "Întrebarea pe care o va pune această aprofundare",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Această aprofundare nu a pornit, pentru că harta ei a fost închisă. Deschideți harta și aprofundați din nou.",
   "v4.dig.unconfirmed": "Nu am putut confirma că această aprofundare a pornit. Dacă a pornit, va apărea pe harta ei.",
   "v4.dig.checkAbout": "Aprofundarea dumneavoastră despre „{path}”:",

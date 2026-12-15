@@ -156,6 +156,20 @@ describe("a refused hand-over never drops the paths silently", () => {
       expect(server.createDebate).toHaveBeenCalledTimes(1);
     });
 
+  it.each([[409, "START_PATHS_STALE"], [400, "START_PATHS_INVALID"]] as const)(
+    "a dig's %i %s (its brief's paths out of date): never Back and Next, which a dig box has not; the plain line, flagged for its box", async (status, code) => {
+      await mount();
+      server.createDebate.mockRejectedValue(refusal(status, code));
+      let outcome: V4AskOutcome | null = null;
+      const parent = { public_ref: "33333333-3333-4333-8333-333333333333", places: ["path:b1"], mode: "quick" as const, keep_private: true };
+      await act(async () => {
+        outcome = await ask!.submit("Which risk matters most?", "quick", "dig", parent, undefined, undefined,
+          { questionLine: "Which risk matters most?", ownWords: [], digBriefRef: "brief.sig" });
+      });
+      expect(outcome).toEqual({ kind: "REFUSED", message: CATALOG["v4.dig.failed"], startPathsStale: true });
+      expect(server.createDebate).toHaveBeenCalledTimes(1);
+    });
+
   it("409 START_PATHS_NARROWED: the room is read again, its widest named, nothing resent", async () => {
     await mount();
     const before = server.roomReads;

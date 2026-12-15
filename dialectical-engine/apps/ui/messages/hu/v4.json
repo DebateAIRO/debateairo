@@ -350,6 +350,7 @@
   "v4.digBrief.cancel": "Mégse",
   "v4.digBrief.none": "Az összefoglalót nem sikerült előkészíteni, ezért a vizsgálat a pontot annak saját szavaival kérdezi. Ezeket módosíthatja.",
   "v4.digBrief.noneLabel": "A kérdés, amelyet ez a vizsgálat feltesz",
+  "v4.digBrief.preparedAgain": "This was out of date, so we prepared it again. Nothing was started. Have a look and press Start again.",
   "v4.dig.notStartedAway": "Ez a vizsgálat nem indult el, mert a térképe be volt zárva. Nyissa meg a térképet, és indítsa újra a vizsgálatot.",
   "v4.dig.unconfirmed": "Nem tudtuk megerősíteni, hogy ez a vizsgálat elindult. Ha igen, a térképén megjelenik.",
   "v4.dig.checkAbout": "Az Ön „{path}” útvonalán indított vizsgálatáról:",
