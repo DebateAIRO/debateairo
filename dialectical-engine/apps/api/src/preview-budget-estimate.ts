@@ -69,6 +69,7 @@ import {
 } from "@debateai/providers";
 import {
   ANSWER_BACKUP_POLICY, lengthGuidanceAllowanceTokens, PATH_REWRITE_POLICY, readStoryPolicyFromRegister, readStructuralCeilingPolicyInputs,
+  withoutRetiredOrganBounds,
   readSynthesisRoleControls, webReceiptAnySchema, webSitesOfReceipt, type DebateShapeCeilingInput, type DebateShapeV2Input,
   type DebateShapeV2SiteCounts, type EngineSettings, type WebSites
 } from "@debateai/register";
@@ -1992,7 +1993,8 @@ async function readOrganTokenCeilings(pool: Pool, registerVersion: number): Prom
      WHERE register_version=$1 AND row_key=$2`,
     [registerVersion, ORGAN_BOUNDS_ROW]
   );
-  const organs = (result.rows[0]?.value_json as { organs?: Record<string, { tokenCeiling?: unknown } | undefined> } | undefined)?.organs;
+  // Either lawful form of the row (withoutRetiredOrganBounds); the retired steps' members are never read.
+  const organs = (withoutRetiredOrganBounds(result.rows[0]?.value_json) as { organs?: Record<string, { tokenCeiling?: unknown } | undefined> } | undefined)?.organs;
   const ceilings = ORGANS.map((organ) => organs?.[organ]?.tokenCeiling);
   if (!ceilings.every(positiveInteger)) throw new TypeError("PREVIEW_ORGAN_BOUNDS_UNRESOLVED");
   return Object.freeze(ceilings as number[]);

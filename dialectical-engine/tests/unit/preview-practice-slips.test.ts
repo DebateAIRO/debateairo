@@ -19,7 +19,7 @@ import {
   type PreviewBudgetPort
 } from "@debateai/providers";
 import { loadStoryPack, resolveStoryPackDir } from "@debateai/story";
-import { DEVELOPMENT_ORGAN_COST_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
+import { DEVELOPMENT_ORGAN_COST_BOUNDS, DEVELOPMENT_SYNTHESIS_CALL_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
 import { stubChatBody, stubVendorReply } from "../support/preview-gate-stubs.js";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { PracticeGateObserver, vendorUsage } from "../../tools/preview-practice/practice-gate-observer.js";
@@ -146,7 +146,7 @@ describe("practice formats: the second try is the app's own (same preview call p
   });
   const targets = onePerModel(parseProviderDiscoveryTargets(JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow)), configured), FIVE);
   const policy = previewRunnerPolicy({ bounds: DEVELOPMENT_ORGAN_COST_BOUNDS.organs,
-    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.COMPOSER, evaluatorBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.CONFORMANCE } }, config);
+    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.synthesizerBound, evaluatorBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.evaluatorBound } }, config);
   const bounds = { judge: policy.bounds.JUDGE, synthesizer: policy.synthesisRolePolicy.synthesizerBound, evaluator: policy.synthesisRolePolicy.evaluatorBound };
   const pack = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
   const GOOD = JSON.stringify({ statement: "Free central lines are worth it if new money pays for them.", way_of_knowing: "REASONING",

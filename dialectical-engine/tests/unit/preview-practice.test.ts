@@ -26,7 +26,7 @@ import {
   type PreviewBudgetPort
 } from "@debateai/providers";
 import { loadStoryPack, resolveStoryPackDir } from "@debateai/story";
-import { DEVELOPMENT_ORGAN_COST_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
+import { DEVELOPMENT_ORGAN_COST_BOUNDS, DEVELOPMENT_SYNTHESIS_CALL_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
 import { PracticeGateObserver, PRACTICE_GATE_STOPPED, practiceStopIsPause, vendorUsage, type PracticeWireEvent }
   from "../../tools/preview-practice/practice-gate-observer.js";
 import { onePerModel, practiceBusyWaitMs, practiceNextBusyWait, practiceTurnOrder, runPracticeFormats, type PracticeSample,
@@ -720,7 +720,7 @@ describe("practice formats: a busy model sits out, the others go on, in turns", 
   });
   const targets = onePerModel(parseProviderDiscoveryTargets(JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow)), configured), FIVE);
   const policy = previewRunnerPolicy({ bounds: DEVELOPMENT_ORGAN_COST_BOUNDS.organs,
-    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.COMPOSER, evaluatorBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.CONFORMANCE } }, config);
+    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.synthesizerBound, evaluatorBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.evaluatorBound } }, config);
   const pack = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
 
   /**
@@ -1261,7 +1261,7 @@ describe("practice formats: busy retries end to end (unit, fake waits)", () => {
   });
   const targets = onePerModel(parseProviderDiscoveryTargets(JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow)), configured), FIVE);
   const policy = previewRunnerPolicy({ bounds: DEVELOPMENT_ORGAN_COST_BOUNDS.organs,
-    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.COMPOSER, evaluatorBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.CONFORMANCE } }, config);
+    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.synthesizerBound, evaluatorBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.evaluatorBound } }, config);
   const pack = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
   const bounds = { judge: policy.bounds.JUDGE, synthesizer: policy.synthesisRolePolicy.synthesizerBound, evaluator: policy.synthesisRolePolicy.evaluatorBound };
   /** GLM refused as busy for its first `refusals` calls (vendor 429, or the gate's cool-off), then answered. */
@@ -1532,7 +1532,7 @@ describe("practice formats --levels: the same jobs at several thinking levels (s
   const targets = onePerModel(parseProviderDiscoveryTargets(JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow)), configured), FIVE)
     .filter((target) => target.model === GLM);
   const policy = previewRunnerPolicy({ bounds: DEVELOPMENT_ORGAN_COST_BOUNDS.organs,
-    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.COMPOSER, evaluatorBound: DEVELOPMENT_ORGAN_COST_BOUNDS.organs.CONFORMANCE } }, config);
+    synthesisRolePolicy: { synthesizerBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.synthesizerBound, evaluatorBound: DEVELOPMENT_SYNTHESIS_CALL_BOUNDS.evaluatorBound } }, config);
   const pack = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
   const bounds = { judge: policy.bounds.JUDGE, synthesizer: policy.synthesisRolePolicy.synthesizerBound, evaluator: policy.synthesisRolePolicy.evaluatorBound };
   // A reply the judge's position check accepts; a key-shaped string inside it shows the answer text is redacted.

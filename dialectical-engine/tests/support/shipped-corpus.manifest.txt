@@ -1906,6 +1906,7 @@ packages/register/src/length-guidance-policy.ts
 packages/register/src/map-contract-hash.ts
 packages/register/src/mfa-policy.ts
 packages/register/src/model-scorecard-policy.ts
+packages/register/src/organ-cost-bounds.ts
 packages/register/src/outbound-mail-policy.ts
 packages/register/src/panel-scoring-policy.ts
 packages/register/src/password-reset-policy.ts

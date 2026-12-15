@@ -9,21 +9,49 @@
  *    the margin);
  *  - the estimate: every debate call is priced at 8,192 output tokens on the live site, as before;
  *  - check-version's list of call bounds and the practice's writer and checker bounds name no retired step.
+ * The sealed row `acceptanceOrganCostBounds` now holds the judge's bound alone; every reader takes both its forms (the
+ * older one with the two retired members, never read) and gives the same figures from each, and refuses, by a typed
+ * code, a row with one retired member and not the other. A version in the older form loads through the runner's own
+ * per-version loader, so a late story or report pinned to an old version is refused for its real reason (the engine
+ * seal), typed, and falls back to today's settings. The publish kits accept a base in the older form and write the new.
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { Pool } from "pg";
+import { settingsRefusalCode } from "@debateai/db";
 import {
+  callTokenCeilingsFromValues,
+  canonicalRegisterJson,
+  computeRegisterSnapshotSha256,
   computeStructuralCeilingBasis,
   debateShapePolicyStartValues,
+  engineVersionPolicyStartValues,
+  INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW,
+  judgeTokenCeilingFromValue,
+  lengthGuidancePolicyStartValues,
   loadBootstrapRegister,
+  ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED,
+  parseCanonicalRegisterJson,
+  readCallTokenCeilings,
   readEnvelopeFormulaInputs,
+  readJudgeTokenCeiling,
   readStructuralCeilingPolicyInputs,
   resolveDebateShape,
-  resolveDebateShapeV2
+  resolveDebateShapeV2,
+  STAFF_ACCESS_POLICY_REGISTER_ROW
 } from "@debateai/register";
-import { parsePreviewProviderTestConfig } from "@debateai/providers";
-import { buildPreviewSourceRowsV2 } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
+import {
+  parsePreviewProviderTestConfig,
+  parseProviderDiscoveryTargets,
+  PREVIEW_REVIEWED_PROVIDER_REFS,
+  previewModelRow,
+  previewTargetJsonRow
+} from "@debateai/providers";
+import { buildPreviewSourceRowsV2, composePreviewSnapshotV2 } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
+import { buildPreviewSourceRowsV3, composePreviewSnapshotV3 } from "../../deploy/preview-auth-dev/v1/publish-register-v3.js";
+import { DEVELOPMENT_ORGAN_COST_BOUNDS } from "../../apps/runner/src/dev-deployment-register.js";
+import { loadRunnerVersionSettings, runVersionMapper, type RunnerSiteContext, type RunnerVersionReaders } from "../../apps/runner/src/run-settings.js";
+import { TEST_OWNER_LIMIT_ROWS } from "../support/hostedRegisterRows.js";
 import { previewCallOutputTokens, readPreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { readDevelopmentRunnerPolicy } from "../../apps/runner/src/dev-runner-policy.js";
 import { developmentRunnerClaimMs } from "../../apps/runner/src/dev-runner-process.js";
@@ -42,26 +70,50 @@ const OLD_FORM = Object.freeze({ kind: "ACCEPTANCE_ORGAN_COST_BOUNDS", organs: {
   COMPOSER: { deadlineMs: 60000, maxAttempts: 3, tokenCeiling: 2048 },
   CONFORMANCE: { deadlineMs: 60000, maxAttempts: 3, tokenCeiling: 2048 },
   JUDGE: { deadlineMs: 180000, maxAttempts: 3, tokenCeiling: 2048 } } });
+/** The value this code publishes: the judge's bound alone. */
+const NEW_FORM = Object.freeze({ kind: "ACCEPTANCE_ORGAN_COST_BOUNDS", organs: {
+  JUDGE: { deadlineMs: 180000, maxAttempts: 3, tokenCeiling: 2048 } } });
+const FORMS = Object.freeze([["the older form", OLD_FORM], ["the new form", NEW_FORM]] as const);
+/** The canonical texts of the two forms, as a sealed version stores them. */
+const OLD_FORM_TEXT = "{\"kind\":\"ACCEPTANCE_ORGAN_COST_BOUNDS\",\"organs\":{\"COMPOSER\":{\"deadlineMs\":60000,\"maxAttempts\":3,\"tokenCeiling\":2048},"
+  + "\"CONFORMANCE\":{\"deadlineMs\":60000,\"maxAttempts\":3,\"tokenCeiling\":2048},\"JUDGE\":{\"deadlineMs\":180000,\"maxAttempts\":3,\"tokenCeiling\":2048}}}";
+const NEW_FORM_TEXT = "{\"kind\":\"ACCEPTANCE_ORGAN_COST_BOUNDS\",\"organs\":{\"JUDGE\":{\"deadlineMs\":180000,\"maxAttempts\":3,\"tokenCeiling\":2048}}}";
+/** The engine seal of the release before this one: every version it published carries it (read on the live site). */
+const EARLIER_ENGINE_SEAL = "18292cc89b1821554c8b8b0db97428caf3391c8f5f9f7b4de8fe713470916348";
 
 type Rows = Map<string, { value_json: unknown; source_ref: string }>;
-/** The rows a new settings version of the preview is built from (the publish kit's own rows), by key. */
-async function codeRows(): Promise<Rows> {
-  const rows = await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime);
+/**
+ * The rows a new settings version of the preview is built from (the publish kit's own rows), by key; with `engine`,
+ * the engine row and the length row it needs, as the live site's versions hold them.
+ */
+async function codeRows(engine = false): Promise<Rows> {
+  const build = buildPreviewSourceRowsV2 as (...args: unknown[]) => ReturnType<typeof buildPreviewSourceRowsV2>;
+  const rows = await build(await loadBootstrapRegister(), runtime,
+    ...(engine ? [undefined, undefined, null, null, null, lengthGuidancePolicyStartValues(), engineVersionPolicyStartValues()] : []));
   return new Map(rows.map((row) => [row.rowKey, { value_json: JSON.parse(row.valueJsonText) as unknown, source_ref: row.sourceRef }]));
 }
-/** A stand-in register holding one version: the code's rows with the changes given (undefined removes a row). */
-async function registerPool(changes: Readonly<Record<string, unknown>> = {}): Promise<Pool> {
-  const rows = await codeRows();
+/** One version's rows: the code's rows with the changes given (undefined removes a row). */
+async function versionRows(changes: Readonly<Record<string, unknown>> = {}, engine = false): Promise<Rows> {
+  const rows = await codeRows(engine);
   for (const [key, value] of Object.entries(changes)) {
     if (value === undefined) rows.delete(key);
     else rows.set(key, { value_json: value, source_ref: rows.get(key)!.source_ref });
   }
+  return rows;
+}
+/** A stand-in register holding the versions given, answering each read by its version ($1) and row keys. */
+function poolOf(versions: ReadonlyMap<number, Rows>): Pool {
   return { query: async (sql: string, params: readonly unknown[] = []) => {
     if (!sql.includes("register.register_row")) throw new Error(`unexpected query: ${sql}`);
+    const rows = versions.get(Number(params[0])) ?? new Map();
     const literal = /row_key\s*=\s*'([A-Za-z]+)'/u.exec(sql)?.[1];
     const keys = literal !== undefined ? [literal] : Array.isArray(params[1]) ? params[1] as string[] : [params[1] as string];
     return { rows: keys.filter((key) => rows.has(key)).map((key) => ({ row_key: key, ...rows.get(key)! })) };
   } } as unknown as Pool;
+}
+/** A stand-in register holding one version, number 1. */
+async function registerPool(changes: Readonly<Record<string, unknown>> = {}): Promise<Pool> {
+  return poolOf(new Map([[1, await versionRows(changes)]]));
 }
 
 const S = { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" } as const;
@@ -101,13 +153,15 @@ async function ceilingTerms(pool: Pool) {
 }
 
 describe("the attempt ceiling reads the answer writer's and checker's own attempts", () => {
-  it("mints the same receipts, byte for byte, for every shape", async () => {
-    const terms = await ceilingTerms(await registerPool({ acceptanceOrganCostBounds: OLD_FORM }));
-    expect(terms).toMatchObject({ judgeMaxAttempts: 3, organMaxAttempts: 3 });
-    for (const shape of SHAPES) {
-      const basis = computeStructuralCeilingBasis({ ...terms, ...shape.input });
-      expect({ max: basis.max_model_attempts, reserve: basis.serve_reserve_attempts, receipt: sha(JSON.stringify(basis)) }, shape.name)
-        .toEqual({ max: shape.max, reserve: shape.reserve, receipt: shape.receipt });
+  it("mints the same receipts, byte for byte, for every shape, from either form of the row", async () => {
+    for (const [form, organs] of FORMS) {
+      const terms = await ceilingTerms(await registerPool({ acceptanceOrganCostBounds: organs }));
+      expect(terms, form).toMatchObject({ judgeMaxAttempts: 3, organMaxAttempts: 3 });
+      for (const shape of SHAPES) {
+        const basis = computeStructuralCeilingBasis({ ...terms, ...shape.input });
+        expect({ max: basis.max_model_attempts, reserve: basis.serve_reserve_attempts, receipt: sha(JSON.stringify(basis)) },
+          `${form}: ${shape.name}`).toEqual({ max: shape.max, reserve: shape.reserve, receipt: shape.receipt });
+      }
     }
   });
 
@@ -171,9 +225,11 @@ async function smallestClaimMs(pool: Pool, live: boolean): Promise<number> {
 
 describe("the claim time covers the bounds the debate's calls run under, and keeps its value", () => {
   it("is 2 x (cooldown + 180,000) + 180,000 ms plus the margin off the live site, and 2 x (cooldown + 1,260,000) + 1,260,000 on it", async () => {
-    const pool = await registerPool({ acceptanceOrganCostBounds: OLD_FORM });
-    expect(await smallestClaimMs(pool, false)).toBe(2 * (600_000 + 180_000) + 180_000 + MARGIN_MS);
-    expect(await smallestClaimMs(pool, true)).toBe(4_980_000 + MARGIN_MS);
+    for (const [form, organs] of FORMS) {
+      const pool = await registerPool({ acceptanceOrganCostBounds: organs });
+      expect(await smallestClaimMs(pool, false), form).toBe(2 * (600_000 + 180_000) + 180_000 + MARGIN_MS);
+      expect(await smallestClaimMs(pool, true), form).toBe(4_980_000 + MARGIN_MS);
+    }
     // The local runner's own claim time is the same figure with its own margin.
     expect(developmentRunnerClaimMs()).toBe(1_740_000 + MARGIN_MS);
   });
@@ -186,9 +242,11 @@ describe("the claim time covers the bounds the debate's calls run under, and kee
 });
 
 describe("the estimate prices every debate call as before", () => {
-  it("sends 8,192 output tokens for every debate call on the live site", async () => {
-    const settings = await readPreviewBudgetGateSettings(await registerPool({ acceptanceOrganCostBounds: OLD_FORM }), 1, PREVIEW, []);
-    expect(settings.callOutputTokens.debate).toBe(8192);
+  it("sends 8,192 output tokens for every debate call on the live site, from either form of the row", async () => {
+    for (const [form, organs] of FORMS) {
+      const settings = await readPreviewBudgetGateSettings(await registerPool({ acceptanceOrganCostBounds: organs }), 1, PREVIEW, []);
+      expect(settings.callOutputTokens.debate, form).toBe(8192);
+    }
     // The judge's, the writer's and the checker's ceilings (2,048 each) all sit under the 8,192 floor, as the two
     // retired steps' ceilings did, so leaving those out moves nothing.
     expect(previewCallOutputTokens(PREVIEW, { debate: [2048, 2048, 2048], story: null }).debate)
@@ -205,9 +263,11 @@ describe("the estimate prices every debate call as before", () => {
 
 describe("check-version and the practice name no retired step", () => {
   it("lists the judge's, the writer's, the checker's and the story's bounds", async () => {
-    const bounds = await readRunnerCallBounds(await registerPool({ acceptanceOrganCostBounds: OLD_FORM }), 1);
-    expect(bounds.map((bound) => bound.rowKey)).toEqual(["acceptanceOrganCostBounds.JUDGE", "synthesizerCallBound",
-      "evaluatorCallBound", "storytellerCallBound", "storyCheckerCallBound"]);
+    for (const [form, organs] of FORMS) {
+      const bounds = await readRunnerCallBounds(await registerPool({ acceptanceOrganCostBounds: organs }), 1);
+      expect(bounds.map((bound) => bound.rowKey), form).toEqual(["acceptanceOrganCostBounds.JUDGE", "synthesizerCallBound",
+        "evaluatorCallBound", "storytellerCallBound", "storyCheckerCallBound"]);
+    }
   });
 
   it("gives the practice's writer and checker the sealed bounds with the live site's floor and deadline, as before", () => {
@@ -216,5 +276,206 @@ describe("check-version and the practice name no retired step", () => {
     expect(policy.bounds).toEqual({ JUDGE: live });
     expect(policy.synthesisRolePolicy.synthesizerBound).toEqual(live);
     expect(policy.synthesisRolePolicy.evaluatorBound).toEqual(live);
+  });
+});
+
+/** A refusal's typed code, as the settings caches keep it (null: untyped). */
+async function codeOf(work: () => unknown): Promise<string | null | "accepted"> {
+  try {
+    await work();
+  } catch (error) {
+    return settingsRefusalCode(error);
+  }
+  return "accepted";
+}
+
+/** Every reader of the row, on one version's register: what each gives, for comparing the two forms. */
+async function everyReader(pool: Pool, value: unknown) {
+  return {
+    structural: await readStructuralCeilingPolicyInputs(pool, 1),
+    judgeCeiling: await readJudgeTokenCeiling(pool, 1),
+    judgeCeilingFromValue: judgeTokenCeilingFromValue(value),
+    callCeilings: await readCallTokenCeilings(pool, 1),
+    callCeilingsFromValues: callTokenCeilingsFromValues((key) => key === "acceptanceOrganCostBounds" ? value
+      : key === "synthesizerCallBound" ? { tokenCeiling: 2048 } : key === "evaluatorCallBound" ? { tokenCeiling: 2048 } : undefined),
+    runnerBounds: (await readDevelopmentRunnerPolicy(pool, 1)).bounds,
+    estimate: (await readPreviewBudgetGateSettings(pool, 1, PREVIEW, [])).callOutputTokens
+  };
+}
+/** Every reader of the row, each refusing (or not) on its own: the typed code of each. */
+async function everyRefusal(value: unknown) {
+  const pool = await registerPool({ acceptanceOrganCostBounds: value });
+  return {
+    structural: await codeOf(() => readStructuralCeilingPolicyInputs(pool, 1)),
+    judgeCeiling: await codeOf(() => readJudgeTokenCeiling(pool, 1)),
+    judgeCeilingFromValue: await codeOf(() => judgeTokenCeilingFromValue(value)),
+    callCeilings: await codeOf(() => readCallTokenCeilings(pool, 1)),
+    runner: await codeOf(() => readDevelopmentRunnerPolicy(pool, 1)),
+    estimate: await codeOf(() => readPreviewBudgetGateSettings(pool, 1, PREVIEW, []))
+  };
+}
+
+describe("the row acceptanceOrganCostBounds: the judge's bound alone, and the older form still read", () => {
+  it("is published in the new form: the judge's bound alone", async () => {
+    expect((await codeRows()).get("acceptanceOrganCostBounds")!.value_json).toEqual(NEW_FORM);
+    expect(DEVELOPMENT_ORGAN_COST_BOUNDS).toEqual(NEW_FORM);
+    const canonical = (value: unknown) => parseCanonicalRegisterJson(Buffer.from(JSON.stringify(value)));
+    expect(canonical(NEW_FORM)).toBe(NEW_FORM_TEXT);
+    expect(canonical(OLD_FORM)).toBe(OLD_FORM_TEXT);
+    const kitRow = (await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime)).find((row) => row.rowKey === "acceptanceOrganCostBounds")!;
+    expect(kitRow.valueJsonText).toBe(NEW_FORM_TEXT);
+  });
+
+  it("gives the same from both forms in every reader, and the runner keeps the judge's bound alone", async () => {
+    const older = await everyReader(await registerPool({ acceptanceOrganCostBounds: OLD_FORM }), OLD_FORM);
+    const newer = await everyReader(await registerPool({ acceptanceOrganCostBounds: NEW_FORM }), NEW_FORM);
+    expect(older).toEqual(newer);
+    expect(newer.runnerBounds).toEqual({ JUDGE: NEW_FORM.organs.JUDGE });
+    expect(newer.structural).toMatchObject({ judgeMaxAttempts: 3, organMaxAttempts: 3 });
+    expect([newer.judgeCeiling, newer.judgeCeilingFromValue, newer.callCeilings.judge]).toEqual([2048, 2048, 2048]);
+  });
+
+  it("refuses one retired member without the other, or one that is not a whole bound, by one typed code in every reader", async () => {
+    const { COMPOSER, CONFORMANCE, JUDGE } = OLD_FORM.organs;
+    const broken = {
+      "composer alone": { JUDGE, COMPOSER },
+      "conformance alone": { JUDGE, CONFORMANCE },
+      "a retired member without its deadline": { JUDGE, COMPOSER: { maxAttempts: 3, tokenCeiling: 2048 }, CONFORMANCE },
+      "a retired member with one more field": { JUDGE, COMPOSER, CONFORMANCE: { ...CONFORMANCE, note: "x" } },
+      "a retired member that is not a bound": { JUDGE, COMPOSER: null, CONFORMANCE }
+    };
+    for (const [name, organs] of Object.entries(broken)) {
+      const codes = await everyRefusal({ kind: "ACCEPTANCE_ORGAN_COST_BOUNDS", organs });
+      expect(codes, name).toEqual({ structural: ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED, judgeCeiling: ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED,
+        judgeCeilingFromValue: ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED, callCeilings: ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED,
+        runner: ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED, estimate: ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED });
+    }
+  });
+
+  it("keeps every other refusal as it was: no judge's bound, or another member beside it", async () => {
+    // Without the judge's bound: refused by each reader's own code, as before (the runner's strict parse is untyped, as before).
+    expect(await everyRefusal({ kind: "ACCEPTANCE_ORGAN_COST_BOUNDS", organs: {} })).toEqual({
+      structural: "STRUCTURAL_CEILING_INPUTS_UNRESOLVED", judgeCeiling: "STRUCTURAL_CEILING_INPUTS_UNRESOLVED",
+      judgeCeilingFromValue: "STRUCTURAL_CEILING_INPUTS_UNRESOLVED", callCeilings: "CALL_TOKEN_CEILINGS_UNRESOLVED", runner: null,
+      estimate: "STRUCTURAL_CEILING_INPUTS_UNRESOLVED" });
+    // A member no code ever published is still refused by the runner's strict parse; nothing else is relaxed.
+    expect((await everyRefusal({ kind: "ACCEPTANCE_ORGAN_COST_BOUNDS", organs: { ...NEW_FORM.organs, CLASSIFIER: NEW_FORM.organs.JUDGE } })).runner)
+      .toBeNull();
+    await expect(readDevelopmentRunnerPolicy(await registerPool({ acceptanceOrganCostBounds:
+      { kind: "ACCEPTANCE_ORGAN_COST_BOUNDS", organs: { ...NEW_FORM.organs, CLASSIFIER: NEW_FORM.organs.JUDGE } } }), 1)).rejects.toThrow();
+  });
+});
+
+/** The made-up local site the runner's loader runs at: the reviewed targets, the kit's two answer roles' makers. */
+function localSite(siteVersion: number): RunnerSiteContext {
+  const targets = parseProviderDiscoveryTargets(JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow)),
+    PREVIEW_REVIEWED_PROVIDER_REFS.map((providerRef) => {
+      const row = previewModelRow(previewTargetJsonRow(providerRef).model)!;
+      return { providerRef, maker: row.maker, adapterKind: row.adapterKind };
+    }));
+  return Object.freeze({ siteVersion, deploymentMode: "local", preview: undefined, declaredProviderTargets: targets,
+    siteCostEnvelopePolicy: null, envelopeBand: null, claim: { claimMs: 7_200_000, claimMarginMs: MARGIN_MS },
+    configuredMakerRefs: ["preview:fixture-a", "preview:fixture-b"], money: null }) as unknown as RunnerSiteContext;
+}
+/**
+ * The runner's per-version loader with its own readers for everything the row and the engine decide (the runner's
+ * policy, the story, the line-up, the shape, the engine); the scorecard, the money row and the two optional lane rows
+ * stand in as absent.
+ */
+const READERS: Partial<RunnerVersionReaders> = Object.freeze({
+  readModelScorecard: async () => ({ state: "ABSENT" }) as never,
+  readEngineVersion: async () => "engine-fixture",
+  readCostEnvelopePolicy: async () => null as never,
+  readCallConcurrencyPolicy: async () => ({ state: "ABSENT" as const }),
+  readPanelScoringPolicy: async () => ({ state: "ABSENT" as const, mode: "PER_ARGUMENT" as const })
+});
+const loadAt = (pool: Pool, siteVersion: number) => (version: number) =>
+  loadRunnerVersionSettings(pool, version, localSite(siteVersion), { readers: READERS, log: () => undefined });
+
+describe("a late story or report pinned to an older version falls back to today's settings, typed", () => {
+  const TODAY = 50;
+  const EARLIER = 48;
+  const PARTIAL = 47;
+  async function register() {
+    return poolOf(new Map([
+      [TODAY, await versionRows({}, true)],
+      // The live site's older versions: the older row form, the earlier release's engine seal.
+      [EARLIER, await versionRows({ acceptanceOrganCostBounds: OLD_FORM, engineContractHash: EARLIER_ENGINE_SEAL }, true)],
+      [PARTIAL, await versionRows({ acceptanceOrganCostBounds: { ...OLD_FORM, organs: { JUDGE: OLD_FORM.organs.JUDGE,
+        COMPOSER: OLD_FORM.organs.COMPOSER } } }, true)]
+    ]));
+  }
+
+  it("loads a version in either row form through the runner's own loader, with the same debate members", async () => {
+    const older = await loadAt(poolOf(new Map([[1, await versionRows({ acceptanceOrganCostBounds: OLD_FORM }, true)]])), 1)(1);
+    const newer = await loadAt(poolOf(new Map([[1, await versionRows({}, true)]])), 1)(1);
+    expect(older.policy.bounds).toEqual({ JUDGE: NEW_FORM.organs.JUDGE });
+    expect(runnerSettingsOfVersion(older)).toEqual(runnerSettingsOfVersion(newer));
+  });
+
+  it("refuses an older version for its engine seal, typed, never for the row's form", async () => {
+    const pool = await register();
+    expect(await codeOf(() => loadAt(pool, TODAY)(EARLIER))).toBe("ENGINE_CONTRACT_HASH_MISMATCH");
+    expect(await codeOf(() => loadAt(pool, TODAY)(PARTIAL))).toBe(ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED);
+    expect(await codeOf(() => loadAt(pool, TODAY)(TODAY))).toBe("accepted");
+  });
+
+  it("maps the run to today's version, with one line naming the refusal, as the late-work sweep does", async () => {
+    const pool = await register();
+    const mapped = new Map<string, number>();
+    const lines: Readonly<Record<string, unknown>>[] = [];
+    const pinned = new Map([["run-earlier", EARLIER], ["run-partial", PARTIAL]]);
+    const mapper = runVersionMapper({
+      readVersion: async (runId) => pinned.get(runId)!,
+      requireSettings: loadAt(pool, TODAY),
+      versions: { setByLane: (runId, version) => { mapped.set(runId, version); }, versionOf: (runId) => mapped.get(runId) },
+      switchedOnVersion: async () => TODAY,
+      siteVersion: TODAY,
+      log: (line) => { lines.push(line); }
+    });
+    await mapper("run-earlier");
+    await mapper("run-partial");
+    expect(Object.fromEntries(mapped)).toEqual({ "run-earlier": TODAY, "run-partial": TODAY });
+    expect(lines).toEqual([
+      { kind: "DEBATEAI_RUNNER_RUN_SETTINGS_TODAY", runId: "run-earlier", ownVersion: String(EARLIER), usedVersion: String(TODAY),
+        switchedOnVersion: String(TODAY), code: "ENGINE_CONTRACT_HASH_MISMATCH" },
+      { kind: "DEBATEAI_RUNNER_RUN_SETTINGS_TODAY", runId: "run-partial", ownVersion: String(PARTIAL), usedVersion: String(TODAY),
+        switchedOnVersion: String(TODAY), code: ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED }
+    ]);
+  });
+});
+
+describe("the publish kits: a base in the older form is accepted, and the new version carries the new form", () => {
+  type Row = { rowKey: string; valueJsonText: string; sourceRef: string };
+  const owned = (): Row[] => [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
+    .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
+  const sorted = (rows: Row[]) => [...rows].sort((a, b) => a.rowKey.localeCompare(b.rowKey, "en"));
+  /** A base as the live site holds it: the kit's own rows, the organ row in the older form, the owner's two rows. */
+  const olderBase = (rows: readonly Row[]) => sorted([...rows.map((row) => row.rowKey === "acceptanceOrganCostBounds"
+    ? { ...row, valueJsonText: OLD_FORM_TEXT } : row), ...owned()]);
+  const organEntry = (delta: readonly { rowKey: string }[]) => delta.find((entry) => entry.rowKey === "acceptanceOrganCostBounds");
+
+  it("kit v2", async () => {
+    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime)] as Row[];
+    const base = olderBase(source);
+    const plan = composePreviewSnapshotV2({ sourceRows: source as never, baseRows: base as never, baseRegisterVersion: "48",
+      baseSnapshotSha256: computeRegisterSnapshotSha256(base as never) });
+    expect(plan.rows.find((row) => row.rowKey === "acceptanceOrganCostBounds")!.valueJsonText).toBe(NEW_FORM_TEXT);
+    expect(plan.changedKeys).toEqual(["acceptanceOrganCostBounds"]);
+    expect(organEntry(plan.delta)).toMatchObject({ change: "changed", oldValueJsonText: OLD_FORM_TEXT, newValueJsonText: NEW_FORM_TEXT });
+  });
+
+  it("kit v3", async () => {
+    const bootstrap = await loadBootstrapRegister();
+    const v2 = [...await buildPreviewSourceRowsV2(bootstrap, runtime)] as Row[];
+    const ON = { billing: "on", perRunCeilingMicros: 3_300_000, dailyCeilingMicros: 11_000_000,
+      askRoomReads: { limit: 60, windowMs: 60_000, capacity: 65_536 }, ...TEST_OWNER_LIMIT_ROWS } as const;
+    const source = [...await buildPreviewSourceRowsV3(bootstrap, runtime, ON)] as Row[];
+    const base = olderBase(v2);
+    const plan = composePreviewSnapshotV3({ sourceRows: source as never, baseRows: base as never, baseRegisterVersion: "48",
+      baseSnapshotSha256: computeRegisterSnapshotSha256(base as never) });
+    expect(plan.rows.find((row) => row.rowKey === "acceptanceOrganCostBounds")!.valueJsonText).toBe(NEW_FORM_TEXT);
+    expect(plan.changedKeys).toContain("acceptanceOrganCostBounds");
+    expect(organEntry(plan.delta)).toMatchObject({ change: "changed", oldValueJsonText: OLD_FORM_TEXT, newValueJsonText: NEW_FORM_TEXT });
   });
 });
