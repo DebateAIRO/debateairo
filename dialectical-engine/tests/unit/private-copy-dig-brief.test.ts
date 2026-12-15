@@ -15,7 +15,7 @@ import {
 } from "@debateai/register";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import type { PrivateCopyDig, PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
-import type { AskStartHandOver } from "../../apps/api/src/start-paths-at-ask.js";
+import { signBriefCandidatePaths, type AskStartHandOver } from "../../apps/api/src/start-paths-at-ask.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
 import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -59,7 +59,7 @@ const pageWith = (line: string, contributions: readonly unknown[] = []): PublicD
   ...(contributions.length === 0 ? {} : { contributions }) });
 const digRow = (updateRef: string, line: string, pathLine: string) => ({ position_ref: "pos-a", contributor: null, contributed_on: "2026-12-11", line,
   summary: "A summary.", fate: "HELD_UP", what_changed: [], update_ref: updateRef, own_rewrite: true, on_ref: null,
-  dig_paths: [{ position_ref: "x1", line: pathLine, fate: "HELD_UP", points: [] }] });
+  dig_paths: [{ position_ref: "x1", line: pathLine, fate: "HELD_UP", points: [] }, { position_ref: "x2", line: "ANOTHER-OWN-DIG-PATH-LINE", fate: "HELD_UP", points: [] }] });
 // The public page as it reads now: the path moved on after the copy was made, and a public dig a review later took off the copy's moment
 // still shows there (the copy's read leaves it out).
 const LIVE = pageWith("LIVE-PATH-LINE");
@@ -85,7 +85,9 @@ const VIEW: AdmissionView = Object.freeze({ registerVersion: 31, debateShapePoli
 
 type Setup = Readonly<{ offered?: boolean; wired?: false; plan?: PlanId; hidden?: boolean; copy?: Copy | null; level?: number;
   /** What 0272's check answers for each parent run (ALLOWED unless named); "THROWS": the check fails. */
-  check?: Readonly<Record<string, string>>; checkThrows?: true; copyReadThrows?: true }>;
+  check?: Readonly<Record<string, string>>; checkThrows?: true; copyReadThrows?: true;
+  /** The page's text revision as the copy's dig reads it (4 unless said); null: it cannot be read. */
+  revision?: number | null }>;
 
 function apiOver(setup: Setup = {}) {
   const seen: DigBriefMaterial[] = [];
@@ -105,7 +107,7 @@ function apiOver(setup: Setup = {}) {
   const watch = <F extends (...args: never[]) => unknown>(name: string, use: F): F => ((...args: Parameters<F>) => { touched.push(name); return use(...args); }) as F;
   const ports: PrivateCopyPorts = {
     offered: setup.offered ?? true, pool: {} as never,
-    digOfRun: watch("digOfRun", async (runId: string) => digs[runId] ?? null),
+    digOfRun: watch("digOfRun", async (runId: string) => digs[runId.toLowerCase()] ?? null),
     copies: {
       reserveDig: watch("reserveDig", async () => ({ outcome: "RESERVED" as const, reservationId: RESERVATION, digLevel: 1 })),
       checkDig: watch("checkDig", async (input: Parameters<NonNullable<PrivateCopyPorts["copies"]["checkDig"]>>[0]) => {
@@ -118,7 +120,7 @@ function apiOver(setup: Setup = {}) {
       releaseReservation: watch("releaseReservation", async (_owner: string, id: string) => { released.push(id); return "RELEASED" as const; }),
       recordPicks: watch("recordPicks", async () => "RECORDED" as const),
       recordMaterial: watch("recordMaterial", async () => "RECORDED" as const),
-      readOwnTextRevision: watch("readOwnTextRevision", async () => 4),
+      readOwnTextRevision: watch("readOwnTextRevision", async () => (setup.revision === undefined ? 4 : setup.revision)),
       readOwnCopy: watch("readOwnCopy", async () => { if (setup.copyReadThrows === true) throw new Error("DOWN"); return copy; }),
       readOwnPage: watch("readOwnPage", async () => null),
       reopenDig: watch("reopenDig", async () => "NOT_FOUND" as const),
@@ -269,7 +271,7 @@ describe("a dig's brief inside the private copy", () => {
 });
 
 describe("the copy's brief is signed for the copy", () => {
-  const copyBinding = { copyId: COPY_ID, version: 1, restsOnSeq: 3 };
+  const copyBinding = { copyId: COPY_ID, version: 1, restsOnSeq: 3, textRevision: 4 };
   const payloadOf = (ref: string): Record<string, unknown> => JSON.parse(Buffer.from(ref.split(".")[0]!, "base64url").toString("utf8")) as Record<string, unknown>;
 
   it("its lines vouch for a dig on this copy only, never for the public page or another copy, and never that nothing was typed", async () => {
@@ -285,6 +287,8 @@ describe("the copy's brief is signed for the copy", () => {
     expect(digBriefLineHashes(KEY, { ...binding, copy: { ...copyBinding, copyId: OTHER_COPY } }, answer.words_ref, now)).toBeNull();
     expect(digBriefLineHashes(KEY, { ...binding, copy: { ...copyBinding, restsOnSeq: 4 } }, answer.words_ref, now)).toBeNull();
     expect(digBriefLineHashes(KEY, { ...binding, copy: { ...copyBinding, version: 2 } }, answer.words_ref, now)).toBeNull();
+    // After a review changed what the copy shows (the page's text revision moved on), its lines vouch for nothing.
+    expect(digBriefLineHashes(KEY, { ...binding, copy: { ...copyBinding, textRevision: 5 } }, answer.words_ref, now)).toBeNull();
     // No lines by their place ride it, and none would be read for a dig on a copy.
     expect(payloadOf(answer.words_ref)).not.toHaveProperty("s");
     expect(digBriefSlotsOf(KEY, binding, answer.words_ref, now)).toBeNull();
@@ -363,5 +367,107 @@ describe("the copy's brief is signed for the copy", () => {
         await h.api.close();
       }
     });
+
+    it("a review changed what the copy shows after the brief was written: out of date, refused before anything starts; at the same revision it starts", async () => {
+      const list = await candidatesFrom(copyAt("path:pos-a"), { revision: 4 });
+      const later = apiOver({ revision: 5 });
+      const stale = await later.ask(startOf(asPaths(list), true));
+      expect([stale.statusCode, stale.json()]).toEqual([400, { error: "START_PATHS_INVALID", message: "START_PATHS_INVALID" }]);
+      expect(later.submitted).toEqual([]);
+      expect(later.released).toEqual([RESERVATION]);
+      await later.api.close();
+      const same = apiOver({ revision: 4 });
+      expect((await same.ask(startOf(asPaths(list), true))).statusCode).toBe(202);
+      await same.api.close();
+    });
+
+    it("the page's text revision that cannot be read: no brief is signed (503), and Start with a brief starts nothing (503)", async () => {
+      const h = apiOver({ revision: null });
+      const brief = await h.brief(copyAt("path:pos-a"));
+      expect([brief.statusCode, brief.json()]).toEqual([503, { error: "PRIVATE_COPY_UNAVAILABLE", message: "PRIVATE_COPY_UNAVAILABLE" }]);
+      expect(h.seen).toEqual([]);
+      await h.api.close();
+      const list = await candidatesFrom(copyAt("path:pos-a"));
+      const start = apiOver({ revision: null });
+      expect((await start.ask(startOf(asPaths(list), true))).statusCode).toBe(503);
+      expect(start.submitted).toEqual([]);
+      expect(start.released).toEqual([RESERVATION]);
+      await start.api.close();
+    });
+  });
+
+  describe("Start for a dig under one of her own digs of the copy, with a brief", () => {
+    const asPaths = (list: readonly DigBriefCandidatePath[]): StartPaths => ({ source: "DIG_PICKS", width: list.length, chosen_by: "PERSON",
+      paths: list.map((path, at) => ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) });
+    // What the copy's page sends at Start for a place under her own private dig: a dig of that dig's own debate.
+    const underOwn = (paths: StartPaths, runId = OWN_RUN): AskRequest => ({ question_line: LINE, risk_tier: "casual", tier_source: "ASKER",
+      tier_provenance_ref: "asker:private-copy-brief", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "a brief under her own dig",
+      as_of: "2026-12-12T00:00:00.000Z", steering_presets: [], plan_tier: "premium", steering_annotations: [],
+      parent: { parent_run_id: runId, places: ["path:x1"], mode: "quick" }, start_paths: paths });
+    const candidatesFrom = async (payload: Readonly<Record<string, unknown>>): Promise<readonly DigBriefCandidatePath[]> => {
+      const h = apiOver();
+      const response = await h.brief(payload);
+      await h.api.close();
+      const answer = DigBriefResponseSchema.parse(response.json());
+      if (answer.source !== "AI" || answer.candidate_paths === undefined) throw new Error(`signed candidates were expected: ${response.body}`);
+      return answer.candidate_paths;
+    };
+    const started = async (start: AskRequest, status: number) => {
+      const h = apiOver();
+      const response = await h.ask(start);
+      expect(response.statusCode, response.body).toBe(status);
+      if (status !== 202) {
+        expect(response.json()).toEqual({ error: "START_PATHS_INVALID", message: "START_PATHS_INVALID" });
+        expect(h.submitted).toEqual([]);
+        expect(h.released).toEqual([RESERVATION]);
+      } else {
+        const handOver = h.submitted[0]![3] as AskStartHandOver;
+        expect(handOver.verified!.paths.map((path) => path.author)).toEqual(BRIEF.candidates.map(() => "AI_SUGGESTION"));
+      }
+      await h.api.close();
+    };
+
+    it("the copy's brief of that place, named by her dig's row: started", async () => {
+      await started(underOwn(asPaths(await candidatesFrom(copyAt("path:x1", { dig_ref: OWN_ROW })))), 202);
+    });
+
+    it("the copy's brief asked by her dig's own debate, with upper-case ids, and started with upper-case ids: started", async () => {
+      const list = await candidatesFrom({ parent_run_id: OWN_RUN.toUpperCase(), place: "path:x1", reads_words_ref: true });
+      await started(underOwn(asPaths(list), OWN_RUN.toUpperCase()), 202);
+    });
+
+    it("a brief signed the old way, for her dig's own debate with no copy: refused before anything starts", async () => {
+      await started(underOwn(asPaths(signBriefCandidatePaths(KEY, { ownerScope: SCOPE, parentRunId: OWN_RUN, place: "path:x1" }, BRIEF.candidates))), 400);
+    });
+
+    it("the copy's brief of another place under the same dig: refused before anything starts", async () => {
+      await started(underOwn(asPaths(await candidatesFrom(copyAt("path:x2", { dig_ref: OWN_ROW })))), 400);
+    });
+  });
+});
+
+describe("a public debate the team keeps hidden for good (its copy closed for good, the review still holding the page)", () => {
+  const closedForGood: Copy = { ...COPY, state: "TAKEN_DOWN", line: [] };
+
+  it("a place under her own dig named by its debate: the closed 404, as Start answers it", async () => {
+    const h = apiOver({ copy: closedForGood, hidden: true });
+    const response = await h.brief({ parent_run_id: OWN_RUN, place: "path:x1" });
+    expect([response.statusCode, response.json()]).toEqual([404, { error: "RUN_NOT_FOUND" }]);
+    const start = await h.ask({ question_line: LINE, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:private-copy-brief",
+      composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "closed for good", as_of: "2026-12-12T00:00:00.000Z", steering_presets: [],
+      plan_tier: "premium", steering_annotations: [], parent: { parent_run_id: OWN_RUN, places: ["path:x1"], mode: "quick" } });
+    expect([start.statusCode, start.json()]).toEqual([404, { error: "RUN_NOT_FOUND" }]);
+    expect(h.seen).toEqual([]);
+    await h.api.close();
+  });
+
+  it("a place under her own dig named by its row: refused as the debate under review (409), as Start refuses a place it cannot tell from a public dig's", async () => {
+    // Closed for good, the copy's read holds no rows, so the row cannot be told apart from a public dig's reference: the brief answers as
+    // Start answers a dig kept private on the public page while the review holds it. Both refuse, and nothing is read or charged.
+    const h = apiOver({ copy: closedForGood, hidden: true });
+    const response = await h.brief(copyAt("path:x1", { dig_ref: OWN_ROW }));
+    expect([response.statusCode, response.json()]).toEqual([409, { error: "KEEP_PRIVATE_DEBATE_HIDDEN", message: "KEEP_PRIVATE_DEBATE_HIDDEN" }]);
+    expect(h.seen).toEqual([]);
+    await h.api.close();
   });
 });

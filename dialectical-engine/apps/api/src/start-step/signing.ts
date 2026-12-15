@@ -47,9 +47,10 @@ export type StartRefCheck = Readonly<{ ownerScope: string; questionLine: string 
  */
 export type StartCombineContext = Readonly<{ kind: "MENU"; menuId: string } | { kind: "DIG"; parentRunId: string }
   | { kind: "BRIEF"; parentRunId: string; place: string }
-  // A brief written from the person's private copy of a public debate: the copy, its version and the page change it rests on beside the
-  // debate and point, so its candidates never verify for a public dig, and a public brief's never for a dig on the copy.
-  | { kind: "BRIEF_COPY"; parentRunId: string; place: string; publicationRef: string; copyId: string; version: number; restsOnSeq: number }>;
+  // A brief written from the person's private copy of a public debate: the copy, its version, the page change it rests on and the page's
+  // text revision beside the debate and point, so its candidates never verify for a public dig, a public brief's never for a dig on the
+  // copy, and a copy brief's never after a review changed what the copy shows.
+  | { kind: "BRIEF_COPY"; parentRunId: string; place: string; publicationRef: string; copyId: string; version: number; restsOnSeq: number; textRevision: number }>;
 
 type Kind = "CHECK" | "LIST" | "MENU" | "COMBINE";
 type LockWithoutOriginal = Omit<QuestionLanguageLock, "originalQuestionLine">;
@@ -346,9 +347,10 @@ export function verifyStartMergeRequest(key: StartStepKey, input: Readonly<{
 }
 
 /**
- * The person's private copy of a public debate a dig brief was written from: which copy, its version and the page change it rests on.
+ * The person's private copy of a public debate a dig brief was written from: which copy, its version, the page change it rests on, and the
+ * page's text revision when it was written (a review that changes what the copy shows makes the brief out of date).
  */
-export type BriefCopyScope = Readonly<{ copyId: string; version: number; restsOnSeq: number }>;
+export type BriefCopyScope = Readonly<{ copyId: string; version: number; restsOnSeq: number; textRevision: number }>;
 
 /**
  * The debate and point a dig brief was written for: what its own lines are signed with, beside the person. `publicationRef`: the public
@@ -360,7 +362,7 @@ export type BriefWordsBinding = Readonly<{ ownerScope: string; parentRunId: stri
 // A brief of no copy keeps the bytes it always had, so a reference signed before copies existed still verifies.
 const briefWordsContext = (b: BriefWordsBinding): string =>
   startCanonicalJson({ kind: "BRIEF_WORDS", parentRunId: b.parentRunId, place: b.place, publicationRef: b.publicationRef,
-    ...(b.copy === undefined ? {} : { copy: { copyId: b.copy.copyId, version: b.copy.version, restsOnSeq: b.copy.restsOnSeq } }) });
+    ...(b.copy === undefined ? {} : { copy: { copyId: b.copy.copyId, version: b.copy.version, restsOnSeq: b.copy.restsOnSeq, textRevision: b.copy.textRevision } }) });
 /** One line's hash, as a brief's lines are signed and compared: its words exactly, nothing closed up. */
 export const briefLineHash = (line: string): string => sha(`brief-line:${line}`).slice(0, 32);
 /**

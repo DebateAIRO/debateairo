@@ -41,7 +41,8 @@ import type { PublicPageAsOf } from "./publications.js";
  * A dig's brief inside the copy (POST /v1/asks/dig-brief with `keep_private`): the place is checked as Start would check that dig, the
  * reservation's own checks asked read only (0272, `privateCopyCheck`), and the brief is written from the copy as its page reads it
  * (`privateCopyDebateFrom`), so what a team review hid from the copy never reaches the brief's AI. It is signed for the copy
- * (`privateCopyBriefScopeOf`), and Start takes only such a brief for a dig on a live copy.
+ * (`privateCopyBriefScopeRead`: its id, version, moment and the page's text revision), and Start takes only such a brief for a dig on a live
+ * copy, and only until a review changes what the copy shows.
  */
 
 /** The server's switch and the readers and doors a dig on the copy needs at Start. */
@@ -671,13 +672,28 @@ export async function privateCopyDebateFrom(ports: PrivateCopyPorts, copy: OwnHe
 }
 
 /**
- * The copy a dig's brief is signed for (./start-step/signing.ts): which copy, its version and the page change it rests on. A brief signed for
- * one copy at one moment vouches for a dig of that copy at that moment only: never for a public dig, never for another copy of the same
- * page (the person's earlier one, deleted), never after the copy moved to another moment.
+ * The copy a dig's brief is signed for (./start-step/signing.ts): which copy, its version, the page change it rests on, and the page's text
+ * revision (0265's held_copy.text_revision: the newest review step that removed, put back, corrected or hid a report on the public debate).
+ * A brief signed for one copy vouches for a dig of that copy only, never for a public dig or another copy of the same page (the person's
+ * earlier one, deleted), and only until a review changes what the copy shows: after one, its words may come from text the copy no longer
+ * shows, so Start finds it out of date and the page asks again.
  */
-export type PrivateCopyBriefScope = Readonly<{ copyId: string; version: number; restsOnSeq: number }>;
-export const privateCopyBriefScopeOf = (copy: Pick<OwnHeldCopy, "copy_id" | "version" | "rests_on_seq">): PrivateCopyBriefScope =>
-  Object.freeze({ copyId: copy.copy_id.toLowerCase(), version: copy.version, restsOnSeq: copy.rests_on_seq });
+export type PrivateCopyBriefScope = Readonly<{ copyId: string; version: number; restsOnSeq: number; textRevision: number }>;
+export const privateCopyBriefScopeOf = (copy: Pick<OwnHeldCopy, "copy_id" | "version" | "rests_on_seq">, textRevision: number): PrivateCopyBriefScope =>
+  Object.freeze({ copyId: copy.copy_id.toLowerCase(), version: copy.version, restsOnSeq: copy.rests_on_seq, textRevision });
+
+/**
+ * The scope of the person's live copy for a dig's brief: the copy as read, with the page's text revision read now through one of the copy's
+ * digs (0266's read_own_text_revision answers it for any dig of the person's live copy: it is the page's, not the dig's). The brief reads it
+ * before the page text it is written from, so a review that lands between the two makes the brief out of date, never the other way round.
+ * Throws when it cannot be read (a copy with no dig left, or a read that fails): no brief is signed for a copy whose revision is unknown.
+ */
+export async function privateCopyBriefScopeRead(ports: PrivateCopyPorts, ownerRef: string, copy: OwnHeldCopy): Promise<PrivateCopyBriefScope> {
+  const dig = copy.digs[0];
+  const revision = dig === undefined ? null : await ports.copies.readOwnTextRevision(ownerRef, dig.dig_run_id);
+  if (revision === null) throw new Error("PRIVATE_COPY_REVISION_UNREAD");
+  return privateCopyBriefScopeOf(copy, revision);
+}
 
 /**
  * The person's own private dig whose rewrite a place of the copy names (`dig_ref`, the copy's own row the page names its paths under): its

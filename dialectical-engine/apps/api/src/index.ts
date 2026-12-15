@@ -54,7 +54,7 @@ import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-f
 import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
-  hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeOf, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
+  hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
   privateCopyRefusedAnswer, privateCopyReserve, privateCopyRetry, type PrivateCopyBriefScope, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
@@ -5289,18 +5289,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       reservation.held = Object.freeze({ ports: copyOffered, ownerRef: owner.ownerRef, id: reserved.reservationId });
     }
     // The copy a brief for this dig must have been written from: a dig that goes on the person's live copy takes only a brief signed for that
-    // copy (its id, version and moment), never one of the public page or of another copy; with no live copy yet, the dig makes one from the
-    // page as it is now, and a brief of the page itself stands as before. Read only when the ask carries something a brief signed; a copy that
-    // cannot be read starts nothing (the reservation is given back), as Start's other copy reads do.
+    // copy (its id, version, moment and the page's text revision, so a brief written before a review changed what the copy shows is out of
+    // date), never one of the public page or of another copy; with no live copy yet, the dig makes one from the page as it is now, and a brief
+    // of the page itself stands as before. Read only when the ask carries something a brief signed; a copy or revision that cannot be read
+    // starts nothing (the reservation is given back), as Start's other copy reads do.
     let briefCopy: PrivateCopyBriefScope | null = null;
     if (held !== null && copyOffered !== null && owner !== null && (extras.digBriefRef !== undefined || ask.start_paths !== undefined)) {
-      let live: Awaited<ReturnType<PrivateCopyPorts["copies"]["readOwnCopy"]>>;
       try {
-        live = await copyOffered.copies.readOwnCopy(owner.ownerRef, held.publicationRef);
+        const live = await copyOffered.copies.readOwnCopy(owner.ownerRef, held.publicationRef);
+        briefCopy = live === null ? null : await privateCopyBriefScopeRead(copyOffered, owner.ownerRef, live);
       } catch {
         return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
       }
-      briefCopy = live === null ? null : privateCopyBriefScopeOf(live);
     }
     // A copy's brief is signed with the ids as the database spells them (lower case); a page's brief as before, with the ids as they came.
     const briefParentOf = (runId: string): string => (briefCopy === null ? runId : runId.toLowerCase());
@@ -5610,8 +5610,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * the parent unknown, removed or hidden by a review, the level): nothing is charged and no AI is asked. A check that cannot be made is
    * "try again" (503). With no live copy the dig would make one from the public page as it is now, so the brief is written from that page.
    * The source is the copy as its page and its digs' material read it, so what a review hid from the copy never reaches the AI. The brief is
-   * signed for the copy (its id, version and the page change it rests on), or, with no copy yet, for the page; never with lines that vouch
-   * that nothing was typed.
+   * signed for the copy (its id, version, the page change it rests on and the page's text revision), or, with no copy yet, for the page;
+   * never with lines that vouch that nothing was typed.
    */
   type CopyBrief = Readonly<{ kind: "REFUSED"; answer: Readonly<{ status: number; body: unknown }> }> | Readonly<{ kind: "NONE" }>
     | Readonly<{ kind: "SOURCE"; source: DigBriefSource | null; language: string | null; digsRunId: string; publicationRef: string; scope: PrivateCopyBriefScope | null }>;
@@ -5689,6 +5689,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return Object.freeze({ kind: "SOURCE" as const, source: briefSourceOfPublic(debate, sourceRef, new Date()), language: languageNameOf(debate.language),
         digsRunId, publicationRef, scope: null });
     }
+    // The copy's scope, its page's text revision read before the text: a review landing in between makes the brief out of date, never wrong.
+    let scope: PrivateCopyBriefScope;
+    try {
+      scope = await privateCopyBriefScopeRead(ports, ownerRef, copy);
+    } catch {
+      return refused(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+    }
     // The copy as its page and its digs' material read it: the public page as of the copy's moment, with its review corrections and the rows a
     // review took off left out, and the copy's own rows, less every dig a review hid and what was built on it.
     const read = await privateCopyDebateFrom(ports, copy).catch(() => Object.freeze({ kind: "UNREAD" as const }));
@@ -5697,7 +5704,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (read.kind !== "DEBATE") return Object.freeze({ kind: "NONE" as const });
     return Object.freeze({ kind: "SOURCE" as const, source: sourceRef === null && own !== null ? null : briefSourceOfPublic(read.debate, sourceRef, new Date()),
       language: languageNameOf(read.debate.language), digsRunId: digsRunId.toLowerCase(), publicationRef: publicationRef.toLowerCase(),
-      scope: privateCopyBriefScopeOf(copy) });
+      scope });
   };
 
   /**
@@ -5819,8 +5826,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
     const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding);
-    // A brief written from the person's private copy is signed for that copy (its id, version and moment) and its page: it never verifies for
-    // a public dig, and a brief of the page itself never for a dig on the copy.
+    // A brief written from the person's private copy is signed for that copy (its id, version, moment and text revision) and its page: it
+    // never verifies for a public dig, nor after a review changed what the copy shows, and a brief of the page itself never for a dig on it.
     const copyOf = copyScope === null || publicationRef === null ? {} : { copy: copyScope };
     // "How wide": each candidate signed as a path of its own for this person, debate and point, where this site signs the start step's
     // references and the brief wrote the note that tells such a dig's debaters what to argue; else the page offers one path only.

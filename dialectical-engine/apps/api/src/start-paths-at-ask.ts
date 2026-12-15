@@ -209,7 +209,7 @@ function digMemberOf(member: StartPathMember, dig: StartDig): StoredPathViewpoin
 /**
  * A brief's candidates as paths of a dig, signed for one debate, one point and one list of candidates (`signBriefCandidatePaths`). `copy`:
  * the brief was written from the person's private copy of the public page `publicationRef` (absent: from the page itself or their own
- * debate); its candidates then verify only for a dig on that copy, at the version and the moment it was written at.
+ * debate); its candidates then verify only for a dig on that copy, at the version, the moment and the page's text revision it was written at.
  */
 export type BriefCandidateBinding = Readonly<{ ownerScope: string; parentRunId: string; place: string; copy?: BriefCandidateCopy }>;
 export type BriefCandidateCopy = BriefCopyScope & Readonly<{ publicationRef: string }>;
@@ -217,7 +217,7 @@ export type BriefCandidateCopy = BriefCopyScope & Readonly<{ publicationRef: str
 const briefContextOf = (binding: BriefCandidateBinding): StartCombineContext => binding.copy === undefined
   ? Object.freeze({ kind: "BRIEF", parentRunId: binding.parentRunId, place: binding.place })
   : Object.freeze({ kind: "BRIEF_COPY", parentRunId: binding.parentRunId.toLowerCase(), place: binding.place, publicationRef: binding.copy.publicationRef.toLowerCase(),
-    copyId: binding.copy.copyId, version: binding.copy.version, restsOnSeq: binding.copy.restsOnSeq });
+    copyId: binding.copy.copyId, version: binding.copy.version, restsOnSeq: binding.copy.restsOnSeq, textRevision: binding.copy.textRevision });
 
 /**
  * "How wide", one path per candidate: each of a brief's candidates as a path of its own, its words (the candidate as the AI wrote it, its
