@@ -66,15 +66,16 @@ describe("the DeepInfra serving provider is disclosed when the API's targets rea
 });
 
 describe("with no answer from the API, the page lists every reviewed company", () => {
-  it("lists DeepInfra, then NanoGPT, just before Perplexity and the support chat's model, and no model", () => {
+  it("lists DeepInfra, then OpenAI, just before Perplexity and the support chat's model, and no model", () => {
     for (const companies of [null, []]) {
       const register = providerRegister(companies);
       expect(register.at(-1)?.key).toBe("support");
       expect(register.at(-2)?.key).toBe("perplexity");
-      // NanoGPT's checked row follows DeepInfra's; Amazon serves none of the site's models to us, so it is not listed.
-      expect(register.at(-3)?.key).toBe("nanogpt");
+      // OpenAI's checked row follows DeepInfra's; the site uses Amazon and NanoGPT for none of its models, so neither is listed.
+      expect(register.at(-3)?.key).toBe("openai");
       expect(register.at(-4)?.key).toBe("deepinfra");
       expect(register.map((row) => row.key)).not.toContain("amazon");
+      expect(register.map((row) => row.key)).not.toContain("nanogpt");
       const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={register} />);
       expect(html).toContain('id="legal-provider-deepinfra"');
       expect(html).toContain("Deep Infra Inc.");

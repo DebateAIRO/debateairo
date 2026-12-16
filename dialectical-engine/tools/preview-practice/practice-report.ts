@@ -54,7 +54,7 @@ export const PRACTICE_REPORT_SCHEMA = "preview-practice-report-v1" as const;
 export type PracticeGateRemainingPair = Readonly<{
   before: import("@debateai/providers").PreviewGateRemaining | null; after: import("@debateai/providers").PreviewGateRemaining | null;
 }>;
-/** Each gate the run used: DeepInfra's and Anthropic's always, NanoGPT's when the run seated an AI there. */
+/** Each gate the run used: DeepInfra's and Anthropic's always, NanoGPT's and OpenAI's when the run seated an AI there. */
 export type PracticeGatesRemaining = Readonly<Partial<Record<PracticeGateName, PracticeGateRemainingPair>>>;
 
 /**

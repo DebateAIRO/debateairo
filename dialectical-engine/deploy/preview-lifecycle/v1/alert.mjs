@@ -17,7 +17,8 @@
 // "google-halted-<reason>" and "google-addresses-mismatch", and the Anthropic gate's
 // "anthropic-halted-<reason>" and "anthropic-addresses-mismatch", and (plan 2026-10-30, task W1-1) the Perplexity
 // web search gate's "perplexity-halted-<reason>" and "perplexity-addresses-mismatch", and the NanoGPT gate's "nanogpt-halted-<reason>", "nanogpt-addresses-mismatch",
-// "nanogpt-unbilled-..." and "nanogpt-booked-...". Each carries the one command
+// "nanogpt-unbilled-..." and "nanogpt-booked-...", and the OpenAI gate's "openai-halted-<reason>", "openai-addresses-mismatch",
+// "openai-unbilled-..." and "openai-booked-...". Each carries the one command
 // that fixes it. Fixed wording, no amounts; at most one per notice name per 30 minutes.
 // Daily unbilled alert (2026-10-12 ruling: alert, never halt): "gate-unbilled-<count>_<YYYY>_<MM>_<DD>"
 // (DeepInfra), "anthropic-unbilled-<count>_<YYYY>_<MM>_<DD>" and "perplexity-unbilled-<count>_<YYYY>_<MM>_<DD>", queued by the halt watcher at most
@@ -32,7 +33,7 @@
 // 2026-10-15; owner answer M3), and the gate booked the call's full reservation as its charge and kept working. The
 // email names the gate, the day's count and the day, says nothing was halted, and gives the read-only
 // `status` command. Google has none.
-// Undelivered alert: "<gate>-undelivered-<count>_<YYYY>_<MM>_<DD>" (gate, anthropic, perplexity, nanogpt),
+// Undelivered alert: "<gate>-undelivered-<count>_<YYYY>_<MM>_<DD>" (gate, anthropic, perplexity, nanogpt, openai),
 // queued by the halt watcher whenever status's today_undelivered rises: an answer was priced and recorded, but the call
 // that asked for it was gone. The gate stays on; five in a row with none handed over in between halt it. Google has none.
 // Halt reminder: "<gate>-reminder-<span>_<reason>" (same gates), queued by the halt watcher one hour after the halt
@@ -78,12 +79,14 @@ function unbilledCode(code) {
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
   return { count: Number(match[1]), day: `${match[2]}-${match[3]}-${match[4]}` };
 }
-/** The fixed wording of one gate's daily unbilled alert; its "command" is the gate's read-only status. */
-const unbilledNotice = (vendor, folder, privateDir, lookAt) => code => {
+/** The fixed wording of one gate's daily unbilled alert; its "command" is the gate's read-only status. `more`, when a
+ * gate has one, is a paragraph of its own after the common words, given the day. */
+const unbilledNotice = (vendor, folder, privateDir, lookAt, more = null) => code => {
   const { count, day } = unbilledCode(code);
+  const lead = `Today (${day}, Bucharest day) ${vendor} refused ${count} of the preview's model calls without billing them: the model was busy or the call was rejected. Nothing was halted: this is only a warning, and the gate keeps working. Please check ${vendor}'s billing page that none of these calls was billed. The gate's status lists them as today_unbilled_releases (the read-only command below). You get this email at most once a day per gate, when the count first reaches the halt watcher's alert threshold (--unbilled-alert-at).`;
   return {
     subject: `Preview: ${vendor} gate: ${count} unbilled refusal${count === 1 ? '' : 's'} today (${day})`,
-    lead: `Today (${day}, Bucharest day) ${vendor} refused ${count} of the preview's model calls without billing them: the model was busy or the call was rejected. Nothing was halted: this is only a warning, and the gate keeps working. Please check ${vendor}'s billing page that none of these calls was billed. The gate's status lists them as today_unbilled_releases (the read-only command below). You get this email at most once a day per gate, when the count first reaches the halt watcher's alert threshold (--unbilled-alert-at).`,
+    lead: more === null ? lead : `${lead} ${more(day)}`,
     commandIntro: 'To see the count (read-only, as root on the server):',
     command: `/usr/bin/python3 -I ${folder}/preview_budget_authority.py status --private ${privateDir}`,
     lookAt, journal: null
@@ -238,7 +241,7 @@ const NOTICES = Object.freeze({
  * re-opened kind needs a valid count and day, a reminder a valid span and reason). */
 export function parseNotice(text) {
   const match = typeof text === 'string'
-    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text) ?? HEALTH_NOTICE.exec(text)) : null;
+    ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? OPENAI_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text) ?? HEALTH_NOTICE.exec(text)) : null;
   if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-booked') || match[1].endsWith('-undelivered') || match[1].endsWith('-reopened')) && unbilledCode(match[2]) === null) return null;
   if (match && match[1].endsWith('-reminder') && reminderCode(match[2]) === null) return null;
   // A release notice's code must read back as a release label, so the runner unit it names is a real instance name.
@@ -338,12 +341,49 @@ const NANOGPT_NOTICES = Object.freeze({
   })
 });
 
+// The OpenAI gate, GPT-6 Luna called at OpenAI itself (deploy/preview-gate/v3/README-openai.md): its own notices, kept
+// apart like the other gates'. A refused key halts, and its e-mail says what to do first. OpenAI's "no credit left" and
+// "spend limit reached" answers bill nothing and never halt (Luna rests and comes back by itself), so its daily unbilled
+// e-mail says in plain words that the month's credit may be used up, and where to look. Its allow-list holds the
+// addresses DNS gave, as NanoGPT's does.
+const OPENAI_NOTICE = /^(openai-halted|openai-addresses|openai-unbilled|openai-booked|openai-undelivered|openai-reminder|openai-reopened)-([a-z0-9_]{1,64})$/;
+const OPENAI_FOLDER = '/opt/debateai-v3-preview/operator/openai-budget-v1';
+const OPENAI_PRIVATE = '/var/lib/debateai-v3-preview/provider-openai-authority-v1';
+const OPENAI_UNIT = 'debateai-preview-openai-budget.service';
+const OPENAI_ADDRESS_UNIT = 'debateai-preview-openai-addresses.service';
+/** The OpenAI unbilled e-mail's own paragraph: the month's credit or a spend limit, where to look, and the record's codes. */
+const openAiCreditParagraph = day => `With OpenAI this may mean that the month's credit is used up, or that a spend limit was reached: OpenAI then refuses every Luna call (HTTP 429) without billing it. The gate does not stop for that. Luna rests a few minutes at a time and comes back by itself as soon as OpenAI answers again, and the debates go on with the other AIs meanwhile, so there is nothing to re-open. To see which it is, sign in at platform.openai.com and look at Settings, Billing (the credit balance and the monthly budget), then at the site's own project there (Settings, the project, Limits: its monthly spend limit). Add credit or raise the limit there if the month needs more (deploy/preview-gate/v3/README-openai.md, "Monthly credit"). The gate's record keeps OpenAI's own error code for each refusal, as vendor_error.code of the day's entries in the state released_unbilled: insufficient_quota, or a code that ends in _spend_limit_exceeded or _usage_limit_exceeded, says no credit or a limit; rate_limit_exceeded says OpenAI was only busy. To count them by code (read-only, as root): cat ${OPENAI_PRIVATE}/team-ledger-${day}*.json | jq -r '.entries[] | select(.state == "released_unbilled") | "\\(.http_status) \\(.vendor_error.code)"' | sort | uniq -c`;
+const OPENAI_NOTICES = Object.freeze({
+  'openai-halted': haltNotice({
+    subject: 'Preview: OpenAI spending gate stopped', stopped: 'The preview\'s OpenAI spending gate stopped taking paid GPT-6 Luna calls.',
+    effect: 'While it is halted, debates go on with the other AIs in Luna\'s seats, as long as the settings version\'s answer-role rotation is on; with the rotation off, debates that seat Luna do not start until it is re-opened.', vendor: 'OpenAI', guide: 'deploy/preview-gate/v3/README-openai.md',
+    folder: OPENAI_FOLDER, privateDir: OPENAI_PRIVATE, go: '/etc/debateai-v3-preview/provider-openai-go-v1.json', unit: OPENAI_UNIT,
+    own: {
+      provider_key_refused: {
+        why: 'OpenAI refused the key (HTTP 401 or 403): it is wrong or was deleted, it lacks the permission to ask the model, or OpenAI refused the server\'s country or region.',
+        first: 'If the record\'s error says "country, region, or territory not supported", it is the last case: a new key does not help, OpenAI does not serve calls from where the server is. Otherwise put a new key in first (deploy/preview-gate/v3/README-openai.md, "A new key"): re-opening with the old key only halts the gate again on the next call.'
+      }
+    }
+  }),
+  'openai-unbilled': unbilledNotice('OpenAI', OPENAI_FOLDER, OPENAI_PRIVATE, OPENAI_UNIT, openAiCreditParagraph),
+  'openai-booked': bookedNotice('OpenAI', OPENAI_FOLDER, OPENAI_PRIVATE, OPENAI_UNIT),
+  'openai-undelivered': undeliveredNotice('OpenAI', OPENAI_FOLDER, OPENAI_PRIVATE, OPENAI_UNIT),
+  'openai-reopened': reopenedNotice('OpenAI', 'deploy/preview-gate/v3/README-openai.md', OPENAI_FOLDER, OPENAI_PRIVATE, OPENAI_UNIT),
+  'openai-addresses': code => ({
+    subject: `Preview: OpenAI gate address list needs an update (${code})`,
+    lead: 'The hourly address check of the OpenAI spending gate failed. Usually the addresses of api.openai.com no longer match the gate\'s allow-list, and Luna calls through OpenAI fail as not sent until it is updated; the journal lines below say which case it is (OPENAI_ADDRESSES_CHANGED, or another error such as an unreadable list). This email blanks addresses; to see the new ones, run the journalctl line under "What to look at". Then run the one command below. It adds today\'s DNS answer to the list and restarts the gate.',
+    command: `/usr/bin/python3 -I ${OPENAI_FOLDER}/openai_addresses.py update --dropin /etc/systemd/system/debateai-preview-openai-budget.service.d/50-openai-addresses.conf && systemctl restart debateai-preview-openai-budget`,
+    lookAt: OPENAI_ADDRESS_UNIT, journal: OPENAI_ADDRESS_UNIT
+  })
+});
+
 // Each gate's reminder while it stays halted, built from that gate's own halt email. Google is parked: none.
 const REMINDER_NOTICES = Object.freeze({
   'gate-reminder': reminderNotice(NOTICES['gate-halted']),
   'anthropic-reminder': reminderNotice(ANTHROPIC_NOTICES['anthropic-halted']),
   'perplexity-reminder': reminderNotice(PERPLEXITY_NOTICES['perplexity-halted']),
-  'nanogpt-reminder': reminderNotice(NANOGPT_NOTICES['nanogpt-halted'])
+  'nanogpt-reminder': reminderNotice(NANOGPT_NOTICES['nanogpt-halted']),
+  'openai-reminder': reminderNotice(OPENAI_NOTICES['openai-halted'])
 });
 
 // Root's retirement notices (side-by-side spec §4, deploy/preview-lifecycle/v1/release-retire.mjs). The code is the
@@ -424,7 +464,8 @@ export const RUNNER_AFTER_RESTART_CHECKS = Object.freeze({
  */
 export const RUNNER_NOTES = Object.freeze({
   'old-record': 'RESTART_GO\'s newest record was never finished by RESTART_UP and is more than an hour older than this boot, so this restart was taken as unplanned (its line is below).',
-  'gate-off-nanogpt': 'The NanoGPT gate is not running, by its own switch (its boot drop-in is not in the boot target): the runner started without it, as RESTART_UP allows; restart the runner once that gate runs, when no debate runs, on the owner\'s yes (the NanoGPT gate guide\'s "Switch it on", step 4).'
+  'gate-off-nanogpt': 'The NanoGPT gate is not running, by its own switch (its boot drop-in is not in the boot target): the runner started without it, as RESTART_UP allows; restart the runner once that gate runs, when no debate runs, on the owner\'s yes (the NanoGPT gate guide\'s "Switch it on", step 4).',
+  'gate-off-openai': 'The OpenAI gate is not running, by its own switch (its boot drop-in is not in the boot target): the runner started without it, as RESTART_UP allows; restart the runner once that gate runs, when no debate runs, on the owner\'s yes (the OpenAI gate guide\'s "Switch it on", step 4).'
 });
 const withNotes = (lead, notes) => [lead, ...notes.map(note => RUNNER_NOTES[note])].join(' ');
 
@@ -833,7 +874,7 @@ export async function runAlert({ unit, layout = LAYOUT, deps = {}, test = false,
     if (notice !== null && (parseNotice(`${notice.kind}-${notice.code}`)?.unit !== unit)) refuse('NOTICE_REFUSED');
     // Notes are fixed sentences, and only a runner notice carries them.
     if (!Array.isArray(notes) || notes.some(note => !Object.hasOwn(RUNNER_NOTES, note)) || (notes.length > 0 && !notice?.kind?.startsWith('runner-'))) refuse('NOTICE_REFUSED');
-    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? REMINDER_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind] ?? RUNNER_NOTICES[notice.kind] ?? HEALTH_NOTICES[notice.kind])(notice.code, notes) }
+    const failure = notice !== null ? { kind: 'notice', send: true, restarts: null, notice: (NOTICES[notice.kind] ?? ANTHROPIC_NOTICES[notice.kind] ?? PERPLEXITY_NOTICES[notice.kind] ?? NANOGPT_NOTICES[notice.kind] ?? OPENAI_NOTICES[notice.kind] ?? REMINDER_NOTICES[notice.kind] ?? RELEASE_NOTICES[notice.kind] ?? RUNNER_NOTICES[notice.kind] ?? HEALTH_NOTICES[notice.kind])(notice.code, notes) }
       : test ? { kind: 'test', send: true, restarts: null }
       : classifyFailure(await Promise.resolve().then(() => (deps.readUnitState ?? (name => readUnitState(name, { layout })))(unit)).catch(() => null));
     if (!failure.send) return done({ event: 'PREVIEW_LIFECYCLE_ALERT_SKIPPED', unit, state: failure.kind, restarts: failure.restarts });

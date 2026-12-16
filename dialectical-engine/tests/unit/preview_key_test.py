@@ -33,7 +33,8 @@ KEYS = {'deepinfra': ('synthetic' + '-deepinfra-' + '0123456789').encode(),
         'google': ('AI' + 'za' + 'Synthetic_test-' + 'x' * 20).encode(),
         'perplexity': ('pp' + 'lx-' + 'SyntheticTest' + '0123456789abcdef').encode(),
         'bedrock': ('AB' + 'SK' + 'U3ludGhldGljVGVzdFZhbHVl' + 'MDEyMzQ1Njc4OWFiY2RlZg==').encode(),
-        'nanogpt': ('sk-' + 'nano-' + '0123abcd-4567-89ef-0123-' + '456789abcdef').encode()}
+        'nanogpt': ('sk-' + 'nano-' + '0123abcd-4567-89ef-0123-' + '456789abcdef').encode(),
+        'openai': ('sk-' + 'proj-' + 'Synthetic' + 'Test' + 'Value' + '0123456789' + '_abc-def').encode()}
 
 
 class KeyCommandTest(unittest.TestCase):
@@ -71,7 +72,7 @@ class InstallTests(KeyCommandTest):
     def test_each_provider_installs_its_key_as_one_root_only_file(self):
         previous = os.umask(0)  # Even a lax umask gives exactly 600.
         self.addCleanup(os.umask, previous)
-        for provider in ('deepinfra', 'anthropic', 'google', 'perplexity', 'bedrock', 'nanogpt'):
+        for provider in ('deepinfra', 'anthropic', 'google', 'perplexity', 'bedrock', 'nanogpt', 'openai'):
             with self.subTest(provider):
                 result = self.install(provider)
                 path = self.key_file(provider)
@@ -84,7 +85,7 @@ class InstallTests(KeyCommandTest):
                 self.assertEqual(self.listing(provider), ['api-key.txt'])  # No temporary file left.
                 self.assertNotIn(KEYS[provider].decode(), json.dumps(result))
                 self.assertNotIn(hashlib.sha256(KEYS[provider]).hexdigest(), json.dumps(result))
-        self.assertEqual(self.reads, ['deepinfra', 'anthropic', 'google', 'perplexity', 'bedrock', 'nanogpt'])
+        self.assertEqual(self.reads, ['deepinfra', 'anthropic', 'google', 'perplexity', 'bedrock', 'nanogpt', 'openai'])
 
     def test_an_existing_key_is_kept_without_replace_and_replaced_with_it(self):
         self.install('anthropic')
@@ -161,6 +162,27 @@ class InstallTests(KeyCommandTest):
                 self.install('nanogpt', key=wrong)
         self.assertEqual(self.listing('nanogpt'), [])
 
+    def test_the_openai_shape_is_a_project_or_service_account_key_and_no_other_prompt_takes_it(self):
+        code = 'Synthetic' + 'Test' + 'Value' + '0123456789' + '_abc-def'
+        service = ('sk-' + 'svcacct-' + code).encode()
+        admin = ('sk-' + 'admin-' + code).encode()
+        for provider in ('deepinfra', 'anthropic', 'google', 'perplexity', 'bedrock', 'nanogpt'):
+            for key in (KEYS['openai'], service, admin):
+                with self.subTest(provider=provider, key=key[:10]), self.refused('KEY_SHAPE_INVALID'):
+                    self.install(provider, key=key)
+        # An admin key, the older plain key, a code one character short, a key longer than the gate reads, a dot, a space,
+        # an upper-case kind, another provider's key.
+        for wrong in (admin, ('sk-' + code).encode(), ('sk-' + 'proj-' + 'a' * 19).encode(), ('sk-' + 'proj-' + 'a' * 505).encode(),
+                      ('sk-' + 'proj-' + code + '.x').encode(), ('sk-' + 'proj-' + code + ' x').encode(),
+                      ('sk-' + 'PROJ-' + code).encode(), KEYS['nanogpt'], KEYS['anthropic'], KEYS['deepinfra']):
+            with self.subTest(wrong=wrong[:12]), self.refused('KEY_SHAPE_INVALID'):
+                self.install('openai', key=wrong)
+        self.assertEqual(self.listing('openai'), [])
+        self.assertEqual(self.install('openai', key=service)['status'], 'installed')
+        self.assertEqual(self.key_file('openai').read_bytes(), service + b'\n')
+        longest = ('sk-' + 'proj-' + 'a' * 504).encode()
+        self.assertEqual(self.install('openai', replace=True, key=longest)['size'], 513)
+
     def test_the_temporary_file_is_removed_when_writing_fails(self):
         real_fsync, calls = os.fsync, []
 
@@ -186,7 +208,7 @@ class InstallTests(KeyCommandTest):
 
 class RefusalTests(KeyCommandTest):
     def test_only_install_and_a_known_provider_are_accepted(self):
-        for argv in ([], ['install'], ['install', 'openai'], ['install', 'Anthropic'], ['install', 'anthropic', '--force'],
+        for argv in ([], ['install'], ['install', 'mistral'], ['install', 'OpenAI'], ['install', 'Anthropic'], ['install', 'anthropic', '--force'],
                      ['install', '--replace', 'anthropic'], ['install', 'anthropic', '--replace', 'x'],
                      ['remove', 'anthropic'], ['install', 'anthropic', '--folders', '/tmp'], ['install', 'anthropic', '-r'],
                      ['install', 'anthropic', '--replac'], ['install', 'anthropic', KEYS['anthropic'].decode()]):
@@ -194,9 +216,10 @@ class RefusalTests(KeyCommandTest):
                 preview_key.parse(argv)
         self.assertEqual(preview_key.parse(['install', 'google']), ('google', False))
         self.assertEqual(preview_key.parse(['install', 'deepinfra', '--replace']), ('deepinfra', True))
+        self.assertEqual(preview_key.parse(['install', 'openai', '--replace']), ('openai', True))
 
     def test_main_refuses_with_one_line_and_never_prompts_without_a_terminal(self):
-        for argv, error in ((['install', 'openai'], 'USAGE'), (['install', 'anthropic'], 'NOT_A_TERMINAL'),
+        for argv, error in ((['install', 'mistral'], 'USAGE'), (['install', 'anthropic'], 'NOT_A_TERMINAL'),
                             (['install', 'anthropic', '--replace'], 'NOT_A_TERMINAL')):
             with self.subTest(argv=argv):
                 out = io.StringIO()
@@ -287,7 +310,8 @@ class RefusalTests(KeyCommandTest):
         self.assertIn("tty_path='/dev/tty'", text)
         self.assertIn('RLIMIT_CORE, (0, 0)', text)
         self.assertIn('os.umask(0o077)', text)
-        self.assertEqual(set(preview_key.FOLDERS), {'deepinfra', 'anthropic', 'google', 'perplexity', 'bedrock', 'nanogpt'})
+        self.assertEqual(set(preview_key.FOLDERS), {'deepinfra', 'anthropic', 'google', 'perplexity', 'bedrock', 'nanogpt', 'openai'})
+        self.assertEqual(preview_key.FOLDERS['openai'], '/var/lib/debateai-v3-preview/provider-openai-authority-v1')
         self.assertEqual(preview_key.FOLDERS['nanogpt'], '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1')
         self.assertEqual(preview_key.FOLDERS['perplexity'], '/var/lib/debateai-v3-preview/provider-perplexity-authority-v1')
         self.assertEqual(preview_key.FOLDERS['anthropic'], '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1')

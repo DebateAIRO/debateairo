@@ -32,8 +32,13 @@ const BASE = { deployment: "v3-preview", requested_thinking_level: "high",
   anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock",
   nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock" };
 const ROSTERS = { free_model_ids: [GLM, HAIKU, LUNA], premium_model_ids: [GLM, HAIKU, LUNA] };
+/** Luna at OpenAI: a reference reviewed after the Amazon route was removed, so no version sealed with Amazon's lists it. */
+const OPENAI_LUNA_REF = "preview:gpt-6-luna-openai";
+const NANOGPT_LUNA_REF = "preview:gpt-6-luna-nanogpt";
+/** The reviewed refs of that time, in register order: today's without OpenAI's Luna, NanoGPT's Luna last. */
+const REFS_THEN = PREVIEW_REVIEWED_PROVIDER_REFS.filter((ref) => ref !== OPENAI_LUNA_REF);
 /** The reviewed refs as every version sealed before this change lists them: Amazon's Luna right before NanoGPT's. */
-const SEALED_REFS = [...PREVIEW_REVIEWED_PROVIDER_REFS.slice(0, -1), AMAZON_LUNA_REF, PREVIEW_REVIEWED_PROVIDER_REFS.at(-1)!];
+const SEALED_REFS = [...REFS_THEN.slice(0, -1), AMAZON_LUNA_REF, REFS_THEN.at(-1)!];
 /**
  * Luna's Amazon address in the shape the server's setting carried it. The prices are made up: the start refuses the row
  * because its reference has no reviewed row, whatever its figures say.
@@ -46,20 +51,21 @@ const sealedConfigured = SEALED_REFS.map((providerRef) => ({ providerRef, maker:
 
 describe("the app no longer has an Amazon route", () => {
   it("no provider, row, reference, socket key or prompt-cache gate is Amazon's", () => {
-    expect([...PREVIEW_PROVIDER_NAMES]).toEqual(["deepinfra", "anthropic", "nanogpt"]);
+    expect([...PREVIEW_PROVIDER_NAMES]).toEqual(["deepinfra", "anthropic", "nanogpt", "openai"]);
+    expect(REFS_THEN.at(-1)).toBe(NANOGPT_LUNA_REF);
     expect(previewModelRow(AMAZON_LUNA)).toBeUndefined();
     expect(previewModelRowForRef(AMAZON_LUNA_REF)).toBeUndefined();
     expect(PREVIEW_MODEL_ROWS.some((row) => row.baseUrl.includes("amazonaws"))).toBe(false);
     expect(PREVIEW_REVIEWED_PROVIDER_REFS).not.toContain(AMAZON_LUNA_REF);
-    expect(Object.values(PREVIEW_GATE_SOCKET_KEYS)).toEqual(["anthropic_budget_socket", "nanogpt_budget_socket", "perplexity_budget_socket"]);
-    expect([...PREVIEW_CACHE_MEMBER_GATES]).toEqual(["deepinfra", "nanogpt"]);
+    expect(Object.values(PREVIEW_GATE_SOCKET_KEYS)).toEqual(["anthropic_budget_socket", "nanogpt_budget_socket", "openai_budget_socket", "perplexity_budget_socket"]);
+    expect([...PREVIEW_CACHE_MEMBER_GATES]).toEqual(["deepinfra", "nanogpt", "openai"]);
     expect(() => previewTargetJsonRow(AMAZON_LUNA_REF)).toThrow("PREVIEW_PROVIDER_REF_UNREVIEWED");
   });
 
   it("the Owner's gate list, the cost page's vendors and the website's copies of the rows name no Amazon gate", () => {
-    expect([...GATE_NAMES]).toEqual(["deepinfra", "anthropic", "perplexity", "nanogpt"]);
+    expect([...GATE_NAMES]).toEqual(["deepinfra", "anthropic", "perplexity", "nanogpt", "openai"]);
     expect(GateNameSchema.safeParse("bedrock").success).toBe(false);
-    expect(Object.keys(AI_COST_GATE_VENDORS)).toEqual(["deepinfra", "anthropic", "nanogpt"]);
+    expect(Object.keys(AI_COST_GATE_VENDORS)).toEqual(["deepinfra", "anthropic", "nanogpt", "openai"]);
     expect(Object.hasOwn(PREVIEW_MODEL_MAKERS, AMAZON_LUNA)).toBe(false);
     expect(Object.hasOwn(UI_REF_MODELS, AMAZON_LUNA_REF)).toBe(false);
     for (const locale of ["en", "ro"]) {
@@ -102,22 +108,22 @@ describe("the server setting must drop the Amazon socket and address before this
   });
 
   it("a register sealed with the retired reference still boots once the setting drops Luna's Amazon address", () => {
-    const current = JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow));
+    const current = JSON.stringify(REFS_THEN.map(previewTargetJsonRow));
     const declared = parseProviderDiscoveryTargets(current, sealedConfigured);
-    expect(declared.map((target) => target.providerRef)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
+    expect(declared.map((target) => target.providerRef)).toEqual(REFS_THEN);
     expect(() => assertPreviewTargetSet(declared)).not.toThrow();
     // The API's ask-time resolver takes the same pair: the retired reference has no target and is not probed.
     const probes = { readLatest: async () => [], record: async () => undefined };
     expect(() => createProviderDiscoveryResolver({ configuredProviders: sealedConfigured, targets: declared, probes,
       probeFreshnessMs: 60_000, probeTimeoutMs: 1_000 })).not.toThrow();
     // Any other configured provider without its target is still a mismatch, in both places.
-    const lessNano = JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.slice(0, -1).map(previewTargetJsonRow));
+    const lessNano = JSON.stringify(REFS_THEN.slice(0, -1).map(previewTargetJsonRow));
     expect(() => parseProviderDiscoveryTargets(lessNano, sealedConfigured)).toThrow("PROVIDER_DISCOVERY_TARGET_SET_MISMATCH");
     expect(() => createProviderDiscoveryResolver({ configuredProviders: sealedConfigured, targets: declared.slice(0, -1), probes,
       probeFreshnessMs: 60_000, probeTimeoutMs: 1_000 })).toThrow("PROVIDER_DISCOVERY_TARGET_SET_MISMATCH");
     // With the address still in the setting, the start refuses: the reference has no row to be checked against.
-    const old = JSON.stringify([...PREVIEW_REVIEWED_PROVIDER_REFS.slice(0, -1).map(previewTargetJsonRow), AMAZON_TARGET_ROW,
-      previewTargetJsonRow(PREVIEW_REVIEWED_PROVIDER_REFS.at(-1)!)]);
+    const old = JSON.stringify([...REFS_THEN.slice(0, -1).map(previewTargetJsonRow), AMAZON_TARGET_ROW,
+      previewTargetJsonRow(REFS_THEN.at(-1)!)]);
     expect(() => assertPreviewTargetSet(parseProviderDiscoveryTargets(old, sealedConfigured))).toThrow("PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID");
   });
 });
@@ -130,6 +136,7 @@ describe("the reviewed-set rule looks past the one retired reference, and only t
   it("a set sealed with it, and the same set without it, are reviewed sets", () => {
     expect(previewRefsAreReviewedSet(SEALED_REFS)).toBe(true);
     expect(previewRefsAreReviewedSet(PREVIEW_REVIEWED_PROVIDER_REFS)).toBe(true);
+    expect(previewRefsAreReviewedSet(REFS_THEN)).toBe(true);
     // An older sealed set (before NanoGPT's reference) with the retired one is still a reviewed set.
     expect(previewRefsAreReviewedSet(SEALED_REFS.filter((ref) => ref !== "preview:gpt-6-luna-nanogpt"))).toBe(true);
   });
@@ -149,7 +156,7 @@ describe("the providers page", () => {
     expect(providerCompaniesOfTargets(targets)).toEqual(["host:bedrock-runtime.us-east-1.amazonaws.com"]);
     expect(providerCompaniesOfTargets(parseProviderDiscoveryTargets(JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow)),
       PREVIEW_REVIEWED_PROVIDER_REFS.map((providerRef) => ({ providerRef, maker: previewModelRowForRef(providerRef)!.maker,
-        adapterKind: previewModelRowForRef(providerRef)!.adapterKind }))))).toEqual(["anthropic", "deepinfra", "nanogpt"]);
+        adapterKind: previewModelRowForRef(providerRef)!.adapterKind }))))).toEqual(["anthropic", "deepinfra", "openai"]);
   });
 
   it("the Register's Amazon entry keeps the facts and the wording the owner approved (the legal texts are not changed here)", () => {

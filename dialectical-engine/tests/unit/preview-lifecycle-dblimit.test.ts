@@ -53,7 +53,7 @@ function world(): string {
   // The names file: the values and functions the block takes from it.
   writeFileSync(join(w, 'names.sh'), [
     `WORLD='${w}'; M=$WORLD/main-site; API=api; WEB=web; RUN=runner; KEY=rX-key; RF=$WORLD/runner.env`,
-    'GD=x; PD=x; GAN=x; PAN=x; GPX=x; PPX=x; GNG=x; PNG=x',
+    'GD=x; PD=x; GAN=x; PAN=x; GPX=x; PPX=x; GNG=x; PNG=x; GOA=x; POA=x',
     'pgup() { [ "$(cat "$WORLD/units/debateai-preview-postgresql")" = active ]; }',
     'psqlq() { pgup || return 1; case "$1" in',
     '  "SHOW config_file") echo "$WORLD/pg/postgresql.conf";;',

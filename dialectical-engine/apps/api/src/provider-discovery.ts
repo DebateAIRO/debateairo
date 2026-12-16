@@ -8,6 +8,7 @@ import {
   assertPricedProviderTargets,
   observeProviderTarget,
   parseProviderDiscoveryTargets,
+  PREVIEW_LATER_PROVIDER_REFS,
   PREVIEW_RETIRED_PROVIDER_REFS,
   previewProbeRoundBusy,
   probeTarget,
@@ -145,9 +146,11 @@ export function createProviderDiscoveryResolver(input: Readonly<{
   if (!Number.isInteger(input.probeTimeoutMs) || input.probeTimeoutMs < 1) {
     throw new TypeError("PROVIDER_PROBE_TIMEOUT_INVALID");
   }
-  // A retired ref (PREVIEW_RETIRED_PROVIDER_REFS) that a register sealed before its row was removed still lists may have
-  // no target, as parseProviderDiscoveryTargets allows; every other configured provider has exactly its one, in order.
-  const configured = input.configuredProviders.filter((provider) => !PREVIEW_RETIRED_PROVIDER_REFS.includes(provider.providerRef)
+  // A retired ref (PREVIEW_RETIRED_PROVIDER_REFS) that a register sealed before its row was removed still lists, and a later
+  // ref (PREVIEW_LATER_PROVIDER_REFS) whose address the server does not have yet, may have no target, as
+  // parseProviderDiscoveryTargets allows; every other configured provider has exactly its one, in order.
+  const configured = input.configuredProviders.filter((provider) => (!PREVIEW_RETIRED_PROVIDER_REFS.includes(provider.providerRef)
+    && !PREVIEW_LATER_PROVIDER_REFS.includes(provider.providerRef))
     || input.targets.some((target) => target.providerRef === provider.providerRef));
   const expectedRefs = configured.map((provider) => provider.providerRef);
   if (expectedRefs.length !== input.targets.length

@@ -2,12 +2,12 @@
 """gate-relay.py - a byte-for-byte relay in front of the DebateAI v3 preview spending gates.
 
 What it is
-  The preview server has a spending gate for each AI company (DeepInfra, Anthropic, NanoGPT),
-  and one for web search. Each gate is a
+  The preview server has a spending gate for each AI company (DeepInfra, Anthropic, NanoGPT,
+  OpenAI), and one for web search. Each gate is a
   unix-socket service that holds a vendor API key and answers only peers whose unix uid is
   994 or 992. This relay listens on unix sockets in one directory: deepinfra.sock and
-  anthropic.sock always, and nanogpt.sock and perplexity.sock each only when it
-  is started with --nanogpt-gate or --perplexity-gate (that gate is then
+  anthropic.sock always, and nanogpt.sock, openai.sock and perplexity.sock each only when it
+  is started with --nanogpt-gate, --openai-gate or --perplexity-gate (that gate is then
   required, like the first two). Every connection
   it accepts is forwarded, byte for byte, to the matching gate socket, so the gate sees the
   relay's uid (992) as the peer. An operator's ssh -L forward can then reach the relay even
@@ -45,6 +45,9 @@ DEFAULT_ANTHROPIC_GATE = "/run/debateai-v3-preview/anthropic-budget-v1.sock"
 # The NanoGPT gate's socket (README-nanogpt.md): relayed only when --nanogpt-gate names it, for a practice whose
 # line-up seats an AI on that gate.
 DEFAULT_NANOGPT_GATE = "/run/debateai-v3-preview/nanogpt-budget-v1.sock"
+# The OpenAI gate's socket (README-openai.md): relayed only when --openai-gate names it, for a practice whose line-up
+# seats an AI on that gate.
+DEFAULT_OPENAI_GATE = "/run/debateai-v3-preview/openai-budget-v1.sock"
 # The web search gate's socket (README-perplexity.md): relayed only when --perplexity-gate names it.
 DEFAULT_PERPLEXITY_GATE = "/run/debateai-v3-preview/perplexity-budget-v1.sock"
 DEFAULT_MODE = 0o660
@@ -56,8 +59,8 @@ DEFAULT_DRAIN_SECONDS = 1500.0
 DEFAULT_IDLE_TIMEOUT_SECONDS = 1500.0
 
 NAMES = ("deepinfra", "anthropic")
-OPTIONAL_NAMES = ("nanogpt", "perplexity")
-SOCKET_FILE_NAMES = {"deepinfra": "deepinfra.sock", "anthropic": "anthropic.sock", "nanogpt": "nanogpt.sock",
+OPTIONAL_NAMES = ("nanogpt", "openai", "perplexity")
+SOCKET_FILE_NAMES = {"deepinfra": "deepinfra.sock", "anthropic": "anthropic.sock", "nanogpt": "nanogpt.sock", "openai": "openai.sock",
                      "perplexity": "perplexity.sock"}
 
 CHUNK_BYTES = 65536
@@ -99,10 +102,11 @@ class RelayConfig:
         drain_seconds=DEFAULT_DRAIN_SECONDS,
         idle_timeout_seconds=DEFAULT_IDLE_TIMEOUT_SECONDS,
         nanogpt_gate=None,
+        openai_gate=None,
     ):
         self.listen_dir = listen_dir
         self.gate_paths = {"deepinfra": deepinfra_gate, "anthropic": anthropic_gate}
-        for name, path in (("nanogpt", nanogpt_gate), ("perplexity", perplexity_gate)):
+        for name, path in (("nanogpt", nanogpt_gate), ("openai", openai_gate), ("perplexity", perplexity_gate)):
             if path is not None:
                 self.gate_paths[name] = path
         self.group = group
@@ -607,6 +611,9 @@ def build_parser():
     parser.add_argument("--nanogpt-gate", default=None,
                         help="path of the NanoGPT gate socket (usually " + DEFAULT_NANOGPT_GATE
                         + "); relayed as nanogpt.sock only when given")
+    parser.add_argument("--openai-gate", default=None,
+                        help="path of the OpenAI gate socket (usually " + DEFAULT_OPENAI_GATE
+                        + "); relayed as openai.sock only when given")
     parser.add_argument("--perplexity-gate", default=None,
                         help="path of the Perplexity web search gate socket (usually " + DEFAULT_PERPLEXITY_GATE
                         + "); relayed as perplexity.sock only when given")
@@ -632,6 +639,7 @@ def main(argv=None):
         deepinfra_gate=args.deepinfra_gate,
         anthropic_gate=args.anthropic_gate,
         nanogpt_gate=args.nanogpt_gate,
+        openai_gate=args.openai_gate,
         perplexity_gate=args.perplexity_gate,
         group=args.group,
         mode=args.mode,

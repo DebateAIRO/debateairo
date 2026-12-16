@@ -129,6 +129,13 @@ describe("the Gates tab", () => {
     expect(silent.textContent).toBe(`${S["staff.gates.name.nanogpt"]}${S["staff.gates.noAnswer"]}`);
   });
 
+  it("the OpenAI gate has its own name in both catalogues, beside NanoGPT's", async () => {
+    expect([S["staff.gates.name.openai"], (romanian as Readonly<Record<string, string>>)["staff.gates.name.openai"]]).toEqual(["OpenAI", "OpenAI"]);
+    await mount(server({ gates: [ON, { gate: "openai", reachable: false }, SILENT] }));
+    expect(block("openai").textContent).toBe(`OpenAI${S["staff.gates.noAnswer"]}`);
+    expect(block("nanogpt").textContent).toBe(`NanoGPT${S["staff.gates.noAnswer"]}`);
+  });
+
   it("a stopped gate the gate lets the page re-open: the reason, what to check, and the button; the press asks the key for exactly this halt", async () => {
     const api = server(PAGE);
     await mount(api);

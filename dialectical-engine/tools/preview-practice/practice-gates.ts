@@ -2,8 +2,9 @@
  * Preview practice: which model gates a run uses, and how each one is reached from the Mac.
  *
  * Plain words: the site calls each AI through the spending gate of its company: DeepInfra's (GLM, DeepSeek, MiMo),
- * Anthropic's (Claude Haiku) and NanoGPT's (GPT-6 Luna). A practice uses DeepInfra's and Anthropic's gates always (the
- * settings must name both, as before) and NanoGPT's only when its line-up seats an AI there. For each gate it uses, the Mac needs that gate's forwarded socket
+ * Anthropic's (Claude Haiku), NanoGPT's (GPT-6 Luna, the earlier route) and OpenAI's (GPT-6 Luna at OpenAI itself). A
+ * practice uses DeepInfra's and Anthropic's gates always (the settings must name both, as before) and NanoGPT's or OpenAI's
+ * only when its line-up seats an AI there. For each gate it uses, the Mac needs that gate's forwarded socket
  * (relayed on the server as `<gate>.sock`, README S-4 and S-5) and root's fresh status of that gate (S-3). A gate the run
  * does not use is never asked, and its status flag is refused, so a stray flag cannot hide a missing one.
  *
@@ -26,13 +27,13 @@ import { PracticeRefusal, type PracticeSockets } from "./practice-settings.js";
 /** The environment key that names each gate's forwarded socket on the Mac. */
 export const PRACTICE_SOCKET_ENV_KEYS: Readonly<Record<PracticeGateName, string>> = Object.freeze({
   deepinfra: "PRACTICE_DEEPINFRA_SOCKET", anthropic: "PRACTICE_ANTHROPIC_SOCKET",
-  nanogpt: "PRACTICE_NANOGPT_SOCKET"
+  nanogpt: "PRACTICE_NANOGPT_SOCKET", openai: "PRACTICE_OPENAI_SOCKET"
 });
 
 /** The flag that names root's fresh `status` of each gate (README S-3). */
 export const PRACTICE_GATE_STATUS_FLAGS: Readonly<Record<PracticeGateName, string>> = Object.freeze({
   deepinfra: "--gate-status-deepinfra", anthropic: "--gate-status-anthropic",
-  nanogpt: "--gate-status-nanogpt"
+  nanogpt: "--gate-status-nanogpt", openai: "--gate-status-openai"
 });
 
 /** The status flags of the gates a practice uses only when its line-up seats an AI there. */
