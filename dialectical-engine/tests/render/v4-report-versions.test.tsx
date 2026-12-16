@@ -172,11 +172,11 @@ const waitCard = (box: ParentNode | null) => ({
   line: text(box?.querySelector("[data-report-wait-line]") ?? null),
   leaves: text(box?.querySelector("[data-wait-leave]") ?? null) === word("v4.wait.leave")
 });
-/** Opens the header's Share menu; its choices by their ids. */
-async function shareMenu(node: ParentNode): Promise<Record<string, HTMLButtonElement>> {
-  const button = node.querySelector<HTMLButtonElement>(`[data-report-share] button[aria-label="${CATALOG["v4.report.shareButton"]}"]`)!;
+/** Opens the report's More menu (Print, Copy private link); its choices by their ids. */
+async function moreMenu(node: ParentNode): Promise<Record<string, HTMLButtonElement>> {
+  const button = node.querySelector<HTMLButtonElement>("[data-report-more-button]")!;
   if (button.getAttribute("aria-expanded") !== "true") await press(button);
-  return Object.fromEntries([...node.querySelectorAll<HTMLButtonElement>("[data-report-share] [data-share]")].map((item) => [item.dataset.share!, item]));
+  return Object.fromEntries([...node.querySelectorAll<HTMLButtonElement>("[data-report-more] [data-share]")].map((item) => [item.dataset.share!, item]));
 }
 
 beforeEach(() => {
@@ -852,20 +852,19 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     }));
   afterEach(() => { vi.unstubAllGlobals(); fetches.length = 0; });
 
-  it("the side column: Back to the map, then Share and Print, with no level menu (5 Nov ruling); no quota share, and no classic view anywhere", async () => {
+  it("the side column: Back to the map, then Share and More, with no level menu (5 Nov ruling); no quota share, and no classic view anywhere", async () => {
     answerFetch(200);
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => noInvestigation(runId));
     const node = await mountReport(runId);
     // The redesign (22-report.js): the report's own controls are the side column's parts: the way back first, where the reader
-    // is ("On this page"), then Share and Print as two outlined pills and the line that says what a Share choice is doing. The
+    // is ("On this page"), then Share and More as two outlined pills with the line that says what a copy did (until a finished
+    // version is shown: they stand on its cover then, v4-report-download-pdf). The
     // account menu is the app's top bar's (components/TopBar.tsx), so the column draws none (ask-d6 A's round button went).
     const side = node.querySelector<HTMLElement>("aside.rp-aside")!;
-    expect([...side.children].map((child) => child.className)).toEqual(["rp-back", "rp-toc", "rp-acts", "rp-shareNote sm t2"]);
+    expect([...side.children].map((child) => child.className)).toEqual(["rp-back", "rp-toc", "rp-do rp-noPrint"]);
     const acts = side.querySelector(".rp-acts")!;
-    expect([...acts.children].map((child) => child.className)).toEqual(["rp-share", "btn out sm"]);
-    // Design Document v2: Print is a pill of its own beside Share (Share's list keeps its Print choice too).
-    expect(acts.querySelector("[data-report-print]")!.textContent).toBe(CATALOG["v4.report.print"]);
+    expect([...acts.children].map((child) => child.className)).toEqual(["rp-share", "rp-share"]);
     // The level ruling (owner, 5 Nov; links since 9 Nov): a debate keeps its own level, read from the server, so no link on the
     // page carries one, though it was opened at ?level=background.
     const back = side.querySelector("[data-report-back]")!;
@@ -882,11 +881,11 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     // No foot link, and no account menu of the report's own, so no classic view: every debate is a V4 one.
     expect(node.querySelector(`a[href="/debate/${runId}"]`)).toBeNull();
     expect(node.querySelector("button.av, [role=menu]")).toBeNull();
-    // report-f5: before a report, Share offers Print and Copy link, never the old V3 PDF.
-    const items = await shareMenu(node);
-    expect(Object.keys(items)).toEqual(["print", "copy"]);
+    // report-f5: before a report, More offers Print and the private link, never the old V3 PDF.
+    const items = await moreMenu(node);
+    expect(Object.keys(items)).toEqual(["print", "private-link"]);
     expect(node.querySelector(`a[href="/debate/${runId}/report"]`)).toBeNull();
-    expect(items.copy!.textContent).toBe("Copy link (only you can open it)");
+    expect(items["private-link"]!.textContent).toBe("Copy private linkOnly you can open it");
   });
 
   it("Print prints, and Copy link copies the owner-only address and says so", async () => {
@@ -897,9 +896,9 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     const node = await mountReport(runId);
-    await press((await shareMenu(node)).print!);
+    await press((await moreMenu(node)).print!);
     expect(print).toHaveBeenCalledTimes(1);
-    await press((await shareMenu(node)).copy!);
+    await press((await moreMenu(node))["private-link"]!);
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/debates/${runId}/report`);
     const status = () => node.querySelector("[data-report-share-status]")!.textContent;
     expect(status()).toBe(word("v4.report.linkCopied"));
@@ -907,17 +906,17 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     await settle(60_000);
     expect(status()).toBe(word("v4.report.linkCopied"));
     // The next choice replaces it: Print clears it.
-    await press((await shareMenu(node)).print!);
+    await press((await moreMenu(node)).print!);
     expect(print).toHaveBeenCalledTimes(2);
     expect(status()).toBe("");
     // A copy that fails says so, and that line stays until the next choice (as before: the old timer only cleared "Link
     // copied.", so this part guards what was already so).
     writeText.mockImplementationOnce(async () => { throw new Error("denied"); });
-    await press((await shareMenu(node)).copy!);
+    await press((await moreMenu(node))["private-link"]!);
     expect(status()).toBe(word("v4.report.copyFailed"));
     await settle(60_000);
     expect(status()).toBe(word("v4.report.copyFailed"));
-    await press((await shareMenu(node)).copy!);
+    await press((await moreMenu(node))["private-link"]!);
     expect(status()).toBe(word("v4.report.linkCopied"));
     print.mockRestore();
   });
@@ -930,13 +929,13 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     const node = await mountReport(runId);
     const status = () => node.querySelector("[data-report-share-status]")!.textContent;
-    await press((await shareMenu(node)).copy!);
+    await press((await moreMenu(node))["private-link"]!);
     expect(status()).toBe(word("v4.report.linkCopied"));
     // The second press: while the copy is under way the line is empty, then it says "Link copied." again. Setting the same
     // words twice would change nothing on the page, and a screen reader would say nothing the second time.
     let release: () => void = () => undefined;
     writeText.mockImplementationOnce(() => new Promise<undefined>((resolveCopy) => { release = () => resolveCopy(undefined); }));
-    await press((await shareMenu(node)).copy!);
+    await press((await moreMenu(node))["private-link"]!);
     expect(writeText).toHaveBeenCalledTimes(2);
     expect(status()).toBe("");
     await act(async () => release());
@@ -944,7 +943,7 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     expect(status()).toBe(word("v4.report.linkCopied"));
   });
 
-  it("f11: once a report stands, Share offers that version's PDF, made inside the page with 'Making your PDF…'", async () => {
+  it("f11: once a report stands, its cover offers the newest version's PDF, made inside the page with 'Making your PDF…'", async () => {
     let finish: (response: Response) => void = () => undefined;
     answerFetch(200);
     vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
@@ -960,17 +959,14 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z"), finished(2, "2026-10-31T10:00:00.000Z")]));
     const node = await mountReport(runId);
     expect(fetches).toContainEqual([`/debates/${runId}/report/pdf`, "HEAD"]);
-    const items = await shareMenu(node);
-    expect(Object.keys(items)).toEqual(["pdf", "print", "copy"]);
-    expect(items.pdf!.textContent).toBe("Download version 2 (PDF)");
-    await press(items.pdf!);
+    await press(node.querySelector<HTMLButtonElement>(".rp-cov [data-report-pdf]")!);
     expect(node.querySelector("[data-report-share-status]")!.textContent).toBe(word("v4.report.pdfMaking"));
     await act(async () => finish(new Response("%PDF-", { status: 200, headers: {
       "content-type": "application/pdf", "content-disposition": "attachment; filename=\"report.pdf\"; filename*=UTF-8''raport-%C8%99coli.pdf" } })));
     await settle();
     expect(created).toHaveBeenCalledTimes(1);
     expect(clicked).toEqual(["raport-școli.pdf"]);
-    expect(node.querySelector("[data-report-share-status]")!.textContent).toBe("");
+    expect(node.querySelector("[data-report-share-status]")!.textContent).toBe(word("v4.report.pdfSaved"));
     // The address stayed on the page.
     expect(window.location.pathname).toBe("/");
     click.mockRestore();
@@ -981,10 +977,9 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]));
     const node = await mountReport(runId);
-    await press((await shareMenu(node)).pdf!);
-    const status = node.querySelector("[data-report-share-status]")!;
-    expect(status.textContent).toContain(word("v4.report.pdfFailed"));
-    await press(buttonOf(status, "Try again")!);
+    await press(node.querySelector<HTMLButtonElement>(".rp-cov [data-report-pdf]")!);
+    expect(node.querySelector("[data-report-share-status]")!.textContent).toBe(word("v4.report.pdfFailed"));
+    await press(buttonOf(node.querySelector("[data-report-pdf-failed]")!, "Try again")!);
     expect(fetches.filter(([, method]) => method === undefined)).toHaveLength(2);
   });
 
@@ -994,10 +989,10 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     const runId = crypto.randomUUID();
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-31T10:00:00.000Z")]));
     const node = await mountReport(runId);
-    expect(Object.keys(await shareMenu(node))).toEqual(["print", "copy"]);
+    expect(node.querySelector("[data-report-pdf]")).toBeNull();
     await act(async () => head(new Response(null, { status: 404 })));
     await settle();
-    expect(Object.keys(await shareMenu(node))).toEqual(["print", "copy"]);
+    expect(node.querySelector("[data-report-pdf]")).toBeNull();
     expect(node.textContent).toContain(word("v4.investigation.pdfUnavailable"));
   });
 });

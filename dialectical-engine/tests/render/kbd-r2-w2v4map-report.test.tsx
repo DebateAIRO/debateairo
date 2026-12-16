@@ -158,26 +158,27 @@ describe("V4C-7: the versions read's \"Try again\"", () => {
 });
 
 describe("V4C-8: the PDF's \"Try again\"", () => {
-  it("the line says it is making the PDF; focus is held on that line, and stays in the status line when it fails again", async () => {
+  it("goes away with the press, and focus moves to the button it stood under; a second failure leaves focus there", async () => {
     let get: () => Promise<Response> = async () => new Response("busy", { status: 429, headers: { "content-type": "text/plain" } });
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => (init?.method === "HEAD" ? new Response(null, { status: 200 }) : get())));
     const runId = crypto.randomUUID();
     reports.load = async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z")]);
     const node = await mountReport(runId);
-    await press(node.querySelector<HTMLButtonElement>("[data-report-share-button]")!);
-    await press(node.querySelector<HTMLButtonElement>("[data-report-share] [data-share='pdf']")!);
-    const status = node.querySelector<HTMLElement>("[data-report-share-status]")!;
-    expect(status.textContent).toContain(CATALOG["v4.report.pdfFailed"]);
+    const key = node.querySelector<HTMLButtonElement>(".rp-cov [data-report-pdf]")!;
+    const failed = () => node.querySelector<HTMLElement>(".rp-cov [data-report-pdf-failed]");
+    await press(key);
+    expect(failed()!.textContent).toContain(CATALOG["v4.report.pdfFailed"]);
     const making = held<Response>();
     get = () => making.promise;
-    await press(buttonOf(status, CATALOG["v4.common.retry"]!)!);
-    expect(status.textContent).toBe(CATALOG["v4.report.pdfMaking"]);
-    expect(document.activeElement).toBe(status.querySelector("[data-report-share-line]"));
+    await press(buttonOf(failed()!, CATALOG["v4.common.retry"]!)!);
+    expect(failed()).toBeNull();
+    expect(node.querySelector("[data-report-share-status]")!.textContent).toBe(CATALOG["v4.report.pdfMaking"]);
+    expect(document.activeElement).toBe(key);
     await act(async () => making.answer(new Response("busy", { status: 429, headers: { "content-type": "text/plain" } })));
     await settle();
     await guardWait();
-    expect(status.contains(document.activeElement)).toBe(true);
-    expect(buttonOf(status, CATALOG["v4.common.retry"]!)).not.toBeNull();
+    expect(document.activeElement).toBe(key);
+    expect(buttonOf(failed()!, CATALOG["v4.common.retry"]!)).not.toBeNull();
   });
 });
 

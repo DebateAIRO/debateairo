@@ -937,6 +937,7 @@ apps/ui/components/v4/V4Rail.tsx
 apps/ui/components/v4/V4ReadSentence.tsx
 apps/ui/components/v4/V4ReadyNote.tsx
 apps/ui/components/v4/V4RefusalFacts.tsx
+apps/ui/components/v4/V4ReportActs.tsx
 apps/ui/components/v4/V4ReportClient.tsx
 apps/ui/components/v4/V4ReportHeader.tsx
 apps/ui/components/v4/V4ReportStrip.tsx

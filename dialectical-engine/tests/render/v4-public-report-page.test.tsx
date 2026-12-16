@@ -78,6 +78,11 @@ async function openShare(): Promise<string[]> {
   await act(async () => { host!.querySelector<HTMLButtonElement>("[data-report-share-button]")!.click(); });
   return [...host!.querySelectorAll<HTMLButtonElement>("[data-share]")].map((button) => button.getAttribute("data-share")!);
 }
+async function openMore(): Promise<string[]> {
+  await act(async () => { host!.querySelector<HTMLButtonElement>("[data-report-more-button]")!.click(); });
+  return [...host!.querySelectorAll<HTMLButtonElement>("[data-report-more] [data-share]")].map((button) => button.getAttribute("data-share")!);
+}
+const keys = () => [...host!.querySelectorAll<HTMLButtonElement>("[data-report-pdf]")];
 
 describe("the newest report, in full, for everyone", () => {
   it("the owner's report document: the question, the version and its writer as a reference, the short answer, the whole answer, every part", async () => {
@@ -129,7 +134,7 @@ describe("the newest report, in full, for everyone", () => {
     }
   });
 
-  it("Share offers the PDF to every visitor, made inside the page from the public address; Print and Copy link too", async () => {
+  it("the cover offers the PDF to every visitor, made inside the page from the public address; Share says anyone can see it, More prints", async () => {
     const fetches: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       fetches.push(url);
@@ -137,16 +142,20 @@ describe("the newest report, in full, for everyone", () => {
     }));
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:report", revokeObjectURL: () => undefined }));
     await page(twoReports());
-    expect(await openShare()).toEqual(["pdf", "print", "copy"]);
-    expect(flat(host!.querySelector("[data-share=pdf]"))).toBe("Download version 2 (PDF)");
-    await act(async () => { host!.querySelector<HTMLButtonElement>("[data-share=pdf]")!.click(); });
+    // The link is the report's own page; the owner-only link is the owner's, never offered here.
+    expect(await openShare()).toEqual(["copy"]);
+    expect(flat(host!.querySelector("[data-report-who]"))).toContain(V4["v4.report.whoPublicNote"]);
+    expect(await openMore()).toEqual(["print"]);
+    expect(keys().map((key) => [key.getAttribute("aria-label"), key.closest(".rp-cov") !== null])).toEqual([["Download PDF", true], ["Download PDF", false]]);
+    await act(async () => { keys()[0]!.click(); });
     await act(async () => { await Promise.resolve(); });
     expect(fetches).toEqual([`/public/debate/${PUBLIC_REF}/report/pdf`]);
   });
 
   it("a language the fonts cannot print yet: no PDF, the plain line, and Print", async () => {
     await page(twoReports(), null, false);
-    expect(await openShare()).toEqual(["print", "copy"]);
+    expect(keys()).toHaveLength(0);
+    expect(await openMore()).toEqual(["print"]);
     expect(host!.textContent).toContain(V4["v4.investigation.pdfUnavailable"]);
   });
 
@@ -264,7 +273,7 @@ describe("earlier reports: on this page only, by date, each opening here", () =>
     expect(flat(node.querySelector("#public-report-versions"))).toBe(V4["v4.publicReport.earlier"]);
   });
 
-  it("an earlier report, opened here: says it is earlier with the way to the newest; no totals of now; its PDF by its version", async () => {
+  it("an earlier report, opened here: says it is earlier with the way to the newest; no totals of now; no PDF, which is the newest report's (owner, 16 Dec 2026)", async () => {
     const fetches: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => { fetches.push(url); return new Response("no", { status: 503 }); }));
     const node = await page(twoReports({ report_older: true }), 1);
@@ -275,12 +284,11 @@ describe("earlier reports: on this page only, by date, each opening here", () =>
     expect(node.querySelector("[data-public-report-older]")).toBeNull();
     expect(node.querySelector(".rp-totals")).toBeNull();
     expect(flat(node.querySelector("[data-public-report-writer]"))).toBe("Report written by Quiet Heron");
-    await openShare();
-    await act(async () => { host!.querySelector<HTMLButtonElement>("[data-share=pdf]")!.click(); });
-    await act(async () => { await Promise.resolve(); });
-    expect(fetches).toEqual([`/public/debate/${PUBLIC_REF}/report/pdf?version=1`]);
-    // A PDF that cannot be made says so, with Try again.
-    expect(flat(host!.querySelector("[data-report-share-line]"))).toContain(V4["v4.report.pdfFailed"]);
+    expect(keys()).toHaveLength(0);
+    expect(node.querySelector("[data-report-take]")).toBeNull();
+    expect(await openShare()).toEqual(["copy"]);
+    expect(await openMore()).toEqual(["print"]);
+    expect(fetches).toEqual([]);
   });
 
   it("a version the debate does not show: the newest, with a line that says so", async () => {
