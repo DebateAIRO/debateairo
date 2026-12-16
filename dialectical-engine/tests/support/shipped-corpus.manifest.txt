@@ -948,6 +948,7 @@ apps/ui/components/v4/V4StartCard.tsx
 apps/ui/components/v4/V4StartCombineBar.tsx
 apps/ui/components/v4/V4StartImpact.tsx
 apps/ui/components/v4/V4StartMore.tsx
+apps/ui/components/v4/V4StartPile.tsx
 apps/ui/components/v4/V4StartRow.tsx
 apps/ui/components/v4/V4StartSuggest.tsx
 apps/ui/components/v4/V4StartWays.tsx
