@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Lyhyesti
-eyebrow: TIETOSUOJAKÄYTÄNTÖ · v1.0 · VOIMASSA 7. JOULUKUUTA 2026 ALKAEN
+eyebrow: TIETOSUOJAKÄYTÄNTÖ · v1.0 · VOIMASSA 16. JOULUKUUTA 2026 ALKAEN
 title: Mitä säilytämme ja miksi
 lede: Oikeutesi ja velvollisuutemme GDPR (EU) 2016/679 -asetuksen nojalla selkeällä kielellä. Neljätoista osiota ja liite B — vieritä loppuun asti.
 endMarker: TIETOSUOJAKÄYTÄNNÖN LOPPU · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 EVÄSTEET
 -->
 
-**Version 1.0 · Effective 7. joulukuuta 2026 · Aiemmat versiot osoitteessa dezbatere.ro/privacy/versions · Rekisterinpitäjä: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 16. joulukuuta 2026 · Aiemmat versiot osoitteessa dezbatere.ro/privacy/versions · Rekisterinpitäjä: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Keräämme tilin toimintaan tarvittavat tiedot sekä sen, mitä kirjoitat väittelyihisi. Se, mitä kirjoitat tukipalveluavustajalle, välitetään sen tekoälymallille, jotta se voi vastata sinulle, ja tallennamme keskustelun salattuna 12 kuukaudeksi, jotta tiimimme voi lukea sen, jos tarvitset apua. Kysymyksesi lähetetään Rekisterissämme luetelluille tekoälypalveluntarjoajille, pääasiassa DeepInfralle Yhdysvalloissa, Anthropicille ja OpenAI:lle. Näiden palveluntarjoajien ehdot eivät salli niiden kouluttaa malleja sillä, mitä kirjoitat. Verkkohakupalvelun tarjoaja saa vain lyhyet hakulausekkeet, jotka mallit kirjoittavat (osio 5). Säilytyspalveluntarjoajamme OVHcloud säilyttää tilisi ja väittelysi Lontoossa, Yhdistyneessä kuningaskunnassa; osiossa 5 kerrotaan, minne tietosi muuten päätyvät. Maksuttomassa tilauksessa väittelyt ovat valmistuttuaan julkisia tekoälytarkistuksen jälkeen; maksullisessa tilauksessa ne ovat yksityisiä, ellet julkaise niitä. Tilisi poistaminen tuhoaa yksityisten tietojesi avaimet aktiivisesta palvelusta, mutta se ei poista varmuuskopioitamme, ja osa niistä sisältää nämä avaimet (osio 7); julkiset väittelyt pysyvät julkisina, ja nimimerkkisi poistetaan niistä. Voit ottaa meihin yhteyttä osoitteessa privacy@dezbatere.ro, ja väittelyssä nimetyt henkilöt voivat kirjoittaa meille ilman tiliä.
 
@@ -302,7 +302,7 @@ Voit kieltäytyä näistä kohteista estämällä tai poistamalla tämän sivust
 
 Kun muutamme tätä käytäntöä, julkaisemme uuden version, yhteenvedon muutoksista ja uuden voimaantulopäivän sekä säilytämme aiemmat versiot osoitteessa dezbatere.ro/privacy/versions. Jos muutos lisää uuden tarkoituksen, ilmoitamme sinulle sähköpostitse ja tuotteessa ennen uuden käsittelyn aloittamista ja annamme aikaa vastustaa sitä. Tekoälypalveluntarjoajien muutos on eri asia: voimme lisätä, vaihtaa tai poistaa tekoälypalveluntarjoajan tarkoitukseen, jonka tämä käytäntö jo kuvaa (osio 5), ilmoittamatta sinulle etukäteen. Tällainen muutos tulee voimaan päivänä, jona tekoälypalveluntarjoajien rekisteri osoitteessa dezbatere.ro/providers näyttää sen, ja Rekisteri säilyttää jokaisen muutoksen päivämäärän. Uudesta vastaanottajatyypistä, jota tämä käytäntö ei kuvaa, ilmoitetaan samoin kuin uudesta tarkoituksesta. Jos uusi tarkoitus perustuu suostumukseesi — esimerkiksi jos joskus haluaisimme käyttää sisältöä mallien parantamiseen — pyydämme suostumuksen erikseen ja yksilöidysti; emme koskaan pidä päivitettyjen Ehtojen hyväksymistä suostumuksena uuteen käsittelyyn. Jos selvennykset eivät muuta toimintaamme, julkaisemme vain uuden version.
 
-Tämä käytäntö päivitettiin viimeksi 7. joulukuuta 2026.
+Tämä käytäntö päivitettiin viimeksi 16. joulukuuta 2026.
 
 ## Annex B — Alueelliset tietosuojaehdot
 

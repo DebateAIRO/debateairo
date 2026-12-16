@@ -486,7 +486,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Meta nibdlu din il-politika nippubblikaw il-verżjoni l-ġdida b’sommarju ta’ dak li nbidel u data effettiva ġdida, u nżommu l-verżjonijiet preċedenti fuq dezbatere.ro/privacy/versions. Għal bidla li żżid skop ġdid, ngħarrfuk qabel jibda l-ipproċessar il-ġdid, bil-posta elettronika u fil-prodott, u nagħtuk żmien biex toġġezzjona. Bidla fil-fornituri tal-IA hija differenti: nistgħu nżidu, nissostitwixxu jew inneħħu fornitur tal-IA għal skop li din il-politika diġà tiddeskrivi (it-taqsima 5) mingħajr ma ngħarrfuk minn qabel. Bidla bħal din tidħol fis-seħħ fil-jum li fih ir-Reġistru tal-Fornituri tal-IA fuq dezbatere.ro/providers jurih, u r-Reġistru jżomm id-data ta’ kull bidla. Tip ġdid ta’ riċevitur li din il-politika ma tiddeskrivix jitħabbar bħal skop ġdid. Fejn skop ġdid jiddependi mill-kunsens tiegħek — pereżempju jekk xi darba nkunu rridu nużaw il-kontenut biex intejbu l-mudelli — nitolbu dak il-kunsens separatament u b’mod speċifiku; qatt ma nqisu l-aċċettazzjoni ta’ Termini aġġornati bħala kunsens għal ipproċessar ġdid. Għal kjarifiki li ma jbiddlu xejn dwar dak li nagħmlu, sempliċement nippubblikaw il-verżjoni l-ġdida." },
-      { kind: "p", text: "Din il-politika ġiet aġġornata l-aħħar fis-7 ta’ Diċembru 2026." }
+      { kind: "p", text: "Din il-politika ġiet aġġornata l-aħħar fis-16 ta’ Diċembru 2026." }
     ]
   },
   {
@@ -551,8 +551,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "4d2107236f75f376af30fcb31a7bac32fa33220960d863b2f3aed955982e46e1",
-  eyebrow: "POLITIKA DWAR IL-PRIVATEZZA · v1.0 · EFFETTIVA 7 TA’ DIĊEMBRU 2026",
+  sha256: "c0775e3fa9afc04cc3caaa908d8620d6d7385b1c758a1468ede0584381ed43e4",
+  eyebrow: "POLITIKA DWAR IL-PRIVATEZZA · v1.0 · EFFETTIVA 16 TA’ DIĊEMBRU 2026",
   title: "X’naħżnu, u għaliex",
   lede: "Id-drittijiet tiegħek u l-obbligi tagħna skont il-GDPR (EU) 2016/679, b’lingwaġġ ċar. Erbatax-il taqsima u l-Anness B — niżżel sal-aħħar.",
   endMarker: "TMIEM IL-POLITIKA · GDPR (EU) 2016/679 · v1.0",

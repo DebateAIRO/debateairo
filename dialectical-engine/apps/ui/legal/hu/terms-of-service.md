@@ -2,7 +2,7 @@
 
 <!-- legal-chrome
 summaryTitle: Röviden
-eyebrow: SZOLGÁLTATÁSI FELTÉTELEK · v1.0 · HATÁLYOS 2026. DECEMBER 8.
+eyebrow: SZOLGÁLTATÁSI FELTÉTELEK · v1.0 · HATÁLYOS 2026. DECEMBER 16.
 title: Amit Ön elfogad
 lede: Az Ön és a DMS Merchandise Shop S.R.L. közötti szerződés közérthetően. Tizenkilenc szakasz és az A. melléklet — görgessen a végére.
 endMarker: A FELTÉTELEK VÉGE · v1.0
@@ -21,7 +21,7 @@ jumps:
 18 IRÁNYADÓ JOG
 -->
 
-**Version 1.0 · Effective 2026. december 8. · Korábbi változatok: dezbatere.ro/terms/versions · Nyelv: magyar.**
+**Version 1.0 · Effective 2026. december 16. · Korábbi változatok: dezbatere.ro/terms/versions · Nyelv: magyar.**
 
 **In short.** Önnek legalább 18 évesnek kell lennie. A Dialectical Engine mesterségesintelligencia-modellekkel épít fel érveket, és minden általa létrehozott tartalom téves lehet — nem minősül tanácsadásnak. Az ingyenes csomagon az Ön vitái befejezésük után, MI-ellenőrzést követően nyilvánosak; fizetős csomagon privátak, amíg közzé nem teszi őket. Nyilvánossá válva bárki elolvashatja a vitát, és az nyilvános marad. Az Ön által beküldött szöveget továbbítjuk a Szolgáltatói nyilvántartásunkban felsorolt MI-szolgáltatóknak, főként az Egyesült Államokban működő DeepInfra szolgáltatónak, valamint az Anthropic és az OpenAI cégnek. Feltételeik nem engedik meg nekik, hogy az Ön által beírtakon modelleket tanítsanak be. A webes keresési szolgáltató csak a modellek által megfogalmazott rövid keresőkifejezéseket kapja meg (8. szakasz). Jogellenes tartalmat a support@dezbatere.ro címen jelenthet be, függetlenül attól, hogy rendelkezik-e fiókkal. A román jog az irányadó, de az Ön helyi fogyasztóvédelmi jogai változatlanul megilletik.
 
