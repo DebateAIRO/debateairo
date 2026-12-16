@@ -1,7 +1,7 @@
 {
   "schema": "debateai-n1-baseline-v1",
-  "commit": "de14d043befd694091b4f4fdc709aa1c95b6f0cf",
-  "reason": "de14d043b-r47-v1",
+  "commit": "78fcd17454657644976c4db22b12821c0945cc54",
+  "reason": "78fcd1745-r49-v1",
   "suites": [
     "tests/integration/b3-holds-waiting-line.test.ts",
     "tests/integration/b7b-waiting-line.test.ts",
