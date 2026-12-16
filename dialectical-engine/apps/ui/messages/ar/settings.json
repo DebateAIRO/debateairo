@@ -243,7 +243,7 @@
   "settings.export.download.reopenTitle": "افتح رابط التنزيل من بريدك الإلكتروني مرة أخرى.",
   "settings.export.download.reopenText": "سيظل صالحًا حتى تنتهي صلاحيته.",
   "settings.export.download.wrongAccountTitle": "رابط التنزيل هذا يخص حسابًا آخر.",
-  "settings.export.download.wrongAccountText": "سجّل الخروج ثم ادخل إلى الحساب الذي طلب التصدير.",
+  "settings.export.download.wrongAccountText": "سجّل الخروج ثم سجّل الدخول إلى الحساب الذي طلب التصدير.",
   "settings.export.download.unavailableTitle": "تصدير البيانات غير متاح حاليًا.",
   "settings.export.download.unavailableText": "حاول لاحقًا.",
   "settings.sessions.logOut": "تسجيل الخروج",

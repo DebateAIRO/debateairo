@@ -3402,7 +3402,8 @@ echo "the new release passes its own site version $V"
 ## The Amazon Bedrock gate: removed, and the steps every upload keeps
 
 **Removed.** From the release that carries this change on, the app has no route to Amazon Bedrock: OpenAI's GPT-6
-Luna reaches the site through NanoGPT only ("The NanoGPT gate: the upload that brings it", below). Amazon never served
+Luna reaches the site through NanoGPT, and from the upload that brings the OpenAI gate through OpenAI itself ("The NanoGPT
+gate: the upload that brings it" and "The OpenAI gate: the upload that brings it", below). Amazon never served
 the model to the site's account, so no debate ever called the Amazon gate, and no settings version could seat Amazon's
 Luna once the app marked it as not served to us. The code no longer knows the Amazon gate's socket
 (`bedrock_budget_socket`), Luna's Amazon address (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`) or the gate's
@@ -3426,11 +3427,16 @@ In the order the upload meets them:
 | When | What | Its check |
 |---|---|---|
 | before SB2, on the Mac | NanoGPT's Luna address last in the practice's copy of `settings.env`, Amazon's taken out | LUNAROW |
-| after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every installed gate on this release's gate code | GATESBEFORE first, then GATES4 |
+| after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every installed gate on this release's gate code (on the upload that brings the OpenAI gate, before SB2: "The OpenAI gate: the upload that brings it") | GATESBEFORE first, then GATES4 |
 | SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
-| right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV |
-| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS |
+| right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate) |
+| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section) |
 | once the old release is retired (right after DR6 on the drained path; SB14's receipt side by side), on the owner's yes, once | the Amazon gate taken off the server ("Taking the Amazon gate off the server") | AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS |
+
+From the upload that removes the retired steps' settings on, two more steps sit among these: RETIRED_ENV right after
+BEDROCK_ENV, and REMOVALSCHECK right after AMAZONROWS, last before the yes ("The retired steps' settings and the older
+grading", after this section). On the upload that brings the OpenAI gate, OPENAI_ENV comes right after RETIRED_ENV ("The
+OpenAI gate: the upload that brings it").
 
 Piece 1 restarts gates and runs `activate`, so it never runs inside an upload's window from SB3 to the end of the
 switch (SB13; on the drained path, DR6), where only the brakes may run (`deploy/preview-auth-dev/v1/MAIN-SITE.md`,
@@ -3469,7 +3475,7 @@ before S-6's `formats`. Run `bash ~/luna-row.sh <the full path of the dialectica
 set -euo pipefail
 REPO=$(cd "${1:?usage: bash luna-row.sh <the dialectical-engine folder> <the settings.env of the practice>}" && pwd)
 F=${2:?usage: bash luna-row.sh <the dialectical-engine folder> <the settings.env of the practice>}
-KT=PROVIDER_DISCOVERY_TARGETS_JSON
+KC=PREVIEW_PROVIDER_TEST_CONFIG_JSON; KT=PROVIDER_DISCOVERY_TARGETS_JSON
 nd() { echo "LUNAROW_NOT_DONE: $1"; exit 1; }
 [ -f "$F" ] || nd "$F is not a file (S-5 copies settings.env into the folder P)"
 [ "$(grep -c "^$KT=" "$F" || true)" = 1 ] || nd "$KT is not in $F exactly once: ask"
@@ -3479,7 +3485,8 @@ T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'map(select(.provider
 [ -e "$F.before-luna" ] || cp -p "$F" "$F.before-luna"
 cp -p "$F" "$F.luna"
 T="$T" awk -v kt="$KT" 'index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.luna"
-diff <(grep -v "^$KT=" "$F.before-luna") <(grep -v "^$KT=" "$F.luna") > /dev/null || nd "another line of $F would change ($F.luna is only a draft): ask"
+# The configuration line is left out of the comparison too: OPENAIROW, run after this block, adds the OpenAI socket there.
+diff <(grep -v -e "^$KC=" -e "^$KT=" "$F.before-luna") <(grep -v -e "^$KC=" -e "^$KT=" "$F.luna") > /dev/null || nd "another line of $F would change ($F.luna is only a draft): ask"
 mv "$F.luna" "$F"
 N=$(sed -n "s/^$KT=//p" "$F" | jq 'length'); W=$(sed -n "s/^$KT=//p" "$F" | jq -r 'if [map(select(.provider_ref != "preview:gpt-6-luna-openai")) | .[-1:][].provider_ref] == ["preview:gpt-6-luna-nanogpt"] and all(.[]; .provider_ref != "preview:gpt-6-luna") then "last, the Amazon row out" else "NOT last" end')
 echo "settings.env: $N model addresses, NanoGPT's row for Luna $W"
@@ -3648,7 +3655,8 @@ the code refuses an empty list), and keeps `nanogpt_budget_socket` and NanoGPT's
 file lacks them). The old release's files stay as they are (see "In plain words", above). NanoGPT's row is printed by
 the new release's own code, so it is exactly the reviewed row; no value is typed by hand and none is printed here. Each
 run takes its own copy of each file first (`$S/<service>-$LABEL.env.before-bedrock`, and on a later run that name with
-the time added) and checks that only its two lines differ from that copy. On the drained path it runs after FENCEDIR,
+the time added) and checks that only its two lines differ from that copy, and that those two lines, read back, are the
+ones it meant to write. A failed write (a full disk, for example) ends `BEDROCK_ENV_NOT_DONE` with the file as it was. On the drained path it runs after FENCEDIR,
 SB5c and H11 step 2, which add their own lines to the api file ("Drained upload on the template layout", "The order
 before the yes").
 
@@ -3663,15 +3671,17 @@ for SVC in api runner; do
   F=$E/$SVC-$LABEL.env; D=$S/$SVC-$LABEL.env.before-bedrock; [ ! -e "$D" ] || D=$D-$TS
   for K in $KC $KT; do [ "$(grep -c "^$K=" "$F")" = 1 ] || { echo "BEDROCK_ENV_NOT_DONE: $K is not in $SVC-$LABEL.env exactly once"; exit 1; }; done
   [ ! -e "$D" ] || { echo "BEDROCK_ENV_NOT_DONE: $D exists (run it again a second later)"; exit 1; }
-  cp -p "$F" "$D"
-  MODE=$(stat -c '%a %U:%G' "$F")
+  cp -p "$F" "$D" && cmp -s "$F" "$D" || { echo "BEDROCK_ENV_NOT_DONE: the copy $D could not be made ($SVC-$LABEL.env did not change): ask"; exit 1; }
+  MODE=$(stat -c '%a %U:%G' "$F") || { echo "BEDROCK_ENV_NOT_DONE: the mode and owner of $SVC-$LABEL.env could not be read (it did not change): ask"; exit 1; }
   C=$(sed -n "s/^$KC=//p" "$F" | jq -ce --arg n "$NSOCK" 'del(.bedrock_budget_socket) | if has("cache_member_gates") then .cache_member_gates -= ["bedrock"] | if .cache_member_gates == [] then del(.cache_member_gates) else . end else . end | if has("nanogpt_budget_socket") then . else . + {nanogpt_budget_socket: $n} end | select(.nanogpt_budget_socket == $n)') || { echo "BEDROCK_ENV_NOT_DONE: $SVC-$LABEL.env names another NanoGPT socket: ask"; exit 1; }
   T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'map(select(.provider_ref != "preview:gpt-6-luna")) as $all | ($all | map(select(.provider_ref == "preview:gpt-6-luna-openai"))) as $own | select($own == [] or $all[-1:] == $own) | ($all | map(select(.provider_ref != "preview:gpt-6-luna-openai"))) | (if any(.[]; .provider_ref == $row.provider_ref) then . else . + [$row] end) | select(.[-1:] == [$row]) | . + $own') || { echo "BEDROCK_ENV_NOT_DONE: $SVC-$LABEL.env holds another row for Luna, or NanoGPT's row for Luna is not last: ask"; exit 1; }
-  cp -p "$F" "$F.bedrock"
-  C="$C" T="$T" awk -v kc="$KC" -v kt="$KT" 'index($0, kc "=") == 1 { print kc "=" ENVIRON["C"]; next } index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.bedrock"
+  cp -p "$F" "$F.bedrock" || { echo "BEDROCK_ENV_NOT_DONE: the draft $F.bedrock could not be made ($SVC-$LABEL.env did not change): ask"; exit 1; }
+  C="$C" T="$T" awk -v kc="$KC" -v kt="$KT" 'index($0, kc "=") == 1 { print kc "=" ENVIRON["C"]; next } index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.bedrock" || { echo "BEDROCK_ENV_NOT_DONE: the draft could not be written ($F.bedrock is only a draft; $SVC-$LABEL.env did not change): ask"; exit 1; }
   diff <(grep -v -e "^$KC=" -e "^$KT=" "$D") <(grep -v -e "^$KC=" -e "^$KT=" "$F.bedrock") > /dev/null || { echo "BEDROCK_ENV_NOT_DONE: another line of $SVC-$LABEL.env would change ($F.bedrock is only a draft)"; exit 1; }
+  # The two lines it changes, read back from the draft, are exactly the ones meant, and no line came or went.
+  [ "$(sed -n "s/^$KC=//p" "$F.bedrock")" = "$C" ] && [ "$(sed -n "s/^$KT=//p" "$F.bedrock")" = "$T" ] && [ "$(grep -c '' "$F.bedrock")" = "$(grep -c '' "$D")" ] || { echo "BEDROCK_ENV_NOT_DONE: the draft's two lines are not the ones meant ($F.bedrock is only a draft; $SVC-$LABEL.env did not change): ask"; exit 1; }
   [ "$(stat -c '%a %U:%G' "$F.bedrock")" = "$MODE" ] || { echo "BEDROCK_ENV_NOT_DONE: the draft's mode or owner differs ($F.bedrock)"; exit 1; }
-  mv "$F.bedrock" "$F"
+  mv "$F.bedrock" "$F" || { echo "BEDROCK_ENV_NOT_DONE: the draft could not take the place of $SVC-$LABEL.env (it is as before; the draft is $F.bedrock): ask"; exit 1; }
   echo "$SVC-$LABEL.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, the Amazon socket $(sed -n "s/^$KC=//p" "$F" | jq -r 'if has("bedrock_budget_socket") or ((.cache_member_gates // []) | index("bedrock")) != null then "STILL THERE" else "out" end'), Luna's Amazon address $(sed -n "s/^$KT=//p" "$F" | jq -r 'if any(.[]; .provider_ref == "preview:gpt-6-luna") then "STILL THERE" else "out" end'), the NanoGPT socket $(sed -n "s/^$KC=//p" "$F" | jq -r 'if .nanogpt_budget_socket then "named" else "MISSING" end')"
 done
 [ "$(sed -n "s/^$KC=//p" "$E/api-$LABEL.env")" = "$(sed -n "s/^$KC=//p" "$E/runner-$LABEL.env")" ] && [ "$(sed -n "s/^$KT=//p" "$E/api-$LABEL.env" | jq -cS .)" = "$(sed -n "s/^$KT=//p" "$E/runner-$LABEL.env" | jq -cS .)" ] || { echo "BEDROCK_ENV_NOT_DONE: the API's and the runner's two lines differ (the copies before: $S/*-$LABEL.env.before-bedrock)"; exit 1; }
@@ -3768,8 +3778,8 @@ runs, so what you may do depends on the name:
 - `ask` (anything else, for example a model address or a configuration line the new code would refuse at its start,
   with the code's own refusal in brackets): no yes; stop and ask.
 
-Then GATELIVE and AMAZONROWS (below). Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE` and
-`AMAZONROWS_DONE`.
+Then GATELIVE and AMAZONROWS (below), then REMOVALSCHECK ("The retired steps' settings and the older grading", after
+this section). Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.
 
 **What GATEREADY checks, and what only DR5 and DR6 can show.** Before DR5 every `lc` command runs the running release's
 tools. So GATEREADY asks the same questions as this release's tools, with plain commands and with this release's own
@@ -3831,8 +3841,8 @@ step before Start on, the Anthropic line says `calls at once 4` (piece 1); other
 whose `activate` went wrong in piece 1 answers `window open false`, or no answer: no yes; stop and ask. Do not
 redeploy, restart or `activate` a gate now.
 
-**AMAZONROWS: no sealed version seats or plans Amazon's Luna** (read-only, before the yes, beside GATEREADY and
-GATELIVE). The new code no longer knows Amazon's Luna (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`). It accepts
+**AMAZONROWS: no sealed version seats or plans Amazon's Luna** (read-only, before the yes, after GATEREADY and
+GATELIVE, and before REMOVALSCHECK). The new code no longer knows Amazon's Luna (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`). It accepts
 a sealed register version that lists it only in `configuredProviderSet` and `providerFamilyMap` (it seats nothing there).
 A sealed version that names it in any other row (its line-up policy, a role, a seat or a thinking-table entry) would
 not load in the new code: the site's settings version and the base are refused at SB3 already, but a debate or a retry
@@ -3888,7 +3898,10 @@ On the owner's yes, once, after the upload that carries this change, and in this
    settings version can seat Amazon's Luna since the app marked it as not served to us, and the running release needs
    its files as they are: its register version lists Luna's Amazon address, and its code refuses to start without it.
 2. **During the upload:** LUNAROW before the practice (SB2), BEDROCK_ENV right after SB5 (on the drained path, after
-   DR1 and the steps that add lines), then GATEREADY, GATELIVE and AMAZONROWS before the yes, as above. The new release
+   DR1 and the steps that add lines), then GATEREADY, GATELIVE and AMAZONROWS before the yes, as above (and, from the
+   upload that removes the retired steps' settings on, RETIRED_ENV right after BEDROCK_ENV and REMOVALSCHECK right after
+   AMAZONROWS, last before the yes, and on the upload that brings the OpenAI gate, OPENAI_ENV right after RETIRED_ENV).
+   The new release
    starts without the Amazon gate; the Amazon gate stays installed and running, unused.
 3. **Wait until the old release is retired.** On the drained path (the one MAIN-SITE.md part 2 prescribes for this
    upload) that is right after DR6, which marks the old release RETIRED: a later rbD-B still starts the old runner with
@@ -3998,6 +4011,185 @@ done, and side by side once the old release is retired: the new release never na
 that still names its socket starts without it (RESTART_BACK, RESTART_UP and `runner-after-restart.mjs` accept its one
 `GATE_CAPACITY_UNREAD` line for the Amazon gate). Before that point, `systemctl reset-failed <that unit>` is the way.
 
+## The retired steps' settings and the older grading: RETIRED_ENV and REMOVALSCHECK
+
+**In plain words.** Two steps of a debate were retired long ago: the old composer and the old conformance check. Their
+work is done by the answer writer and the answer checker, which have their own settings rows. From the release that
+removes the retired steps' settings on, the runner no longer knows their six limit lines: `COMPOSER_MAX_ATTEMPTS`,
+`COMPOSER_TOKEN_CEILING`, `COMPOSER_DEADLINE_MS`, `CONFORMANCE_MAX_ATTEMPTS`, `CONFORMANCE_TOKEN_CEILING` and
+`CONFORMANCE_DEADLINE_MS` (tries, words and time). The runner's launcher refuses to start on any line its release does
+not know. It refuses with `PREVIEW_ENVIRONMENT_REFUSED`, which its journal shows as a bare
+`PREVIEW_RUNNER_STARTUP_REFUSED`, without the line's name. DR1 (SB5 side by side) copies the new runner file from the
+old release's, which holds the six lines. So RETIRED_ENV takes them out of the new release's `runner-<LABEL>.env`, and
+of nothing else:
+- The old release's `runner-<OLD>.env` keeps them. Its runner requires all six, and every way back starts it from that
+  file.
+- The two lines `COMPOSER_CONTRACT_HASH` and `CONFORMANCE_CONTRACT_HASH` stay. They name the live writer's and checker's
+  seals, and the new runner still requires them. RETIRED_ENV checks that each is there once, and leaves it as it is.
+- The API and website files never held the six lines.
+- On a later upload the old release's file no longer holds them: RETIRED_ENV says so and changes nothing.
+
+The settings version the upload publishes changes one row for this (see "The expected changed rows", SB3): in
+`acceptanceOrganCostBounds` the retired steps' two entries leave and the judge's entry stays, with the same numbers.
+
+The older grading (the first version of the debate engine) is removed from the code in a later upload, not in this
+one. REMOVALSCHECK reads, before the yes, what both removals need. It only reads, so it runs the same on this upload
+and on that one. On this one, its engine part asks for what the live site already has (on 15 December 2026 the active
+settings version, 48, had both rows, and no debate of the older grading was waiting or running), so it passes; on the
+later one, it is the guard that upload needs.
+
+In the order the upload meets them:
+
+| When | What | Its check |
+|---|---|---|
+| right after BEDROCK_ENV (SB5; on the drained path, after DR1 and the steps that add lines) | the six retired lines out of the new release's runner file | RETIRED_ENV |
+| right after AMAZONROWS, last before the owner's yes (SB6; on the drained path, the yes before DR2) | the new runner file's key names against the new runner's own key list; the engine row and the length row of the settings version new debates use; no debate of the older grading waiting or running | REMOVALSCHECK |
+
+**RETIRED_ENV, right after BEDROCK_ENV.** Same form as BEDROCK_ENV. First it checks, changing nothing: the names file
+names a new release that is not the old one; the new runner file is there, and the new runner is not running; the old
+release's runner file is still byte for byte SB1's copy; no retired key and no contract hash key is in the file twice;
+each contract hash key is in it once. Then it keeps a copy (`$S/runner-$LABEL.env.before-retired`, and on a later run
+that name with the time added), writes a draft beside the file with the same owner and mode, and checks the draft: it was written without an error,
+it is byte for byte the copy without its retired lines (read back and compared with a second reader, `awk`), no retired
+line is left, exactly the retired lines are fewer, the two contract hash lines are unchanged, and the mode and owner are
+the same. Only then does the draft take the file's place, and the file is compared once more. Any failed write (a full
+disk, for example) ends `RETIRED_ENV_NOT_DONE` with the file as it was. When the file holds no retired line, it changes nothing and keeps no copy.
+On the drained path RETIRED_ENV runs after BEDROCK_ENV, so after FENCEDIR, SB5c and H11 step 2 too ("The order before
+the yes").
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# RETIRED_ENV: the six limit lines of the two retired steps (COMPOSER_* and CONFORMANCE_*: tries, words, time) taken out of the NEW release's runner-<LABEL>.env only; the old release's file is never touched, the two contract hash lines stay. Safe to run twice; no value is printed.
+RE='^(COMPOSER|CONFORMANCE)_(MAX_ATTEMPTS|TOKEN_CEILING|DEADLINE_MS)='; TS=$(date -u +%Y%m%dT%H%M%SZ)
+[ -n "${LABEL:-}" ] && [ -n "${OLABEL:-}" ] && [ -n "${E:-}" ] && [ -n "${S:-}" ] || { echo "RETIRED_ENV_NOT_DONE: the names file did not set LABEL, OLABEL, E and S (nothing changed): ask"; exit 1; }
+F=$E/runner-$LABEL.env; O=$E/runner-$OLABEL.env
+[ "$LABEL" != "$OLABEL" ] || { echo "RETIRED_ENV_NOT_DONE: LABEL names the old release (the names file is wrong; nothing changed): ask"; exit 1; }
+[ -f "$F" ] && [ ! -L "$F" ] || { echo "RETIRED_ENV_NOT_DONE: runner-$LABEL.env does not exist, or is a link (DR1, or SB5, first; nothing changed)"; exit 1; }
+case "$(systemctl is-active "debateai-preview-runner@$LABEL" || true)" in inactive|failed) ;; *) echo "RETIRED_ENV_NOT_DONE: the new runner runs or still tries to start (on the drained path: DR6AGAIN first, then RETIRED_ENV again; nothing changed)"; exit 1;; esac
+cmp -s "$S/runner-$OLABEL.env.before" "$O" || { echo "RETIRED_ENV_NOT_DONE: runner-$OLABEL.env is not SB1's copy, or the copy is missing (the way back starts the old release from it; nothing changed): ask"; exit 1; }
+for K in COMPOSER_MAX_ATTEMPTS COMPOSER_TOKEN_CEILING COMPOSER_DEADLINE_MS CONFORMANCE_MAX_ATTEMPTS CONFORMANCE_TOKEN_CEILING CONFORMANCE_DEADLINE_MS COMPOSER_CONTRACT_HASH CONFORMANCE_CONTRACT_HASH; do
+  N=$(grep -c "^$K=" "$F" || true); [ "$N" -le 1 ] || { echo "RETIRED_ENV_NOT_DONE: $K is in runner-$LABEL.env $N times (nothing changed): ask"; exit 1; }
+done
+for K in COMPOSER_CONTRACT_HASH CONFORMANCE_CONTRACT_HASH; do [ "$(grep -c "^$K=" "$F" || true)" = 1 ] || { echo "RETIRED_ENV_NOT_DONE: $K is not in runner-$LABEL.env (it stays, and the new runner requires it; nothing changed): ask"; exit 1; }; done
+OUT=$(grep -cE "$RE" "$F" || true)
+if [ "$OUT" = 0 ]; then
+  echo "runner-$LABEL.env: no retired line in it, nothing to take out (nothing changed)"
+else
+  D=$S/runner-$LABEL.env.before-retired; [ ! -e "$D" ] || D=$D-$TS
+  [ ! -e "$D" ] || { echo "RETIRED_ENV_NOT_DONE: $D exists (run it again a second later; nothing changed)"; exit 1; }
+  cp -p "$F" "$D" && cmp -s "$F" "$D" || { echo "RETIRED_ENV_NOT_DONE: the copy $D could not be made (the file did not change): ask"; exit 1; }
+  MODE=$(stat -c '%a %U:%G' "$F") || { echo "RETIRED_ENV_NOT_DONE: the file's mode and owner could not be read (the file did not change): ask"; exit 1; }
+  cp -p "$F" "$F.retired" || { echo "RETIRED_ENV_NOT_DONE: the draft $F.retired could not be made (the file did not change): ask"; exit 1; }
+  grep -vE "$RE" "$D" > "$F.retired" || { echo "RETIRED_ENV_NOT_DONE: the draft could not be written ($F.retired is only a draft; the file did not change): ask"; exit 1; }
+  # The draft, read back, must be the copy without its retired lines byte for byte, as a second reader (awk) makes it.
+  cmp -s <(awk -v re="$RE" '$0 !~ re' "$D") "$F.retired" || { echo "RETIRED_ENV_NOT_DONE: the draft is not the file without its retired lines ($F.retired is only a draft; the file did not change): ask"; exit 1; }
+  [ "$(grep -cE "$RE" "$F.retired" || true)" = 0 ] || { echo "RETIRED_ENV_NOT_DONE: the draft still holds a retired line ($F.retired is only a draft; the file did not change): ask"; exit 1; }
+  [ "$(( $(grep -c '' "$D") - $(grep -c '' "$F.retired") ))" = "$OUT" ] || { echo "RETIRED_ENV_NOT_DONE: another line of runner-$LABEL.env would change ($F.retired is only a draft; the file did not change): ask"; exit 1; }
+  for K in COMPOSER_CONTRACT_HASH CONFORMANCE_CONTRACT_HASH; do [ "$(grep -c "^$K=" "$F.retired" || true)" = 1 ] && cmp -s <(grep "^$K=" "$D") <(grep "^$K=" "$F.retired") || { echo "RETIRED_ENV_NOT_DONE: $K would change ($F.retired is only a draft; the file did not change): ask"; exit 1; }; done
+  [ "$(stat -c '%a %U:%G' "$F.retired")" = "$MODE" ] || { echo "RETIRED_ENV_NOT_DONE: the draft's mode or owner differs ($F.retired is only a draft; the file did not change): ask"; exit 1; }
+  mv "$F.retired" "$F" || { echo "RETIRED_ENV_NOT_DONE: the draft could not take the file's place (runner-$LABEL.env is as before; the draft is $F.retired): ask"; exit 1; }
+  cmp -s <(awk -v re="$RE" '$0 !~ re' "$D") "$F" || { echo "RETIRED_ENV_NOT_DONE: runner-$LABEL.env is not the copy without its retired lines (the copy before is $D): ask"; exit 1; }
+fi
+LEFT=$(grep -cE "$RE" "$F" || true)
+[ "$LEFT" = 0 ] || { echo "RETIRED_ENV_NOT_DONE: runner-$LABEL.env still holds $LEFT retired line(s): ask"; exit 1; }
+cmp -s "$S/runner-$OLABEL.env.before" "$O" || { echo "RETIRED_ENV_NOT_DONE: runner-$OLABEL.env is not SB1's copy any more: ask"; exit 1; }
+echo "runner-$LABEL.env: $OUT retired line(s) taken out now, $LEFT left, the two contract hash lines kept; runner-$OLABEL.env: as SB1 copied it"
+echo RETIRED_ENV_DONE
+exit 0
+```
+
+What to expect on the upload that removes the retired steps' settings: `runner-<LABEL>.env: 6 retired line(s) taken out
+now, 0 left, the two contract hash lines kept; runner-<OLD>.env: as SB1 copied it`, then `RETIRED_ENV_DONE`. A second
+run prints `no retired line in it, nothing to take out (nothing changed)`, then `0 retired line(s) taken out now, 0
+left …` and `RETIRED_ENV_DONE`. After `RETIRED_ENV_NOT_DONE`: ask. Never put a kept copy back by hand: a copy taken
+before a later step's line would take that line out again.
+
+**REMOVALSCHECK, right after AMAZONROWS, last before the yes** (read-only). It has two parts and one `_DONE` line.
+- **The runner file's keys.** It gives the key names of the new `runner-<LABEL>.env`, never a value, to the new
+  runner's own key list (`RUNNER_ENVIRONMENT_KEYS` in the staged runner folder `$CRUN`): the list its launcher refuses
+  by at DR6 (SB11 side by side). It prints the keys that release does not know, the keys it requires that are missing,
+  the keys named twice, and how many lines are not of the form `KEY=value` (a comment, a line with no key, an empty value).
+  The launcher also refuses a few values this check does not read, for example one with a carriage return, a backtick
+  or `$(`: DR1 never writes such a value. It does not run the runner's prepare-only launcher: its database proof lives
+  only 180 seconds.
+- **The engine part.** With the names file's `psqlq`, in one read-only transaction: the settings version new debates use
+  (`activev`, as PRECHECK reads it) has an engine row in force (`engineVersionPolicy` there, and its `enabled` not
+  `false`) and a length row (`lengthGuidancePolicy`); no debate whose receipt has no engine member (the older grading)
+  has a work item waiting or running (`READY` or `CLAIMED`). How many such debates failed, and how many are done, is
+  printed for the record and decides nothing. On 15 December 2026 the live site was read once: 6 such debates, 2 done
+  and 4 failed, none open; version 48 had both rows. Those are what was seen that day, not numbers to match.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# REMOVALSCHECK: read-only, right after AMAZONROWS, last before the owner's yes. The new runner-<LABEL>.env's key names held to the new runner's own key list (its launcher's rule); the settings version new debates use has its engine row in force and its length row; no debate of the older grading waits or runs. Prints key names, a version number and counts; never a value.
+[ -n "${LABEL:-}" ] && [ -n "${OLABEL:-}" ] && [ -n "${E:-}" ] && [ -n "${CRUN:-}" ] || { echo "REMOVALSCHECK_NOT_DONE: the names file did not set LABEL, OLABEL, E and CRUN: ask"; exit 1; }
+RF=$E/runner-$LABEL.env; RD=$CRUN/dialectical-engine
+BAD=''; bad() { echo "BAD ($1): $2"; case " $BAD " in *" $1 "*) ;; *) BAD="$BAD $1";; esac; }
+[ "$LABEL" != "$OLABEL" ] || { echo "REMOVALSCHECK_NOT_DONE: LABEL names the old release (the names file is wrong): ask"; exit 1; }
+[ -f "$RF" ] && [ ! -L "$RF" ] || { echo "REMOVALSCHECK_NOT_DONE: runner-$LABEL.env does not exist, or is a link (DR1, or SB5, first)"; exit 1; }
+[ -f "$RD/packages/register/src/runtime-environment.ts" ] && [ -f "$RD/node_modules/tsx/dist/loader.mjs" ] || { echo "REMOVALSCHECK_NOT_DONE: the new runner's folder $CRUN is not staged: ask"; exit 1; }
+# The runner file's keys: the names only go to the new runner's code, which answers with names only.
+NAMES=$(grep -oE '^[A-Z][A-Z0-9_]*=' "$RF" | tr -d '=' || true)
+ODD=$(grep -cvE '^$|^[A-Z][A-Z0-9_]*=.' "$RF" || true)
+TWICE=$(printf '%s\n' "$NAMES" | grep . | LC_ALL=C sort | uniq -d | tr '\n' ' ' | sed 's/ $//' || true)
+J=$(cd "$RD" && printf '%s\n' "$NAMES" | /usr/bin/env -i PATH=/usr/bin:/bin TSX_DISABLE_CACHE=1 /opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { readFileSync } from "node:fs"; import { RUNNER_ENVIRONMENT_KEYS as R } from "./packages/register/src/runtime-environment.ts"; const have = readFileSync(0, "utf8").split("\n").filter(Boolean); const known = new Set([...R.required, ...R.optional]); console.log(JSON.stringify({ unknown: [...new Set(have.filter((n) => !known.has(n)))], missing: R.required.filter((n) => !have.includes(n)) }));' 2>&1) || { printf '%s\n' "$J" | head -n 3 | cut -c1-200; echo "REMOVALSCHECK_NOT_DONE: the new runner's code did not read its key list (above): ask"; exit 1; }
+JL=$(grep '^{' <<<"$J" | tail -n 1 || true)
+U=$(jq -er '.unknown | join(" ")' <<<"$JL" 2>/dev/null) && M=$(jq -er '.missing | join(" ")' <<<"$JL" 2>/dev/null) || { echo "REMOVALSCHECK_NOT_DONE: the new runner's code gave no key list: ask"; exit 1; }
+echo "runner-$LABEL.env: $(grep -c . <<<"$NAMES" || true) keys; keys this release does not know: ${U:-none}; keys it requires that are missing: ${M:-none}; keys named twice: ${TWICE:-none}; lines not of the form KEY=value: $ODD"
+RET=$(printf '%s\n' $U | grep -xE '(COMPOSER|CONFORMANCE)_(MAX_ATTEMPTS|TOKEN_CEILING|DEADLINE_MS)' | tr '\n' ' ' | sed 's/ $//' || true)
+OTHER=$(printf '%s\n' $U | grep . | grep -vxE '(COMPOSER|CONFORMANCE)_(MAX_ATTEMPTS|TOKEN_CEILING|DEADLINE_MS)' | tr '\n' ' ' | sed 's/ $//' || true)
+[ -z "$RET" ] || bad retired-lines "runner-$LABEL.env still holds retired lines ($RET): run RETIRED_ENV, then REMOVALSCHECK again"
+[ -z "$OTHER" ] || bad env-keys "runner-$LABEL.env names keys this release does not know ($OTHER): its launcher would refuse the start: ask"
+[ -z "$M" ] || bad env-keys "runner-$LABEL.env lacks keys this release requires ($M): ask"
+[ -z "$TWICE" ] && [ "$ODD" = 0 ] || bad env-keys "runner-$LABEL.env names a key twice, or holds a line not of the form KEY=value: ask"
+# The engine part: one read-only transaction; version numbers and counts only.
+AV=$(activev 2>/dev/null || true)
+printf '%s\n' "$AV" | grep -qxE '[1-9][0-9]*' || { echo "REMOVALSCHECK_NOT_DONE: the settings version new debates use is unread (settings-version.mjs status): ask"; exit 1; }
+Q="START TRANSACTION READ ONLY; SELECT 'engine ' || count(*) || ' ' || coalesce(min(value_json ->> 'enabled'), 'unset') FROM register.register_row WHERE register_version = $AV AND row_key = 'engineVersionPolicy'; SELECT 'length ' || count(*) FROM register.register_row WHERE register_version = $AV AND row_key = 'lengthGuidancePolicy'; SELECT 'older ' || count(*) || ' ' || count(*) FILTER (WHERE EXISTS (SELECT 1 FROM core.work_item w WHERE w.run_id = r.run_id AND w.state IN ('READY', 'CLAIMED'))) || ' ' || count(*) FILTER (WHERE EXISTS (SELECT 1 FROM core.work_item w WHERE w.run_id = r.run_id AND w.state = 'FAILED')) || ' ' || count(*) FILTER (WHERE EXISTS (SELECT 1 FROM core.work_item w WHERE w.run_id = r.run_id AND w.state = 'DONE')) FROM core.run r WHERE NOT (r.envelope_basis ? 'engine'); COMMIT;"
+OUT=$(psqlq "$Q" 2>&1) || { printf '%s\n' "$OUT" | head -n 3 | cut -c1-200; echo "REMOVALSCHECK_NOT_DONE: the register or the debates could not be read (above): ask"; exit 1; }
+EL=$(grep -xE 'engine [01] [a-z]+' <<<"$OUT" || true); LL=$(grep -xE 'length [01]' <<<"$OUT" || true); OL=$(grep -xE 'older [0-9]+ [0-9]+ [0-9]+ [0-9]+' <<<"$OUT" || true)
+[ "$(grep -c . <<<"$EL" || true)" = 1 ] && [ "$(grep -c . <<<"$LL" || true)" = 1 ] && [ "$(grep -c . <<<"$OL" || true)" = 1 ] || { printf '%s\n' "$OUT" | head -n 5 | cut -c1-200; echo "REMOVALSCHECK_NOT_DONE: the answer is not the three lines this check reads (above): ask"; exit 1; }
+read -r _ EN EE <<<"$EL"; read -r _ LN <<<"$LL"; read -r _ OT OO OF OD <<<"$OL"
+if [ "$EN" = 0 ]; then ER=MISSING; elif [ "$EE" = unset ] || [ "$EE" = true ]; then ER='in force'; elif [ "$EE" = false ]; then ER='switched off (enabled false)'; else ER='NOT in force'; fi
+if [ "$LN" = 1 ]; then LR=there; else LR=MISSING; fi
+echo "settings version new debates use: $AV; its engine row: $ER; its length row: $LR"
+echo "debates of the older grading (no engine member in their receipt): $OT; waiting or running: $OO; failed: $OF and done: $OD (for the record only)"
+[ "$ER" = 'in force' ] || bad engine "version $AV has no engine row in force: ask"
+[ "$LR" = there ] || bad engine "version $AV has no length row: ask"
+[ "$OO" = 0 ] || bad older-debates "$OO debate(s) of the older grading wait or run: ask"
+[ -z "$BAD" ] || { echo "REMOVALSCHECK_NOT_DONE:$BAD (the BAD lines above say what to do); this check changed nothing: no yes"; exit 1; }
+echo REMOVALSCHECK_DONE
+exit 0
+```
+
+What to expect: `runner-<LABEL>.env: <n> keys; keys this release does not know: none; keys it requires that are missing:
+none; keys named twice: none; lines not of the form KEY=value: 0`; `settings version new debates use: <V>; its engine
+row: in force; its length row: there`; the line of the older grading's debates (on 15 December: `6; waiting or running:
+0; failed: 4 and done: 2`); then `REMOVALSCHECK_DONE`. On `REMOVALSCHECK_NOT_DONE` its `BAD` lines say what to do:
+- `BAD (retired-lines)`: RETIRED_ENV did not run, or did not finish. Run RETIRED_ENV, then REMOVALSCHECK again.
+- `BAD (env-keys)`, `BAD (engine)`, `BAD (older-debates)`, or any `_NOT_DONE` without a `BAD` line: no yes; stop and
+  ask. Nothing changed and the site is up.
+
+**If RETIRED_ENV was skipped.** REMOVALSCHECK names the retired lines before the yes (`BAD (retired-lines)`), so no yes
+is given until RETIRED_ENV ran. If both were skipped:
+- **On the drained path**, DR6 starts the new runner first, and its launcher refuses: DR6 stops with `DR6_NOT_DONE: no
+  PREVIEW_RUNNER_STARTED …`, and the runner's journal shows a bare `PREVIEW_RUNNER_STARTUP_REFUSED`. The site is down
+  since DR2; the API and the website have not started; the switch has not written. The repair, each as a detached run:
+  DR6AGAIN (it stops the new units and clears their count of starts; it changes no env file), then RETIRED_ENV (it
+  refuses while the new runner runs or still tries to start), then REMOVALSCHECK, which must end `REMOVALSCHECK_DONE`,
+  then DR6. A launch plan holds the runner file's path, owner and mode, not its lines, and RETIRED_ENV keeps the owner
+  and the mode, so DR6 can use the file after it. If RETIRED_ENV says `no retired line in it`, or REMOVALSCHECK names
+  anything else: ask; the way back is rbD-B. MAIN-SITE.md's stage table (part 2, beside DR6) has the same row.
+- **Side by side**, SB11 stops with `SB11_NOT_DONE: no PREVIEW_RUNNER_STARTED naming …` while the old release serves.
+  Stop and ask.
+
+**The way back.** Nothing of RETIRED_ENV is undone by a way back, and nothing needs to be: the old release's runner
+file was never touched (RETIRED_ENV and PRECHECK both hold it to SB1's copy), and rbD-A and rbD-B start the old runner
+from it. AGAINSAME with `ENVAGAIN=yes` moves the new files and their `.before-retired` copies into `$S`; the second
+attempt runs RETIRED_ENV again after BEDROCK_ENV.
+
 ## The NanoGPT gate: the upload that brings it
 
 **In plain words.** From this release on the site can also reach OpenAI's GPT-6 Luna through NanoGPT, a company that
@@ -4046,13 +4238,13 @@ In the order the upload meets them:
 |---|---|---|
 | after A7, before SB2 (a quiet hour, the owner's yes) | piece 1: every installed gate on this release's gate code ("Every gate on this release's gate code", in the -1017 section), then README-openai.md's install step 3a (the eight older units again, so that they hide the OpenAI gate's folder and GO) | each gate's `activate`; step 3a's lines |
 | right after that, before the OpenAI gate's watchers start | ALERTLIVE: this release's `alert.mjs` in the live tools folder, so that the OpenAI gate's e-mails go out before SB10's swap | ALERTLIVE |
-| right after that, before SB2 | the OpenAI gate: README-openai.md's install steps (the account, the folder, the addresses, the state folder, the owner's key, the GO, `init` and `activate`, the units, the probe twice) and its boot drop-in and watchers, in that guide's order | the probe's fields; GATES4: five `this release` lines |
+| right after that, before SB2 | the OpenAI gate, in README-openai.md's order ("Switch it on", steps 2 and 3): its install steps 1 to 3, 5, 6 and 7 (the folder, the addresses, the state folder, the GO, `init` and `activate`, the units, the boot drop-in and the watchers), then step 0 (the account), the owner's key (step 4) and, right after it, the probe twice (step 8) | the probe's fields; GATES4: five `this release` lines |
 | before SB2, on the server | LINEUPOPENAI: the active line-up with OpenAI's Luna in place of NanoGPT's, as `$ART/line-up.json` | LINEUPOPENAI |
 | before SB2, on the Mac | OPENAIROW, after LUNAROW and DS1017ROW: OpenAI's Luna address last in the practice's `settings.env`; then the practice with `--line-up` | OPENAIROW; the practice's verdict |
 | SB3 | `LINEUP="$ART/line-up.json"` | SB3; the owner reads the delta |
 | SB4 | the gate files reviewed (`GRR`) and the changed lifecycle files reviewed (`LIFE=yes`) | SB4 |
-| right after the env files (SB5; on the drained path, DR1), after BEDROCK_ENV | OPENAI_ENV: `openai_budget_socket` and Luna's OpenAI address in the new release's api and runner files | OPENAI_ENV |
-| right before the owner's yes | GATEREADY reads the OpenAI gate and its two lines in the files; GATELIVE asks it as the new API will | GATEREADY, GATELIVE |
+| right after the env files (SB5; on the drained path, DR1), after BEDROCK_ENV and RETIRED_ENV | OPENAI_ENV: `openai_budget_socket` and Luna's OpenAI address in the new release's api and runner files | OPENAI_ENV |
+| right before the owner's yes (SB6; on the drained path, the yes before DR2) | PRECHECK, then GATEREADY (it reads the OpenAI gate and its two lines in the files), GATELIVE (it asks the OpenAI gate as the new API will), AMAZONROWS and REMOVALSCHECK, each to its `_DONE` line | PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK |
 | right after the switch and the owner's test debate | NanoGPT out of use, by the owner | NANOGPT_OFF; later the key at NanoGPT |
 
 None of it runs from SB3 to the switch except OPENAI_ENV, which changes only the new release's own files. Piece 1 and the
@@ -4168,9 +4360,11 @@ down as `$P/line-up.json`, for the practice (`--line-up "$P/line-up.json"` to `f
 section's practice does).
 
 **The practice (OPENAIROW, on the Mac).** After LUNAROW and DS1017ROW the practice's copy holds eight addresses; a
-practice whose line-up seats OpenAI's Luna needs its address too, or it is refused at its start. OPENAIROW adds OpenAI's
-Luna address, printed by this commit's own code, last, right after NanoGPT's, to the copy in `$P` only; the copy then
-holds nine addresses, the same as the new release's files after OPENAI_ENV. Save the block on the Mac, outside the
+practice whose line-up seats OpenAI's Luna needs its address too, or it is refused at its start, and its configuration
+line must name the OpenAI gate's socket (`PRACTICE_GATE_NOT_IN_SETTINGS` otherwise: S-2's copy of the shared files
+names none). OPENAIROW adds OpenAI's Luna address, printed by this commit's own code, last, right after NanoGPT's, and
+`openai_budget_socket`, to the copy in `$P` only; the copy then holds nine addresses and the socket, the same as the new
+release's files after OPENAI_ENV. Save the block on the Mac, outside the
 project folder (`rm -f ~/openai-row.sh; nano ~/openai-row.sh`, paste, Ctrl-O, Enter, Ctrl-X), and run it as LUNAROW
 runs, in S-6's second terminal, after DS1017ROW: `bash ~/openai-row.sh <the full path of the dialectical-engine folder>
 "$P/settings.env"`. The practice reaches the OpenAI gate through the relay's `--openai-gate`
@@ -4178,35 +4372,39 @@ runs, in S-6's second terminal, after DS1017ROW: `bash ~/openai-row.sh <the full
 
 ```bash
 #!/usr/bin/env bash
-# OPENAIROW: OpenAI's model address for Luna, printed by this commit's own code, added last (right after NanoGPT's) to the practice's copy of settings.env on the Mac. Nothing on the server changes; no value is printed.
+# OPENAIROW: OpenAI's model address for Luna, printed by this commit's own code, added last (right after NanoGPT's), and the OpenAI gate's socket, to the practice's copy of settings.env on the Mac. Nothing on the server changes; no value is printed.
 set -euo pipefail
 REPO=$(cd "${1:?usage: bash openai-row.sh <the dialectical-engine folder> <the settings.env of the practice>}" && pwd)
 F=${2:?usage: bash openai-row.sh <the dialectical-engine folder> <the settings.env of the practice>}
-KT=PROVIDER_DISCOVERY_TARGETS_JSON
+KC=PREVIEW_PROVIDER_TEST_CONFIG_JSON; KT=PROVIDER_DISCOVERY_TARGETS_JSON; OSOCK=/run/debateai-v3-preview/openai-budget-v1.sock
 nd() { echo "OPENAIROW_NOT_DONE: $1"; exit 1; }
 [ -f "$F" ] || nd "$F is not a file (S-5 copies settings.env into the folder P)"
-[ "$(grep -c "^$KT=" "$F" || true)" = 1 ] || nd "$KT is not in $F exactly once: ask"
+for K in $KC $KT; do [ "$(grep -c "^$K=" "$F" || true)" = 1 ] || nd "$K is not in $F exactly once: ask"; done
 ROW=$(zsh -lic "cd '$REPO' && node --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { previewTargetJsonRow } from \"./packages/providers/src/preview-models.ts\"; console.log(JSON.stringify(previewTargetJsonRow(\"preview:gpt-6-luna-openai\")));'" | tail -n 1) || nd "this commit's code did not print OpenAI's row for Luna (are the packages installed?)"
 [ "$(jq -r '[.provider_ref, .model] | join(" ")' <<<"$ROW" 2>/dev/null || true)" = "preview:gpt-6-luna-openai gpt-6-luna" ] || nd "the row the code printed is not OpenAI's row for Luna: ask"
 T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'if any(.[]; .provider_ref == $row.provider_ref) then . else . + [$row] end | select(.[-2:] == [{provider_ref: "preview:gpt-6-luna-nanogpt"}, $row] or (.[-1:] == [$row] and (.[-2:-1][0].provider_ref == "preview:gpt-6-luna-nanogpt")))') || nd "$F holds OpenAI's row elsewhere than last, or NanoGPT's row is not right before it (LUNAROW first): ask"
+C=$(sed -n "s/^$KC=//p" "$F" | jq -ce --arg s "$OSOCK" 'if has("openai_budget_socket") then . else . + {openai_budget_socket: $s} end | select(.openai_budget_socket == $s)') || nd "$F names another OpenAI socket: ask"
 [ -e "$F.before-openai" ] || cp -p "$F" "$F.before-openai"
 cp -p "$F" "$F.openai"
-T="$T" awk -v kt="$KT" 'index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.openai"
-diff <(grep -v "^$KT=" "$F.before-openai") <(grep -v "^$KT=" "$F.openai") > /dev/null || nd "another line of $F would change ($F.openai is only a draft): ask"
+C="$C" T="$T" awk -v kc="$KC" -v kt="$KT" 'index($0, kc "=") == 1 { print kc "=" ENVIRON["C"]; next } index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.openai"
+diff <(grep -v -e "^$KC=" -e "^$KT=" "$F.before-openai") <(grep -v -e "^$KC=" -e "^$KT=" "$F.openai") > /dev/null || nd "another line of $F would change ($F.openai is only a draft): ask"
 mv "$F.openai" "$F"
-echo "settings.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, OpenAI's row for Luna last"
+echo "settings.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, OpenAI's row for Luna last, the OpenAI socket $(sed -n "s/^$KC=//p" "$F" | jq -r 'if .openai_budget_socket then "named" else "MISSING" end')"
 echo OPENAIROW_DONE
 ```
 
-What to expect: `settings.env: 9 model addresses, OpenAI's row for Luna last` (8 when DS1017ROW was not run), then
+What to expect: `settings.env: 9 model addresses, OpenAI's row for Luna last, the OpenAI socket named` (8 addresses when
+DS1017ROW was not run), then
 `OPENAIROW_DONE`. A second run changes nothing; the copy before is `$P/settings.env.before-openai`.
 
-**The new release's files (OPENAI_ENV), right after BEDROCK_ENV.** In `api-$LABEL.env` and `runner-$LABEL.env` alike:
+**The new release's files (OPENAI_ENV), right after RETIRED_ENV.** In `api-$LABEL.env` and `runner-$LABEL.env` alike:
 `openai_budget_socket` (`/run/debateai-v3-preview/openai-budget-v1.sock`) in the configuration line, and Luna's OpenAI
 address, printed by the new release's own code, last, right after NanoGPT's. The old release's files do not change: the
 running code knows neither. Each run keeps its own copy of each file first (`$S/<service>-$LABEL.env.before-openai`, and
-on a later run that name with the time added) and checks that only its two lines differ from that copy. After SB10's
-launch plans it changes nothing. On the drained path it runs right after BEDROCK_ENV, after DR1 and the steps that add
+on a later run that name with the time added) and checks that only its two lines differ from that copy, and that those
+two lines, read back, are the ones it meant to write. A failed write (a full disk, for example) ends
+`OPENAI_ENV_NOT_DONE` with the file as it was. After SB10's launch plans it changes nothing. It needs NanoGPT's row from
+BEDROCK_ENV. On the drained path it runs right after BEDROCK_ENV and RETIRED_ENV, after DR1 and the steps that add
 lines.
 
 ```sh
@@ -4221,15 +4419,17 @@ for SVC in api runner; do
   F=$E/$SVC-$LABEL.env; D=$S/$SVC-$LABEL.env.before-openai; [ ! -e "$D" ] || D=$D-$TS
   for K in $KC $KT; do [ "$(grep -c "^$K=" "$F")" = 1 ] || { echo "OPENAI_ENV_NOT_DONE: $K is not in $SVC-$LABEL.env exactly once"; exit 1; }; done
   [ ! -e "$D" ] || { echo "OPENAI_ENV_NOT_DONE: $D exists (run it again a second later)"; exit 1; }
-  cp -p "$F" "$D"
-  MODE=$(stat -c '%a %U:%G' "$F")
+  cp -p "$F" "$D" && cmp -s "$F" "$D" || { echo "OPENAI_ENV_NOT_DONE: the copy $D could not be made ($SVC-$LABEL.env did not change): ask"; exit 1; }
+  MODE=$(stat -c '%a %U:%G' "$F") || { echo "OPENAI_ENV_NOT_DONE: the mode and owner of $SVC-$LABEL.env could not be read (it did not change): ask"; exit 1; }
   C=$(sed -n "s/^$KC=//p" "$F" | jq -ce --arg s "$OSOCK" 'if has("openai_budget_socket") then . else . + {openai_budget_socket: $s} end | select(.openai_budget_socket == $s)') || { echo "OPENAI_ENV_NOT_DONE: $SVC-$LABEL.env names another OpenAI socket: ask"; exit 1; }
   T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'if any(.[]; .provider_ref == $row.provider_ref) then . else . + [$row] end | select(.[-1:] == [$row] and (.[-2:-1][0].provider_ref == "preview:gpt-6-luna-nanogpt"))') || { echo "OPENAI_ENV_NOT_DONE: $SVC-$LABEL.env holds OpenAI's row elsewhere than last, or NanoGPT's row is not right before it (BEDROCK_ENV first): ask"; exit 1; }
-  cp -p "$F" "$F.openai"
-  C="$C" T="$T" awk -v kc="$KC" -v kt="$KT" 'index($0, kc "=") == 1 { print kc "=" ENVIRON["C"]; next } index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.openai"
+  cp -p "$F" "$F.openai" || { echo "OPENAI_ENV_NOT_DONE: the draft $F.openai could not be made ($SVC-$LABEL.env did not change): ask"; exit 1; }
+  C="$C" T="$T" awk -v kc="$KC" -v kt="$KT" 'index($0, kc "=") == 1 { print kc "=" ENVIRON["C"]; next } index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.openai" || { echo "OPENAI_ENV_NOT_DONE: the draft could not be written ($F.openai is only a draft; $SVC-$LABEL.env did not change): ask"; exit 1; }
   diff <(grep -v -e "^$KC=" -e "^$KT=" "$D") <(grep -v -e "^$KC=" -e "^$KT=" "$F.openai") > /dev/null || { echo "OPENAI_ENV_NOT_DONE: another line of $SVC-$LABEL.env would change ($F.openai is only a draft)"; exit 1; }
+  # The two lines it changes, read back from the draft, are exactly the ones meant, and no line came or went.
+  [ "$(sed -n "s/^$KC=//p" "$F.openai")" = "$C" ] && [ "$(sed -n "s/^$KT=//p" "$F.openai")" = "$T" ] && [ "$(grep -c '' "$F.openai")" = "$(grep -c '' "$D")" ] || { echo "OPENAI_ENV_NOT_DONE: the draft's two lines are not the ones meant ($F.openai is only a draft; $SVC-$LABEL.env did not change): ask"; exit 1; }
   [ "$(stat -c '%a %U:%G' "$F.openai")" = "$MODE" ] || { echo "OPENAI_ENV_NOT_DONE: the draft's mode or owner differs ($F.openai)"; exit 1; }
-  mv "$F.openai" "$F"
+  mv "$F.openai" "$F" || { echo "OPENAI_ENV_NOT_DONE: the draft could not take the place of $SVC-$LABEL.env (it is as before; the draft is $F.openai): ask"; exit 1; }
   echo "$SVC-$LABEL.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, OpenAI's row for Luna last, the OpenAI socket $(sed -n "s/^$KC=//p" "$F" | jq -r 'if .openai_budget_socket then "named" else "MISSING" end')"
 done
 [ "$(sed -n "s/^$KC=//p" "$E/api-$LABEL.env")" = "$(sed -n "s/^$KC=//p" "$E/runner-$LABEL.env")" ] && [ "$(sed -n "s/^$KT=//p" "$E/api-$LABEL.env" | jq -cS .)" = "$(sed -n "s/^$KT=//p" "$E/runner-$LABEL.env" | jq -cS .)" ] || { echo "OPENAI_ENV_NOT_DONE: the API's and the runner's two lines differ (the copies before: $S/*-$LABEL.env.before-openai)"; exit 1; }
@@ -4523,7 +4723,7 @@ the dialectical-engine folder> "$P/settings.env"` in S-6's second terminal, afte
 set -euo pipefail
 REPO=$(cd "${1:?usage: bash ds1017-row.sh <the dialectical-engine folder> <the settings.env of the practice>}" && pwd)
 F=${2:?usage: bash ds1017-row.sh <the dialectical-engine folder> <the settings.env of the practice>}
-KT=PROVIDER_DISCOVERY_TARGETS_JSON
+KC=PREVIEW_PROVIDER_TEST_CONFIG_JSON; KT=PROVIDER_DISCOVERY_TARGETS_JSON
 nd() { echo "DS1017ROW_NOT_DONE: $1"; exit 1; }
 [ -f "$F" ] || nd "$F is not a file (S-5 copies settings.env into the folder P)"
 [ "$(grep -c "^$KT=" "$F" || true)" = 1 ] || nd "$KT is not in $F exactly once: ask"
@@ -4533,7 +4733,8 @@ T=$(sed -n "s/^$KT=//p" "$F" | jq -ce --argjson row "$ROW" 'if any(.[]; .provide
 [ -e "$F.before-ds1017" ] || cp -p "$F" "$F.before-ds1017"
 cp -p "$F" "$F.ds1017"
 T="$T" awk -v kt="$KT" 'index($0, kt "=") == 1 { print kt "=" ENVIRON["T"]; next } { print }' "$F" > "$F.ds1017"
-diff <(grep -v "^$KT=" "$F.before-ds1017") <(grep -v "^$KT=" "$F.ds1017") > /dev/null || nd "another line of $F would change ($F.ds1017 is only a draft): ask"
+# The configuration line is left out of the comparison too: OPENAIROW, run after this block, adds the OpenAI socket there.
+diff <(grep -v -e "^$KC=" -e "^$KT=" "$F.before-ds1017") <(grep -v -e "^$KC=" -e "^$KT=" "$F.ds1017") > /dev/null || nd "another line of $F would change ($F.ds1017 is only a draft): ask"
 mv "$F.ds1017" "$F"
 echo "settings.env: $(sed -n "s/^$KT=//p" "$F" | jq 'length') model addresses, the newer build's right after the older one"
 echo DS1017ROW_DONE
@@ -4833,7 +5034,8 @@ echo STEPCHECK_DONE
 ```
 
 What to expect: `version <n>: the step's row on; the engine row in force; Free <k> models, paid <m> models, no Luna;
-migration 0158 in the ledger: 1`, then `verdict PASS ...`, `the step can run on every plan, ...`, and
+migration 0158 in the ledger: 1` (`Luna seated` in place of `no Luna` once a line-up seats Luna, as from the upload that
+brings the OpenAI gate: it is printed, not checked), then `verdict PASS ...`, `the step can run on every plan, ...`, and
 `STEPCHECK_DONE`. A `STEPCHECK_NOT_DONE` that names `START_STEP_UNREACHABLE` means the upload is done and the site
 runs this release without the step for the plans named: a designed state, nothing to undo. The fix is a settings
 activation on a later day (the engine row, or a line-up with two makers), never during an upload. A code
@@ -6508,14 +6710,36 @@ release's own code may move a watched row too, and these lines say how. On the u
 - `watched row debateShapePolicy (changed): members added [startStep], removed [], changed []`: the owner's choice.
 
 A9's watch line then prints `STOP: admissionPolicy billingPolicy debateShapePolicy`. Those three, changed in exactly
-that way, are expected on this upload. A fourth row on the watch line, a `removed` member, or a `changed` member other
-than the ones above is a stop: SB3b sets the plan aside; ask.
+that way, were expected on that upload (from the release of 2 November). On any upload, a row on the watch line that
+this paragraph or the owner's own choices do not name, a `removed` member, or a `changed` member other than the ones
+named is a stop: SB3b sets the plan aside; ask.
 
-The practice (SB2) prints the rows the next version changes and adds, in its line `practising on this code's next
-version`. On this upload: changed `admissionPolicy`, `billingPolicy`, `configuredProviderSet`,
-`costEstimateStartPolicy`, `countryPolicy`, `debateShapePolicy`, `engineContractHash`, `providerFamilyMap`,
-`serveContractHash`, `taxAuthorities`; added `outboundMailPolicy`. SB3's `changedKeys` and `addedKeys` must be the
-same rows, plus `nodeRuntimeVersion` among the changed ones (its source reference only).
+On the upload from r48 (commit `8fedd114b`) to the code that removes the retired steps' settings, that code moves no
+watched row (read from both commits' code on 15 December 2026; its changed rows are in "The expected changed rows",
+below). The OpenAI gate's change in the same upload moves none either (read from the code that brings it on 16 December
+2026), and `previewLineUpPolicy`, which that upload's `LINEUP` changes, is not on the watch list. Another change in the
+same upload that moves a watched row names it here, with how it changes. A `watched
+row` line then comes only from such a change or from the owner's own choices (`NEWNUM`, `LIMITS`, `STARTSTEP`). With
+none of them, SB3 prints no such line and A9's watch line is `WATCH_LIST_ABSENT`.
+
+**The expected changed rows.** The practice (SB2) prints the rows the next version changes and adds, in its line
+`practising on this code's next version`. SB3's `changedKeys` and `addedKeys` must be the same rows, plus
+`nodeRuntimeVersion` among the changed ones (its source reference only), plus the rows of the owner's own choices on
+that upload (`NEWNUM`, `LIMITS`, `STARTSTEP`, `LINEUP`).
+- On the upload from the release of 2 November 2026: changed `admissionPolicy`, `billingPolicy`,
+  `configuredProviderSet`, `costEstimateStartPolicy`, `countryPolicy`, `debateShapePolicy`, `engineContractHash`,
+  `providerFamilyMap`, `serveContractHash`, `taxAuthorities`; added `outboundMailPolicy`.
+- On the upload from the release that ran on 15 December 2026 (r48, commit `8fedd114b`) to the code that removes the
+  retired steps' settings and brings the OpenAI gate: changed `acceptanceOrganCostBounds` (the retired steps' two
+  entries, `COMPOSER` and `CONFORMANCE`, leave; the judge's entry, `JUDGE`, stays with the same numbers),
+  `configuredProviderSet` and `providerFamilyMap` (Amazon's Luna leaves both, and OpenAI's Luna,
+  `preview:gpt-6-luna-openai`, comes into both), `engineContractHash` and `serveContractHash` (new seals); added none.
+  With LINEUPOPENAI's file in `LINEUP`, which that upload needs, `previewLineUpPolicy` changes too (OpenAI's Luna in
+  place of NanoGPT's, or no Luna after "If OpenAI's probe fails"), and no other row. None of these is on A9's watch
+  list, so with `NEWNUM`, `LIMITS` and `STARTSTEP` empty the watch line is `WATCH_LIST_ABSENT`.
+  These come from the publish kit's own rows, built by both commits' code on 15 December 2026, and again on 16 December
+  2026 by r48's code and the code that brings the OpenAI gate, with and without a line-up. A later commit that
+  moves a row adds that row.
 
 **The site's numbers (`NEWNUM`, `LIMITS`).** The numbers live in the owner's file on the server,
 `/etc/debateai-v3-preview/hosted-billing-v1.json`: the per-debate ceiling, the day's ceiling, the room-read budget, the
@@ -8181,16 +8405,22 @@ UI-to-API proof on this path, run SB5c right after DR1. To set or change NETOPIA
 right after DR1. To turn team funding on or off, or change its limits, on this path, run SB5e right after DR1. The first time the marks are listed, MT1, PM2 and MT2 ("Payment marks: the files and Caddy's rule")
 go after DR1 and SB5b, before DR2. Run BEDROCK_ENV (piece 3) right after DR1 too, and GATEREADY right before the yes
 before DR2 ("The Amazon Bedrock gate: removed, and the steps every upload keeps", which also says what runs between SB2
-and SB3, and at SB4).
+and SB3, and at SB4). Run RETIRED_ENV right after BEDROCK_ENV, and REMOVALSCHECK last before the yes ("The retired
+steps' settings and the older grading"); "The order before the yes", below, gives the whole order. On the upload
+that brings the OpenAI gate, its section says what runs before SB2 (piece 1 with README-openai.md's install step 3a,
+ALERTLIVE, the OpenAI gate's install, key and probe, LINEUPOPENAI, and OPENAIROW in the practice), and adds two steps:
+OPENAI_ENV right after RETIRED_ENV, and NANOGPT_OFF right after the switch and the owner's test debate ("The OpenAI
+gate: the upload that brings it").
 
 **The order before the yes.** The new API refuses to start without `UI_API_PROOF_PATH` and `RESTORE_FENCE_PATH` in
 `api-<LABEL>.env`, and the new website without `DIALECTICAL_UI_API_PROOF_PATH` in `ui-<LABEL>.env`. So on the first
 upload that carries them, right after DR1 and in this order: FENCEDIR (H11 step 1: the fence folder and its drop-in),
-SB5c (the proof copies and lines), H11 step 2 (the fence line); then BEDROCK_ENV, SB5d (when NETOPIA's logo id is first set or changes), SB5e (when SB3's `NEWNUM` names `teamFunding`) and
-MAIN-SITE.md's UNFINISHED. BEDROCK_ENV compares its
-file with the copy it takes when it runs, so it comes after the three that add lines. Last, in this order and right
-before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY, GATELIVE and AMAZONROWS ("The Amazon
-Bedrock gate: removed, and the steps every upload keeps"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
+SB5c (the proof copies and lines), H11 step 2 (the fence line); then BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV (on the upload that brings the OpenAI gate), SB5d (when NETOPIA's logo id is first set or changes), SB5e (when SB3's `NEWNUM` names `teamFunding`) and
+MAIN-SITE.md's UNFINISHED. BEDROCK_ENV, RETIRED_ENV and OPENAI_ENV each compare
+their file with the copy they take when they run, so they come after the three that add lines. Last, in this order and
+right before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS and
+REMOVALSCHECK ("The Amazon Bedrock gate: removed, and the steps every upload keeps", and "The retired steps' settings
+and the older grading"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
 H11 step 3's `INITIALISED` line.
 
 **How the downtime steps run.** DR2 to DR6, SWAP, the repair blocks below (DBBACK, DR4AGAIN, DR5RESUME, LATELINES,
@@ -8202,13 +8432,15 @@ is "stop and ask".
 
 **The owner's yes, fresh in the live chat right before DR2.** It names the downtime, the cold copy, the migrations by
 number (and which one is not expand-only), the publish with its delta hash, and the new commit with its release key.
-It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`, and
+It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`, and
 says so. On the upload that switches the step before Start on, it also names the debate shape row in the delta (the
 start step added, nothing else), the Anthropic gate's four calls at once, and MAIN-SITE.md's count of unfinished
-sign-ups.
+sign-ups. On the upload that brings the OpenAI gate, it also names whether Luna comes through OpenAI (its probe passed)
+or the upload goes on without Luna ("If OpenAI's probe fails"), and the notice to OpenAI as a new recipient as that
+section says.
 When this upload adds the Caddy payment-marks rule, the yes before DR2 names PM2 too, and comes before MT1.
 When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice and the dated
-Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after GATEREADY_DONE. When
+Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same five lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`. When
 someone outside the team already has an account then, ask before that yes ("The providers page").
 When SB3's `NEWNUM` is not empty, the yes before DR2 names the inputs it names; and, with plans in `LIMITS`, those
 plans, and for each one whose limit goes lower or is said to have changed either that nobody holds it or the date the
@@ -8226,7 +8458,7 @@ once more) is for before that yes, and never after DR4 or DR5.
 | DR4 | migrations | down | **only the cold copy: rbD-B** | DR4AGAIN (only the cases DR4 names) |
 | SWAP | only when SB4 said `changed (reviewed)`: the operator tools folder | down | rbD-B | SWAP again |
 | DR5 | publish, verify plan, first proof, launch plans, pins, drop-ins, stage | down | rbD-B | DR5RESUME |
-| DR6 | the new runner, API and website; the switch with the old pair stopped; the old release marked retired (the downtime ends) | up | rbD-B | DR6AGAIN first, then LATELINES or FENCEDIR when the journal names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL |
+| DR6 | the new runner, API and website; the switch with the old pair stopped; the old release marked retired (the downtime ends) | up | rbD-B | DR6AGAIN first, then LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK, as MAIN-SITE.md's stage table names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL |
 | AFTERDR6 | read-only: the state after the switch | up | – | – |
 | AGAINSAME | only for a second attempt with the same names file, after rbD-A or rbD-B | up | nothing to undo (files move into `$S`) | – |
 
@@ -8275,12 +8507,13 @@ echo DR1_DONE
 ```
 
 The first release that carries NV-07 also needs H11 step 2 after this step and before DR5. On the first upload that
-carries the proof and the fence, the order after DR1 is FENCEDIR (H11 step 1), SB5c, H11 step 2, then BEDROCK_ENV, and
-SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE and AMAZONROWS ("The order before the yes", above).
+carries the proof and the fence, the order after DR1 is FENCEDIR (H11 step 1), SB5c, H11 step 2, then BEDROCK_ENV,
+RETIRED_ENV, OPENAI_ENV on the upload that brings the OpenAI gate, and SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK ("The
+order before the yes", above).
 
 #### PRECHECK. Everything that can be read with the site up, right before the yes
 
-It only reads, and it runs right before GATEREADY, GATELIVE and AMAZONROWS, after every step that writes the new release's env
+It only reads, and it runs right before GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK, after every step that writes the new release's env
 files. It asks, with the site still up, what DR2 to DR6 and the way back will need: the three new env files (root's
 `0640`, no key twice) and the old release's files as SB1 copied them; the UI-to-API proof lines and copies (SB5c); the
 fence line, folder and drop-in (FENCEDIR, H11 step 2), read for the upload it is: on the first upload with the fence
@@ -8309,7 +8542,7 @@ counts, `same`, `DIFFERENT` and states, never a value or a path of a key.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# PRECHECK: read-only, right before GATEREADY, GATELIVE, AMAZONROWS and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
+# PRECHECK: read-only, right before GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
 A=$E/api-$LABEL.env; U=$E/ui-$LABEL.env; PRF=/etc/debateai-v3-preview/ui-api-proof; FENCE=/var/lib/debateai-v3-preview/api/restore-fence/fence; PGP=/var/lib/postgresql/18
 for SVC in api ui runner; do [ -f "$E/$SVC-$LABEL.env" ] || { echo "PRECHECK_NOT_DONE: $SVC-$LABEL.env does not exist (DR1 first)"; exit 1; }; done
 BAD=''; bad() { echo "BAD ($1): $2"; case " $BAD " in *" $1 "*) ;; *) BAD="$BAD $1";; esac; }
@@ -8894,7 +9127,8 @@ stopped:
 - **A start was refused, before the switch** (the release table still names the old release current): DR6AGAIN
   first. After a refused start the new API and website keep trying to start by themselves for about two minutes;
   DR6AGAIN stops them and clears their count of starts. Then fix the cause the table names (LATELINES for a missing
-  proof or fence line; FENCEDIR for the fence folder), then DR6 again. A cause the table does not name: ask; the way
+  proof or fence line; FENCEDIR for the fence folder; RETIRED_ENV, then REMOVALSCHECK, for the retired steps' lines in
+  the new runner file), then DR6 again. A cause the table does not name: ask; the way
   back is rbD-B.
 - **The switch refused before its write** (its line names why): DR6AGAIN, then fix what it names, then DR6 again. When
   it names a gate, ask: a gate's `activate` is not a brake.
@@ -9033,7 +9267,8 @@ DR6 refuses to run while any of the new runner, API and website runs. After a re
 to start again by themselves (every 30 seconds), and systemd refuses a fifth start of a unit within 15 minutes. So after
 a stopped DR6 whose switch did not write, DR6AGAIN runs first: it stops the new website and API, stops the new runner
 only when nothing is open (as rbD-B does), and clears systemd's count of failed starts for the three. Then the cause is
-fixed (LATELINES or FENCEDIR when MAIN-SITE.md's stage table names them), then DR6 runs again. It refuses when the
+fixed (LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK when MAIN-SITE.md's stage table names them), then DR6
+runs again. It refuses when the
 release table names the new release current: then the switch wrote, and the way on is WB4 with `drained`, then DR6TAIL,
 never DR6 again.
 
@@ -9053,7 +9288,7 @@ esac
 for U in runner api ui; do case "$(systemctl is-active "debateai-preview-$U@$LABEL" || true)" in inactive|failed) ;; *) echo "DR6AGAIN_NOT_DONE: the new $U is still running: ask"; exit 1;; esac; done
 systemctl reset-failed "debateai-preview-runner@$LABEL" "debateai-preview-api@$LABEL" "debateai-preview-ui@$LABEL" || true
 for U in runner api ui; do echo "$U@$LABEL: $(systemctl show -p ActiveState --value "debateai-preview-$U@$LABEL"), restarts $(systemctl show -p NRestarts --value "debateai-preview-$U@$LABEL")"; done
-echo "now fix the cause (LATELINES or FENCEDIR when the stage table names them), then run DR6 again (the old release stays CURRENT; the site stays down)"
+echo "now fix the cause (LATELINES, FENCEDIR, or RETIRED_ENV then REMOVALSCHECK, as the stage table names them), then run DR6 again (the old release stays CURRENT; the site stays down)"
 echo DR6AGAIN_DONE
 ```
 
@@ -9199,7 +9434,7 @@ downtime: DR2, DR3, DR4 and DR5 each refuse to find an earlier file. AGAINSAME m
 `systemd-new-<time>` folders rbD-B made, DR4's two files and DR5's seven. It checks SB3's plan and proposal against
 their sha256 and puts the plan back into the release's native-plan file, where DR4 expects it. With `ENVAGAIN=yes` it
 also moves the three new env files and every copy their steps kept (`<file>.before-...`), so the env files are made
-again: DR1, then FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV and SB5d as this upload needs them. Leave `ENVAGAIN` empty
+again: DR1, then FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV and SB5d as this upload needs them. Leave `ENVAGAIN` empty
 when the env files are fine: PRECHECK reads them again anyway. Its guards come first: the old release current and the
 new one not in the release table, the lock as SB1 copied it, the ledger and the register as SB1 read them, nothing of
 the new release running and none of its drop-in folders in place, the old website and API up, and room for a second
@@ -9209,7 +9444,7 @@ cold copy.
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
 # AGAINSAME: before a second attempt with the same names file, after rbD-A or rbD-B, with the site up: what the first attempt left moves into S/attempt-<time>, and SB3's plan goes back in place. Nothing is deleted.
-ENVAGAIN=''                                               # yes: the three new env files are made again too (DR1, FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV, SB5d); else empty
+ENVAGAIN=''                                               # yes: the three new env files are made again too (DR1, FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV, SB5d); else empty
 UD=/etc/systemd/system; PGP=/var/lib/postgresql/18; D=$S/attempt-$(date -u +%Y%m%dT%H%M%SZ)
 LEDGER0=$(cat "$S/ledger-before"); REG0=$(cat "$S/register-before")
 case "$ENVAGAIN" in ''|yes) ;; *) echo "AGAINSAME_NOT_DONE: ENVAGAIN is yes or empty"; exit 1;; esac
@@ -9236,12 +9471,13 @@ fi
 put "$ART/native-plan-plan.json" || { echo "AGAINSAME_NOT_DONE: put of SB3's plan failed (the first attempt's files are in $D): ask"; exit 1; }
 cmp -s "$ART/native-plan-plan.json" "$NP" || { echo "AGAINSAME_NOT_DONE: this release's native-plan file is not SB3's plan: ask"; exit 1; }
 echo "the first attempt's files: $D; SB3's plan is in place; env files $([ "$ENVAGAIN" = yes ] && echo "moved too: DR1 next" || echo kept)"
-echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, a new yes, DR2"
+echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2"
 echo AGAINSAME_DONE
 ```
 
 What to expect: the line naming the folder, the line naming what comes next, then `AGAINSAME_DONE`. The yes before
-DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE` and `AMAZONROWS_DONE`. SWAP of the second attempt
+DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and
+`REMOVALSCHECK_DONE`. SWAP of the second attempt
 says `OPERATOR_FOLDER_ALREADY_THIS_RELEASE` when rbD-B left this release's tools in place: never skip SWAP by hand.
 
 **A second attempt with a new number** (a new SB1, for example with a fixed commit) needs no AGAINSAME: it has its own

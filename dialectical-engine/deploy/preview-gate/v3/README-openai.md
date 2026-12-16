@@ -478,7 +478,8 @@ its boot drop-in in place and its two watchers running, before the key.
 
 **3. The credit, the key and the probe, at a quiet hour, in one sitting.** Install step 0 in the OpenAI account, if it
 is not done yet; then install step 4 (the key), and right after it install step 8 (the probe, twice). Every field must
-show its "Good" value. If a probe fails, stop the gate ("Emergency off") and ask before the upload goes on. The day
+show its "Good" value. If a probe fails, stop the gate ("Emergency off") and ask; on the upload day, the release guide's
+"If OpenAI's probe fails" says how the upload goes on without Luna. The day
 after, compare the probe day's spend with the OpenAI project's usage (the end of step 8).
 
 **4. The runner.** It reads each gate's number of calls at once only at its start, and runs a gate it could not read
@@ -493,7 +494,7 @@ U='debateai-preview-runner@<the current release label>'; journalctl -o cat --no-
 A count above 0: restart that runner when no debate is running (`systemctl restart "$U"`).
 
 **5. The app's two settings (they come with the upload).** The release guide's OpenAI section adds them to the new
-release's files (OPENAI_ENV, right after BEDROCK_ENV; and Luna's address to the practice's copy, OPENAIROW):
+release's files (OPENAI_ENV, right after RETIRED_ENV; and both to the practice's copy, OPENAIROW):
 - the API's and the runner's preview configuration carries `openai_budget_socket` with the value
   `/run/debateai-v3-preview/openai-budget-v1.sock`;
 - their list of model addresses (`PROVIDER_DISCOVERY_TARGETS_JSON`) carries Luna's OpenAI row
