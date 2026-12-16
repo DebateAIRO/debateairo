@@ -21,7 +21,7 @@ import {
   isAnthropicThinkingControl,
   readAnthropicMessagesReply
 } from "./anthropic-messages.js";
-import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, PREVIEW_RETIRED_PROVIDER_REFS, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
+import { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_MODEL_ROWS, PREVIEW_RETIRED_PROVIDER_REFS, openAiDatedName, openAiRequiredMembers, previewModelRowForEndpoint, previewOutputTokensMember, previewPromptCacheFormFits, previewSamplingMembers, type PreviewPromptCacheForm } from "./preview-models.js";
 import { promptCacheVariants } from "./prompt-cache.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 import { PROMPT_CHECK_REFUSALS, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm, packetWithPageTexts } from "./sent-form.js";
@@ -1799,7 +1799,7 @@ export function reportedCachedInputTokens(rawUsage: unknown): number | null {
  * The input tokens the vendor WROTE to its prompt cache (the write premium's tokens), read off the RAW usage block as
  * `reportedCachedInputTokens` reads the ones it read back. Information only: the charge reads the same block on its own
  * (`@debateai/budget`'s cost envelope) and nothing here changes it.
- *  · `total`: Anthropic's and NanoGPT's top-level `cache_creation_input_tokens`, and NanoGPT's
+ *  · `total`: Anthropic's and NanoGPT's top-level `cache_creation_input_tokens`, and NanoGPT's and OpenAI's
  *    `prompt_tokens_details.cache_write_tokens` (NanoGPT may send both copies: the larger counts, as the gate requires them
  *    equal). Null when the vendor names none of them: never a guess and never a default zero.
  *  · `oneHour`: of those, the 1-hour writes, only where the vendor splits its write by lifetime (Anthropic's
@@ -2679,11 +2679,13 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     /**
      * Whether a reply's model is the seat's (`sameModelAsPinned`). A name other than the pinned one alarms the team, once per call:
      * PROVIDER_MODEL_NAME_DIFFERS when it is the same model, PROVIDER_MODEL_OTHER_ANSWERED when it is not (ids and names only).
+     * OpenAI's own row answering with its id and a build's date alarms nobody: that is how OpenAI names the model it ran, and
+     * every call would raise the same alarm.
      */
     let modelNameAlarmed = false;
     const modelAnswered = (vendorModel: string, rawArtifactRef: string): boolean => {
       const same = sameModelAsPinned(vendorModel, this.#options.model);
-      if (vendorModel !== this.#options.model && !modelNameAlarmed) {
+      if (vendorModel !== this.#options.model && !openAiDatedName(this.#options.endpoint, this.#options.model, vendorModel) && !modelNameAlarmed) {
         modelNameAlarmed = true;
         teamAlarm(same ? PROVIDER_MODEL_NAME_DIFFERS : PROVIDER_MODEL_OTHER_ANSWERED, { code: "PROVIDER_MODEL_IDENTITY_CHANGED", runId: request.runId,
           callSiteKey: request.callSiteKey, providerRef: request.providerRef, pinnedModel: this.#options.model, vendorModel, rawArtifactRef });
@@ -2770,11 +2772,13 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         : sharedFirstChatMessages(sentPacket.messages, request.sharedFirstFieldName, ANTHROPIC_DOSSIER_FIRST_SYSTEM);
       const chatBody = (messages: unknown, cacheMembers: Readonly<Record<string, unknown>>): string => JSON.stringify({
         model: this.#options.model,
-        // The answer limit's member name follows the reviewed row (NanoGPT: max_completion_tokens).
+        // The answer limit's member name follows the reviewed row (NanoGPT and OpenAI: max_completion_tokens).
         [previewOutputTokensMember(this.#options.endpoint, this.#options.model)]: attemptTokenCeiling,
         ...attemptThinking.wire,
         ...previewSamplingMembers(this.#options.endpoint, this.#options.model),
         messages,
+        // OpenAI's own row only: `store: false` and `service_tier: "default"`; every other body is unchanged.
+        ...openAiRequiredMembers(this.#options.endpoint, this.#options.model),
         ...(responseFormat===undefined?{}:{response_format:responseFormat}),
         ...cacheMembers
       });

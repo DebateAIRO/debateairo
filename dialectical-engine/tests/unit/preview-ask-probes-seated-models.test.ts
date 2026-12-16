@@ -72,13 +72,13 @@ const FRESHNESS_MS = 600_000;
 type GateStep = "OK" | "UNBILLED" | "BILLED_500";
 
 /**
- * One port per gate, NanoGPT's included. Each request's model takes the next step of its script (OK once spent); every
+ * One port per gate, NanoGPT's and OpenAI's included. Each request's model takes the next step of its script (OK once spent); every
  * request that reached a gate is recorded by model. `hold`, when given, keeps every answer back until it resolves.
  */
 function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}, hold?: Promise<void>) {
   const sent: string[] = [];
   const queues = new Map<string, GateStep[]>(Object.entries(scripts).map(([model, steps]) => [model, [...steps]]));
-  const port = (provider: "deepinfra" | "anthropic" | "nanogpt"): PreviewBudgetPort => ({
+  const port = (provider: "deepinfra" | "anthropic" | "nanogpt" | "openai"): PreviewBudgetPort => ({
     execute: async (execution) => {
       const model = (JSON.parse(execution.requestBody) as { model: string }).model;
       sent.push(model);
@@ -93,7 +93,7 @@ function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}, hold
     }
   });
   const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port("deepinfra"), anthropic: port("anthropic"),
-    nanogpt: port("nanogpt") });
+    nanogpt: port("nanogpt"), openai: port("openai") });
   return { sent, fetchImplementation };
 }
 
@@ -238,8 +238,8 @@ describe("the preview round over a set of models", () => {
     const probes = probeStore();
     const panel = await resolverOver({ gate, probes })();
     expect(panel.map((member) => member.provider_ref)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
-    expect([...new Set(gate.sent)].sort()).toEqual([GLM, "deepseek-ai/DeepSeek-V4.1-Flash", DEEPSEEK, MIMO, QWEN, HAIKU, LUNA_NANOGPT].sort());
-    expect(gate.sent).toHaveLength(7);
+    expect([...new Set(gate.sent)].sort()).toEqual([GLM, "deepseek-ai/DeepSeek-V4.1-Flash", DEEPSEEK, MIMO, QWEN, HAIKU, LUNA_NANOGPT, "gpt-6-luna"].sort());
+    expect(gate.sent).toHaveLength(8);
   });
 
   it("a Free and a Premium ask at the same moment send each model they share one request", async () => {

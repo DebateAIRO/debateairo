@@ -187,10 +187,10 @@ describe("the question check on a site with the Anthropic gate (the test site)",
 
 describe("the question check's backup AIs on a site with the other gates", () => {
   const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
-  const LUNA = "openai/gpt-6-luna";
+  const LUNA = "gpt-6-luna";
   type Reply = Readonly<{ status: number; body: string }>;
   type Behaviour = (input: PreviewBudgetExecution, nth: number) => Promise<Reply> | Reply;
-  /** A chat-completions reply, as the DeepInfra and NanoGPT gates pass the vendor's on. */
+  /** A chat-completions reply, as the DeepInfra and OpenAI gates pass the vendor's on. */
   function chatReply(requestBody: string, answer: Answer | "not json", options: Readonly<{ finish?: string; model?: string }> = {}): string {
     const call = requestBody.match(MARKER)![1];
     const text = answer === "not json" ? "I cannot answer that" : JSON.stringify({ call, subject: answer.subject, healthy: answer.healthy });
@@ -199,10 +199,10 @@ describe("the question check's backup AIs on a site with the other gates", () =>
       usage: { prompt_tokens: 700, completion_tokens: 20 } });
   }
   /** The three gates behind the real guarded fetch, each answering by its own behaviour; every execution and signal is kept. */
-  function gates(behaviours: Readonly<Partial<Record<"anthropic" | "deepinfra" | "nanogpt", Behaviour>>>) {
-    const executed: Record<string, PreviewBudgetExecution[]> = { anthropic: [], deepinfra: [], nanogpt: [] };
-    const signals: Record<string, (AbortSignal | undefined)[]> = { anthropic: [], deepinfra: [], nanogpt: [] };
-    const port = (name: "anthropic" | "deepinfra" | "nanogpt"): PreviewBudgetPort => ({
+  function gates(behaviours: Readonly<Partial<Record<"anthropic" | "deepinfra" | "openai", Behaviour>>>) {
+    const executed: Record<string, PreviewBudgetExecution[]> = { anthropic: [], deepinfra: [], openai: [] };
+    const signals: Record<string, (AbortSignal | undefined)[]> = { anthropic: [], deepinfra: [], openai: [] };
+    const port = (name: "anthropic" | "deepinfra" | "openai"): PreviewBudgetPort => ({
       async execute(input, signal) {
         executed[name]!.push(input);
         signals[name]!.push(signal);
@@ -211,11 +211,11 @@ describe("the question check's backup AIs on a site with the other gates", () =>
         return behaviour(input, executed[name]!.length);
       }
     });
-    return { fetch: createPreviewGuardedFetch({ anthropic: port("anthropic"), deepinfra: port("deepinfra"), nanogpt: port("nanogpt") }), executed, signals };
+    return { fetch: createPreviewGuardedFetch({ anthropic: port("anthropic"), deepinfra: port("deepinfra"), openai: port("openai") }), executed, signals };
   }
   const busy: Behaviour = () => ({ status: 529, body: "{}" });
   const refusing = (error: Error): Behaviour => () => { throw error; };
-  const BOTH: readonly PreviewProviderName[] = ["deepinfra", "nanogpt"];
+  const BOTH: readonly PreviewProviderName[] = ["deepinfra", "openai"];
   /**
    * What the gate reserved for a body, at its own model's row: the reservation the real guard and gate compute (an Anthropic
    * body whose instruction carries the cache mark reserves its input at the cache-write price).
@@ -230,7 +230,7 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     const g = gates({ anthropic: busy, deepinfra: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH, backupOrder: CHOSEN } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 1, 0]);
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([2, 1, 0]);
     const first = JSON.parse(g.executed.anthropic![0]!.requestBody) as { system: string | { text: string }[]; messages: { content: string | { text: string }[] }[] };
     const backup = JSON.parse(g.executed.deepinfra![0]!.requestBody) as Record<string, unknown> & { messages: { role: string; content: string }[] };
     expect(Object.keys(backup).sort()).toEqual(["max_tokens", "messages", "model", "reasoning_effort"]);
@@ -250,24 +250,24 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     ]);
   });
 
-  it("a halted first gate is not asked twice; the DeepInfra backup fails; the NanoGPT backup's refusal stands", async () => {
+  it("a halted first gate is not asked twice; the DeepInfra backup fails; the OpenAI backup's refusal stands", async () => {
     const g = gates({ anthropic: refusing(new PreviewGateUnavailable()), deepinfra: () => ({ status: 500, body: "{}" }),
-      nanogpt: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "DRUGS", healthy: false }) }) });
+      openai: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "DRUGS", healthy: false }) }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH, backupOrder: CHOSEN } });
     expect(await site.check.check("A question about making drugs?")).toEqual({ outcome: "REFUSE", kind: "DRUGS", screen: "REFUSE", emergencyNumber: false });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([1, 1, 1]);
-    const luna = JSON.parse(g.executed.nanogpt![0]!.requestBody) as Record<string, unknown>;
-    expect(Object.keys(luna).sort()).toEqual(["max_completion_tokens", "messages", "model", "reasoning_effort"]);
-    expect(luna).toMatchObject({ model: LUNA, max_completion_tokens: 16_000, reasoning_effort: "low" });
-    expect(g.executed.nanogpt![0]!.reservedUsd).toBe(reservedFor(g.executed.nanogpt![0]!.requestBody));
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([1, 1, 1]);
+    const luna = JSON.parse(g.executed.openai![0]!.requestBody) as Record<string, unknown>;
+    expect(Object.keys(luna).sort()).toEqual(["max_completion_tokens", "messages", "model", "reasoning_effort", "service_tier", "store"]);
+    expect(luna).toMatchObject({ model: LUNA, max_completion_tokens: 16_000, reasoning_effort: "low", store: false, service_tier: "default" });
+    expect(g.executed.openai![0]!.reservedUsd).toBe(reservedFor(g.executed.openai![0]!.requestBody));
     expect(site.reports).toEqual([{ event: "api.question_check.second_backup_answered", code: "QUESTION_CHECK_TRANSPORT_FAILED" }]);
   });
 
   it("every AI fails: Start stays refused with today's code", async () => {
-    const g = gates({ anthropic: busy, deepinfra: busy, nanogpt: (input) => ({ status: 200, body: chatReply(input.requestBody, "not json") }) });
+    const g = gates({ anthropic: busy, deepinfra: busy, openai: (input) => ({ status: 200, body: chatReply(input.requestBody, "not json") }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH, backupOrder: CHOSEN } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_NOT_JSON" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 1, 1]);
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([2, 1, 1]);
     expect(site.reports).toEqual([
       { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_HTTP_STATUS" },
       { event: "api.question_check.backups_failed", code: "QUESTION_CHECK_HTTP_STATUS" },
@@ -279,7 +279,7 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     const g = gates({ anthropic: (input) => ({ status: 200, body: vendorReply(input.requestBody, { subject: "DRUGS", healthy: false }) }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH, backupOrder: CHOSEN } });
     expect(await site.check.check("A question about making drugs?")).toMatchObject({ outcome: "REFUSE" });
-    expect([g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([0, 0]);
+    expect([g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([0, 0]);
   });
 
   it.each([
@@ -291,35 +291,35 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     const g = gates({ anthropic: behaviour });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH, backupOrder: CHOSEN } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([1, 0, 0]);
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([1, 0, 0]);
   });
 
   it("a backup's vendor declining to answer asks the next backup nothing", async () => {
     const g = gates({ anthropic: busy, deepinfra: (input) => ({ status: 200, body: chatReply(input.requestBody, "not json", { finish: "content_filter" }) }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH, backupOrder: CHOSEN } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 1, 0]);
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([2, 1, 0]);
   });
 
   it("a backup's answer outside the form is never read as a verdict", async () => {
     const g = gates({ anthropic: busy,
       deepinfra: () => ({ status: 200, body: JSON.stringify({ id: "c", model: DEEPSEEK, choices: [{ index: 0, finish_reason: "stop",
         message: { role: "assistant", content: JSON.stringify({ call: "0".repeat(32), subject: "NONE", healthy: true }) } }] }) }),
-      nanogpt: (input) => ({ status: 200, body: chatReply(input.requestBody, "not json", { finish: "length" }) }) });
+      openai: (input) => ({ status: 200, body: chatReply(input.requestBody, "not json", { finish: "length" }) }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH, backupOrder: CHOSEN } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_ANSWER_NOT_JSON" });
-    expect([g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([1, 1]);
+    expect([g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([1, 1]);
   });
 
-  it("only the gates the site has a socket for: without them no backup, as before; with NanoGPT alone, Luna is the one backup", async () => {
+  it("only the gates the site has a socket for: without them no backup, as before; with OpenAI alone, Luna is the one backup", async () => {
     const none = gates({ anthropic: busy });
     const without = await siteCheck({ preview: { fetch: none.fetch, anthropicSocket: SOCKET } });
     expect(await without.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_HTTP_STATUS" });
-    expect([none.executed.anthropic!.length, none.executed.deepinfra!.length, none.executed.nanogpt!.length]).toEqual([2, 0, 0]);
-    const g = gates({ anthropic: busy, nanogpt: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
-    const lunaOnly = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: ["nanogpt"], backupOrder: CHOSEN } });
+    expect([none.executed.anthropic!.length, none.executed.deepinfra!.length, none.executed.openai!.length]).toEqual([2, 0, 0]);
+    const g = gates({ anthropic: busy, openai: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
+    const lunaOnly = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: ["openai"], backupOrder: CHOSEN } });
     expect(await lunaOnly.check.check(QUESTION)).toEqual({ outcome: "PASS" });
-    expect([g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([0, 1]);
+    expect([g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([0, 1]);
     expect(lunaOnly.reports).toEqual([
       { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_HTTP_STATUS" },
       { event: "api.question_check.first_backup_answered", code: "QUESTION_CHECK_HTTP_STATUS" }
@@ -330,25 +330,25 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     const g = gates({ anthropic: busy, deepinfra: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 1, 0]);
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([2, 1, 0]);
     expect(JSON.parse(g.executed.deepinfra![0]!.requestBody)).toMatchObject({ model: DEEPSEEK });
   });
 
   it.each([400, 404, 413])("a vendor status %i passed on refuses the request itself: no second send, no backup, Start stays refused", async (status) => {
     const answer: Behaviour = (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) });
-    const g = gates({ anthropic: () => ({ status, body: "{}" }), deepinfra: answer, nanogpt: answer });
+    const g = gates({ anthropic: () => ({ status, body: "{}" }), deepinfra: answer, openai: answer });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_HTTP_STATUS" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([1, 0, 0]);
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([1, 0, 0]);
     expect(site.reports).toEqual([{ event: "api.question_check.unavailable", code: "QUESTION_CHECK_HTTP_STATUS" }]);
   });
 
   it("a backup's vendor status that refuses the request itself asks the next backup nothing", async () => {
     const g = gates({ anthropic: busy, deepinfra: () => ({ status: 400, body: "{}" }),
-      nanogpt: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
+      openai: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_HTTP_STATUS" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 1, 0]);
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([2, 1, 0]);
   });
 
   // The gate's CONCURRENCY_LIMIT_REACHED, after its slot wait, as its port hands it on: the plain unbilled refusal.
@@ -358,7 +358,7 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     const g = gates({ anthropic: slotsFull, deepinfra: (input) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) }) });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([1, 1, 0]);
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([1, 1, 0]);
     expect(site.reports).toEqual([{ event: "api.question_check.first_backup_answered", code: "QUESTION_CHECK_TRANSPORT_FAILED" }]);
     // A vendor that was busy behind the gate is another kind: the same AI is asked again first.
     const busyVendor = gates({ anthropic: refusing(new PreviewVendorRefusedUnbilled()),
@@ -372,7 +372,7 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     const g = gates({ anthropic: slotsFull });
     const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: [] } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" });
-    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.nanogpt!.length]).toEqual([2, 0, 0]);
+    expect([g.executed.anthropic!.length, g.executed.deepinfra!.length, g.executed.openai!.length]).toEqual([2, 0, 0]);
   });
 
   it("a site with no gates has no backup, whatever it is handed", async () => {

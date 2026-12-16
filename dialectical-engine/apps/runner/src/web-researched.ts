@@ -42,7 +42,7 @@ import { WEB_READER_INPUT_OVER_LIMIT, WEB_READER_ONE_LIMITS, readAllPages, type 
 import { runWebTopReaders, type WebTopReaderCall } from "./web-readers-top.js";
 import { logCodeOf } from "./failure-site.js";
 import {
-  WEB_TOP_READER_MODEL_ORDER, aboutOf, postgresWebStepPorts, storedAskSiteLanguage, webMakerSlug, webReaderOneLadder, webStepRowId,
+  WEB_TOP_READER_MODEL_ORDER, aboutOf, postgresWebStepPorts, webTopReaderCandidates, storedAskSiteLanguage, webMakerSlug, webReaderOneLadder, webStepRowId,
   webTopRecordedPacket, type WebStepMember
 } from "./web-step.js";
 
@@ -263,8 +263,7 @@ export async function weighAddedPage(settings: WebResearchedSettings, chosen: Re
       readerOneMaker: readingOne?.maker ?? seatOne?.maker ?? "",
       // The company that read the page now, when reader 1's backup did: no reader 2 or 3 of it either.
       ...(readNow === null ? {} : { otherReaderOneMakers: [readNow.maker] }),
-      candidates: WEB_TOP_READER_MODEL_ORDER.flatMap((model) => members.filter((member) => member.model === model).slice(0, 1))
-        .map((member) => Object.freeze({ maker: member.maker, providerRef: member.providerRef })),
+      candidates: webTopReaderCandidates(members).map((member) => Object.freeze({ maker: member.maker, providerRef: member.providerRef })),
       verbatim: (onPage, extract) => findVerbatim(onPage, extract) !== null,
       call: topCall
     });

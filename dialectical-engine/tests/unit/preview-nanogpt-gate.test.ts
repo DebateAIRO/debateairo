@@ -3,8 +3,9 @@
  * reviewed row keyed by its provider (parity with the gate's own file); the config names the NanoGPT gate's socket; the
  * guarded fetch routes by the exact URL to that gate only and sends only the body that gate accepts (the answer limit as
  * `max_completion_tokens`); the gateway and the discovery probe build that body; the gateway reads
- * NanoGPT's real replies, with their extra members, and counts their tokens; and the providers page counts the host as
- * NanoGPT.
+ * NanoGPT's real replies, with their extra members, and counts their tokens. The site now calls the same model at OpenAI
+ * itself (tests/unit/openai-gate.test.ts), so no new settings version may seat this row and the providers page no longer
+ * counts NanoGPT's host; the row, its gate and these checks stay for the debates admitted on an older version.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
@@ -40,6 +41,9 @@ const LUNA_BEDROCK = "us.openai.gpt-6-luna";
 const BEDROCK_URL = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions";
 const LUNA = "openai/gpt-6-luna";
 const LUNA_REF = "preview:gpt-6-luna-nanogpt";
+/** The same model at OpenAI itself, the row that replaces this one. */
+const LUNA_OPENAI = "gpt-6-luna";
+const LUNA_OPENAI_REF = "preview:gpt-6-luna-openai";
 const DEEPINFRA_URL = "https://api.deepinfra.com/v1/openai/chat/completions";
 const BASE = { deployment: "v3-preview", requested_thinking_level: "high",
   budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock", scope_id: "preview-fixture" };
@@ -100,11 +104,11 @@ type RealUsage = Readonly<{ prompt_tokens: number; completion_tokens: number; to
 const usageOf = (reply: string): RealUsage => (JSON.parse(reply) as { usage: RealUsage }).usage;
 
 describe("the NanoGPT row equals its parity file and keeps the per-call caps", () => {
-  it("is a provider-keyed addition: the six earlier rows first, then GPT-6 Luna under NanoGPT's id", () => {
-    expect(PREVIEW_PROVIDER_NAMES).toEqual(["deepinfra", "anthropic", "nanogpt"]);
+  it("is a provider-keyed addition: the six earlier rows first, then GPT-6 Luna under NanoGPT's id, then at OpenAI", () => {
+    expect(PREVIEW_PROVIDER_NAMES).toEqual(["deepinfra", "anthropic", "nanogpt", "openai"]);
     expect(PREVIEW_MODEL_ROWS_BY_PROVIDER.nanogpt.map(row => row.model)).toEqual([LUNA]);
-    expect(PREVIEW_MODEL_ROWS.map(row => row.model)).toEqual([GLM, DEEPSEEK_OLDER, DEEPSEEK, MIMO, QWEN, HAIKU, LUNA]);
-    expect(PREVIEW_REVIEWED_PROVIDER_REFS.slice(-2)).toEqual(["preview:claude-haiku-5-5", LUNA_REF]);
+    expect(PREVIEW_MODEL_ROWS.map(row => row.model)).toEqual([GLM, DEEPSEEK_OLDER, DEEPSEEK, MIMO, QWEN, HAIKU, LUNA, LUNA_OPENAI]);
+    expect(PREVIEW_REVIEWED_PROVIDER_REFS.slice(-3)).toEqual(["preview:claude-haiku-5-5", LUNA_REF, LUNA_OPENAI_REF]);
     expect(previewModelRowForRef(LUNA_REF)?.model).toBe(LUNA);
     expect(previewGateKeyOf(LUNA)).toBe("nanogpt");
     expect(previewGateKeyOf(LUNA_BEDROCK)).toBeUndefined();
@@ -129,8 +133,9 @@ describe("the NanoGPT row equals its parity file and keeps the per-call caps", (
       inputUsdPerM: fixtureFile.reservation.upper_input_usd_per_m, outputUsdPerM: fixtureFile.reservation.upper_output_usd_per_m,
       inputNanoUsdPerToken: 250n, outputNanoUsdPerToken: 750n });
     // The hold price already covers a cache write, so the row has no separate cache-write price and no vendor price steps.
+    // The site calls the model at OpenAI now, so no new settings version may seat this row (`notServedToUs`).
     expect([luna.cacheWriteInputUsdPerM, luna.sampling, luna.partnerServed, luna.notServedToUs, previewVendorPrices(luna)])
-      .toEqual([undefined, undefined, undefined, undefined, undefined]);
+      .toEqual([undefined, undefined, undefined, true, undefined]);
     expect(() => previewReservationNanoUsd(luna, 100, { cacheWrite: true })).toThrow("PREVIEW_MODEL_ROW_CANNOT_CACHE");
     expect(luna.defaultEffort).toBe("high");
     expect([...luna.effortsByStrength]).toEqual(["high", "medium", "low", "none"]);
@@ -180,11 +185,15 @@ describe("the NanoGPT row equals its parity file and keeps the per-call caps", (
     expect(previewRostersHonourMakerRule([LUNA], [GLM, DEEPSEEK])).toBe(false);
     expect(previewRostersHonourMakerRule([LUNA, GLM], [GLM, DEEPSEEK])).toBe(true);
   });
-  it("a new line-up may seat NanoGPT's Luna; Amazon's id is no reviewed model", () => {
-    expect([previewModelSeatable(LUNA), previewModelSeatable(LUNA_BEDROCK)]).toEqual([true, false]);
+  it("a new line-up may seat OpenAI's Luna and no longer NanoGPT's; a sealed one that seats it is still read; Amazon's id is no reviewed model", () => {
+    expect([previewModelSeatable(LUNA), previewModelSeatable(LUNA_OPENAI), previewModelSeatable(LUNA_BEDROCK)]).toEqual([false, true, false]);
     // Qwen is left out: its own mark (partnerServed) keeps it out of new line-ups.
-    const seatable = [GLM, DEEPSEEK, MIMO, HAIKU, LUNA];
+    const seatable = [GLM, DEEPSEEK, MIMO, HAIKU, LUNA_OPENAI];
     expect(() => assertPreviewLineUpSeatable({ free_model_ids: seatable, premium_model_ids: seatable })).not.toThrow();
+    expect(() => assertPreviewLineUpSeatable({ free_model_ids: seatable, premium_model_ids: [GLM, LUNA] }))
+      .toThrow("PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:not_served_to_us");
+    expect(parsePreviewLineUp({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, HAIKU, LUNA], thinking_levels: null }).premium_model_ids)
+      .toEqual([GLM, HAIKU, LUNA]);
     expect(() => parsePreviewLineUp({ free_model_ids: seatable, premium_model_ids: [...seatable, LUNA_BEDROCK], thinking_levels: null }))
       .toThrow("PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:unreviewed");
   });
@@ -197,7 +206,8 @@ describe("configuration names the NanoGPT gate's socket", () => {
     expect(previewProviderSocket(config, "nanogpt")).toBe(NANOGPT_SOCKET);
     expect(previewProviderSocket(config, "anthropic")).toBe(ANTHROPIC_SOCKET);
     expect(previewProviderSocket(config, "deepinfra")).toBe(BASE.budget_socket);
-    expect(PREVIEW_PROVIDER_SOCKET_KEYS).toEqual({ anthropic: "anthropic_budget_socket", nanogpt: "nanogpt_budget_socket" });
+    expect(PREVIEW_PROVIDER_SOCKET_KEYS).toEqual({ anthropic: "anthropic_budget_socket", nanogpt: "nanogpt_budget_socket",
+      openai: "openai_budget_socket" });
     expect(PREVIEW_GATE_SOCKET_KEYS.nanogpt).toBe("nanogpt_budget_socket");
     // The socket may be set before Luna is in a roster (the gate is installed, not yet used).
     expect(parse({ ...CONFIG, free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK] }))
@@ -236,12 +246,13 @@ describe("configuration names the NanoGPT gate's socket", () => {
 describe("the NanoGPT target is checked against its row, and older reviewed sets keep booting", () => {
   it("accepts the full reviewed set and the set from before this gate", () => {
     expect(() => assertPreviewProviderTargets(parse(CONFIG)!, targets(PREVIEW_REVIEWED_PROVIDER_REFS))).not.toThrow();
-    const before = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_REF);
-    for (const refs of [before, PREVIEW_REVIEWED_PROVIDER_REFS]) expect(previewRefsAreReviewedSet(refs), refs.join()).toBe(true);
+    const before = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_REF && ref !== LUNA_OPENAI_REF);
+    for (const refs of [before, [...before, LUNA_REF], PREVIEW_REVIEWED_PROVIDER_REFS]) expect(previewRefsAreReviewedSet(refs), refs.join()).toBe(true);
     expect(() => assertPreviewProviderTargets(parse(CONFIG), targets(before))).toThrow("PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID");
     expect(previewRefsAreReviewedSet([LUNA_REF])).toBe(false);
-    // Register order: NanoGPT's ref last.
+    // Register order: NanoGPT's ref after Haiku's, and before OpenAI's.
     expect(previewRefsAreReviewedSet([...before.slice(0, -1), LUNA_REF, before.at(-1)!])).toBe(false);
+    expect(previewRefsAreReviewedSet([...before, LUNA_OPENAI_REF, LUNA_REF])).toBe(false);
   });
   it("its declared row is the reviewed one: the address, the thinking switch, the hold price", () => {
     expect(previewTargetJsonRow(LUNA_REF)).toMatchObject({ provider_ref: LUNA_REF, base_url: PREVIEW_NANOGPT_BASE_URL, model: LUNA,
@@ -260,14 +271,14 @@ describe("the NanoGPT target is checked against its row, and older reviewed sets
   ])("refuses a NanoGPT Luna target with %s", (_name, change) => {
     expect(() => assertPreviewProviderTargets(parse(CONFIG), targets(PREVIEW_REVIEWED_PROVIDER_REFS, change))).toThrow();
   });
-  it("the providers page counts the host as NanoGPT, the company that receives the text", () => {
-    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS))).toEqual(["anthropic", "deepinfra", "nanogpt"]);
-    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_REF))))
+  it("the providers page no longer counts NanoGPT's host: no new debate's text goes there", () => {
+    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS))).toEqual(["anthropic", "deepinfra", "openai"]);
+    expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_OPENAI_REF))))
       .toEqual(["anthropic", "deepinfra"]);
   });
   it("the Register's NanoGPT entry holds the facts known so far, and says what is declared but not confirmed", () => {
     expect(providerRegister(["nanogpt"])[0]).toBe(NANOGPT_PROVIDER);
-    expect(providerRegister(null).map(entry => entry.key)).toEqual(["claude", "deepinfra", "nanogpt", "perplexity", "support"]);
+    expect(providerRegister(null).map(entry => entry.key)).toEqual(["claude", "deepinfra", "openai", "perplexity", "support"]);
     expect(providerRegister(["amazon", "nanogpt", "deepinfra"]).map(entry => entry.key).slice(0, 3)).toEqual(["deepinfra", "amazon", "nanogpt"]);
     expect(NANOGPT_PROVIDER).toMatchObject({ key: "nanogpt", provider: "NanoGPT (OpenAI models)", models: "GPT-6 Luna (OpenAI)",
       entity: "NanoGPT LLC", homeCountryKey: "legal.providers.unitedStates", locationKey: "legal.providers.locationNanoGpt",
@@ -403,11 +414,11 @@ function recordingEnvelope() {
 }
 
 describe("NanoGPT's Luna gateway, through the guarded fetch, sends the body its gate accepts and no key", () => {
-  it("only the reviewed NanoGPT row names the limit max_completion_tokens; every other target keeps max_tokens", () => {
+  it("only the reviewed NanoGPT and OpenAI rows name the limit max_completion_tokens; every other target keeps max_tokens", () => {
     expect(previewOutputTokensMember(PREVIEW_NANOGPT_BASE_URL, LUNA)).toBe("max_completion_tokens");
     // Amazon's old address and id are no reviewed row any more.
     expect(previewOutputTokensMember("https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1", LUNA_BEDROCK)).toBe("max_tokens");
-    for (const row of PREVIEW_MODEL_ROWS.filter(candidate => candidate.model !== LUNA)) {
+    for (const row of PREVIEW_MODEL_ROWS.filter(candidate => candidate.model !== LUNA && candidate.model !== LUNA_OPENAI)) {
       expect(previewOutputTokensMember(row.baseUrl, row.model), row.model).toBe("max_tokens");
     }
     // The row follows the endpoint and the model together.

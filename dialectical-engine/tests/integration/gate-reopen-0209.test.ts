@@ -11,7 +11,8 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
  * 0209, a gate re-opened from the Team page, on real Postgres through the logins' own grants: the API's request login (the
  * Owner's door) and a runner-shaped login. A proof here is stored the way the key ceremony stores one; its binding is the
  * API's own (canonicalGateReopenBinding), so the database's digest of the body is checked against the API's. Time is the
- * database's. Made-up data: no gate is asked here, the database never talks to one.
+ * database's. Made-up data: no gate is asked here, the database never talks to one. It applies every step, so the door it
+ * reaches is 0273's (0209's with the OpenAI gate among the names).
  */
 let database: TestDatabase, api: Pool, runner: Pool, door: PostgresGateReopenRepository;
 type Actor = Readonly<{ userId: string; sessionId: string; staffId: string; privilegeId: string; context: Record<string, unknown> }>;
@@ -93,8 +94,8 @@ describe("the Owner's re-open", () => {
       actor_staff_id: owner.staffId, subject_staff_id: owner.staffId, alerts: 1 }]);
   });
 
-  it("each gate's re-open carries its own reference", async () => {
-    for (const gate of ["deepinfra", "perplexity", "bedrock", "nanogpt"]) {
+  it("each gate's re-open carries its own reference, OpenAI's too (0273)", async () => {
+    for (const gate of ["deepinfra", "perplexity", "bedrock", "nanogpt", "openai"]) {
       const halt = { ...HALT, gate }, proven = binding(owner, halt), operationId = proven.operationId as string, proof = await storedProof(owner, proven, true);
       await api.query(DOOR, [owner.context, proof.proofId, proven, command(halt, operationId), proof.alert]);
       expect((await audit(operationId))[0].ticket_ref).toBe(`gate-reopen:${gate}`);
@@ -149,10 +150,19 @@ describe("the Owner's re-open", () => {
 
   it("refuses a command that is not exactly the re-open's", async () => {
     const proven = binding(owner), operationId = proven.operationId as string, proof = await storedProof(owner, proven, true);
-    for (const bad of [{ ...command(HALT, operationId), gate: "openai" }, { ...command(HALT, operationId), haltedAt: "yesterday" },
+    for (const bad of [{ ...command(HALT, operationId), gate: "made_up_gate" }, { ...command(HALT, operationId), haltedAt: "yesterday" },
       { ...command(HALT, operationId), reason: "Provider Down" }, { ...command(HALT, operationId), extra: 1 }, { gate: "anthropic" }]) {
       await expect(api.query(DOOR, [owner.context, proof.proofId, proven, bad, proof.alert]), JSON.stringify(bad)).rejects.toThrow("GATE_REOPEN_COMMAND_INVALID");
     }
     expect(await consumed(proof.proofId)).toBeNull();
+  });
+
+  it("still refuses a gate name no step lists, even with a proof made for that very name, and nothing is used or written", async () => {
+    for (const gate of ["made_up_gate", "OpenAI", "openai ", "google"]) {
+      const halt = { ...HALT, gate }, proven = binding(owner, halt), operationId = proven.operationId as string, proof = await storedProof(owner, proven, true);
+      await expect(api.query(DOOR, [owner.context, proof.proofId, proven, command(halt, operationId), proof.alert]), gate).rejects.toThrow("GATE_REOPEN_COMMAND_INVALID");
+      expect(await consumed(proof.proofId)).toBeNull();
+      expect(await audit(operationId)).toEqual([]);
+    }
   });
 });

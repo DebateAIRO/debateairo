@@ -748,6 +748,73 @@ describe('spending-gate notices', () => {
     expect(b.sent[0]!).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1');
   });
 
+  it('the OpenAI gate has its own notices: a refused key says what to do first, and its unbilled e-mail says the month\'s credit may be used up and where to look', async () => {
+    const halted = 'debateai-preview-notice@openai-halted-uncertain_charge.service';
+    expect(alert.parseAlertArgs(['--notice', 'openai-halted-uncertain_charge'])).toEqual({ unit: halted, test: false, notice: { kind: 'openai-halted', code: 'uncertain_charge', unit: halted } });
+    for (const [name, kind, code] of [['openai-addresses-mismatch', 'openai-addresses', 'mismatch'], ['openai-unbilled-20_2026_12_15', 'openai-unbilled', '20_2026_12_15'],
+      ['openai-booked-1_2026_12_15', 'openai-booked', '1_2026_12_15'], ['openai-undelivered-1_2026_12_15', 'openai-undelivered', '1_2026_12_15'],
+      ['openai-reopened-1_2026_12_15', 'openai-reopened', '1_2026_12_15'], ['openai-reminder-25h_provider_key_refused', 'openai-reminder', '25h_provider_key_refused']] as const) {
+      expect(alert.parseAlertArgs(['--notice', name]), name).toMatchObject({ notice: { kind, code } });
+    }
+    for (const name of ['openai-halted-Bad', 'openai-unbilled-x_2026_12_15', 'openai-booked-1_2026_02_31', 'openai-other-x', 'openai-unbilled-0_2026_12_15']) {
+      expect(alert.parseAlertArgs(['--notice', name]), name).toBeNull();
+    }
+    const mailOf = async (name: string) => {
+      const layout = server();
+      const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('this notice reads no journal'); } });
+      await alert.runAlert({ ...alert.parseAlertArgs(['--notice', name]), layout, deps: h.deps });
+      return h.sent[0]!;
+    };
+    const activate = '  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/openai-budget-v1/preview_budget_authority.py activate --private /var/lib/debateai-v3-preview/provider-openai-authority-v1 --go /etc/debateai-v3-preview/provider-openai-go-v1.json';
+    const status = '  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/openai-budget-v1/preview_budget_authority.py status --private /var/lib/debateai-v3-preview/provider-openai-authority-v1';
+    const mail = await mailOf('openai-halted-uncertain_charge');
+    expect(mail).toContain('Subject: Preview: OpenAI spending gate stopped: uncertain_charge');
+    expect(mail.replace(/\s+/g, ' ')).toContain('The preview\'s OpenAI spending gate stopped taking paid GPT-6 Luna calls. One answer from OpenAI came back in a form the gate could not put a price on, so its full set-aside amount was counted. Reason code: uncertain_charge.');
+    expect(mail.replace(/\s+/g, ' ')).toContain("While it is halted, debates go on with the other AIs in Luna's seats, as long as the settings version's answer-role rotation is on; with the rotation off, debates that seat Luna do not start until it is re-opened.");
+    expect(mail).toContain(activate);
+    expect(mail).toContain('systemctl status debateai-preview-openai-budget.service');
+    expect(mail).not.toMatch(/\$|usd|deepinfra|anthropic|perplexity|bedrock|amazon|nanogpt/i);
+    // A refused key: 401 or 403, the country case named, and what to do first.
+    const key = (await mailOf('openai-halted-provider_key_refused')).replace(/\s+/g, ' ');
+    expect(key).toContain('OpenAI refused the key (HTTP 401 or 403): it is wrong or was deleted, it lacks the permission to ask the model, or OpenAI refused the server\'s country or region. Reason code: provider_key_refused.');
+    expect(key).toContain('If the record\'s error says "country, region, or territory not supported", it is the last case: a new key does not help');
+    expect(key).toContain('Otherwise put a new key in first (deploy/preview-gate/v3/README-openai.md, "A new key")');
+    expect(key).toContain(activate.trim());
+    // No credit is no halt for OpenAI: a provider_no_credit code (none is written for it) gets only the general sentence.
+    expect((await mailOf('openai-halted-provider_no_credit')).replace(/\s+/g, ' ')).not.toContain('Add credit');
+    // The daily unbilled e-mail: the common words, then the month's credit or a spend limit, where to look, and the codes.
+    const unbilled = (await mailOf('openai-unbilled-20_2026_12_15')).replace(/\s+/g, ' ');
+    expect(unbilled).toContain('Subject: Preview: OpenAI gate: 20 unbilled refusals today (2026-12-15)');
+    expect(unbilled).toContain('Today (2026-12-15, Bucharest day) OpenAI refused 20 of the preview\'s model calls without billing them');
+    for (const text of ['With OpenAI this may mean that the month\'s credit is used up, or that a spend limit was reached',
+      'The gate does not stop for that. Luna rests a few minutes at a time and comes back by itself as soon as OpenAI answers again, and the debates go on with the other AIs meanwhile, so there is nothing to re-open.',
+      'sign in at platform.openai.com and look at Settings, Billing (the credit balance and the monthly budget), then at the site\'s own project there (Settings, the project, Limits: its monthly spend limit)',
+      '(deploy/preview-gate/v3/README-openai.md, "Monthly credit")', 'as vendor_error.code of the day\'s entries in the state released_unbilled: insufficient_quota',
+      'rate_limit_exceeded says OpenAI was only busy',
+      'cat /var/lib/debateai-v3-preview/provider-openai-authority-v1/team-ledger-2026-12-15*.json | jq -r \'.entries[] | select(.state == "released_unbilled") | "\\(.http_status) \\(.vendor_error.code)"\' | sort | uniq -c'])
+      expect(unbilled, text).toContain(text);
+    expect(unbilled).toContain(status.trim());
+    expect(unbilled).not.toMatch(/\$|usd/i);
+    // The other gates' unbilled e-mails keep their words: no credit paragraph.
+    expect((await mailOf('nanogpt-unbilled-20_2026_12_15')).replace(/\s+/g, ' ')).not.toContain('platform.openai.com');
+    // Its address list, its bookings, its re-opens and its reminders name its own unit and commands.
+    const asked: string[] = [];
+    const layout = server();
+    const g = harness(layout, { ...notMe, readJournal: async (name: string) => { asked.push(name); return ['{"status": "refused", "error": "OPENAI_ADDRESSES_CHANGED", "new": ["203.0.113.9"]}']; } });
+    await alert.runAlert({ ...alert.parseAlertArgs(['--notice', 'openai-addresses-mismatch']), layout, deps: g.deps });
+    expect(asked).toEqual(['debateai-preview-openai-addresses.service']);
+    expect(g.sent[0]!).toContain('Subject: Preview: OpenAI gate address list needs an update (mismatch)');
+    expect(g.sent[0]!).not.toContain('203.0.113.9');
+    expect(g.sent[0]!).toContain('  /usr/bin/python3 -I /opt/debateai-v3-preview/operator/openai-budget-v1/openai_addresses.py update --dropin /etc/systemd/system/debateai-preview-openai-budget.service.d/50-openai-addresses.conf && systemctl restart debateai-preview-openai-budget');
+    expect(await mailOf('openai-booked-1_2026_12_15')).toContain('Subject: Preview: OpenAI gate: 1 call booked at its maximum today (2026-12-15)');
+    expect(await mailOf('openai-undelivered-1_2026_12_15')).toContain(status);
+    const reopened = (await mailOf('openai-reopened-1_2026_12_15')).replace(/\s+/g, ' ');
+    expect(reopened).toContain('systemctl stop debateai-preview-openai-budget.service; deploy/preview-gate/v3/README-openai.md, "Emergency off", level 2');
+    const reminder = (await mailOf('openai-reminder-25h_provider_key_refused')).replace(/\s+/g, ' ');
+    expect(reminder).toContain('Subject: Preview: reminder: OpenAI spending gate still stopped after 25 hours: provider_key_refused');
+    expect(reminder).toContain('OpenAI refused the key (HTTP 401 or 403)');
+  });
+
   // 2026-10-12 ruling: a high daily count of unbilled refusals ALERTS (once a day per gate), never halts.
   describe('daily unbilled-refusal alert', () => {
     const deepinfra = 'debateai-preview-notice@gate-unbilled-100_2026_10_12.service';
@@ -863,7 +930,7 @@ describe('spending-gate notices', () => {
 
     it('takes only <count>_<YYYY>_<MM>_<DD> codes for each gate\'s undelivered kind, and none for Google', () => {
       expect(alert.parseAlertArgs(['--notice', 'nanogpt-undelivered-1_2026_12_05'])).toEqual({ unit: nanogpt, test: false, notice: { kind: 'nanogpt-undelivered', code: '1_2026_12_05', unit: nanogpt } });
-      for (const kind of ['gate', 'anthropic', 'perplexity']) {
+      for (const kind of ['gate', 'anthropic', 'perplexity', 'openai']) {
         expect(alert.parseAlertArgs(['--notice', `${kind}-undelivered-4_2026_12_05`]), kind).toMatchObject({ notice: { kind: `${kind}-undelivered`, code: '4_2026_12_05' } });
       }
       for (const name of ['nanogpt-undelivered-0_2026_12_05', 'nanogpt-undelivered-01_2026_12_05', 'nanogpt-undelivered-1_2026_02_31', 'nanogpt-undelivered-1',
@@ -976,6 +1043,7 @@ describe('spending-gate notices', () => {
         ['anthropic-halted-refused_or_lost_calls_limit', 'Anthropic', 'README-anthropic.md'],
         ['perplexity-halted-refused_or_lost_calls_limit', 'Perplexity', 'README-perplexity.md'],
         ['nanogpt-halted-refused_or_lost_calls_limit', 'NanoGPT', 'README-nanogpt.md'],
+        ['openai-halted-refused_or_lost_calls_limit', 'OpenAI', 'README-openai.md'],
         ['google-halted-refused_or_lost_calls_limit', 'Google', 'README-google.md']] as const) {
         const mail = await mailOf(name);
         expect(mail, name).toContain(`Three times in one Bucharest day, ${vendor} refused a request without a bill in it, or the gate's process stopped while a call was out. Reason code: refused_or_lost_calls_limit.`);
@@ -991,7 +1059,7 @@ describe('spending-gate notices', () => {
   describe('plain reason and the link to the Team page', () => {
     const page = 'https://dezbatere.ro/admin/team?tab=gates';
     const general = 'The gate gave a reason this email has no plain sentence for.';
-    const gates = ['gate', 'anthropic', 'perplexity', 'nanogpt'] as const;
+    const gates = ['gate', 'anthropic', 'perplexity', 'nanogpt', 'openai'] as const;
     const reopenable = ['provider_unreachable', 'provider_no_credit', 'operator_stop', 'refused_or_lost_calls_limit'];
     const mailOf = async (name: string) => {
       const layout = server();
@@ -1059,7 +1127,7 @@ describe('spending-gate notices', () => {
     });
 
     it('uncertain_charge says to check the vendor\'s usage page for that minute before re-opening, on every gate', async () => {
-      for (const [kind, vendor] of [['gate', 'DeepInfra'], ['anthropic', 'Anthropic'], ['perplexity', 'Perplexity'], ['nanogpt', 'NanoGPT']] as const) {
+      for (const [kind, vendor] of [['gate', 'DeepInfra'], ['anthropic', 'Anthropic'], ['perplexity', 'Perplexity'], ['nanogpt', 'NanoGPT'], ['openai', 'OpenAI']] as const) {
         const mail = (await mailOf(`${kind}-halted-uncertain_charge`)).replace(/\s+/g, ' ');
         expect(mail, kind).toContain(`One answer from ${vendor} came back in a form the gate could not put a price on, so its full set-aside amount was counted. Reason code: uncertain_charge.`);
         expect(mail, kind).toContain(`Before re-opening, check ${vendor}'s usage page for the minute of the halt`);
@@ -1123,7 +1191,7 @@ describe('spending-gate notices', () => {
 
     it('takes only <count>_<YYYY>_<MM>_<DD> codes for each gate\'s re-opened kind, and none for Google', () => {
       expect(alert.parseAlertArgs(['--notice', 'nanogpt-reopened-2_2026_12_06'])).toEqual({ unit: nanogpt, test: false, notice: { kind: 'nanogpt-reopened', code: '2_2026_12_06', unit: nanogpt } });
-      for (const kind of ['gate', 'anthropic', 'perplexity']) {
+      for (const kind of ['gate', 'anthropic', 'perplexity', 'openai']) {
         expect(alert.parseAlertArgs(['--notice', `${kind}-reopened-1_2026_12_06`]), kind).toMatchObject({ notice: { kind: `${kind}-reopened`, code: '1_2026_12_06' } });
       }
       for (const name of ['nanogpt-reopened-0_2026_12_06', 'nanogpt-reopened-01_2026_12_06', 'nanogpt-reopened-1_2026_02_31', 'nanogpt-reopened-1',

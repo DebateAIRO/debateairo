@@ -4,7 +4,8 @@
  * lists exactly the companies that receive text, and a company added with an upload appears there by itself.
  *
  * Plain words: every declared target names a base URL; its host says which company serves it. The reviewed
- * connections' hosts (`PREVIEW_DEEPINFRA_BASE_URL`, `PREVIEW_ANTHROPIC_BASE_URL`, `PREVIEW_NANOGPT_BASE_URL`) map to the company keys the website's reviewed catalogue knows (`apps/ui/lib/legal/pages.ts`).
+ * connections' hosts (`PREVIEW_DEEPINFRA_BASE_URL`, `PREVIEW_ANTHROPIC_BASE_URL`, `PREVIEW_NANOGPT_BASE_URL`, `OPENAI_BASE_URL`) map to
+ * the company keys the website's reviewed catalogue knows (`apps/ui/lib/legal/pages.ts`).
  * A loopback or private host (local mode only; hosted refuses them, `assertHostedProviderTargets`) sends nothing to an
  * outside company and is left out, and so is a target whose reviewed row its provider does not serve to our account
  * (`notServedToUs`). Any other public host is `host:<hostname>` (ruling R20): the page still shows it, as an unchecked
@@ -15,11 +16,13 @@ import { isRefusedHostedProviderHost, type ProviderDiscoveryTarget } from "./ind
 import { previewModelRowForEndpoint } from "./preview-models.js";
 
 /** Addition D24: the reviewed connections' hosts and the company each one is (lower case, no trailing dot). */
-export const PROVIDER_COMPANY_HOSTS: Readonly<Record<string, "anthropic" | "deepinfra" | "nanogpt">> = Object.freeze({
+export const PROVIDER_COMPANY_HOSTS: Readonly<Record<string, "anthropic" | "deepinfra" | "nanogpt" | "openai">> = Object.freeze({
   "api.anthropic.com": "anthropic",
   "api.deepinfra.com": "deepinfra",
   // NanoGPT receives the text and passes it to a company that runs the model; its Register row says what is known of that.
-  "api.nano-gpt.com": "nanogpt"
+  "api.nano-gpt.com": "nanogpt",
+  // OpenAI runs its own model: the text goes to OpenAI and to no company in between.
+  "api.openai.com": "openai"
 });
 
 /** The prefix of a company the table does not know, followed by its host name (ruling R20). */
@@ -33,12 +36,13 @@ function companyHostOf(baseUrl: string): string {
 }
 
 /**
- * Addition D24 item 2: the sorted, unique company keys the targets reach — `anthropic`, `deepinfra`, `nanogpt`, or `host:<hostname>` for a public host the table does not know; a loopback or private host is omitted (it
+ * Addition D24 item 2: the sorted, unique company keys the targets reach — `anthropic`, `deepinfra`, `nanogpt`, `openai`, or
+ * `host:<hostname>` for a public host the table does not know; a loopback or private host is omitted (it
  * names no outside company). The API computes it once at boot from its declared targets (`apps/api/src/main.ts`) and
  * answers it on `GET /v1/public/ai-providers`. Never throws for a parsed target (`parseProviderDiscoveryTargets` admits
  * only an absolute http(s) URL).
  *
- * A target that is exactly a reviewed row marked `notServedToUs` (no row carries the mark now) does not count: this code
+ * A target that is exactly a reviewed row marked `notServedToUs` (NanoGPT's GPT-6 Luna) does not count: this code
  * neither seals nor passes for activation a settings version that seats it, so no debate text goes to that company
  * through it, and the texts do not name the company for it. Its company is still answered when another of its targets
  * counts. A partner-served row (`partnerServed`) counts

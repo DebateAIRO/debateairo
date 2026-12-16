@@ -1,4 +1,4 @@
-// The practice reaches every model gate the settings name: DeepInfra and Anthropic always, NanoGPT (GPT-6 Luna) when
+// The practice reaches every model gate the settings name: DeepInfra and Anthropic always, OpenAI (GPT-6 Luna) when
 // the line-up seats an AI there. A formats `--levels` run of every seated AI goes through the tool's
 // own entry point (runPractice) against the stand-in gates on local unix sockets (tests/support/preview-gate-stubs.ts),
 // with the app's real gate ports, guarded fetch, gateways and prompt builders: each stand-in sees that AI's own thinking
@@ -30,7 +30,7 @@ const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const HAIKU = "claude-haiku-5-5";
-const LUNA = "openai/gpt-6-luna";
+const LUNA = "gpt-6-luna";
 const PACK = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
 
 /** Every seated AI with every level on its own menu: the whole menu of each, once. */
@@ -44,9 +44,9 @@ const levelsFlag = (levels: Readonly<Record<string, readonly string[]>>) =>
 /** The settings' gate part as the server names it: every model gate's socket. */
 const GATE = Object.freeze({ deployment: "v3-preview", requested_thinking_level: "high",
   budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock", anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock",
-  nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock",
+  openai_budget_socket: "/run/debateai-v3-preview/openai-budget-v1.sock",
   scope_id: "preview-practice-every-gate" });
-/** Today's line-up: the four DeepInfra and Anthropic AIs and GPT-6 Luna through NanoGPT. */
+/** Today's line-up: the four DeepInfra and Anthropic AIs and GPT-6 Luna at OpenAI. */
 const LINE_UP = Object.freeze({ free_model_ids: [GLM, DEEPSEEK], premium_model_ids: [GLM, DEEPSEEK, MIMO, HAIKU, LUNA], thinking_levels: null });
 
 /** The live settings file's shape (README S-2): `config` is the configuration line (the gate part, or an old form with rosters). */
@@ -75,12 +75,12 @@ afterAll(() => { if (folder !== undefined) rmSync(folder, { recursive: true, for
 let outs = 0;
 /**
  * The stand-in gates (the extra ones asked for) and the run's flags and environment. Every reply reports 20 thinking tokens
- * of its 50 output tokens, except NanoGPT's, which names no thinking count at all.
+ * of its 50 output tokens, except Luna's, which here names no thinking count at all.
  */
 async function scenario(extraGates: readonly StubExtraGate[], remaining?: Readonly<Partial<Record<StubExtraGate, StubRemainingFigures>>>,
   answers: Readonly<{ override?: (request: GateRequest, chat: string) => GateOverride | null; usage?: (request: GateRequest, chat: string) => StubUsage }> = {}) {
   const stubs = await startPreviewGateStubs({ storyDefaultShape: PACK.defaultShape, extraGates,
-    usage: answers.usage ?? ((request) => request.provider === "nanogpt" ? { input: 100, output: 50 } : { input: 100, output: 50, reasoning: 20 }),
+    usage: answers.usage ?? ((request) => request.provider === "openai" ? { input: 100, output: 50 } : { input: 100, output: 50, reasoning: 20 }),
     ...(answers.override === undefined ? {} : { override: answers.override }),
     ...(remaining === undefined ? {} : { remaining }) });
   closers.push(stubs.close);
@@ -89,9 +89,9 @@ async function scenario(extraGates: readonly StubExtraGate[], remaining?: Readon
   const status = join(folder, "status.json");
   const env: Record<string, string> = { PRACTICE_ACK: "spends-real-money", PRACTICE_DEEPINFRA_SOCKET: stubs.sockets.deepinfra,
     PRACTICE_ANTHROPIC_SOCKET: stubs.sockets.anthropic,
-    ...(stubs.sockets.nanogpt === undefined ? {} : { PRACTICE_NANOGPT_SOCKET: stubs.sockets.nanogpt }) };
+    ...(stubs.sockets.openai === undefined ? {} : { PRACTICE_OPENAI_SOCKET: stubs.sockets.openai }) };
   const common = ["--settings", join(folder, "settings.env"), "--gate-status-deepinfra", status, "--gate-status-anthropic", status,
-    ...(stubs.sockets.nanogpt === undefined ? [] : ["--gate-status-nanogpt", status]),
+    ...(stubs.sockets.openai === undefined ? [] : ["--gate-status-openai", status]),
     "--lanes", "PANEL", "--samples", "1", "--gap-ms", "0", "--out", out];
   return { stubs, env, common, out };
 }
@@ -115,11 +115,11 @@ function nothingAsked(stubs: PreviewGateStubs): void {
   expect(stubs.extraRemainingReads).toEqual([]);
 }
 
-describe("a --levels run with every seated AI, NanoGPT's included, against the stand-in gates", () => {
+describe("a --levels run with every seated AI, OpenAI's included, against the stand-in gates", () => {
   let run: Awaited<ReturnType<typeof scenario>>;
   let result: Awaited<ReturnType<typeof practise>>;
   beforeAll(async () => {
-    run = await scenario(["nanogpt"]);
+    run = await scenario(["openai"]);
     result = await practise([...run.common, "--line-up", join(folder, "line-up.json"), "--levels", levelsFlag(LEVELS)], run.env);
   }, 120_000);
 
@@ -128,7 +128,7 @@ describe("a --levels run with every seated AI, NanoGPT's included, against the s
     expect(run.stubs.requests.length).toBe(Object.values(LEVELS).flat().length);
     expect(run.stubs.requests.every((request) => request.answer === "OK" && request.kind === "PANEL")).toBe(true);
     const report = JSON.parse(readFileSync(join(run.out, "report.json"), "utf8")) as { gates: Record<string, unknown> };
-    expect(Object.keys(report.gates)).toEqual(["deepinfra", "anthropic", "nanogpt"]);
+    expect(Object.keys(report.gates)).toEqual(["deepinfra", "anthropic", "openai"]);
   });
 
   it("each stand-in received that AI's own thinking member and answer-limit member, at each level asked", () => {
@@ -140,10 +140,12 @@ describe("a --levels run with every seated AI, NanoGPT's included, against the s
         expect(request.provider, model).toBe(provider);
         const body = request.body as Record<string, unknown>;
         if (model === LUNA) {
-          // GPT-6 Luna through NanoGPT: the answer limit as `max_completion_tokens`, the level as `reasoning_effort`.
+          // GPT-6 Luna at OpenAI: the answer limit as `max_completion_tokens`, the level as `reasoning_effort`, and the two
+          // members every OpenAI request carries.
           expect(body).toHaveProperty("max_completion_tokens");
           expect(body).not.toHaveProperty("max_tokens");
           expect(body).toHaveProperty("reasoning_effort");
+          expect([body.store, body.service_tier]).toEqual([false, "default"]);
         } else {
           expect(body).toHaveProperty("max_tokens");
           expect(body).not.toHaveProperty("max_completion_tokens");
@@ -155,7 +157,7 @@ describe("a --levels run with every seated AI, NanoGPT's included, against the s
     }
   });
 
-  it("the report records every job alike: the level really sent, thinking and visible output, \"not reported\" where NanoGPT left it out", () => {
+  it("the report records every job alike: the level really sent, thinking and visible output, \"not reported\" where Luna's reply left it out", () => {
     const report = JSON.parse(readFileSync(join(run.out, "report.json"), "utf8")) as { levelJobs: PracticeLevelJobRow[]; levels: Record<string, unknown> };
     expect(report.levelJobs).toHaveLength(Object.values(LEVELS).flat().length);
     expect(Object.keys(report.levels).sort()).toEqual(Object.keys(LEVELS).sort());
@@ -163,28 +165,28 @@ describe("a --levels run with every seated AI, NanoGPT's included, against the s
       expect(row.levelSent, `${row.model} ${row.run}`).toBe(row.levelAsked);
       expect(row).toMatchObject({ lane: "PANEL", firstTry: true, repairedBy: null, cutOff: false, ruleCodes: [], outputTokens: 50 });
       if (row.model === LUNA) {
-        expect(row).toMatchObject({ gate: "nanogpt", thinkingTokens: "not reported", visibleOutputTokens: "not reported" });
+        expect(row).toMatchObject({ gate: "openai", thinkingTokens: "not reported", visibleOutputTokens: "not reported" });
       } else {
         expect(row).toMatchObject({ thinkingTokens: 20, visibleOutputTokens: 30 });
       }
     }
     const markdown = readFileSync(join(run.out, "report.md"), "utf8");
     expect(markdown).toContain(`| ${LUNA} | none#1 | PANEL | 1 |`);
-    expect(markdown).toMatch(/\| openai\/gpt-6-luna \| none#1 \| PANEL \| 1 \| [^|]+ \| none \| none \| not reported \| not reported \| 50 \| no \|/u);
+    expect(markdown).toMatch(/\| gpt-6-luna \| none#1 \| PANEL \| 1 \| [^|]+ \| none \| none \| not reported \| not reported \| 50 \| no \|/u);
     expect(markdown).toContain(`- ${MIMO} default#1 (asked default): sent default ×1`);
     expect(markdown).toContain(`- ${LUNA} medium#1 (asked medium): sent medium ×1`);
   });
 
   it("prints what the run may take on each gate it uses, beside what that gate has left, before the first call", () => {
     const rooms = result.logged.filter((line) => line.startsWith("room: "));
-    expect(rooms.map((line) => line.split(" ")[1])).toEqual(["deepinfra", "anthropic", "nanogpt"]);
-    expect(rooms[2]).toMatch(new RegExp("^room: nanogpt \\(openai/gpt-6-luna\\): this run may take up to \\$\\d+\\.\\d{9} and \\d+ calls itself \\(.*\\); "
+    expect(rooms.map((line) => line.split(" ")[1])).toEqual(["deepinfra", "anthropic", "openai"]);
+    expect(rooms[2]).toMatch(new RegExp("^room: openai \\(gpt-6-luna\\): this run may take up to \\$\\d+\\.\\d{9} and \\d+ calls itself \\(.*\\); "
       + "the gate keeps \\$\\d+\\.\\d{9} and 4 calls aside for calls already in flight; it has \\$9\\.500000000 and 1900 calls left today$", "u"));
     const firstJob = result.logged.findIndex((line) => / PANEL #1 /u.test(line));
-    expect(firstJob).toBeGreaterThan(result.logged.findIndex((line) => line.startsWith("room: nanogpt")));
+    expect(firstJob).toBeGreaterThan(result.logged.findIndex((line) => line.startsWith("room: openai")));
     const start = JSON.parse(readFileSync(join(run.out, "samples.jsonl"), "utf8").split("\n")[0]!) as { remainingBefore: object; unsentStreakAtStart: object };
-    expect(Object.keys(start.remainingBefore)).toEqual(["deepinfra", "anthropic", "nanogpt"]);
-    expect(Object.keys(start.unsentStreakAtStart)).toEqual(["deepinfra", "anthropic", "nanogpt"]);
+    expect(Object.keys(start.remainingBefore)).toEqual(["deepinfra", "anthropic", "openai"]);
+    expect(Object.keys(start.unsentStreakAtStart)).toEqual(["deepinfra", "anthropic", "openai"]);
   });
 
   it("the blind copy holds no run label, and its key maps every letter to its run", async () => {
@@ -219,7 +221,7 @@ describe("a --levels run with every seated AI, NanoGPT's included, against the s
 
 describe("refused before any gate is asked", () => {
   it("a level an AI does not have, in plain words, whatever the AI's gate", async () => {
-    const run = await scenario(["nanogpt"]);
+    const run = await scenario(["openai"]);
     for (const [part, words] of [[`${LUNA}=xhigh`, `${LUNA} has no thinking level "xhigh"; its levels are high, medium, low, none`],
       [`${HAIKU}=none`, `${HAIKU} has no thinking level "none"; its levels are high, medium, low`],
       [`${MIMO}=low`, `${MIMO} has no thinking level "low"; its levels are default, none`]] as const) {
@@ -230,17 +232,17 @@ describe("refused before any gate is asked", () => {
     nothingAsked(run.stubs);
   });
 
-  it("a run that seats an AI on the NanoGPT gate without its socket or its status; a status flag of a gate the run does not use", async () => {
-    const run = await scenario(["nanogpt"]);
+  it("a run that seats an AI on the OpenAI gate without its socket or its status; a status flag of a gate the run does not use", async () => {
+    const run = await scenario(["openai"]);
     const lineUp = ["--line-up", join(folder, "line-up.json")];
-    const noSocket = await practise([...run.common, ...lineUp], { ...run.env, PRACTICE_NANOGPT_SOCKET: undefined });
+    const noSocket = await practise([...run.common, ...lineUp], { ...run.env, PRACTICE_OPENAI_SOCKET: undefined });
     expect(noSocket.outcome.report.reasons).toEqual(["HARNESS_ERROR:PRACTICE_SOCKET_MISSING"]);
-    expect(noSocket.logged.join("\n")).toContain("PRACTICE_SOCKET_MISSING: PRACTICE_NANOGPT_SOCKET (this run seats an AI on the nanogpt gate");
-    const withoutStatus = run.common.filter((flag, index, all) => flag !== "--gate-status-nanogpt" && all[index - 1] !== "--gate-status-nanogpt");
+    expect(noSocket.logged.join("\n")).toContain("PRACTICE_SOCKET_MISSING: PRACTICE_OPENAI_SOCKET (this run seats an AI on the openai gate");
+    const withoutStatus = run.common.filter((flag, index, all) => flag !== "--gate-status-openai" && all[index - 1] !== "--gate-status-openai");
     const noStatus = await practise([...withoutStatus, ...lineUp], run.env);
-    expect(noStatus.logged.join("\n")).toContain("PRACTICE_FLAG_REQUIRED: --gate-status-nanogpt");
+    expect(noStatus.logged.join("\n")).toContain("PRACTICE_FLAG_REQUIRED: --gate-status-openai");
     const stray = await practise([...run.common, ...lineUp, "--models", `${GLM},${HAIKU}`], run.env);
-    expect(stray.logged.join("\n")).toContain("PRACTICE_FLAG_VALUE_INVALID: --gate-status-nanogpt (this run seats no AI on the nanogpt gate)");
+    expect(stray.logged.join("\n")).toContain("PRACTICE_FLAG_VALUE_INVALID: --gate-status-openai (this run seats no AI on the openai gate)");
     // The removed Amazon gate's status flag is no flag of the tool any more.
     const removed = await practise([...run.common, ...lineUp, "--gate-status-bedrock", join(folder, "status.json")], run.env);
     expect(removed.logged.join("\n")).toContain("PRACTICE_FLAG_UNKNOWN: --gate-status-bedrock");
@@ -249,24 +251,24 @@ describe("refused before any gate is asked", () => {
 });
 
 describe("a gate with too little room refuses the run before the first call", () => {
-  it("NanoGPT's money or calls left today below what the run may take: refused, naming the gate; the room was printed first", async () => {
+  it("OpenAI's money or calls left today below what the run may take: refused, naming the gate; the room was printed first", async () => {
     for (const figures of [{ usd: "0.000110000", calls: 1980 }, { usd: "9.900000000", calls: 1 }]) {
-      const run = await scenario(["nanogpt"], { nanogpt: { ...figures, maxConcurrentCalls: 4, largestReservationUsd: "0.011000000" } });
+      const run = await scenario(["openai"], { openai: { ...figures, maxConcurrentCalls: 4, largestReservationUsd: "0.011000000" } });
       const { outcome, logged } = await practise([...run.common, "--line-up", join(folder, "line-up.json"), "--levels", levelsFlag(LEVELS)], run.env);
       expect(outcome.report.reasons).toEqual(["HARNESS_ERROR:PRACTICE_GATE_ROOM_TOO_SMALL"]);
-      expect(logged.find((line) => line.startsWith("room: nanogpt"))).toMatch(/NOT ENOUGH$/u);
+      expect(logged.find((line) => line.startsWith("room: openai"))).toMatch(/NOT ENOUGH$/u);
       // The refusal says which part is short, in its three parts and the two together.
       const said = logged.join("\n");
       if (figures.calls === 1) {
-        expect(said).toMatch(/PRACTICE_GATE_ROOM_TOO_SMALL: nanogpt: not enough calls: the run itself may make up to (\d+), the gate keeps 4 aside for calls already in flight, together \d+, and it has 1 left today \(fewer/u);
+        expect(said).toMatch(/PRACTICE_GATE_ROOM_TOO_SMALL: openai: not enough calls: the run itself may make up to (\d+), the gate keeps 4 aside for calls already in flight, together \d+, and it has 1 left today \(fewer/u);
         expect(said).not.toContain("not enough money");
       } else {
-        expect(said).toMatch(/PRACTICE_GATE_ROOM_TOO_SMALL: nanogpt: not enough money: the run itself may take up to \$\d+\.\d{9}, the gate keeps \$0\.044000000 aside for calls already in flight, together \$\d+\.\d{9}, and it has \$0\.000110000 left today \(fewer/u);
+        expect(said).toMatch(/PRACTICE_GATE_ROOM_TOO_SMALL: openai: not enough money: the run itself may take up to \$\d+\.\d{9}, the gate keeps \$0\.044000000 aside for calls already in flight, together \$\d+\.\d{9}, and it has \$0\.000110000 left today \(fewer/u);
         expect(said).not.toContain("not enough calls");
       }
       expect(logged.some((line) => line.startsWith("room: deepinfra") && line.endsWith("NOT ENOUGH"))).toBe(false);
-      // The NanoGPT gate's own "what is left today" was read; not a single call was sent, and no samples log was opened.
-      expect(run.stubs.extraRemainingReads.map((read) => read.provider)).toContain("nanogpt");
+      // The OpenAI gate's own "what is left today" was read; not a single call was sent, and no samples log was opened.
+      expect(run.stubs.extraRemainingReads.map((read) => read.provider)).toContain("openai");
       expect(run.stubs.requests).toEqual([]);
       expect(existsSync(join(run.out, "samples.jsonl"))).toBe(false);
     }
@@ -279,14 +281,14 @@ const BROKEN_PANEL = JSON.stringify({ steelman: { summary: "Panel member assessm
   evidence: { quality: 0, relevance: 0 }, context: { fit: 0, ambiguityFlags: [] }, fallacy: { severity: 1, fatalFlags: [] } });
 /** An answer check that leaves out its criteria: refused at a named member, every time. */
 const BROKEN_CHECK = JSON.stringify({ satisfied: true, objection: null });
-/** The answer-limit member a request carries (NanoGPT's own name, or max_tokens). */
+/** The answer-limit member a request carries (OpenAI's own name, or max_tokens). */
 const limitOf = (body: Readonly<Record<string, unknown>>): number => Number(body.max_completion_tokens ?? body.max_tokens);
 
 describe("the room printed before the run is a ceiling: a run whose every job uses all its sends stays within it", () => {
   it("every job sends its first try, its short follow-up and its full re-ask, all it may; calls and money stay within what was printed", async () => {
     // Each reply reports the most it could have cost: its prompt as the estimate measures one (bytes and the gate's allowance, three
     // bytes a token) and the whole answer length its request asked for.
-    const run = await scenario(["nanogpt"], undefined, {
+    const run = await scenario(["openai"], undefined, {
       override: (request) => request.kind === "PANEL" ? { content: BROKEN_PANEL } : request.kind === "EVALUATOR" ? { content: BROKEN_CHECK } : null,
       usage: (request) => ({ input: Math.ceil((JSON.stringify(request.body).length + 2_048) / 3), output: limitOf(request.body) })
     });
@@ -302,7 +304,7 @@ describe("the room printed before the run is a ceiling: a run whose every job us
     expect(run.stubs.requests.every((request) => JSON.stringify(request.body).length <= 64 * 1024)).toBe(true);
     const samples = readFileSync(join(run.out, "samples.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as
       { kind: string; sample?: { model: string; costNanoUsd: string | null } }).flatMap((line) => line.kind === "sample" ? [line.sample!] : []);
-    for (const [gate, models] of [["deepinfra", [GLM]], ["anthropic", [HAIKU]], ["nanogpt", [LUNA]]] as const) {
+    for (const [gate, models] of [["deepinfra", [GLM]], ["anthropic", [HAIKU]], ["openai", [LUNA]]] as const) {
       const line = logged.find((entry) => entry.startsWith(`room: ${gate} `))!;
       const printed = /this run may take up to \$(\d+)\.(\d{9}) and (\d+) calls itself/u.exec(line)!;
       const ceilingNano = BigInt(printed[1]!) * 1_000_000_000n + BigInt(printed[2]!);
@@ -320,7 +322,7 @@ describe("a job's thinking is a whole figure or \"not reported\", never a part o
   it("a job with one call that reported its thinking and one that left it out: not reported, and its visible output too", async () => {
     // GLM's panel reply slips once and the short follow-up mends it; only the first reply names its thinking. Haiku's two replies both do.
     const seen = new Map<string, number>();
-    // GLM and Haiku only: the run uses the two gates, so no NanoGPT socket or status is given.
+    // GLM and Haiku only: the run uses the two gates, so no OpenAI socket or status is given.
     const run = await scenario([], undefined, {
       override: (request) => {
         if (request.kind !== "PANEL" || (request.model !== GLM && request.model !== HAIKU)) return null;
@@ -350,7 +352,7 @@ describe("the README's thinking-level commands", () => {
   const readme = readFileSync(new URL("../../tools/preview-practice/README.md", import.meta.url), "utf8").split("\n");
   const argvOf = (line: string): string[] => line.slice(line.indexOf("practice.ts ") + "practice.ts ".length).trim().split(/\s+/u)
     .map((word) => word.replace(/^"(.*)"$/u, "$1"));
-  it("each --levels run with GPT-6 Luna forwards the NanoGPT socket and its status, and every level is on its AI's menu", () => {
+  it("each --levels run with GPT-6 Luna forwards the OpenAI socket and its status, and every level is on its AI's menu", () => {
     const runs = readme.filter((line) => line.includes("tools/preview-practice/practice.ts formats ") && line.includes("--levels"));
     expect(runs.length).toBeGreaterThanOrEqual(3);
     for (const line of runs) {
@@ -358,30 +360,30 @@ describe("the README's thinking-level commands", () => {
       const levels = args.flags.get("--levels")!;
       expect(() => parsePracticeLevels(levels, LINE_UP.premium_model_ids)).not.toThrow();
       if (levels.includes(LUNA)) {
-        expect(line).toContain('PRACTICE_NANOGPT_SOCKET="$D/nanogpt.sock" ');
-        expect(args.flags.get("--gate-status-nanogpt")).toBe("$P/nanogpt-status.json");
+        expect(line).toContain('PRACTICE_OPENAI_SOCKET="$D/openai.sock" ');
+        expect(args.flags.get("--gate-status-openai")).toBe("$P/openai-status.json");
         expect(args.flags.get("--line-up")).toBe("$P/line-up.json");
       }
     }
   });
-  it("the blind page's command parses, and the relay and forward name the NanoGPT gate's socket", () => {
+  it("the blind page's command parses, and the relay and forward name the OpenAI gate's socket", () => {
     const blind = readme.filter((line) => line.startsWith("node_modules/.bin/tsx tools/preview-practice/practice.ts report --side-by-side ")
       && line.endsWith(" --blind"));
     expect(blind).toHaveLength(1);
     expect(parsePracticeArgs(argvOf(blind[0]!)).switches.has("--blind")).toBe(true);
     expect(readme.some((line) => line.startsWith("systemd-run --unit=debateai-preview-practice-relay ")
-      && line.endsWith(" --nanogpt-gate /run/debateai-v3-preview/nanogpt-budget-v1.sock"))).toBe(true);
-    expect(readme.some((line) => line.startsWith("ssh -N ") && line.includes('-L "$D/nanogpt.sock:/run/debateai-practice/nanogpt.sock"'))).toBe(true);
-    expect(readme.some((line) => line.includes("nanogpt-budget-v1/preview_budget_authority.py status --private "
-      + "/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 > /root/practice/nanogpt-status.json"))).toBe(true);
+      && line.endsWith(" --openai-gate /run/debateai-v3-preview/openai-budget-v1.sock"))).toBe(true);
+    expect(readme.some((line) => line.startsWith("ssh -N ") && line.includes('-L "$D/openai.sock:/run/debateai-practice/openai.sock"'))).toBe(true);
+    expect(readme.some((line) => line.includes("openai-budget-v1/preview_budget_authority.py status --private "
+      + "/var/lib/debateai-v3-preview/provider-openai-authority-v1 > /root/practice/openai-status.json"))).toBe(true);
   });
 });
 
 describe("the pieces", () => {
   it("the level a request carried, read from its body as each gate's vendor reads it", () => {
     expect(practiceLevelSent("deepinfra", JSON.stringify({ model: GLM, reasoning_effort: "low" }))).toBe("low");
-    expect(practiceLevelSent("nanogpt", JSON.stringify({ model: LUNA, reasoning_effort: "none" }))).toBe("none");
-    expect(practiceLevelSent("nanogpt", JSON.stringify({ model: LUNA }))).toBe("default");
+    expect(practiceLevelSent("openai", JSON.stringify({ model: LUNA, reasoning_effort: "none", store: false, service_tier: "default" }))).toBe("none");
+    expect(practiceLevelSent("openai", JSON.stringify({ model: LUNA }))).toBe("default");
     expect(practiceLevelSent("anthropic", JSON.stringify({ model: HAIKU, output_config: { effort: "medium" } }))).toBe("medium");
     expect(practiceLevelSent("anthropic", JSON.stringify({ model: HAIKU }))).toBe("default");
     // Anthropic carries no reasoning_effort: a stray one is not its level.
@@ -393,10 +395,13 @@ describe("the pieces", () => {
     const sockets = (extra: Record<string, string>) => ({ deployment: "v3-preview" as const, requested_thinking_level: "high" as const,
       budget_socket: GATE.budget_socket, anthropic_budget_socket: GATE.anthropic_budget_socket, scope_id: GATE.scope_id, ...extra });
     expect(practiceRunGates(sockets({}), [GLM])).toEqual(["deepinfra", "anthropic"]);
-    expect(practiceRunGates(sockets({ nanogpt_budget_socket: GATE.nanogpt_budget_socket }), [GLM, LUNA])).toEqual(["deepinfra", "anthropic", "nanogpt"]);
-    expect(practiceRunGates(sockets({ nanogpt_budget_socket: GATE.nanogpt_budget_socket }), [GLM], [LUNA])).toEqual(["deepinfra", "anthropic", "nanogpt"]);
+    expect(practiceRunGates(sockets({ openai_budget_socket: GATE.openai_budget_socket }), [GLM, LUNA])).toEqual(["deepinfra", "anthropic", "openai"]);
+    expect(practiceRunGates(sockets({ openai_budget_socket: GATE.openai_budget_socket }), [GLM], [LUNA])).toEqual(["deepinfra", "anthropic", "openai"]);
     expect(practiceRunGates(sockets({}), [GLM], [LUNA])).toEqual(["deepinfra", "anthropic"]);
-    expect(() => practiceRunGates(sockets({}), [LUNA])).toThrow("PRACTICE_GATE_NOT_IN_SETTINGS: nanogpt");
+    expect(() => practiceRunGates(sockets({}), [LUNA])).toThrow("PRACTICE_GATE_NOT_IN_SETTINGS: openai");
+    // NanoGPT's socket is no way to OpenAI's Luna.
+    expect(() => practiceRunGates(sockets({ nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock" }), [LUNA]))
+      .toThrow("PRACTICE_GATE_NOT_IN_SETTINGS: openai");
   });
 
   it("each gate's need counts every send its own AIs' jobs may make, once per --levels run, with the 15% margin", () => {
@@ -412,7 +417,7 @@ describe("the pieces", () => {
       levels: { [LUNA]: [{ model: LUNA, level: "high", run: "high#1" }, { model: LUNA, level: "low", run: "low#1" }] },
       judgeTokenCeiling: 8_192, storyRounds: 2, allowances });
     expect(needs.map((need) => [need.gate, need.modelIds, need.expectedCalls, need.callsWithMargin])).toEqual([
-      ["deepinfra", [GLM], 12, 14], ["anthropic", [HAIKU], 12, 14], ["nanogpt", [LUNA], 24, 28]]);
+      ["deepinfra", [GLM], 12, 14], ["anthropic", [HAIKU], 12, 14], ["openai", [LUNA], 24, 28]]);
     // Luna's two runs cost twice its one-run share; a later send asks more room, so it costs more than the first.
     const one = practiceFormatsGateNeeds({ models: [LUNA], lanes: ["PANEL"], samples: 1, judgeTokenCeiling: 8_192, storyRounds: 2,
       allowances: { ...allowances, judge: 1 } })[0]!;
@@ -421,19 +426,19 @@ describe("the pieces", () => {
   });
 
   it("a refusal on a quiet day says the run alone would fit, and that the part kept aside for calls in flight is what is missing", () => {
-    const room = (left: bigint, leftCalls: number) => practiceGateRooms([{ gate: "nanogpt", modelIds: [LUNA], expectedCalls: 11,
-      callsWithMargin: 13, callsNanoUsd: 110_000_000n }], { nanogpt: { state: "active", windowOpen: true, remainingNanoUsd: left,
+    const room = (left: bigint, leftCalls: number) => practiceGateRooms([{ gate: "openai", modelIds: [LUNA], expectedCalls: 11,
+      callsWithMargin: 13, callsNanoUsd: 110_000_000n }], { openai: { state: "active", windowOpen: true, remainingNanoUsd: left,
       remainingCalls: leftCalls, maxConcurrentCalls: 4, largestReservationNanoUsd: 11_000_000n, enabledModels: [LUNA] } })[0]!;
     const quiet = room(132_000_000n, 1_980);
     expect(quiet).toMatchObject({ runNanoUsd: 110_000_000n, heldNanoUsd: 44_000_000n, runCalls: 13, heldCalls: 4, moneyShort: true, callsShort: false });
-    expect(practiceGateRoomShortfall(quiet)).toBe("nanogpt: not enough money: the run itself may take up to $0.110000000, the gate keeps "
+    expect(practiceGateRoomShortfall(quiet)).toBe("openai: not enough money: the run itself may take up to $0.110000000, the gate keeps "
       + "$0.044000000 aside for calls already in flight, together $0.154000000, and it has $0.132000000 left today (the run alone would fit; "
       + "what is missing is the part kept aside for calls in flight)");
-    expect(practiceGateRoomShortfall(room(9_900_000_000n, 11))).toBe("nanogpt: not enough calls: the run itself may make up to 13, the gate "
+    expect(practiceGateRoomShortfall(room(9_900_000_000n, 11))).toBe("openai: not enough calls: the run itself may make up to 13, the gate "
       + "keeps 4 aside for calls already in flight, together 17, and it has 11 left today");
-    expect(() => assertPracticeGateRooms([quiet])).toThrow(/^PRACTICE_GATE_ROOM_TOO_SMALL: nanogpt: not enough money: /u);
+    expect(() => assertPracticeGateRooms([quiet])).toThrow(/^PRACTICE_GATE_ROOM_TOO_SMALL: openai: not enough money: /u);
     expect(() => assertPracticeGateRooms([room(9_900_000_000n, 1_980)])).not.toThrow();
-    expect(practiceGateRoomLine(quiet)).toBe("room: nanogpt (openai/gpt-6-luna): this run may take up to $0.110000000 and 13 calls itself "
+    expect(practiceGateRoomLine(quiet)).toBe("room: openai (gpt-6-luna): this run may take up to $0.110000000 and 13 calls itself "
       + "(every send each job may make, at its worst size, 15% more); the gate keeps $0.044000000 and 4 calls aside for calls already in "
       + "flight; it has $0.132000000 and 1980 calls left today: NOT ENOUGH");
   });
