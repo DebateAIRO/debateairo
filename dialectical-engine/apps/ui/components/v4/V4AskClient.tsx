@@ -1925,10 +1925,12 @@ function V4AskForm({
   // Task 76: the card's look-wider share (choose-f7) and the combine line's share (owner answer Q7, Task 72's handover).
   const widerWidth = plan === null ? null : startWiderWidth(startRoom?.widths ?? null, plan.width, freePlan);
   const widerShare = plan === null || widerWidth === null ? null : startShareChange(startRoom, plan.paths.length, widerWidth);
-  // Design Document v2 (16b): with two paths ticked the line has Combine, so its changes go the card's way (`cardActions`):
-  // the card's notices follow them and a refused combine is said in the card. Its share counts every path combining frees.
-  // One box ticked shows no line; "Combine with…" picking, or exactly two ticked, does.
-  const combineLine = plan !== null && (plan.selected.length === 2 || isPicking(plan)) && (start.phase === "READY" || start.phase === "STALE") ? (
+  // Finding 21 (owner, 16 Dec 2026): the picked paths are joined from the card's pile, whose share counts every path joining
+  // frees. The line in the foot is left for "Combine with…" picking (a dig's ⋯; the choosing card no longer offers it), and
+  // its changes go the card's way (`cardActions`): the card's notices follow them and a refused combine is said in the card.
+  const combineShare = plan === null || plan.selected.length < 2 ? null
+    : startShareChange(startRoom, plan.paths.length, plan.paths.length - startCombineFrees(plan));
+  const combineLine = plan !== null && isPicking(plan) && (start.phase === "READY" || start.phase === "STALE") ? (
     <V4StartCombineBar plan={plan} catalog={catalog} locale={locale}
       dispatch={(action) => (cardActions.current?.dispatch ?? start.dispatch)(action)}
       onRefusal={(refusal, action) => cardActions.current?.onRefusal(refusal, action)}
@@ -2537,7 +2539,7 @@ function V4AskForm({
                 questionsShown={questions.length > 0}
                 quotaLine={stepTwoWait}
                 narrow={narrow}
-                share={{ wider: widerShare }}
+                share={{ wider: widerShare, combine: combineShare }}
                 onPathsUsed={() => setAnswersFolded(true)}
                 // Task 76e (owner, 4 Nov, "Hide the old line"): while the update banner shows, only the banner speaks. Task 76f (owner
                 // answer S1 A): nor while the account keeps the question, since a reload then reopens step 2 from the account.

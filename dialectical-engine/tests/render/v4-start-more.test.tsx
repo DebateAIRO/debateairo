@@ -209,7 +209,12 @@ const idea = (within: HTMLElement, title: string): HTMLElement =>
 const way = (cardId: string): HTMLElement => card().querySelector<HTMLElement>(`.a4StartWay[data-card-id="${cardId}"]`)!;
 const suggestion = (id: string): HTMLElement | null => card().querySelector<HTMLElement>(`.a4StartSuggestion[data-suggestion-id="${id}"]`);
 const shownSuggestions = (): string[] => [...card().querySelectorAll<HTMLElement>(".a4StartSuggestion")].map((one) => one.dataset.suggestionId ?? "");
-const chipsOf = (element: HTMLElement): string[] => [...element.querySelectorAll<HTMLElement>(".a4StartChip")].map((one) => one.textContent ?? "");
+/** A row's viewpoint chips; on the choosing card they fold under "N viewpoints" (finding 21), so it unfolds them first. */
+const chipsOf = async (element: HTMLElement): Promise<string[]> => {
+  const fold = element.querySelector<HTMLButtonElement>("button.a4StartRowViewpoints");
+  if (fold?.getAttribute("aria-expanded") === "false") await press(fold);
+  return [...element.querySelectorAll<HTMLElement>(".a4StartChip")].map((one) => one.textContent ?? "");
+};
 const hover = async (element: Element): Promise<void> => {
   await act(async () => { element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body })); });
 };
@@ -440,7 +445,7 @@ describe("'Another way to see it' (spec §2 item 4; read-d3, choose-d2)", () => 
     await ready();
     await press(buttonIn(way("cd2"), "Add to path 1, no extra path"));
     expect(actions).toEqual([{ type: "USE_CARD", cardId: "cd2", intoPathKey: "kp01" }]);
-    expect(chipsOf(rows()[0]!)).toEqual(["Whole-system costs", "Cheaper storage"]);
+    expect(await chipsOf(rows()[0]!)).toEqual(["Whole-system costs", "Cheaper storage"]);
     const added = way("cd2").querySelector<HTMLElement>(".a4StartWayAdded")!;
     expect(added.textContent).toBe("Added to path 1 ✓");
     expect(document.activeElement).toBe(added);
@@ -636,7 +641,7 @@ describe("the one-tap suggestions (spec §2 item 5; choose-f6)", () => {
     await ready();
     await press(buttonIn(suggestion("sg2")!, "Add to path 1"));
     expect(actions).toEqual([{ type: "APPLY_SUGGESTION", suggestionId: "sg2" }]);
-    expect(chipsOf(rows()[0]!)).toEqual(["Whole-system costs", "Falling prices"]);
+    expect(await chipsOf(rows()[0]!)).toEqual(["Whole-system costs", "Falling prices"]);
     expect(shownSuggestions()).toEqual(["sg1", "sg3"]);
     await press(buttonIn(suggestion("sg3")!, "Not now"));
     expect(actions.at(-1)).toEqual({ type: "DISMISS_SUGGESTION", suggestionId: "sg3" });
@@ -644,7 +649,7 @@ describe("the one-tap suggestions (spec §2 item 5; choose-f6)", () => {
     await press(buttonIn(suggestion("sg1")!, "Combine"));
     expect(actions.at(-1)).toEqual({ type: "APPLY_SUGGESTION", suggestionId: "sg1" });
     expect(rows()).toHaveLength(4);
-    expect(chipsOf(rows()[1]!)).toEqual(["A calm winter week", "Using less power first"]);
+    expect(await chipsOf(rows()[1]!)).toEqual(["A calm winter week", "Using less power first"]);
     expect(card().querySelector(".a4StartSuggest")).toBeNull();
     expect(row("kp02")).toBeNull();
   });
