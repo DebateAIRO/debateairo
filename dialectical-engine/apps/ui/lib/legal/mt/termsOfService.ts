@@ -383,8 +383,8 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "367f8f0aa8dcf052a714dc3d2a2aef7e6364aca2de766518c5d0be54f2789be1",
-  eyebrow: "TERMINI TAS-SERVIZZ · v1.0 · EFFETTIVI 8 TA’ DIĊEMBRU 2026",
+  sha256: "52bb310d07d07db7c29b95d52db7bcf05df81ad0a60b4b6a109b67b7ddcdb3b0",
+  eyebrow: "TERMINI TAS-SERVIZZ · v1.0 · EFFETTIVI 16 TA’ DIĊEMBRU 2026",
   title: "Dak li taqbel miegħu",
   lede: "Il-kuntratt bejnek u DMS Merchandise Shop S.R.L., b’lingwaġġ ċar. Dsatax-il taqsima u l-Anness A — niżżel sal-aħħar.",
   endMarker: "TMIEM IT-TERMINI · v1.0",

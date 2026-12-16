@@ -486,7 +486,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Kada izmijenimo ova pravila, objavljujemo novu verziju sa sažetkom izmjena i novim datumom stupanja na snagu te čuvamo prethodne verzije na dezbatere.ro/privacy/versions. Za izmjenu kojom se dodaje nova svrha obavještavamo vas prije početka nove obrade, e-poštom i u proizvodu, te vam dajemo vrijeme za prigovor. Promjena pružatelja usluga umjetne inteligencije nešto je drugo: za svrhu koju ova pravila već opisuju (odjeljak 5.) možemo dodati, zamijeniti ili ukloniti pružatelja usluga umjetne inteligencije bez prethodne obavijesti. Takva promjena stupa na snagu na dan kada je prikaže Registar pružatelja usluga umjetne inteligencije na dezbatere.ro/providers, a Registar čuva datum svake promjene. Nova vrsta primatelja koju ova pravila ne opisuju najavljuje se kao nova svrha. Ako nova svrha ovisi o vašoj privoli — primjerice ako ikada poželimo upotrebljavati sadržaj za poboljšavanje modela — tu privolu tražimo zasebno i određeno; prihvaćanje ažuriranih Uvjeta nikada ne smatramo privolom za novu obradu. Za pojašnjenja koja ništa ne mijenjaju u vezi s našim postupanjem jednostavno objavljujemo novu verziju." },
-      { kind: "p", text: "Ova su pravila posljednji put ažurirana 7. prosinca 2026." }
+      { kind: "p", text: "Ova su pravila posljednji put ažurirana 16. prosinca 2026." }
     ]
   },
   {
@@ -551,8 +551,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "827609804ec35c8f0a393458ab0a33f7f1dba01398468fb5919d7ff1e23f8cf6",
-  eyebrow: "PRAVILA O PRIVATNOSTI · v1.0 · NA SNAZI OD 7. PROSINCA 2026.",
+  sha256: "7f956b30c8f709fd4da1f1baef0d7afda58685197d479a89495a707bd01ff142",
+  eyebrow: "PRAVILA O PRIVATNOSTI · v1.0 · NA SNAZI OD 16. PROSINCA 2026.",
   title: "Što pohranjujemo i zašto",
   lede: "Vaša prava i naše obveze prema Uredbi GDPR (EU) 2016/679, jednostavnim jezikom. Četrnaest odjeljaka i Prilog B — pomaknite se do kraja.",
   endMarker: "KRAJ PRAVILA · GDPR (EU) 2016/679 · v1.0",

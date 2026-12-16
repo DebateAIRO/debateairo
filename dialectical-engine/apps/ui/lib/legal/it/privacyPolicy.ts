@@ -486,7 +486,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Quando modifichiamo la presente informativa, pubblichiamo la nuova versione insieme a una sintesi delle modifiche e a una nuova data di entrata in vigore e conserviamo le versioni precedenti su dezbatere.ro/privacy/versions. Per una modifica che aggiunga una nuova finalità, ti informiamo per email e all'interno del prodotto prima dell'inizio del nuovo trattamento e ti concediamo il tempo necessario per opporti. Un cambiamento dei fornitori di IA è diverso: possiamo aggiungere, sostituire o rimuovere un fornitore di IA per una finalità che la presente informativa già descrive (sezione 5) senza informarti in anticipo. Tale cambiamento ha effetto dal giorno in cui il Registro dei fornitori di IA all'indirizzo dezbatere.ro/providers lo riporta, e il Registro conserva la data di ogni cambiamento. Un nuovo tipo di destinatario che la presente informativa non descrive viene annunciato come una nuova finalità. Laddove una nuova finalità dipenda dal tuo consenso — ad esempio, se in futuro volessimo utilizzare i contenuti per migliorare i modelli — chiediamo tale consenso separatamente e in modo specifico; non consideriamo mai l'accettazione di Condizioni aggiornate come consenso a un nuovo trattamento. Per chiarimenti che non modificano in alcun modo le nostre attività, ci limitiamo a pubblicare la nuova versione." },
-      { kind: "p", text: "La presente informativa è stata aggiornata da ultimo il 7 dicembre 2026." }
+      { kind: "p", text: "La presente informativa è stata aggiornata da ultimo il 16 dicembre 2026." }
     ]
   },
   {
@@ -551,8 +551,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "f0afeacd7311355b5692877980f9fdafcd213a6af543f8d4a0e2785e3b1dd2ff",
-  eyebrow: "INFORMATIVA SULLA PRIVACY · v1.0 · IN VIGORE DAL 7 DICEMBRE 2026",
+  sha256: "90aa91a5b05bd29854926896582344df9a74ab589e362e6a8ef083a9cf8ee242",
+  eyebrow: "INFORMATIVA SULLA PRIVACY · v1.0 · IN VIGORE DAL 16 DICEMBRE 2026",
   title: "Cosa conserviamo e perché",
   lede: "I tuoi diritti e i nostri obblighi ai sensi del GDPR (EU) 2016/679, in un linguaggio chiaro. Quattordici sezioni e Allegato B — scorri fino alla fine.",
   endMarker: "FINE DELL'INFORMATIVA · GDPR (EU) 2016/679 · v1.0",
