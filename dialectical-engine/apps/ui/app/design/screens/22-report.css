@@ -189,10 +189,42 @@
 
 /* ================= the app: what the design does not draw =================
    (the parts below are the report's states and controls that the three screens do not show, in the design's own parts) */
-/* Share's list, under its button (the design's popover), and the one line that says what a Share choice is doing */
+/* what a reader does with the report (finding 40, design B, 16 Dec 2026): Download PDF, Share and More under the cover's headline, or
+   Share and More in the side column until a finished version is shown, and the one line that says what a copy did */
+.rp-do{display:flex;flex-direction:column;gap:12px;min-width:0}
+.rp-do .rp-acts{align-items:flex-start;justify-content:flex-start}
+.rp-cov .rp-do{padding-top:24px;border-top:1px solid var(--slab-line)}
+.rp-cov .rp-do .rp-acts{gap:14px 10px}
+.rp-cov .rp-do .rp-share{padding-top:7px}
+.rp-shareNote:empty{display:none}
+/* the download is a key with weight: it stands on its edge, lifts under the pointer and goes down under the press */
+.rp-keyBox{--k:var(--ink);--kt:var(--surface);--ke:color-mix(in srgb,var(--ink) 55%,var(--surface));display:flex;flex-direction:column;align-items:flex-start;gap:12px;max-width:100%}
+.rp-cov .rp-keyBox{--k:var(--slab-ink);--kt:#121826;--ke:#97A3B9;margin-inline-end:6px}
+.rp-key{display:grid;place-items:center;min-height:50px;max-width:100%;padding:8px 22px;border:0;border-radius:17px;background:var(--k);color:var(--kt);font:inherit;font-weight:600;line-height:1.2;cursor:pointer;box-shadow:0 5px 0 var(--ke);transition:transform .35s var(--spring),box-shadow .35s var(--spring),opacity .2s var(--ease)}
+.rp-key > span{grid-area:1 / 1;display:inline-flex;align-items:center;gap:10px;transition:opacity .2s var(--ease),transform .35s var(--spring)}
+.rp-key svg{flex:none;width:18px;height:18px}
+.rp-key > span{opacity:0;transform:scale(.94)}
+.rp-key[data-report-pdf="FAILED"] > [data-face="IDLE"],.rp-key[data-report-pdf="IDLE"] > [data-face="IDLE"],.rp-key[data-report-pdf="BUSY"] > [data-face="BUSY"],.rp-key[data-report-pdf="SAVED"] > [data-face="SAVED"]{opacity:1;transform:none}
+.rp-key:hover{transform:translateY(-2px);box-shadow:0 7px 0 var(--ke)}
+.rp-key:hover svg{translate:0 2px}
+.rp-key svg{transition:translate .35s var(--spring)}
+.rp-key:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ke);transition-duration:.06s}
+.rp-key:focus-visible{border-radius:17px}
+.rp-key[aria-busy="true"]{transform:translateY(4px);box-shadow:0 1px 0 var(--ke);opacity:.6;cursor:progress}
+.rp-cov [data-report-pdf-failed]{color:var(--slab-ink)}
+.rp-take{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:18px 32px;margin-top:56px}
+.rp-take + .rp-keep{margin-top:16px}
+.rp-soon{display:flex;gap:10px;padding:8px 12px 0}
+.rp-soon svg{flex:none;width:16px;height:16px;margin-top:2px}
+/* Share's and More's lists, under their buttons (the design's popover), in the page's own colours on the dark cover too */
 .rp-share{position:relative}
-.rp-shareList{top:calc(100% + 8px);left:0}
-.rp-shareNote:empty{margin-top:-28px}
+.rp-shareList{--slab-ink:var(--ink);--slab-2:var(--text-2);--slab-3:var(--muted);--slab-tile:var(--raised);top:calc(100% + 8px);left:auto;inset-inline-start:0;width:264px;color:var(--ink);text-align:start}
+.rp-list-share{width:316px}
+.rp-shareList :is(a,button){text-align:start}
+.rp-shareList :is(a,button) svg{flex:none;width:16px;height:16px}
+.rp-shareList .rp-sub{display:block;font-weight:400}
+.rp-whoP{padding:8px 12px}
+.rp-whoRow{display:flex;align-items:flex-start;gap:12px;padding:4px 12px 8px}
 .rp-wrap button.link{padding:0;border:0;background:none}
 /* the steps: "The map" leads back to the map */
 .rp-doc .steps a.stepT{color:inherit;text-decoration:none}
@@ -242,6 +274,9 @@
 .rp-ownList{display:flex;flex-direction:column;gap:6px}
 .rp-ownList q{quotes:"“" "”"}
 .rp-path .rp-more:not(.fold .rp-more){padding-top:12px;border-top:1px solid var(--line)}
+/* the closed row of the first debate's answer: a long title wraps on a phone (German at 360px widened the page) */
+.rp-first .foldH > span,.rp-first .foldH .row > span:last-child{min-width:0}
+.rp-first .foldH .row > span:last-child{white-space:normal}
 /* the person's digs, as cards */
 .rp-digQs{display:flex;flex-direction:column;gap:6px}
 /* V4C-10 (keyboard audit, 12 Nov): a press on its way (aria-busy) keeps its focus, so its button is never natively
@@ -250,14 +285,29 @@
 /* on screen the paper's own parts stay out of sight */
 .rp-printBrand,.rp-printOnly{display:none}
 @media (max-width:999px){
-  .rp-shareNote{grid-column:1 / -1;order:4}
-  /* empty, the line takes no room and opens no row of the aside's grid (so no row gap): the steps sit where ReportPhone
-     draws them. It stays in the page as the live line it is, and takes its row again once it says something. */
-  .rp-shareNote:empty{position:absolute;margin-top:0}
+  .rp-aside .rp-do{order:2}
 }
 @media (max-width:759px){
   .rp-writeGo{align-items:stretch;max-width:none;width:100%}
   .rp-writeGo > p{text-align:start}
+}
+/* the report's menus on a phone: the row holds the list, at both its edges, so it never leaves the screen; the download is as wide as
+   the cover, with Share and More under it */
+@media (max-width:759px){
+  .rp-acts{position:relative}
+  .rp-share{position:static}
+  .rp-cov .rp-do{padding-top:20px}
+  .rp-cov .rp-do .rp-share{padding-top:0}
+  .rp-cov .rp-shareList{width:auto;inset-inline:0}
+  .rp-aside .rp-shareList{width:min(316px,calc(100vw - 40px));inset-inline:auto 0}
+  .rp-cov .rp-keyBox,.rp-take .rp-keyBox{flex:1 0 100%;align-items:stretch;margin-inline-end:0}
+  .rp-take{margin-top:40px}
+  .rp-open > .rp-versBox{margin-top:22px}
+}
+@media (prefers-reduced-motion: reduce){
+  .rp-key,.rp-key > span,.rp-key svg{transition:none}
+  .rp-key:hover{transform:none;box-shadow:0 5px 0 var(--ke)}
+  .rp-key:hover svg{translate:none}
 }
 @media print{
   /* paper shows the document alone: no top bar, no footer (the line or the full one), no cookie bar or dialog, no skip link,

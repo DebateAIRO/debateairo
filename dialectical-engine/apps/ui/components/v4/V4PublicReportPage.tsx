@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
 import type { PublicDebate } from "@debateai/contract";
 import { CardGo, Tile, cx } from "@/components/ui/kit";
-import { ReportBack, ReportShare, type ReportShareItem } from "@/components/v4/V4ReportHeader";
-import { CheckedSection, ReportFrame, ReportToc, ReportVersion, savePdf, versionToc } from "@/components/v4/V4ReportClient";
+import { ReportActsRow, ReportTake, useReportActs, useReportPhone } from "@/components/v4/V4ReportActs";
+import { ReportBack } from "@/components/v4/V4ReportHeader";
+import { CheckedSection, ReportFrame, ReportToc, ReportVersion, versionToc } from "@/components/v4/V4ReportClient";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { contributorName, reportsNewestFirst } from "@/lib/v4/publicPage";
@@ -14,8 +14,8 @@ import { publicPageHref } from "@/lib/v4/publicState";
 
 /*
  * The full report of a public debate, for everyone, signed in or not: the same document the owner's report page shows (the answer, what
- * would change it, how it went, what is still open, the paths and the sources), drawn from the public read alone, with the PDF for every
- * visitor. The debate's page offers only the newest report, through its one report button; the earlier ones are listed here, by date, each
+ * would change it, how it went, what is still open, the paths and the sources), drawn from the public read alone, with the newest report's
+ * PDF for every visitor. The debate's page offers only the newest report, through its one report button; the earlier ones are listed here, by date, each
  * opening in this page (`?version=`). The person's own views on the paths are named in the third person, as the PDF prints them.
  * Nothing is kept in the browser and nothing here is pressed but the ways to keep or share the report.
  */
@@ -35,8 +35,6 @@ type Props = Readonly<{
   locale: string;
 }>;
 
-type ShareNote = "MAKING" | "PDF_FAILED" | "COPIED" | "COPY_FAILED";
-
 const LONG_DATE: Intl.DateTimeFormatOptions = { dateStyle: "long" };
 
 export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publicCatalog, storyLocale, locale }: Props) {
@@ -49,52 +47,16 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
   const isNewest = shown !== null && newest !== null && shown.report_version === newest.report_version;
   const debateHref = publicPageHref(ref);
 
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => { alive.current = false; };
-  }, []);
-  // What a Share choice says stays until the next one, as on the owner's report page.
-  const [shareNote, setShareNote] = useState<ShareNote | null>(null);
-  const pdfHref = shown === null ? null : publicReportPdfHref(ref, isNewest ? null : shown.report_version);
-  const savePdfNow = async (): Promise<void> => {
-    if (pdfHref === null || shown === null) return;
-    setShareNote("MAKING");
-    const saved = await savePdf(pdfHref, `report-version-${shown.report_version}.pdf`);
-    if (alive.current) setShareNote(saved ? null : "PDF_FAILED");
-  };
-  const copyLink = async (): Promise<void> => {
-    setShareNote(null);
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}${publicReportHref(ref, isNewest || shown === null ? null : shown.report_version)}`);
-      if (alive.current) setShareNote("COPIED");
-    } catch {
-      if (alive.current) setShareNote("COPY_FAILED");
-    }
-  };
-  const share: ReportShareItem[] = [];
-  if (shown !== null && pdfOffered) {
-    share.push({ id: "pdf", label: t(catalog, "v4.investigation.downloadVersion", { n: shown.report_version }), onSelect: () => void savePdfNow() });
-  }
-  if (shown !== null) {
-    share.push({ id: "print", label: t(catalog, "v4.report.print"), onSelect: () => {
-      setShareNote(null);
-      window.print();
-    } });
-  }
-  share.push({ id: "copy", label: t(catalog, "v4.publicMark.copyLink"), onSelect: () => void copyLink() });
-  const status = shareNote === null ? null : shareNote === "PDF_FAILED" ? (
-    <span data-report-share-line="">
-      {t(catalog, "v4.report.pdfFailed")}{" "}
-      <button type="button" className="link rp-plain" onClick={() => void savePdfNow()}>{t(catalog, "v4.common.retry")}</button>
-    </span>
-  ) : (
-    <span data-report-share-line="">
-      {t(catalog, shareNote === "MAKING" ? "v4.report.pdfMaking" : shareNote === "COPIED" ? "v4.report.linkCopied" : "v4.report.copyFailed")}
-    </span>
-  );
+  // The PDF is the newest report's only, as on the owner's page (owner, 16 Dec 2026); an earlier report is read and printed here.
+  const pdf = isNewest && pdfOffered;
+  const phone = useReportPhone();
+  const acts = useReportActs(pdf ? publicReportPdfHref(ref, null) : null, newest?.report_version ?? null);
   const back = <ReportBack catalog={catalog} href={debateHref} backKey="v4.publicReport.backToDebate" />;
-  const shareBlock = <ReportShare catalog={catalog} share={share} status={status} />;
+  // Everyone can see what this page shows, so Share asks nothing; its link opens the report on the screen.
+  const actsRow = (
+    <ReportActsRow acts={acts} pdf={pdf} readWho={async () => ({ kind: "PUBLIC", publicRef: ref })} mapHref={debateHref} printable={shown !== null}
+      publicAddress={() => publicReportHref(ref, isNewest || shown === null ? null : shown.report_version)} catalog={catalog} />
+  );
   // The person's question as the debate's page shows it: never marked as AI text, in the debate's language.
   const question = (
     <>
@@ -106,7 +68,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
   if (shown === null) {
     // No report yet: the debate's page is where one is written.
     return (
-      <ReportFrame catalog={catalog} back={back} share={shareBlock}>
+      <ReportFrame catalog={catalog} back={back} share={actsRow}>
         <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1} data-public-report-page="NONE">
           <div className="rp-open rise">
             <section className="tray" aria-labelledby="v4-report-title">
@@ -171,7 +133,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
     </div>
   );
   return (
-    <ReportFrame catalog={catalog} back={back} share={shareBlock} versions={versions}
+    <ReportFrame catalog={catalog} back={back} versions={phone ? null : versions}
       contents={<ReportToc items={versionToc(asFinishedReport(shown), catalog)} label={t(catalog, "v4.report.onThisPage")} />}>
       <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1} data-public-report-page={isNewest ? "NEWEST" : "EARLIER"}>
         {/* On paper the document opens with the brand line. */}
@@ -187,7 +149,11 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
           )}
           // What went into the answer as the page counts it now: only for the newest report (an earlier one was written with fewer digs).
           totals={isNewest ? <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="rp-totals" /> : null}
-          after={pdfOffered ? null : <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>} />
+          actions={actsRow}
+          versions={phone ? versions : null}
+          after={pdfOffered ? pdf ? <ReportTake acts={acts} catalog={catalog} line={t(catalog, "v4.investigation.versionWrittenLine", {
+            n: shown.report_version, date: formatDate(locale, shown.written_at, LONG_DATE)
+          })} /> : null : <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>} />
         <CheckedSection free={!webChecked} catalog={catalog} />
       </article>
     </ReportFrame>

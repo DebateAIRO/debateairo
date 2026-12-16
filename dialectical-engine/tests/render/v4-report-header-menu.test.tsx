@@ -14,8 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *   level ruling   the reading level is fixed for a debate: no link of the report's controls carries a ?level=.
  * The redesign (build/app/screens/22-report.js, 28 Nov 2026): the report draws no header row and no account button of its
  * own. The app's one top bar (components/TopBar.tsx, the shell's, with its own tests) holds the account menu above every
- * page; the report's own controls are its side column's parts: the way back, Share and Print, and the steps. Here: those
- * parts carry no account menu, no classic view and no level, and Share's list behaves as a menu does.
+ * page; the report's own controls are the way back, Share and More (finding 40, 16 Dec 2026), and the steps. Here: those
+ * parts carry no account menu, no classic view and no level, and More's list behaves as a menu does.
  */
 vi.mock("@/lib/api", () => ({
   contractClient: {
@@ -26,7 +26,8 @@ vi.mock("@/lib/api", () => ({
   }
 }));
 
-import { ReportBack, ReportShare, ReportSteps, type ReportShareItem } from "../../apps/ui/components/v4/V4ReportHeader.js";
+import { ReportActsRow, type ReportActs } from "../../apps/ui/components/v4/V4ReportActs.js";
+import { ReportBack, ReportSteps } from "../../apps/ui/components/v4/V4ReportHeader.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const CATALOG = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
@@ -46,10 +47,7 @@ afterEach(async () => {
 });
 
 const chosen: string[] = [];
-const SHARE: readonly ReportShareItem[] = [
-  { id: "print", label: "Print", onSelect: () => { chosen.push("print"); } },
-  { id: "copy", label: "Copy link (only you can open it)", onSelect: () => { chosen.push("copy"); } }
-];
+const ACTS: ReportActs = { pdf: "IDLE", save: () => undefined, note: null, print: () => { chosen.push("print"); }, copy: () => { chosen.push("copy"); } };
 
 async function mount(): Promise<HTMLDivElement> {
   chosen.length = 0;
@@ -60,7 +58,8 @@ async function mount(): Promise<HTMLDivElement> {
     <>
       <aside>
         <ReportBack catalog={CATALOG} href={`/debates/${RUN}`} />
-        <ReportShare catalog={CATALOG} share={SHARE} status={null} />
+        <ReportActsRow acts={ACTS} pdf={false} ownPage readWho={async () => ({ kind: "UNKNOWN" })} mapHref={`/debates/${RUN}`}
+          publicAddress={(ref) => `/public/debate/${ref}`} privateAddress={`/debates/${RUN}/report`} catalog={CATALOG} />
       </aside>
       <ReportSteps catalog={CATALOG} mapHref={`/debates/${RUN}`} />
       <button type="button" id="elsewhere">Elsewhere</button>
@@ -72,15 +71,15 @@ async function mount(): Promise<HTMLDivElement> {
   return host;
 }
 
-const shareButton = (node: ParentNode) => node.querySelector<HTMLButtonElement>("[data-report-share-button]")!;
-const choices = (node: ParentNode) => [...node.querySelectorAll<HTMLButtonElement>("[data-report-share] [data-share]")];
+const moreButton = (node: ParentNode) => node.querySelector<HTMLButtonElement>("[data-report-more-button]")!;
+const choices = (node: ParentNode) => [...node.querySelectorAll<HTMLButtonElement>("[data-report-more] [data-share]")];
 
 describe("the report's own controls (the redesign: the account menu is the top bar's)", () => {
   it("question 12 B and the level ruling: no account button, no classic view, and no link carries ?level=", async () => {
     const node = await mount();
     expect(node.querySelector("button.av, [role=menu]")).toBeNull();
     expect(node.querySelectorAll(`a[href="/debate/${RUN}"]`)).toHaveLength(0);
-    await act(async () => shareButton(node).click());
+    await act(async () => moreButton(node).click());
     expect(node.querySelectorAll(`a[href="/debate/${RUN}"]`)).toHaveLength(0);
     const hrefs = [...node.querySelectorAll("a[href]")].map((link) => link.getAttribute("href")!);
     // The way back and the steps' "The map", to the debate's own map.
@@ -88,35 +87,33 @@ describe("the report's own controls (the redesign: the account menu is the top b
     expect(hrefs.filter((href) => href.includes("level="))).toEqual([]);
   });
 
-  it("Share opens its list on its first choice; Escape closes it and gives focus back to Share", async () => {
+  it("More opens its list on its first choice; Escape closes it and gives focus back to More", async () => {
     const node = await mount();
-    const share = shareButton(node);
-    expect(share.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => share.click());
-    expect(share.getAttribute("aria-expanded")).toBe("true");
+    const more = moreButton(node);
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => more.click());
+    expect(more.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(choices(node)[0]);
     await act(async () => choices(node)[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     expect(choices(node)).toHaveLength(0);
-    expect(document.activeElement).toBe(share);
+    expect(document.activeElement).toBe(more);
   });
 
-  it("a choice closes the list, gives focus back to Share and does what it says; Print is a pill of its own too", async () => {
+  it("a choice closes the list, gives focus back to More and does what it says", async () => {
     const node = await mount();
-    await act(async () => shareButton(node).click());
+    await act(async () => moreButton(node).click());
     await act(async () => choices(node)[1]!.click());
     expect(chosen).toEqual(["copy"]);
     expect(choices(node)).toHaveLength(0);
-    expect(document.activeElement).toBe(shareButton(node));
-    await act(async () => node.querySelector<HTMLButtonElement>("[data-report-print]")!.click());
-    expect(chosen).toEqual(["copy", "print"]);
+    expect(document.activeElement).toBe(moreButton(node));
   });
 
   it("a press outside, or focus leaving it, closes the list", async () => {
     const node = await mount();
-    await act(async () => shareButton(node).click());
+    await act(async () => moreButton(node).click());
     await act(async () => document.getElementById("elsewhere")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
     expect(choices(node)).toHaveLength(0);
-    await act(async () => shareButton(node).click());
+    await act(async () => moreButton(node).click());
     expect(choices(node)).toHaveLength(2);
     await act(async () => document.getElementById("elsewhere")!.focus());
     expect(choices(node)).toHaveLength(0);

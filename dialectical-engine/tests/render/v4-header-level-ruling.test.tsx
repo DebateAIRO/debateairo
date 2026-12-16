@@ -58,7 +58,8 @@ vi.mock("@/lib/v4/mapShelf", async (original) => ({
 import { setPathname } from "next/navigation";
 import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { V4Header } from "../../apps/ui/components/v4/V4Header.js";
-import { ReportBack, ReportShare, ReportSteps } from "../../apps/ui/components/v4/V4ReportHeader.js";
+import { ReportActsRow } from "../../apps/ui/components/v4/V4ReportActs.js";
+import { ReportBack, ReportSteps } from "../../apps/ui/components/v4/V4ReportHeader.js";
 import { V4AllMaps } from "../../apps/ui/components/v4/V4AllMaps.js";
 import { V4MapShelf, allMapsHref } from "../../apps/ui/components/v4/V4MapShelf.js";
 
@@ -124,13 +125,15 @@ describe("the reading-level ruling (5 Nov): no level in any header, and no link 
     expect(chosen).toEqual([]);
   });
 
-  it("the report's side column has no level menu (the way back, Share and Print, the steps), whatever level the page holds", async () => {
+  it("the report's side column has no level menu (the way back, Share and More, the steps), whatever level the page holds", async () => {
     // The redesign (build/app/screens/22-report.js): the report's own controls are its side column's parts; the account menu
     // is the app's top bar's (components/TopBar.tsx), so the report draws no account button of its own.
     const page = await mount(
       <aside>
         <ReportBack catalog={CATALOG} href={`/debates/${MAP}`} />
-        <ReportShare catalog={CATALOG} share={[{ id: "print", label: CATALOG["v4.report.print"]!, onSelect: () => undefined }]} status={null} />
+        <ReportActsRow acts={{ pdf: "IDLE", save: () => undefined, note: null, copy: () => undefined, print: () => undefined }} pdf={false} ownPage
+          readWho={async () => ({ kind: "UNKNOWN" })} mapHref={`/debates/${MAP}`}
+          publicAddress={(ref) => `/public/debate/${ref}`} privateAddress={`/debates/${MAP}/report`} catalog={CATALOG} />
         <ReportSteps catalog={CATALOG} mapHref={`/debates/${MAP}`} />
       </aside>
     );
