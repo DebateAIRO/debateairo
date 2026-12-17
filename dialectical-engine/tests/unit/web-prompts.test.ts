@@ -48,7 +48,7 @@ import { DIG_BRIEF_SEALED_CONTRACTS, DIG_BRIEF_V2_SEALED_CONTRACTS, PANEL_PATH_S
 import { STORYTELLER_V4_CONTRACT_ID, storyContractForSources } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import {
-  INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS,
+  INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, REPORT_GRAPHIC_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS,
   PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, DIG_RESULT_REPORT_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
   REPORT_OVERALL_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
 } from "@debateai/story";
@@ -404,8 +404,10 @@ describe("the seals", () => {
       ...PATH_OUTCOME_V2_SEALED_CONTRACTS, ...PATH_REWRITE_V5_SEALED_CONTRACTS,
       // The one check on a dig of a public debate, with its proposed version.
       ...PUBLIC_DIG_CHECK_SEALED_CONTRACTS,
-      // The first debate's story v7 (no text of the short version opens with a label for its own part), last.
-      ...PATH_FINAL_V7_SEALED_CONTRACTS
+      // The first debate's story v7 (no text of the short version opens with a label for its own part).
+      ...PATH_FINAL_V7_SEALED_CONTRACTS,
+      // The report PDF's graphics, last.
+      ...REPORT_GRAPHIC_SEALED_CONTRACTS
     ];
     const sealed = engineSealedContracts();
     expect(sealed.slice(-appended.length)).toEqual(appended);
@@ -455,7 +457,8 @@ describe("the seals", () => {
       "dig.brief.v2",
       "path.outcome.v2", "path-rewrite.writer.v5", "path-rewrite.climb-writer.v1",
       "public.dig-check.v1",
-      "story.paths.v7"
+      "story.paths.v7",
+      "report.graphic.v1"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.
@@ -470,7 +473,7 @@ describe("the web steps' call sites and thinking steps", () => {
       "answer_writer", "answer_checker", "story_writer", "story_checker", "slip_fix",
       "web_planner", "web_reader", "web_pick", "web_reader_top"]);
     expect(PREVIEW_THINKING_STEPS.slice(14, 16)).toEqual(["path_rewrite_writer", "path_rewrite_checker"]);
-    expect(PREVIEW_THINKING_STEPS.slice(16)).toEqual(["dig_check", "start_step"]);
+    expect(PREVIEW_THINKING_STEPS.slice(16)).toEqual(["dig_check", "report_graphic", "start_step"]);
   });
 
   it("each web call site belongs to its step, a structure repair of one to slip_fix", () => {

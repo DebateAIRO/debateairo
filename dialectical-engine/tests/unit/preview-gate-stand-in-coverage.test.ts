@@ -16,7 +16,7 @@ import type { StartMenu } from "@debateai/contract";
 import { buildFramedPrompt, type FramedMaterialField, type PromptContract } from "@debateai/providers";
 import {
   ReportAnswerCheckReplySchema, ReportStoryCheckReplySchema, answerUpdateCallSiteKey, classifyAnswerUpdateContent, classifyPathRewriteCheckerContent, classifyPathRewriteContent,
-  classifyReportAnswerContent, classifyReportStoryContent, classifyStoryChartsContent, investigationReportCallSiteKey, pathRewriteCallSiteKey,
+  classifyReportAnswerContent, classifyReportGraphicContent, classifyReportStoryContent, classifyStoryChartsContent, investigationReportCallSiteKey, pathRewriteCallSiteKey,
   pathRewriteSuggestCallSiteKey, publicReportCallSiteKey
 } from "@debateai/story";
 // V4 start step (Task 52): the path steps after Start, read by their own readers.
@@ -187,6 +187,7 @@ const ROWS: readonly Row[] = [
   { kind: "REPORT_ANSWER_CHECK", id: "report.answer-check.v3", material: [], accept: (content) => zodIssues(ReportAnswerCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "REPORT_STORY", id: "report.story.v1", material: [], accept: (content) => issuesOf(classifyReportStoryContent(content, REPORT_INDEX)) },
   { kind: "REPORT_STORY_CHECK", id: "report.story-check.v1", material: [], accept: (content) => zodIssues(ReportStoryCheckReplySchema.safeParse(JSON.parse(content))) },
+  { kind: "REPORT_GRAPHIC", id: "report.graphic.v1", material: [], accept: (content) => issuesOf(classifyReportGraphicContent(content)) },
   { kind: "CONTRIBUTION_CHECK", id: "public.contribution-check.v1", material: [], accept: (content) => zodIssues(PublicContributionCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "DIG_CHECK", id: "public.dig-check.v1", material: [], accept: (content) => zodIssues(PublicDigCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "PUBLIC_REPORT_CHECK", id: "public.report-check.v1", material: [], accept: (content) => zodIssues(PublicReportCheckReplySchema.safeParse(JSON.parse(content))) },
@@ -286,6 +287,7 @@ const SITES: readonly (readonly [string, string, LaterGateKind | null])[] = [
   [investigationReportCallSiteKey("ANSWER_CHECK", 1), "REPORT", "REPORT_ANSWER_CHECK"],
   [investigationReportCallSiteKey("STORY", 1), "REPORT", "REPORT_STORY"],
   [investigationReportCallSiteKey("STORY_CHECK", 1), "REPORT", "REPORT_STORY_CHECK"],
+  [investigationReportCallSiteKey("GRAPHIC", 1), "REPORT", "REPORT_GRAPHIC"],
   [answerUpdateCallSiteKey("ANSWER", 1), "ANSWER_UPDATE", "REPORT_ANSWER"],
   [answerUpdateCallSiteKey("ANSWER_CHECK", 1), "ANSWER_UPDATE", "REPORT_ANSWER_CHECK"],
   [publicReportCallSiteKey("ANSWER", 1), "PUBLIC_REPORT", "REPORT_ANSWER"],

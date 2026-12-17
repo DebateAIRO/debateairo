@@ -111,7 +111,8 @@ describe.each<Mode>(["hosted", "preview"])("Task 57l, %s: a fresh runner's backg
     const settings: InvestigationCloseSettings = { ...closingSettingsOver({ store, vendors }), mapRun: runner.mapRun };
     expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
     expect(store.records[0]!.outcome).toBe("READY");
-    expect(runner.charged).toHaveLength(4);
+    // The answer, the story, a check of each, and the PDF's graphics.
+    expect(runner.charged).toHaveLength(5);
     expect(runner.charged.every(([runId, version]) => runId === ROOT && version === STAMPED)).toBe(true);
     expect(runner.versions.versionOf(ROOT)).toBe(STAMPED);
     expect(runner.journal).toEqual([]);
@@ -189,7 +190,8 @@ describe.each<Mode>(["hosted", "preview"])("Task 57o, %s: a run whose own versio
     const settings: InvestigationCloseSettings = { ...closingSettingsOver({ store, vendors }), mapRun: runner.mapRun };
     expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
     expect(store.records.map((record) => record.outcome)).toEqual(["READY"]);
-    expect(runner.charged).toHaveLength(4);
+    // The answer, the story, a check of each, and the PDF's graphics.
+    expect(runner.charged).toHaveLength(5);
     expect(runner.charged.every(([runId, version]) => runId === ROOT && version === SWITCHED_ON)).toBe(true);
     expect(runner.versions.versionOf(ROOT)).toBe(SWITCHED_ON);
     expect(runner.journal).toEqual([todayLine(ROOT)]);

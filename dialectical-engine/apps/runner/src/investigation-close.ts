@@ -1,18 +1,19 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
 import {
   INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, type InvestigationReportAnswer, type InvestigationReportPath,
-  type InvestigationReportSource, type InvestigationReportStory, type MakerLineage
+  type InvestigationReportSource, type InvestigationReportStory, type MakerLineage, type ReportGraphic
 } from "@debateai/contract";
 import type {
   InvestigationReportOutcome, InvestigationReportRecord, InvestigationReportsRead, PostgresInvestigationReportRunnerRepository,
   UnreportedClosing, WebSealed
 } from "@debateai/db";
-import { TypedDomainError, replyLanguageCheckFor, teamAlarm } from "@debateai/kernel";
+import { TypedDomainError, replyLanguageCheckFor, teamAlarm, withQuestionLanguageField } from "@debateai/kernel";
 import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import { END_STEP_CEILING_REFUSED, decideRealSpendEnvelope } from "@debateai/budget";
 import {
-  REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, REPORT_STORY_PROSE, investigationReportFailureCode, notCheckedCodeOf, writeInvestigationReport,
+  REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, REPORT_GRAPHIC_PROSE, REPORT_STORY_PROSE, decodedReportGraphics, investigationReportCallSiteKey, investigationReportFailureCode, notCheckedCodeOf,
+  readReportGraphics, reportGraphicRequest, writeInvestigationReport,
   type ReportAnswerDraft, type ReportSite, type ReportStepWritten, type ReportStoryDraft, type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
@@ -41,6 +42,7 @@ import { lateReportStepOf, lateWorkRepeatEnds, lateWorkRetriable, type LateRepor
  *     `writeInvestigationReport`: at most 2 rounds each, Free's slim report 1 each (F1), output caps 16K / 80K (F3), one
  *     fence and canary for the whole closing (F5: a step's later rounds read its first round's system text and material
  *     from the vendor's cache; owner Q3's new fence per revision is set aside inside a closing, the owner's later answer);
+ *     On a private debate one more call, sent once, picks and fills the PDF's graphics (design 2026-12-17); it can never cost the report;
  *  4. it stores ONE row (0136's identity.record_investigation_report_version), its text sealed under the ROOT run's key,
  *     with the newest rewrite it covered (so the map's "paths changed since your report" counts only later rewrites), the
  *     dossier's fingerprint and ladder step, the rounds, lineages and cost. The same call marks the closing written
@@ -101,6 +103,8 @@ export type InvestigationReportContent = Readonly<{
   /** The tree of paths as it stood (decision 17, the PDF): the version stays as written whatever is erased later. */
   paths: readonly InvestigationReportPath[];
   shortened: boolean;
+  /** The PDF's graphics (design 2026-12-17), a private debate's report only; absent: none fitted, or its one call gave nothing. */
+  graphics?: readonly ReportGraphic[];
   /**
    * A report on a public debate only: what its page shows about the report's own limits, kept with it so the page's copy can say them to
    * every reader. `state`: whether the last check left a reservation. `web_checked`: whether the debate it was written over rests on any page
@@ -482,7 +486,8 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     if (decision === null || decision.kind === "WOULD_CROSS") {
       const reason = decision === null ? "NO_RESERVE" : decision.reason;
       log("INVESTIGATION_REPORT_CEILING", { runId: root, callSiteKey, spentMicros: spent, projectedMicros: projected, reserve, reason });
-      teamAlarm(END_STEP_CEILING_REFUSED, { code: INVESTIGATION_REPORT_CEILING_CODE, reason, ceiling: payer.free ? "FREE_RESERVE" : "PAID_RESERVE",
+      // The PDF's graphics are an extra: refusing them costs the person nothing the team must look at.
+      if (callSiteKey !== investigationReportCallSiteKey("GRAPHIC", 1)) teamAlarm(END_STEP_CEILING_REFUSED, { code: INVESTIGATION_REPORT_CEILING_CODE, reason, ceiling: payer.free ? "FREE_RESERVE" : "PAID_RESERVE",
         runId: root, reportId, callSiteKey, spentMicros: spent, projectedMicros: projected, ceilingMicros: reserve });
       throw new TypedDomainError(INVESTIGATION_REPORT_CEILING_CODE, "The closing keeps to its plan's reserve");
     }
@@ -516,6 +521,37 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     checkerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_CHECKER_PROSE),
     log: (event, detail) => log(event, { runId: root, ...detail })
   });
+  /**
+   * The PDF's graphics (design 2026-12-17): one call to the report's writer over the finished texts, then code's checks. Nothing it does can
+   * cost the report: a refused, failed or unreadable call is logged and the version stands with no graphic. A public debate's report has
+   * none: the release that must stay a way back reads the page's copy strictly (tests/unit/way-back-release-reads-public-copies.test.ts).
+   */
+  const graphicsOf = async (): Promise<Readonly<{ drawn: readonly ReportGraphic[]; artifactRefs: readonly string[] }>> => {
+    const step = written.answer.outcome;
+    const told = written.story?.outcome;
+    if (settings.publicReport !== undefined || step.outcome === "FAILED") return { drawn: [], artifactRefs: [] };
+    const storyBody = told === undefined || told.outcome === "FAILED" ? null : told.body;
+    const texts = [...(storyBody === null ? [] : [storyBody.short_answer]), ...step.body.segments.map((segment) => segment.text),
+      ...(storyBody === null ? [] : [storyBody.what_would_change, ...storyBody.still_open])];
+    try {
+      const material = withQuestionLanguageField([
+        { name: "question", content: read.questionLine },
+        ...(storyBody === null ? [] : [{ name: "short_answer", content: storyBody.short_answer }]),
+        { name: "answer", content: step.body.segments.map((segment) => segment.text).join("\n\n") },
+        ...(storyBody === null ? [] : [{ name: "would_change", content: storyBody.what_would_change }]),
+        ...(storyBody === null || storyBody.still_open.length === 0 ? [] : [{ name: "still_open", content: storyBody.still_open.join("\n") }])
+      ], language);
+      const result = await send(writer, reportGraphicRequest({ runId: root, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(),
+        providerRef: writer.providerRef, material, guard: investigationReportGuard }));
+      const reading = readReportGraphics(decodedReportGraphics(result.content), texts, read.questionLine, replyLanguageCheckFor(read.questionLine, language, REPORT_GRAPHIC_PROSE));
+      log("INVESTIGATION_REPORT_GRAPHICS", { runId: root, drawn: reading.graphics.map((graphic) => graphic.kind), leftOut: reading.dropped });
+      return { drawn: reading.graphics, artifactRefs: [result.rawArtifactRef] };
+    } catch (error) {
+      log("INVESTIGATION_REPORT_GRAPHICS_FAILED", { runId: root, code: codeOf(error) });
+      return { drawn: [], artifactRefs: [] };
+    }
+  };
+  const graphics = await graphicsOf();
   const spentMicros = await spentOf(settings, root, log);
   const answer = written.answer.outcome;
   if (answer.outcome === "FAILED") {
@@ -580,6 +616,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
       return bare.success ? [bare.data] : [];
     }),
     shortened: dossier.ladderStep > 1,
+    ...(graphics.drawn.length === 0 ? {} : { graphics: graphics.drawn }),
     ...(settings.publicReport === undefined ? {} : { state: answer.outcome, web_checked: dossier.sources.length > 0 })
   }));
   const sealed = await settings.seal(root, reportId, content);
@@ -598,7 +635,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     answerRounds: written.answer.rounds.length, storyRounds: written.story?.rounds.length ?? 0,
     writerLineage: lineageRecord(servedAnswer.writer.lineage),
     checkerLineage: servedAnswer.checker === null ? null : lineageRecord(servedAnswer.checker.lineage),
-    artifactRefs: Object.freeze([...askRefs, ...rounds.flatMap((round) => [round.writer.artifactRef, ...(round.checker === null ? [] : [round.checker.artifactRef])])].slice(0, 64)),
+    artifactRefs: Object.freeze([...askRefs, ...rounds.flatMap((round) => [round.writer.artifactRef, ...(round.checker === null ? [] : [round.checker.artifactRef])]), ...graphics.artifactRefs].slice(0, 64)),
     spentMicros: Math.min(spentMicros, 100_000_000),
     content: sealed
   }) };
