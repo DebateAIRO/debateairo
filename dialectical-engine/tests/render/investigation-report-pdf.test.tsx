@@ -1,6 +1,6 @@
 import { inflateSync } from "node:zlib";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, InvestigationReportVersionSchema, type Answer, type InvestigationReports, type RunTotals, type Session } from "@debateai/contract";
+import { ContractHttpError, InvestigationReportVersionSchema, REPORT_GRAPHIC_KIND_NAMES, type Answer, type InvestigationReports, type ReportGraphic, type ReportGraphicKind, type RunTotals, type Session } from "@debateai/contract";
 import { GET, HEAD } from "../../apps/ui/app/debates/[id]/report/pdf/route.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
@@ -110,6 +110,56 @@ describe("the report's PDF, in every script the report prints", () => {
     const catalogs = { locale: "ar", publicCatalog: {}, composeCatalog: {}, metadataCatalog: {} } as unknown as ReportCatalogs;
     await expect(renderInvestigationReportPdf({ question: "هل نحتاج إلى رصيف ثانٍ؟", version: versionWith(SCRIPTS[0]), catalogs }))
       .rejects.toThrow("REPORT_LOCALE_UNSUPPORTED");
+  });
+});
+
+/** One graphic of every kind, all of its words `word`'s, with a mark to find each by. */
+function graphicOf(kind: ReportGraphicKind, word: string): ReportGraphic {
+  const name = (at: number) => `${word} ${String(at)}`;
+  const figures = (entries: ReportGraphic["entries"]): ReportGraphic => ({ kind, title: `${word} ${kind}`, measure: `${word} 2025`, entries, caution: `${word} !` });
+  const sides = (heads: string[]): ReportGraphic => ({ kind, title: `${word} ${kind}`, heads, entries: [{ name: name(1), text: word, side: 1 }, { name: name(2), side: 2 }, { name: name(3), side: 2 }],
+    ...(kind === "two_sides" ? { result: word } : {}) });
+  const listed = (more: Partial<ReportGraphic> = {}): ReportGraphic => ({ kind, title: `${word} ${kind}`, entries: [{ name: name(1), text: word }, { name: name(2) }, { name: name(3), text: word }], ...more });
+  switch (kind) {
+    case "key_number": return figures([{ name: name(1), number: "≈ 900", value: 900 }]);
+    case "range": return figures([{ name: name(1), number: "60–75%", value: 60, value_to: 75 }, { name: name(2), number: "90–98%", value: 90, value_to: 98 }]);
+    case "people": return figures([{ name: name(1), number: "1 in 10", value: 1, value_to: 10 }]);
+    case "parts": return figures([{ name: name(1), number: "60%", value: 60 }, { name: name(2), number: "25%", value: 25 }, { name: name(3), number: "15%", value: 15 }]);
+    case "bars": case "trend": return figures([{ name: "2015", number: "81", value: 81 }, { name: "2020", number: "34", value: 34 }, { name: "2025", number: "88", value: 88 }]);
+    case "change": return { ...figures([{ name: name(1), number: "120", value: 120, number_to: "74", value_to: 74 }]), heads: [name(4), name(5)] };
+    case "options": return { kind, title: `${word} ${kind}`, heads: [name(4), name(5)], entries: [{ name: name(1), cells: [word, word] }, { name: name(2), cells: [null, word] }], result: word };
+    case "two_sides": case "known": case "outlook": return sides([name(4), name(5)]);
+    case "claims": return { kind, title: `${word} ${kind}`, entries: [{ name: name(1), text: word, side: 1 }, { name: name(2), text: word, side: 2 }, { name: name(3), text: word, side: 3 }], result: word };
+    case "ranking": case "causes": return listed({ result: word });
+    case "fork": return { kind, title: `${word} ${kind}`, entries: [{ name: name(1), text: word }, { name: name(2), text: word }] };
+    case "steps": case "checklist": case "timeline": case "chain": return listed();
+  }
+}
+
+describe("the report's graphics (design 2026-12-17)", () => {
+  const words = { answer: "The whole debate points to rush hour.", path: "Partly: it helps at rush hour.", note: "Winter ridership falls." };
+
+  it.each([["en", "Pier"], ["he", "מזח"], ["hi", "घाट"], ["ja", "桟橋"]] as const)("%s: every kind draws, each word in the page's own letters", async (locale, word) => {
+    const catalogs = await catalogsOf(locale);
+    const kinds = [...REPORT_GRAPHIC_KIND_NAMES];
+    for (let at = 0; at < kinds.length; at += 2) {
+      const graphics = kinds.slice(at, at + 2).map((kind) => graphicOf(kind, word));
+      const version = versionWith({ answer: word, path: word, note: word }, { graphics });
+      const pdf = await renderInvestigationReportPdf({ question: word, version, catalogs });
+      expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000"), kinds.slice(at, at + 2).join()).toEqual([]);
+      // Two graphics never blow a page up: the same report without them is at most two pages shorter.
+      const bare = await renderInvestigationReportPdf({ question: word, version: versionWith({ answer: word, path: word, note: word }), catalogs });
+      const pages = (made: Buffer) => made.toString("latin1").match(/\/Type \/Page\b/gu)!.length;
+      expect(pages(pdf) - pages(bare)).toBeLessThanOrEqual(2);
+    }
+  }, 240_000);
+
+  it("the model carries what the version serves, and none when there is none", async () => {
+    const catalogs = await catalogsOf("en");
+    const graphics = [graphicOf("fork", "Pier"), graphicOf("bars", "Pier")];
+    const model = (over: Partial<FinishedInvestigationReport>) => buildInvestigationReportPdfModel({ question: "Pier?", version: versionWith(words, over), catalogs }).graphics;
+    expect(model({ graphics })).toEqual(graphics);
+    expect(model({})).toEqual([]);
   });
 });
 

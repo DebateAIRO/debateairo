@@ -439,6 +439,7 @@ export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatme
   "INVESTIGATION_REPORT:ANSWER_CHECK": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
   "INVESTIGATION_REPORT:STORY": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
   "INVESTIGATION_REPORT:STORY_CHECK": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
+  "INVESTIGATION_REPORT:GRAPHIC": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
   "CONTRIBUTION_CHECK": { leftOut: NO_CALL },
   "CONTRIBUTION_CHECK:CHECKER": { leftOut: "the check of a dig on someone else's public debate, which the ask does not plan: one call, left to the high figure" },
   "PUBLIC_REPORT": { leftOut: "a report asked on a public debate: its own step, charged under its own source" },

@@ -21,7 +21,7 @@ describe("the thinking-level table", () => {
   it("names the eighteen steps", () => {
     expect(PREVIEW_THINKING_STEPS).toEqual(["opening", "pros_cons", "cross_exchange", "judge_panel", "reviewer",
       "answer_writer", "answer_checker", "story_writer", "story_checker", "slip_fix",
-      "web_planner", "web_reader", "web_pick", "web_reader_top", "path_rewrite_writer", "path_rewrite_checker", "dig_check", "start_step"]);
+      "web_planner", "web_reader", "web_pick", "web_reader_top", "path_rewrite_writer", "path_rewrite_checker", "dig_check", "report_graphic", "start_step"]);
   });
   it("parses a valid table", () => {
     expect(parsePreviewThinkingLevels({ [QWEN]: { level: "low", steps: { story_writer: "medium" } }, [HAIKU]: { level: "medium" } }))

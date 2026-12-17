@@ -676,21 +676,22 @@ export const DIG_RESULT_REPORT_SEALED_CONTRACTS: readonly PromptContract[] = Obj
 
 /* ----------------------------------------------------------------- the call sites */
 
-export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK";
+/** GRAPHIC (report-graphics.ts): the one call after the story, round 1 only, on a private debate's report only. */
+export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK" | "GRAPHIC";
 /**
  * `INVESTIGATION_REPORT:{site}:{round}` on the story lane, rounds 1 to 4 (two rounds, then the backup writer's two): the
  * writers are SYNTHESIZER calls, the checkers EVALUATOR calls. Every call names the investigation's ROOT run; its money is
  * spend source INVESTIGATION_REPORT, never walled (packages/budget `investigationReportSeam`).
  */
-export const INVESTIGATION_REPORT_CALL_SITE = /^INVESTIGATION_REPORT:(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):([1-4])$/u;
+export const INVESTIGATION_REPORT_CALL_SITE = /^INVESTIGATION_REPORT:(?:(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):([1-4])|(GRAPHIC):1)$/u;
 export const INVESTIGATION_REPORT_CALL_SITE_PREFIX = "INVESTIGATION_REPORT:";
 export const INVESTIGATION_REPORT_LAST_ROUND = 4 as const;
 const REPORT_SITE_ROLES = Object.freeze({
-  ANSWER: "SYNTHESIZER", ANSWER_ASKED: "SYNTHESIZER", ANSWER_CHECK: "EVALUATOR", STORY: "SYNTHESIZER", STORY_CHECK: "EVALUATOR"
+  ANSWER: "SYNTHESIZER", ANSWER_ASKED: "SYNTHESIZER", ANSWER_CHECK: "EVALUATOR", STORY: "SYNTHESIZER", STORY_CHECK: "EVALUATOR", GRAPHIC: "SYNTHESIZER"
 } as const);
 /** The owner's thinking-table step each site runs at (packages/providers preview-thinking.ts). */
 export const INVESTIGATION_REPORT_THINKING_STEPS = Object.freeze({
-  ANSWER: "answer_writer", ANSWER_ASKED: "answer_writer", ANSWER_CHECK: "answer_checker", STORY: "story_writer", STORY_CHECK: "story_checker"
+  ANSWER: "answer_writer", ANSWER_ASKED: "answer_writer", ANSWER_CHECK: "answer_checker", STORY: "story_writer", STORY_CHECK: "story_checker", GRAPHIC: "report_graphic"
 } as const);
 
 /**
@@ -730,7 +731,7 @@ export function publicReportCallSiteKey(site: ReportSite, round: number): string
 }
 
 export function investigationReportCallSiteKey(site: ReportSite, round: number): string {
-  if (!Number.isInteger(round) || round < 1 || round > INVESTIGATION_REPORT_LAST_ROUND) {
+  if (!Number.isInteger(round) || round < 1 || round > (site === "GRAPHIC" ? 1 : INVESTIGATION_REPORT_LAST_ROUND)) {
     throw new TypedDomainError("INVESTIGATION_REPORT_ROUND_INVALID", "A report round is 1 to 4");
   }
   return `${INVESTIGATION_REPORT_CALL_SITE_PREFIX}${site}:${String(round)}`;
@@ -740,7 +741,7 @@ export function investigationReportCallSiteKey(site: ReportSite, round: number):
 export function investigationReportCallSiteRole(callSiteKey: string): "SYNTHESIZER" | "EVALUATOR" | null {
   return readWithBackupCheckerKey(callSiteKey, (key) => {
     const site = INVESTIGATION_REPORT_CALL_SITE.exec(key);
-    return site === null ? null : REPORT_SITE_ROLES[site[1] as ReportSite];
+    return site === null ? null : REPORT_SITE_ROLES[(site[1] ?? site[3]) as ReportSite];
   }, (role) => role === "EVALUATOR");
 }
 

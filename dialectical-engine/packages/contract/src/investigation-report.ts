@@ -140,6 +140,86 @@ export const InvestigationReportPathSchema = z.object({
 });
 export type InvestigationReportPath = z.infer<typeof InvestigationReportPathSchema>;
 
+/**
+ * THE REPORT'S GRAPHICS (design 2026-12-17). The kinds, sorted by what the reader is asking. `entries`: how many; `heads`: how many
+ * headings (the two columns' names, or the options of a table; null: none); `figures`: how many numbers each entry's figure states;
+ * `result`: whether the graphic must also say the overall result in words.
+ */
+export const REPORT_GRAPHIC_GROUPS = Object.freeze(["HOW_MUCH", "HOW_IT_CHANGED", "WHICH_ONE", "IT_DEPENDS", "WHAT_TO_DO", "WHAT_IS_KNOWN", "WHY_AND_NEXT"] as const);
+export type ReportGraphicGroup = typeof REPORT_GRAPHIC_GROUPS[number];
+type GraphicRule = Readonly<{ group: ReportGraphicGroup; entries: readonly [number, number]; heads: readonly [number, number] | null;
+  figures: "ONE" | "RANGE" | "SHARE" | "PAIR" | null; result: boolean }>;
+export const REPORT_GRAPHIC_KINDS = Object.freeze({
+  key_number: { group: "HOW_MUCH", entries: [1, 1], heads: null, figures: "ONE", result: false },
+  bars: { group: "HOW_MUCH", entries: [2, 6], heads: null, figures: "ONE", result: false },
+  range: { group: "HOW_MUCH", entries: [1, 5], heads: null, figures: "RANGE", result: false },
+  people: { group: "HOW_MUCH", entries: [1, 2], heads: null, figures: "SHARE", result: false },
+  parts: { group: "HOW_MUCH", entries: [2, 5], heads: null, figures: "ONE", result: false },
+  trend: { group: "HOW_IT_CHANGED", entries: [3, 8], heads: null, figures: "ONE", result: false },
+  change: { group: "HOW_IT_CHANGED", entries: [1, 3], heads: [2, 2], figures: "PAIR", result: false },
+  options: { group: "WHICH_ONE", entries: [2, 5], heads: [2, 4], figures: null, result: true },
+  ranking: { group: "WHICH_ONE", entries: [3, 6], heads: null, figures: null, result: true },
+  two_sides: { group: "WHICH_ONE", entries: [2, 6], heads: [2, 2], figures: null, result: true },
+  fork: { group: "IT_DEPENDS", entries: [2, 4], heads: null, figures: null, result: false },
+  steps: { group: "WHAT_TO_DO", entries: [3, 6], heads: null, figures: null, result: false },
+  checklist: { group: "WHAT_TO_DO", entries: [3, 6], heads: null, figures: null, result: false },
+  timeline: { group: "WHAT_TO_DO", entries: [3, 6], heads: null, figures: null, result: false },
+  known: { group: "WHAT_IS_KNOWN", entries: [2, 6], heads: [2, 2], figures: null, result: false },
+  claims: { group: "WHAT_IS_KNOWN", entries: [1, 5], heads: null, figures: null, result: true },
+  causes: { group: "WHY_AND_NEXT", entries: [2, 5], heads: null, figures: null, result: true },
+  chain: { group: "WHY_AND_NEXT", entries: [3, 5], heads: null, figures: null, result: false },
+  outlook: { group: "WHY_AND_NEXT", entries: [2, 6], heads: [2, 2], figures: null, result: false }
+} as const satisfies Record<string, GraphicRule>);
+export type ReportGraphicKind = keyof typeof REPORT_GRAPHIC_KINDS;
+export const REPORT_GRAPHIC_KIND_NAMES = Object.freeze(Object.keys(REPORT_GRAPHIC_KINDS)) as unknown as readonly [ReportGraphicKind, ...ReportGraphicKind[]];
+/** The kinds whose entries stand in one of two columns (`side` 1 or 2). */
+export const REPORT_GRAPHIC_COLUMN_KINDS: ReadonlySet<ReportGraphicKind> = new Set(["two_sides", "known", "outlook"]);
+
+/** The longest text of each part, in characters: what fits the drawing in the languages with the longest words. */
+export const REPORT_GRAPHIC_LIMITS = Object.freeze({ graphicsMax: 2, title: 130, measure: 160, head: 48, name: 80, text: 170, cell: 80, number: 44, result: 220, caution: 260 });
+
+const graphicText = (max: number) => z.string().trim().min(1).max(max);
+/** One entry: a bar, a step, a case, a row. Its numbers are read by code from the figure the text states, never given by an AI. */
+export const ReportGraphicEntrySchema = z.object({
+  name: graphicText(REPORT_GRAPHIC_LIMITS.name),
+  text: graphicText(REPORT_GRAPHIC_LIMITS.text).optional(),
+  /** The figure as it is printed ("≈25%"), and for a before-and-after pair the second one. */
+  number: graphicText(REPORT_GRAPHIC_LIMITS.number).optional(),
+  number_to: graphicText(REPORT_GRAPHIC_LIMITS.number).optional(),
+  value: z.number().finite().optional(),
+  /** The high end of a range, the "after" of a pair, or the "out of" of a share. */
+  value_to: z.number().finite().optional(),
+  /** The column (1 or 2); for a claim 1 holds, 2 holds in part, 3 does not hold. */
+  side: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  /** A table row's cells, one per option; null: the text does not say. */
+  cells: z.array(graphicText(REPORT_GRAPHIC_LIMITS.cell).nullable()).min(2).max(4).optional()
+}).strict();
+export type ReportGraphicEntry = z.infer<typeof ReportGraphicEntrySchema>;
+
+export const ReportGraphicSchema = z.object({
+  kind: z.enum(REPORT_GRAPHIC_KIND_NAMES),
+  title: graphicText(REPORT_GRAPHIC_LIMITS.title),
+  measure: graphicText(REPORT_GRAPHIC_LIMITS.measure).optional(),
+  heads: z.array(graphicText(REPORT_GRAPHIC_LIMITS.head)).min(2).max(4).optional(),
+  entries: z.array(ReportGraphicEntrySchema).min(1).max(8),
+  result: graphicText(REPORT_GRAPHIC_LIMITS.result).optional(),
+  caution: graphicText(REPORT_GRAPHIC_LIMITS.caution).optional()
+}).strict().superRefine((graphic, context) => {
+  const rule: GraphicRule = REPORT_GRAPHIC_KINDS[graphic.kind];
+  const refuse = (message: string) => context.addIssue({ code: "custom", message });
+  if (graphic.entries.length < rule.entries[0] || graphic.entries.length > rule.entries[1]) refuse("entries");
+  const heads = graphic.heads?.length ?? 0;
+  if (rule.heads === null ? heads !== 0 : heads < rule.heads[0] || heads > rule.heads[1]) refuse("heads");
+  if (rule.result && graphic.result === undefined) refuse("result");
+  if (rule.figures !== null && graphic.entries.some((entry) => entry.number === undefined || entry.value === undefined
+    || (rule.figures !== "ONE" && entry.value_to === undefined) || (rule.figures === "PAIR" && entry.number_to === undefined))) refuse("figures");
+  if (graphic.kind === "options" && graphic.entries.some((entry) => entry.cells?.length !== heads)) refuse("cells");
+  if (REPORT_GRAPHIC_COLUMN_KINDS.has(graphic.kind) && ([1, 2] as const).some((side) => !graphic.entries.some((entry) => entry.side === side))) refuse("sides");
+  if (graphic.kind === "claims" && graphic.entries.some((entry) => entry.side === undefined)) refuse("sides");
+});
+export type ReportGraphic = z.infer<typeof ReportGraphicSchema>;
+export const ReportGraphicsSchema = z.array(ReportGraphicSchema).min(1).max(REPORT_GRAPHIC_LIMITS.graphicsMax);
+
 const VersionBase = {
   report_version: z.number().int().positive(),
   closed_at: z.iso.datetime()
@@ -168,7 +248,9 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
      * Migration 0260: the answer was served with no check, its checker never asked (then the state is READY_WITH_RESERVATION): the page and
      * the PDF say "A second AI could not check this answer." in place of the reservation line. Absent: checked, or an older server.
      */
-    answer_not_checked: z.literal(true).optional()
+    answer_not_checked: z.literal(true).optional(),
+    /** The graphics the PDF draws (design 2026-12-17), served on the current version only. Absent: none was drawn, or an older server. */
+    graphics: ReportGraphicsSchema.optional()
   }).strict();
 }
 

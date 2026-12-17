@@ -1,4 +1,4 @@
-import type { InvestigationReportVersion, RunTotals } from "@debateai/contract";
+import type { InvestigationReportVersion, ReportGraphic, RunTotals } from "@debateai/contract";
 import { formatDate, formatNumber, t } from "../i18n/translate.js";
 import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
@@ -60,6 +60,8 @@ export type InvestigationReportPdfModel = Readonly<{
    * (migration 0259: its checker could never be asked); null otherwise.
    */
   pointsTo: Readonly<{ title: string; lead: string | null; storyNotChecked: string | null; paragraphs: readonly string[]; reservation: string | null }>;
+  /** The graphics (design 2026-12-17): the first under the short answer, the second after the answer's paragraphs. Empty: none. */
+  graphics: readonly ReportGraphic[];
   /** What went into the answer, the debate and its digs counted together, under the short answer; null: no line. */
   totals: string | null;
   wouldChange: Readonly<{ title: string; text: string }> | null;
@@ -151,6 +153,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
       reservation: version.answer_not_checked === true ? t(publicCatalog, "public.answer.notChecked")
         : version.state === "READY_WITH_RESERVATION" ? t(publicCatalog, "public.story.reservation") : null
     }),
+    graphics: Object.freeze([...(version.graphics ?? [])]),
     totals: catalogs.totalsCatalog === undefined ? null : totalsLine(input.totals, catalogs.totalsCatalog, locale),
     wouldChange: story === null ? null : Object.freeze({ title: t(publicCatalog, "public.story.changeLead"), text: story.what_would_change }),
     paths: paths.length === 0 ? null : Object.freeze({

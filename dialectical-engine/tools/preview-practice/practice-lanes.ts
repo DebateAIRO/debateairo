@@ -126,6 +126,7 @@ import {
   PathRewriteReplySchema,
   PathRewriteReplyV4Schema,
   ReportAnswerCheckReplySchema,
+  ReportGraphicReplySchema,
   ReportStoryCheckReplySchema,
   ReportStoryReplySchema,
   ReportWriterReplySchema,
@@ -627,6 +628,8 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   const outcome = /^PATH_OUTCOME:(WRITER|CHECKER):/u.exec(site);
   if (outcome !== null) return outcome[1] === "WRITER" ? PathOutcomeReplySchema : PathOutcomeCheckerReplySchema;
   const report = /^(?:INVESTIGATION_REPORT|ANSWER_UPDATE|PUBLIC_REPORT):(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):/u.exec(site);
+  // The report's graphics (report.graphic.v1): the outer shape; what each graphic says is read by code at the call.
+  if (site.startsWith("INVESTIGATION_REPORT:GRAPHIC:")) return ReportGraphicReplySchema;
   if (report !== null) {
     // A main-answer update's writer says what moved beside the answer (answer-update v1); an update stored before it, the report's form.
     const writer = site.startsWith("ANSWER_UPDATE:") ? z.union([AnswerUpdateWriterReplySchema, ReportWriterReplySchema]) : ReportWriterReplySchema;

@@ -646,15 +646,15 @@ describe("seven full paths in \"中\"", () => {
       });
     for (const version of [1, 2]) expect(await closeInvestigation(reportSettingsOf(gateway, store, true), closingOf(version))).toBe("RECORDED");
     const step = (writer: string) => [writer, "report.answer-check.v5", writer, "report.answer-check.v5",
-      "report.story.v3", "report.story-check.v3", "report.story.v3", "report.story-check.v3"];
+      "report.story.v3", "report.story-check.v3", "report.story.v3", "report.story-check.v3", "report.graphic.v1"];
     expect(callsOf(requests).map(([, , contractId]) => contractId)).toEqual([...step("report.answer.v6"), ...step("report.answer.later.v6")]);
     expect(store.records.map((record) => [record.reportVersion, record.outcome, record.storyOutcome, record.answerRounds, record.storyRounds]))
       .toEqual([[1, "READY", "READY", 2, 2], [2, "READY", "READY", 2, 2]]);
     // Review of Task 50c: each version's goal writer read the largest material the line allows (the dossier cut down the ladder to fit).
     const v1Writer = frameOf(requests[0]!.packet).fields.map((entry) => [entry.name, entry.content]);
     expect(v1Writer).toEqual(dossierOf(SEVEN_INPUT).material.answerWriter.map((entry) => [entry.name, entry.content]));
-    for (const at of [0, 8]) expect(frameOf(requests[at]!.packet).fields.map((entry) => entry.name), String(at)).toContain("left_out");
-    expect(sent.length).toBeGreaterThanOrEqual(16);
+    for (const at of [0, 9]) expect(frameOf(requests[at]!.packet).fields.map((entry) => entry.name), String(at)).toContain("left_out");
+    expect(sent.length).toBeGreaterThanOrEqual(18);
     for (const one of sent) expect(pathRewriteBodyBytes(one.packet), one.key).toBeLessThanOrEqual(LINE);
   });
 

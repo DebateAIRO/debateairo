@@ -11,7 +11,7 @@ import {
   DIG_RESULT_REPORT_SEALED_CONTRACTS, INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS,
   PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS,
   PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
-  REPORT_OVERALL_SEALED_CONTRACTS
+  REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_OVERALL_SEALED_CONTRACTS
 } from "@debateai/story";
 import { EVALUATOR_SOURCES_SEALED_CONTRACTS } from "./answer-checker-sources.js";
 
@@ -148,7 +148,9 @@ export function engineSealedContracts(): readonly PromptContract[] {
     ...PUBLIC_DIG_CHECK_SEALED_CONTRACTS,
     // The first debate's story v7: version 6's words and the sentence that no text of the short version opens with a label for its own
     // part (the page shows each part under its own heading). Its check stays version 6's; the v6 storyteller stays sealed, unused.
-    ...PATH_FINAL_V7_SEALED_CONTRACTS
+    ...PATH_FINAL_V7_SEALED_CONTRACTS,
+    // The report PDF's graphics (design 2026-12-17; a draft wording, the owner's): one call that picks and fills them from the finished answer.
+    ...REPORT_GRAPHIC_SEALED_CONTRACTS
   ]);
 }
 

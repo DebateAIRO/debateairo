@@ -197,6 +197,7 @@ export * from "./path-rewrite.js";
 export * from "./dig-result-text.js";
 // W5-1: the final report over an investigation.
 export * from "./investigation-report.js";
+export * from "./report-graphics.js";
 export * from "./plain-words.js";
 // V4 start step, Task 51: story v5, one entry per path (drafts, sealed at Task 92).
 export * from "./path-final.js";

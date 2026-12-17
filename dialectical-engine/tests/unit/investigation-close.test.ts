@@ -94,6 +94,48 @@ describe("W5-1 Write my report: the closing", () => {
     expect(content.web_checked).toBe(true);
   });
 
+  describe("the PDF's graphics: one call after the story, on a private debate's report only", () => {
+    /** A fork that rests on the world's answer, word for word. */
+    const fork = (): string => JSON.stringify({ graphics: [{ kind: "fork", title: "It turns on the season", entries: [
+      { name: "At rush hour", text: "Build the pier.", quote: "Build the pier for rush hour" },
+      { name: "In winter", text: "Expect it half empty.", quote: "expect it half empty from November" }] }, { kind: "pie" }] });
+    const written = async (over: Parameters<typeof team>[0], publicReport = false) => {
+      const store = memoryReports();
+      const vendors = team(over);
+      const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+      const settings = settingsOver({ store, vendors, logged });
+      expect(await closeInvestigation(publicReport ? { ...settings, publicReport: { callSiteOf: (site: string, round: number) => `PUBLIC_REPORT:${site}:${round}` } } : settings, closingOf()))
+        .toBe("RECORDED");
+      return { vendors, logged, record: store.records[0]!, content: store.contents.get(store.records[0]!.reportId) as InvestigationReportContent };
+    };
+
+    it("is asked once, over the finished texts and nothing else; what passes the checks is stored, its artifact with the report's", async () => {
+      const { vendors, logged, record, content } = await written({ graphic: fork });
+      expect(vendors.haiku.graphicRequests).toHaveLength(1);
+      const request = vendors.haiku.graphicRequests[0]!;
+      expect(request).toMatchObject({ callSiteKey: "INVESTIGATION_REPORT:GRAPHIC:1", role: "SYNTHESIZER", lane: "story", bound: { maxAttempts: 1 }, contractHash: engineContractHash() });
+      expect(contractOf(request.packet)).toBe("report.graphic.v1");
+      expect([...fieldsOf(request.packet).keys()]).toEqual(["question", "short_answer", "answer", "would_change", "still_open"]);
+      expect(content.graphics).toEqual([{ kind: "fork", title: "It turns on the season", entries: [{ name: "At rush hour", text: "Build the pier." }, { name: "In winter", text: "Expect it half empty." }] }]);
+      expect(record.artifactRefs).toContain("artifact-haiku-graphic".replace("haiku", MODELS.haiku));
+      expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_GRAPHICS").map((entry) => entry.detail)).toEqual([{ runId: ROOT, drawn: ["fork"], leftOut: ["GRAPHIC_SHAPE"] }]);
+    });
+
+    it.each([["none fits", (): string => "{\"graphics\":[]}"], ["no JSON", (): string => "I would draw a pie."],
+      ["the AI fails", (): string => { throw new ProviderCallFailedError(new Error("socket hang up"), 1, "FAILED", "ledger:dead"); }]] as const)("%s: the report is written as it is", async (_why, graphic) => {
+      const { record, content, vendors } = await written({ graphic });
+      expect(vendors.haiku.graphicRequests).toHaveLength(1);
+      expect(record).toMatchObject({ outcome: "READY", storyOutcome: "READY", failureCode: null });
+      expect("graphics" in content).toBe(false);
+    });
+
+    it("a public debate's report never asks: the page's copy is read strictly by the release that must stay a way back", async () => {
+      const { vendors, content } = await written({ graphic: fork }, true);
+      expect(vendors.haiku.graphicRequests).toEqual([]);
+      expect("graphics" in content).toBe(false);
+    });
+  });
+
   it("each site runs at the owner's final-step thinking row", () => {
     expect(["ANSWER", "ANSWER_CHECK", "STORY", "STORY_CHECK"].map((site) =>
       previewThinkingStepOf({ callSiteKey: `INVESTIGATION_REPORT:${site}:1`, lane: "story" }))).toEqual(["answer_writer", "answer_checker", "story_writer", "story_checker"]);
@@ -108,14 +150,14 @@ describe("W5-1 Write my report: the closing", () => {
     // everything (every slice twenty-three more); then the three grouped panel contracts, last (three more); then the dig brief, last (one more);
     // then what a dig gives back, last (nine more: the rewrite's v4 pair, the update's four writers and its check, the story v3 pair).
     // Then the dig brief v2 (one more). Then the three writers whose form says the code's rules (three more). Then the one check on a dig
-    // of a public debate, last (one more). Then the first debate's story v7, last (one more).
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-87, -82)).toEqual(["report.answer.v1", "report.answer.later.v1", "report.answer-check.v1",
+    // of a public debate, last (one more). Then the first debate's story v7, last (one more). Then the report's graphics, last (one more).
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-88, -83)).toEqual(["report.answer.v1", "report.answer.later.v1", "report.answer-check.v1",
       "report.story.v1", "report.story-check.v1"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-79, -76)).toEqual(["report.answer.v2", "report.answer.later.v2", "report.answer-check.v2"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-69, -66)).toEqual(["report.answer.v3", "report.answer.later.v3", "report.answer-check.v3"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-66, -64)).toEqual(["report.answer.v4", "report.answer.later.v4"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-64, -61)).toEqual(["report.answer.v5", "report.answer.later.v5", "report.answer-check.v4"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-8, -6)).toEqual(["report.story.v3", "report.story-check.v3"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-80, -77)).toEqual(["report.answer.v2", "report.answer.later.v2", "report.answer-check.v2"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-70, -67)).toEqual(["report.answer.v3", "report.answer.later.v3", "report.answer-check.v3"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-67, -65)).toEqual(["report.answer.v4", "report.answer.later.v4"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-65, -62)).toEqual(["report.answer.v5", "report.answer.later.v5", "report.answer-check.v4"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-9, -7)).toEqual(["report.story.v3", "report.story-check.v3"]);
   });
 
   it("F5: one fence and canary for the whole closing, so a step's second round opens with its first round's bytes", async () => {
@@ -183,7 +225,7 @@ describe("W5-1 Write my report: the closing", () => {
     expect(closingReservesOf(billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, "test"))).toEqual({ ...CLOSING_RESERVES, ceilingMicros: PAID_RESERVE });
   });
 
-  it("Free's slim report on its normal path: each of its four calls is admitted, the checks at 32,768, inside its reserve", async () => {
+  it("Free's slim report on its normal path: each of its five calls is admitted, the checks at 32,768, inside its reserve", async () => {
     const store = memoryReports();
     const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
     const vendors = team();
@@ -192,7 +234,7 @@ describe("W5-1 Write my report: the closing", () => {
     expect(logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING")).toEqual([]);
     expect(vendors.glm.requests.map((request) => [request.callSiteKey, request.bound.tokenCeiling])).toEqual([
       ["INVESTIGATION_REPORT:ANSWER_CHECK:1", 32_768], ["INVESTIGATION_REPORT:STORY_CHECK:1", 32_768]]);
-    const calls = [...vendors.haiku.requests, ...vendors.glm.requests].map(projectedMicrosOf);
+    const calls = [...vendors.haiku.requests, ...vendors.haiku.graphicRequests, ...vendors.glm.requests].map(projectedMicrosOf);
     expect(calls.reduce((sum, micros) => sum + micros, 0)).toBe(store.charged);
     expect(store.charged).toBeLessThanOrEqual(FREE_RESERVE);
   });

@@ -47,9 +47,9 @@ describe("the wording (drafts, sealed after everything before them)", () => {
     expect(PANEL_SOURCES_V2_PROMPT_CONTRACT).toEqual(two[13]);
     // Reader 1's choice of pages, then the twenty-three V4 path steps and plain writers, the three grouped panel contracts, the dig brief,
     // the nine of what a dig gives back, the dig brief v2, the three writers whose form says the code's rules, the one check on a dig
-    // of a public debate and the first debate's story v7 follow them.
-    const after = 1 + 23 + 3 + 1 + PATH_REWRITE_V4_SEALED_CONTRACTS.length + DIG_RESULT_REPORT_SEALED_CONTRACTS.length + 1 + 3 + 1 + 1;
-    expect(after).toBe(43);
+    // of a public debate, the first debate's story v7 and the report's graphics follow them.
+    const after = 1 + 23 + 3 + 1 + PATH_REWRITE_V4_SEALED_CONTRACTS.length + DIG_RESULT_REPORT_SEALED_CONTRACTS.length + 1 + 3 + 1 + 1 + 1;
+    expect(after).toBe(44);
     expect(ENGINE_SEALED_CONTRACT_IDS.slice(-after - 14, -after)).toEqual(two.map((contract) => contract.contractId));
     for (const contract of one) expect(ENGINE_SEALED_CONTRACT_IDS).toContain(contract.contractId);
   });
