@@ -137,10 +137,13 @@ export function planSupportSwitch(want: 'on' | 'off', status: SupportStatus, dep
   };
 }
 
-/** A dollar-quoted literal whose tag the text cannot contain. */
+/**
+ * A dollar-quoted literal whose tag the text can neither contain nor complete: a text ending in `$v` would close a
+ * `$v$` literal early with the closing tag's own first `$`, so that `$` is searched with the text.
+ */
 function quoted(text: string): string {
   let tag = 'v';
-  while (text.includes(`$${tag}$`)) tag += 'v';
+  while (`${text}$`.includes(`$${tag}$`)) tag += 'v';
   return `$${tag}$${text}$${tag}$`;
 }
 
