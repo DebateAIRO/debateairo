@@ -169,18 +169,41 @@
 /* V 2026-12-07 (V4PathLineFold): a path card's line stops after four lines and fades out; "Read it all", laid over the room the line
    keeps under it, opens the rest. The line grows to its own height (max-height, set in px while it moves, none once open) and the
    fade goes; the fade is a mask, so it fades into whatever the card stands on (selected, hovered, dark or light) */
-/* 5.8em and 3.77em are 4 and 2.6 lines of .sm (line-height 1.45), for browsers without the lh unit (Safari <16.4, Firefox <120), which would drop the lh value and show the whole line. */
-.m4PathLine{display:block;overflow:hidden;max-height:5.8em;max-height:4lh;transition:max-height .42s cubic-bezier(.23,1,.32,1)}
-.m4PathLineFaded{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 3.77em),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 3.77em),transparent);-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 2.6lh),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 2.6lh),transparent)}
-.m4LineRoom{display:block;height:44px;margin-top:-4px}
+/* 5.8em is 4 lines of .sm (line-height 1.45), for browsers without the lh unit (Safari <16.4, Firefox <120), which would drop the lh value and show the whole line. */
+/* V 2026-12-14 (design B, "On the fold"): the fade covers the last line and a half (2.2em) and keeps 22% of the ink there, so the
+   line still reads as text; its depth is a registered length, so it animates with the height as the line opens and closes. */
+@property --m4fade{syntax:"<length>";inherits:false;initial-value:0px}
+.m4PathLine{display:block;overflow:hidden;max-height:5.8em;max-height:4lh;transition:max-height .42s cubic-bezier(.23,1,.32,1),--m4fade .42s cubic-bezier(.23,1,.32,1)}
+.m4PathLine[data-line-open]{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - var(--m4fade)),rgba(0,0,0,.22));mask-image:linear-gradient(to bottom,#000 calc(100% - var(--m4fade)),rgba(0,0,0,.22))}
+.m4PathLineFaded{--m4fade:2.2em}
+.m4LineRoom{display:block;height:20px}
 .m4PathCardHost{position:relative;min-width:0}
-.m4LineToggle{position:absolute;inset-inline-start:18px;z-index:2;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:.9375rem;font-weight:500;line-height:1;cursor:pointer;transition:background-color .15s var(--ease),transform .15s var(--ease)}
-.m4LineToggle:hover{background:var(--raised)}
-.m4LineToggle:active{transform:scale(.97)}
-.m4LineToggle:focus-visible{outline:2px solid var(--pro);outline-offset:2px}
-.m4LineToggle > svg{width:14px;height:14px;transition:transform .3s cubic-bezier(.23,1,.32,1)}
-.m4LineToggle[aria-expanded="true"] > svg{transform:rotate(180deg)}
-@media (prefers-reduced-motion: reduce){.m4PathLine,.m4LineToggle,.m4LineToggle > svg{transition:none}}
+/* the card's fold line: a rule the text's full width, its words and arrow in the middle. The button is 44 px tall over the 20 px
+   row (place() in V4PathLineFold sets its bottom). The selector must outrank app.css's `.card :is(button,a,label)`, which makes
+   every button in a card position:relative and so laid the old pill out as a row of the card, as wide as it and out of it. */
+:is(.card.mp-cb,.m4PathCardHost) > .m4LineToggle{position:absolute;bottom:0;z-index:2;display:flex;align-items:center;gap:10px;height:44px;padding:0;border:0;border-radius:0;background:none;color:var(--text-2);font:inherit;font-size:.875rem;font-weight:500;line-height:20px;cursor:pointer;transition:color .2s var(--ease)}
+/* the rule runs exactly under the text: the card's padding inside the card; one more pixel, the card's border, from a host outside it */
+.card.mp-cb > .m4LineToggle{inset-inline:18px}
+.m4PathCardHost > .m4LineToggle{inset-inline:19px}
+.m4LineToggle::before,.m4LineToggle::after{content:"";flex:1;min-width:12px;height:1px;background:var(--line-strong);transition:background-color .2s var(--ease)}
+.m4LineToggle:hover{color:var(--ink)}
+.m4LineToggle:hover::before,.m4LineToggle:hover::after{background:var(--muted)}
+/* The keyboard's ring goes round the words, never round the whole 44 px strip (it would cross the text above). On the map
+   and the outline the button is a roving row, so it gets those rows' ring (3 px of ink with a surface gap, the [data-rove]:focus-visible rule further down);
+   elsewhere the site's blue ring. The first rule outranks that one's (0,3,0), so the strip itself draws nothing. */
+:is(.card.mp-cb,.m4PathCardHost) > .m4LineToggle:focus-visible{outline:none}
+:is(.card.mp-cb,.m4PathCardHost) > .m4LineToggle:focus-visible{box-shadow:none}
+.m4LineToggle:focus-visible .m4LineTab{outline:2px solid var(--pro);outline-offset:4px;border-radius:6px}
+:is(.m4MapCanvas,.m4OutTree) .m4LineToggle:focus-visible .m4LineTab{outline:3px solid var(--ink);outline-offset:2px;box-shadow:0 0 0 2px var(--surface)}
+.m4LineTab{display:inline-flex;align-items:center;gap:6px;transition:transform .15s var(--ease)}
+.m4LineToggle:active .m4LineTab{transform:scale(.97)}
+.m4LineWords{display:grid;justify-items:center;height:20px;overflow:hidden}
+.m4LineWords > span{grid-area:1/1;white-space:nowrap;transition:transform .35s cubic-bezier(.23,1,.32,1),opacity .25s var(--ease)}
+.m4LineToggle[aria-expanded="false"] .m4LineLess{transform:translateY(100%);opacity:0}
+.m4LineToggle[aria-expanded="true"] .m4LineAll{transform:translateY(-100%);opacity:0}
+.m4LineTab > svg{width:14px;height:14px;transition:transform .35s cubic-bezier(.23,1,.32,1)}
+.m4LineToggle[aria-expanded="true"] .m4LineTab > svg{transform:rotate(180deg)}
+@media (prefers-reduced-motion: reduce){.m4PathLine,.m4LineToggle,.m4LineToggle::before,.m4LineToggle::after,.m4LineTab,.m4LineWords > span,.m4LineTab > svg{transition:none}}
 /* a real checkbox kept for the behaviour, visually hidden, drawn by .chkBox (k.chk) */
 .chk > input.sr:focus-visible + .chkBox{outline:2px solid var(--pro);outline-offset:2px}
 .chk:has(> input:disabled){cursor:not-allowed}
