@@ -17,6 +17,8 @@
 /* a fold drawn as a line of words (k.fold inside .mp-inl): underlined words and a chevron that open what is under
    them. Under the pointer the line thickens and the chevron steps the way the fold will go. */
 .mp-inl > .fold{border:0}
+/* the full answer's first sentence stands above its fold while the short answer is written (V4FullAnswerFold) */
+.m4PanelFullAnswer > p + .fold{margin-top:12px}
 .mp-inl > .fold > .foldH{display:inline-flex;justify-content:flex-start;gap:6px;width:auto;padding:0;color:inherit}
 .mp-inl > .fold > .foldH > span{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;transition:text-decoration-thickness .2s var(--ease),text-underline-offset .2s var(--ease)}
 .mp-inl > .fold > .foldH > svg{width:14px;height:14px;color:inherit}

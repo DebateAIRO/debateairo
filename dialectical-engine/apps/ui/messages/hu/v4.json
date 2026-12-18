@@ -574,7 +574,7 @@
   "v4.panel.digBusy": "Egy másik vizsgálat indul. Várjon egy pillanatot.",
   "v4.panel.skipToDig": "Ugrás a vizsgálat gombhoz",
   "v4.map.digMoreTail": "és még {count}",
-  "v4.panel.fallbackWriting": "Majdnem kész: a rövid válasz készül.",
+  "v4.panel.fallbackWriting": "A teljes válasz elkészült. A rövid válasz még készül.",
   "v4.panel.fallbackMissing": "Ezúttal nem tudtunk rövid választ írni. Az alábbi részek mutatják mindazt, amit az MI-modellek találtak. Nem kell várnia. Most vizsgálatot indíthat, vagy megírhatja a jelentését.",
   "v4.panel.readFullAnswer": "A teljes válasz elolvasása",
   "v4.panel.sinceLastLooked": "Az utolsó megtekintése óta: {result}",

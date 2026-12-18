@@ -601,7 +601,7 @@
   "v4.panel.digBusy": "Tħaffira oħra qed tibda. Stenna mument.",
   "v4.panel.skipToDig": "Aqbeż għall-buttuna tat-tħaffir",
   "v4.map.digMoreTail": "u {count} oħrajn",
-  "v4.panel.fallbackWriting": "Kważi lesta: it-tweġiba qasira qed tinkiteb.",
+  "v4.panel.fallbackWriting": "It-tweġiba sħiħa lesta. It-tweġiba qasira għadha qed tinkiteb.",
   "v4.panel.fallbackMissing": "Din id-darba ma stajniex niktbu tweġiba qasira. Il-partijiet hawn taħt juru dak kollu li sabu l-mudelli tal-IA. M’għandekx għalfejn tistenna. Tista’ tħaffer jew tikteb ir-rapport tiegħek issa.",
   "v4.panel.readFullAnswer": "Aqra t-tweġiba sħiħa",
   "v4.panel.sinceLastLooked": "Mill-aħħar darba li ħarist: {result}",

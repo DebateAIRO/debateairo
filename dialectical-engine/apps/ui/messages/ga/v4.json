@@ -601,7 +601,7 @@
   "v4.panel.digBusy": "Tá tochailt eile á tosú. Fan nóiméad.",
   "v4.panel.skipToDig": "Léim chuig an gcnaipe tochailte",
   "v4.map.digMoreTail": "agus {count} eile",
-  "v4.panel.fallbackWriting": "Beagnach réidh: tá an freagra gearr á scríobh.",
+  "v4.panel.fallbackWriting": "Tá an freagra iomlán réidh. Tá an freagra gearr fós á scríobh.",
   "v4.panel.fallbackMissing": "Níorbh fhéidir linn freagra gearr a scríobh an uair seo. Taispeánann na codanna thíos gach a bhfuair na samhlacha IS. Ní gá duit fanacht. Is féidir leat tochailt nó do thuarascáil a scríobh anois.",
   "v4.panel.readFullAnswer": "Léigh an freagra iomlán",
   "v4.panel.sinceLastLooked": "Ó d’fhéach tú go deireanach: {result}",

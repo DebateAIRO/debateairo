@@ -565,7 +565,7 @@
   "v4.panel.digBusy": "別の掘り下げを開始しています。少しお待ちください。",
   "v4.panel.skipToDig": "掘り下げボタンへスキップ",
   "v4.map.digMoreTail": "ほか{count}件",
-  "v4.panel.fallbackWriting": "もうすぐです。短い回答を作成しています。",
+  "v4.panel.fallbackWriting": "回答全文ができあがりました。短い回答はまだ作成中です。",
   "v4.panel.fallbackMissing": "今回は短い回答を書けませんでした。下の各項目に、AIが見つけたことがすべて示されています。待つ必要はありません。今すぐ掘り下げることも、レポートを作成することもできます。",
   "v4.panel.readFullAnswer": "回答全文を読む",
   "v4.panel.sinceLastLooked": "前回見たとき以降：{result}",

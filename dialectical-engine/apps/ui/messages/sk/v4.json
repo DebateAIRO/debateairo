@@ -592,7 +592,7 @@
   "v4.panel.digBusy": "Začína sa iné prehĺbenie. Počkajte chvíľu.",
   "v4.panel.skipToDig": "Preskočiť na tlačidlo prehĺbenia",
   "v4.map.digMoreTail": "a ešte {count}",
-  "v4.panel.fallbackWriting": "Takmer hotovo: krátka odpoveď sa píše.",
+  "v4.panel.fallbackWriting": "Celá odpoveď je pripravená. Krátka odpoveď sa ešte píše.",
   "v4.panel.fallbackMissing": "Tentoraz sme nevedeli napísať krátku odpoveď. Časti nižšie ukazujú všetko, čo modely AI zistili. Nemusíte čakať. Teraz môžete spustiť prehĺbenie alebo napísať správu.",
   "v4.panel.readFullAnswer": "Prečítať celú odpoveď",
   "v4.panel.sinceLastLooked": "Od vašej poslednej návštevy: {result}",

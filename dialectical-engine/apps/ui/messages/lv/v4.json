@@ -583,7 +583,7 @@
   "v4.panel.digBusy": "Sākas cita iedziļināšanās. Mirkli uzgaidiet.",
   "v4.panel.skipToDig": "Pāriet uz iedziļināšanās pogu",
   "v4.map.digMoreTail": "un vēl {count}",
-  "v4.panel.fallbackWriting": "Gandrīz gatavs: īsā atbilde tiek rakstīta.",
+  "v4.panel.fallbackWriting": "Pilnā atbilde ir gatava. Īsā atbilde vēl tiek rakstīta.",
   "v4.panel.fallbackMissing": "Šoreiz neizdevās uzrakstīt īsu atbildi. Tālāk redzamajās daļās ir viss, ko MI modeļi atrada. Jums nav jāgaida. Varat iedziļināties vai uzrakstīt pārskatu jau tagad.",
   "v4.panel.readFullAnswer": "Lasīt pilno atbildi",
   "v4.panel.sinceLastLooked": "Kopš jūsu pēdējā apmeklējuma: {result}",

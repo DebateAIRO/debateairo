@@ -583,7 +583,7 @@
   "v4.panel.digBusy": "העמקה אחרת מתחילה. המתינו רגע.",
   "v4.panel.skipToDig": "דילוג לכפתור ההעמקה",
   "v4.map.digMoreTail": "ועוד {count}",
-  "v4.panel.fallbackWriting": "כמעט מוכן: התשובה הקצרה נכתבת.",
+  "v4.panel.fallbackWriting": "התשובה המלאה מוכנה. התשובה הקצרה עדיין נכתבת.",
   "v4.panel.fallbackMissing": "הפעם לא הצלחנו לכתוב תשובה קצרה. החלקים שלמטה מציגים את כל מה שהמודלים מצאו. אין צורך לחכות. אפשר להעמיק או לכתוב את הדוח שלכם כבר עכשיו.",
   "v4.panel.readFullAnswer": "קריאת התשובה המלאה",
   "v4.panel.sinceLastLooked": "מאז שהסתכלתם בפעם האחרונה: {result}",

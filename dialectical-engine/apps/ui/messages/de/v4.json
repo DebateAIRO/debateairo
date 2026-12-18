@@ -574,7 +574,7 @@
   "v4.panel.digBusy": "Eine andere Vertiefung startet gerade. Warten Sie einen Moment.",
   "v4.panel.skipToDig": "Zur Schaltfläche „Hier vertiefen“ springen",
   "v4.map.digMoreTail": "und {count} weitere",
-  "v4.panel.fallbackWriting": "Fast fertig: Die kurze Antwort wird geschrieben.",
+  "v4.panel.fallbackWriting": "Die ganze Antwort ist fertig. Die kurze Antwort wird noch geschrieben.",
   "v4.panel.fallbackMissing": "Diesmal konnten wir keine kurze Antwort schreiben. Die Teile unten zeigen alles, was die KI-Modelle gefunden haben. Sie müssen nicht warten. Sie können jetzt vertiefen oder Ihren Bericht schreiben.",
   "v4.panel.readFullAnswer": "Die ganze Antwort lesen",
   "v4.panel.sinceLastLooked": "Seit Sie zuletzt nachgesehen haben: {result}",

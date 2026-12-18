@@ -592,7 +592,7 @@
   "v4.panel.digBusy": "Začenja se druga poglobitev. Počakajte trenutek.",
   "v4.panel.skipToDig": "Preskoči na gumb za poglobitev",
   "v4.map.digMoreTail": "in še {count}",
-  "v4.panel.fallbackWriting": "Skoraj pripravljeno: kratek odgovor še nastaja.",
+  "v4.panel.fallbackWriting": "Celoten odgovor je pripravljen. Kratek odgovor še nastaja.",
   "v4.panel.fallbackMissing": "Tokrat nismo mogli napisati kratkega odgovora. Spodnji deli prikazujejo vse, kar so ugotovili modeli UI. Ni treba čakati. Zdaj se lahko poglobite ali napišete svoje poročilo.",
   "v4.panel.readFullAnswer": "Preberite celoten odgovor",
   "v4.panel.sinceLastLooked": "Od vašega zadnjega ogleda: {result}",

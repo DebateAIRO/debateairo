@@ -583,7 +583,7 @@
   "v4.panel.digBusy": "Počinje drugo produbljivanje. Pričekajte trenutak.",
   "v4.panel.skipToDig": "Preskočite na gumb za produbljivanje",
   "v4.map.digMoreTail": "i još {count}",
-  "v4.panel.fallbackWriting": "Gotovo spremno: kratki odgovor se piše.",
+  "v4.panel.fallbackWriting": "Cijeli odgovor je spreman. Kratki odgovor još se piše.",
   "v4.panel.fallbackMissing": "Ovaj put nismo mogli napisati kratki odgovor. Dijelovi ispod prikazuju sve što su modeli pronašli. Ne morate čekati. Možete odmah pokrenuti produbljivanje ili napisati izvješće.",
   "v4.panel.readFullAnswer": "Pročitajte cijeli odgovor",
   "v4.panel.sinceLastLooked": "Od vašeg posljednjeg pregleda: {result}",

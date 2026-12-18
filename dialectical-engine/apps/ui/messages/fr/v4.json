@@ -583,7 +583,7 @@
   "v4.panel.digBusy": "Un autre approfondissement démarre. Patientez un instant.",
   "v4.panel.skipToDig": "Aller au bouton d’approfondissement",
   "v4.map.digMoreTail": "et {count} de plus",
-  "v4.panel.fallbackWriting": "Presque prêt : la réponse courte est en cours de rédaction.",
+  "v4.panel.fallbackWriting": "La réponse complète est prête. La réponse courte est encore en cours de rédaction.",
   "v4.panel.fallbackMissing": "Nous n’avons pas pu rédiger de réponse courte cette fois-ci. Les parties ci-dessous présentent tout ce que les modèles d’IA ont trouvé. Vous n’avez pas besoin d’attendre. Vous pouvez approfondir ou rédiger votre rapport dès maintenant.",
   "v4.panel.readFullAnswer": "Lire la réponse complète",
   "v4.panel.sinceLastLooked": "Depuis votre dernier passage : {result}",

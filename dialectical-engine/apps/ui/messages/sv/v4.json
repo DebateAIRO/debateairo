@@ -574,7 +574,7 @@
   "v4.panel.digBusy": "En annan fördjupning startar. Vänta en stund.",
   "v4.panel.skipToDig": "Hoppa till knappen för fördjupning",
   "v4.map.digMoreTail": "och {count} till",
-  "v4.panel.fallbackWriting": "Snart klart: det korta svaret skrivs.",
+  "v4.panel.fallbackWriting": "Hela svaret är klart. Det korta svaret skrivs fortfarande.",
   "v4.panel.fallbackMissing": "Vi kunde inte skriva ett kort svar den här gången. Delarna nedan visar allt som AI-modellerna hittade. Du behöver inte vänta. Du kan fördjupa dig eller skriva din rapport nu.",
   "v4.panel.readFullAnswer": "Läs hela svaret",
   "v4.panel.sinceLastLooked": "Sedan du senast tittade: {result}",

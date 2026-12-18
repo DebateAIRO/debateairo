@@ -583,7 +583,7 @@
   "v4.panel.digBusy": "O altă aprofundare pornește. Așteptați o clipă.",
   "v4.panel.skipToDig": "Salt la butonul de aprofundare",
   "v4.map.digMoreTail": "și încă {count}",
-  "v4.panel.fallbackWriting": "Aproape gata: răspunsul scurt se scrie.",
+  "v4.panel.fallbackWriting": "Răspunsul complet este gata. Răspunsul scurt încă se scrie.",
   "v4.panel.fallbackMissing": "De data aceasta nu am putut scrie un răspuns scurt. Părțile de mai jos arată tot ce au găsit modelele IA. Nu trebuie să așteptați. Puteți aprofunda sau scrie raportul chiar acum.",
   "v4.panel.readFullAnswer": "Citiți răspunsul complet",
   "v4.panel.sinceLastLooked": "De la ultima vizită: {result}",

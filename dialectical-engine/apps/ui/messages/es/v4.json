@@ -583,7 +583,7 @@
   "v4.panel.digBusy": "Otra indagación está empezando. Espere un momento.",
   "v4.panel.skipToDig": "Saltar al botón de indagar",
   "v4.map.digMoreTail": "y {count} más",
-  "v4.panel.fallbackWriting": "Casi listo: la respuesta breve se está redactando.",
+  "v4.panel.fallbackWriting": "La respuesta completa está lista. La respuesta breve aún se está redactando.",
   "v4.panel.fallbackMissing": "Esta vez no pudimos redactar una respuesta breve. Las partes de abajo muestran todo lo que encontraron las IA. No tiene que esperar. Puede indagar o escribir su informe ahora.",
   "v4.panel.readFullAnswer": "Leer la respuesta completa",
   "v4.panel.sinceLastLooked": "Desde la última vez que miró: {result}",

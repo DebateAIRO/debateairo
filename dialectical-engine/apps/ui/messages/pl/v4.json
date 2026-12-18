@@ -592,7 +592,7 @@
   "v4.panel.digBusy": "Zaczyna się inne pogłębienie. Poczekaj chwilę.",
   "v4.panel.skipToDig": "Przejdź do przycisku pogłębienia",
   "v4.map.digMoreTail": "i jeszcze {count}",
-  "v4.panel.fallbackWriting": "Prawie gotowe: krótka odpowiedź powstaje.",
+  "v4.panel.fallbackWriting": "Cała odpowiedź jest gotowa. Krótka odpowiedź jeszcze powstaje.",
   "v4.panel.fallbackMissing": "Tym razem nie udało nam się napisać krótkiej odpowiedzi. Części poniżej pokazują wszystko, co znalazły modele AI. Nie musisz czekać. Możesz teraz pogłębić albo napisać raport.",
   "v4.panel.readFullAnswer": "Przeczytaj całą odpowiedź",
   "v4.panel.sinceLastLooked": "Od Twojej ostatniej wizyty: {result}",

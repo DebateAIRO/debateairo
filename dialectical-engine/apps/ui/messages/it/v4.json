@@ -583,7 +583,7 @@
   "v4.panel.digBusy": "Un altro approfondimento sta partendo. Attendi un momento.",
   "v4.panel.skipToDig": "Vai al pulsante di approfondimento",
   "v4.map.digMoreTail": "e altri {count}",
-  "v4.panel.fallbackWriting": "Quasi pronto: la risposta breve è in preparazione.",
+  "v4.panel.fallbackWriting": "La risposta completa è pronta. La risposta breve è ancora in preparazione.",
   "v4.panel.fallbackMissing": "Questa volta non siamo riusciti a scrivere una risposta breve. Le parti qui sotto mostrano tutto ciò che hanno trovato i modelli di IA. Non devi aspettare. Puoi approfondire o scrivere il tuo rapporto adesso.",
   "v4.panel.readFullAnswer": "Leggi la risposta completa",
   "v4.panel.sinceLastLooked": "Dalla tua ultima visita: {result}",

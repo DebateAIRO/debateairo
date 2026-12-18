@@ -565,7 +565,7 @@
   "v4.panel.digBusy": "Một lần đào sâu khác đang bắt đầu. Hãy đợi một chút.",
   "v4.panel.skipToDig": "Chuyển đến nút đào sâu",
   "v4.map.digMoreTail": "và {count} mục khác",
-  "v4.panel.fallbackWriting": "Gần xong: câu trả lời ngắn đang được viết.",
+  "v4.panel.fallbackWriting": "Câu trả lời đầy đủ đã sẵn sàng. Câu trả lời ngắn vẫn đang được viết.",
   "v4.panel.fallbackMissing": "Lần này chúng tôi không viết được câu trả lời ngắn. Các phần bên dưới cho thấy mọi điều các AI đã tìm ra. Bạn không cần chờ. Bạn có thể đào sâu hoặc viết báo cáo ngay bây giờ.",
   "v4.panel.readFullAnswer": "Đọc toàn bộ câu trả lời",
   "v4.panel.sinceLastLooked": "Kể từ lần bạn xem trước: {result}",
