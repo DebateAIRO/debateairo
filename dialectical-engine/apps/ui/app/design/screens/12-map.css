@@ -191,7 +191,8 @@
 /* The keyboard's ring goes round the words, never round the whole 44 px strip (it would cross the text above). On the map
    and the outline the button is a roving row, so it gets those rows' ring (3 px of ink with a surface gap, the [data-rove]:focus-visible rule further down);
    elsewhere the site's blue ring. The first rule outranks that one's (0,3,0), so the strip itself draws nothing. */
-:is(.card.mp-cb,.m4PathCardHost) > .m4LineToggle:focus-visible{outline:none;box-shadow:none}
+:is(.card.mp-cb,.m4PathCardHost) > .m4LineToggle:focus-visible{outline:none}
+:is(.card.mp-cb,.m4PathCardHost) > .m4LineToggle:focus-visible{box-shadow:none}
 .m4LineToggle:focus-visible .m4LineTab{outline:2px solid var(--pro);outline-offset:4px;border-radius:6px}
 :is(.m4MapCanvas,.m4OutTree) .m4LineToggle:focus-visible .m4LineTab{outline:3px solid var(--ink);outline-offset:2px;box-shadow:0 0 0 2px var(--surface)}
 .m4LineTab{display:inline-flex;align-items:center;gap:6px;transition:transform .15s var(--ease)}

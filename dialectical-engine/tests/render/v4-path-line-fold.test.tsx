@@ -127,7 +127,7 @@ describe("a path card's long line folds to four lines", () => {
     // The button is one of the map's roving rows, so the rows' ring (0,3,0) would draw round all 44 px of it, across the text
     // above. The strip's own rule is worth more (0,4,0) and draws nothing; the ring moves to the words, in the rows' own style.
     expect(css).toMatch(/\n\.m4MapCanvas \[data-rove\]:focus-visible,\.m4OutTree \[data-rove\]:focus-visible\{outline:3px solid var\(--ink\)/);
-    expect(css).toMatch(/\n:is\(\.card\.mp-cb,\.m4PathCardHost\) > \.m4LineToggle:focus-visible\{outline:none;box-shadow:none\}/);
+    expect(css).toMatch(/\n:is\(\.card\.mp-cb,\.m4PathCardHost\) > \.m4LineToggle:focus-visible\{outline:none\}\n:is\(\.card\.mp-cb,\.m4PathCardHost\) > \.m4LineToggle:focus-visible\{box-shadow:none\}/);
     expect(css).toMatch(/\n\.m4LineToggle:focus-visible \.m4LineTab\{outline:2px solid var\(--pro\)/);
     expect(css).toMatch(/\n:is\(\.m4MapCanvas,\.m4OutTree\) \.m4LineToggle:focus-visible \.m4LineTab\{outline:3px solid var\(--ink\);outline-offset:2px;box-shadow:0 0 0 2px var\(--surface\)\}/);
   });
