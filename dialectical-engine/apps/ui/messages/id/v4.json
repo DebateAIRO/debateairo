@@ -565,7 +565,7 @@
   "v4.panel.digBusy": "Penelusuran lain sedang dimulai. Tunggu sebentar.",
   "v4.panel.skipToDig": "Langsung ke tombol Telusuri",
   "v4.map.digMoreTail": "dan {count} lagi",
-  "v4.panel.fallbackWriting": "Hampir siap: jawaban singkat sedang ditulis.",
+  "v4.panel.fallbackWriting": "Jawaban lengkap sudah siap. Jawaban singkat masih ditulis.",
   "v4.panel.fallbackMissing": "Kali ini kami tidak dapat menulis jawaban singkat. Bagian di bawah menampilkan semua yang ditemukan AI. Anda tidak perlu menunggu. Anda dapat menelusuri atau menulis laporan sekarang.",
   "v4.panel.readFullAnswer": "Baca jawaban lengkap",
   "v4.panel.sinceLastLooked": "Sejak terakhir kali Anda melihat: {result}",

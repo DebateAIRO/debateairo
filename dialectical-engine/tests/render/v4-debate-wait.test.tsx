@@ -421,7 +421,9 @@ describe("an old debate whose short answer is still being written (wait-f9)", ()
     expect(fold.querySelector(".fold")!.classList.contains("open")).toBe(false);
     expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
     expect(flat(fold.querySelector(".foldH"))).toBe(CATALOG["v4.panel.readFullAnswer"]);
-    expect(flat(fold)).toContain(harness.answer.composed_text[0]!.text);
+    // Finding 30: its first sentence shows at once; with what the fold holds it is the paragraph to the letter.
+    expect(`${fold.querySelector("[data-answer-opening]")!.textContent}${fold.querySelector(".foldB p")!.textContent}`)
+      .toBe(harness.answer.composed_text[0]!.text);
     expect(page().querySelector("[data-wait-block]")).toBeNull();
     expect(page().querySelector("[data-wait-word]")).toBeNull();
     expect(page().querySelector(".m4DebMapCol")).toBeNull();

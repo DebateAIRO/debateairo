@@ -574,7 +574,7 @@
   "v4.panel.digBusy": "Başka bir derinlemesine inceleme başlıyor. Biraz bekleyin.",
   "v4.panel.skipToDig": "Derinlemesine inceleme düğmesine atla",
   "v4.map.digMoreTail": "ve {count} tane daha",
-  "v4.panel.fallbackWriting": "Neredeyse hazır: kısa yanıt yazılıyor.",
+  "v4.panel.fallbackWriting": "Tüm yanıt hazır. Kısa yanıt hâlâ yazılıyor.",
   "v4.panel.fallbackMissing": "Bu sefer kısa bir yanıt yazamadık. Aşağıdaki bölümlerde yapay zekâ modellerinin bulduğu her şey yer alıyor. Beklemenize gerek yok. Şimdi derinlemesine inceleyebilir ya da raporunuzu yazabilirsiniz.",
   "v4.panel.readFullAnswer": "Tüm yanıtı okuyun",
   "v4.panel.sinceLastLooked": "Son bakışınızdan beri: {result}",

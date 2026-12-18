@@ -565,7 +565,7 @@
   "v4.panel.digBusy": "另一次深挖正在开始。请稍候。",
   "v4.panel.skipToDig": "跳到深挖按钮",
   "v4.map.digMoreTail": "以及另外 {count} 项",
-  "v4.panel.fallbackWriting": "即将完成：正在撰写简短答案。",
+  "v4.panel.fallbackWriting": "完整答案已准备好。简短答案仍在撰写中。",
   "v4.panel.fallbackMissing": "这次我们没能写出简短的答案。下面各部分列出了 AI 找到的全部内容。您无需等待，现在就可以深挖或撰写报告。",
   "v4.panel.readFullAnswer": "阅读完整答案",
   "v4.panel.sinceLastLooked": "自您上次查看以来：{result}",

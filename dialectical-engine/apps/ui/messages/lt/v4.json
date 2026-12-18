@@ -592,7 +592,7 @@
   "v4.panel.digBusy": "Pradedamas kitas gilinimasis. Palaukite akimirką.",
   "v4.panel.skipToDig": "Pereiti prie gilinimosi mygtuko",
   "v4.map.digMoreTail": "ir dar {count}",
-  "v4.panel.fallbackWriting": "Beveik parengta: rašomas trumpas atsakymas.",
+  "v4.panel.fallbackWriting": "Visas atsakymas parengtas. Trumpas atsakymas dar rašomas.",
   "v4.panel.fallbackMissing": "Šį kartą nepavyko parašyti trumpo atsakymo. Toliau pateiktose dalyse matyti viskas, ką rado DI modeliai. Laukti nereikia. Jau dabar galite gilintis arba rašyti ataskaitą.",
   "v4.panel.readFullAnswer": "Skaityti visą atsakymą",
   "v4.panel.sinceLastLooked": "Nuo tada, kai paskutinį kartą žiūrėjote: {result}",

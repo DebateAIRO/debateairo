@@ -574,7 +574,7 @@
   "v4.panel.digBusy": "Toinen syväluotaus on alkamassa. Odota hetki.",
   "v4.panel.skipToDig": "Siirry syventämispainikkeeseen",
   "v4.map.digMoreTail": "ja {count} muuta",
-  "v4.panel.fallbackWriting": "Melkein valmis: lyhyttä vastausta kirjoitetaan.",
+  "v4.panel.fallbackWriting": "Koko vastaus on valmis. Lyhyttä vastausta kirjoitetaan vielä.",
   "v4.panel.fallbackMissing": "Emme pystyneet kirjoittamaan lyhyttä vastausta tällä kertaa. Alla olevat osat näyttävät kaiken, minkä tekoälymallit löysivät. Sinun ei tarvitse odottaa. Voit jo nyt tehdä syväluotauksen tai kirjoittaa raporttisi.",
   "v4.panel.readFullAnswer": "Lue koko vastaus",
   "v4.panel.sinceLastLooked": "Edellisen katsomiskertasi jälkeen: {result}",

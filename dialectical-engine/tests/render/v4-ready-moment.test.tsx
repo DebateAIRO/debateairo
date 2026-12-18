@@ -182,6 +182,95 @@ describe("the first arrival is not news (wait-f15, map-f21)", () => {
   });
 });
 
+/** UX review finding 30 (11 Dec 2026): "ready" means what the person can read now. */
+describe("the full answer is ready before the short one (finding 30)", () => {
+  const OPENING = "Yes, but only where the grid has room for it and the money is settled first.";
+  const REST = " The plants run for decades, so the first years decide most of the cost. Countries that fixed the plan early built faster than the ones that did not.";
+  const SECOND = "Renewables with storage cover most of the same hours.";
+  const block = (): HTMLElement => card().querySelector<HTMLElement>(".m4PanelFullAnswer")!;
+  const head = (): HTMLButtonElement => block().querySelector<HTMLButtonElement>(".foldH")!;
+
+  async function mountWriting(): Promise<void> {
+    const runId = crypto.randomUUID();
+    const answer = answerWith(runId, null);
+    harness.answer = { ...answer, composed_text: [OPENING + REST, SECOND].map((text) => ({ ...answer.composed_text[0]!, text })) };
+    harness.story = seed.story(ANSWER_ID, "WRITING", "2026-10-27T15:41:00.000Z") as AnswerStory;
+    await mountMap(1600, runId);
+  }
+  async function shortAnswerArrives(): Promise<void> {
+    harness.story = seededStory();
+    await advance(10_100);
+    await settle();
+    expect(card().querySelector(".m4AnswerHeadline")).not.toBeNull();
+  }
+
+  it("the card says the full answer is ready, never \"almost\", and shows its first sentence before anything is pressed", async () => {
+    await mountWriting();
+    expect(CATALOG["v4.panel.fallbackWriting"]).toBe("The full answer is ready. The short answer is still being written.");
+    expect(card().textContent).toContain(CATALOG["v4.panel.fallbackWriting"]);
+    const opening = block().querySelector<HTMLElement>("[data-answer-opening]")!;
+    expect(opening.textContent!.trim()).toBe(OPENING);
+    expect(opening.getAttribute("data-ai-generated")).toBe("true");
+    expect(opening.closest(".foldB")).toBeNull();
+    expect(head().getAttribute("aria-expanded")).toBe("false");
+    // What opens goes on from the first sentence: nothing is said twice, nothing is left out.
+    expect([...block().querySelectorAll(".foldB p")].map((one) => one.textContent)).toEqual([REST.trim(), SECOND]);
+  });
+
+  it("the short answer arriving changes nothing in the text the reader opened", async () => {
+    await mountWriting();
+    await click(head());
+    const before = block();
+    const words = before.textContent;
+    await shortAnswerArrives();
+    expect(block()).toBe(before);
+    expect(block().textContent).toBe(words);
+    expect(head().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("the short answer takes the first sentence's place when nothing was opened, and the fold then holds the whole answer", async () => {
+    await mountWriting();
+    await shortAnswerArrives();
+    expect(block().querySelector("[data-answer-opening]")).toBeNull();
+    expect(head().getAttribute("aria-expanded")).toBe("false");
+    expect([...block().querySelectorAll(".foldB p")].map((one) => one.textContent)).toEqual([OPENING + REST, SECOND]);
+  });
+
+  it("closing the opened text after the short answer came leaves no loose first sentence under it", async () => {
+    await mountWriting();
+    await click(head());
+    await shortAnswerArrives();
+    await click(head());
+    expect(block().querySelector("[data-answer-opening]")).toBeNull();
+    expect([...block().querySelectorAll(".foldB p")].map((one) => one.textContent)).toEqual([OPENING + REST, SECOND]);
+  });
+
+  it("the page keeps the opened text where it was on the screen; with nothing opened it does not scroll", async () => {
+    const scrolled = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+    const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      // The headline pushes what is under it 180 px down.
+      const top = this.classList.contains("m4PanelFullAnswer") && card().querySelector(".m4AnswerHeadline") !== null ? 380 : 200;
+      return { top, bottom: top + 400, left: 0, right: 600, width: 600, height: 400, x: 0, y: top, toJSON: () => ({}) };
+    });
+    try {
+      await mountWriting();
+      await click(head());
+      scrolled.mockClear();
+      await shortAnswerArrives();
+      expect(scrolled.mock.calls).toEqual([[{ top: 180, left: 0, behavior: "instant" }]]);
+      await unmountMap();
+
+      scrolled.mockClear();
+      await mountWriting();
+      await shortAnswerArrives();
+      expect(scrolled).not.toHaveBeenCalled();
+    } finally {
+      measure.mockRestore();
+      scrolled.mockRestore();
+    }
+  });
+});
+
 describe("a dig finishing while the person is here (dig-f3, journey-f10, journey-f17)", () => {
   it("the notice and the note say what it made of its path, the tab says \"(1) changed\", the dot stays until it is opened", async () => {
     const runId = crypto.randomUUID();
