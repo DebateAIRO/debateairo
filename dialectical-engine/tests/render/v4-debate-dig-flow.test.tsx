@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskParentSchema, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX } from "../../packages/contract/src/index.js";
 import { DIG_UNDO_MS, readDigUndo, undoDig } from "../../apps/ui/lib/v4/digUndo.js";
 import {
-  advance, branch, buttonNamed, buttonsNamed, CATALOG, click, digPart, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness,
-  seededAnswer, seededStory, settle, text, tray, typeInto, unmountMap, HARNESS_BRIEF, HARNESS_PER_CANDIDATE_NOTE
+  advance, branch, buttonNamed, buttonsNamed, CATALOG, click, digPart, expandBranch, harness, mountMap, openPath, page, panel, PATHS, readOut,
+  resetHarness, seededAnswer, seededStory, settle, text, tray, typeInto, unmountMap, HARNESS_BRIEF, HARNESS_PER_CANDIDATE_NOTE
 } from "./v4-debate-harness.js";
 import { arrowless } from "../../apps/ui/components/v4/V4DigSuggest.js";
 
@@ -378,7 +378,7 @@ describe("V4DebateClient's dig flow", () => {
     // The old line above the map (its key went with the unused keys), in its words.
     expect(text()).not.toContain("The short answer is still being written. This page updates by itself.");
     expect(text()).not.toContain(CATALOG["v4.panel.fallbackWriting"]);
-    expect(text()).toContain(harness.answer.composed_text[0]!.text);
+    expect(readOut()).toContain(harness.answer.composed_text[0]!.text);
     expect(page().querySelectorAll(".m4MapBranch")).toHaveLength(4);
     await unmountMap();
 

@@ -397,6 +397,17 @@ export function text(): string {
   return (page().textContent ?? "").replace(/\s+/g, " ");
 }
 
+/**
+ * An element's words as they are read out: once each. What is drawn for the eye only (`aria-hidden`) is left out. The answer's
+ * paragraphs set their first sentence a second time for the page beside the index (V 2026-12-18), so a test that looks for an
+ * answer's text whole reads it this way.
+ */
+export function readOut(within: Element = page()): string {
+  const copy = within.cloneNode(true) as Element;
+  for (const drawnOnly of [...copy.querySelectorAll("[aria-hidden='true']")]) drawnOnly.remove();
+  return (copy.textContent ?? "").replace(/\s+/g, " ");
+}
+
 export function buttonNamed(name: string, within: ParentNode = page()): HTMLButtonElement {
   const found = [...within.querySelectorAll("button")].find((button) => button.textContent?.replace(/\s+/g, " ").trim() === name);
   if (found === undefined) throw new Error(`no button "${name}"`);

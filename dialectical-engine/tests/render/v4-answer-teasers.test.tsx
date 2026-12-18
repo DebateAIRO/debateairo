@@ -323,6 +323,9 @@ describe("the index's rules in the map's stylesheet", () => {
     expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) > \.mp-ansL\{display:contents\}/u);
     expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) \.m4Ix\{grid-column:1 \/ -1/u);
     expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) \.mp-ansAfter\{grid-column:1 \/ -1;grid-row:9/u);
+    // A note the answer's words bring with them stays under the index, and no rule after :has() ends in "any child".
+    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) > \.mp-ansL > \.m4AnswerNote\{grid-column:1 \/ -1;grid-row:4/u);
+    expect(wideRules).not.toMatch(/:has\([^{]*\*\)?\s*\{/u);
     expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\):has\(\.mp-ansH\) \.mp-ansSure\{grid-column:2;grid-row:1 \/ span 2/u);
     // With no headline there is nothing for how sure to stand beside: the index comes first, and the right column is a strip under it.
     expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\):not\(:has\(\.mp-ansH\)\) > \.mp-ansR\{grid-column:1 \/ -1;grid-row:10;display:grid;grid-auto-flow:column/u);
