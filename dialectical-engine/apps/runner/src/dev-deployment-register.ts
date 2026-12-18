@@ -30,6 +30,7 @@ import {
   RECOVERY_POLICY_REGISTER_ROW,
   SESSION_POLICY_DEPLOYMENT_REGISTER_ROW,
   buildAlgorithmRegisterRows,
+  synthesisRoleCallBounds,
   buildStoryRegisterRows,
   loadBootstrapRegister,
   warnOnIdenticalSynthesisRoleRefs,
@@ -68,14 +69,21 @@ export const DEVELOPMENT_ALGORITHM_SOURCE_REF =
 /** Verdict story · dev provenance for the OPTIONAL story rows (spec 2026-09-26 §9). */
 export const DEVELOPMENT_STORY_SOURCE_REF =
   "DEV-verdict-story-register.md#2026-09-26" as const;
+/**
+ * The organ bounds this deployment seals: the judge's alone. Versions published before also hold the two retired
+ * steps' bounds, which no reader reads (@debateai/register organ-cost-bounds.ts).
+ */
 export const DEVELOPMENT_ORGAN_COST_BOUNDS = Object.freeze({
   kind: "ACCEPTANCE_ORGAN_COST_BOUNDS" as const,
   organs: Object.freeze({
-    JUDGE: Object.freeze({ maxAttempts: 3, tokenCeiling: 2_048, deadlineMs: 180_000 }),
-    COMPOSER: Object.freeze({ maxAttempts: 3, tokenCeiling: 2_048, deadlineMs: 60_000 }),
-    CONFORMANCE: Object.freeze({ maxAttempts: 3, tokenCeiling: 2_048, deadlineMs: 60_000 })
+    JUDGE: Object.freeze({ maxAttempts: 3, tokenCeiling: 2_048, deadlineMs: 180_000 })
   })
 });
+/**
+ * The answer writer's and checker's sealed bounds as this deployment seals them (`buildDevelopmentAlgorithmRegisterRows`
+ * passes the same judge clock), for a tool that runs those calls without a settings version in hand.
+ */
+export const DEVELOPMENT_SYNTHESIS_CALL_BOUNDS = synthesisRoleCallBounds(DEVELOPMENT_ORGAN_COST_BOUNDS.organs.JUDGE.deadlineMs);
 export const DEVELOPMENT_RUN_DEATH_POLICY = Object.freeze({
   kind: "RUN_DEATH_POLICY" as const,
   cooldown_ms: 600_000,
@@ -724,28 +732,26 @@ function developmentRows(
     // measured paid run, never as an edit of this one (constraint 5).
     COST_ENVELOPE_POLICY_DEPLOYMENT_REGISTER_ROW,
     // Paid plans G2 (A14): the country switches. Published for local mode too, where no gate reads
-    // it; a hosted version carries it only when the operator's file has the member (its own copy,
-    // from deploy/vps/register/country-policy.example.json — the kit's hosted-register.example.json
-    // leaves it out, so no gate by default) — planHostedRegisterPublication drops it otherwise.
+    // it; the preview publish kits seal it as it is, in hosted versions too.
     COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW,
     // Paid plans (spec 2026-09-29 §2.5.1): the plans row and the billing
     // switch, OFF. Billing runs only in hosted mode AND when a published
-    // billingPolicy says enabled: true; a hosted operator file may supersede
-    // either row (B11a). Changing a value here is a new register version.
+    // billingPolicy says enabled: true; publish kit v3 replaces both rows with the
+    // owner's plan inputs (B11a). Changing a value here is a new register version.
     BILLING_PLANS_DEPLOYMENT_REGISTER_ROW,
     BILLING_POLICY_DEPLOYMENT_REGISTER_ROW,
-    // Paid plans P16a: code-owned, so every hosted publication carries it; a hosted file may override it.
+    // Paid plans P16a: code-owned, so every hosted publication carries it.
     TAX_AUTHORITIES_DEPLOYMENT_REGISTER_ROW,
     // hate-speech S02 (owner's ruling 2026-10-04): the pre-publish check's deadline D. Code-owned, so every
-    // publication carries it and the API can refuse a version without it; a hosted file may supersede it.
+    // publication carries it and the API can refuse a version without it.
     PUBLICATION_CHECK_POLICY_DEPLOYMENT_REGISTER_ROW,
     ABUSE_LIMITS_DEPLOYMENT_REGISTER_ROW,
     QUESTION_CHECK_POLICY_DEPLOYMENT_REGISTER_ROW,
     // The daily outbound mail limit (owner's rulings of 2026-11-01). Code-owned at the preview's 2000, so every
-    // publication carries it and the API can refuse a version without it; the live site's hosted file supersedes it (10000).
+    // publication carries it and the API can refuse a version without it; the publish kits seal it as it is.
     OUTBOUND_MAIL_POLICY_DEPLOYMENT_REGISTER_ROW,
     // Fresh-site estimate (owner rulings 2026-10-22): the estimate's trusted minimum of settled runs and per-depth starting
-    // figures. Code-owned and sealed by every HOSTED publication (the hosted publish and the preview kit v3), like the
+    // figures. Code-owned and sealed by every HOSTED publication (the preview kit v3), like the
     // story's money row: only a hosted API estimates (the room), so local mode has no reader and no row. A version
     // without it keeps the estimate as before. Changing a figure is a new register version.
     ...(deployment === "hosted" ? [COST_ESTIMATE_START_POLICY_DEPLOYMENT_REGISTER_ROW] : []),

@@ -44,17 +44,24 @@ const REVIEWED_PROVIDER_SET = { kind: 'CONFIGURED_PROVIDER_SET', requiredDistinc
   { providerRef: 'preview:qwen-3-8-flash', adapterKind: 'openai-compatible-http', maker: 'Alibaba' },
   // PR B: Anthropic's reviewed ref, on the native Anthropic Messages adapter.
   { providerRef: 'preview:claude-haiku-5-5', adapterKind: 'anthropic-messages-http', maker: 'Anthropic' },
-  // OpenAI's GPT-6 Luna, served by Amazon Bedrock on the OpenAI-compatible wire.
-  { providerRef: 'preview:gpt-6-luna', adapterKind: 'openai-compatible-http', maker: 'OpenAI' },
-  // The same model served by NanoGPT, on the same wire.
-  { providerRef: 'preview:gpt-6-luna-nanogpt', adapterKind: 'openai-compatible-http', maker: 'OpenAI' }
+  // OpenAI's GPT-6 Luna, served by NanoGPT on the OpenAI-compatible wire (no new version may seat it).
+  { providerRef: 'preview:gpt-6-luna-nanogpt', adapterKind: 'openai-compatible-http', maker: 'OpenAI' },
+  // The same model at OpenAI itself, on the same wire.
+  { providerRef: 'preview:gpt-6-luna-openai', adapterKind: 'openai-compatible-http', maker: 'OpenAI' }
 ] };
+/**
+ * The set this kit published while Amazon's route for GPT-6 Luna was reviewed (the live sealed versions): every reviewed
+ * ref of the time, with `preview:gpt-6-luna` before NanoGPT's and no OpenAI ref yet. That ref's row is gone, and such a
+ * version is still a lawful base.
+ */
+const WITH_AMAZON_LUNA_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET, providers: [...REVIEWED_PROVIDER_SET.providers.slice(0, -2),
+  { providerRef: 'preview:gpt-6-luna', adapterKind: 'openai-compatible-http', maker: 'OpenAI' }, REVIEWED_PROVIDER_SET.providers.at(-2)!] };
 /** The set A's kit published before PR B (DeepInfra's five refs, before DeepSeek's newer build): still a lawful base. */
 const DEEPINFRA_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET,
   providers: REVIEWED_PROVIDER_SET.providers.filter(p => p.providerRef !== 'preview:deepseek-v4-1-flash-1017').slice(0, 5) };
-/** The set this kit published before DeepSeek's newer build: every reviewed ref but that one, still a lawful base. */
+/** The set this kit published before DeepSeek's newer build: every reviewed ref but that one and OpenAI's later one, still a lawful base. */
 const BEFORE_1017_PROVIDER_SET = { ...REVIEWED_PROVIDER_SET,
-  providers: REVIEWED_PROVIDER_SET.providers.filter(p => p.providerRef !== 'preview:deepseek-v4-1-flash-1017') };
+  providers: REVIEWED_PROVIDER_SET.providers.filter(p => p.providerRef !== 'preview:deepseek-v4-1-flash-1017' && p.providerRef !== 'preview:gpt-6-luna-openai') };
 
 /** The two real preview shapes (both two-GLM, built by v1): the 65-row base v1 was written for (live v8) and the 68-row result (live v9). */
 async function fixture() {
@@ -91,7 +98,7 @@ describe('publish kit v2: source closure', () => {
       { familyRef: 'Xiaomi', providerRefs: ['preview:mimo-v2-6-pro'] },
       { familyRef: 'Alibaba', providerRefs: ['preview:qwen-3-8-flash'] },
       { familyRef: 'Anthropic', providerRefs: ['preview:claude-haiku-5-5'] },
-      { familyRef: 'OpenAI', providerRefs: ['preview:gpt-6-luna', 'preview:gpt-6-luna-nanogpt'] }
+      { familyRef: 'OpenAI', providerRefs: ['preview:gpt-6-luna-nanogpt', 'preview:gpt-6-luna-openai'] }
     ]);
     for (const key of PREVIEW_BASE_OWNED_KEYS) expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(key);
   });
@@ -130,8 +137,8 @@ describe('publish kit v2: composing from the current version', () => {
     const providerSet = plan.delta.find(row => row.rowKey === PROVIDER_SET_ROW)!;
     const refsOf = (text: string) => JSON.parse(text).providers.map((p: any) => p.providerRef);
     expect(refsOf(providerSet.newValueJsonText))
-      .toEqual(['preview:fixture-a', 'preview:fixture-b', 'preview:deepseek-v4-1-flash', 'preview:deepseek-v4-1-flash-1017', 'preview:mimo-v2-6-pro', 'preview:qwen-3-8-flash', 'preview:claude-haiku-5-5', 'preview:gpt-6-luna',
-        'preview:gpt-6-luna-nanogpt']);
+      .toEqual(['preview:fixture-a', 'preview:fixture-b', 'preview:deepseek-v4-1-flash', 'preview:deepseek-v4-1-flash-1017', 'preview:mimo-v2-6-pro', 'preview:qwen-3-8-flash', 'preview:claude-haiku-5-5',
+        'preview:gpt-6-luna-nanogpt', 'preview:gpt-6-luna-openai']);
     expect(refsOf(providerSet.oldValueJsonText!)).toEqual(['preview:fixture-a', 'preview:fixture-b']);
     for (const key of MULTI_MODEL_KEYS) {
       const entry = plan.delta.find(row => row.rowKey === key)!;
@@ -176,6 +183,16 @@ describe('publish kit v2: composing from the current version', () => {
     const before1017 = patchValue([...first.rows] as Row[], 'configuredProviderSet', (v: any) => { v.providers = BEFORE_1017_PROVIDER_SET.providers.map(p => ({ ...p })); });
     const next = compose(f.source, before1017, '10');
     expect(JSON.parse(next.rows.find(row => row.rowKey === 'configuredProviderSet')!.valueJsonText)).toEqual(REVIEWED_PROVIDER_SET);
+    // A version sealed while Amazon's Luna was reviewed (the live ones) is a lawful base; the result no longer names that ref.
+    const withAmazonLuna = patchValue([...first.rows] as Row[], 'configuredProviderSet', (v: any) => { v.providers = WITH_AMAZON_LUNA_PROVIDER_SET.providers.map(p => ({ ...p })); });
+    const after = compose(f.source, withAmazonLuna, '10');
+    expect(JSON.parse(after.rows.find(row => row.rowKey === 'configuredProviderSet')!.valueJsonText)).toEqual(REVIEWED_PROVIDER_SET);
+    expect(after.changedKeys).toEqual(['configuredProviderSet']);
+    // The rest of the set keeps its rules: reordered refs, or the retired ref twice, are still refused.
+    for (const providers of [[...WITH_AMAZON_LUNA_PROVIDER_SET.providers].reverse(), [...WITH_AMAZON_LUNA_PROVIDER_SET.providers, WITH_AMAZON_LUNA_PROVIDER_SET.providers.at(-2)!]]) {
+      expect(() => compose(f.source, patchValue([...first.rows] as Row[], 'configuredProviderSet', (v: any) => { v.providers = providers.map(p => ({ ...p })); }), '10'))
+        .toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED');
+    }
   });
 
   it('an unchanged source on its own result has an empty delta and the same snapshot', async () => {
@@ -849,10 +866,10 @@ describe('publish kit v2: the optional previewLineUpPolicy row and the answer se
       [{ ...LIVE, free_model_ids: [...LIVE.free_model_ids, QWEN] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:partner_served'],
       [{ ...LIVE, premium_model_ids: [...LIVE.premium_model_ids, QWEN] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:partner_served'],
       [undefined, { writer: 'preview:qwen-3-8-flash', checker: HAIKU_REF }, 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-partner-served'],
-      // Amazon's Luna, which Amazon does not serve to the site's account, in either list or in a seat: the same, with its own code.
-      [{ ...LIVE, free_model_ids: [...LIVE.free_model_ids, 'us.openai.gpt-6-luna'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:not_served_to_us'],
-      [{ ...LIVE, premium_model_ids: [...LIVE.premium_model_ids, 'us.openai.gpt-6-luna'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:not_served_to_us'],
-      [undefined, { writer: 'preview:gpt-6-luna', checker: HAIKU_REF }, 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-not-served-to-us'],
+      // Amazon's Luna, whose row was removed, in either list or in a seat: refused as any model the code does not review.
+      [{ ...LIVE, free_model_ids: [...LIVE.free_model_ids, 'us.openai.gpt-6-luna'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:unreviewed'],
+      [{ ...LIVE, premium_model_ids: [...LIVE.premium_model_ids, 'us.openai.gpt-6-luna'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:unreviewed'],
+      [undefined, { writer: 'preview:gpt-6-luna', checker: HAIKU_REF }, 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat-unreviewed'],
       // DeepSeek's older build, which its -1017 build replaces, in either list or in a seat: the same, with its own code.
       [{ ...LIVE, free_model_ids: [...LIVE.free_model_ids, 'deepseek-ai/DeepSeek-V4.1-Flash'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:free_model_ids:replaced'],
       [{ ...LIVE, premium_model_ids: [...LIVE.premium_model_ids, 'deepseek-ai/DeepSeek-V4.1-Flash'] }, undefined, 'PREVIEW_LINE_UP_POLICY_INVALID:premium_model_ids:replaced'],

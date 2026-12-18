@@ -325,6 +325,8 @@ class UnitFileTests(unittest.TestCase):
                                                         '-/etc/debateai-v3-preview/provider-bedrock-go-v1.json',
                                                         '-/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1',
                                                         '-/etc/debateai-v3-preview/provider-nanogpt-go-v1.json',
+                                                        '-/var/lib/debateai-v3-preview/provider-openai-authority-v1',
+                                                        '-/etc/debateai-v3-preview/provider-openai-go-v1.json',
                                                         '-/var/lib/debateai-v3-preview/provider-google-authority-v1',
                                                         '-/etc/debateai-v3-preview/provider-google-go-v1.json'})
         self.assertLessEqual(set(v2_hidden), set(hidden))
@@ -440,7 +442,7 @@ class UnitFileTests(unittest.TestCase):
             for hidden in (' '.join(values(unit, 'InaccessiblePaths')) or '').split():
                 with self.subTest(unit=unit.name, hidden=hidden):
                     self.assertFalse(gate.CAPS_PATH.startswith(hidden.lstrip('-')), hidden)
-        for name in ('README.md', 'README-anthropic.md', 'README-perplexity.md', 'README-bedrock.md', 'README-nanogpt.md'):
+        for name in ('README.md', 'README-anthropic.md', 'README-perplexity.md', 'README-nanogpt.md', 'README-openai.md'):
             for line in (V3 / name).read_text().splitlines():
                 if line.startswith('systemd-run') and ' probe ' in line:
                     self.assertNotIn(gate.CAPS_PATH, line)

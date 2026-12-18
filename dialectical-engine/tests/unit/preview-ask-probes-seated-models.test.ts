@@ -1,9 +1,9 @@
 // An ask probes only the models it may seat. The API declares every reviewed model address (the register's eight), and
 // it must keep refusing to start when that list differs from the register's. But a declared model that no line-up seats
-// (GPT-6 Luna, on Amazon Bedrock or NanoGPT, before it is switched on, Qwen3.8-Flash after it was taken out) must receive
-// nothing at an ask: no paid health check through its gate, and no probe row. Everything here is the shipped preview
-// path: the eight reviewed targets, the guarded fetch over one port per gate (the Amazon and NanoGPT gates' included, as
-// on a server where they are installed),
+// (GPT-6 Luna on NanoGPT before it is switched on, Qwen3.8-Flash after it was taken out) must receive nothing at an ask:
+// no paid health check through its gate, and no probe row. Everything here is the shipped preview path: the eight
+// reviewed targets, the guarded fetch over one port per gate (the NanoGPT gate's included, as on a server where it is
+// installed),
 // the discovery resolver with the preview round main.ts passes, and evaluateAskAdmission. Only the gates' answers, the
 // probe store and the clock are fakes.
 import { describe, expect, it, vi } from "vitest";
@@ -34,9 +34,7 @@ const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
-const LUNA = "us.openai.gpt-6-luna";
-const LUNA_REF = "preview:gpt-6-luna";
-/** The same model through NanoGPT, under NanoGPT's own id: declared, not seated either. */
+/** GPT-6 Luna through NanoGPT, under NanoGPT's own id: declared, not seated. */
 const LUNA_NANOGPT = "openai/gpt-6-luna";
 const LUNA_NANOGPT_REF = "preview:gpt-6-luna-nanogpt";
 const QWEN_REF = "preview:qwen-3-8-flash";
@@ -74,13 +72,13 @@ const FRESHNESS_MS = 600_000;
 type GateStep = "OK" | "UNBILLED" | "BILLED_500";
 
 /**
- * One port per gate, Amazon's and NanoGPT's included. Each request's model takes the next step of its script (OK once spent); every
+ * One port per gate, NanoGPT's and OpenAI's included. Each request's model takes the next step of its script (OK once spent); every
  * request that reached a gate is recorded by model. `hold`, when given, keeps every answer back until it resolves.
  */
 function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}, hold?: Promise<void>) {
   const sent: string[] = [];
   const queues = new Map<string, GateStep[]>(Object.entries(scripts).map(([model, steps]) => [model, [...steps]]));
-  const port = (provider: "deepinfra" | "anthropic" | "bedrock" | "nanogpt"): PreviewBudgetPort => ({
+  const port = (provider: "deepinfra" | "anthropic" | "nanogpt" | "openai"): PreviewBudgetPort => ({
     execute: async (execution) => {
       const model = (JSON.parse(execution.requestBody) as { model: string }).model;
       sent.push(model);
@@ -94,8 +92,8 @@ function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}, hold
         : JSON.stringify({ id: "seated", model, choices: [{ message: { role: "assistant", content: "OK" }, finish_reason: "stop" }] }) };
     }
   });
-  const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port("deepinfra"), anthropic: port("anthropic"), bedrock: port("bedrock"),
-    nanogpt: port("nanogpt") });
+  const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port("deepinfra"), anthropic: port("anthropic"),
+    nanogpt: port("nanogpt"), openai: port("openai") });
   return { sent, fetchImplementation };
 }
 
@@ -164,12 +162,11 @@ const healthy = (providerRef: string, modelId: string, probedAt: number): Provid
 });
 
 describe("an ask probes only the models it may seat", () => {
-  it("the fixture declares all eight reviewed addresses, both Lunas' and Qwen's among them, and seats none of them", () => {
+  it("the fixture declares all eight reviewed addresses, Luna's and Qwen's among them, and seats neither", () => {
     expect(TARGETS.map((target) => target.providerRef)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
-    expect(TARGETS.find((target) => target.providerRef === LUNA_REF)?.model).toBe(LUNA);
     expect(TARGETS.find((target) => target.providerRef === LUNA_NANOGPT_REF)?.model).toBe(LUNA_NANOGPT);
     expect(TARGETS.find((target) => target.providerRef === QWEN_REF)?.model).toBe(QWEN);
-    for (const roster of [FREE, PREMIUM]) for (const model of [LUNA, LUNA_NANOGPT, QWEN]) expect(roster).not.toContain(model);
+    for (const roster of [FREE, PREMIUM]) for (const model of [LUNA_NANOGPT, QWEN]) expect(roster).not.toContain(model);
   });
 
   it.each([
@@ -181,7 +178,7 @@ describe("an ask probes only the models it may seat", () => {
     const admitted = await evaluateAskAdmission(askSettings(resolverOver({ gate, probes })), askOn(tier));
     expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(roster);
     expect([...gate.sent].sort()).toEqual([...roster].sort());
-    for (const model of [LUNA, LUNA_NANOGPT, QWEN]) expect(count(gate.sent, model)).toBe(0);
+    for (const model of [LUNA_NANOGPT, QWEN]) expect(count(gate.sent, model)).toBe(0);
     // One row per ref of its own models (GLM's two refs share one check), none for Luna, Qwen or the other plan's models.
     expect(refsOf(probes.written)).toEqual([...refs].sort());
     expect(probes.written).toHaveLength(refs.length);
@@ -218,7 +215,7 @@ describe("an ask probes only the models it may seat", () => {
     const admitted = await evaluateAskAdmission(askSettings(resolverOver({ gate, probes }), true), askOn("premium"));
     expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual([GLM, DEEPSEEK, HAIKU]);
     expect(count(gate.sent, MIMO)).toBe(1);
-    for (const model of [LUNA, LUNA_NANOGPT, QWEN]) expect(count(gate.sent, model)).toBe(0);
+    for (const model of [LUNA_NANOGPT, QWEN]) expect(count(gate.sent, model)).toBe(0);
     expect(probes.written.find((row) => row.providerRef === "preview:mimo-v2-6-pro"))
       .toMatchObject({ state: "ABSENT", failureCode: "PROVIDER_PROBE_UNBILLED_REFUSAL" });
     expect(refsOf(probes.written)).toEqual([...PREMIUM_REFS].sort());
@@ -228,7 +225,7 @@ describe("an ask probes only the models it may seat", () => {
 describe("the preview round over a set of models", () => {
   it("an old HEALTHY row of a model outside the set never puts it in the panel, and a model with no row is simply left out", async () => {
     const gate = gates();
-    const probes = probeStore([healthy(LUNA_REF, LUNA, NOW - 3_600_000)]);
+    const probes = probeStore([healthy(LUNA_NANOGPT_REF, LUNA_NANOGPT, NOW - 3_600_000)]);
     const panel = await resolverOver({ gate, probes })([GLM]);
     expect(panel.map((member) => member.provider_ref)).toEqual(["preview:fixture-a", "preview:fixture-b"]);
     expect(panel.busyModelIds).toEqual([]);
@@ -241,7 +238,7 @@ describe("the preview round over a set of models", () => {
     const probes = probeStore();
     const panel = await resolverOver({ gate, probes })();
     expect(panel.map((member) => member.provider_ref)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
-    expect([...new Set(gate.sent)].sort()).toEqual([GLM, "deepseek-ai/DeepSeek-V4.1-Flash", DEEPSEEK, MIMO, QWEN, HAIKU, LUNA, LUNA_NANOGPT].sort());
+    expect([...new Set(gate.sent)].sort()).toEqual([GLM, "deepseek-ai/DeepSeek-V4.1-Flash", DEEPSEEK, MIMO, QWEN, HAIKU, LUNA_NANOGPT, "gpt-6-luna"].sort());
     expect(gate.sent).toHaveLength(8);
   });
 

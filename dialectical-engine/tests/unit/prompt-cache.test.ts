@@ -1,7 +1,7 @@
 /**
  * The prompt-cache members (packages/providers/src/prompt-cache.ts): GLM's cache key on DeepInfra, and OpenAI's explicit
- * cache mode, with or without a breakpoint after the instruction and safety frame, for GPT-6 Luna on NanoGPT and Amazon
- * Bedrock. A member goes out only for a row whose switch is on and only once the preview setting says that row's gate takes
+ * cache mode, with or without a breakpoint after the instruction and safety frame, for GPT-6 Luna on NanoGPT. A member
+ * goes out only for a row whose switch is on and only once the preview setting says that row's gate takes
  * the members; without that, every body is today's byte for byte, so the app works with the gate installed before. The
  * member never changes the prompt's record, the request's fingerprint, the model's words or the call's charge.
  */
@@ -25,15 +25,17 @@ import {
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const LUNA = "openai/gpt-6-luna";
-const LUNA_BEDROCK = "us.openai.gpt-6-luna";
+/**
+ * The shared file's bodies by gate address. Its Amazon Bedrock bodies are the gate program's alone (the gate still holds that
+ * profile); the app has no Amazon route, so its guarded fetch refuses them.
+ */
 const URLS: Readonly<Record<string, string>> = Object.freeze({
   deepinfra: "https://api.deepinfra.com/v1/openai/chat/completions",
   nanogpt: "https://api.nano-gpt.com/api/v1/chat/completions",
   bedrock: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions"
 });
 const SOCKETS = { deployment: "v3-preview", requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/provider-budget.sock",
-  scope_id: "preview-fixture", nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock",
-  bedrock_budget_socket: "/run/debateai-v3-preview/bedrock-budget-v1.sock" };
+  scope_id: "preview-fixture", nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock" };
 const ROSTERS = { free_model_ids: [GLM, LUNA], premium_model_ids: [GLM, DEEPSEEK, LUNA] };
 const parse = (value: unknown) => parsePreviewProviderTestConfig(JSON.stringify(value))!;
 
@@ -74,7 +76,7 @@ function gateway(model: string, config: ReturnType<typeof parse> | undefined, re
     return { status: 200, body: JSON.stringify({ id: "synthetic", model, choices: [{ message: { content: reply.content }, finish_reason: "stop" }],
       usage: reply.usage ?? { prompt_tokens: 10, completion_tokens: 20 } }) };
   } };
-  const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port, nanogpt: port, bedrock: port });
+  const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port, nanogpt: port });
   const instance = new OpenAICompatibleProviderGateway({ endpoint: row.baseUrl, model, maker: row.maker,
     ...previewTargetGatewayControls(config, { model }), ...extra, fetchImplementation,
     persistRawArtifact: async (artifact) => { artifacts.push(artifact); return artifact.artifactId; },
@@ -90,24 +92,24 @@ function gateway(model: string, config: ReturnType<typeof parse> | undefined, re
 const bodyOf = (execution: PreviewBudgetExecution) => JSON.parse(execution.requestBody) as Record<string, unknown> & { messages: { role: string; content: unknown }[] };
 
 describe("the switches and the setting", () => {
-  it("only GLM's row carries a switch, the cache key; every other row, both GPT-6 Luna rows included, is off until measured", () => {
+  it("only GLM's row carries a switch, the cache key; every other row, GPT-6 Luna's included, is off until measured", () => {
     expect(PREVIEW_MODEL_ROWS.filter(row => row.promptCache !== undefined).map(row => [row.model, row.promptCache])).toEqual([[GLM, "key"]]);
     expect(PREVIEW_PROMPT_CACHE_FORMS).toEqual(["key", "explicit", "explicit-after-frame"]);
     expect(PREVIEW_MODEL_ROWS.flatMap(row => PREVIEW_PROMPT_CACHE_FORMS.filter(form => previewPromptCacheFormFits(row.provider, form))
       .map(form => `${row.provider}:${form}`)).filter((item, index, all) => all.indexOf(item) === index))
-      .toEqual(["deepinfra:key", "bedrock:explicit", "bedrock:explicit-after-frame", "nanogpt:explicit", "nanogpt:explicit-after-frame"]);
+      .toEqual(["deepinfra:key", "nanogpt:explicit", "nanogpt:explicit-after-frame", "openai:explicit", "openai:explicit-after-frame"]);
     expect(previewPromptCacheFormFits("anthropic", "key")).toBe(false);
   });
 
   it("reads cache_member_gates in every form of the setting, strictly, and refuses any other shape", () => {
     expect(parse({ ...SOCKETS, ...ROSTERS }).cache_member_gates).toBeUndefined();
     expect(parse({ ...SOCKETS, ...ROSTERS, cache_member_gates: ["deepinfra", "nanogpt"] }).cache_member_gates).toEqual(["deepinfra", "nanogpt"]);
-    const { nanogpt_budget_socket: _n, bedrock_budget_socket: _b, ...deepinfraOnly } = SOCKETS;
+    const { nanogpt_budget_socket: _n, ...deepinfraOnly } = SOCKETS;
     expect(parse({ ...deepinfraOnly, free_model_ids: [GLM], cache_member_gates: ["deepinfra"] }).cache_member_gates).toEqual(["deepinfra"]);
     // The sockets-only form keeps it in the gate part, as every gate setting.
-    expect(parsePreviewEnvironmentConfig(JSON.stringify({ ...SOCKETS, cache_member_gates: ["bedrock"] }))!.gate.cache_member_gates).toEqual(["bedrock"]);
-    for (const bad of [[], ["anthropic"], ["perplexity"], ["deepinfra", "deepinfra"], ["nanogpt", "deepinfra"], "deepinfra", null,
-      [["deepinfra"]], ["DeepInfra"], ["deepinfra", "bedrock", "nanogpt", "nanogpt"]]) {
+    expect(parsePreviewEnvironmentConfig(JSON.stringify({ ...SOCKETS, cache_member_gates: ["nanogpt"] }))!.gate.cache_member_gates).toEqual(["nanogpt"]);
+    for (const bad of [[], ["anthropic"], ["perplexity"], ["bedrock"], ["deepinfra", "bedrock", "nanogpt"], ["deepinfra", "deepinfra"],
+      ["nanogpt", "deepinfra"], "deepinfra", null, [["deepinfra"]], ["DeepInfra"], ["deepinfra", "nanogpt", "nanogpt"]]) {
       expect(() => parse({ ...SOCKETS, ...ROSTERS, cache_member_gates: bad }), JSON.stringify(bad)).toThrow("PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID");
     }
     // A gate with no socket in the setting cannot be said to take anything.
@@ -116,12 +118,12 @@ describe("the switches and the setting", () => {
 
   it("sends a member only for a switched-on row whose gate the setting names", () => {
     const without = parse({ ...SOCKETS, ...ROSTERS });
-    const all = parse({ ...SOCKETS, ...ROSTERS, cache_member_gates: ["deepinfra", "bedrock", "nanogpt"] });
+    const all = parse({ ...SOCKETS, ...ROSTERS, cache_member_gates: ["deepinfra", "nanogpt"] });
     expect(previewTargetGatewayControls(without, { model: GLM })).not.toHaveProperty("promptCache");
     expect(previewTargetGatewayControls(undefined, { model: GLM })).toEqual({});
     expect(previewTargetGatewayControls(all, { model: GLM })).toMatchObject({ promptCache: "key" });
     expect(previewTargetGatewayControls(parse({ ...SOCKETS, ...ROSTERS, cache_member_gates: ["nanogpt"] }), { model: GLM })).not.toHaveProperty("promptCache");
-    for (const model of [DEEPSEEK, LUNA, LUNA_BEDROCK, "claude-haiku-5-5"]) {
+    for (const model of [DEEPSEEK, LUNA, "claude-haiku-5-5"]) {
       expect(previewTargetGatewayControls(all, { model }), model).not.toHaveProperty("promptCache");
     }
   });
@@ -195,18 +197,25 @@ describe("the shared bodies (the gate checks the same file)", () => {
     expect(fixture.refused.length).toBeGreaterThanOrEqual(40);
     const executions: PreviewBudgetExecution[] = [];
     const port = { execute: async (input: PreviewBudgetExecution) => { executions.push(input); return { status: 200, body: "{}" }; } };
-    const fetcher = createPreviewGuardedFetch({ deepinfra: port, nanogpt: port, bedrock: port });
-    for (const sent of fixture.sent) await fetcher(URLS[sent.provider]!, { method: "POST", body: sent.body });
-    expect(executions.map(execution => [execution.requestBody, execution.reservedUsd])).toEqual(fixture.sent.map(sent => [sent.body, sent.reservedUsd]));
+    const fetcher = createPreviewGuardedFetch({ deepinfra: port, nanogpt: port });
+    const appSent = fixture.sent.filter(sent => sent.provider !== "bedrock");
+    for (const sent of appSent) await fetcher(URLS[sent.provider]!, { method: "POST", body: sent.body });
+    expect(executions.map(execution => [execution.requestBody, execution.reservedUsd])).toEqual(appSent.map(sent => [sent.body, sent.reservedUsd]));
+    // The gate's Amazon Bedrock bodies: the app has no route to that gate, so it refuses each before any reservation.
+    const amazonSent = fixture.sent.filter(sent => sent.provider === "bedrock");
+    expect(amazonSent.length).toBeGreaterThanOrEqual(2);
+    for (const sent of amazonSent) {
+      await expect(fetcher(URLS.bedrock!, { method: "POST", body: sent.body }), sent.name).rejects.toThrow("PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID");
+    }
     for (const refused of fixture.refused) {
       await expect(fetcher(URLS[refused.provider]!, { method: "POST", body: refused.body }), refused.name)
         .rejects.toThrow("PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID");
     }
-    expect(executions).toHaveLength(fixture.sent.length);
+    expect(executions).toHaveLength(appSent.length);
   });
 
   it("the gateway's own bodies have the shared file's key order and reserve as the file says", async () => {
-    const config = parse({ ...SOCKETS, ...ROSTERS, cache_member_gates: ["deepinfra", "bedrock", "nanogpt"] });
+    const config = parse({ ...SOCKETS, ...ROSTERS, cache_member_gates: ["deepinfra", "nanogpt"] });
     const glm = gateway(GLM, config);
     await glm.call();
     const sentKeys = Object.keys(JSON.parse(fixture.sent[0]!.body));
@@ -305,7 +314,7 @@ describe("the vendor's prompt-cache writes are recorded and the charge is unchan
     expect(reportedCacheWriteTokens(nanoWrite)).toEqual({ total: 5207, oneHour: null });
     expect(reportedCacheWriteTokens(nanoRead)).toEqual({ total: 0, oneHour: null });
     expect(reportedCacheWriteTokens({ prompt_tokens: 10, cache_creation_input_tokens: 7 })).toEqual({ total: 7, oneHour: null });
-    // Amazon Bedrock's OpenAI-shape details.
+    // The OpenAI-shape details alone.
     expect(reportedCacheWriteTokens({ prompt_tokens: 3000, prompt_tokens_details: { cache_write_tokens: 2048, cached_tokens: 0 } }))
       .toEqual({ total: 2048, oneHour: null });
     // Two copies that differ: the larger, as the reasoning count is read.

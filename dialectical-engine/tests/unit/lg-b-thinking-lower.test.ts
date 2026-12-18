@@ -24,7 +24,7 @@ describe("each row's thinking menu, strongest first", () => {
     expect(Object.fromEntries(PREVIEW_MODEL_ROWS.map((row) => [row.model, row.effortsByStrength]))).toEqual({
       [GLM]: ["high", "low"], [DEEPSEEK_OLDER]: ["high", "low", "none"], [DEEPSEEK]: ["high", "low", "none"], [MIMO]: ["default", "none"],
       [QWEN]: ["default", "medium", "low", "none"], [HAIKU]: ["high", "medium", "low"],
-      "us.openai.gpt-6-luna": ["high", "medium", "low", "none"], "openai/gpt-6-luna": ["high", "medium", "low", "none"]
+      "openai/gpt-6-luna": ["high", "medium", "low", "none"], "gpt-6-luna": ["high", "medium", "low", "none"]
     });
     for (const row of PREVIEW_MODEL_ROWS) expect([...row.effortsByStrength].sort()).toEqual([...row.efforts].sort());
   });

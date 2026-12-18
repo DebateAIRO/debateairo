@@ -42,6 +42,19 @@ describe('the release key in the narrowed environment',()=>{
     expect(()=>env.narrowEnvironment('runner',runner({[key]:other}),runtime,pin,plan),`${key}=${other}`).toThrow(/^PREVIEW_ENVIRONMENT_REFUSED$/);
   expect(()=>env.narrowEnvironment('runner',runner({RELEASE_KEY:['r17','d50e33165a1c'].join('-'),RUNNER_WORKER_ID:'debateai-preview-runner-r17-d50e33165a1c',HATCHET_WORKER_NAME:'debateai-preview-runner-r17-d50e33165a1c'}),runtime,pin,plan)).toThrow(/^PREVIEW_ENVIRONMENT_REFUSED$/);
  });
+ // The two retired debate steps' six limit lines (tries, tokens, time) are no keys of the runner's any more: a runner file
+ // that still carries one is refused by the key rule, with the launcher's one code; the file without them starts. The two
+ // seal lines of the answer writer and checker stay keys of the runner.
+ it('refuses a runner file that still carries one of the retired steps\' six limit lines, and admits it without them',()=>{
+  const RETIRED=['COMPOSER_MAX_ATTEMPTS','COMPOSER_TOKEN_CEILING','COMPOSER_DEADLINE_MS','CONFORMANCE_MAX_ATTEMPTS','CONFORMANCE_TOKEN_CEILING','CONFORMANCE_DEADLINE_MS'];
+  const keys=[...runtime.RUNNER_ENVIRONMENT_KEYS.required,...runtime.RUNNER_ENVIRONMENT_KEYS.optional];
+  for(const key of RETIRED)expect(keys,key).not.toContain(key);
+  expect(runtime.RUNNER_ENVIRONMENT_KEYS.required).toEqual(expect.arrayContaining(['COMPOSER_CONTRACT_HASH','CONFORMANCE_CONTRACT_HASH']));
+  expect(Object.keys(runner()).filter(key=>RETIRED.includes(key))).toEqual([]);
+  expect(env.narrowEnvironment('runner',runner(),runtime,pin,plan).environment.COMPOSER_CONTRACT_HASH).toBe(runner().COMPOSER_CONTRACT_HASH);
+  for(const key of RETIRED)
+   expect(()=>env.narrowEnvironment('runner',runner({[key]:key.endsWith('_MS')?'60000':'3'}),runtime,pin,plan),key).toThrow(/^PREVIEW_ENVIRONMENT_REFUSED$/);
+ });
  it('admits the website only with its plan\'s release key, which reaches the website\'s environment',()=>{
   const ui=(key:string|undefined)=>({NODE_ENV:'production',PUBLIC_APP_URL:'https://v3-preview.dezbatere.ro',PORT:'3100',DIALECTICAL_UI_HOST:'127.0.0.1',DIALECTICAL_API_BASE:'http://127.0.0.1:3101',NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON:env.PREVIEW_FREE_MODEL_IDS_JSON,...(key===undefined?{}:{RELEASE_KEY:key})});
   const built={builtModelRosterFlag:env.PREVIEW_FREE_MODEL_IDS_JSON};
@@ -78,6 +91,27 @@ describe('the release key in the narrowed environment',()=>{
  it('isNetopiaLogoId takes 1 to 12 digits only',()=>{
   for(const value of ['1','123456','000000000001'])expect(env.isNetopiaLogoId(value),value).toBe(true);
   for(const value of ['','12a',' 1','1 ','-1','1234567890123',undefined,123456])expect(env.isNetopiaLogoId(value),String(value)).toBe(false);
+ });
+ // Private copies: one switch name in all three programs. The website's comes from the UI list; the API's and the runner's from their own shapes,
+ // which refuse any value but true or false. The website checks its own value at start; the strict form is release-env's check too.
+ it('admits PRIVATE_COPY_OFFERED on the website, the API and the runner',()=>{
+  const ui=(value:string)=>({NODE_ENV:'production',PUBLIC_APP_URL:'https://v3-preview.dezbatere.ro',PORT:'3100',DIALECTICAL_UI_HOST:'127.0.0.1',DIALECTICAL_API_BASE:'http://127.0.0.1:3101',NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON:env.PREVIEW_FREE_MODEL_IDS_JSON,RELEASE_KEY:KEY,PRIVATE_COPY_OFFERED:value});
+  const built={builtModelRosterFlag:env.PREVIEW_FREE_MODEL_IDS_JSON};
+  for(const value of ['false','true']){
+   expect(env.narrowEnvironment('ui',ui(value),built,pin,plan).environment.PRIVATE_COPY_OFFERED,value).toBe(value);
+   expect(env.narrowEnvironment('api',{...api(KEY),PRIVATE_COPY_OFFERED:value},runtime,pin,plan).environment.PRIVATE_COPY_OFFERED,value).toBe(value);
+   expect(env.narrowEnvironment('runner',runner({PRIVATE_COPY_OFFERED:value}),runtime,pin,plan).environment.PRIVATE_COPY_OFFERED,value).toBe(value);
+  }
+  for(const value of ['yes','TRUE','1',' true']){
+   expect(()=>env.narrowEnvironment('api',{...api(KEY),PRIVATE_COPY_OFFERED:value},runtime,pin,plan),value).toThrow(/^PREVIEW_ENVIRONMENT_REFUSED$/);
+   expect(()=>env.narrowEnvironment('runner',runner({PRIVATE_COPY_OFFERED:value}),runtime,pin,plan),value).toThrow(/^PREVIEW_ENVIRONMENT_REFUSED$/);
+  }
+ });
+ it('isPrivateCopySwitch takes exactly true or false, the same rule as the website\'s start check',()=>{
+  for(const value of ['true','false'])expect(env.isPrivateCopySwitch(value),value).toBe(true);
+  for(const value of ['','yes','TRUE','False','1','0',' true','true ',undefined,true,false])expect(env.isPrivateCopySwitch(value),String(value)).toBe(false);
+  const server=readFileSync(resolve(import.meta.dirname,'../../apps/ui/server.mjs'),'utf8');
+  expect(server).toContain('if (privateCopyOffered !== undefined && privateCopyOffered !== "true" && privateCopyOffered !== "false") throw refuse("PRIVATE_COPY_OFFERED_INVALID");');
  });
  it('isPaymentMarksList takes only the strict form',()=>{
   expect(env.PAYMENT_MARK_NAMES).toEqual(['netopia','visa','mastercard']);
@@ -153,6 +187,7 @@ describe('the website\'s model list: one reviewed value per stage of the switch-
   ['the two-list value with the sockets-only config plus the Anthropic socket',MULTI_FLAG,apiConfig({anthropic_budget_socket:ANTHROPIC_SOCKET}),true],
   ['the all-models value with the sockets-only config plus the Anthropic socket',ALL_FLAG,apiConfig({anthropic_budget_socket:ANTHROPIC_SOCKET}),true],
   ['the all-models value with the sockets-only config plus both optional sockets',ALL_FLAG,apiConfig({anthropic_budget_socket:ANTHROPIC_SOCKET,perplexity_budget_socket:'/run/debateai-v3-preview/perplexity-budget-v1.sock'}),true],
+  ['the all-models value with the sockets-only config plus the NanoGPT and OpenAI gates\' sockets',ALL_FLAG,apiConfig({anthropic_budget_socket:ANTHROPIC_SOCKET,nanogpt_budget_socket:'/run/debateai-v3-preview/nanogpt-budget-v1.sock',openai_budget_socket:'/run/debateai-v3-preview/openai-budget-v1.sock'}),true],
   ['an unreviewed website list with the sockets-only config',JSON.stringify([GLM,DEEPSEEK]),apiConfig({}),false],
   ['an unreviewed two-list value with the sockets-only config',JSON.stringify({free:ALL_FIVE.slice(0,4),premium:ALL_FIVE.slice(0,4)}),apiConfig({anthropic_budget_socket:ANTHROPIC_SOCKET}),false],
   ['the sockets-only config with a thinking_levels table (no line-up to apply it to)',LEGACY_FLAG,apiConfig({thinking_levels:{[GLM]:{level:'high'}}}),false],

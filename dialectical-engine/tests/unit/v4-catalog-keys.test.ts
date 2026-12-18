@@ -238,11 +238,29 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // from the approved fix texts for the click-test. No time is promised that nobody measured (the old "5 to 10 minutes" went).
   "v4.report.share",
   "v4.report.shareButton",
-  "v4.report.copyLink",
   "v4.report.linkCopied",
   "v4.report.copyFailed",
   "v4.report.pdfMaking",
   "v4.report.pdfFailed",
+  // Finding 40 (owner, 16 Dec 2026, design B): the download on the cover and at the end, who can see the report, and More.
+  "v4.report.downloadPdf",
+  "v4.report.pdfSaved",
+  "v4.report.pdfSoon",
+  "v4.report.keep",
+  "v4.report.more",
+  "v4.report.moreButton",
+  "v4.report.copyPrivate",
+  "v4.report.onlyYou",
+  "v4.report.who",
+  "v4.report.whoYou",
+  "v4.report.whoYouNote",
+  "v4.report.sendPdf",
+  "v4.report.orPublic",
+  "v4.report.makePublicOnMap",
+  "v4.report.whoAnyone",
+  "v4.report.whoPublicNote",
+  "v4.report.whoAnyoneDebate",
+  "v4.report.whoAnyoneNote",
   "v4.report.notFound",
   "v4.report.loadingReport",
   "v4.report.notWrittenYet",
@@ -255,7 +273,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.investigation.reopenUnconfirmed",
   "v4.investigation.waitingDig",
   "v4.investigation.versionWriting",
-  "v4.investigation.downloadVersion",
   "v4.investigation.slow",
   "v4.investigation.checkAgain",
   "v4.investigation.writeAgain",
@@ -1497,7 +1514,11 @@ describe("V4 start step, Task 82: the choosing card's drafts use plain words", (
   it("no line of the start step's families says allowance, what is left after, 'let the AIs choose', 'starting as soon as' or 'usually'", () => {
     // Every family has lines, so the check reads real words.
     expect(START_STEP_FAMILIES.filter((family) => !covered.some((key) => key.startsWith(family)))).toEqual([]);
-    expect(covered.filter((key) => START_STEP_NOT_PLAIN.test(catalog[key]!)).map((key) => `${key}: ${catalog[key]}`)).toEqual([]);
+    // Finding 22 (design C, the owner's pick): "Usually ready in {low} to {high} minutes" is 0270's measured figure (the 90th
+    // percentile of at least five finished runs of the same kind), shown only when there is one; Task 82 banned an unmeasured one.
+    const measured = /^v4\.start\.ready\.(?:range|about)\./u;
+    expect(covered.filter((key) => !measured.test(key) && START_STEP_NOT_PLAIN.test(catalog[key]!)).map((key) => `${key}: ${catalog[key]}`))
+      .toEqual([]);
   });
 
   it("the drafts of the later families (waves 15-17 among them) name no score, model, checker or vote either", () => {

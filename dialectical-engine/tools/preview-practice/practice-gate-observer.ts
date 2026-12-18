@@ -2,7 +2,7 @@
  * Preview practice: the watcher on the spending gates.
  *
  * Plain words: every paid call of a practice goes through one of the model gates (DeepInfra and Anthropic always;
- * NanoGPT and Amazon Bedrock when the run seats an AI there) over the gate's own local protocol. This wraps the real
+ * NanoGPT and OpenAI when the run seats an AI there) over the gate's own local protocol. This wraps the real
  * gate port the app already uses (createPreviewBudgetRpcPorts), so nothing about the request or the gate's answer
  * changes. It only watches: which model was asked, the thinking level the request carried, how long the gate took,
  * whether the vendor answered, whether the gate refused the call as "not billed", and the token counts the vendor
@@ -57,7 +57,7 @@ import {
 /** A model gate: one per provider the preview has rows for. */
 export type PracticeGateName = PreviewProviderName;
 /** Every model gate, in the order reports list them: the two every practice uses, then the others. */
-export const PRACTICE_GATE_NAMES: readonly PracticeGateName[] = Object.freeze(["deepinfra", "anthropic", "nanogpt", "bedrock"]);
+export const PRACTICE_GATE_NAMES: readonly PracticeGateName[] = Object.freeze(["deepinfra", "anthropic", "nanogpt", "openai"]);
 /** The gates every practice uses, whatever its line-up: the settings must name both. */
 export const PRACTICE_ALWAYS_GATES: readonly PracticeGateName[] = Object.freeze(["deepinfra", "anthropic"]);
 
@@ -66,8 +66,8 @@ export const PRACTICE_LEVEL_DEFAULT = "default" as const;
 
 /**
  * The thinking level one request carried, read from the body exactly as it went to the gate: Anthropic's
- * `output_config.effort`, every other gate's `reasoning_effort` (the OpenAI-compatible member DeepInfra, NanoGPT and
- * Amazon Bedrock take); "default" when the body names none (the vendor's own default). Null for a body that cannot be
+ * `output_config.effort`, every other gate's `reasoning_effort` (the OpenAI-compatible member DeepInfra, NanoGPT and OpenAI
+ * take); "default" when the body names none (the vendor's own default). Null for a body that cannot be
  * read, or a member that is not a word.
  */
 export function practiceLevelSent(gate: PracticeGateName, requestBody: string): string | null {
@@ -233,7 +233,7 @@ function count(value: unknown): number | null {
 }
 
 /**
- * The vendor's own usage block, read leniently (DeepInfra, NanoGPT and Amazon Bedrock: OpenAI-shaped; Anthropic:
+ * The vendor's own usage block, read leniently (DeepInfra, NanoGPT and OpenAI: OpenAI-shaped; Anthropic:
  * Messages-shaped). A count the vendor leaves out stays null (NanoGPT may leave out the thinking count): never 0.
  *
  * Input tokens are counted as the engine counts them (packages/providers/src/anthropic-messages.ts

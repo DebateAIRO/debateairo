@@ -8,6 +8,8 @@ import {
   assertPricedProviderTargets,
   observeProviderTarget,
   parseProviderDiscoveryTargets,
+  PREVIEW_LATER_PROVIDER_REFS,
+  PREVIEW_RETIRED_PROVIDER_REFS,
   previewProbeRoundBusy,
   probeTarget,
   providerTargetPrice,
@@ -144,10 +146,16 @@ export function createProviderDiscoveryResolver(input: Readonly<{
   if (!Number.isInteger(input.probeTimeoutMs) || input.probeTimeoutMs < 1) {
     throw new TypeError("PROVIDER_PROBE_TIMEOUT_INVALID");
   }
-  const expectedRefs = input.configuredProviders.map((provider) => provider.providerRef);
+  // A retired ref (PREVIEW_RETIRED_PROVIDER_REFS) that a register sealed before its row was removed still lists, and a later
+  // ref (PREVIEW_LATER_PROVIDER_REFS) whose address the server does not have yet, may have no target, as
+  // parseProviderDiscoveryTargets allows; every other configured provider has exactly its one, in order.
+  const configured = input.configuredProviders.filter((provider) => (!PREVIEW_RETIRED_PROVIDER_REFS.includes(provider.providerRef)
+    && !PREVIEW_LATER_PROVIDER_REFS.includes(provider.providerRef))
+    || input.targets.some((target) => target.providerRef === provider.providerRef));
+  const expectedRefs = configured.map((provider) => provider.providerRef);
   if (expectedRefs.length !== input.targets.length
     || input.targets.some((target, index) => target.providerRef !== expectedRefs[index]
-      || target.maker !== input.configuredProviders[index]?.maker)) {
+      || target.maker !== configured[index]?.maker)) {
     throw new TypeError("PROVIDER_DISCOVERY_TARGET_SET_MISMATCH");
   }
   const fetchImplementation = input.fetchImplementation ?? fetch;

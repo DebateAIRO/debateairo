@@ -33,6 +33,8 @@ const lane = vi.hoisted(() => ({
   readOwnPublicDebate: vi.fn(async (): Promise<unknown> => ({ run_id: null })),
   readRun: vi.fn(),
   readRunAnswer: vi.fn(),
+  // The dig's own check (GET /v1/runs/{id}/dig-check): not found by default, so the card says what it said before that read.
+  readOwnDigCheck: vi.fn(),
   // The dig brief's read: none by default (the card's own words are the question).
   digBrief: vi.fn(async (): Promise<unknown> => ({ source: "NONE" })),
   planTier: "free" as "free" | "premium",
@@ -60,6 +62,7 @@ vi.mock("@/lib/api", async (original) => ({
     readOwnPublicDebate: (...args: unknown[]) => lane.readOwnPublicDebate(...args),
     readRun: (...args: unknown[]) => lane.readRun(...args),
     readRunAnswer: (...args: unknown[]) => lane.readRunAnswer(...args),
+    readOwnDigCheck: (...args: unknown[]) => lane.readOwnDigCheck(...args),
     digBrief: (...args: unknown[]) => lane.digBrief(...args),
     readReadingLevel: async () => ({ reading_level: lane.accountLevel }),
     saveReadingLevel: async () => ({ reading_level: "plain" })
@@ -76,6 +79,7 @@ import { V4PublicLaneProvider, V4PublicReportBar } from "../../apps/ui/component
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { contributionOf, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
+import { digCheckNothingNewReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { WAIT_AFTER_FAILURE_MS } from "../../apps/ui/lib/v4/useWaitPolling.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
 
@@ -173,6 +177,7 @@ beforeEach(() => {
   lane.room = null;
   lane.readRun = vi.fn(async () => ({ state: "RUNNING", hold_until: null }));
   lane.readRunAnswer = vi.fn(async () => { throw new Error("not settled"); });
+  lane.readOwnDigCheck = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND", "RUN_NOT_FOUND"); });
   lane.push = vi.fn();
   lane.refresh = vi.fn();
   lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
@@ -775,7 +780,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await openRows();
     await click(firstOpen());
     const box = host!.querySelector("[data-public-dig]")!;
-    expect(box.querySelector("[data-public-dig-terms]")!.textContent).toBe("This uses your own quota. An AI checks it before it can change this public page.");
+    expect(box.querySelector("[data-public-dig-terms]")!.textContent).toBe("This uses your own quota. An AI checks it before it can change this public page, unless you typed nothing of your own and it read no web pages.");
     const how = box.querySelector<HTMLElement>(".fold.pd-how")!;
     expect(how.classList.contains("open")).toBe(false);
     expect(how.querySelector(".foldH")!.textContent).toBe("How this works");
@@ -1324,6 +1329,81 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
     await click([...card.querySelectorAll("button")].find((one) => one.textContent === V4["v4.public.digCard.seeOnPage"])!);
     expect(lane.refresh).toHaveBeenCalled();
     expect(document.getElementById("public-path-root-p-fares")!.classList.contains("v4Highlight")).toBe(true);
+  });
+
+  describe("the second stop, for a dig that was checked and for one that needed no check", () => {
+    /** The card's stops as a person reads them, and as a screen reader reads them out. */
+    const stops = (card: Element) => [...card.querySelectorAll<HTMLElement>("[data-public-dig-stop]")].map((stop) => {
+      // What only a screen reader reads (the "sr" text) is left out of what is shown.
+      const heard = [...stop.querySelectorAll(".sr")].map((part) => part.textContent ?? "").join("");
+      return { reached: stop.getAttribute("data-reached"), shown: (stop.textContent ?? "").replace(heard, ""), read: stop.textContent };
+    });
+    const startDig = async (): Promise<Element> => {
+      vi.useFakeTimers();
+      await mount(debate());
+      await openRows();
+      await click(firstOpen());
+      await write(host!.querySelector<HTMLTextAreaElement>(VIEW)!, "Mine.");
+      await click(startButtons()[0]!);
+      await undoRunsOut();
+      return host!.querySelector("[data-public-dig-card]")!;
+    };
+    const comesBack = async (): Promise<void> => {
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      await flush();
+    };
+    const settledOnPage = (): void => {
+      lane.readRun = vi.fn(async () => ({ state: "SETTLED", hold_until: null }));
+      const line = debate().contributions![0]!.line;
+      lane.readRunAnswer = vi.fn(async () => ({ contribution: { public_ref: PUBLIC_REF, state: "ON_THE_PAGE", rewrite: { line: `${line} Rural lines too.`, summary: "s", fate: "PARTLY_HELD", what_changed: ["x"] } } }));
+    };
+
+    it("a checked dig: \"Checked\", not yet while it runs and done once it is on the page, word for word as before", async () => {
+      expect(stops(await startDig())).toEqual([
+        { reached: "false", shown: "Dig done", read: "Dig done · not yet" }, { reached: "false", shown: "Checked", read: "Checked · not yet" }]);
+      settledOnPage();
+      lane.readOwnDigCheck = vi.fn(async () => ({ ...digCheckNothingNewReadOf("2026-11-05T08:00:00.000Z"),
+        rounds: [{ round: 1, verdict: "ALLOWED", reason: null, recorded_at: "2026-11-05T08:00:00.000Z" }] }));
+      await comesBack();
+      const card = host!.querySelector("[data-public-dig-card]")!;
+      expect(card.getAttribute("data-public-dig-card")).toBe("ON_THE_PAGE");
+      expect(lane.readOwnDigCheck).toHaveBeenCalledWith("99999999-9999-4999-8999-999999999999");
+      expect(stops(card)).toEqual([{ reached: "true", shown: "Dig done", read: "Dig done · done" }, { reached: "true", shown: "Checked", read: "Checked · done" }]);
+      expect(card.querySelector("[data-public-dig-no-check]")).toBeNull();
+      expect(card.textContent).not.toContain(V4["v4.public.digCard.stopNoCheck"]);
+    });
+
+    it("a dig that needed no check: \"No check needed\" once the server says so, read out as it is shown; the outcome as for any dig", async () => {
+      // While it runs nothing can say yet whether a check will be needed (the dig may still read a web page): the stops are as for any dig.
+      expect(stops(await startDig())).toEqual([
+        { reached: "false", shown: "Dig done", read: "Dig done · not yet" }, { reached: "false", shown: "Checked", read: "Checked · not yet" }]);
+      settledOnPage();
+      lane.readOwnDigCheck = vi.fn(async () => digCheckNothingNewReadOf("2026-11-05T08:00:00.000Z"));
+      await comesBack();
+      const card = host!.querySelector("[data-public-dig-card]")!;
+      expect(card.getAttribute("data-public-dig-card")).toBe("ON_THE_PAGE");
+      expect(V4["v4.public.digCard.stopNoCheck"]).toBe("No check needed");
+      expect(stops(card)).toEqual([{ reached: "true", shown: "Dig done", read: "Dig done · done" }, { reached: "true", shown: "No check needed", read: "No check needed" }]);
+      expect(card.querySelector("[data-public-dig-no-check]")).not.toBeNull();
+      expect(card.textContent).not.toContain(V4["v4.public.digCard.stopChecked"]);
+      expect(card.querySelector("[data-public-dig-outcome]")!.textContent).toContain(V4["v4.public.digCard.onPage"]);
+      expect([...card.querySelectorAll("ins")].map((mark) => mark.textContent)).toEqual(["Rural lines too."]);
+    });
+
+    it("a check read that fails holds back only the second stop: the outcome and \"Dig done\" show at once; coming back reads the check again", async () => {
+      await startDig();
+      settledOnPage();
+      lane.readOwnDigCheck = vi.fn(async () => { throw new ContractHttpError("SERVER_FAILURE", 503, "UNAVAILABLE", "UNAVAILABLE"); });
+      await comesBack();
+      let card = host!.querySelector("[data-public-dig-card]")!;
+      expect(card.getAttribute("data-public-dig-card")).toBe("ON_THE_PAGE");
+      expect(card.querySelector("[data-public-dig-outcome]")!.textContent).toContain(V4["v4.public.digCard.onPage"]);
+      expect(stops(card)).toEqual([{ reached: "true", shown: "Dig done", read: "Dig done · done" }]);
+      lane.readOwnDigCheck = vi.fn(async () => digCheckNothingNewReadOf("2026-11-05T08:00:00.000Z"));
+      await comesBack();
+      card = host!.querySelector("[data-public-dig-card]")!;
+      expect(stops(card)).toEqual([{ reached: "true", shown: "Dig done", read: "Dig done · done" }, { reached: "true", shown: "No check needed", read: "No check needed" }]);
+    });
   });
 
   it.each([

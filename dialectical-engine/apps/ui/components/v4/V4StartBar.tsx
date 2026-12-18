@@ -118,6 +118,11 @@ export type V4StartBarProps = Readonly<{
    * the share's words, as before.
    */
   typicalLine?: MoneyLine | null;
+  /**
+   * UX review finding 22, design C (owner, 14 Dec 2026): how long it usually takes and the one meter (V4StartImpact), under the share's
+   * words in place of the small meter beside them. Absent: the small meter, as before.
+   */
+  impact?: ReactNode;
   state: StartBarState;
   onStart(): void;
   justAnswer: StartBarJustAnswer;
@@ -254,8 +259,8 @@ function StartBar(props: V4StartBarProps) {
 
   const youGet = pathCount === null ? t(catalog, "v4.read.youGet")
     : tPlural(catalog, level === "expert" ? "v4.start.youGetExpert" : "v4.start.youGet", pathCount, locale);
-  // The share's meter (a picture of the number beside it, so hidden from screen readers).
-  const meter = sharePercent === null ? null : (
+  // The share's meter (a picture of the number beside it, so hidden from screen readers); the one meter replaces it (finding 22).
+  const meter = sharePercent === null || props.impact !== undefined ? null : (
     <span className="ap-meter a4StartBarMeter" aria-hidden="true">
       <i style={{ width: `${Math.min(100, Math.max(0, sharePercent))}%` } as CSSProperties} />
     </span>
@@ -362,6 +367,7 @@ function StartBar(props: V4StartBarProps) {
             {share === null ? null : (
               <p className="sm t2 a4StartBarShare">{meter}{share}{deltaMark}</p>
             )}
+            {props.impact}
             {carryOnBox}
           </div>
           {howWide}

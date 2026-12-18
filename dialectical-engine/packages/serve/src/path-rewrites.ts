@@ -604,7 +604,7 @@ export function serveDig(input: Readonly<{
 export function debateOpenNowOf(input: Readonly<{
   pathRewrites: AnswerPathRewrites | undefined;
   mainAnswer: AnswerMainAnswer | undefined;
-  /** What would change the answer as the map shows it (the story's line, else the reversal point), node ids cut; null: none. */
+  /** What would change the answer as the map shows it (the story's line); null: none. */
   change: string | null;
   objections: readonly string[];
 }>): Readonly<{ open_now?: OpenNow; dug_cards?: DugCard[] }> {

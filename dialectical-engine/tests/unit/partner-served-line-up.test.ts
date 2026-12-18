@@ -41,11 +41,11 @@ const QWEN_REF = "preview:qwen-3-8-flash";
  */
 const PARTNER_SERVED_MODELS = Object.freeze([QWEN]);
 /**
- * The models whose provider does not serve them to our account (`notServedToUs`): Amazon's GPT-6 Luna. They are not
- * seatable either, under a code of their own (tests/unit/preview-bedrock-gate.test.ts); taking one off this list needs the
- * legal texts and the Register to name its provider for it again first.
+ * The models whose provider the site does not use for them (`notServedToUs`): GPT-6 Luna through NanoGPT, now called at
+ * OpenAI itself (Amazon's GPT-6 Luna was the one before, and its row is removed). A model marked so is not seatable either,
+ * under a code of its own; taking one off this list needs the legal texts and the Register to name its provider for it again first.
  */
-const NOT_SERVED_TO_US_MODELS = Object.freeze(["us.openai.gpt-6-luna"]);
+const NOT_SERVED_TO_US_MODELS: readonly string[] = Object.freeze(["openai/gpt-6-luna"]);
 /** The models a newer row of their provider replaces (`replaced`): DeepSeek's older build. */
 const REPLACED_MODELS = Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash"]);
 /** The line-up the live site runs once Qwen is out: GLM and DeepSeek on Free; GLM, DeepSeek, MiMo and Haiku on Premium. */

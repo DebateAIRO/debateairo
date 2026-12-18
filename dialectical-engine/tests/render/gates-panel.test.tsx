@@ -129,6 +129,13 @@ describe("the Gates tab", () => {
     expect(silent.textContent).toBe(`${S["staff.gates.name.nanogpt"]}${S["staff.gates.noAnswer"]}`);
   });
 
+  it("the OpenAI gate has its own name in both catalogues, beside NanoGPT's", async () => {
+    expect([S["staff.gates.name.openai"], (romanian as Readonly<Record<string, string>>)["staff.gates.name.openai"]]).toEqual(["OpenAI", "OpenAI"]);
+    await mount(server({ gates: [ON, { gate: "openai", reachable: false }, SILENT] }));
+    expect(block("openai").textContent).toBe(`OpenAI${S["staff.gates.noAnswer"]}`);
+    expect(block("nanogpt").textContent).toBe(`NanoGPT${S["staff.gates.noAnswer"]}`);
+  });
+
   it("a stopped gate the gate lets the page re-open: the reason, what to check, and the button; the press asks the key for exactly this halt", async () => {
     const api = server(PAGE);
     await mount(api);
@@ -190,16 +197,16 @@ describe("the Gates tab", () => {
   });
 
   it("a gate stopped for the day's last re-open, or whose settings do not offer the button, says why and shows the command", async () => {
-    const used = gate("bedrock", { state: "halted", reason: "provider_no_credit", halted_at: HALTED_AT,
+    const used = gate("nanogpt", { state: "halted", reason: "provider_no_credit", halted_at: HALTED_AT,
       reopen: { offered: true, allowed_now: false, refusal: "REOPEN_DAY_LIMIT_REACHED", used_today: 3, day_limit: 3 } });
     const notOffered = gate("deepinfra", { state: "halted", reason: "operator_stop", halted_at: HALTED_AT,
       reopen: { offered: false, allowed_now: false, refusal: "REOPEN_NOT_OFFERED", used_today: 0, day_limit: 3 } });
     await mount(server({ gates: [notOffered, used] }));
-    expect(block("bedrock").querySelector("[data-gate-refusal]")?.textContent).toBe("This page has already re-opened the gate 3 times today, the most it may.");
-    expect(block("bedrock").querySelector("[data-gate-reopens-today]")?.textContent).toBe("Re-opened from this page today: 3 of 3");
+    expect(block("nanogpt").querySelector("[data-gate-refusal]")?.textContent).toBe("This page has already re-opened the gate 3 times today, the most it may.");
+    expect(block("nanogpt").querySelector("[data-gate-reopens-today]")?.textContent).toBe("Re-opened from this page today: 3 of 3");
     expect(block("deepinfra").querySelector("[data-gate-refusal]")?.textContent).toBe(S["staff.gates.refusal.REOPEN_NOT_OFFERED"]);
     expect(block("deepinfra").querySelector("[data-gate-reopens-today]")).toBeNull();
-    for (const name of ["bedrock", "deepinfra"]) expect(block(name).querySelector("[data-gate-command]")).not.toBeNull();
+    for (const name of ["nanogpt", "deepinfra"]) expect(block(name).querySelector("[data-gate-command]")).not.toBeNull();
   });
 
   it("the gate's refusal after the press is said in plain words, and every gate is read again", async () => {

@@ -324,7 +324,7 @@ import {
   type ShapeLeg, type ShapePlan, type ShapePositionPlan
 } from "./shape-plan.js";
 import {
-  isWebReaderOneCallSiteKey, postgresWebPlanStatusRecorder, postgresWebStepPorts, pathsWebPlanOf, runRunnerWebStep, webModeOfDepth, webModeOfReceipt,
+  isWebReaderOneCallSiteKey, isWebTopReaderCallSiteKey, postgresWebPlanStatusRecorder, postgresWebStepPorts, pathsWebPlanOf, runRunnerWebStep, webModeOfDepth, webModeOfReceipt,
   type WebStepRunnerSettings
 } from "./web-step.js";
 import { pathChosenText } from "./web-planner.js";
@@ -2861,8 +2861,6 @@ export interface WalkingSkeletonSettings {
   readonly claimMs: number;
   readonly claimMarginMs: number;
   readonly judgeBound: CallBound;
-  readonly composerBound: CallBound;
-  readonly conformanceBound: CallBound;
   readonly providerRef: string;
   readonly maker: string;
   readonly judgeContractHash: string;
@@ -5455,7 +5453,7 @@ function keepingCause(cause: unknown, wrapped: TypedDomainError): TypedDomainErr
 
 /** What the claim-time gates read: a debate's settings (its version's members) and this process's claim time. */
 export type RunnerGatedSettings = Pick<WalkingSkeletonSettings,
-  "claimMs" | "claimMarginMs" | "judgeBound" | "composerBound" | "conformanceBound" | "synthesisRolePolicy" |
+  "claimMs" | "claimMarginMs" | "judgeBound" | "synthesisRolePolicy" |
   "runDeathPolicy" | "compositionRow" | "judgementPolicy" | "servePolicy" | "scoringOperator" | "panelPolicy" |
   "stoppingPolicy" | "verdictLabelPolicy">;
 
@@ -5477,15 +5475,12 @@ export function assertRunnerSettingsGates(input: Readonly<{
   servePolicy: NonNullable<WalkingSkeletonSettings["servePolicy"]>;
 }> {
   const { settings, configuredMakerRefs } = input;
-  // W10/3: the claim must cover the LONGEST call this execution can make, and
-  // since the synthesis legs now spend their own sealed bounds those two
-  // deadlines belong in the max. The composer/conformance pair STAYS: both are
-  // still declared deployment bounds, `Math.max` makes a shorter one a no-op,
-  // and dropping them would loosen the claim guard for no gain.
+  // The claim must cover the LONGEST call this execution can make: the
+  // judge's, the answer writer's and the answer checker's, each under its own
+  // sealed bound. These three are every bound a debate's calls run under; the
+  // two retired steps' bounds were never longer than the judge's.
   const longestDeadline = Math.max(
     settings.judgeBound.deadlineMs,
-    settings.composerBound.deadlineMs,
-    settings.conformanceBound.deadlineMs,
     // Optional-chained ON PURPOSE, and `0` can never raise a maximum. The
     // ABSENT family is not this guard's to report: a caller who defeats the
     // required type (a JavaScript caller, a cast, settings built from parsed
@@ -5648,7 +5643,7 @@ export function mergeRunnerSettings(process: WalkingSkeletonSettings, debate: Ru
 
 /** Every debate member, written once (the type refuses a missing or an extra one). */
 const RUNNER_DEBATE_MEMBERS: Readonly<Record<keyof RunnerDebateMembers, true>> = Object.freeze({
-  judgeBound: true, composerBound: true, conformanceBound: true, judgeContractHash: true, composerContractHash: true,
+  judgeBound: true, judgeContractHash: true, composerContractHash: true,
   conformanceContractHash: true, propagationContractHash: true, serveContractHash: true, factBundleVersion: true,
   compositionRow: true, servePolicy: true, judgementPolicy: true, scoringOperator: true, runDeathPolicy: true,
   hiddenNodeScoreThreshold: true, verdictLabelPolicy: true, panelPolicy: true, stoppingPolicy: true,
@@ -8559,6 +8554,7 @@ export class WalkingSkeletonRunner {
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
         // Reader 1's backup an earlier copy already asked and got answered stays the backup (its answers come back from the record).
         readerOneAnswered: replayBook.answeredBy(isWebReaderOneCallSiteKey),
+        topReadersAnswered: replayBook.answeredBy(isWebTopReaderCallSiteKey),
         // A dig on a public debate is in no investigation: it searches in the mode its receipt was priced in.
         pricedMode: webModeOfReceipt(envelopeBasis.web)
       });
@@ -8709,6 +8705,7 @@ export class WalkingSkeletonRunner {
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
         // Reader 1's backup an earlier copy already asked and got answered stays the backup (its answers come back from the record).
         readerOneAnswered: replayBook.answeredBy(isWebReaderOneCallSiteKey),
+        topReadersAnswered: replayBook.answeredBy(isWebTopReaderCallSiteKey),
         // A dig on a public debate is in no investigation: it searches in the mode its receipt was priced in.
         pricedMode: webModeOfReceipt(envelopeBasis.web),
         // Item wait-d1: each path whose planner planned a search is FINDING_SOURCES once its decision is kept (0134), before any search.

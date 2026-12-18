@@ -16,9 +16,10 @@ import { parseCanonicalRegisterJson } from "./register-publication.js";
  * exactly as every other boot reader's does.
  *
  * WHERE EACH MODE READS IT.
- *  - Hosted: the sealed row at the deployment's REGISTER_VERSION, published by
- *    `pnpm register:publish-hosted --scorecard <file>` as an ADDITIVE operator
- *    row. There is deliberately NO code-owned default row: the public file lags
+ *  - Hosted: the sealed row at the deployment's REGISTER_VERSION, an ADDITIVE
+ *    row. No publish kit in this repository seals one today: the preview kits
+ *    refuse a `modelScorecard` row, so a hosted version reads ABSENT unless a
+ *    row was sealed by other means. There is deliberately NO code-owned default row: the public file lags
  *    the site by one version, and a forgotten flag must mean "no scorecard",
  *    never "the older public one".
  *  - Local: the bundled public file `scorecards/current.json`, found beside
@@ -91,9 +92,8 @@ function isFileSystemError(error: unknown, code: string): boolean {
  * THE SCORECARD SIZE BOUND: 64 KiB (owner ruling 2026-09-27, "I'm OK with it").
  *
  * ONE number for both modes, so one file gets one answer: local mode's bundled
- * `scorecards/current.json` (below) and hosted publish's `--scorecard` file
- * (apps/runner/src/hosted-register-publish.ts). It caps the file AND the
- * canonical text the register stores, which can be longer (a 2-byte `\n` is
+ * `scorecards/current.json` (below) and a sealed hosted `modelScorecard` row.
+ * It caps the file AND the canonical text the register stores, which can be longer (a 2-byte `\n` is
  * stored as the 6-byte `\u000a`). Why so small: the database re-checks a
  * sealed value one character at a time (migrations/0055, register._canonical_json_value),
  * at a cost that grows with the square of its size — sealing ~100 KB took
@@ -158,7 +158,7 @@ export async function readBundledModelScorecard(
       "the bundled scorecard is not JSON the register can hold (duplicate key, exponent number, or not JSON)"
     );
   }
-  // The same bound on the stored form, as hosted publish applies to what it seals.
+  // The same bound on the stored form that a sealed hosted row is held to.
   if (Buffer.byteLength(canonical, "utf8") > MODEL_SCORECARD_MAX_BYTES) {
     return refused("SCHEMA_INVALID", "the bundled scorecard is larger than 64 KiB once stored, the limit for one scorecard");
   }

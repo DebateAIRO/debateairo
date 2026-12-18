@@ -4,9 +4,9 @@
  * On a fresh hosted site no debate has settled, so before the costEstimateStartPolicy row every estimate was the run's
  * maximum (here a made-up per-run ceiling and the story's, each with its overrun). A Plus person's made-up day limit is far below it,
  * so every room read said CLOSE and every premium ask was swapped to the Free AIs. This test publishes a HOSTED
- * register (the same builder the hosted publish and the preview kit v3 use), reads the row back at that version, and
+ * register with publish kit v3 (the hosted publication the upload runs), reads the row back at that version, and
  * asks the room and the coarse fit for a Plus depth-1 premium ask on the fresh database: FITS and AS_ASKED. The control
- * is the historical version without the row: CLOSE and FREE_ROSTER, exactly as before.
+ * is the local version below it, without the row: CLOSE and FREE_ROSTER, exactly as before.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
@@ -29,32 +29,25 @@ import {
   readCostEnvelopePolicy,
   readCostEstimateStartPolicy,
   readStoryPolicyFromRegister,
-  registerVersionToSafeLegacyNumber,
   type CostEstimateStartPolicy
 } from "@debateai/register";
 import { AskRoom } from "../../apps/api/src/ask-room.js";
 import { coarseFitFor, type AskBilling } from "../../apps/api/src/ask-billing.js";
 import { buildApiProviderPriceMap } from "../../apps/api/src/provider-discovery.js";
-import {
-  HOSTED_REGISTER_FILE_FORMAT,
-  createPostgresHostedRegisterOperations,
-  parseHostedRegisterFile,
-  planHostedRegisterPublication,
-  publishHostedRegister
-} from "../../apps/runner/src/hosted-register-publish.js";
 import { parseProviderDiscoveryTargets } from "../../packages/providers/src/index.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
-import { TEST_OWNER_LIMIT_ROWS } from "../support/hostedRegisterRows.js";
+import { publishHostedPreviewVersion } from "../support/hostedPreviewSource.js";
 
 let database: TestDatabase;
 let registerVersion: number;
+let localVersion: number;
 let owner: string;
 let now: Date;
 
-const VETTING = Object.freeze({ dataUseTermsReviewedOn: "2026-10-22", retentionTermsReviewedOn: "2026-10-22", namedInPrivacyNotice: true });
+/** Made-up vendors and prices, for the estimator's price list only: the estimate starts from the sealed figures. */
 const PROVIDERS = [
-  { providerRef: "vendor:alpha", adapterKind: "openai-compatible-http", maker: "Alpha", vetting: VETTING },
-  { providerRef: "vendor:beta", adapterKind: "openai-compatible-http", maker: "Beta", vetting: VETTING }
+  { providerRef: "vendor:alpha", adapterKind: "openai-compatible-http", maker: "Alpha" },
+  { providerRef: "vendor:beta", adapterKind: "openai-compatible-http", maker: "Beta" }
 ];
 const TARGETS = [
   { provider_ref: "vendor:alpha", base_url: "https://api.alpha-vendor-fixture.com/v1", model: "alpha-large",
@@ -64,21 +57,6 @@ const TARGETS = [
     authorization_file: "/etc/debateai/runner/providers/beta.header",
     input_price_micros_per_million: 1_000_000, output_price_micros_per_million: 4_000_000 }
 ];
-/** Made-up ceilings, the size of the preview's. */
-const HOSTED_FILE = Object.freeze({
-  format: HOSTED_REGISTER_FILE_FORMAT,
-  sourceRef: "fresh-site estimate integration: a hosted register with made-up ceilings",
-  ...TEST_OWNER_LIMIT_ROWS,
-  configuredProviderSet: { requiredDistinctMakers: 2, providers: PROVIDERS },
-  costEnvelopePolicy: {
-    kind: "COST_ENVELOPE_POLICY", currency: "USD", minor_units_per_unit: 1_000_000,
-    per_run_ceiling_micros: 3_300_000, daily_ceiling_micros: 11_000_000,
-    provisional: true, provisional_reason: "made-up sandbox ceilings",
-    // The answer's 20 % overrun, as the code-owned row (and so the preview's) carries it: one run may spend $3.96.
-    serve_reserve_basis_points: 3_000, serve_overrun_basis_points: 2_000
-  },
-  providerTargets: TARGETS
-});
 const PLANS = billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.sourceRef);
 const BAND = costEnvelopeBand({ closeBasisPoints: 9_500, finishBasisPoints: 11_500, waitingLinePerPerson: 1 })!;
 
@@ -119,7 +97,7 @@ async function composeAt(version: number, start: CostEstimateStartPolicy | null)
   const runPolicy = await readCostEnvelopePolicy(database.pool, version);
   const guardPolicy = costEnvelopeGuardPolicy(runPolicy, await readStoryPolicyFromRegister(database.pool, version));
   const maximumMicros = mostOneRunMaySpendMicros(guardPolicy);
-  const declared = parseProviderDiscoveryTargets(JSON.stringify(TARGETS), PROVIDERS.map(({ vetting: _vetting, ...provider }) => provider) as never);
+  const declared = parseProviderDiscoveryTargets(JSON.stringify(TARGETS), PROVIDERS as never);
   const estimator = new RecentRunsCostEstimator({
     source: new PostgresRecentRunUsageSource(database.pool),
     prices: buildApiProviderPriceMap(declared, "hosted"),
@@ -152,9 +130,11 @@ async function composeAt(version: number, start: CostEstimateStartPolicy | null)
 beforeAll(async () => {
   database = await startTestDatabase();
   await migrate(database.pool);
-  const plan = await planHostedRegisterPublication(parseHostedRegisterFile(Buffer.from(JSON.stringify(HOSTED_FILE), "utf8")));
-  const published = await publishHostedRegister({ plan, operations: createPostgresHostedRegisterOperations(database.pool) });
-  registerVersion = registerVersionToSafeLegacyNumber(published.registerVersion);
+  // Made-up ceilings, the size of the preview's ($3.30 a run, $11 a day); the code-owned row's answer overrun of 20 %
+  // stays, so one run may spend $3.96.
+  const published = await publishHostedPreviewVersion(database.pool);
+  registerVersion = published.hostedVersion;
+  localVersion = published.baseVersion;
   // A PLUS person on a fresh site: nothing spent, no debate settled anywhere.
   owner = randomUUID();
   await database.pool.query(
@@ -179,12 +159,12 @@ afterAll(async () => {
 });
 
 describe("fresh-site estimate: a hosted register seals the starting figures, and a Plus depth-1 ask fits", () => {
-  it("the hosted publication carries the row with the owner's values; the historical version has none", async () => {
+  it("the hosted publication carries the row with the owner's values; the local version below it has none", async () => {
     const start = await readCostEstimateStartPolicy(database.pool, registerVersion);
     expect(start).not.toBeNull();
     expect(start!.minSamples).toBe(5);
     expect([...start!.startMicrosByDepth]).toEqual([[1, 300_000], [2, 600_000], [3, 1_000_000]]);
-    await expect(readCostEstimateStartPolicy(database.pool, 1)).resolves.toBeNull();
+    await expect(readCostEstimateStartPolicy(database.pool, localVersion)).resolves.toBeNull();
   });
 
   it("on the fresh database the room reads FITS and the coarse fit keeps the premium AIs (AS_ASKED)", async () => {

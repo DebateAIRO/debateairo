@@ -179,9 +179,10 @@ describe('an upload whose code marks a seated model replaced, over a live versio
         expect(proof.currentContractVerified, start).toBe(true);
       }
 
-      // Later, a settings activation on this release adds GPT-6 Luna through NanoGPT (SV1, SV2): the plan composes from the
+      // Later, a settings activation on this release adds GPT-6 Luna at OpenAI (SV1, SV2): the plan composes from the
       // active version 6, whose line-up is clean, with the checker the release's publish plan named; then its own verify plan.
-      const LUNA = 'openai/gpt-6-luna';
+      // (Luna through NanoGPT may no longer be seated by a new version: its row carries the not-served mark.)
+      const LUNA = 'gpt-6-luna';
       const withLuna = folder.write('line-up-luna.json', { lineUp: { ...LINE_UP, free_model_ids: [...LINE_UP.free_model_ids, LUNA], premium_model_ids: [...LINE_UP.premium_model_ids, LUNA] } });
       const kept = await rel('plan', 'native-plan-sv-kept.json', withChecker, join(folder.art, 'native-plan-verify.json'));
       expect(((await nat(kept)) as { changedKeys: string[] }).changedKeys).toEqual(['nodeRuntimeVersion']);

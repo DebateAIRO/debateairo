@@ -18,10 +18,12 @@ const STEP = "0256_private_copy.sql";
  * 0265 restates the copy's own doors for a debate hidden for a review or closed for good and adds the material sealed again, the clean close
  * of a dig and the runner's hold on a dig; 0266 keeps the page's review revision with each material and restates 0265's material doors and
  * close; 0269 drops the page text a copy keeps after a review or a closure, hides at read time what a review removed, and queues its owner's
- * notices.
+ * notices; 0271 removes what the site keeps after deleting a closed copy twelve months later, notes the runs its deletion cannot take, and
+ * keeps a mark that a person was told of a closure; 0272 adds the API's read-only check of a dig's place on the copy, for a dig's brief.
  */
 const LATER_STEPS = new Set(["0262_private_copy_way_out.sql", "0263_public_join_refuses_a_private_dig.sql", "0264_private_copy_list.sql",
-  "0265_private_copy_closed_pages.sql", "0266_private_copy_review_revision.sql", "0269_private_copy_after_a_review.sql"]);
+  "0265_private_copy_closed_pages.sql", "0266_private_copy_review_revision.sql", "0269_private_copy_after_a_review.sql",
+  "0271_private_copy_loose_ends.sql", "0272_private_copy_dig_check.sql"]);
 const NAMES = /held_copy|held-copy|HeldCopy/u;
 /** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
@@ -33,6 +35,8 @@ const ALLOWED = new Set([
   "packages/db/src/migration-forward0265.ts",
   "packages/db/src/migration-forward0266.ts",
   "packages/db/src/migration-forward0269.ts",
+  "packages/db/src/migration-forward0271.ts",
+  "packages/db/src/migration-forward0272.ts",
   "packages/db/src/migration-forward-chain.ts",
   // The erasure login's witness, which counts and pins the copy's one Delete (erasure_held_copy, 0262) with 0247's and 0248's.
   "packages/db/src/account-erasure.ts",
@@ -123,6 +127,23 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
       // No table that holds a copy's text or a sealed envelope, and no envelope column, is read.
       expect(text, name).not.toMatch(/held_copy\.(?:turn|line_update|answer|input|material|finished)\b|content_ciphertext|line_json|answers_json/u);
     }
+  });
+
+  it("0272's grant is its one read's only, the billing role's, asking for the person's own request, reading no text of a copy and writing nothing", async () => {
+    const sql = await readFile(new URL("migrations/0272_private_copy_dig_check.sql", ROOT), "utf8");
+    const statements = sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...statements.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement))
+      .toEqual(["GRANT EXECUTE ON FUNCTION held_copy.check_dig(uuid,uuid,uuid,uuid,text) TO debateai_billing_runtime;"]);
+    expect([...sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].map((match) => match[1])).toEqual(["held_copy.check_dig"]);
+    expect(statements).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW)\b/u);
+    expect(statements).not.toContain("current_setting");
+    const body = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION held_copy.check_dig("));
+    const text = body.slice(0, body.indexOf("$$;"));
+    expect(text).toContain("rls.context_owner_ref() = p_owner_ref");
+    expect(text).toContain("LANGUAGE plpgsql STABLE SECURITY DEFINER");
+    // Read only: no write, no lock, and no table that holds a copy's text or a sealed envelope.
+    expect(text).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b|advisory|FOR UPDATE/u);
+    expect(text).not.toMatch(/held_copy\.(?:turn|line_update|answer|input|material|fresh_material|finished)\b|content_ciphertext|line_json|answers_json/u);
   });
 
   it("0265's grants are its own doors' only: the API's four to the billing role inside the person's request, the runner's six to the marker; it restates only the copy's own functions and 0262's Delete", async () => {

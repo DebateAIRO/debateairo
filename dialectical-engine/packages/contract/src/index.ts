@@ -605,6 +605,19 @@ export const StartStepWidthsSchema = z.object({
   if (!widths.options.includes(widths.default)) context.addIssue({ code: "custom", path: ["default"], message: "the default is one of the widths" });
 });
 /**
+ * UX review finding 22 (design C, 14 Dec 2026): how long a debate of one width usually takes until its answer is ready, in whole
+ * minutes from its start: `low` to `high` (the 10th and the 90th percentile of five or more finished debates of the same kind, 0270).
+ * Measured only, never guessed: a width with fewer finished debates of its kind has none (null).
+ */
+export const ReadyMinutesSchema = z.object({
+  low: z.number().int().min(1).max(360),
+  high: z.number().int().min(1).max(360)
+}).strict().superRefine((minutes, context) => {
+  if (minutes.high < minutes.low) context.addIssue({ code: "custom", path: ["high"], message: "the high minutes are never below the low ones" });
+});
+export type ReadyMinutes = z.infer<typeof ReadyMinutesSchema>;
+
+/**
  * V4 start step, Task 14: the room read's start step: whether the lists run before Start, How wide's widths, and the
  * share of today a debate of 1, 2, … paths takes (one entry per path count up to the widest), absent when the read has
  * no money-rule window (internal funding, billing off).
@@ -614,8 +627,14 @@ export const StartStepRoomSchema = z.object({
   widths: StartStepWidthsSchema,
   share_by_paths: z.array(z.number().int().min(0).max(100)).optional(),
   // The typical share of a debate of 1, 2, … paths (TypicalShareSchema), one entry per path count up to the widest.
-  typical_share_by_paths: TypicalShareByPathsSchema.optional()
+  typical_share_by_paths: TypicalShareByPathsSchema.optional(),
+  // Finding 22 (design C): how long a debate of 1, 2, … paths usually takes until its answer is ready (ReadyMinutesSchema; null for a
+  // width not measured yet), one entry per path count up to the widest. Not money: sent on an internal grant too. Absent: none measured.
+  ready_minutes_by_paths: z.array(ReadyMinutesSchema.nullable()).min(1).max(7).optional()
 }).strict().superRefine((room, context) => {
+  if (room.ready_minutes_by_paths !== undefined && room.ready_minutes_by_paths.length !== Math.max(...room.widths.options)) {
+    context.addIssue({ code: "custom", path: ["ready_minutes_by_paths"], message: "one entry per path count, up to the widest" });
+  }
   if (room.share_by_paths !== undefined && room.share_by_paths.length !== Math.max(...room.widths.options)) {
     context.addIssue({ code: "custom", path: ["share_by_paths"], message: "one share per path count, up to the widest" });
   }
@@ -1190,8 +1209,15 @@ export const RunProjectionSchema = z.object({
   quota_so_far_basis_points: z.number().int().min(0).max(100_000_000).optional(),
   // A finished debate or dig with `quota_expected`, read by its owner, last: what its own work took of their month (the same scope as
   // `quota_so_far_basis_points`), beside `quota_share_basis_points`, which counts everything charged on the run, a report included.
-  quota_own_work_basis_points: z.number().int().min(0).max(100_000_000).optional()
+  quota_own_work_basis_points: z.number().int().min(0).max(100_000_000).optional(),
+  // UX review finding 24 (design C at the foot of every page, 14 Dec 2026), while it runs, read by its owner, last: when it is usually
+  // ready, a clock time: its first AI call plus the high minutes of how long five or more finished debates of its kind took (0270, 0274).
+  // Measured, never guessed: absent before its first call, while too few of its kind finished, once it ended, and to anyone else.
+  ready_by: z.iso.datetime().optional()
 }).strict().superRefine((run, context) => {
+  if (run.ready_by !== undefined && (run.state === "SETTLED" || run.state === "FAILED")) {
+    context.addIssue({ code: "custom", path: ["ready_by"], message: "only a debate that still runs says when it is usually ready" });
+  }
   if (run.found !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", message: "only a debate that stopped lists what was found so far" });
   }

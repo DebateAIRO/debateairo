@@ -13,7 +13,7 @@ import {
 import { isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  appendFramedRejection, buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
+  appendFramedRejection, buildFramedRepairPrompt, previewModelRowForRef, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type TokenCounter, type PromptPacket
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
@@ -71,7 +71,23 @@ const CHECK_SITE = (round: number): string => `CONTRIBUTION_CHECK:CHECKER:${Stri
  *    sealed offer (`written_by`), from the AI that really answered, a backup included.
  */
 export const DIG_CHECK_MODEL = "claude-haiku-5-5" as const;
-export const DIG_CHECK_OFFER_READER_MODEL = "openai/gpt-6-luna" as const;
+export const DIG_CHECK_OFFER_READER_MODEL = "gpt-6-luna" as const;
+/**
+ * The model the reader was before the site called GPT-6 Luna at OpenAI itself: the same model through NanoGPT. An offer it wrote is the
+ * reader's own model's, so it counts as the reader's (`digCheckOfferByOf`) and is read first by the check's own AI, never by Luna again.
+ */
+export const DIG_CHECK_OFFER_READER_EARLIER_MODEL = "openai/gpt-6-luna" as const;
+/**
+ * Who wrote the offer a call reads, as `digCheckReaderFirst` takes it, from the ref kept beside the sealed offer (`wrote`: "" when none
+ * was kept, null when the call reads no offer).
+ */
+export function digCheckOfferByOf(wrote: string | null, seats: Readonly<{ checker: string | null; offerReader: string | null }> | undefined):
+  "CHECKER" | "READER" | "OTHER" | "UNKNOWN" | null {
+  if (wrote === null) return null;
+  if (wrote === "") return "UNKNOWN";
+  if (wrote === seats?.checker) return "CHECKER";
+  return wrote === seats?.offerReader || previewModelRowForRef(wrote)?.model === DIG_CHECK_OFFER_READER_EARLIER_MODEL ? "READER" : "OTHER";
+}
 
 /** The kinds of text one call of the check reads (`digCheckCallKindOf`). */
 export type DigTextKind = "REWRITTEN_PATH" | "DIG_PATHS" | "WEB_SOURCES";
@@ -233,8 +249,7 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
   // Who wrote the offer this call reads, when it reads one: the rewritten path written again after its path moved is new text, no offer.
   const kind = digCheckCallKindOf(input.call);
   const wrote = offer === null || (kind === "REWRITTEN_PATH" && offer.pathWrittenAgain) ? null : offer.writers[kind] ?? "";
-  const offerBy = wrote === null ? null : wrote === "" ? "UNKNOWN" as const : wrote === settings.checkSeats?.checker ? "CHECKER" as const
-    : wrote === settings.checkSeats?.offerReader ? "READER" as const : "OTHER" as const;
+  const offerBy = digCheckOfferByOf(wrote, settings.checkSeats);
   const makers: readonly StoryRoleMaker[] = digCheckMakerOrder({ readerFirst: digCheckReaderFirst({ kind, offerBy }), checker: resolve(settings.checkSeats?.checker),
     offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups });
   const unavailable = Object.freeze({ result: Object.freeze({ kind: "UNAVAILABLE" as const, call: input.call }), by: null });

@@ -31,7 +31,9 @@ vi.mock("@/lib/v4/reportWriting", async (original) => ({
 }));
 vi.mock("@/lib/v4/publicState", async (original) => ({
   ...(await original<typeof import("../../apps/ui/lib/v4/publicState.js")>()),
-  usePublicStage: (runId: string | null) => (runId === null ? null : reports.stage)
+  usePublicStage: (runId: string | null) => (runId === null ? null : reports.stage),
+  readShareWho: async () => (reports.stage?.kind === "PUBLIC" ? { kind: "PUBLIC", publicRef: reports.stage.publicRef }
+    : { kind: "PRIVATE", mayPublish: false, stage: reports.stage })
 }));
 vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
@@ -186,17 +188,17 @@ describe("report-d5 A (owner, 3 Nov; built 9 Nov): Share › Copy link on a Free
     const node = await mountReport(runId);
     const copy = await copyItem(node);
     expect(flat(copy)).toBe(CATALOG["v4.publicMark.copyLink"]);
-    expect(flat(copy)).not.toContain(CATALOG["v4.report.copyLink"]);
+    expect(flat(copy)).not.toContain(CATALOG["v4.report.onlyYou"]);
     await press(copy);
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/public/debate/${PUBLIC_REF}`);
     expect(flat(node.querySelector("[data-report-share-status]"))).toBe(CATALOG["v4.report.linkCopied"]);
   });
 
-  it("keeps the owner-only link and its words when the check kept the question private, before it is public, and on a paid debate", async () => {
+  it("a debate that is not public has no public link in Share: the check kept it private, or it is not public yet; More keeps the owner-only one", async () => {
     const cases: readonly [string, boolean, typeof reports.stage][] = [
       ["kept private", true, { kind: "KEPT_PRIVATE" }],
       ["not public yet", true, null],
-      ["paid", false, { kind: "PUBLIC", publicRef: PUBLIC_REF }]
+      ["paid", false, null]
     ];
     for (const [name, free, stage] of cases) {
       if (root !== null) {
@@ -209,8 +211,10 @@ describe("report-d5 A (owner, 3 Nov; built 9 Nov): Share › Copy link on a Free
       reports.stage = stage;
       reports.load = async () => investigation(runId, "OPEN", []);
       const node = await mountReport(runId);
-      const copy = await copyItem(node);
-      expect(flat(copy), name).toBe(CATALOG["v4.report.copyLink"]);
+      expect(await copyItem(node), name).toBeNull();
+      await press(node.querySelector<HTMLButtonElement>("[data-report-more-button]")!);
+      const copy = node.querySelector<HTMLButtonElement>("[data-report-more] [data-share='private-link']")!;
+      expect(flat(copy), name).toContain(CATALOG["v4.report.onlyYou"]);
       await press(copy);
       expect(writeText, name).toHaveBeenCalledWith(`${window.location.origin}/debates/${runId}/report`);
     }

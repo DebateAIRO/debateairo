@@ -80,6 +80,15 @@ describe("a public debate as a V4 map", () => {
     expect(map.fallbackText).toContain("You asked whether cities should make public transport free.");
   });
 
+  it("without the story's own line, the judge's note (reversal_point) is neither a line nor an open question", () => {
+    const { story_short: _story, contributions: _c, ...rest } = seeded();
+    expect(rest.answer.reversal_point.trim()).not.toBe("");
+    const { map } = publicMapOf(rest);
+    expect(map.wouldChange).toBeNull();
+    expect(map.open.map((question) => question.kind)).not.toContain("WOULD_CHANGE");
+    expect(JSON.stringify(map)).not.toContain(rest.answer.reversal_point.trim());
+  });
+
   it("a debate published without its tree has no points, no bar and no sides; nothing is invented", () => {
     const debate = authorGone();
     expect(publicMapOf(debate).map.points).toEqual([]);

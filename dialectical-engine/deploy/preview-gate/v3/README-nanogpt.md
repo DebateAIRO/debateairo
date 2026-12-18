@@ -2,11 +2,19 @@
 
 ## In plain words
 
-This is one more spending gate, beside the DeepInfra, Anthropic, Perplexity and Amazon Bedrock ones. It is the road
+This is one more spending gate, beside the DeepInfra, Anthropic and Perplexity ones. It is the road
 to OpenAI's GPT-6 Luna: NanoGPT (nano-gpt.com) sells access to many AI models through one account, Luna among them.
-Amazon refuses OpenAI's models for the site's AWS account, so the Amazon gate stays installed but unused: a line-up
-seats Luna through NanoGPT only, and the app refuses to seat Amazon's Luna (README-bedrock.md, "Not in use now"). It is the same program as the other gates (same code, same rules), started with NanoGPT's settings. It is the
+The site once had an Amazon Bedrock gate for the same model; Amazon refused OpenAI's models for the site's AWS account,
+so that route was removed from the app and its gate is taken off the server (`deploy/preview-release/v1/README.md`,
+"Taking the Amazon gate off the server"). It is the same program as the other gates (same code, same rules), started with NanoGPT's settings. It is the
 only program on the server that holds the NanoGPT key.
+
+**OpenAI's own gate takes Luna over.** The upload that brings the OpenAI gate (README-openai.md) seats Luna at OpenAI
+itself in its settings version, and a new settings version can no longer seat Luna through NanoGPT. That upload is a
+drained one, so no debate on an older version runs at its switch: right after the switch and the owner's test debate,
+this gate is taken out of use (`deploy/preview-release/v1/README.md`, "Taking the NanoGPT gate out of use"). Work an
+older version left, retried or continued later, goes on without NanoGPT's Luna: her seat sits out or another AI takes it.
+Until then this gate takes this release's gate code and units like every installed gate.
 
 How a call works: the website (API) and the runner ask the gate for each Luna call through a local socket file. The
 gate sets aside the most the call can cost from today's NanoGPT pot, makes the call, records what it really cost, and
@@ -38,7 +46,7 @@ One reviewed model:
 |---|---|---|---|---|
 | `openai/gpt-6-luna` | OpenAI | 32,768 (a final writer: 128,000) | "high", "medium", "low", "none" | not allowed |
 
-- **The request.** Exactly what the Amazon Bedrock gate sends: the model, the answer limit (`max_completion_tokens`;
+- **The request.** The model, the answer limit (`max_completion_tokens`;
   it bounds the visible answer and the thinking together), a thinking level from the menu (`reasoning_effort`) and the
   messages (plain text). Anything else is refused before anything is set aside: tools, streaming, a temperature, a
   service tier, a caching setting, `store`, JSON mode. NanoGPT accepted exactly this request in real calls.
@@ -147,12 +155,12 @@ One reviewed model:
 
 The gate code is shared, and each GO binds the hashes of its gate's two code files. This release changes both files
 (the NanoGPT profile, the NanoGPT folder in the table of gates, and the halt name for no credit). So at this upload
-**every older gate that is installed** (DeepInfra, Anthropic, Perplexity, and Amazon Bedrock once it is installed) gets
+**every older gate that is installed** (DeepInfra, Anthropic and Perplexity) gets
 the new files and a GO with the two new hashes, then `activate`, each with the owner's yes: README.md "Redeploy
 (2026-10-12)" steps 1-6, each with its own folder, GO and service. Order: those first, then this gate's `init` and
 `activate` (step 6). An older gate's code does not know this gate's pot, so its `activate` would not count it in the team
 total. In the upload, all of this runs after SB2 and before SB3, never from SB3 to the switch, where only the brakes may
-run. When the same upload also brings the Amazon gate, its install (README-bedrock.md) comes first, then this one.
+run.
 
 The release tools now count this gate among the server's gates. From this upload on, a release check and a settings
 activation ask that this gate too is installed, runs this release's gate code and is `active`. That needs install steps
@@ -217,16 +225,15 @@ install -d -o root -g root -m 0700 /var/lib/debateai-v3-preview/provider-nanogpt
 stat -c '%a %U:%G' /var/lib/debateai-v3-preview/provider-nanogpt-authority-v1
 ```
 
-**3a. Re-install the eight older gate units from this release, BEFORE the NanoGPT key goes in.** This release's
-DeepInfra, Anthropic, Perplexity and Amazon Bedrock units and their halt watchers hide the NanoGPT key folder and GO
-file. The units installed today do not. So they are replaced first, systemd re-reads them, the gates restart, and the
-hiding is checked as live. Only then does step 4 put the NanoGPT key on the server. (When this upload also brings the
-Amazon gate, its install comes first, so its two units are on the server here.)
+**3a. Re-install the six older gate units from this release, BEFORE the NanoGPT key goes in.** This release's
+DeepInfra, Anthropic and Perplexity units and their halt watchers hide the NanoGPT key folder and GO file. The units
+installed today do not. So they are replaced first, systemd re-reads them, the gates restart, and the hiding is checked
+as live. Only then does step 4 put the NanoGPT key on the server.
 
 First read what changes (this only reads):
 
 ```sh
-( D=$R/deploy/preview-gate/v3/systemd; for U in debateai-preview-provider-budget.service debateai-preview-gate-halt-watch.service debateai-preview-anthropic-budget.service debateai-preview-anthropic-halt-watch.service debateai-preview-perplexity-budget.service debateai-preview-perplexity-halt-watch.service debateai-preview-bedrock-budget.service debateai-preview-bedrock-halt-watch.service; do echo "== $U"; diff "/etc/systemd/system/$U" "$D/$U" || true; done )
+( D=$R/deploy/preview-gate/v3/systemd; for U in debateai-preview-provider-budget.service debateai-preview-gate-halt-watch.service debateai-preview-anthropic-budget.service debateai-preview-anthropic-halt-watch.service debateai-preview-perplexity-budget.service debateai-preview-perplexity-halt-watch.service; do echo "== $U"; diff "/etc/systemd/system/$U" "$D/$U" || true; done )
 ```
 
 Each unit should show three lines and nothing else: the `== <unit>` line, a diff address line such as `72a73` (one
@@ -238,16 +245,16 @@ release).
 
 ```sh
 ( set -eu; test -d "$R/deploy/preview-gate/v3"; S=$R/deploy/preview-gate/v3/systemd
-install -o root -g root -m 0644 $S/debateai-preview-provider-budget.service $S/debateai-preview-gate-halt-watch.service $S/debateai-preview-anthropic-budget.service $S/debateai-preview-anthropic-halt-watch.service $S/debateai-preview-perplexity-budget.service $S/debateai-preview-perplexity-halt-watch.service $S/debateai-preview-bedrock-budget.service $S/debateai-preview-bedrock-halt-watch.service /etc/systemd/system/
+install -o root -g root -m 0644 $S/debateai-preview-provider-budget.service $S/debateai-preview-gate-halt-watch.service $S/debateai-preview-anthropic-budget.service $S/debateai-preview-anthropic-halt-watch.service $S/debateai-preview-perplexity-budget.service $S/debateai-preview-perplexity-halt-watch.service /etc/systemd/system/
 systemctl daemon-reload
-systemctl restart debateai-preview-provider-budget.service debateai-preview-anthropic-budget.service debateai-preview-perplexity-budget.service debateai-preview-bedrock-budget.service
-systemctl is-active debateai-preview-provider-budget.service debateai-preview-anthropic-budget.service debateai-preview-perplexity-budget.service debateai-preview-bedrock-budget.service )
-for U in provider-budget gate-halt-watch anthropic-budget anthropic-halt-watch perplexity-budget perplexity-halt-watch bedrock-budget bedrock-halt-watch; do systemctl show -p InaccessiblePaths debateai-preview-$U.service | grep -c 'provider-nanogpt-authority-v1.*provider-nanogpt-go-v1.json'; done
+systemctl restart debateai-preview-provider-budget.service debateai-preview-anthropic-budget.service debateai-preview-perplexity-budget.service
+systemctl is-active debateai-preview-provider-budget.service debateai-preview-anthropic-budget.service debateai-preview-perplexity-budget.service )
+for U in provider-budget gate-halt-watch anthropic-budget anthropic-halt-watch perplexity-budget perplexity-halt-watch; do systemctl show -p InaccessiblePaths debateai-preview-$U.service | grep -c 'provider-nanogpt-authority-v1.*provider-nanogpt-go-v1.json'; done
 ```
 
-What to expect: `active` four times, then `1` eight times (each unit's hidden paths name the NanoGPT folder and GO). If
-a line shows `0`, stop: do not install the NanoGPT key. Fewer than four `active` lines is a stop too: a gate did not
-start, the part in brackets ended before its `active` lines, and the eight `1` lines print all the same. Read that
+What to expect: `active` three times, then `1` six times (each unit's hidden paths name the NanoGPT folder and GO). If
+a line shows `0`, stop: do not install the NanoGPT key. Fewer than three `active` lines is a stop too: a gate did not
+start, the part in brackets ended before its `active` lines, and the six `1` lines print all the same. Read that
 gate's journal and repair it as README.md "Redeploy (2026-10-12)" step 5 says (with `systemctl reset-failed` before the
 restart). (Restart when nobody is using the site: calls in flight finish first.) In the upload this step comes right
 after "New code for every gate", which restarted the same gates. Its restart is their second one. That is harmless:
@@ -255,12 +262,12 @@ they stay `active`.
 
 **4. The NanoGPT key. The OWNER runs this, at the server's terminal (an agent never does).** Not at the upload: on the
 day of the probe, right before step 8, after "Switch it on" steps 1 and 2, and only when the `probeModelIds` line of
-"Switch it on" step 3 printed 1 or more. First check, as step 3a did at the upload, that the eight older gate units
-still hide this gate's folder and GO. This only reads. It must print `1` eight times; if a line shows `0`, stop: do not
+"Switch it on" step 3 printed 1 or more. First check, as step 3a did at the upload, that the six older gate units
+still hide this gate's folder and GO. This only reads. It must print `1` six times; if a line shows `0`, stop: do not
 put the key in.
 
 ```sh
-for U in provider-budget gate-halt-watch anthropic-budget anthropic-halt-watch perplexity-budget perplexity-halt-watch bedrock-budget bedrock-halt-watch; do systemctl show -p InaccessiblePaths debateai-preview-$U.service | grep -c 'provider-nanogpt-authority-v1.*provider-nanogpt-go-v1.json'; done
+for U in provider-budget gate-halt-watch anthropic-budget anthropic-halt-watch perplexity-budget perplexity-halt-watch; do systemctl show -p InaccessiblePaths debateai-preview-$U.service | grep -c 'provider-nanogpt-authority-v1.*provider-nanogpt-go-v1.json'; done
 ```
 
 Then the key. The command asks for it with a hidden prompt: paste it and press Enter; nothing shows while you paste.
@@ -407,7 +414,7 @@ absent; nothing is read or spent).
 
 ```sh
 P=/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1; GO=/etc/debateai-v3-preview/provider-nanogpt-go-v1.json; A=/opt/debateai-v3-preview/operator/nanogpt-budget-v1/preview_budget_authority.py
-systemd-run --quiet --wait --pipe --collect --unit=debateai-preview-probe-nanogpt -p IPAddressDeny=any -p IPAddressAllow=127.0.0.53/32 $(sed -n 's#^IPAddressAllow=#-p IPAddressAllow=#p' /etc/systemd/system/debateai-preview-nanogpt-budget.service.d/50-nanogpt-addresses.conf) -p 'RestrictAddressFamilies=AF_UNIX AF_INET' -p ProtectSystem=strict -p ReadWritePaths=$P -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p LimitCORE=0 -p UMask=0077 -p 'InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3 -/etc/debateai-v3-preview/provider-deepinfra-go-v3.json -/var/lib/debateai-v3-preview/provider-anthropic-authority-v1 -/etc/debateai-v3-preview/provider-anthropic-go-v1.json -/var/lib/debateai-v3-preview/provider-perplexity-authority-v1 -/etc/debateai-v3-preview/provider-perplexity-go-v1.json -/var/lib/debateai-v3-preview/provider-google-authority-v1 -/etc/debateai-v3-preview/provider-google-go-v1.json -/var/lib/debateai-v3-preview/provider-bedrock-authority-v1 -/etc/debateai-v3-preview/provider-bedrock-go-v1.json -/var/lib/debateai-v3-preview/provider-team-authority-v2 -/etc/debateai-v3-preview/provider-team-go-v2.json -/var/lib/debateai-v3-preview/provider-test-authority -/etc/debateai-v3-preview/api.env -/etc/debateai-v3-preview/api -/etc/debateai-v3-preview/runner -/root' /usr/bin/python3 -I $A probe --private $P --go $GO --model openai/gpt-6-luna
+systemd-run --quiet --wait --pipe --collect --unit=debateai-preview-probe-nanogpt -p IPAddressDeny=any -p IPAddressAllow=127.0.0.53/32 $(sed -n 's#^IPAddressAllow=#-p IPAddressAllow=#p' /etc/systemd/system/debateai-preview-nanogpt-budget.service.d/50-nanogpt-addresses.conf) -p 'RestrictAddressFamilies=AF_UNIX AF_INET' -p ProtectSystem=strict -p ReadWritePaths=$P -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p LimitCORE=0 -p UMask=0077 -p 'InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3 -/etc/debateai-v3-preview/provider-deepinfra-go-v3.json -/var/lib/debateai-v3-preview/provider-anthropic-authority-v1 -/etc/debateai-v3-preview/provider-anthropic-go-v1.json -/var/lib/debateai-v3-preview/provider-perplexity-authority-v1 -/etc/debateai-v3-preview/provider-perplexity-go-v1.json -/var/lib/debateai-v3-preview/provider-google-authority-v1 -/etc/debateai-v3-preview/provider-google-go-v1.json -/var/lib/debateai-v3-preview/provider-bedrock-authority-v1 -/etc/debateai-v3-preview/provider-bedrock-go-v1.json -/var/lib/debateai-v3-preview/provider-openai-authority-v1 -/etc/debateai-v3-preview/provider-openai-go-v1.json -/var/lib/debateai-v3-preview/provider-team-authority-v2 -/etc/debateai-v3-preview/provider-team-go-v2.json -/var/lib/debateai-v3-preview/provider-test-authority -/etc/debateai-v3-preview/api.env -/etc/debateai-v3-preview/api -/etc/debateai-v3-preview/runner -/root' /usr/bin/python3 -I $A probe --private $P --go $GO --model openai/gpt-6-luna
 ```
 
 It sends some padding lines and then "Reply exactly: OK", with an answer limit of 1,024 tokens and the thinking level
@@ -530,7 +537,7 @@ activation (step 6).
 
 **6. The line-up, by a settings activation** (no upload, no restart): a new line-up file with `openai/gpt-6-luna`
 added to `free_model_ids` and `premium_model_ids` (the owner's choice). This is the only Luna a line-up may seat: the
-app refuses Amazon's (`us.openai.gpt-6-luna`; the refusal is `PREVIEW_LINE_UP_POLICY_INVALID:<list>:not_served_to_us`),
+app has no row for Amazon's (`us.openai.gpt-6-luna`; the refusal is `PREVIEW_LINE_UP_POLICY_INVALID:<list>:unreviewed`),
 so never add that one. Then the plan, the publish, the check, the
 owner's fresh yes and the activation (`deploy/preview-release/v1/README.md`, "The line-up, the thinking levels and the
 answer seats", part "A model that is not switched on at its gate yet": step 1 there is this gate's work above, step 2

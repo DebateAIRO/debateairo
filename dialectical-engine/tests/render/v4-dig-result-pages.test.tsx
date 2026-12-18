@@ -269,6 +269,14 @@ describe("what the review asked to hold", () => {
     expect(shown.textContent).not.toContain(catalog["v4.answerCard.wouldChangeFirst"]);
   });
 
+  it("an empty open_now on a debate with no line of its own yet says nothing, never that nothing open is left", () => {
+    const shown = dom(renderToStaticMarkup(
+      <V4AnswerCard map={{ ...map, wouldChange: null }} mainAnswer={null} answeredAt={null} folded={false} onUnfold={noop} catalog={catalog} locale="en" openNow={[]} />
+    ));
+    expect(shown.querySelector("[data-answer-would-change]")).toBeNull();
+    expect(shown.querySelector("[data-open-now-none]")).toBeNull();
+  });
+
   it("a public path that fell and whose dig settled it says Didn't hold and the result word, with the result box in its panel", () => {
     const bikes = PublicDebateSchema.parse(seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_BIKES));
     const { map: shown, views, subs, subById } = publicMapOf(bikes);

@@ -20,6 +20,8 @@ export const PREVIEW_THINKING_STEPS = Object.freeze(["opening", "pros_cons", "cr
   "web_planner", "web_reader", "web_pick", "web_reader_top", "path_rewrite_writer", "path_rewrite_checker",
   // The one check on a dig of a public debate (CONTRIBUTION_CHECK:CHECKER:*): its AIs think at "high" unless the owner's table names the step.
   "dig_check",
+  // The report PDF's graphics (design 2026-12-17): the one call that picks and fills them, at "low" unless the owner's table names the step.
+  "report_graphic",
   // V4 start step (Task 23): the step before Start's calls (START:*), at each AI's lowest level unless the owner's table names the step.
   "start_step"] as const);
 /** Spec 2026-10-12 §4.3: one step name (see PREVIEW_THINKING_STEPS). */
@@ -113,6 +115,7 @@ function thinkingStepOfKey(callSiteKey: string, lane: string | undefined): Previ
     return reportSite[1] === "ANSWER" || reportSite[1] === "ANSWER_ASKED" ? "answer_writer" : reportSite[1] === "ANSWER_CHECK" ? "answer_checker"
       : reportSite[1] === "STORY" ? "story_writer" : "story_checker";
   }
+  if (request.lane === "story" && request.callSiteKey === "INVESTIGATION_REPORT:GRAPHIC:1") return "report_graphic";
   // R22 decision 3: the automatic main-answer update is the report's answer step, at the same two steps.
   const updateSite = /^ANSWER_UPDATE:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):[1-4]$/u.exec(request.callSiteKey);
   if (request.lane === "story" && updateSite !== null) return updateSite[1] === "ANSWER" || updateSite[1] === "ANSWER_ASKED" ? "answer_writer" : "answer_checker";
@@ -171,7 +174,7 @@ export function previewThinkingLevelFor(levels: PreviewThinkingLevels | undefine
  *   did not copy the call's one-time value).
  */
 export const PREVIEW_CODE_STEP_LEVELS: Readonly<Partial<Record<PreviewThinkingStep, PreviewEffort>>> = Object.freeze({
-  path_rewrite_writer: "low", path_rewrite_checker: "low", web_reader: "low", web_pick: "low", dig_check: "high"
+  path_rewrite_writer: "low", path_rewrite_checker: "low", web_reader: "low", web_pick: "low", dig_check: "high", report_graphic: "low"
 });
 function codeStepLevel(row: PreviewModelRow, step: PreviewThinkingStep | null): PreviewEffort | undefined {
   // V4 start step (Task 23): the step before Start runs at the AI's lowest level, the last of its strength order (every row has one).

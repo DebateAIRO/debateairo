@@ -239,7 +239,7 @@
   "settings.export.download.reopenTitle": "Avaa latauslinkki sähköpostistasi uudelleen.",
   "settings.export.download.reopenText": "Se toimii voimassaolon päättymiseen asti.",
   "settings.export.download.wrongAccountTitle": "Tämä latauslinkki kuuluu toiselle tilille.",
-  "settings.export.download.wrongAccountText": "Kirjaudu ulos ja sitten siihen tiliin, jolta vientiä pyydettiin.",
+  "settings.export.download.wrongAccountText": "Kirjaudu ulos ja kirjaudu sitten sisään tiliin, josta vientiä pyydettiin.",
   "settings.export.download.unavailableTitle": "Tietojen vienti ei ole nyt käytettävissä.",
   "settings.export.download.unavailableText": "Yritä myöhemmin uudelleen.",
   "settings.sessions.logOut": "Kirjaudu ulos",

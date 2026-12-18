@@ -73,7 +73,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { withPrivateBytes } from '../../preview-auth-dev/v1/custody.mjs';
 import { EDGE_LISTENER } from '../../preview-release/v1/caddy-slots.mjs';
-import { LAYOUT, RELEASE_LABEL, atomicWrite, ensureDirectory, logLine, runBounded, sha256, unitNameFor } from './common.mjs';
+import { LAYOUT, RELEASE_LABEL, atomicWrite, bootDropInPresent, ensureDirectory, gateSkippable, logLine, runBounded, sha256, unitNameFor } from './common.mjs';
 import { releaseInfos, slotsOf } from './release-info.mjs';
 import { disarmTimers as disarmRetireTimers, gateState } from './release-retire.mjs';
 import { RELEASE_KEY_PATTERN, countOpenWork, readCurrentRelease, readReleaseEvents, readReleaseState, recordReleaseEvent, recordReleaseSwitch } from './release-table.mjs';
@@ -276,6 +276,8 @@ function withDefaults(layout, deps) {
     checkGatesLive: deps.checkGatesLive ?? (input => checkSettingsGatesLive({ ...input, layout, deps: { run } })),
     recordReleaseEvent: deps.recordReleaseEvent ?? (input => recordReleaseEvent({ ...input, layout, run })),
     gateState: gate => gateState(gate, { run }),
+    // Whether a gate with a switch of its own has its boot drop-in in place (common.mjs gateSkippable).
+    bootDropInPresent: deps.bootDropInPresent ?? bootDropInPresent,
     gateFilesDigest: deps.gateFilesDigest ?? (() => gateFilesDigest(layout.gates)),
     disarmTimers: ({ label }) => disarmRetireTimers({ label, layout, deps: { run } }),
     readEdgeSecret: deps.readEdgeSecret ?? (() => readEdgeSecret(uid, edgeSecretPathOf(layout))),
@@ -467,12 +469,17 @@ const effectiveActiveOf = (settings, fromKey) => settings.expectedActiveSettings
  * (`io.checkGatesLive`: the gate-code fingerprint, then `cli.ts gate-check`): with SB3's `LINEUP=` the new site version
  * may seat models the gates have not switched on. Its refusal (SETTINGS_GATE_HELPER_DIFFERS, SETTINGS_GATE_LIVE_CHECK_FAILED
  * with `codes`, or the operator's own) passes through: nothing is written. "Activate nothing" and a version equal to the
- * active one skip it; a rollback and a revert never get here.
+ * active one skip it, unless the preconditions left a gate out (`skipped`, gatesNotActive): then it runs for the version
+ * in force after the switch. A rollback and a revert never get here.
  */
-async function forwardActivationGates(io, { to, fromKey, settings }) {
-  if (settings.activate === null || settings.activate === effectiveActiveOf(settings, fromKey)) return;
+async function forwardActivationGates(io, { to, fromKey, settings, skipped = [] }) {
+  const activates = settings.activate !== null && settings.activate !== effectiveActiveOf(settings, fromKey);
+  if (!activates && skipped.length === 0) return;
+  // A gate the preconditions left out: the same check, for the version in force after the switch, with that gate's answer
+  // withheld, so a version that seats one of its models refuses (SETTINGS_GATE_UNANSWERED:<gate>).
+  const version = settings.activate ?? effectiveActiveOf(settings, fromKey);
   try {
-    await io.checkGatesLive({ label: to, version: settings.activate });
+    await io.checkGatesLive({ label: to, version, ...(skipped.length ? { withhold: skipped } : {}) });
   } catch (error) {
     refuse(codeOf(error) === 'UNEXPECTED' ? 'SETTINGS_OPERATOR_UNAVAILABLE' : codeOf(error), error?.fields);
   }
@@ -543,6 +550,20 @@ async function recordPairStopped(releaseKey, recordedBy, io) {
   return state;
 }
 
+/**
+ * The gates a forward switch wants active, read once: `off` names every gate that is not active, but for one that may be
+ * left out (common.mjs gateSkippable: a switch of its own, its boot drop-in out), which `skipped` names instead. The
+ * switch then proves that the version it leaves in force seats none of a skipped gate's models (forwardActivationGates).
+ */
+async function gatesNotActive(layout, io) {
+  const off = [], skipped = [];
+  for (const gate of layout.gates) {
+    if (await io.gateState(gate) === 'active') continue;
+    (await gateSkippable(gate, io.bootDropInPresent) ? skipped : off).push(gate.name);
+  }
+  return { off, skipped: Object.freeze(skipped) };
+}
+
 /** Every read-only condition of the switch (spec §6); SWITCH_PRECONDITION_FAILED names each one that fails. */
 async function preconditions({ to, from, oldPairStopped, rollback, layout, io }) {
   const releases = await io.releases();
@@ -581,12 +602,12 @@ async function preconditions({ to, from, oldPairStopped, rollback, layout, io })
     const edge = await readEdge(layout, io);
     if (edge.failed || edge.status !== 200 || edge.release !== fromKey) fields.push('edge');
   }
-  let gatesActive = true;
-  for (const gate of layout.gates) if (await io.gateState(gate) !== 'active') gatesActive = false;
-  if (!gatesActive) fields.push('gates');
+  // A rollback wants every gate active: it goes back to an older release's code, which the live check cannot fingerprint.
+  const gates = await gatesNotActive(layout, io);
+  if (gates.off.length || (rollback && gates.skipped.length)) fields.push('gates');
   if (await io.pathExists(`${layout.lockRoot}/${MAINTENANCE_PENDING_NAME}`)) fields.push('maintenance');
   if (fields.length) refuse('SWITCH_PRECONDITION_FAILED', fields);
-  return { toKey, fromKey, watch: Object.freeze({ slot: toRelease.slot }) };
+  return { toKey, fromKey, watch: Object.freeze({ slot: toRelease.slot }), skipped: rollback ? Object.freeze([]) : gates.skipped };
 }
 
 /**
@@ -627,7 +648,7 @@ async function revert({ to, toKey, fromKey, recordedBy, settings, tally, layout,
  * RETIRED only after the switch (release-retire.mjs mark-retired), so a stopped old runner is fine there; everywhere
  * else it must still run or its release must have RETIRED.
  */
-async function afterWrite({ to, from, toKey, fromKey, recordedBy, tally, keepGateFiles, oldPairStopped = false, layout, io }) {
+async function afterWrite({ to, from, toKey, fromKey, recordedBy, tally, keepGateFiles, oldPairStopped = false, skipped = [], layout, io }) {
   await io.sleep(CADDY_TAKE_OUT_S * 1000 + 500);
   const bad = [];
   const step = async (code, body) => { try { if (await body() === false) bad.push(code); } catch { bad.push(code); } };
@@ -661,7 +682,8 @@ async function afterWrite({ to, from, toKey, fromKey, recordedBy, tally, keepGat
       || (await io.readReleaseState({ releaseKey: fromKey })).state === 'RETIRED';
   });
   await step('RUNNER_TO', async () => await unitState(unitNameFor(layout, 'runner', to), layout, io) === 'active');
-  for (const gate of layout.gates) await step(`GATE_${gate.name.toUpperCase()}`, async () => await io.gateState(gate) === 'active');
+  // A gate the switch left out (its own switch off, and the version in force seats none of its models) is not read again.
+  for (const gate of layout.gates.filter(item => !skipped.includes(item.name))) await step(`GATE_${gate.name.toUpperCase()}`, async () => await io.gateState(gate) === 'active');
   await step('EDGE_AFTER_STOP', async () => {
     const answer = await readEdge(layout, io);
     if (answer.failed) tally.edgeFailures += 1;
@@ -690,11 +712,11 @@ async function runSwitch({ to, from, oldPairStopped, rollback, activate = null, 
   requireLabel(to); requireLabel(from);
   if (to === from) refuse('SWITCH_PRECONDITION_FAILED', ['labels']);
   const recordedBy = rollback ? ROLLBACK_BY : RECORDED_BY;
-  const { toKey, fromKey, watch } = await preconditions({ to, from, oldPairStopped, rollback, layout, io });
+  const { toKey, fromKey, watch, skipped } = await preconditions({ to, from, oldPairStopped, rollback, layout, io });
   const settings = planned ?? await settingsPlan(io, { newKey: toKey, labels: [to, from], activate,
     next: `${toolOf(layout)} switch --to ${to} --from ${from}${oldPairStopped ? ' --old-pair-stopped' : ''} --activate <a version it passed>` });
   assertExpectedActive(settings, fromKey, expectActive);
-  if (!rollback) await forwardActivationGates(io, { to, fromKey, settings });
+  if (!rollback) await forwardActivationGates(io, { to, fromKey, settings, skipped });
   const tally = { edgeFailures: 0 };
   try {
     await recordSwitch(io, { newKey: toKey, expectedCurrentKey: fromKey, seconds: TAKE_TRAFFIC_AFTER_S, recordedBy, settings, reason: rollback ? 'rollback to' : 'release switch to' });
@@ -705,8 +727,9 @@ async function runSwitch({ to, from, oldPairStopped, rollback, activate = null, 
   const switchedAt = new Date(io.now()).toISOString();
   const edgeConfirmedMs = await confirmEdge(toKey, tally, layout, io, watch);
   if (edgeConfirmedMs === null) await revert({ to, toKey, fromKey, recordedBy, settings, tally, layout, io });
-  const { backstopAt, bad } = await afterWrite({ to, from, toKey, fromKey, recordedBy, tally, keepGateFiles: false, oldPairStopped, layout, io });
-  return Object.freeze({ event: 'PREVIEW_RELEASE_SWITCHED', to, from, toKey, fromKey, switchedAt, edgeConfirmedMs, edgeFailures: tally.edgeFailures, backstopAt, bad, settings: settingsOut(settings) });
+  const { backstopAt, bad } = await afterWrite({ to, from, toKey, fromKey, recordedBy, tally, keepGateFiles: false, oldPairStopped, skipped, layout, io });
+  return Object.freeze({ event: 'PREVIEW_RELEASE_SWITCHED', to, from, toKey, fromKey, switchedAt, edgeConfirmedMs, edgeFailures: tally.edgeFailures, backstopAt, bad, settings: settingsOut(settings),
+    ...(skipped.length ? { gatesSkipped: skipped } : {}) });
 }
 
 /**
@@ -735,8 +758,11 @@ export async function finishSwitch({ to, from, oldPairStopped = false, layout = 
   const tally = { edgeFailures: 0 };
   const edgeConfirmedMs = await confirmEdge(toKey, tally, layout, io);
   if (edgeConfirmedMs === null) refuse('FINISH_EDGE_UNCONFIRMED', { edgeFailures: tally.edgeFailures });
-  const { backstopAt, bad } = await afterWrite({ to, from, toKey, fromKey, recordedBy: RECORDED_BY, tally, keepGateFiles: true, oldPairStopped: oldPairStopped === true, layout, io });
-  return Object.freeze({ event: 'PREVIEW_RELEASE_SWITCH_FINISHED', to, from, toKey, fromKey, edgeConfirmedMs, edgeFailures: tally.edgeFailures, backstopAt, bad });
+  // The switch this finishes left out the same gates before its write (gatesNotActive, then its live check).
+  const { skipped } = await gatesNotActive(layout, io);
+  const { backstopAt, bad } = await afterWrite({ to, from, toKey, fromKey, recordedBy: RECORDED_BY, tally, keepGateFiles: true, oldPairStopped: oldPairStopped === true, skipped, layout, io });
+  return Object.freeze({ event: 'PREVIEW_RELEASE_SWITCH_FINISHED', to, from, toKey, fromKey, edgeConfirmedMs, edgeFailures: tally.edgeFailures, backstopAt, bad,
+    ...(skipped.length ? { gatesSkipped: skipped } : {}) });
 }
 
 /** Side-by-side spec §6: switch the site from release `from` (current) to release `to` (STAGED, its three units up). */

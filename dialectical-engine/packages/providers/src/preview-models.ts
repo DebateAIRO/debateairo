@@ -14,7 +14,7 @@
  * Multi-model preview, PR B: the rows are kept per provider (`PREVIEW_MODEL_ROWS_BY_PROVIDER`), one
  * root gate per provider; each provider's rows have their own parity file
  * (tests/unit/fixtures/preview-model-rows.json for DeepInfra, preview-model-rows-anthropic.json for
- * Anthropic, preview-model-rows-bedrock.json for Amazon Bedrock, preview-model-rows-nanogpt.json for NanoGPT). A later
+ * Anthropic, preview-model-rows-nanogpt.json for NanoGPT, preview-model-rows-openai.json for OpenAI). A later
  * provider is one more key there and one more parity file.
  *
  * Reviewed sampling (2026-10-12): a DeepInfra row may carry its own `sampling` settings, which every request for that
@@ -24,7 +24,7 @@
  * No imports on purpose: index.ts, preview-test.ts and provider-probe.ts all read these rows.
  */
 /** The providers the preview has a reviewed root gate for. */
-export type PreviewProviderName = "deepinfra" | "anthropic" | "bedrock" | "nanogpt";
+export type PreviewProviderName = "deepinfra" | "anthropic" | "nanogpt" | "openai";
 
 /**
  * The sampling members a reviewed row may set, in the order a request body carries them (the gate's
@@ -157,14 +157,14 @@ export type PreviewModelRow = Readonly<{
    */
   partnerServed?: true;
   /**
-   * Present on a row whose provider does not serve the model to our account: Amazon refuses OpenAI's models for it, so
-   * GPT-6 Luna reaches the site through NanoGPT only. The Privacy Policy, the Terms and the Provider Register do not name
-   * that provider for the model, so no new settings version may seat it (`previewModelSeatable`), and the companies the
-   * API answers for the providers page leave it out (`providerCompaniesOfTargets`). The row, its reference and its price
-   * parity stay, so the server's register, the records already made and the gate keep resolving, and a debate admitted on
-   * an older version still finishes. Taking the mark off needs the texts and the Register to name the provider for the
-   * model again first. App only, like `partnerServed`: the gate's row and the parity files do not carry it.
-   * tests/unit/partner-served-line-up.test.ts pins the set of marked models.
+   * Present on a row whose provider the site does not use for the model: it does not serve the model to our account, or
+   * the site reaches the model another way (NanoGPT's GPT-6 Luna, now called at OpenAI itself). The Privacy Policy, the
+   * Terms and the Provider Register do not name that provider for the model, so no new settings version may seat it
+   * (`previewModelSeatable`), and the companies the API answers for the providers page leave it out
+   * (`providerCompaniesOfTargets`). The row, its reference and its price parity stay, so the server's register, the
+   * records already made and the gate keep resolving, and a debate admitted on an older version still finishes. App only,
+   * like `partnerServed`: the gate's row and the parity files do not carry it. tests/unit/partner-served-line-up.test.ts
+   * pins the set of marked models.
    */
   notServedToUs?: true;
   /**
@@ -189,9 +189,9 @@ export type PreviewModelRow = Readonly<{
  * - "key" (DeepInfra): `prompt_cache_key`, a fixed-length lowercase hex hash of the call's instruction and safety frame
  *   (`promptCacheKeyOf`), so different calls that start with the same instruction are sent where that start is cached. It
  *   names no debate, person or run.
- * - "explicit" (Amazon Bedrock and NanoGPT, OpenAI's GPT-6 Luna): `prompt_cache_options: {"mode": "explicit"}` with no
+ * - "explicit" (OpenAI's GPT-6 Luna, through NanoGPT or at OpenAI): `prompt_cache_options: {"mode": "explicit"}` with no
  *   breakpoint, so the vendor writes nothing to its cache unasked and charges no write premium.
- * - "explicit-after-frame" (the same two): explicit mode with one breakpoint at the end of the instruction and safety frame:
+ * - "explicit-after-frame" (the same): explicit mode with one breakpoint at the end of the instruction and safety frame:
  *   the system message goes as two text parts, the first (the instruction and frame) marked, the second (the per-call fence
  *   and canary) not. Joined, the two parts are today's system text byte for byte. A call whose system message has no
  *   per-call tail to split at sends the "explicit" form instead.
@@ -202,8 +202,8 @@ export type PreviewPromptCacheForm = typeof PREVIEW_PROMPT_CACHE_FORMS[number];
 export const PREVIEW_PROMPT_CACHE_FORMS_BY_PROVIDER: Readonly<Partial<Record<PreviewProviderName, readonly PreviewPromptCacheForm[]>>> =
   Object.freeze({
     deepinfra: Object.freeze(["key"] as const),
-    bedrock: Object.freeze(["explicit", "explicit-after-frame"] as const),
-    nanogpt: Object.freeze(["explicit", "explicit-after-frame"] as const)
+    nanogpt: Object.freeze(["explicit", "explicit-after-frame"] as const),
+    openai: Object.freeze(["explicit", "explicit-after-frame"] as const)
   });
 /** Whether a request to this provider's gate may carry this prompt-cache form. */
 export function previewPromptCacheFormFits(provider: PreviewProviderName, form: unknown): form is PreviewPromptCacheForm {
@@ -222,21 +222,21 @@ export const PREVIEW_ANTHROPIC_COUNT_TOKENS_URL = "https://api.anthropic.com/v1/
 /** Claude Haiku 5.5's window (1M tokens). */
 export const PREVIEW_ANTHROPIC_CONTEXT_WINDOW_TOKENS = 1_000_000 as const;
 /**
- * Amazon Bedrock's OpenAI-compatible connection in the Region us-east-1 (the adapter adds `/chat/completions`). The one
- * reviewed row is called through the United States inference profile, which this Region serves.
- */
-export const PREVIEW_BEDROCK_BASE_URL = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1" as const;
-export const PREVIEW_BEDROCK_CHAT_COMPLETIONS_URL = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions" as const;
-/** GPT-6 Luna's window, as Amazon's model card gives it. */
-export const PREVIEW_BEDROCK_CONTEXT_WINDOW_TOKENS = 1_050_000 as const;
-/**
  * NanoGPT's OpenAI-compatible connection (the adapter adds `/chat/completions`). NanoGPT does not run the model itself:
  * it passes each request on to a company that does.
  */
 export const PREVIEW_NANOGPT_BASE_URL = "https://api.nano-gpt.com/api/v1" as const;
 export const PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL = "https://api.nano-gpt.com/api/v1/chat/completions" as const;
-/** GPT-6 Luna's window, the same model as on Amazon Bedrock. */
+/** GPT-6 Luna's window. */
 export const PREVIEW_NANOGPT_CONTEXT_WINDOW_TOKENS = 1_050_000 as const;
+/**
+ * OpenAI's own Chat Completions connection (the adapter adds `/chat/completions`): GPT-6 Luna called at the company that
+ * makes and runs it, with no company in between.
+ */
+export const OPENAI_BASE_URL = "https://api.openai.com/v1" as const;
+export const OPENAI_CHAT_COMPLETIONS_URL = "https://api.openai.com/v1/chat/completions" as const;
+/** GPT-6 Luna's window, the same model as through NanoGPT. */
+export const OPENAI_CONTEXT_WINDOW_TOKENS = 1_050_000 as const;
 /**
  * A STANDARD call's request body cap (contract A §2). Owner ruling 2026-10-10 (evening): a HARD cap of 256 KiB,
  * because a story request at the "high" story size reaches about 236 KiB (the largest ordinary request seen was about
@@ -255,9 +255,9 @@ export const PREVIEW_REQUEST_BODY_MAX_BYTES = 256 * 1024;
 export type PreviewCallTier = "STANDARD" | "FINAL_WRITER";
 export const PREVIEW_CALL_TIER_LIMITS = Object.freeze({
   STANDARD: Object.freeze({ requestBodyMaxBytes: PREVIEW_REQUEST_BODY_MAX_BYTES,
-    perCallCapUsd: Object.freeze({ deepinfra: "0.25", anthropic: "0.25", bedrock: "0.25", nanogpt: "0.25" }) }),
+    perCallCapUsd: Object.freeze({ deepinfra: "0.25", anthropic: "0.25", nanogpt: "0.25", openai: "0.25" }) }),
   FINAL_WRITER: Object.freeze({ requestBodyMaxBytes: 1024 * 1024,
-    perCallCapUsd: Object.freeze({ deepinfra: "0.75", anthropic: "1.00", bedrock: "0.75", nanogpt: "0.75" }) })
+    perCallCapUsd: Object.freeze({ deepinfra: "0.75", anthropic: "1.00", nanogpt: "0.75", openai: "0.75" }) })
 });
 /**
  * Owner ruling 2026-10-10: every reviewed row's STANDARD answer cap (`outputBound`: a standard call's max_tokens ceiling
@@ -293,10 +293,10 @@ const PROVIDER_CONNECTIONS = Object.freeze({
     adapterKind: "openai-compatible-http", contextWindowTokens: PREVIEW_CONTEXT_WINDOW_TOKENS }),
   anthropic: Object.freeze({ provider: "anthropic", baseUrl: PREVIEW_ANTHROPIC_BASE_URL,
     adapterKind: "anthropic-messages-http", contextWindowTokens: PREVIEW_ANTHROPIC_CONTEXT_WINDOW_TOKENS }),
-  bedrock: Object.freeze({ provider: "bedrock", baseUrl: PREVIEW_BEDROCK_BASE_URL,
-    adapterKind: "openai-compatible-http", contextWindowTokens: PREVIEW_BEDROCK_CONTEXT_WINDOW_TOKENS }),
   nanogpt: Object.freeze({ provider: "nanogpt", baseUrl: PREVIEW_NANOGPT_BASE_URL,
-    adapterKind: "openai-compatible-http", contextWindowTokens: PREVIEW_NANOGPT_CONTEXT_WINDOW_TOKENS })
+    adapterKind: "openai-compatible-http", contextWindowTokens: PREVIEW_NANOGPT_CONTEXT_WINDOW_TOKENS }),
+  openai: Object.freeze({ provider: "openai", baseUrl: OPENAI_BASE_URL,
+    adapterKind: "openai-compatible-http", contextWindowTokens: OPENAI_CONTEXT_WINDOW_TOKENS })
 } as const);
 function row(provider: PreviewProviderName, input: RowInput): PreviewModelRow {
   // USD per million with two or three decimals ("0.15", "0.113") is a whole nano-USD per token.
@@ -447,36 +447,37 @@ export const PREVIEW_MODEL_ROWS_BY_PROVIDER: Readonly<Record<PreviewProviderName
       cacheWriteInputUsdPerM: "0.125",
       upperStep: { aboveChargedInputTokens: 100_000, inputUsdPerM: "0.50", outputUsdPerM: "2.50", cacheWriteInputUsdPerM: "0.625" } })
   ]),
-  // Amazon Bedrock, OpenAI's GPT-6 Luna through the United States inference profile (the id's `us.` prefix), so every
-  // request stays inside the United States. Amazon's prompt cache is on by default and may write any part of a prompt
-  // at a price above the plain input price, so the row's input price is the HOLD price: the lower step's cache-write
-  // price, rounded up to a whole nano-USD per token. The estimate, every hold and the quota use it (never below what a
-  // prompt token can cost); the gate settles each reply at Amazon's real prices (its BedrockProfile.settlement_steps).
-  // A call whose bytes + 2048 pass the lower step's token limit holds at the upper step's prices.
+  // NanoGPT, OpenAI's GPT-6 Luna under NanoGPT's own model id. NanoGPT takes OpenAI's Chat Completions body (the answer
+  // limit as `max_completion_tokens`) and answers in the same shape. Its prompt cache writes on its own, at a price above
+  // the plain input price, so the row's input price is the HOLD price: the lower step's cache-write price, already a
+  // whole nano-USD per token. The gate settles each reply at NanoGPT's real prices (its NanoGptProfile.settlement_steps);
+  // a call whose bytes + 2048 pass the lower step's token limit holds at the upper step's cache-write and output prices.
   // Thinking levels: OpenAI documents none, low, medium (its default), high, xhigh and max; the menu is the four words
-  // the app knows. The answer limit is sent as `max_completion_tokens` (previewOutputTokensMember).
-  // Amazon refuses OpenAI's models for our account, so no new settings version may seat this row (`notServedToUs`).
-  bedrock: Object.freeze([
-    row("bedrock", { model: "us.openai.gpt-6-luna", maker: "OpenAI", inputUsdPerM: "0.138", outputUsdPerM: "0.55",
+  // the app knows.
+  // NanoGPT passes each request on to a company it does not name, as DeepInfra does for a partner-served model.
+  // The site now calls the same model at OpenAI itself (the row below), so no new settings version may seat this one and
+  // the providers page no longer names NanoGPT (`notServedToUs`). The row, its reference, its gate and its price parity
+  // stay: a debate admitted on an older version still finishes on it, a server whose list of addresses still names it
+  // still starts, and the records already made keep their model row.
+  // The row carries no prompt-cache switch: whether NanoGPT passes the cache options on was never measured.
+  nanogpt: Object.freeze([
+    row("nanogpt", { model: "openai/gpt-6-luna", maker: "OpenAI", inputUsdPerM: "0.125", outputUsdPerM: "0.50",
       // Its speed has not been measured on this connection yet, so its storyteller keeps the slow rows' allowance.
       outputBound: PREVIEW_ANSWER_CAP_TOKENS, storytellerTokenCeiling: PREVIEW_SLOW_STORY_TOKENS, finalWriterOutputBound: 128 * 1000,
       efforts: ["high", "medium", "low", "none"], effortsByStrength: ["high", "medium", "low", "none"], jsonObject: false,
-      upperStep: { aboveChargedInputTokens: 272_000, inputUsdPerM: "0.275", outputUsdPerM: "0.825" },
+      upperStep: { aboveChargedInputTokens: 272_000, inputUsdPerM: "0.25", outputUsdPerM: "0.75" },
       notServedToUs: true })
   ]),
-  // NanoGPT, the same GPT-6 Luna under NanoGPT's own model id. NanoGPT accepts the body the Bedrock row sends (the answer
-  // limit as `max_completion_tokens`) and answers in the same Chat Completions shape. Its prompt cache writes on its own,
-  // at a price above the plain input price, as Amazon's does, so the row's input price is the HOLD price: the lower
-  // step's cache-write price, already a whole nano-USD per token. The gate settles each reply at NanoGPT's real prices
-  // (its NanoGptProfile.settlement_steps); a call whose bytes + 2048 pass the lower step's token limit holds at the upper
-  // step's cache-write and output prices. The thinking menu and the answer bounds are the Bedrock row's.
-  // NanoGPT passes each request on to a company it does not name, as DeepInfra does for a partner-served model. This
-  // row is seatable all the same, by the owner's choice: unlike that case, the Provider Register has a NanoGPT row of
-  // its own that says the text is passed on and that the company and its country are still being asked for.
-  // Neither GPT-6 Luna row carries a prompt-cache switch yet: whether NanoGPT passes the cache options on is not known,
-  // and one measured call after the gate takes them decides between "explicit" and "explicit-after-frame".
-  nanogpt: Object.freeze([
-    row("nanogpt", { model: "openai/gpt-6-luna", maker: "OpenAI", inputUsdPerM: "0.125", outputUsdPerM: "0.50",
+  // OpenAI, the same GPT-6 Luna called at OpenAI itself, under OpenAI's own model id. The body is OpenAI's Chat Completions
+  // body as NanoGPT takes it (the answer limit as `max_completion_tokens`), plus `store: false` and `service_tier:
+  // "default"` on every request (openAiRequiredMembers). OpenAI's prompt cache writes on its own, at a price above the plain
+  // input price, so the row's input price is the HOLD price, as on the NanoGPT row: the lower step's cache-write price.
+  // OpenAI's reply states no cost, so a call is charged from its token counts at OpenAI's own steps (previewVendorPrices,
+  // OPENAI_SETTLEMENT_STEPS), never above what the row's prices give for the same counts. The prices, the thinking menu
+  // and the answer bounds are the NanoGPT row's: one model, one price list. This row replaces the NanoGPT one, which no new
+  // settings version may seat (`notServedToUs` there), so no line-up seats the one model twice.
+  openai: Object.freeze([
+    row("openai", { model: "gpt-6-luna", maker: "OpenAI", inputUsdPerM: "0.125", outputUsdPerM: "0.50",
       // Its speed has not been measured on this connection yet, so its storyteller keeps the slow rows' allowance.
       outputBound: PREVIEW_ANSWER_CAP_TOKENS, storytellerTokenCeiling: PREVIEW_SLOW_STORY_TOKENS, finalWriterOutputBound: 128 * 1000,
       efforts: ["high", "medium", "low", "none"], effortsByStrength: ["high", "medium", "low", "none"], jsonObject: false,
@@ -502,6 +503,20 @@ export const PREVIEW_ANTHROPIC_SETTLEMENT_STEPS = Object.freeze([
     cacheWrite1hUsdPerM: "1.00", cacheReadUsdPerM: "0.05", outputUsdPerM: "2.50" })
 ]);
 
+/**
+ * The price steps OpenAI bills a GPT-6 Luna call at (its published Standard prices; the parity file
+ * tests/unit/fixtures/preview-model-rows-openai.json `settlement_steps` holds them, and the gate settles at the same, its
+ * OpenAiProfile.settlement_steps): plain input, a cache write, a cache read and the output, up to 272,000 prompt tokens
+ * and above. The prompt counts every input token, cached or written ones included. OpenAI has one cache-write price, so
+ * there is no 1-hour price apart.
+ */
+export const OPENAI_SETTLEMENT_STEPS = Object.freeze([
+  Object.freeze({ promptTokensUpTo: 272_000 as number | null, inputUsdPerM: "0.10", cacheWriteUsdPerM: "0.125",
+    cacheReadUsdPerM: "0.01", outputUsdPerM: "0.50" }),
+  Object.freeze({ promptTokensUpTo: null as number | null, inputUsdPerM: "0.20", cacheWriteUsdPerM: "0.25",
+    cacheReadUsdPerM: "0.02", outputUsdPerM: "0.75" })
+]);
+
 /** USD per million with two or three decimals, in micro-units per million tokens (0.125 -> 125,000). */
 function microsPerMillion(usdPerM: string): number {
   const match = /^(\d+)\.(\d{2,3})$/u.exec(usdPerM);
@@ -513,13 +528,18 @@ function microsPerMillion(usdPerM: string): number {
  * F4: the real prices the quota charges a reviewed row's calls at (the shape of `@debateai/budget`'s
  * `ProviderTargetPrice.vendorPrices`, structurally: this file imports nothing), or undefined for a row whose vendor
  * states no cache prices of its own here (DeepInfra and NanoGPT state each call's cost instead,
- * `PREVIEW_REPORTED_COST_MEMBER`).
+ * `PREVIEW_REPORTED_COST_MEMBER`). OpenAI's GPT-6 Luna (openAiVendorPrices) states no cost either and is priced at its
+ * steps like Anthropic's, with two differences: its lower step names its own plain input price (the row's input price
+ * is the hold price, above it), and the charge never passes the row's list-price figure (`capAtList`).
  */
 export function previewVendorPrices(row: PreviewModelRow): Readonly<{
-  lower: Readonly<{ cacheWriteMicrosPerMillionTokens: number; cacheWriteOneHourMicrosPerMillionTokens: number; cacheReadMicrosPerMillionTokens: number }>;
+  lower: Readonly<{ cacheWriteMicrosPerMillionTokens: number; cacheWriteOneHourMicrosPerMillionTokens: number; cacheReadMicrosPerMillionTokens: number;
+    inputMicrosPerMillionTokens?: number; outputMicrosPerMillionTokens?: number }>;
   upper: Readonly<{ abovePromptTokens: number; inputMicrosPerMillionTokens: number; outputMicrosPerMillionTokens: number;
     cacheWriteMicrosPerMillionTokens: number; cacheWriteOneHourMicrosPerMillionTokens: number; cacheReadMicrosPerMillionTokens: number }>;
+  capAtList?: true;
 }> | undefined {
+  if (row.provider === "openai") return openAiVendorPrices(row);
   if (row.provider !== "anthropic") return undefined;
   const [lower, upper] = PREVIEW_ANTHROPIC_SETTLEMENT_STEPS;
   // The row's own prices are the lower step's: a drift here is a reviewed change that must move both.
@@ -538,6 +558,33 @@ export function previewVendorPrices(row: PreviewModelRow): Readonly<{
     lower: Object.freeze(cache(lower)),
     upper: Object.freeze({ abovePromptTokens: lower!.promptTokensUpTo!, inputMicrosPerMillionTokens: microsPerMillion(upper!.inputUsdPerM),
       outputMicrosPerMillionTokens: microsPerMillion(upper!.outputUsdPerM), ...cache(upper) })
+  });
+}
+
+/**
+ * OpenAI's steps as the quota's vendor prices. The row's own prices are the HOLD prices (the lower step's cache-write and
+ * output prices, and the upper step's as its upper step): a drift between the row and the steps is a reviewed change that
+ * must move both. A cache write has one price at OpenAI, so the "1-hour" price is that same price (a write reported without
+ * a lifetime is charged at the 1-hour price).
+ */
+function openAiVendorPrices(row: PreviewModelRow): NonNullable<ReturnType<typeof previewVendorPrices>> {
+  const [lower, upper] = OPENAI_SETTLEMENT_STEPS;
+  if (lower!.cacheWriteUsdPerM !== row.inputUsdPerM || lower!.outputUsdPerM !== row.outputUsdPerM || row.upperStep === undefined
+    || lower!.promptTokensUpTo !== row.upperStep.aboveChargedInputTokens || upper!.cacheWriteUsdPerM !== row.upperStep.inputUsdPerM
+    || upper!.outputUsdPerM !== row.upperStep.outputUsdPerM) {
+    throw new TypeError("PREVIEW_SETTLEMENT_STEPS_DRIFT");
+  }
+  const cache = (step: typeof lower) => ({
+    cacheWriteMicrosPerMillionTokens: microsPerMillion(step!.cacheWriteUsdPerM),
+    cacheWriteOneHourMicrosPerMillionTokens: microsPerMillion(step!.cacheWriteUsdPerM),
+    cacheReadMicrosPerMillionTokens: microsPerMillion(step!.cacheReadUsdPerM)
+  });
+  return Object.freeze({
+    lower: Object.freeze({ ...cache(lower), inputMicrosPerMillionTokens: microsPerMillion(lower!.inputUsdPerM),
+      outputMicrosPerMillionTokens: microsPerMillion(lower!.outputUsdPerM) }),
+    upper: Object.freeze({ abovePromptTokens: lower!.promptTokensUpTo!, inputMicrosPerMillionTokens: microsPerMillion(upper!.inputUsdPerM),
+      outputMicrosPerMillionTokens: microsPerMillion(upper!.outputUsdPerM), ...cache(upper) }),
+    capAtList: true as const
   });
 }
 
@@ -571,14 +618,15 @@ export type PreviewReportedCostMember = "estimated_cost" | "cost";
 /**
  * Per provider, where its replies state the call's own cost: a settled charge is that figure, never above the
  * list-price figure (`@debateai/budget`'s settledChargeForUsage). DeepInfra sends `usage.estimated_cost` (decimal
- * text), NanoGPT `usage.cost`. Anthropic and Amazon Bedrock state none: Anthropic's calls are priced at its own steps
- * (`previewVendorPrices`), Bedrock's at the row's list prices. Reservations and the gates do not read this.
+ * text), NanoGPT `usage.cost`. Anthropic states none: its calls are priced at its own steps (`previewVendorPrices`).
+ * Reservations and the gates do not read this.
  */
 export const PREVIEW_REPORTED_COST_MEMBER: Readonly<Record<PreviewProviderName, PreviewReportedCostMember | undefined>> = Object.freeze({
   deepinfra: "estimated_cost",
   anthropic: undefined,
-  bedrock: undefined,
-  nanogpt: "cost"
+  nanogpt: "cost",
+  // OpenAI states no cost: its calls are priced at its own steps (`previewVendorPrices`).
+  openai: undefined
 });
 
 /** Every reviewed row, providers in the order above. */
@@ -602,7 +650,11 @@ export function previewModelRow(model: unknown): PreviewModelRow | undefined {
  */
 export type PreviewUnseatableReason = "partner_served" | "not_served_to_us" | "replaced";
 export function previewModelUnseatableReason(model: unknown): PreviewUnseatableReason | null {
-  const reviewed = previewModelRow(model);
+  return previewRowUnseatableReason(previewModelRow(model));
+}
+
+/** The same answer for a row already looked up (undefined: no reviewed row, so null): the one place a mark becomes a reason. */
+export function previewRowUnseatableReason(reviewed: PreviewModelRow | undefined): PreviewUnseatableReason | null {
   return reviewed?.partnerServed === true ? "partner_served" : reviewed?.notServedToUs === true ? "not_served_to_us"
     : reviewed?.replaced === true ? "replaced" : null;
 }
@@ -633,31 +685,44 @@ export const PREVIEW_PROVIDER_REF_MODELS: Readonly<Record<string, string>> = Obj
   "preview:mimo-v2-6-pro": "XiaomiMiMo/MiMo-V2.6-Pro",
   "preview:qwen-3-8-flash": "Qwen/Qwen3.8-Flash",
   "preview:claude-haiku-5-5": "claude-haiku-5-5",
-  "preview:gpt-6-luna": "us.openai.gpt-6-luna",
-  "preview:gpt-6-luna-nanogpt": "openai/gpt-6-luna"
+  "preview:gpt-6-luna-nanogpt": "openai/gpt-6-luna",
+  "preview:gpt-6-luna-openai": "gpt-6-luna"
 });
 /** The reviewed provider set, in register order. */
 export const PREVIEW_REVIEWED_PROVIDER_REFS = Object.freeze(Object.keys(PREVIEW_PROVIDER_REF_MODELS));
 /**
- * Refs added to a provider that already had refs (DeepSeek's "-1017" build beside its older one). A register or a
- * server's list of model addresses written before such a ref existed lacks it and is still a reviewed set.
+ * Refs a register or a server's list of model addresses written before them lacks and is still a reviewed set: DeepSeek's
+ * "-1017" build beside its older one, and GPT-6 Luna at OpenAI, whose address a server sets only once OpenAI's gate is
+ * installed (until then the server reaches Luna through NanoGPT, or not at all).
  */
-export const PREVIEW_LATER_PROVIDER_REFS: readonly string[] = Object.freeze(["preview:deepseek-v4-1-flash-1017"]);
+export const PREVIEW_LATER_PROVIDER_REFS: readonly string[] = Object.freeze(["preview:deepseek-v4-1-flash-1017", "preview:gpt-6-luna-openai"]);
+/**
+ * Refs an earlier release reviewed whose row has since been removed: `preview:gpt-6-luna`, GPT-6 Luna through Amazon
+ * Bedrock, which was never called. Every register version published while it was reviewed lists it among its configured
+ * providers, and a sealed version is never rewritten, so the reviewed-set rule below looks past it and the declared
+ * targets need none for it (parseProviderDiscoveryTargets, the API's discovery resolver). Nothing else accepts it: it
+ * has no row, so a declared target on it is refused (assertPreviewTargetSet) and no roster, line-up or seat can name it.
+ */
+export const PREVIEW_RETIRED_PROVIDER_REFS: readonly string[] = Object.freeze(["preview:gpt-6-luna"]);
 
 /**
  * The reviewed ref sets a preview register may name, besides the sealed two-GLM pair: the DeepInfra
  * refs, plus the refs of any other reviewed providers, always in register order. So a register
  * published before a provider's gate existed keeps booting after that provider's rows are added, and
- * one published before a later ref of its provider (PREVIEW_LATER_PROVIDER_REFS) does too.
+ * one published before a later ref of its provider (PREVIEW_LATER_PROVIDER_REFS) does too. A retired ref
+ * (PREVIEW_RETIRED_PROVIDER_REFS) is looked past, at most once each, so a register sealed before its row was
+ * removed still qualifies.
  */
 export function previewRefsAreReviewedSet(refs: readonly string[]): boolean {
   const providerOf = (ref: string) => previewModelRowForRef(ref)?.provider;
-  if (refs.some((ref) => providerOf(ref) === undefined) || new Set(refs).size !== refs.length) return false;
-  const providers = new Set(refs.map((ref) => providerOf(ref)!));
+  if (new Set(refs).size !== refs.length) return false;
+  const kept = refs.filter((ref) => !PREVIEW_RETIRED_PROVIDER_REFS.includes(ref));
+  if (kept.some((ref) => providerOf(ref) === undefined)) return false;
+  const providers = new Set(kept.map((ref) => providerOf(ref)!));
   if (!providers.has("deepinfra")) return false;
   const expected = PREVIEW_REVIEWED_PROVIDER_REFS.filter((ref) => providers.has(providerOf(ref)!)
-    && (!PREVIEW_LATER_PROVIDER_REFS.includes(ref) || refs.includes(ref)));
-  return expected.length === refs.length && expected.every((ref, index) => ref === refs[index]);
+    && (!PREVIEW_LATER_PROVIDER_REFS.includes(ref) || kept.includes(ref)));
+  return expected.length === kept.length && expected.every((ref, index) => ref === kept[index]);
 }
 
 /** The row a provider ref is reviewed for, or undefined. */
@@ -764,7 +829,7 @@ export function previewSamplingMembers(baseUrl: string, model: string): PreviewS
 
 /**
  * The body member that carries a request's answer limit on an OpenAI-compatible connection: `max_completion_tokens` for
- * a reviewed Amazon Bedrock or NanoGPT row (OpenAI's reasoning models refuse the older `max_tokens`; the new member
+ * a reviewed NanoGPT or OpenAI row (OpenAI's reasoning models refuse the older `max_tokens`; the new member
  * bounds visible and reasoning tokens together), `max_tokens` for every other target, whose body stays byte for byte
  * what it was. Row-driven like the sampling members: it follows the endpoint and model, on the preview or off it.
  */
@@ -775,7 +840,27 @@ export function previewOutputTokensMember(baseUrl: string, model: string): Previ
 }
 /** The answer limit's member on one provider's wire: the two that serve OpenAI's GPT-6 Luna take the newer name. */
 export function previewProviderOutputTokensMember(provider: PreviewProviderName): PreviewOutputTokensMember {
-  return provider === "bedrock" || provider === "nanogpt" ? "max_completion_tokens" : "max_tokens";
+  return provider === "nanogpt" || provider === "openai" ? "max_completion_tokens" : "max_tokens";
+}
+
+/**
+ * The two members every request to OpenAI's own row carries, after its messages: `store: false` and `service_tier:
+ * "default"`. Left out, each follows a setting of the OpenAI project: the first could keep the request and its answer, the
+ * second could bill the call at a dearer tier. Every other target gets none, so its body stays byte for byte what it was.
+ * Row-driven like the sampling members: it follows the endpoint and model, on the preview or off it.
+ */
+export const OPENAI_REQUIRED_MEMBERS = Object.freeze({ store: false as const, service_tier: "default" as const });
+export function openAiRequiredMembers(baseUrl: string, model: string): Readonly<Record<string, unknown>> {
+  return previewModelRowForEndpoint(baseUrl, model)?.provider === "openai" ? OPENAI_REQUIRED_MEMBERS : Object.freeze({});
+}
+
+/**
+ * Whether a reply from OpenAI's own row names that row's model with a build's date after its id (`gpt-6-luna-2026-12-01`): the
+ * same model at the same price, as its gate reads it (OpenAiProfile.reply_model). Every other provider: false.
+ */
+export function openAiDatedName(baseUrl: string, model: string, named: string): boolean {
+  return previewModelRowForEndpoint(baseUrl, model)?.provider === "openai" && named.startsWith(`${model}-`)
+    && /^\d{4}-\d{2}-\d{2}$/u.test(named.slice(model.length + 1));
 }
 
 /** The two-maker rule (contract A §6/§7): with two or more makers in the union, each roster names two or more. */

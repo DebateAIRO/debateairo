@@ -28,8 +28,8 @@ export type PrivateGateFigure = Readonly<{
 }>;
 export type PrivateGateFigures = Readonly<{
   schema: "debateai-private-gate-figures-v1";
-  /** The DeepInfra and Anthropic gates always; the NanoGPT and Amazon Bedrock gates when the line-up seats an AI there. */
-  gates: Readonly<Record<"deepinfra" | "anthropic", PrivateGateFigure> & Partial<Record<"nanogpt" | "bedrock", PrivateGateFigure>>>;
+  /** The DeepInfra and Anthropic gates always; the NanoGPT or OpenAI gate when the line-up seats an AI there. */
+  gates: Readonly<Record<"deepinfra" | "anthropic", PrivateGateFigure> & Partial<Record<"nanogpt" | "openai", PrivateGateFigure>>>;
   team_total_usd?: string;
   hosted_billing: Readonly<Record<string, unknown>>;
 }>;
@@ -49,7 +49,7 @@ const gateSchema = z.object({
 }).strict();
 const figuresSchema = z.object({
   schema: z.literal("debateai-private-gate-figures-v1"),
-  gates: z.object({ deepinfra: gateSchema, anthropic: gateSchema, nanogpt: gateSchema.optional(), bedrock: gateSchema.optional() }).strict(),
+  gates: z.object({ deepinfra: gateSchema, anthropic: gateSchema, nanogpt: gateSchema.optional(), openai: gateSchema.optional() }).strict(),
   team_total_usd: usd.optional(),
   hosted_billing: z.record(z.string(), z.unknown())
 }).strict();

@@ -258,3 +258,30 @@ first.
   off needs the Privacy Policy, the Terms and the Register to name Amazon again first.
 - **The Amazon section above** ("Amazon Bedrock, for OpenAI's GPT Luna") keeps its facts for the day Amazon opens; they
   were true when read and are not what the site uses now.
+
+## OpenAI, for its own GPT Luna (the gate and the Register entry are built; NanoGPT's route is replaced)
+
+Read on 2026-12-15: OpenAI's Data Processing Addendum, its Services Agreement and its API guide "Your data". The site
+calls GPT-6 Luna at OpenAI's own API (`api.openai.com`), so the company that receives the text is the company that makes
+and runs the model, with nobody in between. This route replaces NanoGPT's: the app no longer seats NanoGPT's row in a new
+settings version, and the Register no longer lists NanoGPT. NanoGPT's section above keeps its facts; they were true when
+read and are not what the site uses now.
+
+### Facts for the row
+
+| Fact | Value for the page | Source |
+| --- | --- | --- |
+| Company | OpenAI Ireland Ltd, Ireland, for a customer in the European Economic Area | https://openai.com/policies/data-processing-addendum/ |
+| Where it processes | In the United States and wherever OpenAI and its subprocessors work. No routing that keeps the text inside the European Union is in use | https://openai.com/policies/data-processing-addendum/; https://developers.openai.com/api/docs/guides/your-data |
+| How long it keeps data | API requests and answers are kept for up to 30 days to detect abuse, longer only where the law requires it | https://developers.openai.com/api/docs/guides/your-data |
+| Zero data retention | Not active for our account | https://developers.openai.com/api/docs/guides/your-data |
+| May it train on your data? | No: the Services Agreement, section 4.2; data sharing with OpenAI is also off in our account | https://openai.com/policies/services-agreement/ |
+| Transfer basis | What OpenAI Ireland passes to other OpenAI companies rests on the EU standard contractual clauses or an adequacy decision (the addendum, section 4.1) | https://openai.com/policies/data-processing-addendum/ |
+| Contact | privacy@openai.com | https://openai.com/policies/eu-privacy-policy/ (section 13); the addendum names the same address |
+
+### Two settings the facts above depend on
+
+1. Every request carries `store: false`. Left out, the request follows the OpenAI project's own setting, which could keep
+   the request and its answer.
+2. Every request carries `service_tier: "default"`. Left out, the request follows the project's setting, which could bill
+   the call at a dearer tier. The gate understands only a reply that says the default tier was used.

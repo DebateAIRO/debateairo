@@ -47,6 +47,7 @@ import { useLiveShare, V4LiveShareLine } from "@/components/v4/V4LiveShare";
 import { AiNotice } from "@/components/AiNotice";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
 import { V4DebateHead, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
+import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { V4OwnerHeadLines } from "@/components/v4/V4PublicOwner";
 import { usePublicCopy } from "@/lib/v4/publicOwner";
 import { isLocale } from "@/lib/i18n/locales";
@@ -114,6 +115,8 @@ import { useQuotaMoments } from "@/lib/v4/useQuotaMoments";
 import { pausedDigCount, pauseOfDig, pauseOfRun } from "@/lib/v4/monthPause";
 import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
 import { stateWordText, waitStateOfRun } from "@/lib/v4/stateWords";
+import { dockMeterOf, dockWordsOf } from "@/lib/v4/runDock";
+import { V4RunMeter } from "@/components/v4/V4RunMeter";
 import {
   addPick,
   digPathsOfTarget,
@@ -508,7 +511,7 @@ function V4Debate({
   useEffect(() => {
     if (firstReadAnswered) clearHandOff(id);
   }, [firstReadAnswered, id]);
-  useWaitPolling(async (stillWanted) => {
+  const runPolling = useWaitPolling(async (stillWanted) => {
     try {
       const next = await loadV4(id);
       if (stillWanted()) {
@@ -1652,10 +1655,16 @@ function V4Debate({
   // A dig of this debate once it is public: the brief's signed lines are asked for (and its refusal read text by text), so the check can tell
   // the lines the person kept from the ones they wrote. A private debate's digs ask for neither, as before.
   const digsGoPublic = publicStage?.kind === "PUBLIC";
+  // The author's dig with "Keep this dig private" ticked goes on their private copy of the public debate: it asks the copy's brief (written
+  // from the copy, checked as Start checks a dig kept private, signed for the copy), the only brief Start takes for a dig on the copy.
   const digBriefOf = useMemo(() => (servedRunId === null || !canDig ? undefined : (target: DigTarget): DigBriefRequest | null => {
     const place = briefPlaceOf(target);
-    return place === null ? null : { parent_run_id: servedRunId, place, ...(digsGoPublic ? { reads_words_ref: true as const } : {}) };
-  }), [servedRunId, canDig, digsGoPublic]);
+    if (place === null) return null;
+    if (keepPrivateOffered && publicRef !== null && privateTick === privateTickKeyOf(target)) {
+      return { public_ref: publicRef, place, keep_private: true as const, reads_words_ref: true as const };
+    }
+    return { parent_run_id: servedRunId, place, ...(digsGoPublic ? { reads_words_ref: true as const } : {}) };
+  }), [servedRunId, canDig, digsGoPublic, keepPrivateOffered, publicRef, privateTick]);
   // How wide in the brief: one path for each candidate, beside one path, each with its usual share as the room read for the dig gives it,
   // in the panel's own words. Only for a dig that names exactly the place the brief was asked for: the candidates are signed for that
   // place alone, so a dig naming more places could not send them.
@@ -2165,6 +2174,8 @@ function V4Debate({
     // under "Your question", which holds the waiting card. A paused run keeps MapPaused's narrow page.
     const firstRun = load !== null && load.kind === "RUN" && load.run.state !== "FAILED" ? load.run : null;
     const runningFirst = firstRun !== null && pauseOfRun(firstRun) === null;
+    // The question as the page's title keeps to three lines and opens where it stands (V4TitleHead): its button's words.
+    const titleOpens = { all: t(catalog, "v4.paths.lineAll"), less: t(catalog, "v4.paths.lineLess") };
     const runRootAlone = load === null || load.kind !== "RUN" ? null : (
       // Owner review 3 Nov (wait-f5): paused at the month wall, the one pause block stands in the waiting card's place.
       <V4RunRoot
@@ -2239,7 +2250,7 @@ function V4Debate({
               <header className="stack g16" data-quiet="1">
                 <V4Steps current="map" shape="line" catalog={catalog} />
                 {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
-                <h1 className="q big mp-runQ m4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
+                <V4TitleHead text={ownWords(load.run.question_line)} opens={titleOpens} heading={{ className: "q big mp-runQ m4DebStatusQuestion" }} />
                 {/* A question about to go public says so from the start, as the head says it once the map is drawn. */}
                 <V4PublicMark stage={publicStage} catalog={catalog} />
               </header>
@@ -2256,7 +2267,7 @@ function V4Debate({
               <div className="stack g8">
                 <p className="sm mut m4Eyebrow">{t(catalog, "v4.debate.yourQuestion")}</p>
                 {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
-                <h1 className="q big m4DebStatusQuestion">{ownWords(load.run.question_line)}</h1>
+                <V4TitleHead text={ownWords(load.run.question_line)} opens={titleOpens} heading={{ className: "q big m4DebStatusQuestion" }} />
                 <V4PublicMark stage={publicStage} catalog={catalog} />
               </div>
               {runRootAlone}
@@ -2328,11 +2339,15 @@ function V4Debate({
   // Task 62 (wait-d1 A, answer Q15): during the wait the bar holds "Map" and one quiet line for the whole question: the waiting
   // card's state word while any path works, then "Writing your answer" once every path is filled and the run still runs. Each
   // path's step stays on its card; no dig button until the answer.
+  // UX review finding 24 (design C, the owner's "Build it as drawn", 14 Dec 2026): on a phone the meter joins this bar, and its line
+  // counts the paths ("1 of 3 paths ready"), the same words as the bar at the foot of every other page (lib/v4/runDock.ts).
   const allFilled = view.paths.length > 0 && view.paths.every((path) => path.branch?.state === "ARGUED" || path.branch?.state === "FAILED");
-  const waitBar: V4BarJob | null = !runPhase || runRead === null ? null : {
+  const waitWords = !runPhase || runRead === null ? null : dockWordsOf(runRead, catalog, locale, runPolling.checkedAt ?? Date.now());
+  const waitBar: V4BarJob | null = !runPhase || runRead === null || waitWords === null ? null : {
     kind: "status",
-    text: allFilled && running ? t(catalog, "v4.paths.writingAnswer") : stateWordText(waitStateOfRun(runRead), catalog, locale),
-    working: running
+    text: allFilled && running ? t(catalog, "v4.paths.writingAnswer") : waitWords.working ? waitWords.line : stateWordText(waitStateOfRun(runRead), catalog, locale),
+    working: running,
+    meter: <V4RunMeter segments={dockMeterOf(runRead)} label={waitWords.meterLabel} catalog={catalog} />
   };
   const phoneJob: V4BarJob = waitBar !== null
     ? waitBar

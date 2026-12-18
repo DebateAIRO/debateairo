@@ -47,8 +47,10 @@ const EXPECTED: Readonly<Record<string, readonly string[]>> = Object.freeze({
   X18f: ["packages/db/src/identity.ts#readRecoveryCodeForConfirmation"],
   X18g: ["packages/db/src/identity.ts#readRecoveryCodeForUse"],
   X18j: ["packages/db/src/publication.ts#readAuthorPseudonym"],
+  // 0270 (finding 22): readExpectedReadySamples reads the measured minutes from Start to the answer over every account's finished runs.
   X20: ["packages/budget/src/estimate.ts#readRecentRunUsage", "packages/budget/src/expected-estimate.ts#readCallCharges",
-    "packages/budget/src/expected-estimate.ts#readExpectedRunSamples", "packages/budget/src/typical-estimate.ts#readTypicalRunSamples"],
+    "packages/budget/src/expected-estimate.ts#readExpectedReadySamples", "packages/budget/src/expected-estimate.ts#readExpectedRunSamples",
+    "packages/budget/src/typical-estimate.ts#readTypicalRunSamples"],
   X22: ["packages/db/src/run-wait.ts#siteLineBlocking"],
   X23: [
     "packages/budget/src/model-spend.ts#admitNewRun",
@@ -190,15 +192,14 @@ async function migrateCallers(): Promise<string[]> {
 describe("row-level security S01 FIX p1b: migrate()'s pool has no cross-account target (SEC-N4)", () => {
   /**
    * Seven callers (measured at fce5c2d4c), and the upload check's driver (tools/upload-check, 2026-11-02), which migrates
-   * its own throwaway cluster on a createPool pool with no target: eight. The two UNRESOLVED ones take a harness's pool, traced by hand: runPesS01-
-   * PublishSetAcceptance hands `seedVersion4` the pool of `startTestDatabase` (tests/support/testDatabase.ts:71,
-   * `createPool(connectionString)`), and `startPracticeDatabase` builds its pools as `createPool(url)`
-   * (tools/preview-practice/practice-throwaway-db.ts:61) — neither with a target. A new caller, or a caller whose pool
+   * its own throwaway cluster on a createPool pool with no target: eight; the direct-key publishing kit's acceptance
+   * harness (acceptance/pes-accept-publish-set.ts) left with that kit: seven. The one UNRESOLVED caller takes a harness's
+   * pool, traced by hand: `startPracticeDatabase` builds its pools as `createPool(url)`
+   * (tools/preview-practice/practice-throwaway-db.ts:61), with no target. A new caller, or a caller whose pool
    * changes shape, changes this list.
    */
-  it("SEC-N4 every product call of migrate(<pool>) in apps, packages, tools and acceptance receives a pool built by createPool with no crossAccount option and never given a target — 8 callers, 2 through a harness pool", async () => {
+  it("SEC-N4 every product call of migrate(<pool>) in apps, packages, tools and acceptance receives a pool built by createPool with no crossAccount option and never given a target — 7 callers, 1 through a harness pool", async () => {
     expect(await migrateCallers()).toEqual([
-      "acceptance/pes-accept-publish-set.ts migrate(pool as Pool) UNRESOLVED (parameter pool)",
       "acceptance/standing-db.ts migrate(existingPool) <- createPool no target",
       "acceptance/standing-db.ts migrate(pool) <- createPool no target",
       "apps/runner/src/migrate-cli.ts migrate(pool) <- createPool no target",

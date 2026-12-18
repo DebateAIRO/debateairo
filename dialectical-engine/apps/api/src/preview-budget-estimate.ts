@@ -69,6 +69,7 @@ import {
 } from "@debateai/providers";
 import {
   ANSWER_BACKUP_POLICY, lengthGuidanceAllowanceTokens, PATH_REWRITE_POLICY, readStoryPolicyFromRegister, readStructuralCeilingPolicyInputs,
+  withoutRetiredOrganBounds,
   readSynthesisRoleControls, webReceiptAnySchema, webSitesOfReceipt, type DebateShapeCeilingInput, type DebateShapeV2Input,
   type DebateShapeV2SiteCounts, type EngineSettings, type WebSites
 } from "@debateai/register";
@@ -1295,7 +1296,7 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
 /**
  * Web search: the preview's web roles. Reader 1 and the pick are Claude Haiku (Anthropic gate), each
  * call counted once more on the DeepInfra gate for reader 1's backup (GLM or DeepSeek, at the dearer);
- * readers 2 and 3 are two other companies (the runner's WEB_TOP_READER_MODEL_ORDER: DeepSeek and GPT-6 Luna, GLM as the
+ * readers 2 and 3 are two other companies (the runner's WEB_TOP_READER_MODEL_ORDER: DeepSeek and GPT-6 Luna at OpenAI, GLM as the
  * other choice and the backup of a failed reader), priced at the dearest of them; the planner (Haiku or DeepSeek) is priced at the dearest
  * of them on EACH of their gates (one of the two is over-counted, never under). GLM, the planner's other backup, costs less than
  * DeepSeek on both counts, so it is covered.
@@ -1308,7 +1309,7 @@ export const PREVIEW_WEB_ROLE_MODELS = Object.freeze({
    * page choice included) or its gate is halted, one of them reads in its place, on the DeepInfra gate.
    */
   readerOneBackups: Object.freeze(["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"]),
-  topReaders: Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash"]),
+  topReaders: Object.freeze(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "gpt-6-luna", "zai-org/GLM-5.3-Flash"]),
   planner: Object.freeze(["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"])
 });
 
@@ -1370,7 +1371,7 @@ export function previewWebGateShares(sites: WebSites, panelRows: readonly Previe
   const pickBackup = dearestRow(PREVIEW_WEB_ROLE_MODELS.readerOneBackups, tokens.pick);
   add(pickBackup, tokens.pick.calls, previewWebCallNanoUsd(pickBackup, tokens.pick, true));
   // Every reader 2 and 3 call is counted on the DeepInfra gate, at its dearest reader: a Luna read whose call fails is read
-  // again there by GLM, so that gate must be able to hold them all. The NanoGPT gate is not asked at admission: while it is
+  // again there by GLM, so that gate must be able to hold them all. The OpenAI gate is not asked at admission: while it is
   // not running a debate still starts, and a Luna call it refuses is read by GLM instead.
   const top = dearestRow(PREVIEW_WEB_ROLE_MODELS.topReaders.filter((model) => previewGateKeyOf(model) === "deepinfra"), tokens.topReaders);
   add(top, tokens.topReaders.calls, previewWebCallNanoUsd(top, tokens.topReaders, true));
@@ -1983,15 +1984,17 @@ export function previewMeasuredCallUsageFrom(rows: readonly Readonly<{
 }
 
 const ORGAN_BOUNDS_ROW = "acceptanceOrganCostBounds";
-const ORGANS = Object.freeze(["JUDGE", "COMPOSER", "CONFORMANCE"]);
-/** The ceilings of the three organ bounds in the register (judge, composer, conformance). */
+/** The organ bounds a debate's calls run under: the judge's alone (the answer writer's and checker's are their own rows). */
+const ORGANS = Object.freeze(["JUDGE"]);
+/** The token ceilings of those organ bounds in the register. */
 async function readOrganTokenCeilings(pool: Pool, registerVersion: number): Promise<readonly number[]> {
   const result = await pool.query<{ value_json: unknown }>(
     `SELECT value_json FROM register.register_row
      WHERE register_version=$1 AND row_key=$2`,
     [registerVersion, ORGAN_BOUNDS_ROW]
   );
-  const organs = (result.rows[0]?.value_json as { organs?: Record<string, { tokenCeiling?: unknown } | undefined> } | undefined)?.organs;
+  // Either lawful form of the row (withoutRetiredOrganBounds); the retired steps' members are never read.
+  const organs = (withoutRetiredOrganBounds(result.rows[0]?.value_json) as { organs?: Record<string, { tokenCeiling?: unknown } | undefined> } | undefined)?.organs;
   const ceilings = ORGANS.map((organ) => organs?.[organ]?.tokenCeiling);
   if (!ceilings.every(positiveInteger)) throw new TypeError("PREVIEW_ORGAN_BOUNDS_UNRESOLVED");
   return Object.freeze(ceilings as number[]);
@@ -2000,7 +2003,7 @@ async function readOrganTokenCeilings(pool: Pool, registerVersion: number): Prom
 /**
  * Pure: the max_tokens each kind of call sends on the preview, from the register's token ceilings:
  * previewCallBound's ceiling (never below the generation floor) for every debate call (the largest
- * of the three organ bounds and the two synthesis bounds), the story checker at its ceiling. The
+ * of the judge's bound and the two synthesis bounds), the story checker at its ceiling. The
  * storyteller (story format robustness, 2026-10-12) asks for its row's story allowance
  * (previewStorytellerTokenCeiling), whatever the register seals: this is the largest of them, and the
  * pricer prices every row at its own allowance (slow answer, owner ruling 2026-10-12: 16,384 on MiMo, Qwen

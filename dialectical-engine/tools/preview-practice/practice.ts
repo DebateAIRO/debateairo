@@ -4,8 +4,8 @@
  * Plain words: before anything is uploaded to the v3 preview, this runs a PRACTICE with every real AI of the line-up from
  * the candidate code on this computer. Nothing is published and nothing reaches the site: the debate lives in a
  * throwaway database that is deleted at the end. The only thing it shares with the live preview is the spending gates
- * on the server (they hold the keys; this computer never sees one): DeepInfra's and Anthropic's always, NanoGPT's and
- * Amazon Bedrock's when the line-up seats an AI there (practice-gates.ts), reached through SSH-forwarded sockets and a
+ * on the server (they hold the keys; this computer never sees one): DeepInfra's and Anthropic's always, NanoGPT's or OpenAI's when
+ * the line-up seats an AI there (practice-gates.ts), reached through SSH-forwarded sockets and a
  * small relay on the server (gate-relay.py). It spends real money, a little: see the README.
  *
  * Five modes, and two more commands (report and rescore):
@@ -198,7 +198,7 @@ const REGISTER_NEXT_INPUT_FLAGS = Object.freeze(["--hosted-billing", "--checker"
 const SEARCH_GATE_STATUS_FLAG = "--gate-status-perplexity" as const;
 
 const VALUE_FLAGS = new Set(["--settings", "--register-export", "--gate-status-deepinfra", "--gate-status-anthropic",
-  // The NanoGPT and Bedrock gates' status: read only by a run that seats an AI on that gate (practice-gates.ts).
+  // The NanoGPT and OpenAI gates' status: read only by a run that seats an AI on that gate (practice-gates.ts).
   ...PRACTICE_OPTIONAL_GATE_STATUS_FLAGS, SEARCH_GATE_STATUS_FLAG, "--out",
   "--samples", "--gap-ms", "--models", "--lanes", "--depth", "--question", "--max-in-flight", "--busy-wait-minutes", "--levels",
   "--side-by-side", "--questions", "--arms", "--call-concurrency", "--shape-policy", "--depth-mode", "--scrutiny",
@@ -787,7 +787,7 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
     }
     const levelsText = args.flags.get("--levels");
     const levels: PracticeLevelPlan | undefined = levelsText === undefined ? undefined : parsePracticeLevels(levelsText, wanted);
-    // Root's streak at the start of each gate the run uses (the two here; NanoGPT's or Bedrock's below, once the line-up is known).
+    // Root's streak at the start of each gate the run uses (the two here; NanoGPT's and OpenAI's below, once the line-up is known).
     const unsentStreakAtStart: Partial<Record<PracticeGateName, number>> = { deepinfra: 0, anthropic: 0 };
     const gateLimits: Record<PracticeGateName, number> = { ...PRACTICE_FORMATS_DEFAULTS.gateLimits };
     for (const gate of ["deepinfra", "anthropic"] as const) {
@@ -850,7 +850,7 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
     const pins = practiceWriterPinsFromArgs(args.mode, args.flags, lined.previewConfig.premium_model_ids);
     /*
      * The model gates this run uses: DeepInfra's and Anthropic's always, and the gate of every AI the run asks (formats: its
-     * models; every other mode: its line-up's AIs), NanoGPT's or Amazon Bedrock's included; a Plus debate's web readers add
+     * models; every other mode: its line-up's AIs), NanoGPT's and OpenAI's included; a Plus debate's web readers add
      * their gate where the settings name it, as the site's runner reads with them there. Each such gate needs its forwarded
      * socket and root's fresh status, held to the same start rule as the other two, all read here before any gate is asked.
      * A status flag of a gate the run does not use is refused, so a stray flag never hides a missing one.
@@ -1121,7 +1121,7 @@ if (invokedDirectly) {
   });
   // ADR-0027: an operator command names the keys it reads; the register's loader is the one reader of the environment.
   // Task 91f: PRACTICE_PERPLEXITY_SOCKET is read only by a debate that searches (`--start-step premium:N`, a search gate named).
-  // The NanoGPT and Bedrock gates' sockets are read only by a run that seats an AI on that gate (practice-gates.ts).
+  // The NanoGPT and OpenAI gates' sockets are read only by a run that seats an AI on that gate (practice-gates.ts).
   const env = readOperatorCommandEnvironment(["PRACTICE_ACK", ...PRACTICE_GATE_NAMES.map((gate) => PRACTICE_SOCKET_ENV_KEYS[gate]),
     "PRACTICE_PERPLEXITY_SOCKET"]);
   const outcome = await runPractice(process.argv.slice(2), env, { onControl: (given) => {

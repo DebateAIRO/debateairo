@@ -1,7 +1,7 @@
 /**
  * The reviewed preview model ids (every provider) and the maker of each. This mirrors
  * packages/providers/src/preview-models.ts (contract A §1; PR B adds Anthropic's Claude Haiku; then OpenAI's
- * GPT-6 Luna, served by Amazon Bedrock and, under another id, by NanoGPT);
+ * GPT-6 Luna, served by NanoGPT, and the same model at OpenAI itself);
  * the UI keeps its own copy so the browser bundle does not import the provider package. Change
  * both together: tests/unit/preview-anthropic-gate.test.ts checks they agree.
  */
@@ -12,8 +12,8 @@ export const PREVIEW_MODEL_MAKERS: Readonly<Record<string, string>> = Object.fre
   "XiaomiMiMo/MiMo-V2.6-Pro": "Xiaomi",
   "Qwen/Qwen3.8-Flash": "Alibaba",
   "claude-haiku-5-5": "Anthropic",
-  "us.openai.gpt-6-luna": "OpenAI",
-  "openai/gpt-6-luna": "OpenAI"
+  "openai/gpt-6-luna": "OpenAI",
+  "gpt-6-luna": "OpenAI"
 });
 const LEGACY_PREVIEW_MODEL = "zai-org/GLM-5.3-Flash";
 

@@ -103,7 +103,8 @@ What is new in v3:
 ### Money: DeepInfra's share of the team total
 
 The owner sets one daily team limit, split into one pot per provider, each with its own gate: DeepInfra, Anthropic,
-Perplexity (web search), Amazon Bedrock and NanoGPT (both for OpenAI's GPT-6 Luna). Google is parked. **Every limit is the owner's and lives only on the server: this repository is
+Perplexity (web search), NanoGPT and OpenAI itself (both for OpenAI's GPT-6 Luna). Google is parked; the Amazon Bedrock
+gate is removed. **Every limit is the owner's and lives only on the server: this repository is
 public, so no README, comment or test here states one (R22 decision 18).** Each pot and each day's call count is in that
 gate's GO file; the two caps below are in the caps file.
 
@@ -112,9 +113,10 @@ gate's GO file; the two caps below are in the caps file.
 | DeepInfra (this gate) | in its GO | in its GO | 10 | this README |
 | Anthropic (Claude Haiku) | in its GO | in its GO | 2 | its own gate: README-anthropic.md |
 | Perplexity (web search, $0.001 a search) | in its GO | in its GO | 10 | its own gate: README-perplexity.md |
-| Amazon Bedrock (GPT-6 Luna) | in its GO | in its GO | 4 | its own gate, installed but not in use now: README-bedrock.md |
 | NanoGPT (GPT-6 Luna) | in its GO | in its GO | in its GO | its own gate: README-nanogpt.md |
+| OpenAI (GPT-6 Luna at OpenAI itself) | in its GO | in its GO | in its GO | its own gate: README-openai.md |
 | Google | none | - | - | parked; the split is set again if it comes back |
+| Amazon Bedrock | none | - | - | removed from the app; its gate is taken off the server (`deploy/preview-release/v1/README.md`, "Taking the Amazon gate off the server") |
 
 The gate itself keeps the team total:
 - One GO may never ask for more than the per-GO cap a day.
@@ -639,7 +641,7 @@ or spent).
 
 ```sh
 P=/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3; GO=/etc/debateai-v3-preview/provider-deepinfra-go-v3.json; A=/opt/debateai-v3-preview/operator/deepinfra-budget-v3/preview_budget_authority.py
-systemd-run --quiet --wait --pipe --collect --unit=debateai-preview-probe-deepinfra -p IPAddressDeny=any -p IPAddressAllow=127.0.0.53/32 $(sed -n 's#^IPAddressAllow=#-p IPAddressAllow=#p' /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf) -p ProtectSystem=strict -p ReadWritePaths=$P -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p LimitCORE=0 -p UMask=0077 -p 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' -p 'InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-team-authority-v2 -/etc/debateai-v3-preview/provider-team-go-v2.json -/var/lib/debateai-v3-preview/provider-test-authority -/var/lib/debateai-v3-preview/provider-anthropic-authority-v1 -/etc/debateai-v3-preview/provider-anthropic-go-v1.json -/var/lib/debateai-v3-preview/provider-perplexity-authority-v1 -/etc/debateai-v3-preview/provider-perplexity-go-v1.json -/var/lib/debateai-v3-preview/provider-google-authority-v1 -/etc/debateai-v3-preview/provider-google-go-v1.json -/var/lib/debateai-v3-preview/provider-bedrock-authority-v1 -/etc/debateai-v3-preview/provider-bedrock-go-v1.json -/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 -/etc/debateai-v3-preview/provider-nanogpt-go-v1.json -/etc/debateai-v3-preview/api.env -/etc/debateai-v3-preview/api -/etc/debateai-v3-preview/runner -/root' /usr/bin/python3 -I $A probe --private $P --go $GO --model deepseek-ai/DeepSeek-V4.1-Flash-1017
+systemd-run --quiet --wait --pipe --collect --unit=debateai-preview-probe-deepinfra -p IPAddressDeny=any -p IPAddressAllow=127.0.0.53/32 $(sed -n 's#^IPAddressAllow=#-p IPAddressAllow=#p' /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf) -p ProtectSystem=strict -p ReadWritePaths=$P -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes -p CapabilityBoundingSet= -p LimitCORE=0 -p UMask=0077 -p 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' -p 'InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-team-authority-v2 -/etc/debateai-v3-preview/provider-team-go-v2.json -/var/lib/debateai-v3-preview/provider-test-authority -/var/lib/debateai-v3-preview/provider-anthropic-authority-v1 -/etc/debateai-v3-preview/provider-anthropic-go-v1.json -/var/lib/debateai-v3-preview/provider-perplexity-authority-v1 -/etc/debateai-v3-preview/provider-perplexity-go-v1.json -/var/lib/debateai-v3-preview/provider-google-authority-v1 -/etc/debateai-v3-preview/provider-google-go-v1.json -/var/lib/debateai-v3-preview/provider-bedrock-authority-v1 -/etc/debateai-v3-preview/provider-bedrock-go-v1.json -/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 -/etc/debateai-v3-preview/provider-nanogpt-go-v1.json -/var/lib/debateai-v3-preview/provider-openai-authority-v1 -/etc/debateai-v3-preview/provider-openai-go-v1.json -/etc/debateai-v3-preview/api.env -/etc/debateai-v3-preview/api -/etc/debateai-v3-preview/runner -/root' /usr/bin/python3 -I $A probe --private $P --go $GO --model deepseek-ai/DeepSeek-V4.1-Flash-1017
 ```
 
 For MiMo, use `--model XiaomiMiMo/MiMo-V2.6-Pro` instead; for Qwen, `--model Qwen/Qwen3.8-Flash`.
@@ -913,8 +915,8 @@ copy the half-new state and point `B` at that copy. Then finish that gate's rema
 `stop` on a halted gate only adds a history line, and steps 3 and 4 write the same bytes again), or go back. The right
 copy folder for a way back is that gate's `/root/preview-archive/redeploy-<time>-<gate folder>` with the latest time
 before the `halted_at` its `status` prints (`ls -d /root/preview-archive/redeploy-*-<gate folder>` lists them, oldest
-first; older ones come from earlier redeploys). The Amazon gate's install (README-bedrock.md), cut between its steps 6
-and 7: run step 7. The same for the NanoGPT gate's install (README-nanogpt.md).
+first; older ones come from earlier redeploys). The NanoGPT gate's install (README-nanogpt.md), cut between its steps 6
+and 7: run step 7.
 
 Restart the runner only after BOTH gates are `active`: the runner reads each gate's number of calls
 at once once, at start-up, from the gate's `/remaining`. A gate it cannot read then runs ONE call at
@@ -1124,9 +1126,9 @@ code meets a GO it refuses. Restart the runner after both gates are `active`.
 This change is in both gate files, `preview_budget_authority.py` and `preview_budget_helper.py` ("One odd answer is not
 a halt" above; for the NanoGPT answer without its cost figure, README-nanogpt.md), so both hashes change in every GO. The
 halt watcher (`gate_watch.py`) changes with it, to read the new counts. No limit, model, unit or key changes. Do it when
-no debate is running. Every installed gate takes it (DeepInfra, Anthropic, Perplexity, Amazon Bedrock and NanoGPT), one
-gate at a time, each with its own `G`, `GO`, `P` and service ("Redeploy (2026-10-12)" has the table; for Amazon Bedrock
-and NanoGPT they are in their own READMEs' "Names"), in the steps of "Redeploy (2026-10-12)":
+no debate is running. Every installed gate takes it (DeepInfra, Anthropic, Perplexity and NanoGPT), one
+gate at a time, each with its own `G`, `GO`, `P` and service ("Redeploy (2026-10-12)" has the table; for NanoGPT they
+are in its own README's "Names"), in the steps of "Redeploy (2026-10-12)":
 1. Keep a copy of both gate files and the GO (its step 1).
 2. `stop` (its step 2).
 3. Install both gate files from the reviewed release, with the halt watcher's `gate_watch.py` beside them in the same
@@ -1178,7 +1180,7 @@ Every other halt shows the reason and the `activate` command on the page, with n
 
 This change is in `preview_budget_authority.py`, so the gate's hash changes again in every GO. It comes in the same
 upload as "No halt for one odd answer", and the same six steps install both, on every installed gate (DeepInfra,
-Anthropic, Perplexity, Amazon Bedrock and NanoGPT), one gate at a time. A gate whose GO does not name
+Anthropic, Perplexity and NanoGPT), one gate at a time. A gate whose GO does not name
 `reopen_peer_uids` works exactly as before, and the page shows no button for it.
 
 The button, per gate, only with the owner's yes for that gate: between step 4 and step 5 (the gate is stopped), add
@@ -1186,9 +1188,8 @@ The button, per gate, only with the owner's yes for that gate: between step 4 an
 never the runner's (992). The block first checks that the GO is that gate's (else `WRONG_GO: stop here`) and that 994
 is in its `allowed_peer_uids` (else `API_NOT_ALLOWED: stop here`). The `diff` is for reading. The `cmp` line is the
 check: it compares the two GOs without that one key, prints `ONLY_NAMED_FIELDS_CHANGED` and only then installs the new
-GO; otherwise it prints `GO_NOT_REPLACED: stop here`. Set `GO` from the table of "Redeploy (2026-10-12)" (Amazon
-Bedrock and NanoGPT: their own READMEs' "Names") and `PROVIDER` to that gate's name (`deepinfra`, `anthropic`,
-`perplexity`, `bedrock` or `nanogpt`):
+GO; otherwise it prints `GO_NOT_REPLACED: stop here`. Set `GO` from the table of "Redeploy (2026-10-12)" (NanoGPT:
+its own README's "Names") and `PROVIDER` to that gate's name (`deepinfra`, `anthropic`, `perplexity` or `nanogpt`):
 
 ```sh
 jq -e --arg n "$PROVIDER" '.provider==$n' "$GO" >/dev/null || { echo "WRONG_GO: stop here"; false; }
@@ -1253,8 +1254,8 @@ their way at that vendor), well under what the vendor itself allows, and not mor
 server. Calls beyond the figure are not lost: they wait their turn in the runner.
 
 **Installing it.** The change is in `preview_budget_authority.py` only; `preview_budget_helper.py` is the same file as
-before, and no unit, key or address list changes. Every installed gate takes it (DeepInfra, Anthropic, Perplexity,
-Amazon Bedrock and NanoGPT), one gate at a time, when no debate is running, in the six steps of "Redeploy (2026-10-12)"
+before, and no unit, key or address list changes. Every installed gate takes it (DeepInfra, Anthropic, Perplexity and
+NanoGPT), one gate at a time, when no debate is running, in the six steps of "Redeploy (2026-10-12)"
 with that gate's own `G`, `GO`, `P` and service:
 1. Keep a copy of both gate files and the GO (its step 1).
 2. `stop` (its step 2).

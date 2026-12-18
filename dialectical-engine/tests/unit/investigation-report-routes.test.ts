@@ -195,6 +195,26 @@ describe("GET /v1/runs/{id}/investigation", () => {
     await api.close();
   });
 
+  it("the PDF's graphics are served on the current version only, and one this API cannot read costs the graphic, never the report", async () => {
+    const graphics = [{ kind: "fork", title: "A made-up fork.", entries: [{ name: "If one", text: "This." }, { name: "If the other", text: "That." }] }];
+    const closings = [closing(1, 1), closing(2, 2)];
+    const entries = [report(1, "r-1", "READY", 3), report(2, "r-2", "READY", 4)];
+    const readWith = async (current: unknown) => {
+      const { api } = apiOver(worldOf({ state: "closed", closings, reports: entries, sealed: new Map([["r-1", content({ graphics })], ["r-2", content({ graphics: current })]]) }));
+      const read = InvestigationReportsSchema.parse((await get(api, OWNER, ROOT)).json());
+      await api.close();
+      return read.versions as Array<{ state: string; graphics?: unknown }>;
+    };
+    const served = await readWith(graphics);
+    expect("graphics" in served[0]!).toBe(false);
+    expect(served[1]!.graphics).toEqual(graphics);
+    for (const broken of [[{ kind: "pie", title: "A later kind.", entries: [] }], "x", [...graphics, ...graphics, ...graphics]]) {
+      const versions = await readWith(broken);
+      expect(versions[1]!.state).toBe("READY");
+      expect("graphics" in versions[1]!).toBe(false);
+    }
+  });
+
   it("V4 start step, review of Task 55b (spec §4.6, report-f4): every version keeps a path debate's path ids, trust words and the person's own words with the verdict, earlier ones too", async () => {
     const menu = { line: "A made-up menu path.", summary: null, fate: "HELD_UP", level: 0, path_id: "b1", trust: null };
     const own = { line: "A made-up own path.", summary: "A made-up summary.", fate: "PARTLY_HELD", level: 0,

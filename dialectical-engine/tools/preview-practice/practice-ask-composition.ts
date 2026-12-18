@@ -108,9 +108,9 @@ import type { PracticeSettings, PracticeSockets } from "./practice-settings.js";
 
 /** One gate's read-only "what is left today". */
 export type PracticeRemainingRead = (signal?: AbortSignal) => Promise<PreviewGateRemaining>;
-/** Each forwarded gate's read: DeepInfra's and Anthropic's always, NanoGPT's and Bedrock's when the run forwards them. */
+/** Each forwarded gate's read: DeepInfra's and Anthropic's always, NanoGPT's and OpenAI's when the run forwards them. */
 export type PracticeRemainingPorts = Readonly<{ deepinfra: PracticeRemainingRead; anthropic: PracticeRemainingRead;
-  nanogpt?: PracticeRemainingRead; bedrock?: PracticeRemainingRead }>;
+  nanogpt?: PracticeRemainingRead; openai?: PracticeRemainingRead }>;
 
 /**
  * The read-only "what is left today" answer of each gate, over the forwarded sockets (the gate part's scope): one read
@@ -126,7 +126,7 @@ export function practiceRemainingPorts(settings: PracticeSettings, sockets: Prac
     deepinfra: read(sockets.deepinfra),
     anthropic: read(sockets.anthropic),
     ...(sockets.nanogpt === undefined ? {} : { nanogpt: read(sockets.nanogpt) }),
-    ...(sockets.bedrock === undefined ? {} : { bedrock: read(sockets.bedrock) })
+    ...(sockets.openai === undefined ? {} : { openai: read(sockets.openai) })
   });
 }
 

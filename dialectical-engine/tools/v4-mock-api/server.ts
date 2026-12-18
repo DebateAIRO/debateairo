@@ -44,7 +44,7 @@ import {
   publicDigRowPart, type PublicMode, type PublicState
 } from "./public-seed.js";
 import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, type KeptOffMode, type OnOff, type RefusalMode } from "./refusal-reasons.js";
-import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckSamples } from "./dig-check-seed.js";
+import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckNothingNewReadOf, digCheckSamples } from "./dig-check-seed.js";
 import { COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_LISTS, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples } from "./private-copy-seed.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, type LiveMode } from "./live-seed.js";
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
@@ -269,6 +269,13 @@ function mockEditedPart(debate: any): Readonly<{ contributions?: unknown[] }> {
  */
 const PUBLIC_DIG_SHARE_MODES = ["OFF", "ON"] as const;
 let publicDigShareMode: (typeof PUBLIC_DIG_SHARE_MODES)[number] = choice("MOCK_PUBLIC_DIG_SHARE", process.env.MOCK_PUBLIC_DIG_SHARE, PUBLIC_DIG_SHARE_MODES, "OFF");
+/**
+ * What the one check does with a public dig started from now on: CHECKED (default) as before; NOTHING_NEW plays a dig the server found nothing
+ * new in (the person typed nothing of their own and it read no web page), which goes on the page with no AI check, and whose own check read
+ * says so (dig-check-seed.ts `digCheckNothingNewReadOf`). A dig with "#refuse" in the view is refused either way.
+ */
+const PUBLIC_DIG_CHECK_MODES = ["CHECKED", "NOTHING_NEW"] as const;
+let publicDigCheckMode: (typeof PUBLIC_DIG_CHECK_MODES)[number] = choice("MOCK_PUBLIC_DIG_CHECK", process.env.MOCK_PUBLIC_DIG_CHECK, PUBLIC_DIG_CHECK_MODES, "CHECKED");
 let sessionOut = false;
 /**
  * The buyer rule's answer for a signed-in browser (one with the session cookie, `/api/__mock/sign-in`): ADMIT, or REFUSE,
@@ -396,6 +403,8 @@ type MockRun = {
   mainAnswerReadyAt?: number;
   /** Task 79c (owner answer Q33 A): a dig made on someone else's public page, with its first pick's words (null: it had none). */
   publicDig?: Readonly<{ pick: string | null; publicRef?: string; place?: string | null }>;
+  /** A public dig started with `publicdigcheck=NOTHING_NEW`: when it went on the page with no check (null until then). */
+  publicNothingNew?: Readonly<{ decidedAt: string | null }>;
   /** V4 start step, Task 81 (branches.ts): a new question argued as a path debate (the paths sent at Start, or none: the AIs choose). */
   paths?: MockPathRun;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -865,7 +874,11 @@ function runProjection(run: MockRun, now = Date.now()) {
     ...(state === "SETTLED" ? { quota_share_basis_points: MOCK_RUN_SHARE_BASIS_POINTS[run.runRef] ?? 320 } : {}),
     // 0243: what it was expected to take (none on a failed run), what its own work used so far while it runs (growing over two minutes),
     // and once finished what its own work took beside the whole (the rest is its report). Made-up figures.
-    ...mockQuotaExpectedPart(run, state, now)
+    ...mockQuotaExpectedPart(run, state, now),
+    // UX review finding 24 (design C at the foot of every page; 0274, made up here): while it runs, when it is usually ready, at 60% of
+    // the mock's run, so the bar says "Usually ready by" first and "Taking longer than usual" for the rest of the run.
+    ...((state === "CLAIMED" || state === "RUNNING" || state === "HOLDING") && run.settleAt !== undefined && run.startedAt !== undefined
+      ? { ready_by: new Date(run.startedAt + Math.round((run.settleAt - run.startedAt) * 0.6)).toISOString() } : {})
   };
 }
 
@@ -1067,14 +1080,34 @@ function mockTypicalShare(plan_id: string | null, paths: number, scale = 1) {
   };
 }
 
-/** The start step with its typical share per path count (one per count up to the widest), at the read's depth. */
-function withTypicalShares(step: ReturnType<typeof startStepRoomPart>, plan_id: string | null, depth: number) {
-  return { ...step, typical_share_by_paths: Array.from({ length: Math.max(...step.widths.options) }, (_, index) => mockTypicalShare(plan_id, index + 1, depth)) };
+/** Finding 22 (design C): a longer answer takes a little more; made-up factors per answer length. */
+const LENGTH_SCALE: Readonly<Record<string, number>> = Object.freeze({ short: 1, standard: 1.2, detailed: 1.45 });
+
+/**
+ * Finding 22 (design C, 14 Dec 2026): how long a debate of 1, 2, … paths usually takes until its answer is ready, made-up whole minutes
+ * (deeper and longer take more). None with a first estimate or none at all (MOCK_EXPECTED=FIRST or NONE): "we can't say yet".
+ */
+function mockReadyMinutes(paths: number, depth: number, answerLength: string | undefined) {
+  const extra = answerLength === "detailed" ? 2 : answerLength === "standard" ? 1 : 0;
+  const low = Math.min(360, 2 + paths * depth + extra - 1);
+  return { low, high: Math.min(360, low + 2 + paths * depth) };
+}
+
+/** The start step with its typical share per path count (one per count up to the widest), at the read's depth and answer length. */
+function withTypicalShares(step: ReturnType<typeof startStepRoomPart>, plan_id: string | null, depth: number, answerLength?: string) {
+  const widest = Math.max(...step.widths.options);
+  const scale = depth * (LENGTH_SCALE[answerLength ?? "short"] ?? 1);
+  return {
+    ...step,
+    typical_share_by_paths: Array.from({ length: widest }, (_, index) => mockTypicalShare(plan_id, index + 1, scale)),
+    ...(expectedMode === "FIRST" || expectedMode === "NONE" ? {}
+      : { ready_minutes_by_paths: Array.from({ length: widest }, (_, index) => mockReadyMinutes(index + 1, depth, answerLength)) })
+  };
 }
 
 function roomRead(
   mode: RoomMode, now = Date.now(), plan_id: PlanMode = planMode, reserveKept = anyInvestigationOpen(),
-  digMode: "quick" | "thorough" | null = null, depth = 1
+  digMode: "quick" | "thorough" | null = null, depth = 1, answerLength?: string
 ) {
   // Draft words: the person's one reserve is KEPT while an investigation is open; BLOCKED is a FULL day until its reset.
   const reserve = mode === "BLOCKED" ? { reserve: "BLOCKED" as const } : reserveKept ? { reserve: "KEPT" as const } : {};
@@ -1089,7 +1122,8 @@ function roomRead(
       dig_typical_share_by_paths: Array.from({ length: digWidest }, (_, index) => mockTypicalShare(plan_id, index + 1, digMode === "thorough" ? 2 : 1)) }
     : publicDigShareMode === "ON" ? { dig_share_percent: DIG_SHARE_PERCENT.quick, dig_typical_share: mockTypicalShare(plan_id, 1) }
       : { start_share_percent: START_SHARE_PERCENT,
-        start_typical_share: mockTypicalShare(plan_id, startStepRoomPart(plan_id, depth, now).widths.default, depth) };
+        start_typical_share: mockTypicalShare(plan_id, startStepRoomPart(plan_id, depth, now).widths.default,
+          depth * (LENGTH_SCALE[answerLength ?? "short"] ?? 1)) };
   const plan = {
     plan_id,
     // shape_settings is left out on purpose: the contract allows only `true` or absent, and absent means "off".
@@ -1101,8 +1135,17 @@ function roomRead(
     ...share,
     // V4 start step, Task 80: the step before Start (How wide and each path count's share at this depth), on a new question's read
     // only; a dig's read carries its own share instead (the contract allows one estimate per read).
-    ...("start_share_percent" in share ? { start_step: withTypicalShares(startStepRoomPart(plan_id, depth, now), plan_id, depth) } : {})
+    ...("start_share_percent" in share ? { start_step: withTypicalShares(startStepRoomPart(plan_id, depth, now), plan_id, depth, answerLength) } : {})
   };
+  // Finding 22 (design C): with no figure stored (MOCK_EXPECTED=NONE), a new question's read carries no share at all, as a team-funded
+  // person's does, so the start step says it cannot estimate and shows the quota now.
+  if (expectedMode === "NONE" && "start_share_percent" in plan) {
+    const loose = plan as Record<string, unknown>;
+    delete loose.start_share_percent;
+    delete loose.start_typical_share;
+    const { share_by_paths: _shares, typical_share_by_paths: _typical, ready_minutes_by_paths: _minutes, ...bare } = loose.start_step as Record<string, unknown>;
+    loose.start_step = bare;
+  }
   // One builder per room word (a table: the source law wants a default and an exhaustive fall-through in any switch).
   const rooms: Readonly<Record<RoomMode, () => Record<string, unknown>>> = {
     FITS: () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, ...plan }),
@@ -1839,6 +1882,7 @@ function startPublicCheck(run: MockRun, parent: any, question: string, settleAt:
       answer.contribution = { public_ref: parent.public_ref, state: "KEPT_PRIVATE" };
       return;
     }
+    if (run.publicNothingNew !== undefined) run.publicNothingNew = { decidedAt: iso(Date.now()) };
     const pathPlace = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"));
     // A narrower point a dig left open ("open:<path ref>") lands on its path.
     const openUnder = (parent.places as readonly string[]).map((candidate) => C.openPointPathOf(candidate)).find((under) => under !== null) ?? null;
@@ -2035,6 +2079,7 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     ...(publicParent === undefined ? {} : { dig: digPartOf({ parent_run_id: RUN_SETTLED, places: publicParent.places, mode: publicParent.mode, picks: publicParent.picks } as DraftAskParent, 1) })
   });
   if (publicDig !== undefined) run.publicDig = publicDig;
+  if (publicParent !== undefined && publicDigCheckMode === "NOTHING_NEW" && !/#refuse/iu.test(question)) run.publicNothingNew = { decidedAt: null };
   if (publicParent !== undefined) startPublicCheck(run, publicParent, question, settleAt);
   // Owner review 3 Nov (dig=PAUSE): a new dig reaches the month wall at once; Continue (once pause=CAN_CONTINUE) lets it finish.
   if (parent !== null && digEndMode === "PAUSE") {
@@ -2097,6 +2142,7 @@ function mockState() {
     publish: publishOutcome,
     publish_delay_seconds: publishDelaySeconds,
     public_dig_share: publicDigShareMode,
+    public_dig_check: publicDigCheckMode,
     report: reportMode,
     session: sessionOut ? "OUT" : "IN",
     buyer: buyerMode,
@@ -2266,6 +2312,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
         const publicPageSetting = url.searchParams.get("publicpage");
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
+        const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
+        if (publicDigCheckSetting !== null) publicDigCheckMode = choice("publicdigcheck", publicDigCheckSetting, PUBLIC_DIG_CHECK_MODES, publicDigCheckMode);
         const publicDigShareSetting = url.searchParams.get("publicdigshare");
         if (publicDigShareSetting !== null) {
           publicDigShareMode = choice("publicdigshare", publicDigShareSetting, PUBLIC_DIG_SHARE_MODES, publicDigShareMode);
@@ -2287,7 +2335,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2298,7 +2346,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2522,6 +2570,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     } catch {
       body = null;
     }
+    // A brief inside the person's private copy is refused first as Start would refuse that dig (private-copy-seed.ts briefOf).
+    const copyRefused = privateCopyMock.briefOf(body);
+    if (copyRefused !== null) return sendJson(req, res, copyRefused.status, copyRefused.body);
     // A narrower point's place reads the debate the request names: the person's own run, or the public page.
     const answer = mockDigBriefAnswer(body, digBriefScene, (request, under) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2549,7 +2600,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // A dig of the person's own debate, or of a public page (named by the page): a dig's read either way.
     const digMode = dig.data.dig_parent === undefined && dig.data.dig_public_ref === undefined ? null : dig.data.dig_mode ?? "quick";
     // V4 start step, Task 80: the read's depth sets each path count's share in its start step.
-    return sendDraftable(withShareScope(roomRead(roomMode, Date.now(), planMode, anyInvestigationOpen(), digMode, query.data.depth), draftView),
+    return sendDraftable(withShareScope(roomRead(roomMode, Date.now(), planMode, anyInvestigationOpen(), digMode, query.data.depth,
+      query.data.answer_length), draftView),
       C.AskRoomResponseSchema, stripRoom, issuesOf(DraftRoomPartSchema));
   }
   if (path === "/v1/asks" && method === "POST") return postAsk(req, res);
@@ -2617,6 +2669,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // ---- runs: the one check on the person's own dig of a public debate (migration 0250, dig-check-seed.ts); a stranger has none (401) ----
   if (parts[1] === "runs" && parts.length === 4 && parts[3] === "dig-check" && (isGet || method === "POST")) {
     if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const nothingNew = runs.get(parts[2]!)?.publicNothingNew;
+    if (isGet && nothingNew !== undefined) return sendJson(req, res, 200, digCheckNothingNewReadOf(nothingNew.decidedAt), C.OwnDigCheckSchema);
     if (isGet) {
       const read = digCheckMock.read(parts[2]!);
       return sendJson(req, res, read.status, read.body, read.status === 200 ? C.OwnDigCheckSchema : undefined);

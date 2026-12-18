@@ -256,7 +256,7 @@ describe('check <label> <version>', () => {
     expect(hintFor('SETTINGS_NEEDS_ENV_CHANGE:ROLE_REF:preview:x')).toBe('the release\'s environment would have to change: that needs an upload');
     expect(hintFor('DEFAULT')).toBe(CHECK_HINTS.DEFAULT);
     // A version that seats an AI it may not seat gets a hint that says which kind, and what to do.
-    expect(hintFor('SETTINGS_GATE_NOT_SERVED_TO_US:us.openai.gpt-6-luna')).toBe('the version seats an AI its provider does not serve to the site\'s account (Amazon\'s Luna): take it out of the line-up and the answer seats; Luna is seated through NanoGPT');
+    expect(hintFor('SETTINGS_GATE_NOT_SERVED_TO_US:made-up/model')).toBe('the version seats an AI its provider does not serve to the site\'s account: take it out of the line-up and the answer seats');
     expect(hintFor('SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash')).toContain('take that AI out of the line-up and the answer seats');
     expect(hintFor('SETTINGS_GATE_REPLACED:deepseek-ai/DeepSeek-V4.1-Flash')).toBe('the version seats an AI\'s older build, which a newer build replaces (DeepSeek\'s, now its -1017 build): put the newer build in its place in the line-up and the answer seats');
   });
@@ -425,6 +425,72 @@ describe('the gates\' /remaining, asked as the API (R22, 2026-11-02: each gate a
   });
 });
 
+describe('a gate with a switch of its own whose boot drop-in is out: left out of the fingerprint, its answer withheld', () => {
+  const ACTIVATED = `DEBATEAI_SETTINGS_ACTIVATED {"version":"21","previous":"19","releaseKey":"${OLD_KEY}","activationSeq":"4"}`;
+  const gateOf = (name: string) => LAYOUT.gates.find((gate: { name: string }) => gate.name === name)!;
+  /** The gate files with this gate not installed (no folder files, no GO). */
+  const without = (name: string) => {
+    const gate = gateOf(name);
+    const files = gateFilesOf();
+    for (const path of [`${gate.folder}/${GATE_HELPER_FILE}`, `${gate.folder}/preview_budget_authority.py`, gate.go]) delete files[path];
+    return files;
+  };
+  const withDropIns = (h: ReturnType<typeof host>, inPlace: string[]) => {
+    (h.deps as Record<string, unknown>).bootDropInPresent = async (path: string) => inPlace.some(name => gateOf(name).bootDropIn === path);
+    return h;
+  };
+
+  it('an activation goes on without a gate that is not installed, names it first, and hands the operator no answer of it', async () => {
+    const h = withDropIns(host({ gateFiles: without('openai'), operator: () => result(`${ACTIVATED}\n`) }), ['nanogpt']);
+    const out = await activateSettings({ version: 21, by: 'owner', reason: 'x', layout: LAYOUT, deps: h.deps });
+    expect(out.code).toBe(0);
+    expect(out.stdout).toEqual([JSON.stringify({ event: settings.GATES_SKIPPED_EVENT, gates: ['openai'],
+      why: 'a switch of its own with its boot drop-in out, and not on this release\'s gate code; this version seats none of its AIs' }), ACTIVATED]);
+    const [call] = operatorCalls(h.calls);
+    expect(call!.argv.join(' ')).not.toContain('openai=');
+    // The command line prints the skipped line, then the operator's.
+    const lines: string[] = [];
+    const again = withDropIns(host({ gateFiles: without('openai'), operator: () => result(`${ACTIVATED}\n`) }), ['nanogpt']);
+    const code = await main(['activate', '21', '--by', 'owner', '--reason', 'x'], { platform: 'linux', uid: 0, layout: LAYOUT, deps: again.deps,
+      stdout: { write: (text: string) => lines.push(text) }, stderr: { write: () => undefined } });
+    expect([code, lines.join('').split('\n').filter(Boolean).map(line => line.split(' ')[0]!.slice(0, 40))]).toEqual([0, [`{"event":"${settings.GATES_SKIPPED_EVENT}","gates":["openai"],`.slice(0, 40), 'DEBATEAI_SETTINGS_ACTIVATED']]);
+  });
+
+  it('the version seats one of its AIs: the operator refuses SETTINGS_GATE_UNANSWERED, and nothing is named as skipped', async () => {
+    const refused = `DEBATEAI_SETTINGS_REFUSED {"command":"activate","code":"SETTINGS_GATE_LIVE_CHECK_FAILED","codes":["SETTINGS_GATE_UNANSWERED:openai"]}`;
+    const h = withDropIns(host({ gateFiles: without('openai'), operator: () => result('', 1, `${refused}\n`) }), []);
+    const out = await activateSettings({ version: 21, by: 'owner', reason: 'x', layout: LAYOUT, deps: h.deps });
+    expect([out.code, out.stdout, out.stderr]).toEqual([1, [], [refused]]);
+    expect(CHECK_HINTS.SETTINGS_GATE_UNANSWERED).toContain('a gate with a switch of its own whose boot drop-in is out is not asked at all');
+  });
+
+  it('a gate whose boot drop-in is in place, or one without a switch of its own, must still run this release\'s gate code', async () => {
+    const inPlace = withDropIns(host({ gateFiles: without('openai') }), ['openai', 'nanogpt']);
+    expect(await refusal(activateSettings({ version: 21, by: 'owner', reason: 'x', layout: LAYOUT, deps: inPlace.deps })))
+      .toMatchObject({ code: 'SETTINGS_GATE_HELPER_DIFFERS', fields: { codes: ['SETTINGS_GATE_HELPER_DIFFERS:openai'] } });
+    const plain = withDropIns(host({ gateFiles: without('anthropic') }), []);
+    expect(await refusal(activateSettings({ version: 21, by: 'owner', reason: 'x', layout: LAYOUT, deps: plain.deps })))
+      .toMatchObject({ code: 'SETTINGS_GATE_HELPER_DIFFERS', fields: { codes: ['SETTINGS_GATE_HELPER_DIFFERS:anthropic'] } });
+    expect([operatorCalls(inPlace.calls), operatorCalls(plain.calls)]).toEqual([[], []]);
+  });
+
+  it('a switch withholds a gate it found not active, even on this release\'s code; it may name only a gate that may be left out', async () => {
+    const h = withDropIns(host({ operator: () => result('DEBATEAI_SETTINGS_GATES_SERVE {"version":"21"}\n') }), []);
+    const config = JSON.parse(ENV_VALUES.api!.PREVIEW_PROVIDER_TEST_CONFIG_JSON!);
+    h.deps.readEnvironment = async () => ({ ...ENV_VALUES.api!, PREVIEW_PROVIDER_TEST_CONFIG_JSON: JSON.stringify({ ...config, nanogpt_budget_socket: '/run/debateai-v3-preview/nanogpt-budget-v1.sock' }) });
+    const asked: string[] = [];
+    h.deps.readRemaining = async (socket: string) => { asked.push(socket); return '{"enabled_models":[]}'; };
+    expect(await checkSettingsGatesLive({ label: NEW, version: 21, withhold: ['nanogpt'], layout: LAYOUT, deps: h.deps }))
+      .toEqual({ version: 21, checked: true, gatesSkipped: ['nanogpt'] });
+    expect(asked.some(socket => socket.includes('nanogpt'))).toBe(false);
+    expect(asked).toHaveLength(2);
+    for (const [withhold, inPlace] of [[['anthropic'], []], [['nanogpt'], ['nanogpt']], ['nanogpt', []]] as [unknown, string[]][]) {
+      const bad = withDropIns(host(), inPlace);
+      expect((await refusal(checkSettingsGatesLive({ label: NEW, version: 21, withhold: withhold as string[], layout: LAYOUT, deps: bad.deps }))).code, JSON.stringify(withhold)).toBe('ARGUMENTS_REFUSED');
+    }
+  });
+});
+
 describe('the gate-code fingerprint and the live check for a switch (addition D21, ruling R60, SA10)', () => {
   const differs = (gate: string) => `SETTINGS_GATE_HELPER_DIFFERS:${gate}`;
   it('activate refuses SETTINGS_GATE_HELPER_DIFFERS:anthropic when that gate\'s helper file has another sha256: no gate asked, nothing written, the operator never run', async () => {
@@ -447,14 +513,14 @@ describe('the gate-code fingerprint and the live check for a switch (addition D2
     // An old gate file with its old GO agree with each other, but not with this release.
     const old = gateFilesOf('print("old")\n');
     expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io({ ...old, [`${engineOld}/${RELEASE_GATE_HELPER}`]: HELPER }) }))
-      .toEqual([differs('deepinfra'), differs('anthropic'), differs('bedrock'), differs('nanogpt')]);
+      .toEqual([differs('deepinfra'), differs('anthropic'), differs('nanogpt'), differs('openai')]);
     // The GO names another digest; the GO is unreadable; the release's own copy is missing (every gate differs).
     expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io({ ...gateFilesOf(), [deepinfra.go]: JSON.stringify({ helper_sha256: 'a'.repeat(64) }) }) }))
       .toEqual([differs('deepinfra')]);
     expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io({ ...gateFilesOf(), [deepinfra.go]: '{' }) })).toEqual([differs('deepinfra')]);
     const noRelease = gateFilesOf();
     delete noRelease[`${engineOld}/${RELEASE_GATE_HELPER}`];
-    expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io(noRelease) })).toEqual([differs('deepinfra'), differs('anthropic'), differs('bedrock'), differs('nanogpt')]);
+    expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io(noRelease) })).toEqual([differs('deepinfra'), differs('anthropic'), differs('nanogpt'), differs('openai')]);
     // R65b: the authority (bridge) file the same way: its installed copy, the release's copy and the GO's bridge_sha256.
     const anthropic = LAYOUT.gates.find((gate: { name: string }) => gate.name === 'anthropic')!;
     expect(await gateHelperDifferences({ engine: engineOld, gates: LAYOUT.gates, io: io({ ...gateFilesOf(), [`${anthropic.folder}/${AUTHORITY_FILE}`]: 'older' }) }))

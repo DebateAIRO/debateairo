@@ -6,7 +6,7 @@
 // the server. Only the new sections are read; the R19 recipe above them stays as it ran.
 import { describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -1198,19 +1198,21 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     for (const gone of ['The legal texts\' date is the upload day in every case', 'that day is the upload day: they go live on the site at DR6',
       '`Legal texts: ready for release.` with the upload day twice', 'It must print `Effective <today>` twice.']) expect(runbook, gone).not.toContain(gone);
     expect(runbook).toContain('Each legal text\'s day follows its own rule in every case (step 3, and the release guide\'s section "The legal texts\' day"): one the live site already carries keeps its day, and a new version takes the upload day.');
-    expect(runbook).toContain('The day follows a rule for each text on its own (the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`): a text whose current version the live site already carries keeps its day, and a new version takes the upload day, because it goes live on the site at DR6. Today the Terms 1.4 and the Privacy Policy 1.6 are on the live site and keep their days, 1 December 2026 and 1 December 2026; a newer version of either takes the upload day. This upload carries the Terms 1.0 and the Privacy Policy 1.0, both new versions, which take the upload day.');
+    expect(runbook).toContain('The day follows a rule for each text on its own (the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`): a text whose current version the live site already carries keeps its day, and a new version takes the upload day, because it goes live on the site at DR6. Today the live site carries the Terms 1.0, effective 8 December 2026, and the Privacy Policy 1.0, effective 7 December 2026. This upload carries both still numbered 1.0, with changed texts: each has a new archive copy, which the live release does not hold, so by the rule each counts as new and takes the upload day. So before SB1, `legal:redate` with the upload day, in the release guide\'s four steps (a pull request into dev, merged), and REV is that merge.');
+    // Both English texts this upload carries are still numbered 1.0, as the runbook says.
+    for (const text of ['terms-of-service', 'privacy-policy']) expect(read(`apps/ui/legal/en/${text}.md`), text).toMatch(/^\*\*Version 1\.0 · Effective /mu);
     expect(runbook).not.toContain('a new Privacy Policy version takes the upload day');
     expect(runbook).toContain("grep -Ho 'Version [0-9.]* · Effective [0-9]* [A-Za-z]* 20[0-9]*' apps/ui/legal/en/terms-of-service.md apps/ui/legal/en/privacy-policy.md");
     expect(runbook).toContain('The same version must show the same day. A newer version must show the upload day.');
     expect(runbook).toContain('`Legal texts: ready for release.` with each text\'s day right (its live day for a version the site carries, the upload day for a new one: the release guide\'s section "The legal texts\' day")');
-    expect(runbook).toContain('**1. The texts\' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version the live site already carries must show its live day (in this upload neither text: both are new), and a new version must show today (in this upload the Terms 1.0 and the Privacy Policy 1.0; the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`).');
-    // PRECHECK reads each text by its own rule, and the runbook quotes the two lines it prints for this upload.
+    expect(runbook).toContain('**1. The texts\' days are still right** (Mac, the upload folder). Run the date line of 1.8, step 3, again. A version the live site already carries must show its live day, and a new version must show today (the release guide\'s section "The legal texts\' day", `deploy/preview-release/v1/README.md`).');
+    // PRECHECK reads each text by its own rule, and the runbook says which line it prints for each kind of version.
     const precheck = scriptOf('PRECHECK').lines;
     expect(precheck).toContain('for KT in TERMS:terms-of-service PRIVACY:privacy-policy; do');
     expect(precheck.join('\n')).toContain('echo "legal day: $T ${V:-unread}, in the live release, keeps ${WANT:-unread}"');
     expect(precheck.join('\n')).toContain('echo "legal day: $T ${V:-unread}, new in this release, takes $DAY"');
     expect(guide).not.toContain('for T in terms-of-service privacy-policy; do grep -qF "Effective $DAY "');
-    expect(runbook).toContain('PRECHECK (step 14) reads both texts by the same rule. In this upload it prints `legal day: terms-of-service 1.0, new in this release, takes <today>` and `legal day: privacy-policy 1.0, new in this release, takes <today>`. Its `legal-date` subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide\'s section says how).');
+    expect(runbook).toContain('PRECHECK (step 14) reads both texts by the same rule. It prints one `legal day:` line per text: `new in this release, takes <today>` for a version this upload adds, and the live day for one the site already carries. Its `legal-date` subject stops it only when a text does not carry that day; a new day then needs a new commit (the release guide\'s section says how).');
     for (const gone of ['still asks both texts to take effect today', 'Ask before the upload day how that is settled', 'as both do today']) expect(runbook, gone).not.toContain(gone);
     // The versions the runbook names for this upload are the ones in the texts.
     expect(read('apps/ui/legal/en/terms-of-service.md')).toMatch(/Version 1\.0 · Effective /u);
@@ -1282,7 +1284,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     expect(sb6).toContain('- only when this upload adds a new AI company: that the Privacy Policy §14 notice went out (by email and in the product, on which date) and its time to object has passed, and that the company\'s dated Register row (§5) is in this release ("The providers page");');
     expect(sb6.indexOf('a new AI company')).toBeLessThan(sb6.indexOf('- the Caddy payment-marks rule (PM2), when this upload adds it.'));
     expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice and the dated Register row (§5), as in SB6.');
-    // A company the page lists while no line-up seats its models (the Amazon gate's upload) receives nothing yet: no
+    // A company the page lists while no line-up seats its models receives nothing yet: no
     // notice at that upload while only the team's accounts exist, and the notice before the activation that seats it.
     for (const text of ['**A company listed before it receives anything.** A company is added when it starts receiving data.',
       'When only the owner\'s and the team\'s accounts exist at such an upload, it owes no §14 notice: the company receives nothing at it.',
@@ -1292,10 +1294,10 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     // Every yes that says no notice is owed also says to ask when someone outside the team already has an account.
     expect(sb6).toContain('when someone outside the team already has an account, ask before this yes');
     expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('When someone outside the team already has an account then, ask before that yes ("The providers page").');
-    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('If someone outside the team already has an account, ask before the yes.');
+    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('No Privacy Policy section 14 notice is owed for the Amazon gate\'s removal: Amazon never received anything from the site');
     expect(providers.indexOf('A company listed before it receives anything')).toBeLessThan(providers.indexOf('A company leaves the targets one release later.'));
-    expect(sb6).toContain('- only when this upload lists a company that no line-up seats yet (the upload that brings the Amazon gate): that no §14 notice is owed now, and why,');
-    expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('the yes before DR2 says instead that no notice is owed, and why, and comes after GATEREADY_DONE.');
+    expect(sb6).toContain('- only when this upload lists a company that no line-up seats yet: that no §14 notice is owed now, and why,');
+    expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('the yes before DR2 says instead that no notice is owed, and why, and comes after the same five lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.');
     // The page's old promise and the step that said no notice goes out stay gone.
     for (const gone of ['Advance notice first', 'We tell you before a new provider receives any data', 'No notice goes out first'])
       expect(guide.replace(/\s+/g, ' '), gone).not.toContain(gone);
@@ -1972,10 +1974,10 @@ describe('SB3 publishes a changed number only where the owner names it, and prin
   });
 });
 
-describe('the upload that brings the Amazon gate: its steps come where the upload meets them, and stop before the downtime', async () => {
+describe('the Amazon gate removed: the steps every upload keeps ask for the four other gates, and the gate comes off the server after the upload', async () => {
   const ROOT = resolve(import.meta.dirname, '../..');
-  const bedrock = sectionOf(guide, '## The Amazon Bedrock gate: the upload that brings it');
-  const flat = bedrock.replace(/\s+/g, ' ');
+  const amazon = sectionOf(guide, '## The Amazon Bedrock gate: removed, and the steps every upload keeps');
+  const flat = amazon.replace(/\s+/g, ' ');
   const whole = blocksOf(guide);
   /** The one block of the whole guide whose lines name `step` as `# <step>: …`. */
   const named = (step: string) => {
@@ -1983,123 +1985,146 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
     expect(found, step).toHaveLength(1);
     return [...found[0]!.lines];
   };
+  /** The one block of the OpenAI section whose lines name `step` as `# <step>: …`. */
+  const openAiSection = sectionOf(guide, '## The OpenAI gate: the upload that brings it');
+  const openAi = (step: string) => {
+    const found = blocksOf(openAiSection).filter(block => block.lines.some(line => line.startsWith(`# ${step}: `)));
+    expect(found, step).toHaveLength(1);
+    return [...found[0]!.lines];
+  };
   const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
   const { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_REVIEWED_PROVIDER_REFS, previewTargetJsonRow } = await import('../../packages/providers/src/preview-models.js');
-  // The server's addresses at that upload: every reviewed ref but the later ones (PREVIEW_LATER_PROVIDER_REFS), which it lacked.
+  // The addresses this code publishes, without the later ref (PREVIEW_LATER_PROVIDER_REFS) a server may still lack.
   const ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => !PREVIEW_LATER_PROVIDER_REFS.includes(ref)).map(ref => previewTargetJsonRow(ref));
+  const NANO_REF = 'preview:gpt-6-luna-nanogpt';
+  /** Luna's OpenAI address, a later ref: OPENAIROW and OPENAI_ENV add it last, right after NanoGPT's. */
+  const OPENAI_REF = 'preview:gpt-6-luna-openai';
+  const OPENAI_ROW = previewTargetJsonRow(OPENAI_REF);
+  const OPENAI_SOCKET = '/run/debateai-v3-preview/openai-budget-v1.sock';
+  /** The files as they are once OPENAI_ENV ran: OpenAI's row last, its socket named. */
+  const FULL = [...ROWS, OPENAI_ROW];
+  /** Luna's Amazon address where the old release's files hold it, right before NanoGPT's (made-up figures: the steps drop it by its reference). */
+  const AMAZON_ROW = { provider_ref: 'preview:gpt-6-luna', base_url: 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1', model: 'us.openai.gpt-6-luna',
+    input_price_micros_per_million: 110_000, output_price_micros_per_million: 440_000, thinking_parameter: 'reasoning_effort', thinking_levels: ['high'], context_window_tokens: 110_000 };
+  const OLD_ROWS = [...ROWS.slice(0, -1), AMAZON_ROW, ROWS.at(-1)!];
   const OPS = join(ROOT, 'packages/providers/ops');
   const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
   const GATES = [
     ['deepinfra', 'deepinfra-budget-v3', 'provider-deepinfra-authority-v3', 'provider-deepinfra-go-v3'],
     ['anthropic', 'anthropic-budget-v1', 'provider-anthropic-authority-v1', 'provider-anthropic-go-v1'],
     ['perplexity', 'perplexity-budget-v1', 'provider-perplexity-authority-v1', 'provider-perplexity-go-v1'],
-    ['bedrock', 'bedrock-budget-v1', 'provider-bedrock-authority-v1', 'provider-bedrock-go-v1'],
-    ['nanogpt', 'nanogpt-budget-v1', 'provider-nanogpt-authority-v1', 'provider-nanogpt-go-v1']
+    ['nanogpt', 'nanogpt-budget-v1', 'provider-nanogpt-authority-v1', 'provider-nanogpt-go-v1'],
+    ['openai', 'openai-budget-v1', 'provider-openai-authority-v1', 'provider-openai-go-v1']
   ] as const;
-  const SOCKETS = { budget_socket: '/run/debateai-v3-preview/budget-v3.sock', deployment: 'preview', requested_thinking_level: 'high', scope_id: 'preview-deepinfra-v3-20261010', anthropic_budget_socket: '/run/debateai-v3-preview/anthropic-budget-v1.sock' };
-  type State = 'all right' | 'one gate on old code' | 'the Amazon gate missing' | 'the NanoGPT gate missing' | 'six addresses' | 'seven addresses'
-    | 'the Amazon window closed' | 'a row the code refuses';
+  const SOCKETS = { budget_socket: '/run/debateai-v3-preview/budget-v3.sock', deployment: 'v3-preview', requested_thinking_level: 'high', scope_id: 'preview-deepinfra-v3-20261010', anthropic_budget_socket: '/run/debateai-v3-preview/anthropic-budget-v1.sock' };
+  const NANO_SOCKET = '/run/debateai-v3-preview/nanogpt-budget-v1.sock';
+  const AMAZON_SOCKET = '/run/debateai-v3-preview/bedrock-budget-v1.sock';
+  type State = 'all right' | 'one gate on old code' | 'the NanoGPT gate missing' | 'the NanoGPT window closed' | 'the OpenAI gate missing'
+    | 'the NanoGPT gate off by its own switch' | 'the OpenAI gate off by its own switch'
+    | 'no OpenAI address or socket yet' | 'the OpenAI address without its socket' | 'the old release\'s files'
+    | 'the Amazon gate in the cache list' | 'the Amazon gate alone in the cache list' | 'six addresses' | 'a row the code refuses'
+    | 'a configuration the code refuses';
+  const configOf = (value: string) => JSON.parse(/^PREVIEW_PROVIDER_TEST_CONFIG_JSON=(.*)$/m.exec(value)![1]!) as Record<string, unknown>;
+  const targetsOf = (value: string) => JSON.parse(/^PROVIDER_DISCOVERY_TARGETS_JSON=(.*)$/m.exec(value)![1]!) as Array<{ provider_ref: string }>;
 
-  /** A made-up server in a new folder: the five gates, their GOs and states, the gates' services and the two env files. */
+  /** A made-up server in a new folder: the four gates, their GOs and states, the gates' services and the two env files. */
   function server(state: State) {
-    const dir = mkdtempSync(join(tmpdir(), 'guide-bedrock-'));
+    const dir = mkdtempSync(join(tmpdir(), 'guide-amazon-off-'));
     mkdirSync(join(dir, 'capi'));
     symlinkSync(ROOT, join(dir, 'capi', 'dialectical-engine'));
     mkdirSync(join(dir, 'etc', 'auth-dev-v1'), { recursive: true });
     mkdirSync(join(dir, 'S'));
     for (const [name, folder, privateDir, go] of GATES) {
-      if ((state === 'the Amazon gate missing' && name === 'bedrock') || (state === 'the NanoGPT gate missing' && name === 'nanogpt')) continue;
+      if (state === 'the NanoGPT gate missing' && name === 'nanogpt') continue;
+      if (state === 'the OpenAI gate missing' && name === 'openai') continue;
       mkdirSync(join(dir, 'operator', folder), { recursive: true });
       mkdirSync(join(dir, 'var', privateDir), { recursive: true });
       for (const file of ['preview_budget_authority.py', 'preview_budget_helper.py']) copyFileSync(join(OPS, file), join(dir, 'operator', folder, file));
       // An older gate's files and GO agree with each other, never with the release.
       if (state === 'one gate on old code' && name === 'anthropic') writeFileSync(join(dir, 'operator', folder, 'preview_budget_helper.py'), `${readFileSync(join(OPS, 'preview_budget_helper.py'), 'utf8')}\n# an older copy\n`);
       writeFileSync(join(dir, 'etc', `${go}.json`), JSON.stringify({ provider: name, bridge_sha256: sha(join(dir, 'operator', folder, 'preview_budget_authority.py')), helper_sha256: sha(join(dir, 'operator', folder, 'preview_budget_helper.py')) }));
-      writeFileSync(join(dir, 'var', privateDir, 'state.json'), JSON.stringify({ state: 'active', window_open: !(state === 'the Amazon window closed' && name === 'bedrock') }));
+      writeFileSync(join(dir, 'var', privateDir, 'state.json'), JSON.stringify({ state: 'active', window_open: !(state === 'the NanoGPT window closed' && name === 'nanogpt') }));
     }
-    writeFileSync(join(dir, 'service'), state === 'the Amazon gate missing' ? 'inactive' : 'active');
-    // The two env files as BEDROCK_ENV leaves them, or as DR1 leaves them: six addresses and no Luna socket (the release
-    // before the Amazon gate's), or seven and the Amazon socket only (an upload after the Amazon gate's).
-    const six = state === 'six addresses', seven = state === 'seven addresses';
-    const rows = six ? ROWS.slice(0, 6) : seven ? ROWS.slice(0, 7) : state === 'a row the code refuses' ? ROWS.map((row, index) => index === 2 ? { ...row, context_window_tokens: 1000 } : row) : ROWS;
-    const amazon = { ...SOCKETS, bedrock_budget_socket: '/run/debateai-v3-preview/bedrock-budget-v1.sock' };
-    const config = six ? SOCKETS : seven ? amazon : { ...amazon, nanogpt_budget_socket: '/run/debateai-v3-preview/nanogpt-budget-v1.sock' };
+    // The two own-switch gates' boot drop-ins, each in place unless its switch is off (its gate then halted).
+    mkdirSync(join(dir, 'units', 'debateai-preview.target.d'), { recursive: true });
+    for (const gate of ['nanogpt', 'openai']) {
+      if (state === `the ${gate === 'nanogpt' ? 'NanoGPT' : 'OpenAI'} gate off by its own switch`) {
+        const privateDir = GATES.find(([name]) => name === gate)![2];
+        writeFileSync(join(dir, 'var', privateDir, 'state.json'), JSON.stringify({ state: 'halted', window_open: true }));
+      } else writeFileSync(join(dir, 'units', 'debateai-preview.target.d', `50-${gate}-gate.conf`), '[Unit]\n');
+    }
+    // The units that do not run, one name a line (systemctl is-active answers inactive for them alone).
+    writeFileSync(join(dir, 'down'), state === 'the NanoGPT gate missing' ? 'debateai-preview-nanogpt-budget\n' : state === 'the OpenAI gate missing' ? 'debateai-preview-openai-budget\n' : '');
+    // The two env files as BEDROCK_ENV leaves them; as SB5 copies them from the old release (the Amazon socket and
+    // address in them); or as a release from before the NanoGPT gate left them (six addresses, no Luna socket).
+    const old = state === 'the old release\'s files' || state.startsWith('the Amazon gate');
+    // Before OPENAI_ENV (the old release's files, and BEDROCK_ENV's own cases): no OpenAI row or socket yet.
+    const before = old || state === 'six addresses' || state === 'no OpenAI address or socket yet' || state === 'the OpenAI gate off by its own switch';
+    const rows = state === 'six addresses' ? ROWS.slice(0, -1) : old ? OLD_ROWS : before ? ROWS
+      : state === 'a row the code refuses' ? FULL.map((row, index) => index === 2 ? { ...row, context_window_tokens: 1000 } : row) : FULL;
+    const config = state === 'six addresses' ? SOCKETS : { ...SOCKETS, ...(old ? { bedrock_budget_socket: AMAZON_SOCKET } : {}), nanogpt_budget_socket: NANO_SOCKET,
+      ...(before || state === 'the OpenAI address without its socket' ? {} : { openai_budget_socket: OPENAI_SOCKET }),
+      ...(state === 'the Amazon gate in the cache list' ? { cache_member_gates: ['deepinfra', 'bedrock'] } : state === 'the Amazon gate alone in the cache list' ? { cache_member_gates: ['bedrock'] } : {}),
+      ...(state === 'a configuration the code refuses' ? { requested_thinking_level: 'low' } : {}) };
     for (const service of ['api', 'runner']) writeFileSync(join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`), `REGISTER_VERSION=20\nPREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(config)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(rows)}\nNODE_ENV=production\n`, { mode: 0o600 });
     return dir;
   }
-  /** A server step run by bash on that made-up server: its own lines after the names file, the paths moved into it, python, systemctl and stat answered from it. */
-  function step(dir: string, lines: readonly string[]) {
+  /** A server step run by bash on that made-up server: its own lines after the names file, the paths moved into it, python, systemctl and stat answered from it; `bin` puts stand-in commands first on PATH. */
+  function step(dir: string, lines: readonly string[], bin?: string) {
     const body = lines.slice(2).map(line => line
       .replaceAll('/opt/debateai-v3-preview/operator/', `${dir}/operator/`).replaceAll('/var/lib/debateai-v3-preview/', `${dir}/var/`)
-      .replaceAll('/etc/debateai-v3-preview/', `${dir}/etc/`).replaceAll('/usr/bin/python3 -I', 'stubpy').replaceAll(NODE, process.execPath));
-    const setup = ['set -euo pipefail', `E='${dir}/etc/auth-dev-v1'; LABEL=rX; CAPI='${dir}/capi'; S='${dir}/S'`,
+      .replaceAll('/etc/debateai-v3-preview/', `${dir}/etc/`).replaceAll('/etc/systemd/system', `${dir}/units`).replaceAll('/usr/bin/python3 -I', 'stubpy').replaceAll(NODE, process.execPath));
+    const setup = ['set -euo pipefail', `E='${dir}/etc/auth-dev-v1'; LABEL=rX; CAPI='${dir}/capi'; S='${dir}/S'; ART='${dir}/art'`,
       'stubpy() { [ -f "$1" ] && cat "$4/state.json"; }',
-      `systemctl() { if [ "$(cat '${dir}/service')" = active ]; then echo active; else echo inactive; return 3; fi; }`,
+      `systemctl() { if grep -qxF "$2" '${dir}/down'; then echo inactive; return 3; else echo active; fi; }`,
       "stat() { echo '600 root:root'; }"];
-    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8' });
+    const env = bin === undefined ? process.env : { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` };
+    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8', env });
     return out.stdout.trim().split('\n');
   }
 
-  it('the section and the drained path say when each step runs, and nothing of it runs from SB3 to the switch', () => {
-    const rows = bedrock.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When') && !line.startsWith('|---'));
+  it('the section says the route is removed, when each kept step runs, and nothing in either guide installs, keys or switches on the Amazon gate', () => {
+    const rows = amazon.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When') && !line.startsWith('|---') && !line.startsWith('| Gate')
+      && !['| DeepInfra', '| Anthropic', '| Perplexity', '| NanoGPT', '| OpenAI'].some(gate => line.startsWith(gate)));
     expect(rows.map(row => row.split('|')[1]!.trim())).toEqual([
-      'before SB2, on the Mac', 'after SB2 (in any case after SB1), before SB3', 'right after piece 1, before SB3', 'SB4',
+      'before SB2, on the Mac', 'after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file', 'SB4',
       'right after the env files (SB5; on the drained path, DR1)', 'right before the owner\'s yes (SB6; on the drained path, the yes before DR2)',
-      'any day after the upload, on its own'
+      'once the old release is retired (right after DR6 on the drained path; SB14\'s receipt side by side), on the owner\'s yes, once'
     ]);
-    // GATES4 reads each gate's code and state, never its unit: piece 1's units are checked by step 3a's own lines.
-    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'step 3a\'s three `active` and six `1` lines, then GATES4', 'GATES4', 'SB4', 'BEDROCK_ENV', 'GATEREADY', 'the probe']);
+    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate)',
+      'GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section)', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
     expect(named('GATES4').join('\n')).not.toContain('InaccessiblePaths');
-    for (const text of ['Pieces 1 and 2 restart gates and run `activate`, so they never run inside an upload\'s window from SB3 to the end of the switch',
-      'install no new drop-in (two exceptions: the Amazon gate\'s units and address drop-in, piece 2; the restore fence\'s drop-in, FENCEDIR)',
-      'deployed after SB2 and before SB3 (pieces 1 and 2)',
-      // The upload needs nothing from the AWS console; the running runner keeps what it read at its start.
-      'The AWS console work (`README-bedrock.md`, install step 0: Luna\'s subscription and quota, the key, a budget alert, an AWS account e-mail address somebody reads) belongs to piece 4. The upload does not wait for it.',
-      'Install step 0 (the AWS console), step 4 (the key) and step 8 (the probe) wait for piece 4',
+    for (const text of ['**Removed.** From the release that carries this change on, the app has no route to Amazon Bedrock',
+      'the new API and runner refuse to start while their files name the socket or the address',
+      'The old release\'s files stay as they are: the running code still needs Luna\'s Amazon address while its register version lists it, and refuses to start without it (`PROVIDER_DISCOVERY_TARGET_SET_MISMATCH`)',
+      'Piece 1 restarts gates and runs `activate`, so it never runs inside an upload\'s window from SB3 to the end of the switch',
       'The gate README\'s paragraph right after its step 6 ("Restart the runner only after BOTH gates are `active`") does not apply here',
-      '`deploy/preview-lifecycle/v1/common.mjs` (the tools\' list of gates now holds the Amazon gate) and `alert.mjs`',
-      '**No Privacy Policy §14 notice is owed at this upload**', '**Before piece 4 the notice is owed when any account outside the team exists by then**',
-      'So the key goes in on piece 4\'s day, right before the owner\'s first probe.', '**It closes itself after 31 days.**', '**After a reboot it is not running.**',
-      'every settings activation on the old release is refused (`SETTINGS_GATE_HELPER_DIFFERS`) until a later upload brings this code again.'])
+      '`deploy/preview-lifecycle/v1/common.mjs` (the tools\' list of gates no longer holds the Amazon gate)',
+      'That is why the Amazon gate stays on the server until the old release is retired'])
       expect(flat, text).toContain(text);
-    for (const gone of ['Piece 1, before SB4', 'Piece 2, before SB4', 'its older tools read two gates', 'are a separate change', 'The release tools count four gates'])
-      expect(flat, gone).not.toContain(gone);
-    // An ask checks only the models its line-up seats, so no ask reaches Amazon before Luna is seated. A release from
-    // before that rule checks every declared model at every ask: with the key in, a key Amazon refuses halts the gate at
-    // the first ask, so the section says how to tell such a release and how the gate is opened again.
-    for (const text of ['none sends Amazon anything: an ask checks only the models its line-up seats',
-      '**Before this rule, an ask checked every declared model.**', 'has no `probeModelIds`',
-      'that first ask halts the Amazon gate (`provider_key_refused`)', 'So while such a release runs, keep the key out of the Amazon gate.'])
-      expect(flat, text).toContain(text);
-    for (const gone of ['from the key on, every ask makes a paid check of Luna', 'the API checks Luna through the gate at every ask'])
-      expect(flat, gone).not.toContain(gone);
-    // Piece 4: the notice when it is owed, then the watchers, then the key and the probe, then the activation. The first
-    // real Amazon call is the owner's probe, so the key never goes in before the halt watcher runs.
     // S-5's terminal keeps its ssh -N running, so LUNAROW runs in S-6's second terminal, where P is set again; an scp of
     // S-5 brings the server's settings back.
     const practice = read('tools/preview-practice/README.md').replace(/\s+/g, ' ');
     expect(practice).toContain('Leave the `ssh -N` running in its own terminal.');
     expect(practice).toContain('In a second terminal, from the worktree\'s `dialectical-engine` folder (set `D` and `P` to the same folders as in S-5)');
     for (const text of ['Run it in S-6\'s second terminal, where you set `P` to S-5\'s folder (S-5\'s own terminal is busy with its `ssh -N`): after S-5\'s `scp`, and before S-6\'s `formats`.',
-      'or S-5\'s `scp` run again, brings the server\'s six-row `settings.env` back: run LUNAROW again after it.'])
+      'or S-5\'s `scp` run again, brings the server\'s six-row `settings.env` back: run LUNAROW, then DS1017ROW, again after it.'])
       expect(flat, text).toContain(text);
-    expect(flat).not.toContain('in the Terminal where S-5 set `P`');
     // GATEREADY runs inside the window from SB3 to the switch: only piece 3 is done there; a gate is never redeployed,
-    // restarted or activated then.
+    // restarted or activated then. The one exception, which changes no gate: the NanoGPT gate's service after a reboot.
     for (const text of ['- `piece 3` (BEDROCK_ENV not run, or not done): run BEDROCK_ENV, then GATEREADY again.',
-      'no yes and no downtime. Do not redeploy, restart or `activate` a gate now: stop and ask.'])
+      'no yes and no downtime. Do not redeploy, restart or `activate` a gate now: stop and ask.',
+      '`MISSING (piece 1): the NanoGPT gate\'s service is not running` after a reboot (`systemctl show -p Result,NRestarts debateai-preview-nanogpt-budget` shows `success` and `0`): run `systemctl start debateai-preview-nanogpt-budget`, then GATEREADY again; any other case, stop and ask.'])
       expect(flat, text).toContain(text);
-    // The one exception, which changes no gate: the Amazon gate's service after a reboot, in the same words in both places.
-    const reboot = '`MISSING (piece 2): the Amazon gate\'s service is not running` after a reboot (`systemctl show -p Result,NRestarts debateai-preview-bedrock-budget` shows `success` and `0`): run `systemctl start debateai-preview-bedrock-budget`, then GATEREADY again; any other case, stop and ask.';
-    expect(flat.split(reboot).length - 1, reboot).toBe(2);
-    expect(flat).toContain('Give the yes only after `GATEREADY_DONE` and `GATELIVE_DONE`.');
-    for (const gone of ['Do that piece, run GATEREADY again', 'its activate; a gate still active needs its stop first'])
-      expect(flat, gone).not.toContain(gone);
-    const piece4 = flat.slice(flat.indexOf('**Piece 4, any day after the upload: Luna in the line-up.**'), flat.indexOf('**The way back.**'));
-    const order = ['1. When any account outside the team exists', '2. "Switch it on", step 2', 'the key at the hidden prompt', '5. The activation'].map(text => piece4.indexOf(text));
-    expect(Math.min(...order), piece4).toBeGreaterThan(0);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(drained.replace(/\s+/g, ' ')).toContain('On the upload that brings the Amazon gate, run BEDROCK_ENV (piece 3) right after DR1 too, and GATEREADY right before the yes before DR2');
+    expect(flat).toContain('Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.');
+    expect(drained.replace(/\s+/g, ' ')).toContain('Run BEDROCK_ENV (piece 3) right after DR1 too, and GATEREADY right before the yes before DR2');
+    // Neither guide sends the owner to the removed gate's guide, installs its units, puts its key in or switches it on.
+    const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    for (const [name, text] of [['release guide', guide], ['MAIN-SITE.md', site]] as const) {
+      expect(text, name).not.toContain('README-bedrock');
+      for (const gone of ['piece 4', 'the Amazon gate\'s "Switch it on"', 'the Amazon key', 'Amazon gate installed', 'bedrock_budget_socket: $s', 'previewTargetJsonRow("preview:gpt-6-luna")', 'previewTargetJsonRow(\\"preview:gpt-6-luna\\")'])
+        expect(text.replace(/\s+/g, ' '), `${name}: ${gone}`).not.toContain(gone);
+    }
   });
 
   it('LUNAROW, GATES2, GATES4, GATESBEFORE, BEDROCK_ENV, GATEREADY and GATELIVE are scripts of the runbook\'s form, and parse', () => {
@@ -2118,16 +2143,19 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
     expect(luna.slice(0, 3)).toEqual(['#!/usr/bin/env bash', expect.stringMatching(/^# LUNAROW: /), 'set -euo pipefail']);
     expect(luna.at(-1)).toBe('echo LUNAROW_DONE');
     expect(spawnSync('bash', ['-n'], { input: luna.join('\n') }).status).toBe(0);
-    // The practice's row and the server's are printed by the same call of the release's own code.
-    expect(luna.join('\n')).toContain('previewTargetJsonRow(\\"preview:gpt-6-luna\\")');
-    expect(named('BEDROCK_ENV').join('\n')).toContain('previewTargetJsonRow("preview:gpt-6-luna")');
-    // GATES4 and GATEREADY ask for the gates of this release's tools, and for the Perplexity gate the tools do not list.
-    for (const name of ['GATES4', 'GATEREADY']) for (const [, folder, privateDir, go] of GATES) for (const part of [folder, privateDir, go]) expect(named(name).join('\n'), `${name} ${part}`).toContain(part);
+    // The practice's row and the server's are printed by the same call of the release's own code: NanoGPT's only.
+    expect(luna.join('\n')).toContain(`previewTargetJsonRow(\\"${NANO_REF}\\")`);
+    expect(named('BEDROCK_ENV').join('\n')).toContain(`previewTargetJsonRow("${NANO_REF}")`);
+    // GATES4 and GATEREADY ask for the five gates, the Perplexity gate the tools do not list among them, and never the Amazon gate.
+    for (const name of ['GATES4', 'GATEREADY']) {
+      for (const [, folder, privateDir, go] of GATES) for (const part of [folder, privateDir, go]) expect(named(name).join('\n'), `${name} ${part}`).toContain(part);
+      expect(named(name).join('\n'), name).not.toMatch(/bedrock-budget|provider-bedrock|bedrock:/);
+    }
   });
 
   it('GATESBEFORE reads the three older gates before piece 1 and changes nothing; GATELIVE asks every gate the new api file names, through the release\'s own reader', async () => {
     const before = named('GATESBEFORE'), live = named('GATELIVE');
-    expect(flat.indexOf('# GATESBEFORE: ')).toBeLessThan(flat.indexOf('**Piece 1, after SB2 and before SB3'));
+    expect(flat.indexOf('# GATESBEFORE: ')).toBeLessThan(flat.indexOf('**Piece 1, before SB3'));
     expect(flat.indexOf('# GATELIVE: ')).toBeGreaterThan(flat.indexOf('# GATEREADY: '));
     // GATESBEFORE runs each gate's own start checks as its unit does (the release's unit files name the same commands).
     for (const [unit, check] of [['debateai-preview-provider-budget.service', 'deepinfra_addresses.py" check --dropin /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf'],
@@ -2145,66 +2173,180 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
     const reader = await import('../../deploy/' + 'preview-lifecycle/v1/settings-version.mjs');
     expect(typeof reader.readRemaining).toBe('function');
     // The module is named in the environment, not as an argument: as process.argv[1] it would run the tool's own main().
-    expect(live.join('\n')).toContain('const { gateSockets, readRemaining } = await import(pathToFileURL(process.env.SV).href); const gates = ["deepinfra", "anthropic", "perplexity", "bedrock", "nanogpt"]');
+    expect(live.join('\n')).toContain('const { gateSockets, readRemaining } = await import(pathToFileURL(process.env.SV).href); const gates = ["deepinfra", "anthropic", "perplexity", "nanogpt", "openai"]');
     expect(live.join('\n')).not.toContain('process.argv[1]');
-    const config = { ...SOCKETS, perplexity_budget_socket: '/run/debateai-v3-preview/perplexity-budget-v1.sock', bedrock_budget_socket: '/run/debateai-v3-preview/bedrock-budget-v1.sock',
-      nanogpt_budget_socket: '/run/debateai-v3-preview/nanogpt-budget-v1.sock' };
-    const mapped = reader.gateSockets(JSON.stringify(config), ['deepinfra', 'anthropic', 'perplexity', 'bedrock', 'nanogpt'].map(name => ({ name })));
-    expect(mapped).toEqual({ scopeId: SOCKETS.scope_id, sockets: { deepinfra: SOCKETS.budget_socket, anthropic: SOCKETS.anthropic_budget_socket, perplexity: config.perplexity_budget_socket, bedrock: config.bedrock_budget_socket, nanogpt: config.nanogpt_budget_socket } });
+    const config = { ...SOCKETS, perplexity_budget_socket: '/run/debateai-v3-preview/perplexity-budget-v1.sock', nanogpt_budget_socket: NANO_SOCKET };
+    const mapped = reader.gateSockets(JSON.stringify(config), ['deepinfra', 'anthropic', 'perplexity', 'nanogpt', 'openai'].map(name => ({ name })));
+    expect(mapped).toEqual({ scopeId: SOCKETS.scope_id, sockets: { deepinfra: SOCKETS.budget_socket, anthropic: SOCKETS.anthropic_budget_socket, perplexity: config.perplexity_budget_socket, nanogpt: config.nanogpt_budget_socket } });
+    // The OpenAI gate is asked once the file names its socket.
+    expect(reader.gateSockets(JSON.stringify({ ...config, openai_budget_socket: OPENAI_SOCKET }), [{ name: 'openai' }]).sockets).toEqual({ openai: OPENAI_SOCKET });
+    // A gate with its own switch whose boot drop-in is out is left out, whatever it answers.
+    expect(live.join('\n')).toContain('  case "$NAME" in nanogpt|openai) [ -e "/etc/systemd/system/debateai-preview.target.d/50-$NAME-gate.conf" ] || { echo "$NAME: skipped by its own switch (its boot drop-in is not in place)"; continue; };; esac');
     // It prints no money member of the answer, and it stops unless all five gates were read.
     expect(live.join('\n')).not.toMatch(/remaining_usd|daily_pot|largest_reservation|today_spend/);
-    expect(live.join('\n')).toContain('[ "$(grep -cE \'^(deepinfra|anthropic|perplexity|bedrock|nanogpt) \' <<<"$OUT" || true)" = 5 ] || {');
+    expect(live.join('\n')).toContain('[ "$(grep -cE \'^(deepinfra|anthropic|perplexity|nanogpt|openai) \' <<<"$OUT" || true)" = 5 ] || {');
   });
 
-  it('GATES4 and GATEREADY say which piece is missing in each state the server can be in, before the downtime', () => {
+  it('GATES4 and GATEREADY say which piece is missing in each state the server can be in, before the downtime; BEDROCK_ENV takes the Amazon gate out of the new files only', () => {
     const last = (lines: string[]) => lines.at(-1);
     const cases: ReadonlyArray<readonly [State, string, RegExp]> = [
       ['all right', 'GATES4_DONE', /^GATEREADY_DONE$/],
       ['one gate on old code', 'GATES4_NOT_DONE: not on this release\'s gate code, or not active: anthropic', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 1 \(/],
-      ['the Amazon gate missing', 'GATES4_NOT_DONE: not on this release\'s gate code, or not active: bedrock', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 2 \(/],
-      ['the NanoGPT gate missing', 'GATES4_NOT_DONE: not on this release\'s gate code, or not active: nanogpt', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 2 \(/],
-      ['the Amazon window closed', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 2 \(/],
-      ['six addresses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3 \(/],
-      ['seven addresses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3 \(/],
-      ['a row the code refuses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: ask \(/]
+      ['the NanoGPT gate missing', 'GATES4_NOT_DONE: not on this release\'s gate code, or not active: nanogpt', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 1 \(/],
+      ['the NanoGPT window closed', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 1 \(/],
+      ['the OpenAI gate missing', 'GATES4_NOT_DONE: not on this release\'s gate code, or not active: openai', /^GATEREADY_NOT_DONE: not ready for the downtime: openai \(/],
+      ['the NanoGPT gate off by its own switch', 'GATES4_DONE', /^GATEREADY_DONE$/],
+      ['the OpenAI gate off by its own switch', 'GATES4_DONE', /^GATEREADY_DONE$/],
+      ['no OpenAI address or socket yet', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: openai \(/],
+      ['the OpenAI address without its socket', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: openai \(/],
+      ['the old release\'s files', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3, openai \(/],
+      ['the Amazon gate in the cache list', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3, openai \(/],
+      ['the Amazon gate alone in the cache list', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3, openai \(/],
+      ['six addresses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: piece 3, openai \(/],
+      ['a row the code refuses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: ask \(/],
+      ['a configuration the code refuses', 'GATES4_DONE', /^GATEREADY_NOT_DONE: not ready for the downtime: ask \(/]
     ];
+    const n = ROWS.length;
     for (const [state, gates4, ready] of cases) {
       const dir = server(state);
       try {
         expect(last(step(dir, named('GATES4'))), state).toBe(gates4);
         const out = step(dir, named('GATEREADY'));
         expect(last(out), `${state}: ${out.join('\n')}`).toMatch(ready);
+        expect(out.join('\n'), state).not.toMatch(/^bedrock/m);
         if (state === 'all right') {
-          expect(out).toContain('bedrock gate: code this release; state active; window open true');
           expect(out).toContain('nanogpt gate: code this release; state active; window open true');
-          expect(out).toContain('api-rX.env: 8 model addresses; Luna\'s address there; the Amazon socket named; NanoGPT\'s Luna address there; the NanoGPT socket named; this release\'s start check of the addresses: accepted 8');
+          expect(out).toContain('openai gate: code this release; state active; window open true');
+          expect(out).toContain(`api-rX.env: ${n + 1} model addresses; Luna's Amazon address out; the Amazon socket out; NanoGPT's Luna address there; the NanoGPT socket named; OpenAI's Luna address there; the OpenAI socket named; this release's start check of the addresses: accepted ${n + 1}; of the configuration: accepted`);
           expect(last(step(dir, named('GATES2')))).toBe('GATES2_DONE');
         }
         if (state === 'one gate on old code') {
           expect(out).toContain('MISSING (piece 1): the anthropic gate does not run this release\'s gate code');
           expect(last(step(dir, named('GATES2')))).toBe('GATES2_NOT_DONE: not on this release\'s gate code, or not active: anthropic');
         }
-        if (state === 'the Amazon gate missing') expect(out).toContain('MISSING (piece 2): the Amazon gate\'s service is not running');
-        if (state === 'the NanoGPT gate missing') expect(out).toContain('MISSING (piece 2): the nanogpt gate does not run this release\'s gate code');
-        if (state === 'the Amazon window closed') expect(out).toContain('MISSING (piece 2): the bedrock gate is not active with its window open (its status says why)');
+        if (state === 'the NanoGPT gate missing') expect(out).toContain('MISSING (piece 1): the NanoGPT gate\'s service is not running');
+        // A gate whose own switch is off (its boot drop-in out, the gate halted) is left out by both, and so are its lines.
+        if (state === 'the NanoGPT gate off by its own switch') {
+          expect(step(dir, named('GATES4'))).toContain('nanogpt: skipped by its own switch (its boot drop-in is not in place)');
+          expect(out).toContain('nanogpt gate: skipped by its own switch (its boot drop-in is not in place)');
+        }
+        if (state === 'the OpenAI gate off by its own switch') {
+          expect(step(dir, named('GATES4'))).toContain('openai: skipped by its own switch (its boot drop-in is not in place)');
+          expect(out).toContain('openai gate: skipped by its own switch (its boot drop-in is not in place)');
+          expect(out).toContain(`api-rX.env: ${n} model addresses; Luna's Amazon address out; the Amazon socket out; NanoGPT's Luna address there; the NanoGPT socket named; OpenAI's Luna address MISSING; the OpenAI socket MISSING; this release's start check of the addresses: accepted ${n}; of the configuration: accepted`);
+        }
+        if (state === 'the OpenAI gate missing') {
+          expect(out).toContain('MISSING (openai): the OpenAI gate\'s service is not running');
+          expect(out).toContain('MISSING (openai): the openai gate does not run this release\'s gate code');
+        }
+        if (state === 'no OpenAI address or socket yet') expect(out).toContain(`api-rX.env: ${n} model addresses; Luna's Amazon address out; the Amazon socket out; NanoGPT's Luna address there; the NanoGPT socket named; OpenAI's Luna address MISSING; the OpenAI socket MISSING; this release's start check of the addresses: accepted ${n}; of the configuration: accepted`);
+        if (state === 'no OpenAI address or socket yet' || state === 'the OpenAI address without its socket')
+          expect(out).toContain('MISSING (openai): api-rX.env lacks OpenAI\'s Luna address (last) or its socket, or names another OpenAI socket (OPENAI_ENV)');
+        if (state === 'the NanoGPT window closed') expect(out).toContain('MISSING (piece 1): the nanogpt gate is not active with its window open (its status says why)');
         if (state === 'a row the code refuses') expect(out.join('\n')).toContain('the new api would refuse these addresses at its start (refused PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID)');
-        if (state === 'six addresses' || state === 'seven addresses') {
-          // DR1's files, then piece 3: BEDROCK_ENV adds what is missing of the two sockets and Luna's two rows, and GATEREADY passes.
-          expect(out).toContain(state === 'six addresses'
-            ? 'api-rX.env: 6 model addresses; Luna\'s address MISSING; the Amazon socket MISSING; NanoGPT\'s Luna address MISSING; the NanoGPT socket MISSING; this release\'s start check of the addresses: refused PROVIDER_DISCOVERY_TARGET_SET_MISMATCH'
-            : 'api-rX.env: 7 model addresses; Luna\'s address there; the Amazon socket named; NanoGPT\'s Luna address MISSING; the NanoGPT socket MISSING; this release\'s start check of the addresses: refused PROVIDER_DISCOVERY_TARGET_SET_MISMATCH');
+        // A configuration line the new release would refuse at its start shows before the yes, with the code's own refusal.
+        if (state === 'a configuration the code refuses') {
+          expect(out.join('\n')).toContain('of the configuration: refused PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID');
+          expect(out).toContain('MISSING (ask): the new api would refuse its configuration line at its start (refused PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID)');
+        }
+        if (state === 'the old release\'s files') {
+          // SB5's copies of the old release's files: the new code refuses the Amazon address at its start.
+          expect(out).toContain(`api-rX.env: ${n + 1} model addresses; Luna's Amazon address STILL THERE; the Amazon socket STILL THERE; NanoGPT's Luna address there; the NanoGPT socket named; OpenAI's Luna address MISSING; the OpenAI socket MISSING; this release's start check of the addresses: refused PROVIDER_DISCOVERY_TARGET_SET_MISMATCH; of the configuration: refused PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID`);
+        }
+        if (state === 'the old release\'s files' || state.startsWith('the Amazon gate') || state === 'six addresses') {
+          // Piece 3: BEDROCK_ENV takes out what names the Amazon gate, adds what is missing of NanoGPT's, and GATEREADY passes.
+          const before = readFileSync(join(dir, 'etc', 'auth-dev-v1', 'api-rX.env'), 'utf8');
           const env = step(dir, named('BEDROCK_ENV'));
-          expect(env.slice(-3)).toEqual(['api-rX.env: 8 model addresses, the Amazon socket named, the NanoGPT socket named', 'runner-rX.env: 8 model addresses, the Amazon socket named, the NanoGPT socket named', 'BEDROCK_ENV_DONE']);
-          const targets = JSON.parse(/^PROVIDER_DISCOVERY_TARGETS_JSON=(.*)$/m.exec(readFileSync(join(dir, 'etc', 'auth-dev-v1', 'api-rX.env'), 'utf8'))![1]!);
-          expect(targets).toEqual(ROWS);
-          expect(last(step(dir, named('GATEREADY')))).toBe('GATEREADY_DONE');
+          expect(env.slice(-3), `${state}: ${env.join('\n')}`).toEqual([`api-rX.env: ${n} model addresses, the Amazon socket out, Luna's Amazon address out, the NanoGPT socket named`,
+            `runner-rX.env: ${n} model addresses, the Amazon socket out, Luna's Amazon address out, the NanoGPT socket named`, 'BEDROCK_ENV_DONE']);
+          const after = readFileSync(join(dir, 'etc', 'auth-dev-v1', 'api-rX.env'), 'utf8');
+          expect(targetsOf(after)).toEqual(ROWS);
+          const config = configOf(after);
+          expect(config).not.toHaveProperty('bedrock_budget_socket');
+          expect(config.nanogpt_budget_socket).toBe(NANO_SOCKET);
+          // `cache_member_gates` loses the Amazon gate; a list that would be empty goes (the parser refuses an empty one).
+          if (state === 'the Amazon gate in the cache list') expect(config.cache_member_gates).toEqual(['deepinfra']);
+          else expect(config).not.toHaveProperty('cache_member_gates');
+          // Only the two lines change; the copy before is kept.
+          expect(after.replace(/^(PREVIEW_PROVIDER_TEST_CONFIG_JSON|PROVIDER_DISCOVERY_TARGETS_JSON)=.*$/gm, '')).toBe(before.replace(/^(PREVIEW_PROVIDER_TEST_CONFIG_JSON|PROVIDER_DISCOVERY_TARGETS_JSON)=.*$/gm, ''));
+          expect(readFileSync(join(dir, 'S', 'api-rX.env.before-bedrock'), 'utf8')).toBe(before);
+          // GATEREADY now names only the OpenAI gate's two lines: OPENAI_ENV's piece.
+          expect(last(step(dir, named('GATEREADY')))).toMatch(/^GATEREADY_NOT_DONE: not ready for the downtime: openai \(/);
+          // A second run changes nothing in the files.
           expect(last(step(dir, named('BEDROCK_ENV')))).toBe('BEDROCK_ENV_DONE');
+          expect(readFileSync(join(dir, 'etc', 'auth-dev-v1', 'api-rX.env'), 'utf8')).toBe(after);
+          // OPENAI_ENV adds OpenAI's socket and row, last; then GATEREADY passes, and BEDROCK_ENV run again keeps them.
+          const opened = step(dir, openAi('OPENAI_ENV'));
+          expect(opened.slice(-3), opened.join('\n')).toEqual([`api-rX.env: ${n + 1} model addresses, OpenAI's row for Luna last, the OpenAI socket named`,
+            `runner-rX.env: ${n + 1} model addresses, OpenAI's row for Luna last, the OpenAI socket named`, 'OPENAI_ENV_DONE']);
+          const withOpenAi = readFileSync(join(dir, 'etc', 'auth-dev-v1', 'api-rX.env'), 'utf8');
+          expect(targetsOf(withOpenAi)).toEqual(FULL);
+          expect(configOf(withOpenAi).openai_budget_socket).toBe(OPENAI_SOCKET);
+          expect(withOpenAi.replace(/^(PREVIEW_PROVIDER_TEST_CONFIG_JSON|PROVIDER_DISCOVERY_TARGETS_JSON)=.*$/gm, '')).toBe(after.replace(/^(PREVIEW_PROVIDER_TEST_CONFIG_JSON|PROVIDER_DISCOVERY_TARGETS_JSON)=.*$/gm, ''));
+          expect(last(step(dir, named('GATEREADY')))).toBe('GATEREADY_DONE');
+          for (const name of readdirSync(join(dir, 'S'))) rmSync(join(dir, 'S', name));
+          const again = step(dir, named('BEDROCK_ENV'));
+          expect(again.slice(-3), again.join('\n')).toEqual([`api-rX.env: ${n + 1} model addresses, the Amazon socket out, Luna's Amazon address out, the NanoGPT socket named`,
+            `runner-rX.env: ${n + 1} model addresses, the Amazon socket out, Luna's Amazon address out, the NanoGPT socket named`, 'BEDROCK_ENV_DONE']);
+          expect(readFileSync(join(dir, 'etc', 'auth-dev-v1', 'api-rX.env'), 'utf8')).toBe(withOpenAi);
+          expect(last(step(dir, openAi('OPENAI_ENV')))).toBe('OPENAI_ENV_DONE');
+          expect(readFileSync(join(dir, 'etc', 'auth-dev-v1', 'api-rX.env'), 'utf8')).toBe(withOpenAi);
         }
       } finally { rmSync(dir, { recursive: true, force: true }); }
     }
   }, 120_000);
 
-  it('LUNAROW adds the release\'s own row for Luna, last, to the practice\'s copy of the settings, once', () => {
+  it('BEDROCK_ENV stops, changing nothing, on a NanoGPT row that is not last or another NanoGPT socket', () => {
+    for (const [change, reason] of [
+      [(rows: unknown[]) => [rows.at(-1), ...rows.slice(0, -1)], /holds another row for Luna, or NanoGPT's row for Luna is not last: ask$/],
+      [(rows: unknown[]) => rows, /names another NanoGPT socket: ask$/]
+    ] as const) {
+      const dir = server('all right');
+      try {
+        const file = join(dir, 'etc', 'auth-dev-v1', 'api-rX.env');
+        const text = readFileSync(file, 'utf8');
+        const config = reason.source.includes('socket') ? { ...configOf(text), nanogpt_budget_socket: '/run/debateai-v3-preview/other.sock' } : configOf(text);
+        const bad = `REGISTER_VERSION=20\nPREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(config)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(change(targetsOf(text)))}\nNODE_ENV=production\n`;
+        writeFileSync(file, bad, { mode: 0o600 });
+        expect(step(dir, named('BEDROCK_ENV')).at(-1)).toMatch(reason);
+        expect(readFileSync(file, 'utf8')).toBe(bad);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+  }, 60_000);
+
+  it('BEDROCK_ENV stops, changing nothing, when its draft cannot be written or is cut short, and never ends done on it', () => {
+    const real = spawnSync('bash', ['-c', 'command -v awk'], { encoding: 'utf8' }).stdout.trim();
+    // A stand-in awk for BEDROCK_ENV's one awk call: it writes its output 9 bytes short, then exits as told (2 as on a full disk; 0 as a silent short write).
+    const shortAwk = (dir: string, exit: number) => {
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'awk'), `#!/bin/bash\nif [ "$1" = -v ]; then out=$('${real}' "$@"; printf x); out=\${out%x}; printf '%s' "\${out%?????????}"; exit ${exit}; fi\nexec '${real}' "$@"\n`, { mode: 0o755 });
+      return bin;
+    };
+    const files = (dir: string) => ['api', 'runner'].map(service => readFileSync(join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`), 'utf8'));
+    for (const [exit, lastLine, reason] of [
+      [2, false, /^BEDROCK_ENV_NOT_DONE: the draft could not be written \(.*api-rX\.env\.bedrock is only a draft; api-rX\.env did not change\): ask$/u],
+      [0, false, /^BEDROCK_ENV_NOT_DONE: another line of api-rX\.env would change \(.*api-rX\.env\.bedrock is only a draft\)$/u],
+      // The address line last: a cut inside it changes no other line, so only the read-back of the two lines sees it.
+      [0, true, /^BEDROCK_ENV_NOT_DONE: the draft's two lines are not the ones meant \(.*api-rX\.env\.bedrock is only a draft; api-rX\.env did not change\): ask$/u]
+    ] as const) {
+      const dir = server('the old release\'s files');
+      try {
+        if (lastLine) for (const service of ['api', 'runner']) {
+          const file = join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`);
+          const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
+          writeFileSync(file, `${[...lines.filter(line => !line.startsWith('PROVIDER_DISCOVERY_TARGETS_JSON=')), ...lines.filter(line => line.startsWith('PROVIDER_DISCOVERY_TARGETS_JSON='))].join('\n')}\n`, { mode: 0o600 });
+        }
+        const before = files(dir);
+        const out = step(dir, named('BEDROCK_ENV'), shortAwk(dir, exit));
+        expect(out.at(-1), `${exit} ${lastLine}: ${out.join('\n')}`).toMatch(reason);
+        expect(out).not.toContain('BEDROCK_ENV_DONE');
+        expect(files(dir)).toEqual(before);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+  }, 60_000);
+
+  it('LUNAROW adds the release\'s own row for Luna through NanoGPT, last, to the practice\'s copy of the settings, once, and takes Amazon\'s out', () => {
     const dir = mkdtempSync(join(tmpdir(), 'guide-lunarow-'));
     try {
       // zsh is the Mac's login shell (node comes from it there); here bash stands in, with this test's node first on PATH.
@@ -2213,86 +2355,786 @@ describe('the upload that brings the Amazon gate: its steps come where the uploa
       const env = { ...process.env, PATH: `${resolve(process.execPath, '..')}:${process.env.PATH ?? ''}` };
       const run = (file: string) => spawnSync('bash', [join(dir, 'luna-row.sh'), ROOT, file], { encoding: 'utf8', env }).stdout.trim().split('\n');
       const settings = join(dir, 'settings.env');
+      const done = [`settings.env: ${ROWS.length} model addresses, NanoGPT's row for Luna last, the Amazon row out`, 'LUNAROW_DONE'];
       // S-2's copy ends without a newline.
-      const before = `PREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(SOCKETS)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(ROWS.slice(0, 6))}\nREGISTER_VERSION=20\nDEBATEAI_DEPLOYMENT_MODE=hosted`;
+      const before = `PREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(SOCKETS)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(ROWS.slice(0, -1))}\nREGISTER_VERSION=20\nDEBATEAI_DEPLOYMENT_MODE=hosted`;
       writeFileSync(settings, before, { mode: 0o600 });
-      expect(run(settings).slice(-2)).toEqual(['settings.env: 8 model addresses, Luna\'s two rows last', 'LUNAROW_DONE']);
-      const targets = (text: string) => JSON.parse(/^PROVIDER_DISCOVERY_TARGETS_JSON=(.*)$/m.exec(text)![1]!);
-      expect(targets(readFileSync(settings, 'utf8'))).toEqual(ROWS);
+      expect(run(settings).slice(-2)).toEqual(done);
+      expect(targetsOf(readFileSync(settings, 'utf8'))).toEqual(ROWS);
       expect(readFileSync(`${settings}.before-luna`, 'utf8')).toBe(before);
       expect(readFileSync(settings, 'utf8').replace(/^PROVIDER_DISCOVERY_TARGETS_JSON=.*$/m, '')).toBe(`${before.replace(/^PROVIDER_DISCOVERY_TARGETS_JSON=.*$/m, '')}\n`);
       // A second run changes nothing.
       const once = readFileSync(settings, 'utf8');
       expect(run(settings).at(-1)).toBe('LUNAROW_DONE');
       expect(readFileSync(settings, 'utf8')).toBe(once);
-      // Luna's row anywhere but last, or the line twice: it stops and changes nothing.
+      // A copy that still holds Amazon's row (made before this change) loses it, and keeps NanoGPT's last.
+      const older = join(dir, 'older.env');
+      writeFileSync(older, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(OLD_ROWS)}\n`);
+      expect(run(older).slice(-2)).toEqual(done);
+      expect(targetsOf(readFileSync(older, 'utf8'))).toEqual(ROWS);
+      // A copy that holds OpenAI's row after NanoGPT's (OPENAIROW ran) keeps it, unchanged.
+      const withOpenAi = join(dir, 'with-openai.env');
+      writeFileSync(withOpenAi, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(FULL)}\n`);
+      expect(run(withOpenAi).slice(-2)).toEqual([`settings.env: ${FULL.length} model addresses, NanoGPT's row for Luna last, the Amazon row out`, 'LUNAROW_DONE']);
+      expect(targetsOf(readFileSync(withOpenAi, 'utf8'))).toEqual(FULL);
+      // NanoGPT's row anywhere but last, or the line twice: it stops and changes nothing.
       const moved = join(dir, 'moved.env');
-      writeFileSync(moved, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify([ROWS[6], ...ROWS.slice(0, 6)])}\n`);
-      expect(run(moved).at(-1)).toMatch(/^LUNAROW_NOT_DONE: .* holds another row for Luna, or Luna's two rows are not last: ask$/);
-      // NanoGPT's row before Amazon's is refused the same way.
-      writeFileSync(moved, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify([...ROWS.slice(0, 6), ROWS[7], ROWS[6]])}\n`);
-      expect(run(moved).at(-1)).toMatch(/^LUNAROW_NOT_DONE: .* holds another row for Luna, or Luna's two rows are not last: ask$/);
-      // A copy that already ends with Amazon's row (an upload after the Amazon gate's) gets NanoGPT's after it.
-      const seven = join(dir, 'seven.env');
-      writeFileSync(seven, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(ROWS.slice(0, 7))}\n`);
-      expect(run(seven).slice(-2)).toEqual(['settings.env: 8 model addresses, Luna\'s two rows last', 'LUNAROW_DONE']);
-      expect(targets(readFileSync(seven, 'utf8'))).toEqual(ROWS);
+      writeFileSync(moved, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify([ROWS.at(-1), ...ROWS.slice(0, -1)])}\n`);
+      expect(run(moved).at(-1)).toMatch(/^LUNAROW_NOT_DONE: .* holds another row for Luna, or NanoGPT's row for Luna is not last: ask$/);
       writeFileSync(moved, 'PROVIDER_DISCOVERY_TARGETS_JSON=[]\nPROVIDER_DISCOVERY_TARGETS_JSON=[]\n');
       expect(run(moved).at(-1)).toMatch(/^LUNAROW_NOT_DONE: PROVIDER_DISCOVERY_TARGETS_JSON is not in .* exactly once: ask$/);
       expect(existsSync(`${moved}.before-luna`)).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 60_000);
 
-  it('piece 4 and "Switch it on" step 3 each give the one line that tells, before the key, whether the current release asks only its line-up\'s models', () => {
-    const LINE = '. /root/preview-archive/rNN-names.sh; grep -c probeModelIds "$CAPI/dialectical-engine/apps/api/src/provider-discovery.ts"';
-    const oneLine = (text: string) => text.replace(/\s+/g, ' ');
-    // Piece 4, step 3: the line, the numbers that let the key in, and the way back's folder.
-    const piece4 = bedrock.slice(bedrock.indexOf('**Piece 4, any day after the upload: Luna in the line-up.**'), bedrock.indexOf('**The way back.**'));
-    const step3 = piece4.slice(piece4.indexOf('\n3. '), piece4.indexOf('\n4. '));
-    expect(step3.split('\n'), step3).toContain(`   \`${LINE}\`.`);
-    for (const text of ['Before the key: the key goes in only when the current release\'s `apps/api/src/provider-discovery.ts` contains `probeModelIds`',
-      'prints 1 or more (after a way back, `$OCAPI` in place of `$CAPI`)', 'A 0, or an error, means a release from before this rule', 'keep the key out.'])
-      expect(oneLine(step3), text).toContain(text);
-    expect(flat).toContain('has no `probeModelIds`; piece 4, step 3, checks this before the key)');
-    // "Switch it on" step 3: the same line, in its own block, after the window check and before the key; install step 4
-    // lets the key in only after it.
-    const gate = read('deploy/preview-gate/v3/README-bedrock.md');
-    const switchOn3 = gate.slice(gate.indexOf('**3. The key and the probe'), gate.indexOf('**4. The runner.**'));
-    expect(switchOn3).toContain(`\n\`\`\`sh\n${LINE}\n\`\`\`\n`);
-    expect(switchOn3.indexOf('window_open')).toBeLessThan(switchOn3.indexOf(LINE));
-    expect(switchOn3.indexOf(LINE)).toBeLessThan(switchOn3.indexOf('Then install step 4 (the key)'));
-    for (const text of ['prints 1 or more (after a way back, put `$OCAPI` in place of `$CAPI`)', 'A 0, or an error, means a release from before the rule', 'keep the key out, and stop here.'])
-      expect(oneLine(switchOn3), text).toContain(text);
-    const key = gate.slice(gate.indexOf('**4. The Amazon key.'), gate.indexOf('**5. The GO'));
-    expect(oneLine(key)).toContain('and only when the `probeModelIds` line of "Switch it on" step 3 printed 1 or more.');
-    expect(oneLine(gate)).toContain('has no `probeModelIds` ("Switch it on" step 3 checks this, right before the key).');
-    // The word the line counts is the one the rule's code carries: the ask's discovery round takes `probeModelIds`.
-    const discovery = read('apps/api/src/provider-discovery.ts');
-    expect(discovery).toContain('export type DiscoverProviderPanel = (probeModelIds?: readonly string[]) => Promise<DiscoveredProviderPanel>;');
-    // Run by bash on a made-up server: the newest upload's release carries the rule, the release before it does not.
-    const dir = mkdtempSync(join(tmpdir(), 'guide-release-check-'));
+  it('"Taking the Amazon gate off the server": in order, once the old release is retired, two scripts, everything moved aside and nothing deleted, and the key deleted at AWS', () => {
+    const off = sectionOf(guide, '### Taking the Amazon gate off the server');
+    const text = off.replace(/\s+/g, ' ');
+    const order = ['1. **Before the upload: nothing.**', '2. **During the upload:**', '3. **Wait until the old release is retired.**', '4. **Stop the gate and move its units away: AMAZON_OFF_UNITS**',
+      '5. **Move the gate\'s folders into the same archive folder: AMAZON_OFF_FOLDERS**', '6. **At AWS (the owner, in the AWS console):**', '**If an Amazon unit fails before step 4.**'].map(step => text.indexOf(step));
+    expect(Math.min(...order), text).toBeGreaterThan(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // When the wait ends, on each path, and why.
+    for (const part of ['On the drained path (the one MAIN-SITE.md part 2 prescribes for this upload) that is right after DR6, which marks the old release RETIRED',
+      'but rbD-B asks only for its start line, and that runner starts without the Amazon gate', 'Side by side, wait for SB14\'s receipt',
+      'SB14b, after a reboot in that time, refuses any `GATE_CAPACITY_UNREAD` line', 'delete the Bedrock API key in IAM',
+      'the notice unit prints `NOTICE_OF_A_REMOVED_GATE` (as root) and mails nothing', 'The health watch then mails once about that unit and stays "announced"',
+      '`systemctl reset-failed <that unit>`, or steps 4 and 5 now'])
+      expect(text, part).toContain(part);
+    expect(off).not.toMatch(/(^|[\s;&|(])rm\s/m);
+    expect(read('packages/providers/ops/preview_budget_authority.py')).toContain('A missing file counts 0 (that gate is not installed).');
+    // Both are scripts of the runbook's form, and the failed state is cleared for the Amazon units alone.
+    for (const name of ['AMAZON_OFF_UNITS', 'AMAZON_OFF_FOLDERS']) {
+      const lines = named(name);
+      expect(lines.slice(0, 2), name).toEqual(['set -euo pipefail', NAMES_LINE]);
+      expect(lines.filter(line => line !== 'exit 0').at(-1), name).toBe(`echo ${name}_DONE`);
+      for (const line of lines) {
+        for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], `${name}: ${line}`).toBe(name);
+        if (line.includes('_NOT_DONE')) expect(line, `${name}: ${line}`).toMatch(/exit 1/);
+        expect(line, line).not.toMatch(/systemctl reset-failed\s*($|[;&|])/);
+      }
+      expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status, name).toBe(0);
+    }
+    expect(named('AMAZON_OFF_UNITS')).toContain("systemctl reset-failed 'debateai-preview-bedrock-*' 2>/dev/null || true");
+  });
+
+  it('the practice copy: seven addresses after LUNAROW pass formats\' parse and the debate mode\'s resolver; DS1017ROW makes eight, and OPENAIROW, after it and twice, nine with Luna\'s two rows last', async () => {
+    const { parseProviderDiscoveryTargets, previewModelRowForRef } = await import('../../packages/providers/src/index.js');
+    const { createProviderDiscoveryResolver } = await import('../../apps/api/src/provider-discovery.js');
+    const configured = PREVIEW_REVIEWED_PROVIDER_REFS.map(providerRef => ({ providerRef, maker: previewModelRowForRef(providerRef)!.maker,
+      adapterKind: previewModelRowForRef(providerRef)!.adapterKind }));
+    const resolver = (text: string) => {
+      try {
+        const targets = parseProviderDiscoveryTargets(JSON.stringify(targetsOf(text)), configured);
+        createProviderDiscoveryResolver({ configuredProviders: configured, targets, probes: { readLatest: async () => [], record: async () => undefined } as never,
+          probeFreshnessMs: 60_000, probeTimeoutMs: 1_000 });
+        return 'accepted';
+      } catch (error) { return error instanceof Error ? error.message : 'unread'; }
+    };
+    const parses = (text: string) => { try { parseProviderDiscoveryTargets(JSON.stringify(targetsOf(text)), configured); return true; } catch { return false; } };
+    const dir = mkdtempSync(join(tmpdir(), 'guide-practice-copy-'));
     try {
-      mkdirSync(join(dir, 'new'));
-      symlinkSync(ROOT, join(dir, 'new', 'dialectical-engine'));
-      mkdirSync(join(dir, 'old', 'dialectical-engine', 'apps', 'api', 'src'), { recursive: true });
-      writeFileSync(join(dir, 'old', 'dialectical-engine', 'apps', 'api', 'src', 'provider-discovery.ts'), discovery.replaceAll('probeModelIds', 'models'));
-      const names = join(dir, 'rNN-names.sh');
-      const run = (capi: string, line = LINE) => {
-        writeFileSync(names, `CAPI=${join(dir, capi)}\nOCAPI=${join(dir, 'old')}\n`);
-        return spawnSync('bash', ['-c', line.replace('/root/preview-archive/rNN-names.sh', names)], { encoding: 'utf8' });
-      };
-      const current = run('new');
-      expect(current.status, current.stderr).toBe(0);
-      expect(Number(current.stdout.trim())).toBeGreaterThanOrEqual(1);
-      // After a way back the release before is current: with `$OCAPI` the line prints 0, and the key stays out.
-      const wayBack = run('new', LINE.replace('$CAPI', '$OCAPI'));
-      expect([wayBack.status, wayBack.stdout.trim()]).toEqual([1, '0']);
-      // A release folder without the file: an error and no number, and the key stays out.
-      const missing = run('none');
-      expect(missing.status).toBe(2);
-      expect(missing.stdout.trim()).toBe('');
-      expect(missing.stderr).toContain('provider-discovery.ts');
+      const env = { ...process.env, PATH: `${resolve(process.execPath, '..')}:${process.env.PATH ?? ''}` };
+      for (const [name, file] of [['LUNAROW', 'luna-row.sh'], ['DS1017ROW', 'ds1017-row.sh'], ['OPENAIROW', 'openai-row.sh']] as const) {
+        const lines = name === 'OPENAIROW' ? openAi(name) : named(name);
+        writeFileSync(join(dir, file), [...lines.slice(0, 3), 'zsh() { shift; bash -c "$1"; }', ...lines.slice(3)].join('\n'));
+      }
+      const run = (file: string, settings: string) => spawnSync('bash', [join(dir, file), ROOT, settings], { encoding: 'utf8', env }).stdout.trim().split('\n');
+      const settings = join(dir, 'settings.env');
+      // S-2's copy from today's shared files: the six older rows with Amazon's Luna in place of NanoGPT's, no -1017.
+      writeFileSync(settings, `PREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(SOCKETS)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify([...ROWS.slice(0, -1), AMAZON_ROW])}\nREGISTER_VERSION=20`, { mode: 0o600 });
+      expect(run('luna-row.sh', settings).at(-1)).toBe('LUNAROW_DONE');
+      const seven = readFileSync(settings, 'utf8');
+      expect(targetsOf(seven)).toHaveLength(7);
+      expect(parses(seven)).toBe(true);
+      // A later reference (the -1017 build, OpenAI's Luna) may miss in the debate mode's resolver too; any other may not.
+      expect(resolver(seven)).toBe('accepted');
+      expect(resolver(`PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(targetsOf(seven).filter(row => row.provider_ref !== NANO_REF))}`)).toBe('PROVIDER_DISCOVERY_TARGET_SET_MISMATCH');
+      expect(run('ds1017-row.sh', settings).slice(-2)).toEqual(['settings.env: 8 model addresses, the newer build\'s right after the older one', 'DS1017ROW_DONE']);
+      const eight = readFileSync(settings, 'utf8');
+      expect(run('ds1017-row.sh', settings).at(-1)).toBe('DS1017ROW_DONE');
+      expect(readFileSync(settings, 'utf8')).toBe(eight);
+      expect(targetsOf(eight).map(row => row.provider_ref)).toEqual(PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== OPENAI_REF));
+      expect(targetsOf(eight).at(-1)!.provider_ref).toBe('preview:gpt-6-luna-nanogpt');
+      expect(resolver(eight)).toBe('accepted');
+      // Without OPENAIROW, a practice whose line-up seats OpenAI's Luna is refused: the copy names no OpenAI socket.
+      const { practiceRunGates } = await import('../../tools/preview-practice/practice-gates.js');
+      const gatesOf = (text: string) => { try { return practiceRunGates(configOf(text) as never, ['gpt-6-luna']).join(' '); } catch (error) { return (error as { code?: string }).code ?? 'unread'; } };
+      expect(gatesOf(eight)).toBe('PRACTICE_GATE_NOT_IN_SETTINGS');
+      // OPENAIROW: OpenAI's row last, once, and the OpenAI gate's socket; then every reviewed ref, which the resolver takes.
+      expect(run('openai-row.sh', settings).slice(-2)).toEqual(['settings.env: 9 model addresses, OpenAI\'s row for Luna last, the OpenAI socket named', 'OPENAIROW_DONE']);
+      const nine = readFileSync(settings, 'utf8');
+      expect(configOf(nine)).toEqual({ ...configOf(eight), openai_budget_socket: OPENAI_SOCKET });
+      expect(gatesOf(nine)).toBe('deepinfra anthropic openai');
+      expect(run('openai-row.sh', settings).at(-1)).toBe('OPENAIROW_DONE');
+      expect(readFileSync(settings, 'utf8')).toBe(nine);
+      expect(targetsOf(nine).map(row => row.provider_ref)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
+      expect(targetsOf(nine).slice(-2).map(row => row.provider_ref)).toEqual([NANO_REF, OPENAI_REF]);
+      expect(resolver(nine)).toBe('accepted');
+      // LUNAROW and DS1017ROW run again on the nine-row copy change nothing either.
+      expect(run('luna-row.sh', settings).at(-1)).toBe('LUNAROW_DONE');
+      expect(run('ds1017-row.sh', settings).at(-1)).toBe('DS1017ROW_DONE');
+      expect(readFileSync(settings, 'utf8')).toBe(nine);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+    for (const text of ['`formats` accepts that (it parses the list, and a later reference may be missing), and so do the runner\'s start check and the practice\'s debate mode',
+      'DS1017ROW then adds the -1017 row to the practice\'s copy, so the practice runs on the addresses the server\'s files hold',
+      'That block is in "A newer build of a seated model: the upload that brings it (DeepSeek\'s -1017)", under "The practice (DS1017ROW, on the Mac)"'])
+      expect(flat, text).toContain(text);
+    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('With it, `formats` and the debate runs below pass on those 7 addresses; DS1017ROW');
+  }, 60_000);
+
+  it('A10 says what a changed gate file is: the Amazon removal adds none, the OpenAI gate\'s arrival does, so that upload has piece 1 and step 3a', () => {
+    const a10 = sectionOf(guide, '### A10. Gate files').replace(/\s+/g, ' ');
+    for (const part of ['A gate file is any file under `deploy/preview-gate/` (v2 and v3: the gates\' checks, watchers, unit files, timers and drop-ins) except a guide (`*.md`) and the removed Amazon gate\'s own files',
+      'and the two gate files `packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes)',
+      'that line, not the longer "gate and lifecycle files changed (A10)", decides piece 1',
+      'None of them is a file the gates run. **On the upload that brings the OpenAI gate** ("The OpenAI gate: the upload that brings it") the line is not empty',
+      'So that upload has piece 1 (every installed gate takes the new gate files) and README-openai.md\'s install step 3a (the older units again); GATES4 prints five `this release` lines once the OpenAI gate is installed.'])
+      expect(a10, part).toContain(part);
+    // A2's line, run by bash on made-up lists of changed files: what it prints is what decides piece 1.
+    const line = named('A2').find(text => text.startsWith('echo "gate files changed (A10: piece 1 when any):'))!;
+    expect(line).toBeDefined();
+    const gateFiles = (changed: readonly string[]) => spawnSync('bash', ['-c', ['set -euo pipefail', 'ART=/a; OREV=o; REV=r',
+      `git() { printf '%s\\n' ${changed.map(file => `'dialectical-engine/${file}'`).join(' ') || "''"} | grep . || true; }`, line].join('\n')], { encoding: 'utf8' }).stdout.trim()
+      .replace('gate files changed (A10: piece 1 when any):', '').trim();
+    // This upload's ten lines under deploy/preview-gate: none counts.
+    const thisUpload = ['deploy/preview-gate/v3/README-bedrock.md', 'deploy/preview-gate/v3/README-nanogpt.md', 'deploy/preview-gate/v3/README.md',
+      'deploy/preview-gate/v3/bedrock_addresses.py', ...['addresses.service', 'addresses.timer', 'budget.service', 'halt-watch.service', 'halt-watch.timer']
+        .map(unit => `deploy/preview-gate/v3/systemd/debateai-preview-bedrock-${unit}`), 'deploy/preview-gate/v3/systemd/debateai-preview.target.d/50-bedrock-gate.conf'];
+    expect(gateFiles(thisUpload)).toBe('');
+    // A changed v2 file counts (the DeepInfra gate's address check, its timers, its drop-in), and so do v3 checks, units and the two gate files.
+    for (const file of ['deploy/preview-gate/v2/deepinfra_addresses.py', 'deploy/preview-gate/v2/gate_watch.py', 'deploy/preview-gate/v2/systemd/debateai-preview-gate-addresses.timer',
+      'deploy/preview-gate/v2/systemd/debateai-preview-gate-halt-watch.timer', 'deploy/preview-gate/v2/systemd/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf',
+      'deploy/preview-gate/v3/nanogpt_addresses.py', 'deploy/preview-gate/v3/systemd/debateai-preview-nanogpt-budget.service',
+      'packages/providers/ops/preview_budget_authority.py', 'packages/providers/ops/preview_budget_helper.py'])
+      expect(gateFiles([...thisUpload, file]), file).toBe(`dialectical-engine/${file}`);
+    // A guide does not, in v2 or v3.
+    expect(gateFiles(['deploy/preview-gate/v2/README.md', 'deploy/preview-gate/v3/README-perplexity.md'])).toBe('');
+    // The OpenAI gate's own files and the two gate files count: its upload has piece 1.
+    const openAiFiles = ['deploy/preview-gate/v3/openai_addresses.py', 'deploy/preview-gate/v3/README-openai.md', ...['addresses.service', 'addresses.timer', 'budget.service', 'halt-watch.service', 'halt-watch.timer']
+      .map(unit => `deploy/preview-gate/v3/systemd/debateai-preview-openai-${unit}`), 'deploy/preview-gate/v3/systemd/debateai-preview.target.d/50-openai-gate.conf',
+      'packages/providers/ops/preview_budget_authority.py', 'packages/providers/ops/preview_budget_helper.py'];
+    expect(gateFiles([...thisUpload, ...openAiFiles]).split(/\s+/u).sort()).toEqual(openAiFiles.filter(file => !file.endsWith('.md')).map(file => `dialectical-engine/${file}`).sort());
+    // Each file named as the Amazon removal's under deploy/preview-gate is a guide or a file of the removed gate.
+    const amazonPart = a10.slice(a10.indexOf('**On the upload that removes the Amazon route**'), a10.indexOf('**On the upload that brings the OpenAI gate**'));
+    expect(amazonPart.length).toBeGreaterThan(0);
+    const listed = [...amazonPart.matchAll(/`([^`]+)`/gu)].map(match => match[1]!)
+      .filter(name => name.endsWith('.md') || name.endsWith('.py') || name.includes('bedrock'));
+    expect(listed.length).toBeGreaterThanOrEqual(5);
+    for (const name of listed) expect(name.endsWith('.md') || /bedrock/u.test(name), name).toBe(true);
+    for (const name of ['bedrock_addresses.py', 'debateai-preview.target.d/50-bedrock-gate.conf'])
+      expect(existsSync(resolve(import.meta.dirname, '../../deploy/preview-gate/v3', name.includes('/') ? `systemd/${name}` : name)), name).toBe(false);
+    // The piece-1 rule points at the definition, here and in the owner's guide.
+    expect(flat).toContain('only when A2 listed a changed gate file (its line "gate files changed (A10: piece 1 when any)": A10, "What a changed gate file is"; always on the upload that brings the OpenAI gate)');
+    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('on this upload the OpenAI gate comes in too, and its files are gate files (the two under `packages/providers/ops` among them), so the line is not empty and piece 1 applies. It ran before the practice, with README-openai.md\'s step 3a (1.8b)');
+  });
+
+  it('SB4 names every lifecycle file this change touches, and the owner\'s guide has the cure of each start refusal a skipped BEDROCK_ENV leaves', () => {
+    for (const file of ['`deploy/preview-lifecycle/v1/common.mjs`', '`alert.mjs`', '`runner-after-restart.mjs`', '`settings-version.mjs`', 'the lifecycle `README.md`', '`release-env.mjs`'])
+      expect(flat, file).toContain(file);
+    const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    for (const code of ['PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID', 'PROVIDER_DISCOVERY_TARGET_SET_MISMATCH']) {
+      const row = site.split('\n').find(line => line.startsWith(`| \`${code}\` |`));
+      expect(row, code).toBeDefined();
+      expect(row, code).toMatch(/BEDROCK_ENV did not run \|/u);
+    }
+    expect(site).toContain('| in an upload: DR6AGAIN, then BEDROCK_ENV, then GATEREADY (it must end `GATEREADY_DONE`), then DR6; otherwise put back the file you changed; ask |');
+    // The way back: without piece 1 the release before keeps its settings activations; the OpenAI gate's upload has one.
+    const flatSite = site.replace(/\s+/g, ' ');
+    expect(flatSite).toContain('on an upload without piece 1 they work as before, but this upload has one (the OpenAI gate comes in), so they are refused from piece 1 on');
+    expect(flatSite).toContain('On an upload without piece 1 they work as before: the tools in place ask only the gates the release before still has. The upload that brings the OpenAI gate runs piece 1, so after it they are refused.');
+    expect(flat).toContain('its settings activations work as before when the upload ran no piece 1; after a piece 1 (the upload that brings the OpenAI gate runs one) they are refused (`SETTINGS_GATE_HELPER_DIFFERS`)');
+  });
+
+  it('AMAZONROWS, before the yes: read-only, done only when no sealed row but configuredProviderSet and providerFamilyMap names Amazon\'s Luna', () => {
+    const lines = named('AMAZONROWS');
+    expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
+    expect(lines.filter(line => line !== 'exit 0').at(-1)).toBe('echo AMAZONROWS_DONE');
+    for (const line of lines) {
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('AMAZONROWS');
+      if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
+    }
+    // The query: one read-only transaction over the register's rows, by version and row key, the reference with its quotes.
+    const query = lines.find(line => line.startsWith('Q=')) ?? '';
+    expect(query).toContain('START TRANSACTION READ ONLY; SELECT \'row \' || register_version || \' \' || row_key FROM register.register_row WHERE value_json::text LIKE \'%us.openai.gpt-6-luna%\' OR value_json::text LIKE \'%\\"preview:gpt-6-luna\\"%\' ORDER BY register_version, row_key; COMMIT;');
+    expect(query).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE)\b/u);
+    // The table and its columns are the ones the code reads.
+    expect(read('packages/register/src/preview-line-up-policy.ts')).toContain('SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2');
+    expect(guide.replace(/\s+/g, ' ')).toContain('On 15 December 2026 the live server was read once, read-only: only those two row keys name it, each in 26 sealed versions (24 to 49).');
+    // Run by bash with psqlq answering as psql does with -XAt: the command tags, then the rows.
+    const run = (rows: readonly string[], fails = false) => {
+      const out = spawnSync('bash', ['-c', ['set -euo pipefail',
+        `psqlq() { ${fails ? 'echo "psql: error: connection refused"; return 2' : `printf '%s\\n' 'START TRANSACTION' ${rows.map(row => `'${row}'`).join(' ')} COMMIT`}; }`,
+        ...lines.slice(2)].join('\n')], { encoding: 'utf8' });
+      return { status: out.status, lines: out.stdout.trim().split('\n') };
+    };
+    const today = Array.from({ length: 26 }, (_, index) => [`row ${24 + index} configuredProviderSet`, `row ${24 + index} providerFamilyMap`]).flat();
+    const ok = run(today);
+    expect(ok.lines).toEqual(['sealed rows that name Amazon\'s Luna: 52, in versions 24 to 49', 'row keys: configuredProviderSet (26) providerFamilyMap (26) ',
+      'only configuredProviderSet and providerFamilyMap rows name Amazon\'s Luna', 'AMAZONROWS_DONE']);
+    const seat = run([...today, 'row 31 previewLineUpPolicy', 'row 33 thinkingTable']);
+    expect(seat.status).toBe(1);
+    expect(seat.lines).toContain('names Amazon\'s Luna: version 31, row key previewLineUpPolicy');
+    expect(seat.lines).toContain('names Amazon\'s Luna: version 33, row key thinkingTable');
+    expect(seat.lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: version 31, row key previewLineUpPolicy names Amazon\'s Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask');
+    // A row key of any shape is counted: one holding '.' or '-' is another row, never dropped.
+    for (const odd of ['row 31 answer.seats', 'row 31 line-up', 'row 31 a b', 'row x configuredProviderSet']) {
+      const out = run([...today, odd]);
+      expect([out.status, out.lines.at(-1)?.startsWith('AMAZONROWS_NOT_DONE: version '), out.lines.some(line => line.startsWith('names Amazon\'s Luna: version '))], odd).toEqual([1, true, true]);
+    }
+    expect(run([...today, 'row 31 answer.seats']).lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: version 31, row key answer.seats names Amazon\'s Luna outside configuredProviderSet and providerFamilyMap (all such rows above): no yes; ask');
+    // More sealed versions of the old release: more rows, still done (no count is pinned).
+    const later = run([...today, 'row 50 configuredProviderSet', 'row 50 providerFamilyMap']);
+    expect(later.lines.slice(0, 1).concat(later.lines.slice(-1))).toEqual(['sealed rows that name Amazon\'s Luna: 54, in versions 24 to 50', 'AMAZONROWS_DONE']);
+    for (const text of [guide.replace(/\s+/g, ' '), read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')])
+      expect(text).toContain('the number grows by two with each settings version the old release seals'.replace(/^t/u, text === guide.replace(/\s+/g, ' ') ? 'T' : 't'));
+    expect(run([]).lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: no sealed row names Amazon\'s Luna at all: the read did not find what the running release\'s versions hold: ask');
+    expect(run([], true).lines.at(-1)).toBe('AMAZONROWS_NOT_DONE: the register could not be read (above): ask');
+    // The owner's guide runs it before the yes, after GATELIVE.
+    const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    expect(site.indexOf('**16a. AMAZONROWS**')).toBeGreaterThan(site.indexOf('**16. GATELIVE**'));
+  });
+
+  describe('AMAZON_OFF_UNITS and AMAZON_OFF_FOLDERS, run by bash on a made-up server', () => {
+    const UNITS = ['debateai-preview-bedrock-budget.service', 'debateai-preview-bedrock-halt-watch.service', 'debateai-preview-bedrock-addresses.service',
+      'debateai-preview-bedrock-halt-watch.timer', 'debateai-preview-bedrock-addresses.timer'];
+    /** A made-up server: the Amazon gate's units, drop-ins and folders, and the NanoGPT gate's, which must stay. */
+    function offServer(options: Readonly<{ stopRefused?: boolean }> = {}) {
+      const dir = mkdtempSync(join(tmpdir(), 'guide-amazon-off-'));
+      for (const folder of ['etc-systemd/debateai-preview-bedrock-budget.service.d', 'etc-systemd/debateai-preview.target.d', 'opt/bedrock-budget-v1', 'opt/nanogpt-budget-v1',
+        'var/lib/debateai-v3-preview/provider-bedrock-authority-v1', 'var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', 'var/lib/private/debateai-preview-bedrock-addresses',
+        'var/lib/debateai-preview-bedrock-halt-watch', 'etc', 'root/preview-archive']) mkdirSync(join(dir, folder), { recursive: true });
+      for (const unit of [...UNITS, 'debateai-preview-nanogpt-budget.service']) writeFileSync(join(dir, 'etc-systemd', unit), '[Unit]\n');
+      writeFileSync(join(dir, 'etc-systemd/debateai-preview-bedrock-budget.service.d/50-bedrock-addresses.conf'), '[Service]\n');
+      writeFileSync(join(dir, 'etc-systemd/debateai-preview.target.d/50-bedrock-gate.conf'), '[Unit]\n');
+      writeFileSync(join(dir, 'etc-systemd/debateai-preview.target.d/50-nanogpt-gate.conf'), '[Unit]\n');
+      writeFileSync(join(dir, 'opt/bedrock-budget-v1/preview_budget_authority.py'), '# made up\n');
+      writeFileSync(join(dir, 'var/lib/debateai-v3-preview/provider-bedrock-authority-v1/api-key.txt'), 'made-up\n');
+      writeFileSync(join(dir, 'etc/provider-bedrock-go-v1.json'), '{}\n');
+      writeFileSync(join(dir, 'etc/provider-nanogpt-go-v1.json'), '{}\n');
+      symlinkSync(join(dir, 'var/lib/private/debateai-preview-bedrock-addresses'), join(dir, 'var/lib/debateai-preview-bedrock-addresses'));
+      if (options.stopRefused === true) writeFileSync(join(dir, 'stop-refused'), '');
+      return dir;
+    }
+    /** A block on that server: its paths moved into it; python, install and systemctl answered from it, systemctl's calls kept. */
+    function offRun(dir: string, name: string) {
+      const body = named(name).slice(2).map(line => line
+        .replaceAll('/etc/systemd/system', `${dir}/etc-systemd`).replaceAll('/root/preview-archive/', `${dir}/root/preview-archive/`)
+        .replaceAll('/opt/debateai-v3-preview/operator/', `${dir}/opt/`).replaceAll('/var/lib/', `${dir}/var/lib/`)
+        .replaceAll('/etc/debateai-v3-preview/', `${dir}/etc/`).replaceAll('/usr/bin/python3 -I', 'stubpy'));
+      const setup = ['set -euo pipefail',
+        `stubpy() { if [ -e '${dir}/stop-refused' ]; then echo '{"status": "refused", "error_class": "SafetyError", "error": "MADE_UP"}'; return 2; fi; echo '{"status": "ok", "state": "halted"}'; }`,
+        'install() { local d; for d; do :; done; mkdir -p "$d"; chmod 700 "$d"; }',
+        `systemctl() { echo "$*" >> '${dir}/systemctl.log'; case "$1" in
+          show) if [ -e '${dir}/etc-systemd/'"$5" ]; then echo loaded; else echo not-found; fi;;
+          list-unit-files) ls '${dir}/etc-systemd' | grep '^debateai-preview-bedrock-' || true;;
+          list-units) ;;
+          *) ;; esac; }`];
+      const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8' });
+      return { status: out.status, lines: out.stdout.trim().split('\n') };
+    }
+    const archive = (dir: string) => readdirSync(join(dir, 'root/preview-archive/amazon-gate-off')).sort();
+    const calls = (dir: string) => (existsSync(join(dir, 'systemctl.log')) ? readFileSync(join(dir, 'systemctl.log'), 'utf8') : '').trim().split('\n').filter(Boolean);
+
+    it('step 4 brakes the gate, stops and moves away its units and drop-ins alone, clears only their failed state, and runs twice', () => {
+      const dir = offServer();
+      try {
+        const first = offRun(dir, 'AMAZON_OFF_UNITS');
+        expect(first.lines[0]).toBe('the gate\'s stop: state halted');
+        expect(first.lines.slice(-2)).toEqual(['Amazon units still installed: 0; still running: 0', 'AMAZON_OFF_UNITS_DONE']);
+        expect(archive(dir)).toEqual([...UNITS, 'debateai-preview-bedrock-budget.service.d', '50-bedrock-gate.conf'].sort());
+        expect(existsSync(join(dir, 'etc-systemd/debateai-preview-nanogpt-budget.service'))).toBe(true);
+        expect(existsSync(join(dir, 'etc-systemd/debateai-preview.target.d/50-nanogpt-gate.conf'))).toBe(true);
+        const made = calls(dir);
+        expect(made).toContain('disable --now debateai-preview-bedrock-halt-watch.timer');
+        expect(made).toContain('stop debateai-preview-bedrock-budget.service');
+        expect(made).toContain('daemon-reload');
+        expect(made.filter(call => call.startsWith('reset-failed'))).toEqual(['reset-failed debateai-preview-bedrock-*']);
+        // The second run: nothing left to move, and the gate is still braked.
+        const again = offRun(dir, 'AMAZON_OFF_UNITS');
+        expect(again.lines.at(-1)).toBe('AMAZON_OFF_UNITS_DONE');
+        expect(again.lines.some(line => line.startsWith('moved into the archive:'))).toBe(false);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+
+    it('a refused stop ends step 4 with nothing else changed', () => {
+      const dir = offServer({ stopRefused: true });
+      try {
+        const out = offRun(dir, 'AMAZON_OFF_UNITS');
+        expect(out.status).toBe(1);
+        expect(out.lines.at(-1)).toBe('AMAZON_OFF_UNITS_NOT_DONE: the gate\'s stop was refused (above); nothing else changed: ask');
+        expect(archive(dir)).toEqual([]);
+        expect(calls(dir).filter(call => !call.startsWith('show '))).toEqual([]);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+
+    it('step 5 in a fresh shell before step 4 refuses and moves nothing; after it, it moves every folder, the link and its real folder, and runs twice', () => {
+      const dir = offServer();
+      try {
+        // A fresh shell, before step 4: no archive folder yet.
+        const early = offRun(dir, 'AMAZON_OFF_FOLDERS');
+        expect([early.status, early.lines.at(-1)]).toEqual([1, `AMAZON_OFF_FOLDERS_NOT_DONE: the archive folder ${dir}/root/preview-archive/amazon-gate-off is not there: run AMAZON_OFF_UNITS first (nothing moved)`]);
+        expect(existsSync(join(dir, 'opt/bedrock-budget-v1'))).toBe(true);
+        // The archive folder there but a unit put back: refused too.
+        mkdirSync(join(dir, 'root/preview-archive/amazon-gate-off'));
+        expect(offRun(dir, 'AMAZON_OFF_FOLDERS').lines.at(-1)).toBe('AMAZON_OFF_FOLDERS_NOT_DONE: an Amazon unit is still installed: run AMAZON_OFF_UNITS first (nothing moved)');
+        expect(offRun(dir, 'AMAZON_OFF_UNITS').lines.at(-1)).toBe('AMAZON_OFF_UNITS_DONE');
+        // Step 5 in another fresh shell: it finds the archive folder itself.
+        const done = offRun(dir, 'AMAZON_OFF_FOLDERS');
+        expect(done.lines.at(-1), done.lines.join('\n')).toBe('AMAZON_OFF_FOLDERS_DONE');
+        const prefix = `${dir}/`.slice(1).replaceAll('/', '_');
+        expect(archive(dir).filter(entry => entry.startsWith(prefix)).map(entry => entry.slice(prefix.length)).sort()).toEqual([
+          'etc_provider-bedrock-go-v1.json', 'opt_bedrock-budget-v1', 'var_lib_debateai-preview-bedrock-addresses', 'var_lib_debateai-preview-bedrock-halt-watch',
+          'var_lib_debateai-v3-preview_provider-bedrock-authority-v1', 'var_lib_private_debateai-preview-bedrock-addresses'].sort());
+        for (const left of ['opt/nanogpt-budget-v1', 'var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', 'etc/provider-nanogpt-go-v1.json']) expect(existsSync(join(dir, left)), left).toBe(true);
+        expect(readFileSync(join(dir, 'root/preview-archive/amazon-gate-off', `${prefix}var_lib_debateai-v3-preview_provider-bedrock-authority-v1`, 'api-key.txt'), 'utf8')).toBe('made-up\n');
+        const again = offRun(dir, 'AMAZON_OFF_FOLDERS');
+        expect(again.lines.at(-1)).toBe('AMAZON_OFF_FOLDERS_DONE');
+        expect(again.lines.some(line => line.startsWith('moved into the archive:'))).toBe(false);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The retired steps' six limit lines leave the new release's runner file (RETIRED_ENV), and one read-only check before
+// the yes (REMOVALSCHECK) holds the runner file to the new runner's own key list and reads the engine part. Both run by
+// bash on a made-up server; the key rule is the real one of this code.
+describe('the retired steps\' settings and the older grading: RETIRED_ENV and REMOVALSCHECK, run by bash on a made-up server', async () => {
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
+  const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+  const section = sectionOf(guide, '## The retired steps\' settings and the older grading: RETIRED_ENV and REMOVALSCHECK');
+  const whole = blocksOf(guide);
+  const named = (step: string) => {
+    const found = whole.filter(block => block.lines.some(line => line.startsWith(`# ${step}: `)));
+    expect(found, step).toHaveLength(1);
+    return [...found[0]!.lines];
+  };
+  const { RUNNER_ENVIRONMENT_KEYS } = await import('../../packages/register/src/runtime-environment.js');
+  const RETIRED = ['COMPOSER_MAX_ATTEMPTS', 'COMPOSER_TOKEN_CEILING', 'COMPOSER_DEADLINE_MS', 'CONFORMANCE_MAX_ATTEMPTS', 'CONFORMANCE_TOKEN_CEILING', 'CONFORMANCE_DEADLINE_MS'];
+  const HASHES = ['COMPOSER_CONTRACT_HASH', 'CONFORMANCE_CONTRACT_HASH'];
+  // Made-up values, each one distinct, so a printed value would be seen.
+  const valueOf = (key: string, index: number) => `made-up-${index * 11}-${key.length}`;
+  /** A runner file as DR1 derives it from the old release's: every key this code requires, three optional ones, and the six retired lines among them. */
+  const NEW_KEYS = [...RUNNER_ENVIRONMENT_KEYS.required, 'NODE_ENV', 'DEBATEAI_DEPLOYMENT_MODE', 'PROVIDER_DISCOVERY_TARGETS_JSON'];
+  const OLD_KEYS = [...NEW_KEYS.slice(0, 9), ...RETIRED.slice(0, 3), ...NEW_KEYS.slice(9, 14), ...RETIRED.slice(3), ...NEW_KEYS.slice(14)];
+  const fileOf = (keys: readonly string[], end = '\n') => keys.map((key, index) => `${key}=${valueOf(key, index)}`).join('\n') + end;
+  const OLD_TEXT = fileOf(OLD_KEYS);
+  const values = OLD_KEYS.map((key, index) => valueOf(key, index));
+
+  type Server = Readonly<{ dir: string; file: string; old: string; copy: string }>;
+  /** A made-up server: the env folder with the new and the old release's runner files, SB1's copy of the old one, and the staged runner folder (this code). */
+  function server(newText: string = OLD_TEXT): Server {
+    const dir = mkdtempSync(join(tmpdir(), 'guide-retired-'));
+    mkdirSync(join(dir, 'etc', 'auth-dev-v1'), { recursive: true });
+    mkdirSync(join(dir, 'S'));
+    mkdirSync(join(dir, 'crun'));
+    symlinkSync(ROOT, join(dir, 'crun', 'dialectical-engine'));
+    const file = join(dir, 'etc', 'auth-dev-v1', 'runner-rX.env'), old = join(dir, 'etc', 'auth-dev-v1', 'runner-rOLD.env'), copy = join(dir, 'S', 'runner-rOLD.env.before');
+    writeFileSync(file, newText, { mode: 0o640 });
+    writeFileSync(old, OLD_TEXT, { mode: 0o640 });
+    writeFileSync(copy, OLD_TEXT, { mode: 0o600 });
+    // writeFileSync's mode passes through the umask; on the server both release files are root's 0640 files.
+    for (const path of [file, old]) chmodSync(path, 0o640);
+    writeFileSync(join(dir, 'runner-state'), 'inactive');
+    writeFileSync(join(dir, 'active'), '48');
+    writeFileSync(join(dir, 'psql'), ['START TRANSACTION', 'engine 1 unset', 'length 1', 'older 6 0 4 2', 'COMMIT'].join('\n'));
+    return { dir, file, old, copy };
+  }
+  /** A step's own lines after the names file, run by bash on that server: stat as GNU stat answers it, systemctl, activev and psqlq answered from the server's files. */
+  function run(server: Server, name: string, names: Readonly<{ LABEL?: string; OLABEL?: string }> = {}, bin?: string) {
+    const { dir } = server;
+    const body = named(name).slice(2).map(line => line.replaceAll(NODE, process.execPath));
+    const setup = ['set -euo pipefail',
+      `E='${dir}/etc/auth-dev-v1'; S='${dir}/S'; LABEL='${names.LABEL ?? 'rX'}'; OLABEL='${names.OLABEL ?? 'rOLD'}'; CRUN='${dir}/crun'`,
+      // macOS's stat takes -f; the server's takes -c. The same question either way: mode, owner and group.
+      `if ! command stat -c %a / >/dev/null 2>&1; then stat() { if [ "$1" = -c ]; then command stat -f '%Lp %Su:%Sg' "$3"; else command stat "$@"; fi; }; fi`,
+      `systemctl() { cat '${dir}/runner-state'; }`,
+      `activev() { cat '${dir}/active'; }`,
+      `psqlq() { echo "$1" > '${dir}/psql-query'; if [ -e '${dir}/psql-fails' ]; then echo 'psql: error: connection to server failed'; return 2; fi; cat '${dir}/psql'; }`];
+    const env = bin === undefined ? process.env : { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` };
+    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8', env });
+    return { status: out.status, lines: out.stdout.trim().split('\n'), all: `${out.stdout}\n${out.stderr}` };
+  }
+  const keysOf = (text: string) => text.split('\n').filter(Boolean).map(line => line.slice(0, line.indexOf('=')));
+  const modeOf = (path: string) => statSync(path).mode & 0o777;
+  const withServer = (text: string | undefined, work: (s: Server) => void) => { const s = server(text); try { work(s); } finally { rmSync(s.dir, { recursive: true, force: true }); } };
+  const noValue = (out: { all: string }) => { for (const value of values) expect(out.all, value).not.toContain(value); };
+
+  it('the section says what goes, what stays and when each step runs; the key rule is this code\'s own', () => {
+    const headings = guide.split('\n').filter(line => line.startsWith('## '));
+    expect(headings.indexOf('## The retired steps\' settings and the older grading: RETIRED_ENV and REMOVALSCHECK'))
+      .toBe(headings.indexOf('## The Amazon Bedrock gate: removed, and the steps every upload keeps') + 1);
+    const rows = section.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When'));
+    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['RETIRED_ENV', 'REMOVALSCHECK']);
+    expect(rows.map(row => row.split('|')[1]!.trim())).toEqual(['right after BEDROCK_ENV (SB5; on the drained path, after DR1 and the steps that add lines)',
+      'right after AMAZONROWS, last before the owner\'s yes (SB6; on the drained path, the yes before DR2)']);
+    const flat = section.replace(/\s+/g, ' ');
+    for (const text of ['The old release\'s `runner-<OLD>.env` keeps them. Its runner requires all six, and every way back starts it from that file.',
+      'It refuses with `PREVIEW_ENVIRONMENT_REFUSED`, which its journal shows as a bare `PREVIEW_RUNNER_STARTUP_REFUSED`',
+      'in `acceptanceOrganCostBounds` the retired steps\' two entries leave and the judge\'s entry stays, with the same numbers',
+      'The older grading (the first version of the debate engine) is removed from the code in a later upload, not in this one.',
+      'It only reads, so it runs the same on this upload and on that one.',
+      'DR6AGAIN (it stops the new units and clears their count of starts; it changes no env file), then RETIRED_ENV (it refuses while the new runner runs or still tries to start), then REMOVALSCHECK, which must end `REMOVALSCHECK_DONE`, then DR6.'])
+      expect(flat, text).toContain(text);
+    // The key list the check uses is the launcher's own: what narrowEnvironment refuses by, from the release's own runner folder.
+    expect(read('deploy/preview-auth-dev/v1/environment.mjs')).toContain("service==='runner'?runtime.RUNNER_ENVIRONMENT_KEYS");
+    expect(read('deploy/preview-auth-dev/v1/launch-runner.mjs')).toContain("tsImport(join(engine,'packages/register/src/runtime-environment.ts'),import.meta.url)");
+    // This code knows none of the six, and still requires the two contract hash lines RETIRED_ENV keeps.
+    const known = [...RUNNER_ENVIRONMENT_KEYS.required, ...RUNNER_ENVIRONMENT_KEYS.optional];
+    for (const key of RETIRED) expect(known, key).not.toContain(key);
+    for (const key of HASHES) expect(RUNNER_ENVIRONMENT_KEYS.required, key).toContain(key);
+    // DR6AGAIN, the repair before RETIRED_ENV in the downtime, changes no env file: it only stops units and clears their counts.
+    const again = scriptOf('DR6AGAIN').lines.filter(code);
+    for (const line of again) expect(line, line).not.toMatch(/(^|[\s;&|(])(cp|mv|install|tee|sed -i)\s|\$E\/|\.env/);
+    // A launch plan holds the file's path, owner and mode, not its lines: the guide's own reason LATELINES may add a line after DR5.
+    expect(guide.replace(/\s+/g, ' ')).toContain('a launch plan holds the env file\'s path, owner and mode, not its lines, so a line can still go in');
+    // AGAINSAME's ENVAGAIN moves the copies RETIRED_ENV keeps (`runner-<LABEL>.env.before-retired`) with the files.
+    expect(scriptOf('AGAINSAME').lines.join('\n')).toContain('for F in "$S"/*-"$LABEL".env.before-*; do');
+  });
+
+  it('both are scripts of the runbook\'s form and parse; REMOVALSCHECK only reads, in one read-only transaction', () => {
+    for (const name of ['RETIRED_ENV', 'REMOVALSCHECK']) {
+      const lines = named(name);
+      expect(lines.slice(0, 2), name).toEqual(['set -euo pipefail', NAMES_LINE]);
+      expect(lines.slice(-2), name).toEqual([`echo ${name}_DONE`, 'exit 0']);
+      for (const line of lines) {
+        for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], `${name}: ${line}`).toBe(name);
+        if (line.includes('_NOT_DONE')) expect(line, `${name}: ${line}`).toMatch(/exit 1/);
+      }
+      expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status, name).toBe(0);
+    }
+    const check = named('REMOVALSCHECK');
+    for (const line of check.filter(code)) {
+      expect(line, line).not.toMatch(/(^|[\s;&|(])(cp|mv|install|chown|chmod|tee|rm)\s|systemctl (start|stop|restart|reset-failed)/);
+      expect(line.replace(/2?>\s*\/dev\/null|2>&1/g, ''), line).not.toMatch(/[^<2&]>{1,2}\s*["$\/\w]/);
+    }
+    const query = check.find(line => line.startsWith('Q=')) ?? '';
+    expect(query.startsWith('Q="START TRANSACTION READ ONLY; ')).toBe(true);
+    expect(query.endsWith(' COMMIT;"')).toBe(true);
+    expect(query).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|TRUNCATE|GRANT)\b/u);
+    // The rows and columns are the ones the code reads: the engine and length rows by version, the receipt's engine member.
+    expect(read('packages/register/src/engine-version-policy.ts')).toContain('SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2');
+    expect(read('packages/register/src/engine-version-policy.ts')).toContain('export const ENGINE_VERSION_POLICY_ROW_KEY = "engineVersionPolicy" as const;');
+    expect(read('packages/register/src/length-guidance-policy.ts')).toContain('export const LENGTH_GUIDANCE_POLICY_ROW_KEY = "lengthGuidancePolicy" as const;');
+    expect(read('packages/register/src/engine-version-policy.ts')).toContain('return policy === null || policy.enabled === false ? null : policy;');
+    expect(query).toContain('FROM core.run r WHERE NOT (r.envelope_basis ? \'engine\')');
+    // The runner file's values never reach the code: only the names are given to it.
+    expect(check.find(line => line.startsWith('NAMES='))).toBe('NAMES=$(grep -oE \'^[A-Z][A-Z0-9_]*=\' "$RF" | tr -d \'=\' || true)');
+  });
+
+  it('RETIRED_ENV takes exactly the six lines out of the new file, keeps every other line, its mode and owner and a copy; the old file stays byte for byte', () => {
+    withServer(undefined, s => {
+      const owner = statSync(s.file).uid;
+      const out = run(s, 'RETIRED_ENV');
+      expect([out.status, out.lines], out.all).toEqual([0, ['runner-rX.env: 6 retired line(s) taken out now, 0 left, the two contract hash lines kept; runner-rOLD.env: as SB1 copied it', 'RETIRED_ENV_DONE']]);
+      const after = readFileSync(s.file, 'utf8');
+      expect(after).toBe(OLD_TEXT.split('\n').filter(line => !RETIRED.some(key => line.startsWith(`${key}=`))).join('\n'));
+      expect(keysOf(after)).toEqual(NEW_KEYS);
+      for (const key of HASHES) expect(after.split('\n').filter(line => line.startsWith(`${key}=`))).toEqual(OLD_TEXT.split('\n').filter(line => line.startsWith(`${key}=`)));
+      expect([modeOf(s.file), statSync(s.file).uid]).toEqual([0o640, owner]);
+      expect(readFileSync(join(s.dir, 'S', 'runner-rX.env.before-retired'), 'utf8')).toBe(OLD_TEXT);
+      expect(modeOf(join(s.dir, 'S', 'runner-rX.env.before-retired'))).toBe(0o640);
+      expect(readFileSync(s.old, 'utf8')).toBe(OLD_TEXT);
+      expect(existsSync(`${s.file}.retired`)).toBe(false);
+      noValue(out);
+      // A second run changes nothing in the file and keeps no second copy.
+      const again = run(s, 'RETIRED_ENV');
+      expect([again.status, again.lines]).toEqual([0, ['runner-rX.env: no retired line in it, nothing to take out (nothing changed)',
+        'runner-rX.env: 0 retired line(s) taken out now, 0 left, the two contract hash lines kept; runner-rOLD.env: as SB1 copied it', 'RETIRED_ENV_DONE']]);
+      expect(readFileSync(s.file, 'utf8')).toBe(after);
+      expect(readdirSync(join(s.dir, 'S')).sort()).toEqual(['runner-rOLD.env.before', 'runner-rX.env.before-retired']);
+      expect(readFileSync(s.old, 'utf8')).toBe(OLD_TEXT);
+    });
+  });
+
+  it('RETIRED_ENV on a file whose last line is a retired one without a newline, and on a file that never held them', () => {
+    const lastRetired = fileOf([...NEW_KEYS, 'CONFORMANCE_DEADLINE_MS'], '');
+    withServer(lastRetired, s => {
+      const out = run(s, 'RETIRED_ENV');
+      expect(out.lines.at(-1), out.all).toBe('RETIRED_ENV_DONE');
+      expect(out.lines[0]).toBe('runner-rX.env: 1 retired line(s) taken out now, 0 left, the two contract hash lines kept; runner-rOLD.env: as SB1 copied it');
+      expect(keysOf(readFileSync(s.file, 'utf8'))).toEqual(NEW_KEYS);
+    });
+    // The line already gone (a later upload): done, nothing changed, no copy.
+    const clean = fileOf(NEW_KEYS);
+    withServer(clean, s => {
+      const out = run(s, 'RETIRED_ENV');
+      expect([out.status, out.lines.at(-1)]).toEqual([0, 'RETIRED_ENV_DONE']);
+      expect(out.lines[0]).toBe('runner-rX.env: no retired line in it, nothing to take out (nothing changed)');
+      expect(readFileSync(s.file, 'utf8')).toBe(clean);
+      expect(readdirSync(join(s.dir, 'S'))).toEqual(['runner-rOLD.env.before']);
+    });
+  });
+
+  it('RETIRED_ENV stops, changing nothing, in every state it must not touch', () => {
+    const twice = OLD_TEXT + 'COMPOSER_TOKEN_CEILING=made-up-2\n';
+    const noHash = fileOf(OLD_KEYS.filter(key => key !== 'CONFORMANCE_CONTRACT_HASH'));
+    const hashTwice = OLD_TEXT + 'COMPOSER_CONTRACT_HASH=made-up-3\n';
+    const cases: ReadonlyArray<readonly [string, string | undefined, (s: Server) => void, Readonly<{ LABEL?: string; OLABEL?: string }>, string]> = [
+      ['the file does not exist', undefined, s => rmSync(s.file), {}, 'RETIRED_ENV_NOT_DONE: runner-rX.env does not exist, or is a link (DR1, or SB5, first; nothing changed)'],
+      ['LABEL names the old release', undefined, () => {}, { LABEL: 'rOLD' }, 'RETIRED_ENV_NOT_DONE: LABEL names the old release (the names file is wrong; nothing changed): ask'],
+      ['a retired key twice', twice, () => {}, {}, 'RETIRED_ENV_NOT_DONE: COMPOSER_TOKEN_CEILING is in runner-rX.env 2 times (nothing changed): ask'],
+      ['a contract hash key twice', hashTwice, () => {}, {}, 'RETIRED_ENV_NOT_DONE: COMPOSER_CONTRACT_HASH is in runner-rX.env 2 times (nothing changed): ask'],
+      ['a contract hash key missing', noHash, () => {}, {}, 'RETIRED_ENV_NOT_DONE: CONFORMANCE_CONTRACT_HASH is not in runner-rX.env (it stays, and the new runner requires it; nothing changed): ask'],
+      ['the old file moved since SB1', undefined, s => writeFileSync(s.old, `${OLD_TEXT}PRIVATE_COPY_OFFERED=false\n`), {}, 'RETIRED_ENV_NOT_DONE: runner-rOLD.env is not SB1\'s copy, or the copy is missing (the way back starts the old release from it; nothing changed): ask'],
+      ['SB1\'s copy missing', undefined, s => rmSync(s.copy), {}, 'RETIRED_ENV_NOT_DONE: runner-rOLD.env is not SB1\'s copy, or the copy is missing (the way back starts the old release from it; nothing changed): ask'],
+      ['the new runner tries to start', undefined, s => writeFileSync(join(s.dir, 'runner-state'), 'activating'), {}, 'RETIRED_ENV_NOT_DONE: the new runner runs or still tries to start (on the drained path: DR6AGAIN first, then RETIRED_ENV again; nothing changed)'],
+      ['the names file set no LABEL', undefined, () => {}, { LABEL: '' }, 'RETIRED_ENV_NOT_DONE: the names file did not set LABEL, OLABEL, E and S (nothing changed): ask']
+    ];
+    for (const [state, text, change, names, last] of cases) {
+      withServer(text, s => {
+        change(s);
+        const before = existsSync(s.file) ? readFileSync(s.file, 'utf8') : null, old = readFileSync(s.old, 'utf8');
+        const out = run(s, 'RETIRED_ENV', names);
+        expect([out.status, out.lines.at(-1)], `${state}: ${out.all}`).toEqual([1, last]);
+        expect(existsSync(s.file) ? readFileSync(s.file, 'utf8') : null, state).toBe(before);
+        expect(readFileSync(s.old, 'utf8'), state).toBe(old);
+        expect(readdirSync(join(s.dir, 'S')).filter(name => name.includes('before-retired')), state).toEqual([]);
+        noValue(out);
+      });
+    }
+    // A file grep reads as binary: the draft is not the file less six lines, so the file stays as it was.
+    const binary = `${OLD_TEXT}JUDGE_NOTE=a\u0000b\n`;
+    withServer(binary, s => {
+      const out = run(s, 'RETIRED_ENV');
+      expect(out.status, out.all).toBe(1);
+      expect(out.lines.at(-1)).toMatch(/^RETIRED_ENV_NOT_DONE: (another line of runner-rX\.env would change|the draft still holds a retired line|the draft is not the file without its retired lines|the draft could not be written) \(.*runner-rX\.env\.retired is only a draft; the file did not change\): ask$/u);
+      expect(readFileSync(s.file, 'utf8')).toBe(binary);
+    });
+  });
+
+  it('RETIRED_ENV stops, the file as it was, when a write fails or is cut short: the copy, the draft, or the move', () => {
+    const which = (tool: string) => spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    /** A stand-in for one command, first on PATH: `when` picks the call it spoils, `body` is what it does then; any other call goes to the real command. */
+    const standIn = (s: Server, tool: string, when: string, body: string) => {
+      const bin = join(s.dir, 'bin');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, tool), `#!/bin/bash\nREAL='${which(tool)}'\nif ${when}; then ${body}; fi\nexec "$REAL" "$@"\n`, { mode: 0o755 });
+      return bin;
+    };
+    // grep -v writes the draft 9 bytes short (inside its last line), then exits 2 as on a full disk, or 0 as a silent short write.
+    const shortGrep = (exit: number) => `out=$("$REAL" "$@"; printf x); out=\${out%x}; printf '%s' "\${out%?????????}"; exit ${exit}`;
+    const cases: ReadonlyArray<readonly [string, string, string, string, RegExp]> = [
+      ['the draft cut short, grep exits 2', 'grep', '[ "$1" = -vE ]', shortGrep(2), /^RETIRED_ENV_NOT_DONE: the draft could not be written \(.*runner-rX\.env\.retired is only a draft; the file did not change\): ask$/u],
+      ['the draft cut short, grep exits 0', 'grep', '[ "$1" = -vE ]', shortGrep(0), /^RETIRED_ENV_NOT_DONE: the draft is not the file without its retired lines \(.*runner-rX\.env\.retired is only a draft; the file did not change\): ask$/u],
+      ['the copy fails', 'cp', '[ "\${3%.before-retired}" != "$3" ]', 'exit 1', /^RETIRED_ENV_NOT_DONE: the copy .*runner-rX\.env\.before-retired could not be made \(the file did not change\): ask$/u],
+      ['the draft cannot be made', 'cp', '[ "\${3%.retired}" != "$3" ] && [ "\${3%.before-retired}" = "$3" ]', 'exit 1', /^RETIRED_ENV_NOT_DONE: the draft .*runner-rX\.env\.retired could not be made \(the file did not change\): ask$/u],
+      ['the move fails', 'mv', 'true', 'exit 1', /^RETIRED_ENV_NOT_DONE: the draft could not take the file's place \(runner-rX\.env is as before; the draft is .*runner-rX\.env\.retired\): ask$/u]
+    ];
+    for (const [state, tool, when, body, last] of cases) {
+      withServer(undefined, s => {
+        const out = run(s, 'RETIRED_ENV', {}, standIn(s, tool, when, body));
+        expect([out.status, out.lines.at(-1)], `${state}: ${out.all}`).toEqual([1, expect.stringMatching(last)]);
+        expect(out.lines, state).not.toContain('RETIRED_ENV_DONE');
+        expect(readFileSync(s.file, 'utf8'), state).toBe(OLD_TEXT);
+        expect(readFileSync(s.old, 'utf8'), state).toBe(OLD_TEXT);
+        // On a healthy disk the same server then finishes.
+        expect(run(s, 'RETIRED_ENV').lines.at(-1), state).toBe('RETIRED_ENV_DONE');
+        expect(keysOf(readFileSync(s.file, 'utf8')), state).toEqual(NEW_KEYS);
+      });
+    }
+  });
+
+  it('REMOVALSCHECK, with the real key list of this code: done on the file RETIRED_ENV leaves, and on the live site as read; never a value', () => {
+    withServer(undefined, s => {
+      // Before RETIRED_ENV: the six lines are named (names only), and the yes waits.
+      const early = run(s, 'REMOVALSCHECK');
+      expect(early.status, early.all).toBe(1);
+      expect(early.lines[0]).toBe(`runner-rX.env: ${OLD_KEYS.length} keys; keys this release does not know: ${OLD_KEYS.filter(key => RETIRED.includes(key)).join(' ')}; keys it requires that are missing: none; keys named twice: none; lines not of the form KEY=value: 0`);
+      expect(early.lines).toContain(`BAD (retired-lines): runner-rX.env still holds retired lines (${OLD_KEYS.filter(key => RETIRED.includes(key)).join(' ')}): run RETIRED_ENV, then REMOVALSCHECK again`);
+      expect(early.lines.at(-1)).toBe('REMOVALSCHECK_NOT_DONE: retired-lines (the BAD lines above say what to do); this check changed nothing: no yes');
+      noValue(early);
+      expect(readFileSync(s.file, 'utf8')).toBe(OLD_TEXT);
+      expect(run(s, 'RETIRED_ENV').lines.at(-1)).toBe('RETIRED_ENV_DONE');
+      const done = run(s, 'REMOVALSCHECK');
+      expect([done.status, done.lines], done.all).toEqual([0, [
+        `runner-rX.env: ${NEW_KEYS.length} keys; keys this release does not know: none; keys it requires that are missing: none; keys named twice: none; lines not of the form KEY=value: 0`,
+        'settings version new debates use: 48; its engine row: in force; its length row: there',
+        'debates of the older grading (no engine member in their receipt): 6; waiting or running: 0; failed: 4 and done: 2 (for the record only)',
+        'REMOVALSCHECK_DONE']]);
+      noValue(done);
+      // The query names the version read by activev, and nothing of the file.
+      expect(readFileSync(join(s.dir, 'psql-query'), 'utf8')).toContain('WHERE register_version = 48 AND row_key = \'engineVersionPolicy\'');
+      // More failed debates of the older grading decide nothing.
+      writeFileSync(join(s.dir, 'psql'), ['START TRANSACTION', 'engine 1 true', 'length 1', 'older 7 0 5 2', 'COMMIT'].join('\n'));
+      expect(run(s, 'REMOVALSCHECK').lines.at(-1)).toBe('REMOVALSCHECK_DONE');
+    });
+  });
+
+  it('REMOVALSCHECK stops on a key the launcher would refuse, a required key missing, a key twice or a line it cannot read, naming keys only', () => {
+    const clean = NEW_KEYS;
+    const cases: ReadonlyArray<readonly [string, string, string]> = [
+      ['a leftover unknown key', fileOf([...clean, 'BEDROCK_LEFTOVER']), 'BAD (env-keys): runner-rX.env names keys this release does not know (BEDROCK_LEFTOVER): its launcher would refuse the start: ask'],
+      ['a required key missing', fileOf(clean.filter(key => key !== 'JUDGE_DEADLINE_MS')), 'BAD (env-keys): runner-rX.env lacks keys this release requires (JUDGE_DEADLINE_MS): ask'],
+      ['a contract hash key missing', fileOf(clean.filter(key => key !== 'COMPOSER_CONTRACT_HASH')), 'BAD (env-keys): runner-rX.env lacks keys this release requires (COMPOSER_CONTRACT_HASH): ask'],
+      ['a key twice', `${fileOf(clean)}MAX_RECOMPOSE=made-up-4\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line not of the form KEY=value: ask'],
+      ['a line it cannot read', `${fileOf(clean)}# a note\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line not of the form KEY=value: ask'],
+      ['an empty value', `${fileOf(clean)}VLLM_MODEL=\n`, 'BAD (env-keys): runner-rX.env names a key twice, or holds a line not of the form KEY=value: ask']
+    ];
+    for (const [state, text, bad] of cases) {
+      withServer(text, s => {
+        const out = run(s, 'REMOVALSCHECK');
+        expect(out.status, `${state}: ${out.all}`).toBe(1);
+        expect(out.lines, state).toContain(bad);
+        expect(out.lines.at(-1), state).toBe('REMOVALSCHECK_NOT_DONE: env-keys (the BAD lines above say what to do); this check changed nothing: no yes');
+        expect(readFileSync(s.file, 'utf8'), state).toBe(text);
+        noValue(out);
+      });
+    }
+    withServer(`${fileOf(clean)}MAX_RECOMPOSE=made-up-4\n`, s => expect(run(s, 'REMOVALSCHECK').lines[0]).toContain('keys named twice: MAX_RECOMPOSE; lines not of the form KEY=value: 0'));
+    withServer(`${fileOf(clean)}# a note\n`, s => expect(run(s, 'REMOVALSCHECK').lines[0]).toContain('keys named twice: none; lines not of the form KEY=value: 1'));
+  });
+
+  it('REMOVALSCHECK\'s engine part: no engine row in force, no length row, an open debate of the older grading, or anything unread ends NOT_DONE', () => {
+    const clean = fileOf(NEW_KEYS);
+    const answers: ReadonlyArray<readonly [string, readonly string[], string, string]> = [
+      ['the engine row switched off', ['engine 1 false', 'length 1', 'older 6 0 4 2'], 'settings version new debates use: 48; its engine row: switched off (enabled false); its length row: there', 'BAD (engine): version 48 has no engine row in force: ask'],
+      ['no engine row', ['engine 0 unset', 'length 1', 'older 6 0 4 2'], 'settings version new debates use: 48; its engine row: MISSING; its length row: there', 'BAD (engine): version 48 has no engine row in force: ask'],
+      ['an engine row with another enabled value', ['engine 1 maybe', 'length 1', 'older 6 0 4 2'], 'settings version new debates use: 48; its engine row: NOT in force; its length row: there', 'BAD (engine): version 48 has no engine row in force: ask'],
+      ['no length row', ['engine 1 unset', 'length 0', 'older 6 0 4 2'], 'settings version new debates use: 48; its engine row: in force; its length row: MISSING', 'BAD (engine): version 48 has no length row: ask'],
+      ['an open debate of the older grading', ['engine 1 unset', 'length 1', 'older 6 1 4 1'], 'debates of the older grading (no engine member in their receipt): 6; waiting or running: 1; failed: 4 and done: 1 (for the record only)', 'BAD (older-debates): 1 debate(s) of the older grading wait or run: ask']
+    ];
+    for (const [state, rows, line, bad] of answers) {
+      withServer(clean, s => {
+        writeFileSync(join(s.dir, 'psql'), ['START TRANSACTION', ...rows, 'COMMIT'].join('\n'));
+        const out = run(s, 'REMOVALSCHECK');
+        expect(out.status, `${state}: ${out.all}`).toBe(1);
+        expect(out.lines, state).toContain(line);
+        expect(out.lines, state).toContain(bad);
+        expect(out.lines.at(-1), state).toMatch(/^REMOVALSCHECK_NOT_DONE: (engine|older-debates) \(the BAD lines above say what to do\); this check changed nothing: no yes$/u);
+      });
+    }
+    const unread: ReadonlyArray<readonly [string, (s: Server) => void, string]> = [
+      ['a psql error', s => writeFileSync(join(s.dir, 'psql-fails'), ''), 'REMOVALSCHECK_NOT_DONE: the register or the debates could not be read (above): ask'],
+      ['0 rows (the command tags only)', s => writeFileSync(join(s.dir, 'psql'), 'START TRANSACTION\nCOMMIT'), 'REMOVALSCHECK_NOT_DONE: the answer is not the three lines this check reads (above): ask'],
+      ['a line twice', s => writeFileSync(join(s.dir, 'psql'), ['START TRANSACTION', 'engine 1 unset', 'engine 1 unset', 'length 1', 'older 6 0 4 2', 'COMMIT'].join('\n')), 'REMOVALSCHECK_NOT_DONE: the answer is not the three lines this check reads (above): ask'],
+      ['a count that is not a number', s => writeFileSync(join(s.dir, 'psql'), ['START TRANSACTION', 'engine 1 unset', 'length 1', 'older 6 x 4 2', 'COMMIT'].join('\n')), 'REMOVALSCHECK_NOT_DONE: the answer is not the three lines this check reads (above): ask'],
+      ['the active version unread', s => writeFileSync(join(s.dir, 'active'), ''), 'REMOVALSCHECK_NOT_DONE: the settings version new debates use is unread (settings-version.mjs status): ask'],
+      ['the active version not a number', s => writeFileSync(join(s.dir, 'active'), '48; SELECT 1'), 'REMOVALSCHECK_NOT_DONE: the settings version new debates use is unread (settings-version.mjs status): ask'],
+      ['the runner file missing', s => rmSync(s.file), 'REMOVALSCHECK_NOT_DONE: runner-rX.env does not exist, or is a link (DR1, or SB5, first)'],
+      ['the runner folder not staged', s => { rmSync(join(s.dir, 'crun', 'dialectical-engine')); mkdirSync(join(s.dir, 'crun', 'dialectical-engine')); }, `REMOVALSCHECK_NOT_DONE: the new runner's folder ${'<dir>'}/crun is not staged: ask`],
+      ['the runner\'s code does not load', s => {
+        const engine = join(s.dir, 'crun', 'dialectical-engine');
+        rmSync(engine); mkdirSync(join(engine, 'packages', 'register', 'src'), { recursive: true }); mkdirSync(join(engine, 'node_modules', 'tsx', 'dist'), { recursive: true });
+        writeFileSync(join(engine, 'packages', 'register', 'src', 'runtime-environment.ts'), 'throw new Error("MADE_UP_LOAD_FAILURE");\n');
+        writeFileSync(join(engine, 'node_modules', 'tsx', 'dist', 'loader.mjs'), '');
+      }, 'REMOVALSCHECK_NOT_DONE: the new runner\'s code did not read its key list (above): ask']
+    ];
+    for (const [state, change, last] of unread) {
+      withServer(clean, s => {
+        change(s);
+        const out = run(s, 'REMOVALSCHECK');
+        expect([out.status, out.lines.at(-1)], `${state}: ${out.all}`).toEqual([1, last.replace('<dir>', s.dir)]);
+      });
+    }
+    withServer(clean, s => expect(run(s, 'REMOVALSCHECK', { LABEL: 'rOLD' }).lines.at(-1)).toBe('REMOVALSCHECK_NOT_DONE: LABEL names the old release (the names file is wrong): ask'));
+  });
+
+  it('every place in both guides that lists the steps after DR1 or what the yes needs names RETIRED_ENV and REMOVALSCHECK', () => {
+    const flatGuide = guide.replace(/\s+/g, ' '), flatSite = site.replace(/\s+/g, ' ');
+    for (const text of ['Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.',
+      'then BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV (on the upload that brings the OpenAI gate), SB5d (when NETOPIA\'s logo id is first set or changes)',
+      'PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK',
+      'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`, and says so.',
+      'then BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV on the upload that brings the OpenAI gate, and SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK',
+      'It only reads, and it runs right before GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK',
+      'again: DR1, then FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV and SB5d as this upload needs them.',
+      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.'])
+      expect(flatGuide, text).toContain(text);
+    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2"');
+    expect(drained).toContain('ENVAGAIN=\'\'                                               # yes: the three new env files are made again too (DR1, FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV, SB5d); else empty');
+    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.',
+      '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`;',
+      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2 |',
+      'and PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK, which read the new files',
+      'BEDROCK_ENV after DR1 and the proof and fence steps, then RETIRED_ENV, and GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK before your yes)'])
+      expect(flatSite, text).toContain(text);
+    // Every order of the steps after DR1 that names BEDROCK_ENV with FENCEDIR or SB5d names RETIRED_ENV too.
+    let orders = 0;
+    for (const [name, text] of [['release guide', guide], ['MAIN-SITE.md', site]] as const) {
+      for (const part of text.replace(/\s+/g, ' ').split(/[.;](?=\s|$)/u)) {
+        if (!/\bBEDROCK_ENV\b/u.test(part) || !/\b(FENCEDIR|SB5d)\b/u.test(part)) continue;
+        orders += 1;
+        expect(part, `${name}: ${part}`).toMatch(/\bRETIRED_ENV\b/u);
+      }
+    }
+    expect(orders).toBeGreaterThanOrEqual(5);
+    // OPENAI_ENV comes right after RETIRED_ENV everywhere: no text puts it right after BEDROCK_ENV, and a sentence that
+    // names both names RETIRED_ENV first, or says OPENAI_ENV comes after it.
+    for (const [name, text] of [['release guide', guide], ['MAIN-SITE.md', site], ['README-openai.md', read('deploy/preview-gate/v3/README-openai.md')]] as const) {
+      const flat = text.replace(/\s+/g, ' ');
+      expect(flat, name).not.toMatch(/OPENAI_ENV\)?,? right after BEDROCK_ENV/u);
+      for (const part of flat.split(/[.;](?=\s|$)/u)) {
+        if (!/\bOPENAI_ENV\b/u.test(part) || !/\bRETIRED_ENV\b/u.test(part)) continue;
+        const after = /\bOPENAI_ENV\b[^.;]*\bafter (BEDROCK_ENV and )?RETIRED_ENV\b/u.test(part);
+        expect(after || part.indexOf('RETIRED_ENV') < part.indexOf('OPENAI_ENV'), `${name}: ${part}`).toBe(true);
+      }
+    }
+    // The owner's steps, in order: 11 BEDROCK_ENV, 11a RETIRED_ENV, 12 SB5d; 16 GATELIVE, 16a AMAZONROWS, 16b REMOVALSCHECK, 17 the yes.
+    const order = ['**11. BEDROCK_ENV**', '**11a. RETIRED_ENV**', '**11b. OPENAI_ENV**', '**12. SB5d', '**16. GATELIVE**', '**16a. AMAZONROWS**', '**16b. REMOVALSCHECK**', '**17. Your yes before DR2.**'].map(mark => site.indexOf(mark));
+    expect(order.every(at => at > 0), String(order)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // The repair of a skipped RETIRED_ENV, in the owner's stage table, the repair map and the named codes, and in the release guide.
+    expect(site).toContain('| a bare `PREVIEW_RUNNER_STARTUP_REFUSED`, on the upload that removes the retired steps\' settings | first the six retired lines (`COMPOSER_*`, `CONFORMANCE_*`) still in the new runner file: RETIRED_ENV did not run | DR6AGAIN, then RETIRED_ENV, then REMOVALSCHECK (it must end `REMOVALSCHECK_DONE`), then DR6; when RETIRED_ENV says `no retired line in it`, or REMOVALSCHECK names anything else: ask |');
+    expect(site.indexOf('| a bare `PREVIEW_RUNNER_STARTUP_REFUSED`, on the upload that removes')).toBeLessThan(site.indexOf('| a bare `PREVIEW_API_STARTUP_REFUSED` with no stage line'));
+    expect(site).toContain('| DR6, a service did not start | the three journals and the stage table (step 23) | DR6AGAIN first, then LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK, as the stage table says (or none) | DR6 |');
+    const named10 = site.split('\n').find(line => line.startsWith('| bare `PREVIEW_RUNNER_STARTUP_REFUSED` |'))!;
+    expect(named10).toContain('RETIRED_ENV did not run | in an upload: the stage table of part 2 (DR6): DR6AGAIN, then RETIRED_ENV, then REMOVALSCHECK (it must end `REMOVALSCHECK_DONE`), then DR6;');
+    // After a refused DR6, DR6AGAIN's own last line, its prose, the order table and "When DR6 stops" name the third fix too.
+    expect(scriptOf('DR6AGAIN').lines).toContain('echo "now fix the cause (LATELINES, FENCEDIR, or RETIRED_ENV then REMOVALSCHECK, as the stage table names them), then run DR6 again (the old release stays CURRENT; the site stays down)"');
+    for (const text of ['Then the cause is fixed (LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK when MAIN-SITE.md\'s stage table names them), then DR6 runs again.',
+      '(LATELINES for a missing proof or fence line; FENCEDIR for the fence folder; RETIRED_ENV, then REMOVALSCHECK, for the retired steps\' lines in the new runner file), then DR6 again.'])
+      expect(flatGuide, text).toContain(text);
+    // SB3 and the watch line: what to compare with on any upload, the 2 November rows kept as that upload's.
+    for (const text of ['Set `STARTSTEP=\'yes\'` at the top of SB3 only on the upload that switches the step before Start on (your choice; SHAPEON ran for it in the preparation); otherwise leave it empty.',
+      'The watch line must name exactly the rows SB3\'s `watched row …` lines named, and each must change only as the release guide\'s "The watched rows, in words" says for the upload from the running release, or as your own choices make it (`STARTSTEP`, `NEWNUM`, `LIMITS`). When neither names a watched row, the watch line is `WATCH_LIST_ABSENT`.',
+      'On the upload that switched the step before Start on (from the release of 2 November), it was `STOP: admissionPolicy billingPolicy debateShapePolicy`'])
+      expect(flatSite, text).toContain(text);
+    expect(flatSite).not.toContain('On this upload the watch line must be');
+    // The step before Start is a choice of one upload: the opening, SHAPEON, POTS, STEPCHECK, the test debate and STEPPROOF say so.
+    for (const text of ['**The step before Start: only on the upload that switches it on (your choice).** SHAPEON in the preparation (1.8, step 8) tells you where it stands',
+      'On any other upload leave `STARTSTEP` empty, move SHAPEON\'s `shape-on.json` aside if it ran, and read this paragraph, POTS\'s four calls and step 26\'s card as not this upload\'s. On that upload: from DR6 on,',
+      'Step 6 says what the watch line must show.',
+      'Only when the upload switches the step before Start on (your choice); it reads the live settings version\'s debate-shape row',
+      'On another upload, skip it (`carries startStep already` is then no stop).',
+      'Only on the upload that switches the step before Start on, with SHAPEON; on another upload, skip it.',
+      'When the step is off and you did not switch it on in this upload, skip STEPCHECK and STEPPROOF (step 28); step 26\'s debate still serves SB13b, without the card.',
+      'When the step is on, the card **What we\'ll look into** (Ce vom cerceta) must appear',
+      '**28. STEPPROOF** (same section as STEPCHECK), only when the step is on (step 24 says when to skip it)',
+      'with `GATE_ROWS_N1` and `LIFECYCLE_FILES` as the only names (without piece 1, only `LIFECYCLE_FILES`; then `GRR` stays empty).'])
+      expect(flatSite, text).toContain(text);
+    for (const gone of ['**The step before Start is switched on in this upload.**', 'This release\'s own code moves two more watched rows', 'in this upload the Terms 1.0 and the Privacy Policy 1.0'])
+      expect(flatSite, gone).not.toContain(gone);
+    expect(flatGuide).toContain('Those three, changed in exactly that way, were expected on that upload (from the release of 2 November).');
+    expect(flatGuide).toContain('Another change in the same upload that moves a watched row names it here, with how it changes.');
+    // What the env part counts is said as narrowly as it reads.
+    expect(flatGuide).toContain('how many lines are not of the form `KEY=value` (a comment, a line with no key, an empty value). The launcher also refuses a few values this check does not read');
+    // The runner's own guide no longer keeps nine bounds, and no file under deploy/ names a retired line but the guides that take it out.
+    const runnerGuide = read('deploy/preview-auth-dev/v1/README.md');
+    expect(runnerGuide).not.toContain('the nine `JUDGE_*`/`COMPOSER_*`/`CONFORMANCE_*` bounds');
+    expect(runnerGuide).toContain('the three `JUDGE_*` bounds (`JUDGE_MAX_ATTEMPTS`, `JUDGE_TOKEN_CEILING`, `JUDGE_DEADLINE_MS`;');
+    expect(read('deploy/vps/env/runner.env.example')).not.toMatch(/^(COMPOSER|CONFORMANCE)_(MAX_ATTEMPTS|TOKEN_CEILING|DEADLINE_MS)=/mu);
+  });
+
+  it('the expected changed rows of the upload from r48 name the organ bounds row, in words, as this code builds it', async () => {
+    const flat = guide.replace(/\s+/g, ' ');
+    expect(flat).toContain('changed `acceptanceOrganCostBounds` (the retired steps\' two entries, `COMPOSER` and `CONFORMANCE`, leave; the judge\'s entry, `JUDGE`, stays with the same numbers), `configuredProviderSet` and `providerFamilyMap` (Amazon\'s Luna leaves both, and OpenAI\'s Luna, `preview:gpt-6-luna-openai`, comes into both), `engineContractHash` and `serveContractHash` (new seals); added none.');
+    expect(flat).toContain('With LINEUPOPENAI\'s file in `LINEUP`, which that upload needs, `previewLineUpPolicy` changes too');
+    expect(flat).toContain('None of these is on A9\'s watch list, so with `NEWNUM`, `LIMITS` and `STARTSTEP` empty the watch line is `WATCH_LIST_ABSENT`.');
+    // None of the seven rows is on A9's watch list, and the owner's steps 5 and 6 name the same rows and the same watch line.
+    const watch = JSON.parse(/jq -r '(\[[^\]]*\]) as \$w \| \[\.delta/u.exec(guide)![1]!) as string[];
+    const rows = ['acceptanceOrganCostBounds', 'configuredProviderSet', 'engineContractHash', 'nodeRuntimeVersion', 'previewLineUpPolicy', 'providerFamilyMap', 'serveContractHash'];
+    expect(watch).toContain('debateShapePolicy');
+    for (const row of rows) expect(watch, row).not.toContain(row);
+    const flatSite = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ');
+    expect(flatSite).toContain(`\`changedKeys\` is ${rows.slice(0, -1).map(row => `\`${row}\``).join(', ')} and \`${rows.at(-1)}\`, \`addedKeys\` is empty`);
+    expect(flatSite).toContain('On the upload that brings the OpenAI gate, none of its changed rows (step 5) is on the watch list, so with `NEWNUM` and `LIMITS` empty the watch line is `WATCH_LIST_ABSENT`.');
+    expect(flat).toContain('SB3\'s `changedKeys` and `addedKeys` must be the same rows, plus `nodeRuntimeVersion` among the changed ones (its source reference only)');
+    // The row this code publishes holds the judge's entry alone.
+    const { DEVELOPMENT_ORGAN_COST_BOUNDS } = await import('../../apps/runner/src/dev-deployment-register.js');
+    expect(Object.keys(DEVELOPMENT_ORGAN_COST_BOUNDS.organs)).toEqual(['JUDGE']);
   });
 });
 
@@ -2307,12 +3149,53 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
   it('the order before the yes, and how the downtime steps run, are written down', () => {
     const flat = drained.replace(/\s+/g, ' ');
     for (const text of ['FENCEDIR (H11 step 1: the fence folder and its drop-in), SB5c (the proof copies and lines), H11 step 2 (the fence line)',
-      'PRECHECK (below), GATEREADY and GATELIVE', 'run as MAIN-SITE.md\'s detached run ("How to run a server step")',
-      'Never paste a downtime step a second time without reading its log first.', 'It comes after `PRECHECK_DONE`, `GATEREADY_DONE` (on the upload that brings the Amazon gate) and `GATELIVE_DONE`'])
+      'PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK', 'run as MAIN-SITE.md\'s detached run ("How to run a server step")',
+      'Never paste a downtime step a second time without reading its log first.', 'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`',
+      'then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK ("The order before the yes", above)',
+      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`'])
       expect(flat, text).toContain(text);
+    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2"');
+    // Every place in either guide that lists the checks before the yes names AMAZONROWS and REMOVALSCHECK too, whether
+    // it writes them as `_DONE` lines or as bare names: a sentence (up to a full stop or a semicolon) that names two of
+    // PRECHECK, GATEREADY, GATELIVE and AMAZONROWS, or AMAZONROWS_DONE, is such a list. The few sentences that only
+    // compare two checks, or tell what one of them reads, are named here one by one.
+    const NOT_LISTS = Object.freeze([
+      '**Right after GATEREADY: GATELIVE.** GATEREADY reads files and each gate\'s state on disk',
+      'The steps every upload keeps (LUNAROW, GATES4, BEDROCK_ENV, GATEREADY, GATELIVE) carry the NanoGPT gate as one of the gates',
+      'GATES4, GATEREADY and GATELIVE read the other gates',
+      // Which checks leave out a gate with a switch of its own (its boot drop-in out): no list of the checks before the yes.
+      'GATES4, GATEREADY and GATELIVE then print `<gate>: skipped by its own switch',
+      'the release check, a settings activation and the switch leave the OpenAI gate out',
+      'GATES4, GATEREADY, GATELIVE and `gatesok` (PWOFF1, OPENCHECK) too',
+      'the tools skip the NanoGPT gate (its boot drop-in is out',
+      'GATELIVE** (the release guide\'s Amazon section, right after GATEREADY)',
+      'AMAZONROWS** (the release guide\'s Amazon section, right after GATELIVE'
+    ]);
+    const CHECKS = ['PRECHECK', 'GATEREADY', 'GATELIVE', 'AMAZONROWS'];
+    let lists = 0;
+    for (const [name, text] of [['release guide', guide], ['MAIN-SITE.md', read('deploy/preview-auth-dev/v1/MAIN-SITE.md')]] as const) {
+      for (const part of text.replace(/\s+/g, ' ').split(/[.;](?=\s|$)/u)) {
+        const named = CHECKS.filter(check => new RegExp(`\\b${check}(_DONE)?\\b`, 'u').test(part));
+        if (part.includes('`AMAZONROWS_DONE`') && /\byes\b|`GATELIVE_DONE`/u.test(part)) expect(part, `${name}: ${part}`).toContain('`REMOVALSCHECK_DONE`');
+        // A yes given "after" one check's _DONE line, even one named alone, names the last two the yes needs.
+        if (/\byes\b/u.test(part) && /\bafter\b/u.test(part) && /\b(PRECHECK|GATEREADY|GATELIVE|AMAZONROWS|REMOVALSCHECK)_DONE\b/u.test(part) && !/_NOT_DONE/u.test(part)) {
+          expect(part, `${name}: ${part}`).toMatch(/\bAMAZONROWS_DONE\b/u);
+          expect(part, `${name}: ${part}`).toMatch(/\bREMOVALSCHECK_DONE\b/u);
+        }
+        if (named.length < 2 || /_NOT_DONE/u.test(part) || NOT_LISTS.some(text => part.includes(text))) continue;
+        lists += 1;
+        expect(part, `${name}: ${part}`).toMatch(/AMAZONROWS/u);
+        expect(part, `${name}: ${part}`).toMatch(/REMOVALSCHECK/u);
+      }
+    }
+    expect(lists).toBeGreaterThanOrEqual(15);
+    const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ');
+    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`', '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`;',
+      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2 |'])
+      expect(site, text).toContain(text);
     // The order table names the repair of each downtime step.
     const rows = drained.split('\n').filter(line => /^\| (DR[2-6]|SWAP) \|/.test(line)).map(line => line.split('|')[5]!.trim());
-    expect(rows).toEqual(['–', 'DBBACK', 'DR4AGAIN (only the cases DR4 names)', 'SWAP again', 'DR5RESUME', 'DR6AGAIN first, then LATELINES or FENCEDIR when the journal names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL']);
+    expect(rows).toEqual(['–', 'DBBACK', 'DR4AGAIN (only the cases DR4 names)', 'SWAP again', 'DR5RESUME', 'DR6AGAIN first, then LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK, as MAIN-SITE.md\'s stage table names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL']);
     // The long staging steps run as the detached run too: a background job ends with the ssh window.
     expect(guide.replace(/\s+/g, ' ')).toContain('Long steps (A3, A4, A6, A7) run as MAIN-SITE.md\'s detached run ("How to run a server step"), like every downtime step');
     expect(guide).not.toContain('nohup bash "$S/jobs/');
@@ -2825,7 +3708,7 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
   const START_VALUES = shape.debateShapeStartStepStartValues();
 
   it('sits between the Amazon section and the transition (the step list above is unchanged), and its four steps are scripts of the runbook\'s form', async () => {
-    expect(guide.indexOf(`\n${START}\n`)).toBeGreaterThan(guide.indexOf('\n## The Amazon Bedrock gate: the upload that brings it\n'));
+    expect(guide.indexOf(`\n${START}\n`)).toBeGreaterThan(guide.indexOf('\n## The Amazon Bedrock gate: removed, and the steps every upload keeps\n'));
     expect(guide.indexOf(`\n${START}\n`)).toBeLessThan(guide.indexOf(`\n${TRANSITION}\n`));
     for (const name of ['SHAPEON', 'POTS', 'STEPCHECK', 'STEPPROOF']) {
       const lines = named(name);
@@ -3226,7 +4109,7 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
   const { assertPreviewLineUpSeatable, parsePreviewLineUp } = await import('../../packages/providers/src/preview-line-up.js');
   // The server's addresses before this upload (no later ref), and after DS1017_ENV: every reviewed ref, in register order.
   const OLD_ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => !PREVIEW_LATER_PROVIDER_REFS.includes(ref)).map(ref => previewTargetJsonRow(ref));
-  const NEW_ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.map(ref => previewTargetJsonRow(ref));
+  const NEW_ROWS = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== 'preview:gpt-6-luna-openai').map(ref => previewTargetJsonRow(ref));
   const targetsOf = (text: string) => JSON.parse(/^PROVIDER_DISCOVERY_TARGETS_JSON=(.*)$/m.exec(text)![1]!) as unknown[];
   /** The start check GATEREADY runs with the release's own code: how many addresses it accepts, or why it refuses. */
   const startCheck = (rows: unknown[]) => {
@@ -3264,12 +4147,13 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
 
   it('the section says where each step comes, and its scripts are of the runbook\'s form and parse', () => {
     const rows = section.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When') && !line.startsWith('| Gate'));
-    expect(rows.filter(row => !row.startsWith('| DeepInfra') && !row.startsWith('| Anthropic') && !row.startsWith('| Perplexity') && !row.startsWith('| Amazon') && !row.startsWith('| NanoGPT'))
+    expect(rows.filter(row => !row.startsWith('| DeepInfra') && !row.startsWith('| Anthropic') && !row.startsWith('| Perplexity') && !row.startsWith('| NanoGPT') && !row.startsWith('| OpenAI'))
       .map(row => row.split('|')[1]!.trim())).toEqual(['after A7, before SB2', 'right after that, before SB2', 'before SB2, on the server', 'before SB2, on the Mac', 'SB1b', 'SB3',
       'right after SB5 (on the drained path, DR1)', 'right before the owner\'s yes', 'after SB14, on the owner\'s yes']);
-    // The gate table names all five installed gates, the NanoGPT gate included, with the folders GATES4 reads.
-    for (const gate of ['nanogpt-budget-v1', 'provider-nanogpt-go-v1.json', 'provider-nanogpt-authority-v1', 'debateai-preview-nanogpt-budget.service', 'bedrock-budget-v1', 'deepinfra-budget-v3'])
+    // The gate table names all four installed gates, the NanoGPT gate included, with the folders GATES4 reads, and not the removed Amazon gate.
+    for (const gate of ['nanogpt-budget-v1', 'provider-nanogpt-go-v1.json', 'provider-nanogpt-authority-v1', 'debateai-preview-nanogpt-budget.service', 'deepinfra-budget-v3'])
       expect(section, gate).toContain(gate);
+    expect(section).not.toContain('bedrock-budget-v1');
     for (const name of ['DS1017_GO', 'LINEUP1017', 'DS1017_ENV', 'UILIST']) {
       const lines = named(name);
       expect(lines.slice(0, 2), name).toEqual(['set -euo pipefail', NAMES_LINE]);
@@ -3292,7 +4176,7 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
     expect(flat).toContain('The older build stays switched on for the debates admitted on a version that seats it.');
     // SB3 takes the file, and the other places that read the gates and the files point here.
     expect(guide).toContain('# "$ART/line-up.json" when LINEUP1017 wrote it (a seated model moved to its newer build)');
-    expect(guide.replace(/\s+/g, ' ')).toContain('(9 and `accepted 9` on the upload that ran DS1017_ENV');
+    expect(guide.replace(/\s+/g, ' ')).toContain('this release\'s start check of the addresses: accepted 9; of the configuration: accepted`, then `GATEREADY_DONE` (8 and `accepted 8` on a server whose files do not hold DeepSeek\'s -1017 row yet');
     expect(guide.replace(/\s+/g, ' ')).toContain('is deployed before the practice (SB2), on every installed gate at once');
   });
 
@@ -3345,8 +4229,8 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
         expect(text.replace(/^PROVIDER_DISCOVERY_TARGETS_JSON=.*$/m, '')).toBe(before.replace(/^PROVIDER_DISCOVERY_TARGETS_JSON=.*$/m, ''));
         expect(readFileSync(join(dir, 'S', `${service}-rX.env.before-ds1017`), 'utf8')).toBe(before);
       }
-      // Luna's two rows stay last, as BEDROCK_ENV and LUNAROW keep them; the release's start check accepts the list.
-      expect((targetsOf(readFileSync(file('api'), 'utf8')) as Array<{ provider_ref: string }>).slice(-2).map(row => row.provider_ref)).toEqual(['preview:gpt-6-luna', 'preview:gpt-6-luna-nanogpt']);
+      // NanoGPT's row for Luna stays last, as BEDROCK_ENV and LUNAROW keep it; the release's start check accepts the list.
+      expect((targetsOf(readFileSync(file('api'), 'utf8')) as Array<{ provider_ref: string }>).slice(-1).map(row => row.provider_ref)).toEqual(['preview:gpt-6-luna-nanogpt']);
       expect(startCheck(targetsOf(readFileSync(file('api'), 'utf8')))).toBe(`accepted ${NEW_ROWS.length}`);
       // A second run changes nothing.
       const once = readFileSync(file('api'), 'utf8');
@@ -3600,5 +4484,321 @@ describe('the gateway witness\'s output is never printed', () => {
       expect(prose, path).toContain(`Root reads ${path.includes('release') ? 'the output' : 'it'} by running the witness by hand`);
       expect(prose, path).toContain(`\`${byHand}\``);
     }
+  });
+});
+
+describe('the OpenAI gate in place of NanoGPT: its upload section and the owner\'s way to take NanoGPT out of use, run by bash on a made-up server', async () => {
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const section = sectionOf(guide, '## The OpenAI gate: the upload that brings it');
+  const off = sectionOf(guide, '### Taking the NanoGPT gate out of use');
+  const flat = section.replace(/\s+/g, ' ');
+  const named = (step: string) => {
+    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith(`# ${step}: `)));
+    expect(found, step).toHaveLength(1);
+    return [...found[0]!.lines];
+  };
+  const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
+  const { PREVIEW_LATER_PROVIDER_REFS, PREVIEW_REVIEWED_PROVIDER_REFS, previewTargetJsonRow } = await import('../../packages/providers/src/preview-models.js');
+  const { assertPreviewLineUpSeatable, parsePreviewLineUp } = await import('../../packages/providers/src/preview-line-up.js');
+  const OPENAI_REF = 'preview:gpt-6-luna-openai';
+  const OPENAI_SOCKET = '/run/debateai-v3-preview/openai-budget-v1.sock';
+  // The new release's files after BEDROCK_ENV (no later ref), then after OPENAI_ENV.
+  const BEFORE = PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => !PREVIEW_LATER_PROVIDER_REFS.includes(ref)).map(ref => previewTargetJsonRow(ref));
+  const AFTER = [...BEFORE, previewTargetJsonRow(OPENAI_REF)];
+  const CONFIG = { budget_socket: '/run/debateai-v3-preview/budget-v3.sock', deployment: 'v3-preview', requested_thinking_level: 'high', scope_id: 'preview-deepinfra-v3-20261010',
+    anthropic_budget_socket: '/run/debateai-v3-preview/anthropic-budget-v1.sock', nanogpt_budget_socket: '/run/debateai-v3-preview/nanogpt-budget-v1.sock' };
+  const configOf = (value: string) => JSON.parse(/^PREVIEW_PROVIDER_TEST_CONFIG_JSON=(.*)$/m.exec(value)![1]!) as Record<string, unknown>;
+  const targetsOf = (value: string) => JSON.parse(/^PROVIDER_DISCOVERY_TARGETS_JSON=(.*)$/m.exec(value)![1]!) as Array<{ provider_ref: string }>;
+  function server() {
+    const dir = mkdtempSync(join(tmpdir(), 'guide-openai-'));
+    mkdirSync(join(dir, 'capi'));
+    symlinkSync(ROOT, join(dir, 'capi', 'dialectical-engine'));
+    for (const folder of ['etc/auth-dev-v1', 'S', 'art', 'archive', 'units/debateai-preview.target.d']) mkdirSync(join(dir, folder), { recursive: true });
+    return dir;
+  }
+  /** A server step run by bash on that server; the scratch folder reaches the shell as `D`, never written into the text. */
+  function step(dir: string, lines: readonly string[], extra: readonly string[] = []) {
+    const body = lines.slice(2).map(line => line.replaceAll('/etc/debateai-v3-preview/', '$D/etc/').replaceAll(NODE, process.execPath)
+      .replaceAll('/root/preview-archive/nanogpt-off', '$D/archive/nanogpt-off').replaceAll('/root/preview-archive/openai-off', '$D/archive/openai-off')
+      .replaceAll('/opt/debateai-v3-preview/operator/lifecycle-v1', '$D/op').replaceAll('/var/lib/debateai-v3-preview/', '$D/var/')
+      .replaceAll('/etc/systemd/system', '$D/units').replaceAll('/usr/bin/python3 -I', 'stubpy'));
+    const setup = ['set -euo pipefail', 'E="$D/etc/auth-dev-v1"; LABEL=rX; CAPI="$D/capi"; S="$D/S"; ART="$D/art"', "stat() { echo '640 root'; }", ...extra];
+    const out = spawnSync('bash', ['-c', [...setup, ...body].join('\n')], { encoding: 'utf8', env: { ...process.env, D: dir } });
+    return out.stdout.trim().split('\n');
+  }
+
+  it('is a section of its own, after the NanoGPT section, with its order, its reasons and the owner-run section for NanoGPT', () => {
+    expect(guide.indexOf('\n## The OpenAI gate: the upload that brings it\n')).toBeGreaterThan(guide.indexOf('\n## The NanoGPT gate: the upload that brings it\n'));
+    expect(section).toContain('### Taking the NanoGPT gate out of use');
+    const rows = section.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When'));
+    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['each gate\'s `activate`; step 3a\'s lines', 'ALERTLIVE', 'the probe\'s fields; GATES4: five `this release` lines', 'LINEUPOPENAI',
+      'OPENAIROW; the practice\'s verdict', 'SB3; the owner reads the delta', 'SB4', 'OPENAI_ENV', 'PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK', 'NANOGPT_OFF; later the key at NanoGPT']);
+    for (const text of ['Everything OpenAI needs is done inside the upload, before SB3 and the switch',
+      'When OpenAI\'s probe cannot pass on the upload day, the upload goes on without Luna ("If OpenAI\'s probe fails", below).',
+      'Skip OPENAIROW and OPENAI_ENV', 'each list keeps two makers (`previewRostersHonourMakerRule`, read by `parsePreviewLineUp`) and two models or more',
+      'this release\'s check of a version flags NanoGPT\'s `openai/gpt-6-luna` (`SETTINGS_GATE_NOT_SERVED_TO_US`)',
+      '(`GATE_POT_UNANSWERED:openai` when it does not answer). So the OpenAI gate, with its GO, `activate`, key and probe, comes before all of them.',
+      'Step 0273 (`migrations/0273_gate_reopen_openai.sql`, `n1: drained`)', 'it amends step 0209',
+      'None of it runs from SB3 to the switch except OPENAI_ENV, which changes only the new release\'s own files.'])
+      expect(flat, text).toContain(text);
+    expect(read('migrations/0273_gate_reopen_openai.sql')).toContain('0209');
+    // GATEREADY names the OpenAI gate's gaps `openai`, and points here.
+    expect(guide).toContain('- `openai`: the OpenAI gate\'s own steps ("The OpenAI gate: the upload that brings it", "When GATEREADY names\n  `openai`").');
+  });
+
+  it('its blocks are scripts of the runbook\'s form, and parse', () => {
+    for (const name of ['ALERTLIVE', 'LINEUPOPENAI', 'OPENAI_ENV', 'OPENAI_OFF', 'NANOGPT_OFF']) {
+      const lines = named(name);
+      expect(lines.slice(0, 2), name).toEqual(['set -euo pipefail', NAMES_LINE]);
+      expect(lines.at(-1), name).toBe(`echo ${name}_DONE`);
+      for (const line of lines) {
+        for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], `${name}: ${line}`).toBe(name);
+        if (line.includes('_NOT_DONE')) expect(line, `${name}: ${line}`).toMatch(/exit 1/);
+      }
+      expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status, name).toBe(0);
+    }
+    const mac = named('OPENAIROW');
+    expect(mac.slice(0, 3)).toEqual(['#!/usr/bin/env bash', expect.stringMatching(/^# OPENAIROW: /), 'set -euo pipefail']);
+    expect(mac.at(-1)).toBe('echo OPENAIROW_DONE');
+    expect(spawnSync('bash', ['-n'], { input: mac.join('\n') }).status).toBe(0);
+    // The rows are printed by the release's own code; NANOGPT_OFF moves and never deletes.
+    expect(mac.join('\n')).toContain(`previewTargetJsonRow(\\"${OPENAI_REF}\\")`);
+    expect(named('OPENAI_ENV').join('\n')).toContain(`previewTargetJsonRow("${OPENAI_REF}")`);
+    for (const name of ['NANOGPT_OFF', 'OPENAI_OFF', 'ALERTLIVE']) expect(named(name).join('\n'), name).not.toMatch(/(^|[\s;&|(])rm\s/m);
+  });
+
+  it('LINEUPOPENAI writes the active line-up with OpenAI\'s Luna in place of NanoGPT\'s, which the new code may seal, and nothing when NanoGPT\'s is not seated', () => {
+    const dir = server();
+    try {
+      const lineUp = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'openai/gpt-6-luna', 'claude-haiku-5-5'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'openai/gpt-6-luna', 'claude-haiku-5-5'],
+        thinking_levels: { 'openai/gpt-6-luna': { level: 'low' }, 'claude-haiku-5-5': { level: 'medium' } } };
+      // This release's code refuses NanoGPT's Luna in a new line-up: the reason the file is needed.
+      expect(() => assertPreviewLineUpSeatable(parsePreviewLineUp(lineUp))).toThrow(/not_served_to_us/);
+      writeFileSync(join(dir, 'row.json'), JSON.stringify({ lineUp }));
+      writeFileSync(join(dir, 'S', 'active-before'), '48\n');
+      const psqlq = 'psqlq() { cat "$D/row.json"; }';
+      const out = step(dir, named('LINEUPOPENAI'), [psqlq]);
+      expect(out.at(-1), out.join('\n')).toBe('LINEUPOPENAI_DONE');
+      expect(out).toContain('free: zai-org/GLM-5.3-Flash, gpt-6-luna, claude-haiku-5-5');
+      const written = JSON.parse(readFileSync(join(dir, 'art', 'line-up.json'), 'utf8'));
+      expect(written).toEqual({ lineUp: { free_model_ids: ['zai-org/GLM-5.3-Flash', 'gpt-6-luna', 'claude-haiku-5-5'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'gpt-6-luna', 'claude-haiku-5-5'],
+        thinking_levels: { 'gpt-6-luna': { level: 'low' }, 'claude-haiku-5-5': { level: 'medium' } } } });
+      expect(() => assertPreviewLineUpSeatable(parsePreviewLineUp(written.lineUp))).not.toThrow();
+      // A second run finds the file and changes nothing.
+      expect(step(dir, named('LINEUPOPENAI'), [psqlq]).at(-1)).toMatch(/^LINEUPOPENAI_NOT_DONE: .*line-up\.json exists \(look first\)$/);
+      rmSync(join(dir, 'art', 'line-up.json'));
+      // A list that would name OpenAI's Luna twice stops.
+      writeFileSync(join(dir, 'row.json'), JSON.stringify({ lineUp: { ...lineUp, free_model_ids: [...lineUp.free_model_ids, 'gpt-6-luna'] } }));
+      expect(step(dir, named('LINEUPOPENAI'), [psqlq]).at(-1)).toBe('LINEUPOPENAI_NOT_DONE: a list would name OpenAI\'s Luna twice: ask');
+      // Without NanoGPT's Luna: nothing written.
+      writeFileSync(join(dir, 'row.json'), JSON.stringify({ lineUp: { free_model_ids: ['zai-org/GLM-5.3-Flash', 'claude-haiku-5-5'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'claude-haiku-5-5'], thinking_levels: null } }));
+      const none = step(dir, named('LINEUPOPENAI'), [psqlq]);
+      expect(none).toContain('the active line-up does not seat NanoGPT\'s Luna: nothing written (this release\'s line-up rules: accepted)');
+      expect(none.at(-1)).toBe('LINEUPOPENAI_DONE');
+      expect(existsSync(join(dir, 'art', 'line-up.json'))).toBe(false);
+      // WITHOUT_LUNA='yes' (OpenAI's probe failed): Luna taken out of both lists and the table, the rules checked.
+      const without = named('LINEUPOPENAI').map(line => line.replace(/^WITHOUT_LUNA=''( |$)/u, "WITHOUT_LUNA='yes'$1"));
+      const premium = ['zai-org/GLM-5.3-Flash', 'openai/gpt-6-luna', 'claude-haiku-5-5', 'XiaomiMiMo/MiMo-V2.6-Pro'];
+      writeFileSync(join(dir, 'row.json'), JSON.stringify({ lineUp: { ...lineUp, premium_model_ids: premium } }));
+      const out2 = step(dir, without, [psqlq]);
+      expect(out2.at(-1), out2.join('\n')).toBe('LINEUPOPENAI_DONE');
+      expect(out2).toContain(`line-up file: ${join(dir, 'art', 'line-up.json')} (SB3's LINEUP; this release's line-up rules: accepted)`);
+      const outOf = JSON.parse(readFileSync(join(dir, 'art', 'line-up.json'), 'utf8'));
+      expect(outOf).toEqual({ lineUp: { free_model_ids: ['zai-org/GLM-5.3-Flash', 'claude-haiku-5-5'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'claude-haiku-5-5', 'XiaomiMiMo/MiMo-V2.6-Pro'],
+        thinking_levels: { 'claude-haiku-5-5': { level: 'medium' } } } });
+      expect(() => assertPreviewLineUpSeatable(parsePreviewLineUp(outOf.lineUp))).not.toThrow();
+      rmSync(join(dir, 'art', 'line-up.json'));
+      // A list left with one model stops, and nothing is written.
+      writeFileSync(join(dir, 'row.json'), JSON.stringify({ lineUp: { ...lineUp, free_model_ids: ['zai-org/GLM-5.3-Flash', 'openai/gpt-6-luna'] } }));
+      expect(step(dir, without, [psqlq]).at(-1)).toBe('LINEUPOPENAI_NOT_DONE: a list would hold fewer than two models (the step before Start needs two): ask');
+      expect(existsSync(join(dir, 'art', 'line-up.json'))).toBe(false);
+      // The release's own rules refuse a line-up a new version may not seal (here NanoGPT's Luna kept, with no swap to make).
+      writeFileSync(join(dir, 'row.json'), JSON.stringify({ lineUp: { ...lineUp, thinking_levels: { 'claude-haiku-5-5': { level: 'no-such-level' } } } }));
+      expect(step(dir, named('LINEUPOPENAI'), [psqlq]).at(-1)).toMatch(/^LINEUPOPENAI_NOT_DONE: this release's line-up rules: refused PREVIEW_/u);
+      expect(step(dir, without, ['psqlq() { echo x; }']).at(-1)).toMatch(/^LINEUPOPENAI_NOT_DONE: the line-up row does not read: ask$/u);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 30_000);
+
+  it('OPENAI_ENV adds the socket and OpenAI\'s row last in both files, once, and stops, changing nothing, on anything out of place', () => {
+    const dir = server();
+    try {
+      const file = (service: string) => join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`);
+      const write = (config: object, rows: unknown[]) => { for (const service of ['api', 'runner']) writeFileSync(file(service), `REGISTER_VERSION=49\nPREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(config)}\nPROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(rows)}\nNODE_ENV=production\n`, { mode: 0o600 }); };
+      write(CONFIG, BEFORE);
+      const before = readFileSync(file('api'), 'utf8');
+      const out = step(dir, named('OPENAI_ENV'));
+      expect(out.slice(-3), out.join('\n')).toEqual([`api-rX.env: ${AFTER.length} model addresses, OpenAI's row for Luna last, the OpenAI socket named`,
+        `runner-rX.env: ${AFTER.length} model addresses, OpenAI's row for Luna last, the OpenAI socket named`, 'OPENAI_ENV_DONE']);
+      const after = readFileSync(file('api'), 'utf8');
+      expect(targetsOf(after)).toEqual(AFTER);
+      expect(configOf(after)).toEqual({ ...CONFIG, openai_budget_socket: OPENAI_SOCKET });
+      expect(readFileSync(join(dir, 'S', 'api-rX.env.before-openai'), 'utf8')).toBe(before);
+      for (const name of readdirSync(join(dir, 'S'))) rmSync(join(dir, 'S', name));
+      expect(step(dir, named('OPENAI_ENV')).at(-1)).toBe('OPENAI_ENV_DONE');
+      expect(readFileSync(file('api'), 'utf8')).toBe(after);
+      for (const [name, config, rows, reason] of [
+        ['another OpenAI socket', { ...CONFIG, openai_budget_socket: '/run/debateai-v3-preview/other.sock' }, BEFORE, /names another OpenAI socket: ask$/],
+        ['OpenAI\'s row before NanoGPT\'s', CONFIG, [...BEFORE.slice(0, -1), AFTER.at(-1), BEFORE.at(-1)], /holds OpenAI's row elsewhere than last, or NanoGPT's row is not right before it \(BEDROCK_ENV first\): ask$/],
+        ['no NanoGPT row', CONFIG, BEFORE.slice(0, -1), /holds OpenAI's row elsewhere than last, or NanoGPT's row is not right before it \(BEDROCK_ENV first\): ask$/]
+      ] as const) {
+        for (const copy of readdirSync(join(dir, 'S'))) rmSync(join(dir, 'S', copy));
+        write(config, [...rows]);
+        const bad = readFileSync(file('api'), 'utf8');
+        expect(step(dir, named('OPENAI_ENV')).at(-1), name).toMatch(reason);
+        expect(readFileSync(file('api'), 'utf8'), name).toBe(bad);
+      }
+      // After SB10's launch plans it changes nothing.
+      writeFileSync(join(dir, 'art', 'api-launch.json'), '{}');
+      expect(step(dir, named('OPENAI_ENV')).at(-1)).toMatch(/^OPENAI_ENV_NOT_DONE: .*api-launch\.json exists/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it('OPENAI_ENV stops, changing nothing, when its draft cannot be written or is cut short, and never ends done on it', () => {
+    const real = spawnSync('bash', ['-c', 'command -v awk'], { encoding: 'utf8' }).stdout.trim();
+    const lines = ['REGISTER_VERSION=49', `PREVIEW_PROVIDER_TEST_CONFIG_JSON=${JSON.stringify(CONFIG)}`, `PROVIDER_DISCOVERY_TARGETS_JSON=${JSON.stringify(BEFORE)}`, 'NODE_ENV=production'];
+    for (const [exit, lastLine, reason] of [
+      [2, false, /^OPENAI_ENV_NOT_DONE: the draft could not be written \(.*api-rX\.env\.openai is only a draft; api-rX\.env did not change\): ask$/u],
+      [0, false, /^OPENAI_ENV_NOT_DONE: another line of api-rX\.env would change \(.*api-rX\.env\.openai is only a draft\)$/u],
+      // The address line last: a cut inside it changes no other line, so only the read-back of the two lines sees it.
+      [0, true, /^OPENAI_ENV_NOT_DONE: the draft's two lines are not the ones meant \(.*api-rX\.env\.openai is only a draft; api-rX\.env did not change\): ask$/u]
+    ] as const) {
+      const dir = server();
+      try {
+        // A stand-in awk for OPENAI_ENV's one awk call: it writes its output 9 bytes short, then exits as told (2 as on a full disk; 0 as a silent short write).
+        const bin = join(dir, 'bin');
+        mkdirSync(bin);
+        writeFileSync(join(bin, 'awk'), `#!/bin/bash\nif [ "$1" = -v ]; then out=$('${real}' "$@"; printf x); out=\${out%x}; printf '%s' "\${out%?????????}"; exit ${exit}; fi\nexec '${real}' "$@"\n`, { mode: 0o755 });
+        const file = (service: string) => join(dir, 'etc', 'auth-dev-v1', `${service}-rX.env`);
+        for (const service of ['api', 'runner']) writeFileSync(file(service), `${(lastLine ? [lines[0], lines[1], lines[3], lines[2]] : lines).join('\n')}\n`, { mode: 0o600 });
+        const before = ['api', 'runner'].map(service => readFileSync(file(service), 'utf8'));
+        const out = step(dir, named('OPENAI_ENV'), [`PATH="${bin}:$PATH"`]);
+        expect(out.at(-1), `${exit} ${lastLine}: ${out.join('\n')}`).toMatch(reason);
+        expect(out).not.toContain('OPENAI_ENV_DONE');
+        expect(['api', 'runner'].map(service => readFileSync(file(service), 'utf8'))).toEqual(before);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+  }, 60_000);
+
+  it('NANOGPT_OFF stops the gate, disables its watchers, moves its boot drop-in aside, and runs twice, with no wait for debates', () => {
+    const dir = server();
+    try {
+      writeFileSync(join(dir, 'units', 'debateai-preview.target.d', '50-nanogpt-gate.conf'), '[Unit]\nWants=debateai-preview-nanogpt-budget.service\n');
+      writeFileSync(join(dir, 'work'), '0\n');
+      const calls = join(dir, 'calls');
+      const stubs = ['psqlq() { cat "$D/work"; }',
+        `stubpy() { echo "$*" >> '${calls}'; case "$2" in stop) echo '{"state": "halted"}';; status) echo '{"state": "halted", "window_open": true}';; esac; }`,
+        `systemctl() { echo "systemctl $*" >> '${calls}'; case "$1" in show) if [ -e "$D/units/debateai-preview.target.d/50-nanogpt-gate.conf" ]; then echo 'debateai-preview-nanogpt-budget.service debateai-preview-provider-budget.service'; else echo 'debateai-preview-provider-budget.service'; fi;; esac; }`,
+        'install() { mkdir -p "${@: -1}"; }'];
+      // A debate queued or running does not hold it: work of an older version goes on without NanoGPT's Luna.
+      writeFileSync(join(dir, 'work'), '2\n');
+      expect(named('NANOGPT_OFF').join('\n')).not.toContain('core.work_item');
+      const out = step(dir, named('NANOGPT_OFF'), stubs);
+      expect(out, out.join('\n')).toEqual(['the gate\'s stop: state halted', 'moved into the archive: debateai-preview.target.d/50-nanogpt-gate.conf',
+        'the boot target still wants NanoGPT units: 0; the gate\'s state: halted', 'NANOGPT_OFF_DONE']);
+      expect(existsSync(join(dir, 'archive', 'nanogpt-off', '50-nanogpt-gate.conf'))).toBe(true);
+      expect(existsSync(join(dir, 'units', 'debateai-preview.target.d', '50-nanogpt-gate.conf'))).toBe(false);
+      const ran = readFileSync(calls, 'utf8');
+      for (const call of ['systemctl disable --now debateai-preview-nanogpt-halt-watch.timer', 'systemctl disable --now debateai-preview-nanogpt-addresses.timer', 'systemctl daemon-reload'])
+        expect(ran, call).toContain(call);
+      expect(ran).toMatch(/nanogpt-budget-v1\/preview_budget_authority\.py stop --private \S*\/var\/provider-nanogpt-authority-v1/);
+      // A second run moves nothing more and ends the same way.
+      expect(step(dir, named('NANOGPT_OFF'), stubs)).toContain('the boot drop-in is not in place (moved before)');
+      expect(step(dir, named('NANOGPT_OFF'), stubs).at(-1)).toBe('NANOGPT_OFF_DONE');
+      // The section says what the stop means for the tools that still list the gate, and the key goes at NanoGPT later.
+      const text = off.replace(/\s+/g, ' ');
+      for (const part of ['right after the switch and the owner\'s test debate', 'CLAIM_PANEL_REVISED', 'apps/runner/src/run-sit-out.ts', 'apps/runner/src/late-work.ts',
+        'skipped by its own switch (boot drop-in out): nanogpt: halted; version <v> seats none of their AIs', 'before one, run the NanoGPT gate\'s `activate`',
+        'delete the API key in the NanoGPT account', 'moves its boot drop-in `debateai-preview.target.d/50-nanogpt-gate.conf` into the archive folder `/root/preview-archive/nanogpt-off` (moved, never deleted)'])
+        expect(text, part).toContain(part);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it('OPENAI_OFF stops the gate, disables its watchers, moves its boot drop-in and its key file aside, and runs twice', () => {
+    const dir = server();
+    try {
+      writeFileSync(join(dir, 'units', 'debateai-preview.target.d', '50-openai-gate.conf'), '[Unit]\nWants=debateai-preview-openai-budget.service\n');
+      mkdirSync(join(dir, 'var', 'provider-openai-authority-v1'), { recursive: true });
+      writeFileSync(join(dir, 'var', 'provider-openai-authority-v1', 'api-key.txt'), 'made-up\n');
+      const calls = join(dir, 'calls');
+      const stubs = [`stubpy() { echo "$*" >> '${calls}'; case "$2" in stop) echo '{"state": "halted"}';; status) echo '{"state": "halted", "window_open": true}';; esac; }`,
+        `systemctl() { echo "systemctl $*" >> '${calls}'; case "$1" in show) if [ -e "$D/units/debateai-preview.target.d/50-openai-gate.conf" ]; then echo 'debateai-preview-openai-budget.service'; else echo 'debateai-preview-provider-budget.service'; fi;; esac; }`,
+        'install() { mkdir -p "${@: -1}"; }'];
+      const out = step(dir, named('OPENAI_OFF'), stubs);
+      expect(out, out.join('\n')).toEqual(['the gate\'s stop: state halted', 'moved into the archive: debateai-preview.target.d/50-openai-gate.conf', 'moved into the archive: the gate\'s key file',
+        'the boot target still wants OpenAI units: 0; the gate\'s state: halted; a key file in the gate\'s folder: no', 'OPENAI_OFF_DONE']);
+      expect(readFileSync(join(dir, 'archive', 'openai-off', 'api-key.txt'), 'utf8')).toBe('made-up\n');
+      expect(existsSync(join(dir, 'var', 'provider-openai-authority-v1', 'api-key.txt'))).toBe(false);
+      for (const call of ['systemctl disable --now debateai-preview-openai-halt-watch.timer', 'systemctl disable --now debateai-preview-openai-addresses.timer', 'systemctl daemon-reload'])
+        expect(readFileSync(calls, 'utf8'), call).toContain(call);
+      const again = step(dir, named('OPENAI_OFF'), stubs);
+      expect(again).toContain('the boot drop-in is not in place (moved before)');
+      expect(again).toContain('the gate\'s folder holds no key file');
+      expect(again.at(-1)).toBe('OPENAI_OFF_DONE');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it('ALERTLIVE puts this release\'s alert.mjs in the live tools folder, keeps the one before, checks the live tools load it, and puts it back on a refusal', () => {
+    const dir = server();
+    try {
+      // The live tools folder as SWAP built it: the lifecycle and auth-dev folders; its alert.mjs an older copy.
+      const live = join(dir, 'op', 'dialectical-engine', 'deploy');
+      mkdirSync(live, { recursive: true });
+      for (const folder of ['preview-lifecycle', 'preview-auth-dev']) execFileSync('cp', ['-R', join(ROOT, 'deploy', folder), live]);
+      const older = `${readFileSync(join(ROOT, 'deploy/preview-lifecycle/v1/alert.mjs'), 'utf8')}\n// an older copy\n`;
+      const liveAlert = join(live, 'preview-lifecycle', 'v1', 'alert.mjs');
+      writeFileSync(liveAlert, older);
+      const stubs = ['install() { cp "${@: -2:1}" "${@: -1}"; }'];
+      const out = step(dir, named('ALERTLIVE'), stubs);
+      expect(out.at(-1), out.join('\n')).toBe('ALERTLIVE_DONE');
+      for (const notice of ['openai-halted-provider_key_refused', 'openai-unbilled-1_2026_12_16', 'openai-addresses-mismatch', 'nanogpt-halted-provider_no_credit', 'gate-halted-provider_unreachable', 'anthropic-booked-1_2026_12_16'])
+        expect(out, notice).toContain(`${notice}: taken`);
+      expect(readFileSync(liveAlert, 'utf8')).toBe(readFileSync(join(ROOT, 'deploy/preview-lifecycle/v1/alert.mjs'), 'utf8'));
+      const kept = readdirSync(join(live, 'preview-lifecycle', 'v1')).filter(name => name.startsWith('alert.mjs.before-openai-'));
+      expect(kept).toHaveLength(1);
+      expect(readFileSync(join(live, 'preview-lifecycle', 'v1', kept[0]!), 'utf8')).toBe(older);
+      expect(step(dir, named('ALERTLIVE'), stubs)).toContain('the live alert.mjs is this release\'s already');
+      // A live tool that cannot load beside it: the one before goes back, and it stops.
+      writeFileSync(liveAlert, older);
+      writeFileSync(join(live, 'preview-lifecycle', 'v1', 'health-watch.mjs'), "import { NO_SUCH_NAME } from './alert.mjs';\n");
+      const refused = step(dir, named('ALERTLIVE'), stubs);
+      expect(refused.at(-1)).toBe('ALERTLIVE_NOT_DONE: the live tools do not take this release\'s alert.mjs (above); the one before is back in place: ask');
+      expect(readFileSync(liveAlert, 'utf8')).toBe(older);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it('the runbook\'s gatesok asks a gate with its own switch only while its boot drop-in is in place', () => {
+    const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    const line = site.split('\n').find(text => text.startsWith('gatesok() {'))!;
+    const dir = server();
+    try {
+      const run = (halted: string, drops: readonly string[]) => {
+        for (const gate of ['nanogpt', 'openai']) {
+          const file = join(dir, 'units', 'debateai-preview.target.d', `50-${gate}-gate.conf`);
+          if (drops.includes(gate)) writeFileSync(file, '[Unit]\n'); else rmSync(file, { force: true });
+        }
+        return spawnSync('bash', ['-c', ['GD=deepinfra; PD=p; GAN=anthropic; PAN=p; GPX=perplexity; PPX=p; GNG=nanogpt; PNG=p; GOA=openai; POA=p',
+          `gs() { if [ "$1" = '${halted}' ]; then echo '{"state":"halted","window_open":true}'; else echo '{"state":"active","window_open":true}'; fi; }`,
+          line.replaceAll('/etc/systemd/system', '$D/units'), 'if gatesok; then echo ok; else echo not; fi'].join('\n')], { encoding: 'utf8', env: { ...process.env, D: dir } }).stdout.trim();
+      };
+      expect(run('none', ['nanogpt', 'openai'])).toBe('ok');
+      expect(run('nanogpt', ['nanogpt', 'openai'])).toBe('not');
+      expect(run('nanogpt', ['openai'])).toBe('ok');
+      expect(run('openai', ['nanogpt'])).toBe('ok');
+      expect(run('openai', ['nanogpt', 'openai'])).toBe('not');
+      expect(run('anthropic', [])).toBe('not');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('the owner\'s runbook has the same steps in a section of its own, before the practice', () => {
+    const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    const own = sectionOf(site, '### 1.8b The OpenAI gate, before the practice (in place of NanoGPT)');
+    const flatOwn = own.replace(/\s+/g, ' ');
+    for (const step of ['GATESBEFORE, then piece 1', 'ALERTLIVE', 'The OpenAI gate', 'If OpenAI\'s probe fails', 'LINEUPOPENAI', 'OPENAIROW', 'OPENAI_ENV', 'Taking the NanoGPT gate out of use',
+      'Right after the switch and your test debate', '0273'])
+      expect(flatOwn, step).toContain(step);
+    expect(site.indexOf('### 1.8b The OpenAI gate')).toBeLessThan(site.indexOf('## 2. The upload day'));
+    expect(site.indexOf('**10b. The OpenAI gate** (1.8b, below)')).toBeLessThan(site.indexOf('**11. The practice**'));
+    const auth = read('deploy/preview-auth-dev/v1/README.md');
+    expect(sectionOf(auth, '### The OpenAI gate\'s socket, and Luna at OpenAI in place of NanoGPT')).toContain('`openai_budget_socket`');
   });
 });

@@ -6,15 +6,14 @@ import type { Pool } from "pg";
  * THE DAILY OUTBOUND MAIL LIMIT, as a register row (owner's rulings of 2026-11-01; the count itself is in the
  * database, migration 0170).
  *
- * - `daily_limit`: account mail handed to the mail program per UTC day. The code-owned value is the PREVIEW's, 2000;
- *   the live site's operator file supersedes it with 10000 (deploy/vps/register/README.md).
+ * - `daily_limit`: account mail handed to the mail program per UTC day. The code-owned value is 2000, and the preview
+ *   publish kits seal it as it is: no publish path in this repository supplies another value.
  * - `reserved_for_security_pct`: the share of the limit only security mail may use, so a flood of sign-ups can never
  *   starve a password reset. 20.
  * - `alert_at_pct`: the owner is alerted once a day when the day's count reaches this share of the limit. 50.
  * At the limit, sign-up and resend answer MAIL_DAILY_LIMIT ("try again later") and the owner is alerted.
  *
- * Code-owned: every development and hosted publication seals this row, and a hosted operator file may supersede it
- * with its own `outboundMailPolicy` member. The API reads it at start-up and refuses a register version without it
+ * Code-owned: every development and hosted publication seals this row. The API reads it at start-up and refuses a register version without it
  * (OUTBOUND_MAIL_POLICY_UNRESOLVED): a limit nobody sealed is not a limit.
  */
 export const OUTBOUND_MAIL_POLICY_ROW_KEY = "outboundMailPolicy" as const;

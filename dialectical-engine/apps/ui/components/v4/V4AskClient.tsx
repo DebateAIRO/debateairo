@@ -22,6 +22,7 @@ import { unDot } from "./V4MapUndoNote";
 import { V4PendingMap } from "@/components/v4/V4PendingMapLazy";
 import { V4ReadSentence } from "@/components/v4/V4ReadSentence";
 import { V4StartBar, type StartBarState } from "@/components/v4/V4StartBar";
+import { V4StartImpact } from "@/components/v4/V4StartImpact";
 import { V4AskQuestions, type SetAsideAnswer } from "@/components/v4/V4AskQuestions";
 import { startWiderWidth, V4StartCard, type StartPlanActions } from "@/components/v4/V4StartCard";
 import { startCombineFrees, V4StartCombineBar } from "@/components/v4/V4StartCombineBar";
@@ -30,6 +31,7 @@ import { V4UndoNote } from "@/components/v4/V4UndoNote";
 import { V4MapSeed } from "@/components/v4/V4MapSeed";
 import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
+import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
@@ -57,6 +59,7 @@ import {
 import { assumedAnswersOf, readParts, withAssumedAnswers, type ReadAbout } from "@/lib/v4/readRestatement";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "@/lib/v4/personalDetailsRefusal";
 import { keptOfSaved, savedDocOf, withoutPickUp } from "@/lib/v4/savedQuestion";
+import { readyLineOf, shareMeterOf } from "@/lib/v4/shareMeter";
 import { reloadPage, useSiteVersion } from "@/lib/v4/siteVersion";
 import { handOffStart } from "@/lib/v4/startHandOff";
 import { keptLineOf, startKeptOf, type V4StartKept, type V4StartReading } from "@/lib/v4/startKept";
@@ -360,6 +363,9 @@ type PendingSend = PendingStart & Readonly<{
   share: MoneyLine | null;
 }>;
 
+/** Finding 22 (design C): no depth's room read yet. */
+const NO_DEPTH_ROOMS: Readonly<{ quick: AskRoom | null; thorough: AskRoom | null }> = Object.freeze({ quick: null, thorough: null });
+
 /** read-f3: a room read names the plan Free (an internal grant names none: its plan is null). */
 function roomIsFree(room: AskRoom): boolean {
   return room.plan_id === "FREE";
@@ -621,6 +627,8 @@ function V4AskForm({
     // Once the API has said there is no session, a room read could only be refused. While the session is still checked,
     // or when its read merely failed (the person may be signed in), the room is read as always.
     roomReads: !(session === "OUT" && sessionRefused),
+    // Finding 22 (design C): the other depth's room too, for the one meter's ring (never on Free, a team grant or a dig).
+    otherDepthRoom: true,
     // A wording the check offered at Start instead of a question that would be public: it replaces the person's own words where they
     // typed them (step 2's box, keeping the answers' sentences under them; or step 1's question), and the cursor goes there.
     onAlternative: (text) => { putAlternative(text); }
@@ -628,6 +636,11 @@ function V4AskForm({
   // Task 76e (owner answer Q8): the site updated while the page is open (the room read again every 5 minutes, on focus and on
   // becoming visible, Task 70b's refreshRoom); its latest room is the start step's, so the new widths reach the card.
   const site = useSiteVersion({ room: ask.room, refresh: ask.refreshRoom });
+  // Finding 22 (design C): each depth's room at this level as last read under its own query (none read yet: neither).
+  const depthRooms = ask.depthRooms ?? NO_DEPTH_ROOMS;
+  // The one meter's scale, kept for the page (shareMeter.ts): set by the first read, moved out only by a read past it; a plan change
+  // (Free and paid count different windows) starts again.
+  const [meterTop, keepMeterTop] = useState<Readonly<{ free: boolean; top: number }> | null>(null);
   // Task 76e (owner answer S1 A): the kept step 2 this page restored (its clarifying questions come back without a call while
   // its line is read); null once another line is read.
   const [restored, setRestored] = useState<V4StartKept | null>(null);
@@ -874,6 +887,11 @@ function V4AskForm({
     ...(restored === null ? {} : { kept: restored })
   });
   const plan = start.plan;
+  // Finding 22 (design C): the paths Start would send, and their typical line from the read of the depth pressed (kept per query, so a
+  // press of Quick look / Thorough changes the line and the one meter at once); the latest read until that depth was read.
+  const stepTwoPaths = plan?.paths.length ?? start.width;
+  const stepTwoTypical = startRoom === null ? null
+    : typicalShareLine(startTypicalShare(depthRooms[mode] ?? site.latestRoom, stepTwoPaths), "debate", locale);
   // 25-gates.js QuestionLanguage: the language pop-up stands over step 1, where the question was typed. The offer comes from
   // step 2's reading stream (Task 76, ask-f7), so while it waits for an answer the page behind it draws step 1 (the words as
   // typed, Next) in step 2's place; step 2 keeps its state and comes back with Use or Keep, and "Edit my question" stays on step 1.
@@ -1050,9 +1068,38 @@ function V4AskForm({
   // The typical line, when the server sent it (what similar finished runs usually take); else today's line, unchanged.
   const startShare = typicalShareLine(stepOneTypicalOf(ask.room, freePlan), "debate", locale)
     ?? startShareLine(stepOnePercent === null || ask.room === null ? ask.room : { ...ask.room, start_share_percent: stepOnePercent }, freePlan);
+  // UX review finding 22, design C (owner, 14 Dec 2026): under the level choice, what the pressed level will do at the default width
+  // and a quick look: its share, how long it usually takes, and the one meter (the same as the start bar's), which moves at each
+  // press of a level. Where no share can be said once the room answered: say so, with the quota now.
+  const stepOneStep = depthRooms.quick?.start_step ?? null;
+  const stepOneWidth = stepOneStep === null ? null
+    : freePlan ? Math.min(stepOneStep.widths.default, PATH_PLAN_LIMITS.freePathsMax) : stepOneStep.widths.default;
+  const keptTop = meterTop !== null && meterTop.free === freePlan ? meterTop.top : null;
+  const stepOneMeter = stepOneWidth === null ? null : shareMeterOf({ room: depthRooms.quick, otherRoom: depthRooms.thorough,
+    otherMode: freePlan ? null : "thorough", widths: freePlan ? [] : stepOneStep!.widths.options, width: stepOneWidth, keepTop: keptTop });
+  const stepTwoMeter = startRoom === null ? null : shareMeterOf({ room: depthRooms[mode],
+    otherRoom: freePlan ? null : depthRooms[mode === "quick" ? "thorough" : "quick"], otherMode: freePlan ? null : mode === "quick" ? "thorough" : "quick",
+    widths: freePlan ? [] : startRoom.widths.options, width: stepTwoPaths, keepTop: keptTop });
+  const wantedTop = Math.max(stepOneMeter?.top ?? 0, stepTwoMeter?.top ?? 0);
+  useEffect(() => {
+    if (wantedTop > 0 && (meterTop === null || meterTop.free !== freePlan || meterTop.top !== wantedTop)) keepMeterTop({ free: freePlan, top: wantedTop });
+  }, [wantedTop, freePlan, meterTop]);
+  const stepOneImpact = (
+    <div className="stack g8 a4AskImpact">
+      <V4MoneyLines lines={startShare === null ? [] : [startShare]} catalog={catalog} />
+      <V4StartImpact
+        catalog={catalog}
+        quotaCatalog={billingCatalog}
+        locale={locale}
+        tone="page"
+        meter={stepOneMeter}
+        ready={stepOneWidth === null ? null : readyLineOf(stepOneStep, stepOneWidth)}
+        noEstimate={ask.room !== null && startShare === null && stepOnePercent === null}
+      />
+    </div>
+  );
   const stepOneRoomLines = (
     <>
-      <V4MoneyLines lines={startShare === null ? [] : [startShare]} catalog={catalog} />
       {startsWait === null ? (
         <div id={`${ids}-room`}>
           <RoomNotice room={ask.room} catalog={{ ...newDebateCatalog, ...billingCatalog }} locale={locale} />
@@ -1878,10 +1925,12 @@ function V4AskForm({
   // Task 76: the card's look-wider share (choose-f7) and the combine line's share (owner answer Q7, Task 72's handover).
   const widerWidth = plan === null ? null : startWiderWidth(startRoom?.widths ?? null, plan.width, freePlan);
   const widerShare = plan === null || widerWidth === null ? null : startShareChange(startRoom, plan.paths.length, widerWidth);
-  // Design Document v2 (16b): with two paths ticked the line has Combine, so its changes go the card's way (`cardActions`):
-  // the card's notices follow them and a refused combine is said in the card. Its share counts every path combining frees.
-  // One box ticked shows no line; "Combine with…" picking, or exactly two ticked, does.
-  const combineLine = plan !== null && (plan.selected.length === 2 || isPicking(plan)) && (start.phase === "READY" || start.phase === "STALE") ? (
+  // Finding 21 (owner, 16 Dec 2026): the picked paths are joined from the card's pile, whose share counts every path joining
+  // frees. The line in the foot is left for "Combine with…" picking (a dig's ⋯; the choosing card no longer offers it), and
+  // its changes go the card's way (`cardActions`): the card's notices follow them and a refused combine is said in the card.
+  const combineShare = plan === null || plan.selected.length < 2 ? null
+    : startShareChange(startRoom, plan.paths.length, plan.paths.length - startCombineFrees(plan));
+  const combineLine = plan !== null && isPicking(plan) && (start.phase === "READY" || start.phase === "STALE") ? (
     <V4StartCombineBar plan={plan} catalog={catalog} locale={locale}
       dispatch={(action) => (cardActions.current?.dispatch ?? start.dispatch)(action)}
       onRefusal={(refusal, action) => cardActions.current?.onRefusal(refusal, action)}
@@ -2285,6 +2334,7 @@ function V4AskForm({
                   </p>
                   {levelWhatOpen ? <p id={`${ids}-honest`} className="sm mut">{t(catalog, "v4.ask.levelHonest")}</p> : null}
                 </fieldset>
+                {stepOneImpact}
               </div>
 
               {/* Task 75b (ask-d2 A, journey-d3 A): step 1's buttons, one row under the level choice at every width (the design's
@@ -2365,7 +2415,9 @@ function V4AskForm({
                 <span className="mut a4ReadAskedLabel">{t(catalog, "v4.read.questionLabel")}</span>
                 <button type="button" className="link ak-linkBtn a4ReadEdit a4AskBack" onClick={toStepOne}>{t(catalog, "v4.read.editMyQuestion")}</button>
               </p>
-              <h1 ref={readHeading} tabIndex={-1} className="h-page a4ReadAskedTitle" style={{ maxWidth: "26ch" }} dir="auto">{askedWords}</h1>
+              {/* The question as the page's title keeps to three lines and opens where it stands (V4TitleHead). */}
+              <V4TitleHead text={askedWords} opens={{ all: t(catalog, "v4.paths.lineAll"), less: t(catalog, "v4.paths.lineLess") }}
+                heading={{ ref: readHeading, tabIndex: -1, className: "h-page a4ReadAskedTitle", style: { maxWidth: "26ch" }, dir: "auto" }} />
             </div>
           </div>
           <div className="tray ap-grid">
@@ -2487,7 +2539,7 @@ function V4AskForm({
                 questionsShown={questions.length > 0}
                 quotaLine={stepTwoWait}
                 narrow={narrow}
-                share={{ wider: widerShare }}
+                share={{ wider: widerShare, combine: combineShare }}
                 onPathsUsed={() => setAnswersFolded(true)}
                 // Task 76e (owner, 4 Nov, "Hide the old line"): while the update banner shows, only the banner speaks. Task 76f (owner
                 // answer S1 A): nor while the account keeps the question, since a reload then reopens step 2 from the account.
@@ -2510,8 +2562,18 @@ function V4AskForm({
             pathCount={startRoom === null ? null : plan?.paths.length ?? start.width}
             sharePercent={start.sharePercent}
             shareDelta={start.shareDelta}
-            typicalLine={startRoom === null ? null
-              : typicalShareLine(startTypicalShare(site.latestRoom, plan?.paths.length ?? start.width), "debate", locale)}
+            typicalLine={stepTwoTypical}
+            impact={startRoom === null ? null : (
+              <V4StartImpact
+                catalog={catalog}
+                quotaCatalog={billingCatalog}
+                locale={locale}
+                tone="slab"
+                meter={stepTwoMeter}
+                ready={readyLineOf((depthRooms[mode] ?? site.latestRoom)?.start_step, stepTwoPaths)}
+                noEstimate={stepTwoTypical === null && start.sharePercent === null}
+              />
+            )}
             state={barState}
             onStart={() => void pressStart("PERSON")}
             justAnswer={{ shown: !start.shaped, ready: barState === "READY", onPress: () => void pressStart("AIS") }}

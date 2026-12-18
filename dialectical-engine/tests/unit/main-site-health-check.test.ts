@@ -865,8 +865,8 @@ describe('GATESTATE (6.2) and the morning look of 6b', () => {
   const GATESTATE = script('GATESTATE');
   const runGates = (status: string) => bash([
     'set -euo pipefail',
-    'GD=/g/deepinfra; PD=/p/deepinfra; GAN=/g/anthropic; PAN=/p/anthropic; GPX=/g/perplexity; PPX=/p/perplexity; GBR=/g/bedrock; PBR=/p/bedrock; GNG=/g/nanogpt; PNG=/p/nanogpt',
-    `gs() { case "$1" in /g/bedrock) printf '%s\\n' '{"window_open":true,"today_spend_usd":"amount-mark"}';; *) printf '%s\\n' '${status}';; esac; }`,
+    'GD=/g/deepinfra; PD=/p/deepinfra; GAN=/g/anthropic; PAN=/p/anthropic; GPX=/g/perplexity; PPX=/p/perplexity; GNG=/g/nanogpt; PNG=/p/nanogpt; GOA=/g/openai; POA=/p/openai',
+    `gs() { case "$1" in /g/nanogpt) printf '%s\\n' '{"window_open":true,"today_spend_usd":"amount-mark"}';; *) printf '%s\\n' '${status}';; esac; }`,
     ...GATESTATE.filter(line => line !== NAMES_LINE)
   ].join('\n'));
 
@@ -877,8 +877,8 @@ describe('GATESTATE (6.2) and the morning look of 6b', () => {
       'deepinfra gate: state halted; window open false',
       'anthropic gate: state halted; window open false',
       'perplexity gate: state halted; window open false',
-      'bedrock gate: unread',
-      'nanogpt gate: state halted; window open false',
+      'nanogpt gate: unread',
+      'openai gate: state halted; window open false',
       'GATESTATE_DONE'
     ]);
   });

@@ -324,8 +324,17 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   const [checking, setChecking] = useState(false);
   // The box "Keep this dig private": unticked every time the dig box opens, never remembered.
   const [keepPrivate, setKeepPrivate] = useState(false);
+  // The brief asked again after Start found it out of date: at most once while the box is open (a box opened again asks afresh anyway).
+  // `briefAgain`: the line the brief then says (V4DigBrief againWords), until the next press; `onCopy`: the dig was going on her copy.
+  const [briefRound, setBriefRound] = useState(0);
+  const [briefAskedAgain, setBriefAskedAgain] = useState(false);
+  const [briefAgain, setBriefAgain] = useState<Readonly<{ onCopy: boolean }> | null>(null);
   useEffect(() => {
-    if (!open) setKeepPrivate(false);
+    if (!open) {
+      setKeepPrivate(false);
+      setBriefAskedAgain(false);
+      setBriefAgain(null);
+    }
   }, [open]);
   // On the person's private copy: its digs' states where they show, and every dig started here private.
   const copy = usePrivateCopyLane();
@@ -436,13 +445,21 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
       setOpen(false);
     } else if (phase === "REFUSED") {
       const result = pending?.result;
-      setRefusal(result?.kind === "REFUSED" ? result.message : t(catalog, "v4.dig.failed"));
+      // Start found the brief out of date: it is asked again once, and the brief says what happened once the fresh one is shown (never
+      // while it is asked, nor over a refusal of it). Refused the same way again, the plain line, and nothing more is asked.
+      if (result?.kind === "REFUSED" && result.briefStale === true && !briefAskedAgain) {
+        setBriefAskedAgain(true);
+        setBriefRound((round) => round + 1);
+        setBriefAgain({ onCopy: result.onPrivateCopy === true });
+      } else {
+        setRefusal(result?.kind === "REFUSED" ? result.message : t(catalog, "v4.dig.failed"));
+      }
       dismissDig(pendingId);
       setPendingId(null);
     } else if (phase === null || phase === "CANCELLED") {
       setPendingId(null);
     }
-  }, [pendingId, phase, pending, catalog]);
+  }, [pendingId, phase, pending, catalog, briefAskedAgain]);
   if (actions === null) return null;
   if (actions.signedIn === null) return <HeldPlace label={t(catalog, "v4.public.dig.open")} />;
   if (!actions.signedIn) return <SignInChoice lead="v4.public.signedOut.dig" returnPath={actions.returnPath(path)} catalog={catalog} />;
@@ -484,11 +501,20 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
   // debate's own, or a dig's). The box shows its brief, as the owner's map does, and the dig starts from the brief's Start; the person's own
   // views (and a path's suggestions) are welcome, never required.
   const place = path.card?.place ?? path.point?.place ?? `path:${path.ref}`;
-  // The brief of a dig on this public page: its signed lines are asked for, so the check can tell the ones the person kept.
-  const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place, reads_words_ref: true as const };
+  // The brief of a dig on this public page: its signed lines are asked for, so the check can tell the ones the person kept. A dig that goes on
+  // the person's private copy (inside the copy always, on the public page with the box ticked) asks the copy's brief: written from the copy's
+  // own text of the place (one of their own digs' places included, named by its row on the copy), checked as Start checks that dig, and
+  // signed for the copy, which is the only brief Start takes for a dig on it. Ticking or unticking the box asks again.
+  const briefRequest = { public_ref: publicRef, ...(path.digRef === null ? {} : { dig_ref: path.digRef }), place,
+    ...(goesPrivate ? { keep_private: true as const } : {}), reads_words_ref: true as const };
+  // After Start found the brief out of date: "prepared again" only for a dig going on her private copy (only there does a review make a
+  // brief out of date, and only with the setting on is such a dig ever pressed); a public dig's box says the plain line, true whatever
+  // stopped it. No brief coming back: the plain line.
+  const againWordsOf = (onCopy: boolean) => ({ ready: t(catalog, onCopy ? "v4.digBrief.preparedAgain" : "v4.dig.failed"), none: t(catalog, "v4.dig.failed") });
   const start = (brief?: DigBriefChoice): void => {
     if (locked || checking) return;
     setRefusal(null);
+    setBriefAgain(null);
     // Start runs the check again on what the boxes now say: the notes of the last refusal go.
     setNotes(new Map());
     setQuestionNote(null);
@@ -634,14 +660,14 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           </p>
         ) : null}
         {/* public-d3 A / journey-f8: the share, with its period named once, beside the brief's Start where the room read says one. */}
-        {/* Inside the copy no brief is asked: the public page's brief route reads the public text, never the copy's. */}
-        <V4DigBrief request={briefRequest} asks={copy === null} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
+        <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
           {...(actions.digBriefWide === undefined ? {} : { wide: actions.digBriefWide(picked, mode) })}
           blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
           {...(questionOffer === null ? {} : { questionOffer })}
           shareLine={actions.shareFor?.(mode)?.line ?? (actions.share === null ? null
             : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`)}
-          onStart={(choice) => start(choice)} onCancel={close} />
+          onStart={(choice) => start(choice)} onCancel={close} round={briefRound}
+          {...(briefAgain === null ? {} : { againWords: againWordsOf(briefAgain.onCopy) })} />
         {/* dig-f8: while it waits, the box says so, with the same Undo as the note. */}
         {waiting === null ? null : <V4DigStartingLine entry={waiting} onUndo={(id) => void undoDig(id)} catalog={catalog} />}
         {refusal === null ? null : <p className="err" role="alert"><I.warn /><span>{refusal}</span></p>}

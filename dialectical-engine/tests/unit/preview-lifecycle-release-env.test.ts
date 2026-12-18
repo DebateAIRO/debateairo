@@ -216,6 +216,33 @@ describe('sameChecks', () => {
     expect(sameChecks([older, funded(newer)]).map(result => result.check).filter(check => check.includes('INTERNAL_ALLOWANCE'))).toEqual([]);
   });
 
+  it('checks each release\'s private copies switch on the website: absent, true or false, right after its NETOPIA logo id', () => {
+    const older = release('old-v1', 'A', OLD_KEY), newer = release('new-v1', 'B', NEW_KEY);
+    const results = sameChecks([older, newer]);
+    expect(bad(results)).toEqual([]);
+    const checks = results.map(result => result.check);
+    for (const label of ['old-v1', 'new-v1']) expect(checks.indexOf(`UI_PRIVATE_COPY_OFFERED:${label}`)).toBe(checks.indexOf(`UI_NETOPIA_LOGO_ID:${label}`) + 1);
+    // A release may turn it on or off on purpose: no cross-release check.
+    const copy = (value: string) => ({ ...newer, ui: { ...newer.ui, PRIVATE_COPY_OFFERED: value } });
+    for (const value of ['false', 'true']) expect(bad(sameChecks([older, copy(value)])), value).toEqual([]);
+    for (const value of ['yes', 'TRUE', ' true', '']) expect(bad(sameChecks([older, copy(value)])), JSON.stringify(value)).toEqual(['UI_PRIVATE_COPY_OFFERED:new-v1']);
+  });
+
+  it('refuses a release whose API offers private copies while its runner does not; absent is off', () => {
+    const older = release('old-v1', 'A', OLD_KEY), newer = release('new-v1', 'B', NEW_KEY);
+    const checks = sameChecks([older, newer]).map(result => result.check);
+    for (const label of ['old-v1', 'new-v1']) expect(checks.indexOf(`ORDER_API_RUNNER_PRIVATE_COPY_OFFERED:${label}`)).toBe(checks.indexOf(`UI_PRIVATE_COPY_OFFERED:${label}`) + 1);
+    const lines = (value: string | undefined) => value === undefined ? {} : { PRIVATE_COPY_OFFERED: value };
+    const switched = (runner: string | undefined, api: string | undefined, ui?: string) =>
+      ({ ...newer, runner: { ...newer.runner, ...lines(runner) }, api: { ...newer.api, ...lines(api) }, ui: { ...newer.ui, ...lines(ui) } });
+    // Off and off, the runner on alone (the step between a right switch-on and switch-off), on and on: all pass, with the website either way.
+    for (const [runner, api] of [[undefined, undefined], ['false', 'false'], ['true', undefined], ['true', 'false'], ['true', 'true']] as const)
+      for (const ui of [undefined, 'false', 'true']) expect(bad(sameChecks([older, switched(runner, api, ui)])), `${runner}/${api}/${ui}`).toEqual([]);
+    // The API on while the runner is off, absent, or not exactly true.
+    for (const runner of [undefined, 'false', 'TRUE', 'yes'])
+      expect(bad(sameChecks([older, switched(runner, 'true')])), String(runner)).toEqual(['ORDER_API_RUNNER_PRIVATE_COPY_OFFERED:new-v1']);
+  });
+
   it('NV-07: two releases on one host name one restore fence file, or the newer names one the older does not know', () => {
     const older = release('old-v1', 'A', OLD_KEY), newer = release('new-v1', 'B', NEW_KEY);
     const fence = (base: typeof older, path: string) => ({ ...base, api: { ...base.api, RESTORE_FENCE_PATH: path } });

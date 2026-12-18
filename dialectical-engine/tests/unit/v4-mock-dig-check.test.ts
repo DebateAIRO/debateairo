@@ -16,7 +16,8 @@ const NOW = Date.parse("2026-12-12T10:00:00.000Z");
 describe("the dig check in the mock", () => {
   it("passes the contract in every scene and every answer", () => {
     for (const sample of digCheckSamples()) expect(sample.schema.safeParse(sample.body).success, sample.label).toBe(true);
-    expect(digCheckSamples().length).toBe(DIG_CHECK_SCENES.length - 1 + 3);
+    // Every scene but OFF, the three POST answers, and the two reads of a public dig with nothing new to check (before and after it is decided).
+    expect(digCheckSamples().length).toBe(DIG_CHECK_SCENES.length - 1 + 3 + 2);
   });
 
   it("seeds a proposal with two named texts, one offered out, one web page left out, and three tries", () => {

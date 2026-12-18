@@ -6,14 +6,14 @@
  * fence and canary, then the material. These members help the vendor keep and find that shared start:
  * - a cache key (DeepInfra): a hash of the instruction and frame, the same for every call of one step, so those calls go
  *   where that start is cached. It names no debate, person or run, and a changed instruction gives a new key;
- * - explicit mode (OpenAI's GPT-6 Luna through NanoGPT or Amazon Bedrock): the vendor writes to its cache only where the
+ * - explicit mode (OpenAI's GPT-6 Luna, through NanoGPT or at OpenAI): the vendor writes to its cache only where the
  *   request marks a point, so with no mark it writes nothing and charges no write premium;
  * - explicit mode with one mark after the instruction and frame: the system message as two text parts, the shared start
  *   marked, the per-call fence and canary unmarked. The parts joined are the system text byte for byte.
  *
  * Nothing here changes what the model reads, the prompt's record, the request's fingerprint or what a call is charged:
  * the members ride beside the messages, and the split form only cuts the system text in two. Each form's one exact shape
- * is what the gate checks (preview_budget_helper.py, DeepInfraProfile and BedrockProfile body_valid;
+ * is what the gate checks (preview_budget_helper.py, DeepInfraProfile, NanoGptProfile and OpenAiProfile body_valid;
  * tests/unit/fixtures/prompt-cache-bodies.json holds both sides to it).
  */
 import { createHash } from "node:crypto";

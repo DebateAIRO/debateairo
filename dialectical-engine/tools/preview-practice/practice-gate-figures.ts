@@ -7,9 +7,9 @@
  * repository: each gate's status (README S-3: its pot, its paid calls a day and its models), each gate's two limits from its GO
  * file (README S-3b: calls at once and final-writer calls at once, which the status does not print) and the hosted billing (S-3b,
  * billing off, as the practice keeps it; Task 90's world runs it with billing on). Which gates: the DeepInfra and Anthropic gates
- * always, and the NanoGPT or Amazon Bedrock gate when the export's newest version (README S-1, `register-export.json`) seats an
+ * always, and the NanoGPT or OpenAI gate when the export's newest version (README S-1, `register-export.json`) seats an
  * AI there in its line-up, as every other part of the practice follows the gates its line-up uses; each such gate then needs its
- * own status file (`nanogpt-status.json`, S-3) and its two limits in the limits file (S-3b given that gate's GO). Each gate's
+ * own status file (`nanogpt-status.json` or `openai-status.json`, S-3) and its two limits in the limits file (S-3b given that gate's GO). Each gate's
  * largest holds (what its /remaining answers beside the pot) come from the code's own reviewed model rows and the tiers' caps
  * (Task 90c), as the gate computes them. It never prints anything: the file is its only output, private (0600), and never written
  * over. A refusal names the file and the member that is wrong, never a value. The repository is public, so no figure is ever
@@ -36,7 +36,7 @@ export const PRACTICE_GATE_FIGURES_INPUTS = Object.freeze({
 /** Each model gate's status file in the practice folder (README S-3). */
 export const PRACTICE_GATE_STATUS_FILES: Readonly<Record<PracticeGateName, string>> = Object.freeze({
   deepinfra: PRACTICE_GATE_FIGURES_INPUTS.deepinfraStatus, anthropic: PRACTICE_GATE_FIGURES_INPUTS.anthropicStatus,
-  nanogpt: "nanogpt-status.json", bedrock: "bedrock-status.json"
+  nanogpt: "nanogpt-status.json", openai: "openai-status.json"
 });
 /** The register export in the practice folder (README S-1): its newest version's line-up names the gates the run uses. */
 export const PRACTICE_GATE_FIGURES_EXPORT = "register-export.json" as const;
@@ -48,8 +48,8 @@ type GateFigures = Readonly<{
 }>;
 export type PracticeGateFigures = Readonly<{
   schema: typeof PRACTICE_GATE_FIGURES_SCHEMA;
-  /** The DeepInfra and Anthropic gates always; NanoGPT's and Bedrock's when the line-up seats an AI there. */
-  gates: Readonly<Record<"deepinfra" | "anthropic", GateFigures> & Partial<Record<"nanogpt" | "bedrock", GateFigures>>>;
+  /** The DeepInfra and Anthropic gates always; NanoGPT's and OpenAI's when the line-up seats an AI there. */
+  gates: Readonly<Record<"deepinfra" | "anthropic", GateFigures> & Partial<Record<"nanogpt" | "openai", GateFigures>>>;
   hosted_billing: Readonly<Record<string, unknown>>;
 }>;
 

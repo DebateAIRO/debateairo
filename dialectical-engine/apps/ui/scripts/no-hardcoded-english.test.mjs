@@ -117,7 +117,13 @@ const startStepFiles = [
   "lib/v4/foldMove.ts", "lib/v4/reportPaths.ts",
   // Found by Task 82 among the files this branch added: the carry-on switch (Task 56), the site's country first (Task 76d), a dig's
   // failed page reading its map (Task 76j) and the stopped page's "Continue where it stopped" (Task 57g).
-  "lib/v4/carryOn.ts", "lib/v4/clarifyPlace.ts", "lib/v4/useParentDigRetry.ts", "components/v4/useStoppedContinue.tsx"
+  "lib/v4/carryOn.ts", "lib/v4/clarifyPlace.ts", "lib/v4/useParentDigRetry.ts", "components/v4/useStoppedContinue.tsx",
+  // UX review finding 22, design C (14 Dec 2026): the time line and the one meter, and the figures they draw.
+  "components/v4/V4StartImpact.tsx", "lib/v4/shareMeter.ts",
+  // UX review finding 21 (16 Dec 2026): the pile under the choosing card's paths and its Join.
+  "components/v4/V4StartPile.tsx",
+  // UX review finding 24, design C at the foot of every page (14 Dec 2026): the bar for a running debate and its meter.
+  "components/v4/V4RunDock.tsx", "components/v4/V4RunMeter.tsx", "lib/v4/runDock.ts"
 ];
 
 test("the V4 start step's files (Task 82) are scanned, never allowlisted, and carry no hard-coded English", () => {

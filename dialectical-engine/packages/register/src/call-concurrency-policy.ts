@@ -78,7 +78,7 @@ export function effectiveCallConcurrency(state: CallConcurrencyPolicyState): Cal
   });
 }
 
-/** The row a publisher seals (the preview's v2 kit; the hosted file's optional member). */
+/** The row a publisher seals (the preview's v2 kit). */
 export function callConcurrencyPolicyRow(policy: CallConcurrencyPolicy, sourceRef: string): Readonly<{
   rowKey: typeof CALL_CONCURRENCY_POLICY_ROW_KEY; valueJsonText: CanonicalRegisterJson; sourceRef: string;
 }> {

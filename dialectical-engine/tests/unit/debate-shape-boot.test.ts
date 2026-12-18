@@ -85,11 +85,11 @@ describe("the runner's boot with the debate shape", () => {
     }
   });
 
-  it("the Phase 2a BOOT guard is gone from its five sites and the register, and the hosted readiness check resolves the shape like the runner", () => {
+  it("the Phase 2a BOOT guard is gone from its four sites and the register", () => {
     // Pre-flight PF-B24a: the runner's PER-RUN refusal (the Phase 2a receipt refusal in apps/runner/src/index.ts)
     // stays until Task 13; tests/unit/debate-shape-runner-boot.test.ts's second describe pins it, and Task 13 deletes both.
     const sites = ["apps/runner/src/main.ts", "tools/preview-practice/practice-runner-composition.ts",
-      "apps/runner/src/hosted-register-publish.ts", "apps/api/src/main.ts", "tools/preview-practice/practice-ask-composition.ts",
+      "apps/api/src/main.ts", "tools/preview-practice/practice-ask-composition.ts",
       "packages/register/src/debate-shape-policy.ts", "packages/register/src/index.ts"];
     for (const file of sites) {
       const text = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
@@ -97,9 +97,6 @@ describe("the runner's boot with the debate shape", () => {
         expect(text, `${file}: ${gone}`).not.toContain(gone);
       }
     }
-    const hosted = readFileSync(new URL("../../apps/runner/src/hosted-register-publish.ts", import.meta.url), "utf8");
-    expect(hosted).toContain("await readDebateShapeRunnerSettings(pool, version);");
-    expect(hosted).not.toContain("resolveDebateShapeRunnerSettings(");
   });
 
   it("a disabled row is no row for the ask side, and still a row for the runner (the preview's rollback)", () => {

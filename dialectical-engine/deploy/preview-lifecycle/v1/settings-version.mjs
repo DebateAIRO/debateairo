@@ -55,7 +55,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readEnvironmentFile } from '../../preview-auth-dev/v1/environment.mjs';
-import { LAYOUT, RELEASE_LABEL, atomicWrite, currentDirFor, ensureDirectory, envPathFor, logLine, runBounded, sha256 } from './common.mjs';
+import { LAYOUT, RELEASE_LABEL, atomicWrite, bootDropInPresent, currentDirFor, ensureDirectory, envPathFor, gateSkippable, logLine, runBounded, sha256 } from './common.mjs';
 import { loadPinnedRelease, readLock } from './prestart.mjs';
 import { verifyReleaseForImport } from './release-guard.mjs';
 import { RELEASE_KEY_PATTERN, readCurrentRelease } from './release-table.mjs';
@@ -114,9 +114,9 @@ export const CHECK_HINTS = Object.freeze({
   SETTINGS_GATE_HELPER_DIFFERS: 'a spending gate does not run this release\'s gate code: align that gate first (the release guide\'s same-helper steps), then activate again',
   SETTINGS_GATE_MODEL_DISABLED: 'that AI is switched off at its spending gate: switch it on there, then try again',
   SETTINGS_GATE_PARTNER_SERVED: 'the version seats an AI that its provider passes to a company the legal texts do not name: take that AI out of the line-up and the answer seats',
-  SETTINGS_GATE_NOT_SERVED_TO_US: 'the version seats an AI its provider does not serve to the site\'s account (Amazon\'s Luna): take it out of the line-up and the answer seats; Luna is seated through NanoGPT',
+  SETTINGS_GATE_NOT_SERVED_TO_US: 'the version seats an AI its provider does not serve to the site\'s account: take it out of the line-up and the answer seats',
   SETTINGS_GATE_REPLACED: 'the version seats an AI\'s older build, which a newer build replaces (DeepSeek\'s, now its -1017 build): put the newer build in its place in the line-up and the answer seats',
-  SETTINGS_GATE_UNANSWERED: 'a spending gate did not answer: check it is running, then try again',
+  SETTINGS_GATE_UNANSWERED: 'a spending gate did not answer: check it is running, then try again; a gate with a switch of its own whose boot drop-in is out is not asked at all, so a version that seats one of its AIs needs that gate switched on first (its guide), or a line-up without them',
   SETTINGS_GATE_LIVE_CHECK_FAILED: 'an AI this version can use is not ready at its spending gate: read the codes listed with it, fix those, then try again',
   PREVIEW_LINE_UP_REQUIRED: 'the version names no list of AIs and the server setting has none either: publish the version with a line-up',
   // Final fix wave S6: the line-up and thinking loaders' own codes, which the API half reports as they are.
@@ -264,6 +264,8 @@ function withDefaults(layout, deps) {
     // A per-release env file: root-owned 0640 with the service's group (deploy/preview-auth-dev/v1/README.md).
     readEnvironment: deps.readEnvironment ?? ((path, serviceGid) => readEnvironmentFile(path, { root: layout.nativePlanRoot, uid, gid: serviceGid, mode: 0o640 })),
     pathExists: deps.pathExists ?? (path => lstat(path).then(stat => stat.isFile(), () => false)),
+    // Whether a gate with a switch of its own has its boot drop-in in place (common.mjs gateSkippable).
+    bootDropInPresent: deps.bootDropInPresent ?? bootDropInPresent,
     // The API's pinned identity asks each gate (remainingArgv): root is not one of its peers.
     readRemaining: deps.readRemaining ?? ((socket, scopeId, identity) => readRemaining({ socket, scopeId, identity, layout, nodePath, run })),
     // Root-only gate files and the release's own helper, read as bytes for their sha256 (addition D21).
@@ -539,11 +541,25 @@ export function seatableEnvironmentText(environment) {
  * gate-code fingerprint (SETTINGS_GATE_HELPER_DIFFERS refuses before any gate is asked or anything written, with every
  * code and its hint); the release's line-up and target models, saved; each gate's /remaining answer, asked as that
  * release's API identity (the lock's serviceUid/serviceGid), saved (a gate that does not answer gets no file: the
- * operator then refuses the models it serves). Resolves the operator arguments
- * `--seatable-env <file> [--gate-remaining <gate>=<file>]…`. `prefix` names the files (settings-activate, settings-switch).
+ * operator then refuses the models it serves). Resolves { args, skipped }: the operator arguments
+ * `--seatable-env <file> [--gate-remaining <gate>=<file>]…` and the gates left out. `prefix` names the files
+ * (settings-activate, settings-switch).
+ * A gate that may be left out (common.mjs gateSkippable: its own switch, its boot drop-in out) and whose code differs
+ * (not installed, or on another release's code), or that the caller names in `withhold` (a release switch, for a gate
+ * that is not active), is left out of the fingerprint, and its answer is never handed over: the operator then refuses
+ * SETTINGS_GATE_UNANSWERED:<gate> exactly when the version seats one of its models. So a version without that gate's
+ * models goes on, and one that seats them still needs the gate installed, on this release's code and active. A gate
+ * in `withhold` that may not be left out refuses ARGUMENTS_REFUSED.
  */
-async function liveGateArguments(io, layout, { label, pinned, engine, prefix }) {
-  const differs = await gateHelperDifferences({ engine, gates: layout.gates, io });
+async function liveGateArguments(io, layout, { label, pinned, engine, prefix, withhold = [] }) {
+  const found = await gateHelperDifferences({ engine, gates: layout.gates, io });
+  const skipped = [];
+  for (const gate of layout.gates) {
+    const named = withhold.includes(gate.name) || found.includes(`SETTINGS_GATE_HELPER_DIFFERS:${gate.name}`);
+    if (named && await gateSkippable(gate, io.bootDropInPresent)) skipped.push(gate.name);
+    else if (withhold.includes(gate.name)) refuse('ARGUMENTS_REFUSED');
+  }
+  const differs = found.filter(code => !skipped.includes(code.slice(code.indexOf(':') + 1)));
   if (differs.length) refuse('SETTINGS_GATE_HELPER_DIFFERS', { codes: differs, hints: differs.map(code => Object.freeze({ code, hint: hintFor(code) })) });
   const environment = await io.readEnvironment(envPathFor(layout, 'api', label), pinned.entry.serviceGid).catch(() => refuse('ENVIRONMENT_UNREADABLE'));
   const { scopeId, sockets } = gateSockets(own(environment, 'PREVIEW_PROVIDER_TEST_CONFIG_JSON'), layout.gates);
@@ -558,15 +574,20 @@ async function liveGateArguments(io, layout, { label, pinned, engine, prefix }) 
   const args = ['--seatable-env', seatablePath];
   const identity = { uid: pinned.entry.serviceUid, gid: pinned.entry.serviceGid };
   for (const gate of layout.gates) {
-    if (!Object.hasOwn(sockets, gate.name)) continue;
+    if (skipped.includes(gate.name) || !Object.hasOwn(sockets, gate.name)) continue;
     const answer = await io.readRemaining(sockets[gate.name], scopeId, identity);
     if (typeof answer !== 'string') continue;
     const path = `${folder}/${prefix}-${stamp}-${gate.name}-remaining.json`;
     await io.writeFile(path, answer);
     args.push('--gate-remaining', `${gate.name}=${path}`);
   }
-  return args;
+  return { args, skipped: Object.freeze(skipped) };
 }
+
+/** The line that names the gates a check left out (liveGateArguments), printed before the operator's own line. */
+export const GATES_SKIPPED_EVENT = 'PREVIEW_SETTINGS_GATES_SKIPPED';
+const skippedLine = skipped => JSON.stringify({ event: GATES_SKIPPED_EVENT, gates: skipped,
+  why: 'a switch of its own with its boot drop-in out, and not on this release\'s gate code; this version seats none of its AIs' });
 
 /**
  * `activate <version> --by <owner> --reason <text>` (spec §13): the gate-code fingerprint, the release's line-up and
@@ -579,28 +600,34 @@ export async function activateSettings({ version, by, reason, layout = LAYOUT, d
   const io = withDefaults(layout, deps);
   const { label, api: pinned } = await currentRelease(io);
   const engine = await verified(io, pinned, 'api', OPERATOR_IMPORTS);
-  const live = await liveGateArguments(io, layout, { label, pinned, engine, prefix: 'settings-activate' });
-  return runOperator(io, layout, engine, ['activate', String(v), '--by', by, '--reason', reason, ...live]);
+  const { args: live, skipped } = await liveGateArguments(io, layout, { label, pinned, engine, prefix: 'settings-activate' });
+  const out = await runOperator(io, layout, engine, ['activate', String(v), '--by', by, '--reason', reason, ...live]);
+  // The left-out gates are named only when the operator took the version (a refusal names its own codes).
+  return skipped.length && out.code === 0 ? { ...out, stdout: [skippedLine(skipped), ...out.stdout] } : out;
 }
 
 /**
  * Ruling R60: a FORWARD release switch's `--activate <v>` (a version other than the new release's own site version) runs
  * the same live condition 6 as an activation before the switch transaction: release `label`'s (the new release's)
  * gate-code fingerprint, then `cli.ts gate-check <v>` from its own API folder over its own env's line-up, targets and
- * sockets (read-only). Resolves { version } when every seatable model is on at its gate; refuses
+ * sockets (read-only). `withhold`: gates the switch found not active that may be left out (liveGateArguments). Resolves
+ * { version, checked, gatesSkipped? } when every seatable model is on at its gate (the gates left out, when any); refuses
  * SETTINGS_GATE_HELPER_DIFFERS or SETTINGS_GATE_LIVE_CHECK_FAILED (with `codes`), or the operator's own code. The public
  * server has no gates (and no settings operator until Phase 3): nothing to check.
  */
-export async function checkSettingsGatesLive({ label, version, layout = LAYOUT, deps = {} }) {
+export async function checkSettingsGatesLive({ label, version, withhold = [], layout = LAYOUT, deps = {} }) {
   requireLabel(label);
   const v = requireVersion(version);
+  if (!Array.isArray(withhold) || !withhold.every(name => typeof name === 'string')) refuse('ARGUMENTS_REFUSED');
   if (layout.releaseSource === 'overlay') return Object.freeze({ version: v, checked: false });
   const io = withDefaults(layout, deps);
   const pinned = await io.loadPinned({ service: 'api', label });
   const engine = await verified(io, pinned, 'api', OPERATOR_IMPORTS);
-  const live = await liveGateArguments(io, layout, { label, pinned, engine, prefix: 'settings-switch' });
+  const { args: live, skipped } = await liveGateArguments(io, layout, { label, pinned, engine, prefix: 'settings-switch', withhold });
   const out = await runOperator(io, layout, engine, ['gate-check', String(v), ...live]);
-  if (out.code === 0 && oneLine(out.stdout, 'DEBATEAI_SETTINGS_GATES_SERVE')?.version === String(v)) return Object.freeze({ version: v, checked: true });
+  if (out.code === 0 && oneLine(out.stdout, 'DEBATEAI_SETTINGS_GATES_SERVE')?.version === String(v)) {
+    return Object.freeze({ version: v, checked: true, ...(skipped.length ? { gatesSkipped: skipped } : {}) });
+  }
   const refused = oneLine(out.stderr, 'DEBATEAI_SETTINGS_REFUSED');
   const code = typeof refused?.code === 'string' && CODE.test(refused.code) ? refused.code : 'SETTINGS_OPERATOR_UNAVAILABLE';
   const codes = Array.isArray(refused?.codes) ? refused.codes.filter(item => typeof item === 'string') : [];

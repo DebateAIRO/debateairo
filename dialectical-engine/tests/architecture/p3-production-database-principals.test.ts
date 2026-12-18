@@ -424,28 +424,9 @@ describe("P3-01 production database-principal manifest", () => {
             purpose: "PRODUCTION_PRINCIPAL_PROVISIONING",
             binding: "WIRED",
             condition: "package script db:provision-principals"
-          },
-          // provider-env-selection S01-27: the hosted provider-set publish command, an operator
-          // command run on the VPS as the JIT migrator, like db:provision-principals above.
-          {
-            component: "apps/runner:hosted-provider-set-publish-cli",
-            sourceFile: "apps/runner/src/hosted-provider-set-publish-cli.ts",
-            environmentKey: "MIGRATION_DATABASE_URL",
-            purpose: "HOSTED_PROVIDER_SET_PUBLICATION",
-            binding: "WIRED",
-            condition: "package script hosted:publish-provider-set"
-          },
-          // Task 14b: the hosted register publication. The migrator is the only
-          // principal that can execute register.publish_register_version since
-          // 0065 revoked it from debateai_runtime; no new privilege is granted.
-          {
-            component: "apps/runner:hosted-register-publish-cli",
-            sourceFile: "apps/runner/src/hosted-register-publish-cli.ts",
-            environmentKey: "MIGRATION_DATABASE_URL",
-            purpose: "PRODUCTION_REGISTER_PUBLICATION",
-            binding: "WIRED",
-            condition: "package script register:publish-hosted"
           }
+          // The direct-key publishing kit's two commands (hosted:publish-provider-set and register:publish-hosted)
+          // connected as the migrator too; they are removed, and with them their two connection purposes.
         ]);
         continue;
       }
@@ -475,8 +456,6 @@ describe("P3-01 production database-principal manifest", () => {
         { component: "apps/runner:dev-deployment-register-cli", environmentKey: "MIGRATION_DATABASE_URL", purpose: "DEVELOPMENT_REGISTER_SEED", binding: "DEVELOPMENT_ONLY", condition: "package script dev:auth:seed-register" },
         { component: "apps/runner:dev-provider-set-publish-cli", environmentKey: "MIGRATION_DATABASE_URL", purpose: "DEVELOPMENT_PROVIDER_SET_PUBLICATION", binding: "DEVELOPMENT_ONLY", condition: "package script dev:auth:publish-provider-set" },
         { component: "apps/runner:production-database-principals-cli", environmentKey: "MIGRATION_DATABASE_URL", purpose: "PRODUCTION_PRINCIPAL_PROVISIONING", binding: "WIRED", condition: "package script db:provision-principals" },
-        { component: "apps/runner:hosted-provider-set-publish-cli", environmentKey: "MIGRATION_DATABASE_URL", purpose: "HOSTED_PROVIDER_SET_PUBLICATION", binding: "WIRED", condition: "package script hosted:publish-provider-set" },
-        { component: "apps/runner:hosted-register-publish-cli", environmentKey: "MIGRATION_DATABASE_URL", purpose: "PRODUCTION_REGISTER_PUBLICATION", binding: "WIRED", condition: "package script register:publish-hosted" },
         { component: "apps/api", environmentKey: "DATABASE_URL", purpose: "PRODUCT_RUNTIME", binding: "WIRED" },
         { component: "apps/api", environmentKey: "DATABASE_URL", purpose: "LEGACY_ASK_ADMISSION_POOL", binding: "WIRED" },
         // Row-level security S01 (DECISIONS D29, D50): the API's system pool (every statement outside a request) and the
@@ -2523,6 +2502,27 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_erasure_runtime",
   "source": "migrations/0269_private_copy_after_a_review.sql",
   "grants": ["EXECUTE ON FUNCTION erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"]
+},
+// 0270: how long a debate takes until its answer is ready: the room's estimator read beside 0243's, on the API's system login inside the
+// estimator's cross-account frame (X20), the marker's as 0243's reads.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0270_run_ready_minutes.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_expected_ready_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[])"]
+},
+// 0272: a private copy's dig check: 0262's reservation's answer for a place, read only, for a dig's brief inside the copy; the API's door in
+// 0256's schema, on the billing role.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0272_private_copy_dig_check.sql",
+  "grants": ["EXECUTE ON FUNCTION held_copy.check_dig(uuid,uuid,uuid,uuid,text)"]
+},
+// 0274: when a running debate is usually ready: the person's own read of their debate's kind and its first AI call, on the API's request
+// login inside the person's own request, as 0261's person read.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0274_run_ready_by.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4369,6 +4369,53 @@ it("discloses exactly 0269's grants and takes none back: the runner's sweep and 
     "GRANT EXECUTE ON FUNCTION held_copy.complete_notice(uuid,uuid,text) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION held_copy.read_notice(uuid,uuid) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION held_copy.settle_copy_pages(integer) TO debateai_rls_all_accounts;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0270's grants and takes none back: the room's ready-minutes read to the cross-account marker alone", async () => {
+  const SOURCE = "migrations/0270_run_ready_minutes.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION ledger.read_expected_ready_samples(text,text,integer,text,text,text,boolean,boolean,timestamptz,integer,integer,text[],text[]) TO debateai_rls_all_accounts;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0272's grant and takes none back: the private copy's dig check to the billing role, nothing to any other login", async () => {
+  const SOURCE = "migrations/0272_private_copy_dig_check.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION held_copy.check_dig(uuid,uuid,uuid,uuid,text) TO debateai_billing_runtime;"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("0273 grants nothing and takes nothing back: CREATE OR REPLACE keeps the gate re-open door's owner and grants", async () => {
+  const SOURCE = "migrations/0273_gate_reopen_openai.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  expect([...sql.matchAll(/^(?:GRANT|REVOKE|ALTER) [^\n]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SOURCE)).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0274's grants and takes none back: the person's own ready-kind read to the API's request login alone", async () => {
+  const SOURCE = "migrations/0274_run_ready_by.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid) TO debateai_billing_runtime;"]);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

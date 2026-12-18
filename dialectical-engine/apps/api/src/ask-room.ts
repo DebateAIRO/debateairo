@@ -17,6 +17,7 @@ import {
   type AdmissionHold,
   type CostEstimator,
   type ExpectedFigure,
+  type ReadyMinutesFigure,
   type PersonAllowanceSource,
   type PersonWindow,
   type RunSettingsClass,
@@ -119,6 +120,11 @@ export type ExpectedQuestion = Readonly<{
 /** A settings version's expected figure (apps/api/src/expected-room.ts); null when it cannot plan the question (no path debate). */
 export interface ExpectedRoomEstimator {
   expected(question: ExpectedQuestion): Promise<ExpectedFigure | null>;
+  /**
+   * Finding 22 (design C): how long a debate of the question's kind usually takes until its answer is ready, measured from its kind's
+   * finished runs (0270); null while too few finished. Absent: the version never says it.
+   */
+  ready?(question: ExpectedQuestion): Promise<ReadyMinutesFigure | null>;
 }
 
 /**
@@ -446,6 +452,12 @@ export type AskRoomAnswer = Readonly<{
   digTypicalShare?: TypicalShare;
   startTypicalShareByPaths?: readonly TypicalShare[];
   digTypicalShareByPaths?: readonly TypicalShare[];
+  /**
+   * Finding 22 (design C, 14 Dec 2026): on a new question's read with a start, entry i - 1 is how long a debate of i paths usually
+   * takes until its answer is ready (null: too few of its kind finished yet), for i from 1 to the widest choice. Not money: also on
+   * an internal grant. Absent when no width is measured, or the version has no expected figure.
+   */
+  startReadyByPaths?: readonly (ReadyMinutesFigure | null)[];
 }>;
 
 /**
@@ -1120,12 +1132,16 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     // The expected figure plans a dig's web part and what follows it; only today's figure adds them on top.
     const digPartsMicros = grant === null && evaluation.expected === null
       ? await this.#digWebPartMicros(question) + await this.#digUpdatesPartMicros(question) : 0;
-    const money = grant === null ? {
-      ...moneyRuleMembers(question, evaluation, digPartsMicros),
-      ...await this.#startShareByPaths(question, evaluation),
-      ...await this.#digShareByPaths(question, evaluation),
-      ...await this.#typicalShares(question, evaluation)
-    } : {};
+    const money = {
+      ...(grant === null ? {
+        ...moneyRuleMembers(question, evaluation, digPartsMicros),
+        ...await this.#startShareByPaths(question, evaluation),
+        ...await this.#digShareByPaths(question, evaluation),
+        ...await this.#typicalShares(question, evaluation)
+      } : {}),
+      // Finding 22: the ready minutes are not money, so a grant's read says them too.
+      ...await this.#startReadyByPaths(question)
+    };
     const admission = evaluation.admission;
     switch (admission.kind) {
       case "REFUSE_ALREADY_WAITING":
@@ -1626,6 +1642,35 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const maxPaths = question.dig.paths?.maxPaths;
     const widths = maxPaths === undefined || shape === undefined ? null : await byPaths(maxPaths);
     return { digTypicalShare: share, ...(widths === null ? {} : { digTypicalShareByPaths: widths }) };
+  }
+
+  /**
+   * Finding 22 (design C, 14 Dec 2026): how long a debate of each width usually takes until its answer is ready, 1 to `start.maxPaths`,
+   * on a new question's read with a start and a shaped class (never a dig's), each width's question planned as the expected figure
+   * plans it (`expectedQuestionOf`). A width it cannot say is null; nothing at all when no width is measured, the version has no
+   * estimator for it, or a read fails (said once per process and code, as the expected figure's).
+   */
+  async #startReadyByPaths(question: RoomQuestion): Promise<Pick<AskRoomAnswer, "startReadyByPaths">> {
+    const start = question.start;
+    if (start === undefined || question.dig !== undefined || question.settingsClass.shape === undefined
+      || this.#options.expectedEstimatorFor === undefined) return {};
+    try {
+      const estimator = await this.#options.expectedEstimatorFor(question.registerVersion);
+      if (estimator === null || estimator.ready === undefined) return {};
+      const minutes: (ReadyMinutesFigure | null)[] = [];
+      for (let paths = 1; paths <= start.maxPaths; paths += 1) {
+        const asked = expectedQuestionOf(question, paths);
+        minutes.push(asked === null ? null : await estimator.ready(asked));
+      }
+      return minutes.some((figure) => figure !== null) ? { startReadyByPaths: Object.freeze(minutes) } : {};
+    } catch (error) {
+      const cause = error instanceof TypeError || error instanceof TypedDomainError ? error.message : "UNTYPED";
+      if (!this.#expectedFailuresSaid.has(`READY:${cause}`)) {
+        this.#expectedFailuresSaid.add(`READY:${cause}`);
+        console.error(JSON.stringify({ kind: "DEBATEAI_READY_MINUTES", code: "READY_MINUTES_UNAVAILABLE", cause }));
+      }
+      return {};
+    }
   }
 
   /**

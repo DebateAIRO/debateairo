@@ -56,6 +56,48 @@ svg{flex:none}
 .h-sec{font-size:1.125rem;font-weight:600;line-height:1.4;color:var(--ink)}
 .q{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.125rem;line-height:1.35;color:var(--ink);text-wrap:balance}
 .q.big{font-size:2.25rem;line-height:1.15;letter-spacing:-.01em}
+/* A debate's title (components/v4/V4TitleFade.tsx) keeps its own
+   type and is held to whole lines, two on a card and three as a page's title. When its words run longer (measured: data-tf-clipped) the
+   last line fades out along the line. The fade is a mask, so it fades into whatever the title stands on (a card, a hovered card, dark
+   or light), and there are no dots. The sentence that asks stands in full ink, what the person wrote around it lighter (.tfRest).
+   clip, not hidden: a box cut off with hidden can still be scrolled (the browser's own search of the page would shift the words up
+   and leave them there); clip cannot be.
+   One line is 1lh. 1.35em is a line of .q, for browsers without the lh unit (Safari <16.4, Firefox <120), which would otherwise drop
+   the height and show the whole title; a type with another line-height names its own line right under. */
+.tf{--tf-n:2;--tf-l:var(--tf-lh,1.35em);display:block;overflow:hidden;overflow:clip;max-height:calc(var(--tf-n) * var(--tf-l));overflow-wrap:anywhere}
+@supports (height:1lh){.tf{--tf-l:1lh}}
+.tf[data-tf-lines="3"]{--tf-n:3}
+.h-page .tf{--tf-lh:1.12em}
+.q.big .tf{--tf-lh:1.15em}
+.sm .tf{--tf-lh:1.45em}
+.tfIn{display:block}
+/* a title cut by its lines fills them (balanced lines would leave the faded one half empty) */
+.tf[data-tf-clipped]{text-wrap:wrap;-webkit-mask-image:linear-gradient(#000 0 0),linear-gradient(90deg,#000 0,#000 38%,transparent 94%);mask-image:linear-gradient(#000 0 0),linear-gradient(90deg,#000 0,#000 38%,transparent 94%);-webkit-mask-size:100% calc(100% - var(--tf-l)),100% var(--tf-l);mask-size:100% calc(100% - var(--tf-l)),100% var(--tf-l);-webkit-mask-position:0 0,0 100%;mask-position:0 0,0 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.tf[data-tf-clipped][data-tf-rtl]{-webkit-mask-image:linear-gradient(#000 0 0),linear-gradient(270deg,#000 0,#000 38%,transparent 94%);mask-image:linear-gradient(#000 0 0),linear-gradient(270deg,#000 0,#000 38%,transparent 94%)}
+.tfRest{font-weight:500;color:var(--text-2)}
+/* a page's title opens where it stands (V4TitleHead): the ring beside the heading is its button ("Read it all"), one arc for each part
+   behind the title's sentence, and the heading keeps the ring's room at its end. Opened, the title is as tall as its words (--tf-full,
+   measured) and the fade is gone; a whole ring is drawn over the arcs and the arrow turns. */
+.tfHead{position:relative}
+.tfHead[data-tf-more]{width:fit-content;max-width:100%}
+.tfHead[data-tf-more] > :first-child{padding-inline-end:48px}
+.tfHead[data-tf-more] .tf{cursor:pointer;transition:max-height .5s var(--ease)}
+.tfHead .tf[data-tf-open]{max-height:var(--tf-full,none);-webkit-mask-image:none;mask-image:none}
+.tfHead .tfRest{color:var(--muted);transition:color .4s var(--ease)}
+.tfHead .tf[data-tf-open] .tfRest{color:var(--text-2)}
+.tfRing{position:absolute;right:0;bottom:4px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:none;color:var(--ink);cursor:pointer}
+.tfHead[data-tf-rtl] .tfRing{right:auto;left:0}
+.tfRing:focus-visible{outline:2px solid var(--pro);outline-offset:2px}
+.tfArcs{position:absolute;inset:0;width:32px;height:32px;transform:rotate(-90deg)}
+.tfArcs circle{fill:none;stroke-width:1.5;stroke-linecap:round}
+.tfArc{stroke:var(--muted);opacity:.85;transition:opacity .3s var(--ease),stroke .3s var(--ease)}
+.tfWhole{stroke:var(--ink);stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .7s var(--ease)}
+.tfRing > .ic{width:14px;height:14px;transition:transform .3s var(--ease)}
+.tfHead:hover .tfArc,.tfRing:focus-visible .tfArc{opacity:1;stroke:var(--ink)}
+.tfRing[aria-expanded="true"] .tfWhole{stroke-dashoffset:0}
+.tfRing[aria-expanded="true"] .tfArc{opacity:0}
+.tfRing[aria-expanded="true"] > .ic{transform:rotate(180deg)}
+@media print{.tf,.tf[data-tf-clipped],.tf[data-tf-clipped][data-tf-rtl],.tfHead .tf[data-tf-open]{max-height:none;-webkit-mask-image:none;mask-image:none}.tfRing{display:none}.tfHead[data-tf-more] > :first-child{padding-inline-end:0}}
 .lead:not(.card){font-size:1.125rem;line-height:1.5;color:var(--text-2)}
 .sm{font-size:.875rem;line-height:1.45}
 .t2{color:var(--text-2)}
@@ -623,6 +665,7 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
   .tile{transition:none}
   :is(.card,.rowLink,.fact.live):is(:hover,:focus-visible,:focus-within) .tile{transform:none}
   .spin,.state.run i{animation:none}
+  .tfHead[data-tf-more] .tf,.tfHead .tfRest,.tfArc,.tfWhole,.tfRing > .ic{transition:none}
 }
 
 /* ---------- the theme switch (owner, 10 Dec 2026: light to dark was too sudden for the eye; of the moves tried, the

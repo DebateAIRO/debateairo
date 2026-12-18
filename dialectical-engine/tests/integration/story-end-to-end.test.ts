@@ -253,8 +253,6 @@ function runnerSettings(): WalkingSkeletonSettings {
   return {
     workerId: "runner:story-e2e", claimMs: 10_000, claimMarginMs: 1_000,
     judgeBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
-    composerBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
-    conformanceBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
     providerRef: "provider:test-layer", maker: "test-layer",
     judgeContractHash: "contract:judge:story-e2e", composerContractHash: "contract:composer:story-e2e",
     conformanceContractHash: "contract:conformance:story-e2e",

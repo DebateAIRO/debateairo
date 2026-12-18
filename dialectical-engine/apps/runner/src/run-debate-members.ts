@@ -12,7 +12,7 @@ import type { RunnerVersionSettings } from "./run-settings.js";
  * process members (the worker, the claim times, the provider topology, the scheduler, the money seams, the story
  * writer, the probes) are the process's and stay in main.ts's literal; the release's site members never come from here.
  */
-export type RunnerDebateMembers = Pick<WalkingSkeletonSettings, "judgeBound" | "composerBound" | "conformanceBound" |
+export type RunnerDebateMembers = Pick<WalkingSkeletonSettings, "judgeBound" |
   "judgeContractHash" | "composerContractHash" | "conformanceContractHash" | "propagationContractHash" |
   "serveContractHash" | "factBundleVersion" | "compositionRow" | "servePolicy" | "judgementPolicy" | "scoringOperator" |
   "runDeathPolicy" | "hiddenNodeScoreThreshold" | "verdictLabelPolicy" | "panelPolicy" | "stoppingPolicy" |
@@ -28,8 +28,6 @@ export function runnerSettingsOfVersion(version: RunnerVersionSettings): RunnerD
   const { policy } = version;
   return Object.freeze({
     judgeBound: policy.bounds.JUDGE,
-    composerBound: policy.bounds.COMPOSER,
-    conformanceBound: policy.bounds.CONFORMANCE,
     judgeContractHash: policy.hashes.judge,
     composerContractHash: policy.hashes.composer,
     conformanceContractHash: policy.hashes.conformance,

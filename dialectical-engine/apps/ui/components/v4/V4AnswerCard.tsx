@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Component, createRef, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AnswerMainAnswer, OpenNowItem } from "@debateai/contract";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { teaserOf } from "@/lib/v4/answerTeasers";
 import { OPEN_NOW_SHOWN } from "@/lib/v4/digResult";
 import { cardLabel } from "@/lib/v4/mapLooks";
 import type { V4Map } from "@/lib/v4/types";
-import { V4AnswerTeasers } from "./V4AnswerTeasers";
+import { scrollerOf, V4AnswerTeasers } from "./V4AnswerTeasers";
 import { shortText } from "./V4MapTree";
 import { V4TrustBar } from "./V4TrustBar";
 import { I, ShadeKey } from "@/components/ui/kit";
@@ -75,28 +76,82 @@ export function answerVersions(input: Readonly<{
 }
 
 /**
- * V4 screen review (3 Nov 2026), map-f21: the long answer under "Read the full answer" while the short one is written. It
- * keeps what it was given, so when the short answer arrives (and the long one is no longer the fallback) a reader who
- * opened it goes on reading in the same place; the short answer fills the empty place above it. Shared by the answer card
- * above the map (map-d1) and the panel of "Your question" when the card is not shown.
+ * Keeps what it holds at the same spot on the screen when `settled` turns true: the short answer is drawn above the text, and
+ * the page scrolls by exactly what that pushed it down. Only text in (or above) the reader's view is held; the place is read just
+ * before the page changes, which is what a class component's snapshot is for. It is not left to the browser's own scroll anchoring,
+ * which does nothing while the page stands at its very top.
  */
-export function V4FullAnswerFold(props: Readonly<{ paragraphs: readonly string[]; catalog: MessageCatalog }>) {
+class HoldPlace extends Component<Readonly<{ settled: boolean; hold: boolean; children: ReactNode }>> {
+  private readonly box = createRef<HTMLDivElement>();
+
+  override getSnapshotBeforeUpdate(before: Readonly<{ settled: boolean }>): number | null {
+    if (!this.props.hold || before.settled || !this.props.settled || this.box.current === null) return null;
+    const top = this.box.current.getBoundingClientRect().top;
+    return top < window.innerHeight ? top : null;
+  }
+
+  override componentDidUpdate(_props: unknown, _state: unknown, top: number | null): void {
+    if (top === null || this.box.current === null) return;
+    const by = this.box.current.getBoundingClientRect().top - top;
+    if (by !== 0) (scrollerOf(this.box.current) ?? window).scrollBy({ top: by, left: 0, behavior: "instant" });
+  }
+
+  override render(): ReactNode {
+    return <div ref={this.box} className="mp-inl m4PanelFullAnswer">{this.props.children}</div>;
+  }
+}
+
+/**
+ * V4 screen review (3 Nov 2026), map-f21: the long answer while the short one is written. It keeps what it was given, so when the
+ * short answer arrives (and the long one is no longer the fallback) a reader who opened it goes on reading in the same place; the
+ * short answer fills the empty place above it. Shared by the answer card above the map (map-d1) and the panel of "Your question"
+ * when the card is not shown.
+ * UX review finding 30 (11 Dec 2026): the page says the answer is ready, so its first sentence shows at once and "Read the full
+ * answer" goes on from it. When the short answer arrives, text the reader opened stays as it is, where it is on the screen;
+ * when nothing was opened, the short answer takes the first sentence's place and the fold holds the whole answer.
+ */
+export function V4FullAnswerFold(props: Readonly<{ paragraphs: readonly string[]; catalog: MessageCatalog;
+  /** The type classes of the first sentence, as the place sets its answer. */
+  openingClass: string }>) {
   const text = props.paragraphs.join("\n\n");
+  const writing = text !== "";
   const [held, setHeld] = useState(text);
   useEffect(() => {
     if (text !== "") setHeld(text);
   }, [text]);
-  const shown = text !== "" ? text : held;
+  const [open, setOpen] = useState(false);
+  // What the reader had open when the short answer came: it keeps its first sentence outside the fold until they close it.
+  const [kept, setKept] = useState(false);
+  const [wasWriting, setWasWriting] = useState(writing);
+  if (wasWriting !== writing) {
+    setWasWriting(writing);
+    setKept(!writing && open);
+  }
+  const shown = writing ? text : held;
   if (shown === "") return null;
+  const paragraphs = shown.split("\n\n");
+  const apart = writing || kept;
+  const cut = apart ? teaserOf(paragraphs[0]!) : null;
+  const inside = !apart ? paragraphs : [...(cut === null ? [] : [cut.rest.join("").trim()]), ...paragraphs.slice(1)];
   // The design's inline fold (12-map.js .mp-inl): underlined words and a chevron that open the long answer.
   return (
-    <div className="mp-inl m4PanelFullAnswer">
-      <Fold head={t(props.catalog, "v4.panel.readFullAnswer")}>
-        <div className="mp-inB m4PanelFallback" data-ai-generated="true">
-          {shown.split("\n\n").map((paragraph, index) => <p key={index} className="t2 m4PanelText">{paragraph}</p>)}
-        </div>
-      </Fold>
-    </div>
+    <HoldPlace settled={!writing} hold={open}>
+      {apart ? <p className={props.openingClass} dir="auto" data-ai-generated="true" data-answer-opening="">{cut === null ? paragraphs[0] : cut.first}</p> : null}
+      {inside.length === 0 ? null : (
+        <Fold
+          head={t(props.catalog, "v4.panel.readFullAnswer")}
+          open={open}
+          onToggle={(next) => {
+            setOpen(next);
+            if (!next) setKept(false);
+          }}
+        >
+          <div className="mp-inB m4PanelFallback" data-ai-generated="true">
+            {inside.map((paragraph, index) => <p key={index} className="t2 m4PanelText">{paragraph}</p>)}
+          </div>
+        </Fold>
+      )}
+    </HoldPlace>
   );
 }
 
@@ -124,8 +179,8 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
       </>
     )
     : fallback.length > 0 && writing
-      // map-f21 / wait-f9 (the ready-digs track): while the short answer is written, one line says so and the long answer
-      // waits under "Read the full answer" (below), so nothing swaps under the reader's eyes.
+      // map-f21 / wait-f9 (the ready-digs track), finding 30: while the short answer is written, one line says the full answer is
+      // ready; its first sentence and "Read the full answer" stand below, so nothing swaps under the reader's eyes.
       ? <p className="sm mut m4AnswerNote">{t(catalog, lateKey ?? "v4.panel.fallbackWriting")}</p>
       : fallback.length > 0
         ? (
@@ -142,7 +197,7 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
   return (
     <>
       {words}
-      <V4FullAnswerFold paragraphs={writing ? fallback : []} catalog={catalog} />
+      <V4FullAnswerFold paragraphs={writing ? fallback : []} catalog={catalog} openingClass={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"} />
     </>
   );
 }
@@ -464,8 +519,9 @@ export function V4AnswerCard(props: Readonly<{
               </>
             )}
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that
-                nothing open is left); else the first answer's own line (the story's, else the answer's turning point), said without "now". */}
-            {props.openNow !== undefined && props.openNow !== null ? (
+                nothing open is left); else the first answer's own line (the story's), said without "now". An empty list on an answer with no
+                line of its own (the story is not written, or never will be) says nothing: what would change it is not known there. */}
+            {props.openNow !== undefined && props.openNow !== null ? props.openNow.length === 0 && map.wouldChange === null ? null : (
               <div className="sm m4AnswerWouldChange" data-answer-would-change="now">
                 <p className="mut">{t(catalog, "v4.answerCard.wouldChange")}</p>
                 <OpenNowList items={props.openNow} catalog={catalog} lang={props.lang} onOpenMap={props.onOpenMap}

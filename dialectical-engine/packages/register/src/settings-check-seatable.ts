@@ -139,7 +139,7 @@ export function settingsGatePartnerServedCodes(input: Readonly<{ seatable: reado
 
 /**
  * Condition 6, the code copy: SETTINGS_GATE_NOT_SERVED_TO_US:<model> for every seatable model that is a reviewed row its
- * provider does not serve to our account (the row's `notServedToUs` mark: Amazon's GPT-6 Luna). The legal texts and the
+ * provider does not serve to our account (the row's `notServedToUs` mark: NanoGPT's GPT-6 Luna). The legal texts and the
  * Provider Register do not name that provider for the model, so a version that seats one, a list of AIs or an answer
  * seat alike, is not activated on this code; as for a partner-served model, a version that seats one is still READ and
  * run, so debates admitted on it finish. Sorted, unique.
@@ -179,7 +179,7 @@ export function settingsGateThinkingCodes(input: Readonly<{ lineUp: SealedPrevie
 /**
  * Addition D20 — condition 6, the code copy: SETTINGS_GATE_TOKEN_CEILING:<rowKey>:<model> for every sealed ceiling the
  * preview actually sends (after `previewCallBound`: the preview's token floor) that is above a seatable model's reviewed
- * `outputBound`: the three organ bounds, the synthesizer, evaluator and story-checker bounds, against EVERY seatable
+ * `outputBound`: the judge's bound, the synthesizer, evaluator and story-checker bounds, against EVERY seatable
  * model (with role rotation any roster model may write). The storyteller's bound is exempt: the preview sends the row's
  * own story allowance instead (`SETTINGS_EXEMPT_CEILING_ROW_KEY`). Why refuse instead of clamp: a sealed value that is
  * not what is sent misleads the owner and over-prices the estimate. Sorted, unique.

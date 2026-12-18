@@ -32,7 +32,8 @@
 //  10. a last look (MT1's flag, the release table, the runner's state), then the runner is started once; its first
 //      line must be PREVIEW_RUNNER_STARTED naming the CURRENT release's key with "startupDispatched":0; 20 seconds later
 //      its journal holds no refusal line of SB11's kinds (the old debates' settings lines excepted, and RESTART_UP's
-//      capacity lines of an Amazon or NanoGPT gate the boot does not start) and it runs with NRestarts=0.
+//      capacity lines of a NanoGPT or OpenAI gate the boot does not start, and of the removed Amazon gate) and it runs with
+//      NRestarts=0.
 // The owner gets one email either way, through alert.mjs's notice path: "runner-started-…" or "runner-refused-<check>…",
 // carrying this run's own lines. Exit 0 after a start or a refusal that was mailed (a deliberate refusal is not a failed
 // unit); exit 1 only when the mail itself failed, so the unit fails and OnFailure= tries the alert path once more.
@@ -85,8 +86,8 @@ export const AFTER_RESTART = Object.freeze({
     Object.freeze({ name: 'deepinfra', unit: 'debateai-preview-provider-budget.service', folder: '/opt/debateai-v3-preview/operator/deepinfra-budget-v3', privateDir: '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', go: '/etc/debateai-v3-preview/provider-deepinfra-go-v3.json', needed: 'always' }),
     Object.freeze({ name: 'anthropic', unit: 'debateai-preview-anthropic-budget.service', folder: '/opt/debateai-v3-preview/operator/anthropic-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', go: '/etc/debateai-v3-preview/provider-anthropic-go-v1.json', needed: 'always' }),
     Object.freeze({ name: 'perplexity', unit: 'debateai-preview-perplexity-budget.service', folder: '/opt/debateai-v3-preview/operator/perplexity-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-perplexity-authority-v1', go: '/etc/debateai-v3-preview/provider-perplexity-go-v1.json', needed: 'runner-file', socketKey: 'perplexity_budget_socket' }),
-    Object.freeze({ name: 'bedrock', unit: 'debateai-preview-bedrock-budget.service', folder: '/opt/debateai-v3-preview/operator/bedrock-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-bedrock-authority-v1', go: '/etc/debateai-v3-preview/provider-bedrock-go-v1.json', needed: 'target', ownSwitch: true }),
-    Object.freeze({ name: 'nanogpt', unit: 'debateai-preview-nanogpt-budget.service', folder: '/opt/debateai-v3-preview/operator/nanogpt-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', go: '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json', needed: 'target', ownSwitch: true })
+    Object.freeze({ name: 'nanogpt', unit: 'debateai-preview-nanogpt-budget.service', folder: '/opt/debateai-v3-preview/operator/nanogpt-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', go: '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json', needed: 'target', ownSwitch: true }),
+    Object.freeze({ name: 'openai', unit: 'debateai-preview-openai-budget.service', folder: '/opt/debateai-v3-preview/operator/openai-budget-v1', privateDir: '/var/lib/debateai-v3-preview/provider-openai-authority-v1', go: '/etc/debateai-v3-preview/provider-openai-go-v1.json', needed: 'target', ownSwitch: true })
   ])
 });
 
@@ -228,7 +229,7 @@ export function lineCodes(line) {
 }
 
 /**
- * RESTART_UP's capacity line of a gate with its own switch (Amazon, NanoGPT) that the boot does not start: the owner's
+ * RESTART_UP's capacity line of a gate with its own switch (NanoGPT, OpenAI) that the boot does not start: the owner's
  * question, not a failure. Exactly the runner's scheduler line for one of `offGates`; its gate's name, or null.
  */
 export function offGateLine(line, offGates) {
@@ -236,6 +237,13 @@ export function offGateLine(line, offGates) {
   return plainObject(value) && sameKeys(value, ['kind', 'event', 'gate']) && value.kind === 'DEBATEAI_CALL_SCHEDULER' && value.event === 'GATE_CAPACITY_UNREAD'
     && offGates.includes(value.gate) ? value.gate : null;
 }
+
+/**
+ * Gates taken off the server whose socket an older release's runner file may still name: the Amazon gate. That runner
+ * (the old release while it drains, or after a way back) cannot read the gate at its start and says so in one capacity
+ * line; it runs on without it, as no line-up seats a model there, so the line is neither a refusal nor a question.
+ */
+export const REMOVED_GATES = Object.freeze(['bedrock']);
 
 /** 10. The runner's lines since its start: its start line naming the key with nothing re-sent, and no refusal but the old debates'. */
 export function judgeRunnerLines(lines, releaseKey, offGates = []) {
@@ -245,7 +253,8 @@ export function judgeRunnerLines(lines, releaseKey, offGates = []) {
   const refusals = lines.filter(line => REFUSAL_LINE.test(line));
   const known = refusals.filter(line => isOldDebatesLine(line, currentVersion));
   const off = refusals.filter(line => offGateLine(line, offGates) !== null);
-  const unknown = refusals.filter(line => !known.includes(line) && !off.includes(line));
+  const removed = refusals.filter(line => offGateLine(line, REMOVED_GATES) !== null);
+  const unknown = refusals.filter(line => !known.includes(line) && !off.includes(line) && !removed.includes(line));
   const codes = [...new Set(unknown.flatMap(lineCodes))].slice(0, 20);
   if (started === null) stop(unknown.length ? 'refusal' : 'startline', { codes });
   if (started.startupDispatched !== 0) stop('dispatched', { startupDispatched: Number.isSafeInteger(started.startupDispatched) ? started.startupDispatched : null });
@@ -501,7 +510,7 @@ export async function runAfterRestart({ layout = LAYOUT, config = AFTER_RESTART,
       const value = ok(gs) ? parseJson(text(gs).trim()) : undefined;
       if (!plainObject(value) || value.state !== 'active' || value.window_open !== true) stop('gates', { gate: gate.name, why, state: plainObject(value) && typeof value.state === 'string' ? value.state : 'unread', windowOpen: plainObject(value) && typeof value.window_open === 'boolean' ? value.window_open : 'unread' });
     }
-    // An Amazon or NanoGPT gate the boot does not start: its capacity line at the runner's start is the owner's question.
+    // A NanoGPT or OpenAI gate the boot does not start: its capacity line at the runner's start is the owner's question.
     const offGates = config.gates.filter(gate => gate.ownSwitch && !wants.includes(gate.unit)).map(gate => gate.name);
     passed('gates', { gates: required.map(({ gate, why }) => `${gate.name} (${why})`), notStartedByTheBoot: offGates });
 

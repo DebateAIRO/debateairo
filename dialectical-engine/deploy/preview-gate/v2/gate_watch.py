@@ -103,29 +103,32 @@ NOTICE_KINDS = NOTICE_KINDS + ('bedrock-halted',)
 # The NanoGPT gate's halt watcher passes --notice nanogpt-halted (README-nanogpt.md), with its own unbilled and booked
 # notices.
 NOTICE_KINDS = NOTICE_KINDS + ('nanogpt-halted',)
+# The OpenAI gate's halt watcher passes --notice openai-halted (README-openai.md), with its own unbilled and booked
+# notices.
+NOTICE_KINDS = NOTICE_KINDS + ('openai-halted',)
 # Each gate's own daily unbilled notice, by its halt kind. Google is parked: none.
 UNBILLED_KINDS = {'gate-halted': 'gate-unbilled', 'anthropic-halted': 'anthropic-unbilled',
                   'perplexity-halted': 'perplexity-unbilled', 'bedrock-halted': 'bedrock-unbilled',
-                  'nanogpt-halted': 'nanogpt-unbilled'}
+                  'nanogpt-halted': 'nanogpt-unbilled', 'openai-halted': 'openai-unbilled'}
 # Each gate's own booked-at-maximum notice (owner ruling 2026-10-12), by its halt kind. Google: none.
 BOOKED_KINDS = {'gate-halted': 'gate-booked', 'anthropic-halted': 'anthropic-booked',
                 'perplexity-halted': 'perplexity-booked', 'bedrock-halted': 'bedrock-booked',
-                'nanogpt-halted': 'nanogpt-booked'}
+                'nanogpt-halted': 'nanogpt-booked', 'openai-halted': 'openai-booked'}
 BOOKED_STATE_NAME = 'announced-booked.json'
 # Each gate's own undelivered-answer notice, by its halt kind. Google: none.
 UNDELIVERED_KINDS = {'gate-halted': 'gate-undelivered', 'anthropic-halted': 'anthropic-undelivered',
                      'perplexity-halted': 'perplexity-undelivered', 'bedrock-halted': 'bedrock-undelivered',
-                     'nanogpt-halted': 'nanogpt-undelivered'}
+                     'nanogpt-halted': 'nanogpt-undelivered', 'openai-halted': 'openai-undelivered'}
 UNDELIVERED_STATE_NAME = 'announced-undelivered.json'
 # Each gate's own notice that the website re-opened it, by its halt kind. Google: none (it is not on the Team page).
 REOPENED_KINDS = {'gate-halted': 'gate-reopened', 'anthropic-halted': 'anthropic-reopened',
                   'perplexity-halted': 'perplexity-reopened', 'bedrock-halted': 'bedrock-reopened',
-                  'nanogpt-halted': 'nanogpt-reopened'}
+                  'nanogpt-halted': 'nanogpt-reopened', 'openai-halted': 'openai-reopened'}
 REOPENED_STATE_NAME = 'announced-reopened.json'
 # Each gate's own reminder while it stays halted, by its halt kind. Google: none.
 REMINDER_KINDS = {'gate-halted': 'gate-reminder', 'anthropic-halted': 'anthropic-reminder',
                   'perplexity-halted': 'perplexity-reminder', 'bedrock-halted': 'bedrock-reminder',
-                  'nanogpt-halted': 'nanogpt-reminder'}
+                  'nanogpt-halted': 'nanogpt-reminder', 'openai-halted': 'openai-reminder'}
 FIRST_REMINDER_SECONDS = 3600
 LATER_REMINDER_SECONDS = 24 * 3600
 # A notice code is at most 64 characters (alert.mjs takes no more); a reminder's span is at most 6 ('9999d_').

@@ -247,31 +247,53 @@ class RelayTestCase(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("GATE_RELAY_GATE_MISSING:perplexity", text)
 
-    def test_the_nanogpt_and_bedrock_gates_are_relayed_only_when_named(self):
-        # A practice whose line-up seats an AI on the NanoGPT or Amazon Bedrock gate needs that gate's own socket too.
+    def test_the_nanogpt_gate_is_relayed_only_when_named(self):
+        # A practice whose line-up seats an AI on the NanoGPT gate needs that gate's own socket too.
         self.start_relay()
         self.assertFalse(os.path.lexists(self.relay_path("nanogpt")))
-        self.assertFalse(os.path.lexists(self.relay_path("bedrock")))
         self._stop_servers()
         self._servers.clear()
         ngate_path = os.path.join(self.tmp, "ng.sock")
         ngate = FakeGate(ngate_path)
         self.addCleanup(ngate.close)
-        bgate_path = os.path.join(self.tmp, "bg.sock")
-        bgate = FakeGate(bgate_path)
-        self.addCleanup(bgate.close)
-        self.start_relay(nanogpt_gate=ngate_path, bedrock_gate=bgate_path)
+        self.start_relay(nanogpt_gate=ngate_path)
         self.assertEqual(exchange(self.relay_path("nanogpt"), b"hello-nanogpt"), b"ECHO:hello-nanogpt")
-        self.assertEqual(exchange(self.relay_path("bedrock"), b"hello-bedrock"), b"ECHO:hello-bedrock")
         self.assertEqual(exchange(self.relay_path("anthropic"), b"hello-anthropic"), b"ECHO:hello-anthropic")
         self.assertTrue(self.has_event("open", socket="nanogpt"))
-        self.assertTrue(self.has_event("open", socket="bedrock"))
-        self.assertTrue(self.has_event("start", listen=["deepinfra", "anthropic", "nanogpt", "bedrock"]))
-        self.assertEqual((ngate.accepted, bgate.accepted), (1, 1))
-        for flag, name in (("--nanogpt-gate", "nanogpt"), ("--bedrock-gate", "bedrock")):
-            code, text = self.run_main(self.main_argv() + [flag, os.path.join(self.tmp, "missing.sock")])
-            self.assertEqual(code, 2)
-            self.assertIn("GATE_RELAY_GATE_MISSING:" + name, text)
+        self.assertTrue(self.has_event("start", listen=["deepinfra", "anthropic", "nanogpt"]))
+        self.assertEqual(ngate.accepted, 1)
+        code, text = self.run_main(self.main_argv() + ["--nanogpt-gate", os.path.join(self.tmp, "missing.sock")])
+        self.assertEqual(code, 2)
+        self.assertIn("GATE_RELAY_GATE_MISSING:nanogpt", text)
+
+    def test_the_openai_gate_is_relayed_only_when_named(self):
+        # A practice whose line-up seats an AI on the OpenAI gate needs that gate's own socket too, beside NanoGPT's if named.
+        self.start_relay()
+        self.assertFalse(os.path.lexists(self.relay_path("openai")))
+        self._stop_servers()
+        self._servers.clear()
+        ogate_path = os.path.join(self.tmp, "og.sock")
+        ogate = FakeGate(ogate_path)
+        self.addCleanup(ogate.close)
+        ngate_path = os.path.join(self.tmp, "ng.sock")
+        ngate = FakeGate(ngate_path)
+        self.addCleanup(ngate.close)
+        self.start_relay(openai_gate=ogate_path, nanogpt_gate=ngate_path)
+        self.assertEqual(exchange(self.relay_path("openai"), b"hello-openai"), b"ECHO:hello-openai")
+        self.assertEqual(exchange(self.relay_path("nanogpt"), b"hello-nanogpt"), b"ECHO:hello-nanogpt")
+        self.assertTrue(self.has_event("open", socket="openai"))
+        self.assertTrue(self.has_event("start", listen=["deepinfra", "anthropic", "nanogpt", "openai"]))
+        self.assertEqual([ogate.accepted, ngate.accepted], [1, 1])
+        code, text = self.run_main(self.main_argv() + ["--openai-gate", os.path.join(self.tmp, "missing.sock")])
+        self.assertEqual(code, 2)
+        self.assertIn("GATE_RELAY_GATE_MISSING:openai", text)
+
+    def test_the_removed_amazon_gate_flag_is_refused(self):
+        # The Amazon Bedrock gate was removed: its flag is an unknown argument, never a silent extra socket.
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+            gate_relay.main(self.main_argv() + ["--bedrock-gate", os.path.join(self.tmp, "bg.sock")])
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertFalse(os.path.lexists(os.path.join(self.listen_dir, "bedrock.sock")))
 
     def test_one_mebibyte_body_is_byte_exact_and_counted(self):
         self.start_relay()

@@ -200,7 +200,7 @@ tests/integration/refusal-reasons-0206.test.ts
 tests/integration/ai-cost-0207.test.ts
 # Remember this device (0208): after a password and a second step a browser may be remembered for 30 days; on it the password alone signs in, and every way it ends (password, emailed codes off, Settings, sign out everywhere, its end).
 tests/integration/remembered-device-0208.test.ts
-# A gate re-opened from the Team page (0209): the Owner's door uses the key proof once, writes the audit row with the gate's reference, and refuses anyone else, a proof for another gate or halt, and a second use.
+# A gate re-opened from the Team page (0209, and 0273 with the OpenAI gate): the Owner's door uses the key proof once, writes the audit row with the gate's reference, and refuses anyone else, a proof for another gate or halt, a gate name no step lists, and a second use.
 tests/integration/gate-reopen-0209.test.ts
 # The indexes by debate (0210 to 0230): each index is there, valid and on its table, and a read by its first column is answered by a search of it, not by reading the whole table.
 tests/integration/debate-indexes-0210.test.ts
@@ -337,6 +337,10 @@ tests/integration/private-copy-way-out-0262.test.ts
 # A private copy from Start to its one Delete through the API's routes: the owner's reads, a retry, the Delete leaving nothing of the copy
 # anywhere and nothing public changed; with the switch off every route answers as a site without private copies.
 tests/integration/private-copy-routes-e2e.test.ts
+# A dig's brief inside a private copy through the API's routes: after a review removed a public dig, the brief of another place of the
+# copy sends the AI no word of the person's dig hidden by it nor of the removed text; nothing under the hidden dig is briefed; a brief written
+# before the review is out of date at Start, one written after it starts.
+tests/integration/private-copy-dig-brief.test.ts
 # The list of a person's private copies (0264): the owner sees only their own, newest activity first, at most 50 with "more"; a copy gone
 # with strays still listed; under review and taken down listed with their state and no text; the public references of the page rows a
 # copy's digs hang under; who may call what; applied twice.
@@ -363,6 +367,19 @@ tests/integration/skipped-turn-rows-0268.test.ts
 # back when its row is put back; the copy's review facts; one notice per person per event, none for a review that changed nothing; who may
 # call what; applied twice.
 tests/integration/private-copy-after-a-review-0269.test.ts
+# How long a debate takes (0270): a kind's finished runs timed from the first AI call to the end of the last one before the story, a run
+# with no call or one past six hours left out, five runs make a figure in whole minutes; the sizes checked; who may call it; applied twice.
+tests/integration/run-ready-minutes-0270.test.ts
+# A private copy's loose ends (0271): what the site keeps after deleting a closed copy goes twelve months later; a run its deletion cannot
+# take is noted and the rest is still deleted; a person told of a closure keeps a mark after her own Delete, so what of hers turns up there
+# later is taken with no new mail; who may call what; applied again by its receipt.
+tests/integration/private-copy-loose-ends-0271.test.ts
+# A private copy's dig check (0272): reserve_dig's answer for a place of a person's private copy, read only: the same answer as reserve_dig
+# for each refusal and for a place it would reserve, nothing written, only inside the person's own request; who may call it; applied twice.
+tests/integration/private-copy-dig-check-0272.test.ts
+# When a running debate is usually ready (0274): the owner's own debate's kind and its first AI call (the story's left out), nothing to
+# anyone else or outside the owner's request; who may call it; applied twice.
+tests/integration/run-ready-by-0274.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

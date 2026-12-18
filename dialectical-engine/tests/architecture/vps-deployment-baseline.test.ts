@@ -19,6 +19,37 @@ const BOOTSTRAP_STEP =
 const ROTATE_STEP =
   "{ printf '\\\\set hatchet_password %s\\n' \"$(cat /etc/debateai/hatchet.pgpass)\"; printf '%s\\n' \"ALTER ROLE debateai_prod_hatchet PASSWORD :'hatchet_password';\"; } | sudo -u postgres psql -v ON_ERROR_STOP=1";
 
+/** The direct-key publishing kit's package scripts and command-line files, all removed. */
+const REMOVED_PUBLISH_SCRIPTS = Object.freeze(["register:publish-hosted", "hosted:publish-provider-set", "pes:accept-publish-set"]);
+const REMOVED_PUBLISH_FILES = Object.freeze([
+  "apps/runner/src/hosted-register-publish-cli.ts", "apps/runner/src/hosted-register-publish.ts",
+  "apps/runner/src/hosted-provider-set-publish-cli.ts", "apps/runner/src/hosted-provider-set.ts",
+  "acceptance/pes-accept-publish-set.ts"
+]);
+const REMOVED_PUBLISH_NAMES = new RegExp(
+  [...REMOVED_PUBLISH_SCRIPTS, ...REMOVED_PUBLISH_FILES.map((file) => file.replace(/\.ts$/u, ""))]
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|"), "u");
+
+/**
+ * Every line inside a fenced block (``` or ~~~, any language, any indent) that names a removed publish script or
+ * command-line file: `recorded` counts the commented-out ones, `runnable` lists every other one.
+ */
+function removedPublishLines(text: string): { recorded: number; runnable: string[] } {
+  const result = { recorded: 0, runnable: [] as string[] };
+  let open: string | null = null;
+  for (const line of text.split("\n")) {
+    const marker = /^\s*(`{3,}|~{3,})/u.exec(line)?.[1];
+    if (marker !== undefined && (open === null || (marker[0] === open[0] && marker.length >= open.length))) {
+      open = open === null ? marker : null;
+      continue;
+    }
+    if (open === null || !REMOVED_PUBLISH_NAMES.test(line)) continue;
+    if (line.trimStart().startsWith("#")) result.recorded += 1;
+    else result.runnable.push(line.trim());
+  }
+  return result;
+}
+
 const manifest = JSON.parse(
   read("docs/missions/2026-08-17-accounts-privacy-security/P3-01-production-database-principals.json")
 ) as { principals: ReadonlyArray<{ id: string; roleName: string; database: string; login: boolean }> };
@@ -1335,9 +1366,10 @@ describe("VPS baseline: runbook and environment templates", () => {
       // The settings register on this host, and the rows a hosted start-up refuses without.
       "### Publishing the settings register on this host", "costEnvelopePolicy", "admissionPolicy",
       "configuredProviderSet",
-      // Task 14b: the hosted publish command, inside the migrator window, and its not-ready line.
-      "pnpm register:publish-hosted --dry-run --file /etc/debateai/register/hosted-register.json",
-      "pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json",
+      // Task 14b: the hosted publish command, which ran inside the migrator window, and its not-ready line, kept as a
+      // record: the command is removed, so its lines are commented out.
+      "# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --dry-run --file /etc/debateai/register/hosted-register.json",
+      "# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json",
       "HOSTED_REGISTER_NOT_BOOT_READY", "HOSTED_REGISTER_MAKER_CAPABILITY_INSUFFICIENT",
       "development-source-refs",
       // Rehearsals as runbook steps.
@@ -1357,10 +1389,50 @@ describe("VPS baseline: runbook and environment templates", () => {
       "Account deletion does not erase the account's support conversations"]) {
       expect(readme, stale).not.toContain(stale);
     }
-    // The first publication runs inside the migrator window: after the principals, before it closes.
-    const publish = readme.indexOf("pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json");
+    // The first publication ran inside the migrator window: after the principals, before it closes.
+    const publish = readme.indexOf("# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json");
     expect(publish).toBeGreaterThan(readme.indexOf("pnpm db:provision-principals"));
     expect(publish).toBeLessThan(readme.indexOf("ALTER ROLE debateai_prod_migrator PASSWORD NULL"));
+  });
+
+  /**
+   * The direct-key publishing kit is removed: its package scripts and its command-line files no longer exist. The guides
+   * keep the steps that ran them as a record, so a person who pastes a block must never run one, and the guides must say
+   * why before the first such step. Every fenced block counts, whatever its language and however far it is indented.
+   */
+  it("README and the register README never offer a removed publish command as a command to run", () => {
+    const packageJson = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+    for (const script of REMOVED_PUBLISH_SCRIPTS) expect(packageJson.scripts, script).not.toHaveProperty(script);
+    for (const file of REMOVED_PUBLISH_FILES) expect(exists(file), file).toBe(false);
+    for (const path of ["deploy/vps/README.md", "deploy/vps/register/README.md"]) {
+      const lines = removedPublishLines(read(path));
+      expect(lines.recorded, path).toBeGreaterThan(0);
+      expect(lines.runnable, path).toEqual([]);
+    }
+    const readme = read("deploy/vps/README.md");
+    const notice = readme.indexOf("**The settings publication commands of this guide are removed.**");
+    expect(notice).toBeGreaterThan(0);
+    expect(notice).toBeLessThan(readme.indexOf("register:publish-hosted --dry-run"));
+    expect(readme).toContain("the live site publishes its settings with publish kit v3");
+    expect(read("deploy/vps/register/README.md")).toContain("**That command is removed**");
+  });
+
+  it("the removed-command check reads every fence and refuses a script or a command-line file, commented lines aside", () => {
+    const fence = (language: string, body: string, indent = "") => `${indent}\`\`\`${language}\n${body}\n${indent}\`\`\`\n`;
+    // A block fenced as bash, not sh, running the removed script.
+    expect(removedPublishLines(fence("bash", "pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json")).runnable)
+      .toEqual(["pnpm register:publish-hosted --file /etc/debateai/register/hosted-register.json"]);
+    // An sh line running the removed command-line file directly, with no package script named.
+    expect(removedPublishLines(fence("sh", "tsx apps/runner/src/hosted-register-publish-cli.ts --file /tmp/x.json")).runnable)
+      .toEqual(["tsx apps/runner/src/hosted-register-publish-cli.ts --file /tmp/x.json"]);
+    // An indented fence inside a list item, a tilde fence and a fence with no language.
+    expect(removedPublishLines(fence("sh", "   pnpm hosted:publish-provider-set", "   ")).runnable).toHaveLength(1);
+    expect(removedPublishLines("~~~\nnode --import tsx apps/runner/src/hosted-provider-set-publish-cli.ts\n~~~\n").runnable).toHaveLength(1);
+    expect(removedPublishLines(fence("", "pnpm pes:accept-publish-set")).runnable).toHaveLength(1);
+    // A commented-out line is a record, and prose outside a fence is not a command.
+    const record = removedPublishLines(fence("sh", "# Removed, see the notice at the top of this guide: pnpm register:publish-hosted --file x")
+      + "Run `pnpm register:publish-hosted` no more.\n");
+    expect(record).toEqual({ recorded: 1, runnable: [] });
   });
 
   /** Constraint 10, over the whole runbook now rather than one section. */

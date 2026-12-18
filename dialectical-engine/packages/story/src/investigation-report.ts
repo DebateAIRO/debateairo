@@ -674,23 +674,47 @@ export const DIG_RESULT_REPORT_SEALED_CONTRACTS: readonly PromptContract[] = Obj
   REPORT_STORY_CHECK_V3_PROMPT_CONTRACT
 ]);
 
+/**
+ * THE REPORT'S STORY, VERSION 4: version 3's words, with the short answer asked for differently. The report shows the short answer in large
+ * type right above the answer itself, and the writer was never told: asked for up to three sentences, it gave the answer's opening again in
+ * slightly other words, which the rule against a word-for-word repeat does not catch. It now gives the conclusion alone. The form is v3's,
+ * and the check stays version 3's, whose criterion on the short answer still holds. SEALED, in the engine's seal.
+ */
+export const REPORT_STORY_V2_SHORT_ANSWER = "the short answer, at most three sentences in your own words, never a sentence of the answer "
+  + "repeated word for word; ";
+// OWNER WORDING — approved; sealed.
+export const REPORT_STORY_V4_SHORT_ANSWER = "the short answer, one or two sentences in your own words that give only the conclusion and how "
+  + "firm it is, and leave the reasons to the answer, which the person reads right below it; ";
+function storyV4Instruction(v3: string): string {
+  if (v3.split(REPORT_STORY_V2_SHORT_ANSWER).length !== 2) {
+    throw new TypedDomainError("REPORT_STORY_V3_WORDS_MOVED", "the v3 story no longer holds the words on the short answer version 4 replaces");
+  }
+  return v3.replace(REPORT_STORY_V2_SHORT_ANSWER, REPORT_STORY_V4_SHORT_ANSWER);
+}
+export const REPORT_STORY_WRITER_V4_INSTRUCTION = storyV4Instruction(REPORT_STORY_WRITER_V3_INSTRUCTION);
+export const REPORT_STORY_V4_CONTRACT_ID = "report.story.v4" as const;
+export const REPORT_STORY_V4_PROMPT_CONTRACT = contract(REPORT_STORY_V4_CONTRACT_ID, REPORT_STORY_WRITER_V4_INSTRUCTION, REPORT_STORY_FORM);
+/** Version 4's one, the writer a report's story asks, as engineSealedContracts() appends it. Version 3's stays sealed, unused. */
+export const REPORT_STORY_V4_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([REPORT_STORY_V4_PROMPT_CONTRACT]);
+
 /* ----------------------------------------------------------------- the call sites */
 
-export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK";
+/** GRAPHIC (report-graphics.ts): the one call after the story, round 1 only, on a private debate's report only. */
+export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK" | "GRAPHIC";
 /**
  * `INVESTIGATION_REPORT:{site}:{round}` on the story lane, rounds 1 to 4 (two rounds, then the backup writer's two): the
  * writers are SYNTHESIZER calls, the checkers EVALUATOR calls. Every call names the investigation's ROOT run; its money is
  * spend source INVESTIGATION_REPORT, never walled (packages/budget `investigationReportSeam`).
  */
-export const INVESTIGATION_REPORT_CALL_SITE = /^INVESTIGATION_REPORT:(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):([1-4])$/u;
+export const INVESTIGATION_REPORT_CALL_SITE = /^INVESTIGATION_REPORT:(?:(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):([1-4])|(GRAPHIC):1)$/u;
 export const INVESTIGATION_REPORT_CALL_SITE_PREFIX = "INVESTIGATION_REPORT:";
 export const INVESTIGATION_REPORT_LAST_ROUND = 4 as const;
 const REPORT_SITE_ROLES = Object.freeze({
-  ANSWER: "SYNTHESIZER", ANSWER_ASKED: "SYNTHESIZER", ANSWER_CHECK: "EVALUATOR", STORY: "SYNTHESIZER", STORY_CHECK: "EVALUATOR"
+  ANSWER: "SYNTHESIZER", ANSWER_ASKED: "SYNTHESIZER", ANSWER_CHECK: "EVALUATOR", STORY: "SYNTHESIZER", STORY_CHECK: "EVALUATOR", GRAPHIC: "SYNTHESIZER"
 } as const);
 /** The owner's thinking-table step each site runs at (packages/providers preview-thinking.ts). */
 export const INVESTIGATION_REPORT_THINKING_STEPS = Object.freeze({
-  ANSWER: "answer_writer", ANSWER_ASKED: "answer_writer", ANSWER_CHECK: "answer_checker", STORY: "story_writer", STORY_CHECK: "story_checker"
+  ANSWER: "answer_writer", ANSWER_ASKED: "answer_writer", ANSWER_CHECK: "answer_checker", STORY: "story_writer", STORY_CHECK: "story_checker", GRAPHIC: "report_graphic"
 } as const);
 
 /**
@@ -730,7 +754,7 @@ export function publicReportCallSiteKey(site: ReportSite, round: number): string
 }
 
 export function investigationReportCallSiteKey(site: ReportSite, round: number): string {
-  if (!Number.isInteger(round) || round < 1 || round > INVESTIGATION_REPORT_LAST_ROUND) {
+  if (!Number.isInteger(round) || round < 1 || round > (site === "GRAPHIC" ? 1 : INVESTIGATION_REPORT_LAST_ROUND)) {
     throw new TypedDomainError("INVESTIGATION_REPORT_ROUND_INVALID", "A report round is 1 to 4");
   }
   return `${INVESTIGATION_REPORT_CALL_SITE_PREFIX}${site}:${String(round)}`;
@@ -740,7 +764,7 @@ export function investigationReportCallSiteKey(site: ReportSite, round: number):
 export function investigationReportCallSiteRole(callSiteKey: string): "SYNTHESIZER" | "EVALUATOR" | null {
   return readWithBackupCheckerKey(callSiteKey, (key) => {
     const site = INVESTIGATION_REPORT_CALL_SITE.exec(key);
-    return site === null ? null : REPORT_SITE_ROLES[site[1] as ReportSite];
+    return site === null ? null : REPORT_SITE_ROLES[(site[1] ?? site[3]) as ReportSite];
   }, (role) => role === "EVALUATOR");
 }
 
@@ -1419,8 +1443,8 @@ export async function writeInvestigationReport(call: ReportRunCall): Promise<Rep
   const material = answer.material;
   const story = await writeStep<ReportStoryDraft>(call, {
     writerSite: "STORY", checkerSite: "STORY_CHECK",
-    // Story v3: "what would change it" from what is open now, the cards the digs took and what each settled and left open in the dossier.
-    writerContract: REPORT_STORY_V3_PROMPT_CONTRACT, checkerContract: REPORT_STORY_CHECK_V3_PROMPT_CONTRACT,
+    // Story v4 (v3's words, its short answer the conclusion alone) and v3's check: "what would change it" from what is open now, the cards the digs took and what each settled and left open in the dossier.
+    writerContract: REPORT_STORY_V4_PROMPT_CONTRACT, checkerContract: REPORT_STORY_CHECK_V3_PROMPT_CONTRACT,
     // The short answer is checked against the answer this story follows.
     rules: Object.freeze({ ...STORY_RULES, issues: (draft: ReportStoryDraft, index: ReportIndex) => reportStoryIssues(draft, index, served) }),
     writerMaterial: () => material.storyWriterOf(served), checkerMaterialOf: (candidate) => material.storyCheckerOf(served, candidate), index: () => material.index,

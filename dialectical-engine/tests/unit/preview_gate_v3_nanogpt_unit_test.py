@@ -24,12 +24,11 @@ UNIT = SYSTEMD / 'debateai-preview-nanogpt-budget.service'
 HALT_UNIT, HALT_TIMER = SYSTEMD / 'debateai-preview-nanogpt-halt-watch.service', SYSTEMD / 'debateai-preview-nanogpt-halt-watch.timer'
 CHECK_UNIT, CHECK_TIMER = SYSTEMD / 'debateai-preview-nanogpt-addresses.service', SYSTEMD / 'debateai-preview-nanogpt-addresses.timer'
 TARGET_DROPIN = SYSTEMD / 'debateai-preview.target.d/50-nanogpt-gate.conf'
-BEDROCK_UNIT, BEDROCK_HALT = SYSTEMD / 'debateai-preview-bedrock-budget.service', SYSTEMD / 'debateai-preview-bedrock-halt-watch.service'
+PERPLEXITY_UNIT, PERPLEXITY_HALT = SYSTEMD / 'debateai-preview-perplexity-budget.service', SYSTEMD / 'debateai-preview-perplexity-halt-watch.service'
 PERPLEXITY_CHECK = SYSTEMD / 'debateai-preview-perplexity-addresses.service'
 OLDER_UNITS = ('debateai-preview-provider-budget.service', 'debateai-preview-gate-halt-watch.service',
                'debateai-preview-anthropic-budget.service', 'debateai-preview-anthropic-halt-watch.service',
-               'debateai-preview-perplexity-budget.service', 'debateai-preview-perplexity-halt-watch.service',
-               'debateai-preview-bedrock-budget.service', 'debateai-preview-bedrock-halt-watch.service')
+               'debateai-preview-perplexity-budget.service', 'debateai-preview-perplexity-halt-watch.service')
 README = V3 / 'README-nanogpt.md'
 GATE = ROOT / 'packages/providers/ops/preview_budget_authority.py'
 HELPER = ROOT / 'packages/providers/ops/preview_budget_helper.py'
@@ -123,12 +122,14 @@ class GateUnitTests(unittest.TestCase):
         self.assertEqual(addresses.HOST, HOST)
         self.assertIn(DROPIN, addresses.HEADER)
 
-    def test_everything_else_is_the_reviewed_bedrock_unit(self):
+    def test_everything_else_is_the_reviewed_perplexity_unit(self):
+        # The NanoGPT unit was reviewed as a copy of the Amazon Bedrock gate's, itself a copy of the Perplexity gate's; the
+        # Amazon gate's unit is removed, so the NanoGPT unit is held to the Perplexity unit directly.
         changed = {'Description', 'Documentation', 'ExecStartPre', 'ExecStart', 'ReadWritePaths', 'InaccessiblePaths'}
-        self.assertEqual(without(UNIT, changed), without(BEDROCK_UNIT, changed))
-        hidden, bedrock = hidden_of(UNIT), hidden_of(BEDROCK_UNIT)
-        self.assertEqual(hidden - bedrock, {'-' + path for path in gate.GATE_PATHS['bedrock']})
-        self.assertEqual(bedrock - hidden, {'-' + PRIVATE, '-' + GO})
+        self.assertEqual(without(UNIT, changed), without(PERPLEXITY_UNIT, changed))
+        hidden, perplexity = hidden_of(UNIT), hidden_of(PERPLEXITY_UNIT)
+        self.assertEqual(hidden - perplexity, {'-' + path for path in gate.GATE_PATHS['perplexity']})
+        self.assertEqual(perplexity - hidden, {'-' + PRIVATE, '-' + GO})
 
     def test_every_older_gate_unit_hides_this_gates_folder_and_go_on_one_added_line(self):
         for name in OLDER_UNITS:
@@ -147,9 +148,12 @@ class GateUnitTests(unittest.TestCase):
         self.assertTrue(str(args.state).startswith('/var/lib/debateai-preview-nanogpt-halt-watch/'))
         self.assertIn('-' + PRIVATE + '/api-key.txt', hidden_of(HALT_UNIT))
         same = {'Description', 'ExecStart', 'StateDirectory', 'InaccessiblePaths'}
-        self.assertEqual(without(HALT_UNIT, same), without(BEDROCK_HALT, same))
-        self.assertEqual(hidden_of(HALT_UNIT) - hidden_of(BEDROCK_HALT),
-                         {'-' + path for path in gate.GATE_PATHS['bedrock']} | {'-' + PRIVATE + '/api-key.txt'})
+        self.assertEqual(without(HALT_UNIT, same), without(PERPLEXITY_HALT, same))
+        perplexity_private, perplexity_go = gate.GATE_PATHS['perplexity']
+        self.assertEqual(hidden_of(HALT_UNIT) - hidden_of(PERPLEXITY_HALT),
+                         {'-' + perplexity_private, '-' + perplexity_go, '-' + PRIVATE + '/api-key.txt'})
+        self.assertEqual(hidden_of(PERPLEXITY_HALT) - hidden_of(HALT_UNIT),
+                         {'-' + PRIVATE, '-' + GO, '-' + perplexity_private + '/api-key.txt'})
         check = values(CHECK_UNIT, 'ExecStart')[0].split()
         self.assertEqual(check[:4], ['/usr/bin/python3', '-I', OPERATOR + 'nanogpt_addresses.py', 'watch'])
         options = dict(zip(check[4::2], check[5::2]))
@@ -249,10 +253,13 @@ class ReadmeTests(unittest.TestCase):
             self.assertIn(name, self.readme)
         self.assertIn('README-nanogpt.md', (V3 / 'README.md').read_text())
 
-    def test_the_sections_follow_the_bedrock_guides_order(self):
+    def test_the_sections_keep_their_reviewed_order(self):
+        # Written in the Amazon Bedrock gate's guide's order; that guide is removed, so the order is pinned here.
         def headings(text):
             return [line for line in text.splitlines() if line.startswith('## ')]
-        self.assertEqual(headings(self.readme), headings((V3 / 'README-bedrock.md').read_text()))
+        self.assertEqual(headings(self.readme), ['## In plain words', '## The model', '## Decisions you should know about', '## Names',
+                                                 '## New code for every gate', '## Install (operator, as root: `sudo -i`, in this order)',
+                                                 '## Switch it on', '## Daily operations', '## Addresses', '## What only the server can prove'])
 
     def test_the_readme_says_what_is_different_here_in_plain_words(self):
         for text in ('NanoGPT is paid in advance.', '"ZDR only"', 'badge', 'best effort', 'NanoGPT LLC, a company in the United States',
@@ -284,7 +291,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIsNone(re.search(r'max_concurrent_calls:[0-9]', self.readme))
 
     def test_the_older_units_are_reinstalled_and_checked_live_before_the_key(self):
-        step, key = self.readme.index('**3a. Re-install the eight older gate units'), self.readme.index('**4. The NanoGPT key.')
+        step, key = self.readme.index('**3a. Re-install the six older gate units'), self.readme.index('**4. The NanoGPT key.')
         self.assertLess(step, key)
         block = self.readme[step:key]
         for needed in (*OLDER_UNITS, 'systemctl daemon-reload', 'systemctl show -p InaccessiblePaths',
@@ -313,7 +320,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn('It must pass before Luna through NanoGPT is switched on.', ' '.join(self.readme[probe:switch_on].split()))
 
     def test_every_other_gates_probe_line_hides_the_nanogpt_gate(self):
-        for name in ('README.md', 'README-anthropic.md', 'README-perplexity.md', 'README-bedrock.md'):
+        for name in ('README.md', 'README-anthropic.md', 'README-perplexity.md'):
             with self.subTest(readme=name):
                 line = next(text for text in (V3 / name).read_text().splitlines()
                             if text.startswith('systemd-run') and ' probe ' in text)

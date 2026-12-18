@@ -3260,7 +3260,7 @@ export class ServeRepository {
     // What would change the answer now, and the cards a dig took: only once a dig gave back a result, so the story is read only then.
     const openNow = debateOpenNowOf({ pathRewrites: digModel.path_rewrites, mainAnswer: digModel.main_answer, change: null, objections: [] });
     const digResults = openNow.open_now === undefined ? {} : debateOpenNowOf({ pathRewrites: digModel.path_rewrites, mainAnswer: digModel.main_answer,
-      change: await this.#wouldChangeOf(row.run_id, row.reversal_point), objections: factContent.residualObjections });
+      change: await this.#wouldChangeOf(row.run_id), objections: factContent.residualObjections });
     return {
       answer_id: row.answer_id,
       answer_version: row.answer_version,
@@ -3949,10 +3949,10 @@ export class ServeRepository {
    * sealed under this debate's own key. Nothing for a debate with neither. A dig has none of its own.
    */
   /**
-   * What would change the answer as the map shows it: the newest story's checked "change" line, else the answer's reversal point with node
-   * ids cut (apps/ui/lib/v4/mapModel.ts `turningPoint`). Read inside the answer's own lease; null when there is neither.
+   * What would change the answer as the map shows it: the newest story's checked "change" line (apps/ui/lib/v4/mapModel.ts `turningPoint`),
+   * never the answer's reversal point, which is the judge's own note. Read inside the answer's own lease; null when there is no such line.
    */
-  async #wouldChangeOf(runId: string, reversalPoint: string): Promise<string | null> {
+  async #wouldChangeOf(runId: string): Promise<string | null> {
     const story = (await this.pool.query<{ story_id: string; content: unknown; content_ciphertext: CryptoEnvelope | null }>(
       `SELECT story.story_id::text AS story_id, story.content, story.content_ciphertext FROM serve.answer_story AS story
         WHERE story.run_id = $1 ORDER BY story.answer_version DESC, story.created_at DESC LIMIT 1`, [runId])).rows[0];
@@ -3963,9 +3963,7 @@ export class ServeRepository {
       const body = StoryBodySchema.safeParse(typeof opened === "object" && opened !== null ? (opened as { readonly body?: unknown }).body : undefined);
       line = body.success ? body.data.short.change.text.trim() : "";
     }
-    if (line.length > 0) return line;
-    const raw = reversalPoint.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu, "").replace(/\(\s*\)/gu, "").replace(/\s+/gu, " ").trim();
-    return raw.length > 0 ? raw : null;
+    return line.length > 0 ? line : null;
   }
 
   async #readMainAnswerAndLines(runId: string): Promise<Pick<Answer, "main_answer" | "purpose_lines">> {

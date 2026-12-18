@@ -2221,6 +2221,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0261: whether the person's own debate or dig was ended and whether their account is closing; it answers only inside the owner's own
     // signed-in request (it asks identity.request_owner_matches).
     "core.read_failed_run_end(uuid,uuid)",
+    // 0274: the person's own running debate's kind and its first AI call's start, for the bar at the foot of every page; it answers only
+    // inside the owner's own request and only for the debate's latest owner, and SQL NULL to anyone else.
+    "ledger.read_own_run_ready_kind(uuid,uuid)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
@@ -2240,6 +2243,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0266: a dig's first material kept with the page's text revision read before the page, and that revision for the person's own dig;
     // each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.record_material(uuid,uuid,uuid,jsonb,bytea,integer)", "held_copy.read_own_text_revision(uuid,uuid)",
+    // 0272: whether a dig could go on the person's copy at a place, the reservation's checks read only, for the dig's brief; it answers only
+    // inside the owner's own signed-in request (0130's context).
+    "held_copy.check_dig(uuid,uuid,uuid,uuid,text)",
     // 0204: what the person's own lists need for a page of their debates; it asks identity.request_owner_matches and 0131's rule of each run.
     "identity.read_own_run_totals(uuid,uuid[])",
     "identity.read_path_line_of_run(uuid)", "identity.read_path_rewrites_of_run(uuid)", "identity.read_path_suggestions_of_run(uuid)",
@@ -3985,11 +3991,13 @@ describe("F2: no dig is published, by the owner's decision", () => {
     // erasure's dig search, which only reads it (a run is taken with its debate only when it carries the mark) and no login may call,
     // and since 0248 the rule for the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it),
     // and since 0262 the private copy's Delete, which only reads it (it marks only runs that carry the mark, as 0247 would); since 0269
-    // that reading is the run set both the person's Delete and the site's deletion of a closed copy read, which no login may run.
+    // that reading is the run set both the person's Delete and the site's deletion of a closed copy read, which no login may run; since
+    // 0271 the site's deletion also reads the mark to say why a run it could not take was left behind.
     expect((await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosrc ~ 'identity\\.dig_run\\M' ORDER BY 1`)).rows.map(({ fn }) => fn))
       .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
         "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
+        "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)",
         "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
     // Neither Delete writes the mark: no write names it.
     for (const signature of ["erasure_held_copy.copy_erasure_runs(uuid,uuid)", "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",

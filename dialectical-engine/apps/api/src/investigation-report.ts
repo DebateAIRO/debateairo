@@ -5,10 +5,12 @@ import {
   InvestigationReportSourceSchema,
   InvestigationReportsSchema,
   InvestigationReportStorySchema,
+  ReportGraphicsSchema,
   type InvestigationReports,
   type InvestigationReportVersion,
   type PublicRefusalReason,
-  type PublicReportVersion
+  type PublicReportVersion,
+  type ReportGraphic
 } from "@debateai/contract";
 import type { LateWorkOwnItem, OwnReportRefusal, ReportNotCheckedRead } from "@debateai/db";
 import { reasonOfRecord } from "./refusal-reasons.js";
@@ -49,8 +51,15 @@ export const InvestigationReportContentSchema = z.object({
   story: InvestigationReportStorySchema.nullable(),
   sources: z.array(InvestigationReportSourceSchema).max(INVESTIGATION_REPORT_LIMITS.sourcesMax),
   paths: z.array(InvestigationReportPathSchema).max(INVESTIGATION_REPORT_LIMITS.pathsMax).optional(),
-  shortened: z.boolean()
+  shortened: z.boolean(),
+  /** The PDF's graphics, read on their own (`graphicsOfContent`): one this API cannot read costs the graphic, never the report. */
+  graphics: z.unknown().optional()
 }).strict();
+/** The graphics a version was sealed with, or none when there are none to read. */
+function graphicsOfContent(content: InvestigationReportContent): Readonly<{ graphics?: ReportGraphic[] }> {
+  const parsed = ReportGraphicsSchema.safeParse(content.graphics);
+  return parsed.success ? { graphics: parsed.data } : {};
+}
 export type InvestigationReportContent = z.infer<typeof InvestigationReportContentSchema>;
 
 export type ReportContentItem = Readonly<{ carrier: typeof INVESTIGATION_REPORT_CARRIER; primaryKey: string; envelope: unknown }>;
@@ -162,7 +171,7 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
     const answerNotChecked = report.outcome === "READY_WITH_RESERVATION" && marks?.answer === true ? { answer_not_checked: true as const } : {};
     return { ...base, state: report.outcome, written_at: iso(report.recorded_at), answer: content.answer, story: content.story,
       sources: content.sources, ...(content.paths === undefined ? {} : { paths: content.paths }), shortened: content.shortened, ...storyNotChecked,
-      ...answerNotChecked };
+      ...answerNotChecked, ...graphicsOfContent(content) };
   });
   const { versions: served, current } = servedVersions(versions);
   const digs = investigation.members.filter((member) => member.run_id.toLowerCase() !== rootRunId.toLowerCase()).length;
@@ -185,7 +194,13 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
  */
 function servedVersions(versions: readonly InvestigationReportVersion[]): Readonly<{ versions: InvestigationReportVersion[]; current: number | null }> {
   const current = versions.filter(finished).at(-1)?.report_version ?? null;
-  const served = versions.map((version) => version.report_version === current || !finished(version) || !("paths" in version) || version.paths === undefined ? version
+  const light = versions.map((version) => {
+    // The graphics are the PDF's, so only the current version serves them.
+    if (version.report_version === current || !("graphics" in version)) return version;
+    const { graphics: _graphics, ...rest } = version;
+    return rest;
+  });
+  const served = light.map((version) => version.report_version === current || !finished(version) || !("paths" in version) || version.paths === undefined ? version
     : { ...version, paths: version.paths.map(({ line, summary, fate, level, path_id, trust, own, under }) => ({ line, summary, fate, level,
       ...(path_id === undefined ? {} : { path_id }), ...(trust === undefined ? {} : { trust }), ...(own === undefined ? {} : { own }),
       ...(under === undefined ? {} : { under }) })) });

@@ -20,8 +20,10 @@ import { QUESTION_CHECK_BACKUP_AIS, QUESTION_CHECK_MODEL } from "../../apps/api/
 import { SYNTHESIS_CHECK_BACKUP_AIS } from "../../apps/api/src/synthesis-check/transport.js";
 
 const DEEPSEEK: CheckBackupAi = { provider: "deepinfra", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", effort: "low" };
-const LUNA: CheckBackupAi = { provider: "nanogpt", model: "openai/gpt-6-luna", effort: "low" };
-const BOTH: readonly PreviewProviderName[] = ["deepinfra", "nanogpt"];
+const LUNA: CheckBackupAi = { provider: "openai", model: "gpt-6-luna", effort: "low" };
+/** The same model through NanoGPT, the earlier route: no new settings version may seat it, so no check may ask it. */
+const LUNA_NANOGPT: CheckBackupAi = { provider: "nanogpt", model: "openai/gpt-6-luna", effort: "low" };
+const BOTH: readonly PreviewProviderName[] = ["deepinfra", "openai"];
 const packet = () => buildFramedPrompt({ contract: { contractId: "check.test", instruction: "Judge the material.", answerForm: "JSON" },
   material: [{ name: "question", content: "Should the town build a second pier?" }] }).packet;
 
@@ -62,7 +64,7 @@ describe("each check's backup order", () => {
     ["the question check", QUESTION_CHECK_MODEL, QUESTION_CHECK_BACKUP_AIS],
     ["the publication check", CONTENT_CHECK_GATE_MODEL, PUBLICATION_CHECK_BACKUP_AIS],
     ["the end-of-debate check", CONTENT_CHECK_GATE_MODEL, SYNTHESIS_CHECK_BACKUP_AIS]
-  ] as const)("%s asks the chosen order, DeepSeek through DeepInfra then Luna through NanoGPT, and its boot accepts it", (_name, first, order) => {
+  ] as const)("%s asks the chosen order, DeepSeek through DeepInfra then Luna through OpenAI's own gate, and its boot accepts it", (_name, first, order) => {
     expect(order).toEqual([DEEPSEEK, LUNA]);
     expect(reachableCheckBackups(first, order, BOTH)).toEqual([DEEPSEEK, LUNA]);
   });
@@ -70,11 +72,13 @@ describe("each check's backup order", () => {
   it.each([
     ["a model replaced by a newer build", [{ ...DEEPSEEK, model: "deepseek-ai/DeepSeek-V4.1-Flash" }]],
     ["a model its provider passes on to an unnamed partner", [{ ...DEEPSEEK, model: "Qwen/Qwen3.8-Flash" }]],
-    ["a model not served to the site's account", [{ provider: "bedrock", model: "us.openai.gpt-6-luna", effort: "low" }]],
+    ["a model of the removed Amazon route", [{ provider: "bedrock", model: "us.openai.gpt-6-luna", effort: "low" }]],
     ["the first AI's model on a gate that does not serve it", [{ provider: "deepinfra", model: "claude-haiku-5-5", effort: "low" }]],
     ["two backups of one maker", [DEEPSEEK, { ...DEEPSEEK, model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" }]],
     ["a level off the model's menu", [{ ...DEEPSEEK, effort: "medium" }]],
     ["a model on another gate than the one named", [{ ...DEEPSEEK, provider: "nanogpt" }]],
+    ["Luna through NanoGPT, which no new version may seat", [DEEPSEEK, LUNA_NANOGPT]],
+    ["Luna twice, through both gates: one maker, one model", [LUNA, LUNA_NANOGPT]],
     ["a model no gate serves", [{ ...DEEPSEEK, model: "made-up/model-11" }]],
     ["more than two backups", [DEEPSEEK, LUNA, { provider: "deepinfra", model: "zai-org/GLM-5.3-Flash", effort: "low" }]]
   ] as const)("an order with %s refuses the boot by name", (_name, order) => {
@@ -86,19 +90,22 @@ describe("each check's backup order", () => {
     expect(() => reachableCheckBackups("made-up/model-11", [LUNA], BOTH)).toThrow("CHECK_BACKUP_AI_INVALID");
   });
 
-  it("only the backups whose gate the site has a socket for: none without the others, Luna alone with NanoGPT alone", () => {
+  it("only the backups whose gate the site has a socket for: none without the others, Luna alone with OpenAI's gate alone, never NanoGPT's", () => {
     expect(reachableCheckBackups(CONTENT_CHECK_GATE_MODEL, CHECK_BACKUP_AIS_CHOSEN, [])).toEqual([]);
-    expect(reachableCheckBackups(CONTENT_CHECK_GATE_MODEL, CHECK_BACKUP_AIS_CHOSEN, ["nanogpt"])).toEqual([LUNA]);
+    expect(reachableCheckBackups(CONTENT_CHECK_GATE_MODEL, CHECK_BACKUP_AIS_CHOSEN, ["openai"])).toEqual([LUNA]);
+    // A site with NanoGPT's socket and not OpenAI's goes without Luna: DeepSeek alone.
+    expect(reachableCheckBackups(CONTENT_CHECK_GATE_MODEL, CHECK_BACKUP_AIS_CHOSEN, ["deepinfra", "nanogpt"])).toEqual([DEEPSEEK]);
     expect(reachableCheckBackups(CONTENT_CHECK_GATE_MODEL, [], BOTH)).toEqual([]);
   });
 
   it("the gates a site's backups can reach: every model gate with a socket but the Anthropic one; never the web search gate", () => {
     const gate = { deployment: "v3-preview", requested_thinking_level: "high", scope_id: "fixture-scope",
       budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock", anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock",
-      nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock", perplexity_budget_socket: "/run/debateai-v3-preview/perplexity-budget-v1.sock" } as const;
-    expect(checkBackupGatesOf(gate)).toEqual(["deepinfra", "nanogpt"]);
-    const { nanogpt_budget_socket: _nanogpt, ...withoutNanoGpt } = gate;
-    expect(checkBackupGatesOf(withoutNanoGpt)).toEqual(["deepinfra"]);
+      nanogpt_budget_socket: "/run/debateai-v3-preview/nanogpt-budget-v1.sock", openai_budget_socket: "/run/debateai-v3-preview/openai-budget-v1.sock",
+      perplexity_budget_socket: "/run/debateai-v3-preview/perplexity-budget-v1.sock" } as const;
+    expect(checkBackupGatesOf(gate)).toEqual(["deepinfra", "nanogpt", "openai"]);
+    const { openai_budget_socket: _openai, nanogpt_budget_socket: _nanogpt, ...withoutLuna } = gate;
+    expect(checkBackupGatesOf(withoutLuna)).toEqual(["deepinfra"]);
     expect(checkBackupGatesOf(undefined)).toEqual([]);
   });
 });
@@ -116,11 +123,13 @@ describe("one call to a backup through its own gate", () => {
     expect(seen[0]!.init.signal).toBeDefined();
   });
 
-  it("NanoGPT's body names its answer bound as max_completion_tokens; the question check's call never hands its fetch the time limit", async () => {
+  it("OpenAI's body names its answer bound as max_completion_tokens and carries store false and the default tier; the question check's call never hands its fetch the time limit", async () => {
     const { fetch, seen } = fetchAnswering(choice({ content: "{}" }));
     await createChatCompletionsCheckGateCall({ fetch, ai: LUNA, handSignalToFetch: false })({ packet: packet(), signal: new AbortController().signal });
-    expect(seen[0]!.url).toBe("https://api.nano-gpt.com/api/v1/chat/completions");
-    expect(Object.keys(JSON.parse(String(seen[0]!.init.body)))).toEqual(["model", "max_completion_tokens", "reasoning_effort", "messages"]);
+    expect(seen[0]!.url).toBe("https://api.openai.com/v1/chat/completions");
+    const body = JSON.parse(String(seen[0]!.init.body)) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(["model", "max_completion_tokens", "reasoning_effort", "messages", "store", "service_tier"]);
+    expect([body.store, body.service_tier]).toEqual([false, "default"]);
     expect(seen[0]!.init.signal).toBeUndefined();
   });
 

@@ -73,7 +73,7 @@ type GateStep = "OK" | "UNBILLED" | "BILLED_500" | "WRONG_MODEL" | "GATE_HALTED"
 function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}) {
   const sent: string[] = [];
   const queues = new Map<string, GateStep[]>(Object.entries(scripts).map(([model, steps]) => [model, [...steps]]));
-  const port = (provider: "deepinfra" | "anthropic" | "bedrock" | "nanogpt"): PreviewBudgetPort => ({
+  const port = (provider: "deepinfra" | "anthropic" | "nanogpt"): PreviewBudgetPort => ({
     execute: async (execution) => {
       const model = (JSON.parse(execution.requestBody) as { model: string }).model;
       sent.push(model);
@@ -88,7 +88,7 @@ function gates(scripts: Readonly<Record<string, readonly GateStep[]>> = {}) {
         : JSON.stringify({ id: "two-makers", model: echoed, choices: [{ message: { role: "assistant", content: "OK" }, finish_reason: "stop" }] }) };
     }
   });
-  const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port("deepinfra"), anthropic: port("anthropic"), bedrock: port("bedrock"),
+  const fetchImplementation = createPreviewGuardedFetch({ deepinfra: port("deepinfra"), anthropic: port("anthropic"),
     nanogpt: port("nanogpt") });
   return { sent, fetchImplementation };
 }
