@@ -760,6 +760,65 @@ export class PostgresExpectedReadySampleSource implements ExpectedReadySampleSou
 }
 
 /**
+ * UX review finding 24 (design C at the foot of every page, 14 Dec 2026): a person's own running debate as 0274's
+ * `ledger.read_own_run_ready_kind` reads it, its kind as 0270 groups the finished runs and the start of its first AI call that is not its
+ * story's (null before any call). Each member as stored; `readyByOf` checks them.
+ */
+export type OwnRunReadyKind = Readonly<{
+  planTier: unknown; panel: unknown; depth: unknown; depthMode: unknown; scrutiny: unknown; answerLength: unknown; web: unknown;
+  dig: unknown; paths: unknown; firstCallAt: Date | null;
+}>;
+
+/** The person's own debate's kind and first call, read inside their own request (null: not theirs, or no such debate). */
+export interface OwnRunReadyKindSource {
+  readOwnRunReadyKind(ownerRef: string, runId: string): Promise<OwnRunReadyKind | null>;
+}
+
+/** 0274's read on the API's request login, inside the person's own request. */
+export class PostgresOwnRunReadyKindSource implements OwnRunReadyKindSource {
+  constructor(private readonly pool: Pick<Pool, "query">) {}
+
+  async readOwnRunReadyKind(ownerRef: string, runId: string): Promise<OwnRunReadyKind | null> {
+    const result = await this.pool.query<{ kind: Record<string, unknown> | null }>(
+      "SELECT ledger.read_own_run_ready_kind($1::uuid, $2::uuid) AS kind", [ownerRef, runId]);
+    const kind = result.rows[0]?.kind ?? null;
+    if (kind === null) return null;
+    const first = kind.first_call_at;
+    const firstCallAt = typeof first === "string" ? new Date(first) : null;
+    if (firstCallAt !== null && Number.isNaN(firstCallAt.getTime())) throw new TypeError("OWN_RUN_READY_KIND_UNREPRESENTABLE");
+    return Object.freeze({ planTier: kind.plan_tier, panel: kind.panel, depth: kind.depth, depthMode: kind.depth_mode, scrutiny: kind.scrutiny,
+      answerLength: kind.answer_length, web: kind.web, dig: kind.dig, paths: kind.paths, firstCallAt });
+  }
+}
+
+/** A stored number member ("3" or 3) as a whole number, or null. */
+function storedWhole(value: unknown): number | null {
+  const number = typeof value === "string" && /^\d{1,4}$/u.test(value) ? Number(value) : value;
+  return typeof number === "number" && Number.isSafeInteger(number) ? number : null;
+}
+
+/**
+ * When the person's running debate is usually ready: its first AI call plus the high minutes of its kind's figure (the 90th percentile
+ * of five or more finished debates of the same kind, `readyMinutesOf`). Measured, never guessed: null before its first call, for a kind
+ * that is not well formed (a debate of an older shape), and while fewer than five of its kind finished.
+ */
+export async function readyByOf(kind: OwnRunReadyKind, estimator: ExpectedReadyEstimator): Promise<Date | null> {
+  if (kind.firstCallAt === null) return null;
+  const depth = storedWhole(kind.depth);
+  const paths = storedWhole(kind.paths);
+  if (depth === null || paths === null || typeof kind.dig !== "boolean") return null;
+  const run = { planTier: kind.planTier, panel: kind.panel, depth, depthMode: kind.depthMode, scrutiny: kind.scrutiny,
+    answerLength: kind.answerLength, web: kind.web, origin: kind.dig ? "DIG" : "START", paths } as ExpectedRunKind;
+  try {
+    expectedKindKey(run);
+  } catch {
+    return null;
+  }
+  const figure = await estimator.readyMinutes(run);
+  return figure === null ? null : new Date(kind.firstCallAt.getTime() + figure.highMinutes * 60_000);
+}
+
+/**
  * The answered calls of the last days through 0243's `ledger.read_expected_call_charges` (each call once, of the sources a run's own
  * work is charged under, less what the site took over, with the call site of its newest ledger row), bounded by CALL_READ_TIMEOUT_MS.
  * A model call needs its call site; a web search is charged with none. `modelOf` names the AI a charge's provider ref stands for (the

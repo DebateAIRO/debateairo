@@ -169,7 +169,10 @@ import {
   reserveAskClarifyCharge,
   preStartChargeWriterPresent,
   recordPreStartCharge,
-  costEnvelopeDay
+  costEnvelopeDay,
+  PostgresExpectedReadySampleSource,
+  PostgresOwnRunReadyKindSource,
+  RecentRunsReadyEstimator
 } from "@debateai/budget";
 import { BillingPersonAllowanceSource } from "@debateai/billing-core";
 import { FundingAwarePersonAllowanceSource } from "@debateai/billing-core";
@@ -229,6 +232,7 @@ import { composeQuestionCheck } from "./question-check/compose.js";
 import { readQuestionSubjects } from "./question-check/subjects.js";
 import { startTeamLimitNotices } from "./staff/team-limit.js";
 import { startLateWorkMail } from "./late-work-mail.js";
+import { runReadyByOf } from "./run-ready-by.js";
 import { FinishedMailReconciler, startFailedTaskSweeps, type FailedTaskReopenPorts, type FailedTaskRoom } from "./failed-tasks.js";
 import { startLateWorkRoom } from "./late-work-room.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
@@ -2534,6 +2538,9 @@ const api = buildApi({
       // 0243: what the person was shown before their debate started, read inside their own request, and its own work's share beside it.
       runQuotaExpected: (ownerRef: string, runId: string) => new PostgresModelSpendStore(pool).readOwnRunExpected(ownerRef, runId),
       runQuotaOwnWork: runOwnWorkShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }),
+  // Finding 24 (design C at the foot of every page): when the person's running debate is usually ready, from 0274's read of its kind and first
+  // call inside their own request and 0270's finished runs of that kind (one estimator for the API's life, so its kept samples are shared).
+  runReadyBy: runReadyByOf(new PostgresOwnRunReadyKindSource(pool), new RecentRunsReadyEstimator({ samples: new PostgresExpectedReadySampleSource(pool) })),
   // 0257: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
     wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },

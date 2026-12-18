@@ -607,8 +607,13 @@ describe("the phone during the wait (wait-d1 A, answer Q15)", () => {
     expect(/\.mp-cbMain\{[^}]*min-height:44px/u.test(css)).toBe(true);
     const bar = page().querySelector<HTMLElement>(".m4DebPhoneBar")!;
     expect(buttonNamed(CATALOG["v4.debate.mapButton"]!, bar)).toBeTruthy();
-    expect(flat(bar.querySelector("[data-bar-status]"))).toBe(CATALOG["v4.state.LOOKING"]);
+    // UX review finding 24 (design C, the owner's "Build it as drawn", 14 Dec 2026): the bar counts the paths in words and the meter
+    // joins it above, one piece per step of each path; still never a path's step in words.
+    expect(flat(bar.querySelector("[data-bar-status]"))).toBe("Looking into 3 paths");
     expect(flat(bar)).not.toContain(CATALOG["v4.paths.step.ARGUING"]);
+    const meter = page().querySelector<HTMLElement>("[data-bar-meter] [role=img]");
+    expect(meter?.querySelectorAll(".rdSeg")).toHaveLength(4);
+    expect(meter?.getAttribute("aria-label")).toBe(`Looking into 3 paths. Still working: ${CATALOG["v4.paths.step.ARGUING"]!}`);
     expect(page().querySelector(".m4ChoiceChips")).toBeNull();
     // Review of Tasks 60-62 (Task 61's RUN root): the question's own screen says nothing of an answer while the AIs work: no
     // answer section, no bar, no "Where to dig from here" and no dig button (they come with the main answer, which comes last).

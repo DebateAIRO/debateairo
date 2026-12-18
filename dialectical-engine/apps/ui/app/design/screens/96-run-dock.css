@@ -1,0 +1,118 @@
+/* UX review finding 24, design C at the foot of every page (components/v4/V4RunDock.tsx), as drawn in
+   ui_designs/progress-at-top-footer.html (the owner, 14 Dec 2026: "Build it as drawn"). At rest the bar has no surface: its words and
+   meter stay at full strength and the page fades out behind them. A pointer on it, a tap or the Tab key opens it, solid, into C's band.
+   On the debate's own page it is solid at rest; on a phone there the page's own pinned bar holds the meter and this one steps back.
+   Its height at rest is --run-dock-room, which the page's foot, the Help button and the map's notes keep free. */
+.runDock{position:fixed;left:0;right:0;bottom:0;z-index:45;display:flex;flex-direction:column;pointer-events:none;
+  --rd-pad:max(var(--gut, 20px), calc((100vw - 1280px) / 2))}
+.runDock > *{pointer-events:auto}
+/* The opened band's and the ending's shadow upward: soft on the light ground, deep on the dark one (the drawing's). */
+.runDock{--rd-shadow:0 -26px 50px -30px rgba(18,24,38,.3)}
+@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .runDock{--rd-shadow:0 -26px 50px -30px rgba(0,0,0,.7)}}
+:root[data-mode="chamber"] .runDock{--rd-shadow:0 -26px 50px -30px rgba(0,0,0,.7)}
+
+/* ---------- running: the slim line at rest, the band opened over it ---------- */
+.rdRun{position:relative;outline-offset:-3px;cursor:default}
+/* No surface: the page fades out over the bar's top edge (--rd-fade), so each line, one or three, sits on the faded ground. */
+.rdSlim{--rd-fade:30px;position:relative;display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:46px;padding:var(--rd-fade) var(--rd-pad) 8px;border-top:1px solid transparent;
+  background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 94%,transparent) var(--rd-fade));transition:opacity .3s var(--ease)}
+.rdRun.own .rdSlim{padding-top:8px;border-top-color:var(--line-strong);background:var(--surface)}
+/* Under an ending, which is solid, the lines are solid too: no strip of page between the two. */
+.rdDone ~ .rdRun .rdSlim{padding-top:8px;border-top-color:var(--line);background:var(--surface)}
+.rdLine{display:flex;align-items:center;gap:16px;min-width:0}
+.rdLine .state{flex:none;color:var(--ink)}
+.rdLine .rdMeter{flex:1;min-width:0}
+.rdSlim .rdLab{display:none}
+.rdSlim .rdBar{height:6px}
+.rdWhen{flex:none;color:var(--text-2);white-space:nowrap}
+.rdHint{flex:none;width:16px;height:16px;color:var(--muted);transform:rotate(180deg)}
+.rdFull{position:absolute;left:0;right:0;bottom:0;z-index:2;display:flex;flex-direction:column;gap:14px;padding:16px var(--rd-pad) 18px;
+  border-top:1px solid var(--line-strong);background-color:var(--surface);box-shadow:var(--rd-shadow);
+  opacity:0;transform:translateY(10px);pointer-events:none;transition:opacity .25s var(--ease),transform .35s var(--ease)}
+.rdRun.open .rdFull,.rdRun:focus-visible .rdFull,.rdRun:has(:focus-visible) .rdFull{opacity:1;transform:none;pointer-events:auto}
+@media (hover:hover){.rdRun:hover .rdFull{opacity:1;transform:none;pointer-events:auto}}
+.rdRow{display:flex;flex-direction:column;gap:10px}
+.rdRow + .rdRow{padding-top:14px;border-top:1px solid var(--line)}
+.rdQ{margin:0;font-family:var(--f-head);font-weight:600;font-size:1rem;line-height:1.3;max-width:76ch;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rdTop{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px}
+.rdTopR{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.runDock .state.lg{font-size:1rem;font-weight:600;line-height:1.35;color:var(--ink)}
+.rdRow p{margin:0}
+
+/* ---------- the meter: three pieces per path, then the answer ---------- */
+.rdMeter{display:flex;gap:8px}
+.rdSeg{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+.rdSeg.ans{flex:1.35}
+.rdBar{display:flex;gap:2px;height:8px}
+.rdBar i{flex:1;border-radius:3px;background:color-mix(in srgb,var(--ink) 14%,transparent);transform-origin:left}
+.rdBar i:first-child{border-top-left-radius:999px;border-bottom-left-radius:999px}
+.rdBar i:last-child{border-top-right-radius:999px;border-bottom-right-radius:999px}
+.rdBar i.on{background:var(--ink);animation:rdFill .5s var(--ease) backwards}
+.rdBar i.now{background:var(--ink);animation:rdSoft 1.8s ease-in-out infinite}
+.rdSeg.fell .rdBar i{background:repeating-linear-gradient(135deg,var(--muted) 0 2px,transparent 2px 6px)}
+.rdLab{font-size:.875rem;line-height:1.3;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rdSeg.full .rdLab{color:var(--ink)}
+
+/* ---------- over: solid by itself, until Read your answer or close ---------- */
+.rdDone{position:relative;display:flex;align-items:center;gap:14px;min-height:64px;padding:10px var(--rd-pad);border-top:1px solid var(--line-strong);
+  background-color:var(--surface);box-shadow:var(--rd-shadow);animation:rise .45s var(--ease) backwards}
+.rdDoneT{flex:1;min-width:0}
+.rdDoneT .sm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rdDone .btn{align-self:center;flex:none}
+.rdX{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer;transition:transform .2s var(--ease)}
+.rdX:hover{color:var(--ink)}
+.rdX:active{transform:scale(.9)}
+.rdX svg{width:16px;height:16px}
+
+/* ---------- a phone: the line wraps, the meter takes its own row ---------- */
+@media (max-width:640px){
+  .rdSlim{--rd-fade:26px;gap:10px;padding:var(--rd-fade) 14px 12px}
+  .rdRun.own .rdSlim,.rdDone ~ .rdRun .rdSlim{padding-top:8px}
+  .rdLine{flex-wrap:wrap;gap:6px 10px}
+  .rdLine .rdMeter{order:3;flex:1 1 100%}
+  .rdFull .rdSeg.ans{flex:1.7}
+  .rdWhen{margin-left:auto}
+  .rdHint{display:none}
+  .rdFull{padding:14px 14px 16px}
+  .rdDone{flex-wrap:wrap;gap:10px 12px;padding:12px 14px 14px}
+  .rdDone .btn{order:5;flex:1 1 100%}
+  .rdQ1{display:none}
+}
+
+/* ---------- its room: the page's foot, the Help button and the map's notes sit above it ---------- */
+.appShell:has(> .runDock){padding-bottom:var(--run-dock-room,0px)}
+.appShell:has(> .runDock):has(.mp-sStackWide:not(:empty)){padding-bottom:calc(var(--run-dock-room,0px) + var(--v4-stack-room,0px) + 24px)}
+.appShell:has(> .runDock) :is(.mp-sStackWide,.mp-sHost){bottom:calc(24px + var(--run-dock-room,0px))}
+.appShell:has(> .runDock):not(:has(.mp-sStackPhone)) .supportWidget.sw-dock{bottom:calc(24px + var(--run-dock-room,0px))}
+.appShell:has(> .runDock):not(:has(.mp-sStackPhone)) .supportWidget .sw-panel{max-height:min(672px,calc(100vh - 112px - var(--run-dock-room,0px)))}
+@media (max-width:759px){.appShell:has(> .runDock):not(:has(.mp-sStackPhone)) .supportWidget.sw-dock{bottom:calc(16px + var(--run-dock-room,0px))}}
+/* What a page pins to the window's foot (step 2's start bar, the phone's map bar, the map panel's tray and dig block) sits above it as well, and Help above both. */
+.appShell:has(> .runDock) :is(.ap-start,.mp-sStackPhone){bottom:var(--run-dock-room,0px)}
+.appShell:has(> .runDock) .m4DebPanelCol > .mp-pTray.m4DebTrayDock{bottom:var(--run-dock-room,0px)}
+.appShell:has(> .runDock) .mp-pBody > .mp-pFoot.m4PanelDig{bottom:calc(var(--v4-dock-room,0px) + var(--run-dock-room,0px))}
+.appShell:has(> .runDock):has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget{bottom:calc(16px + var(--v4-stack-room,0px) + var(--run-dock-room,0px))}
+.appShell:has(> .runDock):has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget .sw-panel{max-height:min(638px,calc(100vh - 112px - var(--v4-stack-room,0px) - var(--run-dock-room,0px)))}
+/* A control the keyboard reaches is scrolled clear of the bar and of what sits above it (Help's 90px, base.css). */
+html:has(.appShell > .runDock):not(:has(.appShell .consentBar)){scroll-padding-block-end:calc(var(--run-dock-room,0px) + max(90px,calc(var(--v4-start-bar-room,0px) + 8px),calc(var(--v4-stack-room,0px) + 8px),var(--v4-note-foot,0px)))}
+/* A phone has no room for the tall start bar and this one together: the start bar stays in the page, as under the cookie notice (10-ask.css). */
+@media (max-width:640px){
+  .appShell:has(> .runDock) .ap-start{position:static}
+  html:has(.appShell > .runDock):not(:has(.appShell .consentBar)){scroll-padding-block-end:calc(var(--run-dock-room,0px) + max(90px,calc(var(--v4-stack-room,0px) + 8px),var(--v4-note-foot,0px)))}
+}
+/* The debate's own page on a phone: its own pinned bar holds the meter (V4BottomStack), so this one steps back. */
+.appShell:has(.mp-sStackPhone) .rdRun.own{display:none}
+/* The cookie notice asks first; the bar waits under it. */
+.appShell:has(> .consentBar) > .runDock{display:none}
+@media print{.runDock{display:none}}
+
+/* ---------- the debate's own pinned bar on a phone carries the same meter (V4BottomStack) ---------- */
+.mp-sBarMeter{padding:10px var(--gut) 0}
+.mp-sBarMeter .rdLab{display:none}
+
+@keyframes rdSoft{0%,100%{opacity:.55}50%{opacity:.2}}
+@keyframes rdFill{from{transform:scaleX(0)}}
+@media (prefers-reduced-motion:reduce){
+  .rdBar i.on,.rdBar i.now,.rdDone{animation:none}
+  .rdBar i.now{opacity:.55}
+  .rdFull,.rdSlim,.rdX{transition:none}
+}

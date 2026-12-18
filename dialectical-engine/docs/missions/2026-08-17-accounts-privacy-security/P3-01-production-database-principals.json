@@ -4649,6 +4649,13 @@
       "grants": [
         "EXECUTE ON FUNCTION held_copy.check_dig(uuid,uuid,uuid,uuid,text)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0274_run_ready_by.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [
