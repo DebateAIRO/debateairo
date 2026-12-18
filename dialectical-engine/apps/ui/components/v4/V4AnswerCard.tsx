@@ -132,7 +132,7 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
           <>
             <div className="stack g12 m4AnswerFallback" data-ai-generated="true">
               {props.lead
-                ? <V4AnswerTeasers paragraphs={fallback} className={() => "lead t2 m4AnswerText"} />
+                ? <V4AnswerTeasers paragraphs={fallback} className={() => "lead t2 m4AnswerText"} index />
                 : fallback.map((paragraph, index) => <p key={index} className="t2 m4AnswerText">{paragraph}</p>)}
             </div>
             {noStory ? null : <p className="sm mut m4AnswerNote">{t(catalog, lateKey ?? missingKey)}</p>}
@@ -185,7 +185,7 @@ function Segments(props: Readonly<{ segments: readonly string[]; lead: boolean; 
       {headline ? <h2 className="mp-ansH m4AnswerHeadline" dir="auto">{paragraphs[0]}</h2> : null}
       {props.lead
         // The current answer: its long paragraphs as teasers. With no headline the first paragraph keeps the answer's own ink.
-        ? <V4AnswerTeasers paragraphs={headline ? paragraphs.slice(1) : paragraphs} className={(index) => (index === 0 && !headline ? "lead m4AnswerText" : "lead t2 m4AnswerText")} />
+        ? <V4AnswerTeasers paragraphs={headline ? paragraphs.slice(1) : paragraphs} className={(index) => (index === 0 && !headline ? "lead m4AnswerText" : "lead t2 m4AnswerText")} index />
         : paragraphs.map((paragraph, index) => <p key={index} className="t2 m4AnswerText" dir="auto">{paragraph}</p>)}
     </div>
   );
@@ -436,6 +436,11 @@ export function V4AnswerCard(props: Readonly<{
             </div>
             <VersionWords version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} firstWords={props.firstWords}
               lang={props.lang} />
+            {/* V 2026-12-18: what stands after the answer's words, and on the right how sure, what would change the answer and the
+                notes, each in a box of its own. The boxes do nothing to the two columns (their parts are the columns' rows); where the
+                paragraphs are an index and a page, which takes the card's whole width, the stylesheet places them: how sure beside the
+                headline, the others in one strip under the index. */}
+            <div className="mp-ansAfter">
             <VersionMoved version={current} current catalog={catalog} lang={props.lang} />
             {props.mainAnswer?.writing === true ? <p className="sm mut m4AnswerNote" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
             {showWhole ? fold(t(catalog, "v4.answerCard.readWhole"), (
@@ -448,8 +453,10 @@ export function V4AnswerCard(props: Readonly<{
                 ))}
               </div>
             ), false, "m4AnswerMore") : null}
+            </div>
           </div>
           <div className="mp-ansR">
+            <div className="mp-ansSure">
             {props.sure !== undefined ? props.sure : (
               <>
                 <div className="m4AnswerSure">
@@ -463,6 +470,8 @@ export function V4AnswerCard(props: Readonly<{
                 />
               </>
             )}
+            </div>
+            <div className="mp-ansChange">
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that
                 nothing open is left); else the first answer's own line (the story's, else the answer's turning point), said without "now". */}
             {props.openNow !== undefined && props.openNow !== null ? (
@@ -477,6 +486,8 @@ export function V4AnswerCard(props: Readonly<{
                 <span {...aiMarks(props.lang)}>{map.wouldChange!.trim()}</span>
               </p>
             ) : null}
+            </div>
+            <div className="mp-ansNotes">
             {props.children}
             <VersionNotes version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} />
             {earlier.length > 0 ? fold(t(catalog, "v4.mainAnswer.earlier"), (
@@ -490,6 +501,7 @@ export function V4AnswerCard(props: Readonly<{
                 ))}
               </div>
             ), true, "m4AnswerMore m4AnswerEarlier") : null}
+            </div>
           </div>
         </div>
       </div>

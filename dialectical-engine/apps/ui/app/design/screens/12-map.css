@@ -370,6 +370,93 @@ button.m4TzHead:focus-visible{outline:0}
 @media (prefers-reduced-motion: reduce){.m4TzList :is(.m4Tz,.m4Tz *),.m4TzList :is(.m4Tz,.m4Tz *)::before,.m4TzList :is(.m4Tz,.m4Tz *)::after{transition:none!important}}
 /* on paper every paragraph is whole */
 @media print{.m4TzList .m4TzBody{grid-template-rows:1fr}.m4TzList .m4TzRest{-webkit-mask-image:none;mask-image:none}.m4TzList .m4TzS{opacity:1;filter:none}.m4TzList.m4TzHasOpen > .m4Tz:not(.m4TzOpen){opacity:1}}
+/* V 2026-12-18 (V4AnswerTeasers `index`, draft A "Index and page"): on a computer the list above used a little over half of the answer
+   card and made the page long. From 1180 px, where the card has its two columns, the same paragraphs are an index on the left and one
+   page on the right: a press shows a paragraph in place, and nothing under it moves. The markup is the list's own, so a narrower
+   window (a phone, a tablet), paper and a panel keep the list; only these rules lay it out differently.
+   Outside the index nothing of it is drawn: the first sentence set again on a page, a short paragraph's button and page, the foot. */
+.m4IxFirst,.m4IxPick,.m4IxNext{display:none}
+.m4Ix > .m4TzPlain > .m4TzBody{display:none}
+/* The card's new boxes (what stands after the answer; how sure; what would change it; the notes) are not there for the two columns:
+   their parts stay the columns' own rows. */
+.mp-ansSure,.mp-ansAfter,.mp-ansChange,.mp-ansNotes{display:contents}
+@media screen and (min-width:1180px){
+/* The card gives the index its whole width. The left column lends its parts to the card's grid: the label and the headline, the
+   index across the card, then what stands after the answer on one line. What the right column held follows the index in one strip
+   across the card, where it stood beside a list twice as tall. */
+.mp-ans:has(.m4Ix){row-gap:0}
+.mp-ans:has(.m4Ix) > .mp-ansL{display:contents}
+.mp-ans:has(.m4Ix) > .mp-ansL > :where(*),.mp-ans:has(.m4Ix) > .mp-ansL > :where([data-ai-generated] > *){grid-column:1 / -1;margin-top:16px}
+.mp-ans:has(.m4Ix) .m4AnswerHead{grid-column:1;grid-row:1;margin-top:0}
+.mp-ans:has(.m4Ix) .mp-ansH{grid-column:1;grid-row:2}
+.mp-ans:has(.m4Ix) .m4Ix{grid-column:1 / -1;grid-row:3;margin-top:28px}
+/* (a row far down: a note the answer's words bring with them takes the first free row under the index, before these) */
+.mp-ans:has(.m4Ix) .mp-ansAfter{grid-column:1 / -1;grid-row:9;display:flex;flex-direction:column;gap:16px;min-width:0;margin-top:28px}
+.mp-ans:has(.m4Ix) :is(.mp-ansSure,.mp-ansChange,.mp-ansNotes){display:flex;flex-direction:column;gap:18px;min-width:0}
+.mp-ans:has(.m4Ix) :is(.mp-ansAfter,.mp-ansSure,.mp-ansChange,.mp-ansNotes):empty{display:none}
+/* With a headline, how sure stands beside it, and the strip is what would change the answer and the notes. */
+.mp-ans:has(.m4Ix):has(.mp-ansH) > .mp-ansR{display:contents}
+.mp-ans:has(.m4Ix):has(.mp-ansH) .mp-ansSure{grid-column:2;grid-row:1 / span 2;align-self:end}
+.mp-ans:has(.m4Ix):has(.mp-ansH) .mp-ansChange{grid-column:1;grid-row:10;margin-top:28px}
+.mp-ans:has(.m4Ix):has(.mp-ansH) .mp-ansNotes{grid-column:2;grid-row:10;margin-top:28px}
+.mp-ans:has(.m4Ix):has(.mp-ansH) .mp-ansChange ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px}
+/* An answer with no headline has nothing for how sure to stand beside (it would leave the top of the card empty but for its
+   label): there the index comes first and how sure leads the strip, as it led the right column. */
+.mp-ans:has(.m4Ix):not(:has(.mp-ansH)) > .mp-ansR{grid-column:1 / -1;grid-row:10;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:18px 48px;align-items:start;margin-top:28px;padding-top:0}
+/* The index: one row for each paragraph, all of one height, and the page beside them as tall as they are together. Every page lies
+   in that one place, so the card is as tall as its longest page whichever is shown. How many rows, and which is shown, the
+   markup says (no style attribute: the page's content rules allow none). */
+.m4Ix{--fill:color-mix(in srgb,var(--slab) 91%,#fff);--ixw:420px;position:relative;display:grid;grid-template-columns:minmax(0,var(--ixw)) minmax(0,1fr);grid-template-rows:repeat(var(--n,2),minmax(76px,1fr));gap:0}
+.m4Ix[data-n="2"]{--n:2}.m4Ix[data-n="3"]{--n:3}.m4Ix[data-n="4"]{--n:4}.m4Ix[data-n="5"]{--n:5}.m4Ix[data-n="6"]{--n:6}.m4Ix[data-n="7"]{--n:7}.m4Ix[data-n="8"]{--n:8}
+.m4Ix[data-at="1"]{--at:1}.m4Ix[data-at="2"]{--at:2}.m4Ix[data-at="3"]{--at:3}.m4Ix[data-at="4"]{--at:4}.m4Ix[data-at="5"]{--at:5}.m4Ix[data-at="6"]{--at:6}.m4Ix[data-at="7"]{--at:7}
+/* the mark behind the row shown: it runs into the page, carries the two threads on its outer edge, and slides to the row pressed */
+.m4Ix::before{content:"";position:absolute;z-index:0;inset-block-start:0;inset-inline-start:0;width:calc(var(--ixw) + 1px);height:calc(100% / var(--n,2));border-start-start-radius:16px;border-end-start-radius:16px;background:linear-gradient(var(--pro),var(--con)) 0 50% / 3px calc(100% - 32px) no-repeat,var(--fill);transform:translateY(calc(var(--at,0) * 100%));transition:transform .42s cubic-bezier(.3,1.25,.5,1)}
+.m4Ix:dir(rtl)::before{background-position:100% 50%,0 0}
+/* the page's ground: one for all the pages, so it never flickers between two of them */
+.m4Ix::after{content:"";grid-column:2;grid-row:1 / -1;z-index:0;border-radius:18px;background:radial-gradient(90% 90% at 100% 100%,color-mix(in srgb,var(--con) 11%,transparent),transparent 60%),radial-gradient(70% 70% at 100% 0%,color-mix(in srgb,var(--pro) 12%,transparent),transparent 60%),var(--fill);box-shadow:0 22px 40px -26px rgba(0,0,0,.8)}
+.m4Ix[data-at="0"]::after{border-start-start-radius:0}
+.m4Ix[data-last]::after{border-end-start-radius:0}
+/* a paragraph has no box here: its row and its page are the index's own parts. A browser does not count what has no box, so the
+   row counts in its place. */
+.m4Ix > .m4Tz{display:contents;counter-increment:none}
+.m4Ix > .m4Tz::before,.m4Ix > .m4Tz::after{content:none}
+/* a row: the number and the first sentence, held to two lines (the page shows it whole) */
+.m4Ix > .m4Tz > .m4TzHead{counter-increment:m4tz;position:relative;z-index:1;grid-column:1;grid-template-columns:40px minmax(0,1fr);gap:14px;align-items:center;min-height:76px;padding-block:12px;padding-inline:20px 22px;border-start-start-radius:16px;border-end-start-radius:16px;font-size:1rem;line-height:1.45;transition:transform .35s var(--spring),background-color .2s var(--ease)}
+.m4Ix .m4TzNum{height:auto}
+.m4Ix .m4TzNum::before{font-size:1.75rem;line-height:1;opacity:1}
+.m4Ix :is(.m4TzKnots,.m4TzRing){display:none}
+.m4Ix .m4TzFirst{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-top:0;color:var(--slab-2);transition:color .25s var(--ease)}
+.m4Ix > .m4IxOn .m4TzFirst,.m4Ix > .m4IxOn .m4TzNum::before{color:var(--slab-ink)}
+.m4Ix > .m4Tz > .m4TzHead:active{transform:scale(.97);transition-duration:.07s}
+@media (hover:hover){.m4Ix > .m4Tz:not(.m4IxOn) > .m4TzHead:hover{background-color:var(--slab-tile)}.m4Ix > .m4Tz > .m4TzHead:hover .m4TzFirst{color:var(--slab-ink)}}
+/* the keyboard's ring is drawn on the row itself, which has a box here (the paragraph has none) */
+.m4Ix > .m4Tz > button.m4TzHead:focus-visible{outline:2px solid var(--pro);outline-offset:-2px}
+.m4Ix .m4IxPick{display:block;position:absolute;inset:0;z-index:1;padding:0;border:0;border-radius:inherit;background:none;cursor:pointer;appearance:none}
+.m4Ix .m4IxPick:focus-visible{outline:2px solid var(--pro);outline-offset:-2px}
+/* a page: every one in the same place; the ones not shown are only out of sight (a screen reader still reads the answer through) */
+.m4Ix > .m4Tz > .m4TzBody{grid-column:2;grid-row:1 / -1;z-index:1;display:flex;flex-direction:column;min-width:0;padding:30px 36px 88px;opacity:0;pointer-events:none;-webkit-user-select:none;user-select:none}
+.m4Ix > .m4IxOn > .m4TzBody{opacity:1;pointer-events:auto;-webkit-user-select:text;user-select:text}
+.m4Ix > .m4Tz > .m4TzBody > .m4TzClip{display:flex;flex-direction:column;gap:14px;max-width:660px;min-height:0;overflow:visible}
+.m4Ix .m4IxFirst{display:block;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.375rem;line-height:1.32;color:var(--slab-ink);text-wrap:pretty;overflow-wrap:anywhere}
+.m4Ix > .m4Tz > .m4TzBody .m4TzRest{padding-inline:0;font-size:1.0625rem;line-height:1.6;-webkit-mask-image:none;mask-image:none}
+.m4Ix .m4TzS{opacity:1;filter:none;transition:none}
+/* a short page is set larger, so it fills the page the longest one needs */
+.m4Ix .m4IxShort .m4IxFirst{font-size:1.5rem}
+.m4Ix > .m4Tz > .m4IxShort .m4TzRest{font-size:1.25rem}
+/* a page comes in once something was pressed, never as the card arrives */
+.m4IxPressed > .m4IxOn .m4IxFirst{animation:m4IxIn .35s var(--ease) both}
+.m4IxPressed > .m4IxOn .m4TzRest{animation:m4IxIn .4s var(--ease) .06s both}
+@keyframes m4IxIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* the foot of the page: the next paragraph's number and first sentence on one line; it travels down when pressed */
+.m4Ix > .m4IxNext{grid-column:2;grid-row:1 / -1;align-self:end;z-index:2;display:grid;grid-template-columns:32px minmax(0,1fr) 18px;gap:12px;align-items:center;min-height:52px;margin-block:0 14px;margin-inline:22px;padding:6px 14px;border:0;border-top:1px solid var(--slab-line);border-radius:0 0 12px 12px;background:none;color:var(--slab-2);font:inherit;font-size:.9375rem;line-height:1.45;text-align:start;cursor:pointer;appearance:none;transition:transform .35s var(--spring),color .2s var(--ease)}
+.m4IxNextNum{font-family:var(--f-head);font-weight:600;font-size:1.25rem;line-height:1;font-variant-numeric:lining-nums tabular-nums;color:var(--slab-3);transition:color .2s var(--ease)}
+.m4IxNextWords{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.m4IxNext > .ic{width:16px;height:16px;transition:transform .3s var(--ease)}
+.m4IxNextBack > .ic{transform:rotate(180deg)}
+.m4Ix > .m4IxNext:active{transform:translateY(3px);transition-duration:.07s}
+@media (hover:hover){.m4Ix > .m4IxNext:hover,.m4Ix > .m4IxNext:hover .m4IxNextNum{color:var(--slab-ink)}}
+}
+@media (prefers-reduced-motion: reduce){.m4Ix::before,.m4Ix > .m4Tz > .m4TzHead,.m4IxNext,.m4IxNext *{transition:none!important}.m4Ix :is(.m4IxFirst,.m4TzRest){animation:none!important}}
 /* A card's top line with nothing in it (no label, no news) takes no row. */
 .mp-cTop:empty{display:none}
 /* V4B-V2: the keyboard's ring on the map's and the outline's rows: 3 px of ink with a surface gap, unlike the selected
