@@ -14,7 +14,8 @@ import type { ReportCatalogs } from "./reportLanguage.js";
  * addresses. Decision 27: "much larger, with as much useful information as possible": each path at every level with its points and
  * their trust words and the sources they cite, what each dig was about, what it changed, and the person's own views, all of it what
  * the AIs already wrote, with no extra AI call. Only words: the version holds no score, no round count and no engine number, and this
- * model reads nothing else. The numbers beside a point are its sources' places in the list at the end.
+ * model reads nothing else. The numbers beside a point, and in its words where the AI wrote a source's code, are its sources' places in the
+ * list at the end.
  * Round 2 (owner, 3 Nov 2026): r2-20, each path prints ONE trust word worked out from its points (lib/report/pathTrust.ts),
  * never an outcome tag ("Held up", "Partly held", "Set aside", "Fell"); r2-13, a Free debate prints "Not checked on the web.",
  * the honest half of the screen's line.
@@ -93,6 +94,26 @@ function pdfDigOf(dig: NonNullable<StoredPath["dig"]>, catalogs: ReportCatalogs)
   });
 }
 
+/** A number group the stored words carry where an AI wrote a source's code ("[4]", "[4, 7]"). */
+const NUMBERS_IN_WORDS = /\[([0-9]+(?:, [0-9]+)*)\]/gu;
+
+/**
+ * A point's words and the numbers printed after them: a number of one of its own sources that its words already carry (the runner writes it
+ * where the AI wrote the source's code) is printed there, as the list writes it, and not a second time after them.
+ */
+function pointWords(point: Readonly<{ text: string; sources: readonly number[] }>, locale: LocaleCode): Readonly<{ text: string; marks: string | null }> {
+  const own = new Set(point.sources.map((at) => at + 1));
+  const said = new Set<number>();
+  const text = point.text.replace(NUMBERS_IN_WORDS, (written: string, group: string) => {
+    const numbers = group.split(", ").map(Number);
+    if (!numbers.every((number) => own.has(number))) return written;
+    for (const number of numbers) said.add(number);
+    return `[${numbers.map((number) => formatNumber(locale, number)).join(", ")}]`;
+  });
+  const left = [...own].filter((number) => !said.has(number));
+  return Object.freeze({ text, marks: left.length === 0 ? null : `[${left.map((number) => formatNumber(locale, number)).join(", ")}]` });
+}
+
 function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs): InvestigationReportPdfPath {
   const { publicCatalog, locale } = catalogs;
   const word = pathTrustWord(path.fate, (path.points ?? []).map((point) => point.trust));
@@ -104,8 +125,7 @@ function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs): InvestigationRep
     points: Object.freeze((path.points ?? []).map((point) => Object.freeze({
       trustWords: point.trust === null ? null : t(publicCatalog, TRUST_KEYS[point.trust]),
       sideWords: point.side === null ? null : t(publicCatalog, point.side === "for" ? "public.report.investigation.sideFor" : "public.report.investigation.sideAgainst"),
-      text: point.text,
-      marks: point.sources.length === 0 ? null : `[${point.sources.map((at) => formatNumber(locale, at + 1)).join(", ")}]`
+      ...pointWords(point, locale)
     }))),
     dig: path.dig === undefined ? null : pdfDigOf(path.dig, catalogs)
   });

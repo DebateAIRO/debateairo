@@ -17,7 +17,7 @@ import {
   type ReportAnswerDraft, type ReportSite, type ReportStepWritten, type ReportStoryDraft, type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
-import { investigationReportGuard, type Dossier, type DossierInput } from "./investigation-dossier.js";
+import { investigationReportGuard, wordsWithSourceNumbers, type Dossier, type DossierInput } from "./investigation-dossier.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
 import { backupCandidatesOfRun } from "./final-step-backups.js";
@@ -601,7 +601,11 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     story,
     sources,
     paths: dossier.paths.flatMap((path) => {
-      const placed = path.points === undefined ? path : { ...path, points: path.points.map((point) => ({ ...point,
+      const placed = path.points === undefined ? path : { ...path, points: path.points.map(({ codes, ...point }) => ({ ...point,
+        text: wordsWithSourceNumbers(point.text, new Map((codes ?? []).flatMap(({ code, place: at }) => {
+          const place = places.get(at);
+          return place === undefined ? [] : [[code, place + 1] as const];
+        }))),
         sources: point.sources.flatMap((at) => { const place = places.get(at); return place === undefined ? [] : [place]; }) })) };
       const parsed = InvestigationReportPathSchema.safeParse(placed);
       if (parsed.success) return [parsed.data];
