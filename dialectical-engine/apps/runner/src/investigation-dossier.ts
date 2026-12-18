@@ -6,7 +6,7 @@ import {
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
 import {
-  REPORT_STORY_V3_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
+  REPORT_STORY_V4_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
 } from "@debateai/story";
 import {
   PATH_REWRITE_TOKEN_LINE, pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
@@ -854,7 +854,7 @@ function pathsInMaterial(input: DossierInput, cards: readonly DossierDig[]): num
 /** The storyteller's first packet over `fields`, as the guard measures it (the largest first packet of a step). */
 function storyFirstBytes(input: DossierInput, fields: readonly FramedMaterialField[]): number {
   const storyFirst = closingFields(input, [...fields, field("answer", answerJson(placeholderAnswer))]);
-  return pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V3_PROMPT_CONTRACT, material: storyFirst }).packet);
+  return pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V4_PROMPT_CONTRACT, material: storyFirst }).packet);
 }
 
 /** The material over the dossier's shared fields, with `asked` right after them when the writer asked. */
@@ -918,7 +918,7 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     const askFor = async (asked: readonly string[]): Promise<ReportCallMaterial> => {
       for (let capAt = 0; capAt < ASK_POINT_CAPS.length; capAt += 1) {
         const material = askedAt(asked, capAt);
-        const bytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V3_PROMPT_CONTRACT,
+        const bytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: REPORT_STORY_V4_PROMPT_CONTRACT,
           material: material.storyWriterOf(placeholderAnswer) }).packet);
         if (!pathRewriteBodyFits(bytes + INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES)) continue;
         if (options.askedFits === undefined || await options.askedFits(material)) return material;

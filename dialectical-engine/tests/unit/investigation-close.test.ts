@@ -62,7 +62,7 @@ describe("W5-1 Write my report: the closing", () => {
     // The four calls: Haiku writes, GLM checks, on the story lane at the report's own sites, under the engine seal, root run.
     expect(vendors.haiku.requests.map((request) => [request.callSiteKey, request.role, request.lane, contractOf(request.packet)])).toEqual([
       ["INVESTIGATION_REPORT:ANSWER:1", "SYNTHESIZER", "story", "report.answer.follow-ups.v6"],
-      ["INVESTIGATION_REPORT:STORY:1", "SYNTHESIZER", "story", "report.story.v3"]]);
+      ["INVESTIGATION_REPORT:STORY:1", "SYNTHESIZER", "story", "report.story.v4"]]);
     expect(vendors.glm.requests.map((request) => [request.callSiteKey, request.role, contractOf(request.packet)])).toEqual([
       ["INVESTIGATION_REPORT:ANSWER_CHECK:1", "EVALUATOR", "report.answer-check.v5"],
       ["INVESTIGATION_REPORT:STORY_CHECK:1", "EVALUATOR", "report.story-check.v3"]]);
@@ -151,13 +151,13 @@ describe("W5-1 Write my report: the closing", () => {
     // then what a dig gives back, last (nine more: the rewrite's v4 pair, the update's four writers and its check, the story v3 pair).
     // Then the dig brief v2 (one more). Then the three writers whose form says the code's rules (three more). Then the one check on a dig
     // of a public debate, last (one more). Then the first debate's story v7, last (one more). Then the report's graphics, last (one more).
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-88, -83)).toEqual(["report.answer.v1", "report.answer.later.v1", "report.answer-check.v1",
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-89, -84)).toEqual(["report.answer.v1", "report.answer.later.v1", "report.answer-check.v1",
       "report.story.v1", "report.story-check.v1"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-80, -77)).toEqual(["report.answer.v2", "report.answer.later.v2", "report.answer-check.v2"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-70, -67)).toEqual(["report.answer.v3", "report.answer.later.v3", "report.answer-check.v3"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-67, -65)).toEqual(["report.answer.v4", "report.answer.later.v4"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-65, -62)).toEqual(["report.answer.v5", "report.answer.later.v5", "report.answer-check.v4"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-9, -7)).toEqual(["report.story.v3", "report.story-check.v3"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-81, -78)).toEqual(["report.answer.v2", "report.answer.later.v2", "report.answer-check.v2"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-71, -68)).toEqual(["report.answer.v3", "report.answer.later.v3", "report.answer-check.v3"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-68, -66)).toEqual(["report.answer.v4", "report.answer.later.v4"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-66, -63)).toEqual(["report.answer.v5", "report.answer.later.v5", "report.answer-check.v4"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-10, -8)).toEqual(["report.story.v3", "report.story-check.v3"]);
   });
 
   it("F5: one fence and canary for the whole closing, so a step's second round opens with its first round's bytes", async () => {
@@ -190,7 +190,7 @@ describe("W5-1 Write my report: the closing", () => {
       expect(body.messages[0]!.content.length).toBeLessThanOrEqual(4);
       return body.messages[0]!.content[0]!;
     });
-    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.follow-ups.v6", "report.story.v3"]);
+    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.follow-ups.v6", "report.story.v4"]);
     expect(firstBlocks[0]).toEqual(firstBlocks[1]);
     expect(firstBlocks[0]!.cache_control).toEqual({ type: "ephemeral" });
   });
@@ -651,7 +651,7 @@ describe("the report says how a stated goal fares and what the findings mean for
     expect(await closeInvestigation(withGoal(settingsOver({ store, vendors })), closingOf())).toBe("RECORDED");
     expect(store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "READY" });
     expect(vendors.haiku.requests.map((request) => [request.callSiteKey, contractOf(request.packet)])).toEqual([
-      ["INVESTIGATION_REPORT:ANSWER:1", "report.answer.follow-ups.v6"], ["INVESTIGATION_REPORT:STORY:1", "report.story.v3"]]);
+      ["INVESTIGATION_REPORT:ANSWER:1", "report.answer.follow-ups.v6"], ["INVESTIGATION_REPORT:STORY:1", "report.story.v4"]]);
     expect(vendors.glm.requests.map((request) => [request.callSiteKey, contractOf(request.packet)])).toEqual([
       ["INVESTIGATION_REPORT:ANSWER_CHECK:1", "report.answer-check.v5"], ["INVESTIGATION_REPORT:STORY_CHECK:1", "report.story-check.v3"]]);
     expect(instructionOf(vendors.haiku.requests[0]!).startsWith(REPORT_ANSWER_FOLLOW_UPS_V6_PROMPT_CONTRACT.instruction)).toBe(true);
@@ -670,7 +670,7 @@ describe("the report says how a stated goal fares and what the findings mean for
     const vendors = team();
     expect(await closeInvestigation(withGoal(settingsOver({ store, vendors })), closingOf(2, "2026-10-31T15:00:00.000Z"))).toBe("RECORDED");
     expect(store.records.map((record) => [record.reportVersion, record.outcome])).toEqual([[1, "READY"], [2, "READY"]]);
-    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6", "report.story.v3"]);
+    expect(vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6", "report.story.v4"]);
     expect(vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v5", "report.story-check.v3"]);
     const instruction = instructionOf(vendors.haiku.requests[0]!);
     expect(instruction.startsWith(REPORT_ANSWER_LATER_FOLLOW_UPS_V6_PROMPT_CONTRACT.instruction)).toBe(true);

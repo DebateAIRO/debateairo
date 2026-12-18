@@ -464,8 +464,9 @@ export function V4AnswerCard(props: Readonly<{
               </>
             )}
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that
-                nothing open is left); else the first answer's own line (the story's, else the answer's turning point), said without "now". */}
-            {props.openNow !== undefined && props.openNow !== null ? (
+                nothing open is left); else the first answer's own line (the story's), said without "now". An empty list on an answer with no
+                line of its own (the story is not written, or never will be) says nothing: what would change it is not known there. */}
+            {props.openNow !== undefined && props.openNow !== null ? props.openNow.length === 0 && map.wouldChange === null ? null : (
               <div className="sm m4AnswerWouldChange" data-answer-would-change="now">
                 <p className="mut">{t(catalog, "v4.answerCard.wouldChange")}</p>
                 <OpenNowList items={props.openNow} catalog={catalog} lang={props.lang} onOpenMap={props.onOpenMap}

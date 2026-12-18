@@ -799,7 +799,7 @@ describe("the approved wording, word for word (OWNER WORDING: a change is a new 
     // variants v2, and reader 1's choice of pages; then ask.clarify.v4 beside v3 and the twenty-three V4 path steps and plain writers; then the three grouped panel contracts; then the dig brief;
     // then the nine of what a dig gives back; then the dig brief v2; then the three writers whose form says the code's rules; then the one
     // check on a dig of a public debate; then the first debate's story v7.
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-83, -80)).toEqual(["web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-84, -81)).toEqual(["web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3"]);
     expect(ENGINE_SEALED_CONTRACT_IDS).toContain("web.plan-dig.v1");
   });
   it("the suggestions", () => {

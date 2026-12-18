@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND, ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, createAnthropicTokenCounter, type PromptContract, type PromptPacket, type TokenCounter } from "@debateai/providers";
 import {
-  REPORT_STORY_V3_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS, STORY_PATHS_V7_PROMPT_CONTRACT, storyPathsBodyBytes,
+  REPORT_STORY_V4_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS, STORY_PATHS_V7_PROMPT_CONTRACT, storyPathsBodyBytes,
   storyPathsMaterial, type ReportAnswerDraft, type ReportCallMaterial
 } from "@debateai/story";
 import {
@@ -63,7 +63,7 @@ const PLACEHOLDER: ReportAnswerDraft = Object.freeze({ segments: [Object.freeze(
 
 /** Whether this material's largest call, with `room` bytes more to come, is over the line by the real count; a failed count: no. */
 async function reportOver(material: ReportCallMaterial, room: number, tokenCount: TokenCounter): Promise<boolean> {
-  const packet = countedPacket(REPORT_STORY_V3_PROMPT_CONTRACT, material.storyWriterOf(PLACEHOLDER));
+  const packet = countedPacket(REPORT_STORY_V4_PROMPT_CONTRACT, material.storyWriterOf(PLACEHOLDER));
   if (packet === null || !looksClose(pathRewriteBodyBytes(packet) + room)) return false;
   const real = await tokenCount({ packet, ...(material.sharedFieldCount === undefined ? {} : { sharedFirstFieldCount: material.sharedFieldCount }) });
   return real !== null && real + roomTokens(room) >= ANTHROPIC_TOKEN_COUNT.line;
