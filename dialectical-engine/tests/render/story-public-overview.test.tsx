@@ -149,8 +149,8 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
     expect(text).toContain("The old two-paragraph summary.");
     expect(container.querySelector("[data-public-story]")).toBeNull();
     expect(container.querySelectorAll("[data-row^='path:']")).toHaveLength(0);
-    // The reversal point is what could change the answer.
-    expect(text).toContain("O locuință mai ieftină în Cluj.");
+    // The reversal point is the judge's own note: without a story nothing is said to change the answer.
+    expect(text).not.toContain("O locuință mai ieftină în Cluj.");
     expect(container.textContent).not.toMatch(/confidence ·|capped/iu);
   });
 
