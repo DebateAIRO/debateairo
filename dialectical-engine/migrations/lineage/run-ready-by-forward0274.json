@@ -1,0 +1,18 @@
+{
+  "version": "run-ready-by-forward0274-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0273_gate_reopen_openai.sql",
+    "manifestSha256": "222a784a402fb9c3b253aa9182dee3977156a4e760ef87dab7b452188fce042f",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0274_run_ready_by.sql",
+    "sha256": "8e7312f32376e3999492ab2bc35cc3b13a0f8e2e5341417e6fbffd791e1c44ca"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

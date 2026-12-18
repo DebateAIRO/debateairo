@@ -112,8 +112,13 @@ export async function investigationReportGuard(packet: PromptPacket, count?: Sen
 
 export type DossierText = Readonly<{ line: string; summary: string | null; fate: StoryFate }>;
 
-/** A checked extract a point cites; `line` is reader 1's line about its page, when stored. */
-export type DossierSource = Readonly<{ pointId: string; site: string; link: string | null; title: string | null; quote: string; line: string | null }>;
+/**
+ * A checked extract a point cites; `line` is reader 1's line about its page, when stored. `code`: what the point's words call it ("S1-22"),
+ * good inside its own debate only; the stored version writes the source's number in its place. `onlyInWords`: the point's locator does not
+ * name it, so it is listed for the reader and no AI is given it.
+ */
+export type DossierSource = Readonly<{ pointId: string; site: string; link: string | null; title: string | null; quote: string; line: string | null;
+  code?: string; onlyInWords?: true }>;
 
 export type DossierRewrite = Readonly<{
   rewriteId: string;
@@ -224,8 +229,12 @@ export type DossierInput = Readonly<{
 
 /* ----------------------------------------------------------------- the output */
 
-/** A point as the stored version keeps it for the PDF (decision 27): its words, its trust word, its side, which of the sources it cites. */
-export type DossierReportPoint = Readonly<{ text: string; trust: TrustWord | null; side: "for" | "against" | null; sources: readonly number[] }>;
+/**
+ * A point as the stored version keeps it for the PDF (decision 27): its words, its trust word, its side, which of the sources it cites.
+ * `codes`: the codes its words may write, each with its source's place; the closing writes the number in the code's place and stores no code.
+ */
+export type DossierReportPoint = Readonly<{ text: string; trust: TrustWord | null; side: "for" | "against" | null; sources: readonly number[];
+  codes?: readonly Readonly<{ code: string; place: number }>[] }>;
 /** The dig a path's row opens (its first path): what was dug, the person's own words and their verdict, what it changed. */
 export type DossierReportDig = Readonly<{
   picks: readonly string[];
@@ -252,7 +261,7 @@ export type Dossier = Readonly<{
    * sources (W-refs). A main-answer update's result rests on sources when its answer rests on one of them (`basis`).
    */
   digSourcedRefs: ReadonlyMap<string, ReadonlySet<string>>;
-  /** The sources as the stored version lists them (the order of their W-refs): all of them, whatever the ladder kept. */
+  /** The sources as the stored version lists them (the order of their W-refs, then those only a point's words name): all of them, whatever the ladder kept. */
   sources: readonly Readonly<{ site: string; link: string | null; title: string | null; quote: string; line: string | null }>[];
   /** Every path as the stored version lists them, in tree order: a first-debate path, then the paths of the digs under it. */
   paths: readonly DossierReportPath[];
@@ -314,7 +323,12 @@ type Refs = Readonly<{
   sourceRef: ReadonlyMap<string, string>;
   /** Each source once, in the order of its W-ref, with the quote people see, and the key it was first named by. */
   sources: readonly Readonly<{ key: string; source: DossierSource }>[];
+  /** The stored version's list: `sources`, then those only a point's words name, which have no W-ref. */
+  listed: readonly Readonly<{ key: string; source: DossierSource }>[];
 }>;
+
+/** The sources an AI may be given: not those only a point's words name. */
+const givenToAis = (sources: readonly DossierSource[]): readonly DossierSource[] => sources.filter((source) => source.onlyInWords !== true);
 
 /** A page's quote is one source, however many points cite it. */
 const sourceKey = (source: DossierSource): string => `${source.site}\u0000${source.link ?? ""}\u0000${source.quote}`;
@@ -336,13 +350,20 @@ export function dossierRefsOf(input: DossierInput, cards: readonly DossierDig[])
   for (const dig of cards) cardRef.set(lower(dig.runId), `G${String(cardRef.size + 1)}`);
   const sourceRef = new Map<string, string>();
   const sources: Array<Readonly<{ key: string; source: DossierSource }>> = [];
-  for (const source of [...input.first.paths.flatMap((path) => path.sources), ...cards.flatMap((dig) => dig.ownMaterial?.sources ?? [])]) {
+  const everySource = [...input.first.paths.flatMap((path) => path.sources), ...cards.flatMap((dig) => dig.ownMaterial?.sources ?? [])];
+  const entryOf = (key: string, source: DossierSource) => Object.freeze({ key, source: Object.freeze({ ...source, quote: cutQuoteAtWordEdge(source.quote) }) });
+  for (const source of givenToAis(everySource)) {
     const key = sourceKey(source);
     if (sourceRef.has(key)) continue;
     sourceRef.set(key, `W${String(sourceRef.size + 1)}`);
-    sources.push(Object.freeze({ key, source: Object.freeze({ ...source, quote: cutQuoteAtWordEdge(source.quote) }) }));
+    sources.push(entryOf(key, source));
   }
-  return Object.freeze({ pathRef, pointRef, cardRef, sourceRef, sources: Object.freeze(sources) });
+  const listed = new Map(sources.map((entry) => [entry.key, entry] as const));
+  for (const source of everySource) {
+    const key = sourceKey(source);
+    if (!listed.has(key)) listed.set(key, entryOf(key, source));
+  }
+  return Object.freeze({ pathRef, pointRef, cardRef, sourceRef, sources: Object.freeze(sources), listed: Object.freeze([...listed.values()]) });
 }
 
 /** The points a step keeps: disputed first, then in order, up to the cap; written in their own order. */
@@ -367,7 +388,7 @@ function pointsJson(points: readonly PathRewritePoint[], refs: Refs, ownRef: str
 
 function sourcesOf(sources: readonly DossierSource[], kept: readonly PathRewritePoint[], refs: Refs): string[] {
   const keptIds = new Set(kept.map((point) => lower(point.id)));
-  return [...new Set(sources.filter((source) => keptIds.has(lower(source.pointId))).map((source) => refs.sourceRef.get(sourceKey(source))!))];
+  return [...new Set(givenToAis(sources).filter((source) => keptIds.has(lower(source.pointId))).map((source) => refs.sourceRef.get(sourceKey(source))!))];
 }
 
 const textJson = (text: DossierText) => ({ line: text.line, ...(text.summary === null ? {} : { summary: text.summary }), fate: text.fate });
@@ -704,7 +725,7 @@ function askedJson(names: ReadonlySet<string>, cards: readonly DossierDig[], ref
       const kept = keptPoints(path.points, pointCap);
       known.push(...kept.map((point) => refs.pointRef.get(lower(point.id))!));
       const keptIds = new Set(kept.map((point) => lower(point.id)));
-      const sources = [...new Map((own?.sources ?? []).filter((source) => keptIds.has(lower(source.pointId))).map((source) => {
+      const sources = [...new Map(givenToAis(own?.sources ?? []).filter((source) => keptIds.has(lower(source.pointId))).map((source) => {
         const sourceRef = refs.sourceRef.get(sourceKey(source))!;
         return [sourceRef, { ref: sourceRef, site: source.site, ...(source.title === null ? {} : { title: source.title }),
           quote: cutQuoteAtWordEdge(source.quote), ...(source.line === null ? {} : { line: source.line }) }] as const;
@@ -732,19 +753,46 @@ function closingFields(input: DossierInput, fields: readonly FramedMaterialField
 
 const answerJson = (answer: ReportAnswerDraft): string => JSON.stringify(answer.segments.map((segment) => segment.text));
 
+/** The most sources one stored point names (packages/contract InvestigationReportPathSchema). */
+const REPORT_POINT_SOURCES_MAX = 40;
+
+const CODE = "S[0-9]{1,4}-[0-9]{1,4}";
+/** Codes alone between brackets ("(S1-3, S1-4)", "[S1-3]"), or one code anywhere in the words. */
+const CODES_IN_WORDS = new RegExp(`[([]\\s*(${CODE}(?:\\s*[,;]\\s*${CODE})*)\\s*[)\\]]|(?<![A-Za-z0-9])${CODE}(?![0-9])`, "gu");
+
+/**
+ * A point's words with each code written as its source's number in the version's list, in brackets ("[4]", "[4, 7]"): every dig numbers its
+ * extracts again from S1-1, so in a report over many debates only the list's own number names one page. A code with no number stays as it is.
+ */
+export function wordsWithSourceNumbers(text: string, numbers: ReadonlyMap<string, number>): string {
+  const one = (code: string): string => { const number = numbers.get(code); return number === undefined ? code : `[${String(number)}]`; };
+  return text.replace(CODES_IN_WORDS, (written: string, group: string | undefined) => {
+    if (group === undefined) return one(written);
+    const codes = group.split(/\s*[,;]\s*/u);
+    if (codes.every((code) => numbers.has(code))) return `[${[...new Set(codes.map((code) => numbers.get(code)!))].join(", ")}]`;
+    return written.replace(new RegExp(CODE, "gu"), one);
+  });
+}
+
 /** A point as the stored version keeps it: the numbers are its sources' places in the version's list. */
 function reportPointsOf(points: readonly PathRewritePoint[], sources: readonly DossierSource[], refs: Refs,
   trustWords: ReadonlyMap<string, TrustWord> | undefined): readonly DossierReportPoint[] {
-  const order = new Map(refs.sources.map(({ key }, at) => [key, at] as const));
-  return Object.freeze(points.map((point) => Object.freeze({
-    text: point.text,
-    trust: trustWords?.get(lower(point.id)) ?? (TRUST_WORDS.includes(point.trust as TrustWord) ? point.trust as TrustWord : null),
-    side: point.side,
-    sources: Object.freeze([...new Set(sources.filter((source) => lower(source.pointId) === lower(point.id)).flatMap((source) => {
+  const order = new Map(refs.listed.map(({ key }, at) => [key, at] as const));
+  return Object.freeze(points.map((point) => {
+    const cited = sources.filter((source) => lower(source.pointId) === lower(point.id)).flatMap((source) => {
       const place = order.get(sourceKey(source));
-      return place === undefined || place >= INVESTIGATION_REPORT_LIMITS.sourcesMax ? [] : [place];
-    }))])
-  })));
+      return place === undefined || place >= INVESTIGATION_REPORT_LIMITS.sourcesMax ? [] : [{ code: source.code, place }];
+    });
+    const codes = cited.flatMap(({ code, place }) => code === undefined ? [] : [Object.freeze({ code, place })]);
+    return Object.freeze({
+      text: point.text,
+      trust: trustWords?.get(lower(point.id)) ?? (TRUST_WORDS.includes(point.trust as TrustWord) ? point.trust as TrustWord : null),
+      side: point.side,
+      // As many as the stored version takes for one point.
+      sources: Object.freeze([...new Set(cited.map(({ place }) => place))].slice(0, REPORT_POINT_SOURCES_MAX)),
+      ...(codes.length === 0 ? {} : { codes: Object.freeze(codes) })
+    });
+  }));
 }
 
 /** What a dig's row carries (decision 27): what was dug, the person's words beside their verdict, what it changed. */
@@ -929,7 +977,7 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     const cardRuns = new Map<string, string>();
     for (const dig of cards) cardRuns.set(refs.cardRef.get(lower(dig.runId))!, dig.runId);
     const digSourcedRefs = new Map<string, ReadonlySet<string>>(cards.map((dig) => {
-      const sources = dig.ownMaterial?.sources ?? [];
+      const sources = givenToAis(dig.ownMaterial?.sources ?? []);
       const cited = new Set(sources.map((source) => lower(source.pointId)));
       const pointRefs = (dig.ownMaterial?.paths ?? []).flatMap((path) => path.points).filter((point) => cited.has(lower(point.id)))
         .flatMap((point) => { const ref = refs.pointRef.get(lower(point.id)); return ref === undefined ? [] : [ref]; });
@@ -939,7 +987,7 @@ export function buildInvestigationDossier(input: DossierInput, options: DossierB
     const fingerprint = createHash("sha256").update(JSON.stringify(dossier.map((entry) => [entry.name, entry.content])), "utf8").digest("hex");
     return Object.freeze({
       kind: "BUILT" as const, material, cardRuns, digSourcedRefs,
-      sources: Object.freeze(refs.sources.slice(0, INVESTIGATION_REPORT_LIMITS.sourcesMax)
+      sources: Object.freeze(refs.listed.slice(0, INVESTIGATION_REPORT_LIMITS.sourcesMax)
         .map(({ source }) => Object.freeze({ site: source.site, link: source.link, title: source.title, quote: source.quote, line: source.line }))),
       paths: reportPathsOf(input, cards, refs),
       ladderStep: number, ladderAt: at, leftOut: built.leftOut, fingerprint, coveredRewrite: newestRewrite(input.digs), bodyBytes

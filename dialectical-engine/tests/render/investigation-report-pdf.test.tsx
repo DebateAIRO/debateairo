@@ -192,6 +192,17 @@ describe("what the report's PDF prints", () => {
     for (const tag of ["Held up", "Partly held", "Set aside", "Fell"]) expect(printed, tag).not.toContain(tag);
   });
 
+  it("a number a point's own words already carry is not printed a second time after them", () => {
+    const source = { site: "city.example.org", title: "Ferry ridership", quote: words.note, line: words.path, link: LINK };
+    const version = versionWith(words, { sources: [source, { ...source, quote: "Another quote." }, { ...source, quote: "A third quote." }],
+      paths: [{ line: words.path, summary: null, fate: "HELD_UP", level: 0, points: [
+        { text: "Boats are empty [1], also in summer [1, 2].", trust: "SURE", side: "for", sources: [0, 1] },
+        { text: "Winter is worse [2].", trust: "SURE", side: "for", sources: [1, 2] },
+        { text: "As the law of [1990] says.", trust: "SURE", side: "for", sources: [0] }] }] } as never);
+    const points = buildInvestigationReportPdfModel({ question: "Q?", version, catalogs: english }).paths!.items[0]!.points.map((point) => [point.text, point.marks]);
+    expect(points).toEqual([["Boats are empty [1], also in summer [1, 2].", null], ["Winter is worse [2].", "[3]"], ["As the law of [1990] says.", "[1]"]]);
+  });
+
   it("V4 start step, Task 55f: a dig on the main question prints after the paths, under the question itself, never under the last path", async () => {
     const base = versionWith(words);
     const onQuestion = { line: "A made-up dig on the question.", summary: null, fate: null, level: 1,

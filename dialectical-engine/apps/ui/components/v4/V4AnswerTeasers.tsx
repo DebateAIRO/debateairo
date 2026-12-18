@@ -55,7 +55,7 @@ const RING = 100;
 const RING_GAP = 6;
 
 /** The nearest part of the page that scrolls by itself around `element`; null when the window does. */
-function scrollerOf(element: HTMLElement): HTMLElement | null {
+export function scrollerOf(element: HTMLElement): HTMLElement | null {
   for (let parent = element.parentElement; parent !== null && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
     const overflow = getComputedStyle(parent).overflowY;
     if ((overflow === "auto" || overflow === "scroll") && parent.scrollHeight > parent.clientHeight) return parent;

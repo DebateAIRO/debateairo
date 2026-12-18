@@ -2,6 +2,7 @@ import {
   WEB_CONTRACT_LIMITS, askQuestionMaxBytes, purposeAnswerSentence, type AskClarifyResponse, type ClarifyQuestion, type PurposeAnswer, type PurposeLines
 } from "@debateai/contract";
 import { t, type MessageCatalog } from "../i18n/translate.js";
+import { BLANK_LINE, ownWords } from "./ownWords.js";
 import type { DigBriefChoice, DigTarget, OpenQuestionKind, V4DigPick, V4Goal, V4GoalAnswer } from "./types.js";
 
 /*
@@ -223,18 +224,8 @@ export function digLanguageOf(debateLanguage: string | null | undefined, pageLoc
   return debateLanguage === undefined ? pageLocale : debateLanguage;
 }
 
-/** The first blank line: what the person wrote comes before it, the added lines after it. */
-const BLANK_LINE = /\n[^\S\n]*\n/;
-
-/**
- * The person's own words in a question_line: the text before the first blank line, trimmed (the whole trimmed text when
- * there is none). Fix wave 1: every V4 title shows this, never the added sentences.
- */
-export function ownWords(questionLine: string): string {
-  const text = questionLine.trim();
-  const at = text.search(BLANK_LINE);
-  return at === -1 ? text : text.slice(0, at).trim();
-}
+// The person's own words live in a file of their own, so the bar on every page reads them without this file (finding 24).
+export { ownWords };
 
 /**
  * True when an AI sentence already opens with a page label ("How sure we are: …"), so the label is not printed twice.

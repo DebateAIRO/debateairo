@@ -470,7 +470,12 @@ describe("V4 map pieces, fix wave 1", () => {
     expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
     expect(fold.querySelector(".foldH")!.textContent).toBe(t(catalog, "v4.panel.readFullAnswer"));
     const fallback = fold.querySelector('.m4PanelFallback[data-ai-generated="true"]')!;
-    expect([...fallback.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["First part.", "Second part."]);
+    // Finding 30: the first sentence shows at once, above the fold; the fold goes on from it.
+    expect(root.querySelector("[data-answer-opening]")!.textContent).toBe("First part.");
+    expect([...fallback.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Second part."]);
+    const one = panel({ ...map, fallbackText: "One sentence only." }, "root", "plain");
+    expect(one.querySelector("[data-answer-opening]")!.textContent).toBe("One sentence only.");
+    expect(one.querySelector(".m4PanelFullAnswer .fold")).toBeNull();
     expect(root.textContent).toContain(t(catalog, "v4.panel.fallbackWriting"));
     expect(root.textContent).not.toContain(t(catalog, "v4.panel.storyWriting"));
     const gone = panel({ ...map, storyState: "UNAVAILABLE" }, "root", "plain");

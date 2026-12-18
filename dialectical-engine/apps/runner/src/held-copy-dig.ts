@@ -220,7 +220,7 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     return Object.freeze(paths.flatMap((path) => (listed.get(path.positionRef) ?? []).flatMap((source) => source.cited_by.flatMap((place) => {
       const point = path.points[place - 1];
       return point === undefined ? [] : [Object.freeze({ pointId: point.id, site: source.site, link: source.link, title: source.title, quote: source.quote,
-        line: source.explanation?.text ?? null })];
+        line: source.explanation?.text ?? null, code: source.extract_id })];
     }))));
   };
   // Every text is sealed under the dig's own key: the copy is the person's, and their dig wrote it.

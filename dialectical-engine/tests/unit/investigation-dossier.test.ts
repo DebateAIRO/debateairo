@@ -199,6 +199,38 @@ describe("W5-1 the final report's dossier", () => {
     expect(sources.find((source) => source.ref === path.sources[0])).toMatchObject({ site: "port.example.org", line: "The port's own counts." });
   });
 
+  /** A dig whose one point cites two of the same site's pages by the codes its AIs wrote; the second code only its words name. */
+  const withCodes = (text: string) => {
+    const dig = withOwnPoints();
+    const path = dig.ownMaterial!.paths[0]!;
+    const source = { ...dig.ownMaterial!.sources[0]!, code: "S1-3" };
+    return { ...dig, ownMaterial: { ...dig.ownMaterial!, paths: [{ ...path, points: [{ ...path.points[0]!, text }] }],
+      sources: [source, { ...source, code: "S1-4", quote: "Summer counts rose.", onlyInWords: true as const }] } };
+  };
+  const stored = async (digs: readonly DossierDig[]): Promise<InvestigationReportContent> => {
+    const store = memoryReports();
+    await closeInvestigation(settingsOver({ store, vendors: team(), dossier: investigationInput({ digs: [...digs] }) }), closingOf());
+    return store.contents.get(store.records[0]!.reportId) as InvestigationReportContent;
+  };
+
+  it("the stored version writes each code a point cites as its source's number in the version's list, and keeps a code with no source", async () => {
+    const content = await stored([withCodes("Boats leave half empty (S1-3), also in summer (S1-3, S1-4); see S1-4 and S9-9.")]);
+    const point = content.paths.flatMap((path) => path.points ?? []).find((candidate) => candidate.text.startsWith("Boats leave"))!;
+    const numberOf = (quote: string) => content.sources.findIndex((source) => source.quote === quote) + 1;
+    const [winter, summer] = [numberOf("Winter counts fell."), numberOf("Summer counts rose.")];
+    expect(winter).toBeGreaterThan(0);
+    expect(summer).toBeGreaterThan(0);
+    expect(point.text).toBe(`Boats leave half empty [${String(winter)}], also in summer [${String(winter)}, ${String(summer)}]; see [${String(summer)}] and S9-9.`);
+    expect(point.sources).toEqual([winter - 1, summer - 1]);
+  });
+
+  it("a page only a point's words name is listed for the reader alone: what the AIs read is the same bytes without it", () => {
+    const dig = withCodes("Boats leave half empty (S1-4).");
+    const without = { ...dig, ownMaterial: { ...dig.ownMaterial, sources: dig.ownMaterial.sources.slice(0, 1) } };
+    expect(built(investigationInput({ digs: [dig] })).fingerprint).toBe(built(investigationInput({ digs: [without] })).fingerprint);
+    expect(built(investigationInput({ digs: [dig] })).sources).toHaveLength(built(investigationInput({ digs: [without] })).sources.length + 1);
+  });
+
   it("a dig path only the dig's own material names is still there: no path is dropped", () => {
     const dig = readyDig({ ownMaterial: { answer: [], sources: [], paths: [
       { positionRef: DIG_PATH, statement: "Winter ridership falls.", points: [], extracts: [] },
