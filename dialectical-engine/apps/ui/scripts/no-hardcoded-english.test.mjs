@@ -121,7 +121,9 @@ const startStepFiles = [
   // UX review finding 22, design C (14 Dec 2026): the time line and the one meter, and the figures they draw.
   "components/v4/V4StartImpact.tsx", "lib/v4/shareMeter.ts",
   // UX review finding 21 (16 Dec 2026): the pile under the choosing card's paths and its Join.
-  "components/v4/V4StartPile.tsx"
+  "components/v4/V4StartPile.tsx",
+  // UX review finding 24, design C at the foot of every page (14 Dec 2026): the bar for a running debate and its meter.
+  "components/v4/V4RunDock.tsx", "components/v4/V4RunMeter.tsx", "lib/v4/runDock.ts"
 ];
 
 test("the V4 start step's files (Task 82) are scanned, never allowlisted, and carry no hard-coded English", () => {

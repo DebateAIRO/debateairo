@@ -874,7 +874,11 @@ function runProjection(run: MockRun, now = Date.now()) {
     ...(state === "SETTLED" ? { quota_share_basis_points: MOCK_RUN_SHARE_BASIS_POINTS[run.runRef] ?? 320 } : {}),
     // 0243: what it was expected to take (none on a failed run), what its own work used so far while it runs (growing over two minutes),
     // and once finished what its own work took beside the whole (the rest is its report). Made-up figures.
-    ...mockQuotaExpectedPart(run, state, now)
+    ...mockQuotaExpectedPart(run, state, now),
+    // UX review finding 24 (design C at the foot of every page; 0274, made up here): while it runs, when it is usually ready, at 60% of
+    // the mock's run, so the bar says "Usually ready by" first and "Taking longer than usual" for the rest of the run.
+    ...((state === "CLAIMED" || state === "RUNNING" || state === "HOLDING") && run.settleAt !== undefined && run.startedAt !== undefined
+      ? { ready_by: new Date(run.startedAt + Math.round((run.settleAt - run.startedAt) * 0.6)).toISOString() } : {})
   };
 }
 

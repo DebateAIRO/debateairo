@@ -115,6 +115,8 @@ import { useQuotaMoments } from "@/lib/v4/useQuotaMoments";
 import { pausedDigCount, pauseOfDig, pauseOfRun } from "@/lib/v4/monthPause";
 import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
 import { stateWordText, waitStateOfRun } from "@/lib/v4/stateWords";
+import { dockMeterOf, dockWordsOf } from "@/lib/v4/runDock";
+import { V4RunMeter } from "@/components/v4/V4RunMeter";
 import {
   addPick,
   digPathsOfTarget,
@@ -509,7 +511,7 @@ function V4Debate({
   useEffect(() => {
     if (firstReadAnswered) clearHandOff(id);
   }, [firstReadAnswered, id]);
-  useWaitPolling(async (stillWanted) => {
+  const runPolling = useWaitPolling(async (stillWanted) => {
     try {
       const next = await loadV4(id);
       if (stillWanted()) {
@@ -2337,11 +2339,15 @@ function V4Debate({
   // Task 62 (wait-d1 A, answer Q15): during the wait the bar holds "Map" and one quiet line for the whole question: the waiting
   // card's state word while any path works, then "Writing your answer" once every path is filled and the run still runs. Each
   // path's step stays on its card; no dig button until the answer.
+  // UX review finding 24 (design C, the owner's "Build it as drawn", 14 Dec 2026): on a phone the meter joins this bar, and its line
+  // counts the paths ("1 of 3 paths ready"), the same words as the bar at the foot of every other page (lib/v4/runDock.ts).
   const allFilled = view.paths.length > 0 && view.paths.every((path) => path.branch?.state === "ARGUED" || path.branch?.state === "FAILED");
-  const waitBar: V4BarJob | null = !runPhase || runRead === null ? null : {
+  const waitWords = !runPhase || runRead === null ? null : dockWordsOf(runRead, catalog, locale, runPolling.checkedAt ?? Date.now());
+  const waitBar: V4BarJob | null = !runPhase || runRead === null || waitWords === null ? null : {
     kind: "status",
-    text: allFilled && running ? t(catalog, "v4.paths.writingAnswer") : stateWordText(waitStateOfRun(runRead), catalog, locale),
-    working: running
+    text: allFilled && running ? t(catalog, "v4.paths.writingAnswer") : waitWords.working ? waitWords.line : stateWordText(waitStateOfRun(runRead), catalog, locale),
+    working: running,
+    meter: <V4RunMeter segments={dockMeterOf(runRead)} label={waitWords.meterLabel} catalog={catalog} />
   };
   const phoneJob: V4BarJob = waitBar !== null
     ? waitBar
