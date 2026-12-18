@@ -48,12 +48,10 @@ function stillArguedUnder(points: readonly V4Point[], pathId: string | null): V4
     .map((point) => ({ id: `p:${point.id}`, kind: "STILL_ARGUED" as const, text: point.text, star: false, pathId }));
 }
 
-/** What would change the answer: the story's checked line, else the snapshot's reversal point. */
+/** What would change the answer: the story's checked line, else nothing (never the snapshot's reversal point, the judge's own note: mapModel.ts). */
 function turningPointOf(debate: PublicDebate): string | null {
   const fromStory = debate.story_short?.change.text.trim() ?? "";
-  if (fromStory.length > 0) return fromStory;
-  const raw = debate.answer.reversal_point.trim();
-  return raw.length > 0 ? raw : null;
+  return fromStory.length > 0 ? fromStory : null;
 }
 
 /** The questions under the question itself: the objections still standing, then what would change the answer (the own map's order and ids). */

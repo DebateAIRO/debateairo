@@ -15,7 +15,8 @@ import {
   PATH_REWRITE_V4_PURPOSE_PARAGRAPH, PATH_REWRITE_V4_RESULT_PARAGRAPH, PATH_REWRITE_WRITER_V3_INSTRUCTION, PATH_REWRITE_WRITER_V4_INSTRUCTION,
   PATH_REWRITE_WRITER_V4_PROMPT_CONTRACT, PathRewriteReplySchema, PathRewriteReplyV4Schema, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_REPLY_ISSUES,
   REPORT_STORY_CHECKER_V2_INSTRUCTION, REPORT_STORY_CHECKER_V3_CRITERION, REPORT_STORY_CHECKER_V3_INSTRUCTION, REPORT_STORY_V3_DIGS_PARAGRAPH,
-  REPORT_STORY_WRITER_V2_INSTRUCTION, REPORT_STORY_WRITER_V3_INSTRUCTION, SHORT_ANSWER_REPEAT_MIN_WORDS, answerUpdateDraftOf, answerUpdateV1Contract,
+  REPORT_STORY_V2_SHORT_ANSWER, REPORT_STORY_V3_PROMPT_CONTRACT, REPORT_STORY_V4_PROMPT_CONTRACT, REPORT_STORY_V4_SHORT_ANSWER,
+  REPORT_STORY_WRITER_V2_INSTRUCTION, REPORT_STORY_WRITER_V3_INSTRUCTION, REPORT_STORY_WRITER_V4_INSTRUCTION, SHORT_ANSWER_REPEAT_MIN_WORDS, answerUpdateDraftOf, answerUpdateV1Contract,
   classifyAnswerUpdateContent, classifyPathRewriteContent, parsePathRewriteDraft, pathRewriteReplyIssues, reportAnswerV6Contract, reportStoryIssues,
   restatesTheDugPoint, sentencesOf, servedAnswerUpdate, servedPathRewriteBody, type PathRewriteDraft, type PathRewriteIndex
 } from "@debateai/story";
@@ -129,6 +130,15 @@ describe("the new words", () => {
     const v2 = REPORT_STORY_WRITER_V2_INSTRUCTION.split("\n\n");
     expect(REPORT_STORY_WRITER_V3_INSTRUCTION.split("\n\n")).toEqual([...v2.slice(0, 2), REPORT_STORY_V3_DIGS_PARAGRAPH, ...v2.slice(2)]);
     expect(REPORT_STORY_CHECKER_V3_INSTRUCTION.replace(REPORT_STORY_CHECKER_V3_CRITERION, "")).toBe(REPORT_STORY_CHECKER_V2_INSTRUCTION);
+  });
+  it("the report's story v4 is v3 word for word but for its short answer: the conclusion only, the reasons left to the answer below it", () => {
+    expect(REPORT_STORY_V4_SHORT_ANSWER).toBe("the short answer, one or two sentences in your own words that give only the conclusion and how firm "
+      + "it is, and leave the reasons to the answer, which the person reads right below it; ");
+    expect(REPORT_STORY_WRITER_V3_INSTRUCTION.split(REPORT_STORY_V2_SHORT_ANSWER)).toHaveLength(2);
+    expect(REPORT_STORY_WRITER_V4_INSTRUCTION).toBe(REPORT_STORY_WRITER_V3_INSTRUCTION.replace(REPORT_STORY_V2_SHORT_ANSWER, REPORT_STORY_V4_SHORT_ANSWER));
+    expect(REPORT_STORY_WRITER_V4_INSTRUCTION).not.toContain("at most three sentences");
+    expect(REPORT_STORY_V4_PROMPT_CONTRACT.contractId).toBe("report.story.v4");
+    expect(REPORT_STORY_V4_PROMPT_CONTRACT.answerForm).toBe(REPORT_STORY_V3_PROMPT_CONTRACT.answerForm);
   });
 });
 
@@ -387,6 +397,12 @@ describe("what would change the answer now, in the reads", () => {
     expect(publicDigResultsOf(page, [first, contribution({ result: "SETTLED", settled: "It holds." })]).open_now)
       .toEqual([{ kind: "CARD", place: "o:0", text: "Sanctions may not hold." }]);
     expect(publicDigResultsOf(page, [first, contribution({})]).open_now?.[0]).toMatchObject({ kind: "STILL_OPEN", under: "added:w" });
+  });
+  it("without the story's own line, the judge's note (reversal_point) is not among what is open now", () => {
+    const { story_short: _story, ...rest } = page;
+    const noted = { ...rest, answer: { ...rest.answer, reversal_point: "The supplied concerns show the test may mislead." } } as unknown as PublicDebate;
+    expect(publicDigResultsOf(noted, [contribution({ position_ref: "b1", result: "SETTLED" })]).open_now)
+      .toEqual([{ kind: "CARD", place: "o:0", text: "Sanctions may not hold." }]);
   });
   it("never more than the schema allows", () => {
     const many = { ...page, answer: { residual_objections: Array.from({ length: 60 }, (_, at) => `Objection ${String(at)}.`), reversal_point: "none" } } as unknown as PublicDebate;

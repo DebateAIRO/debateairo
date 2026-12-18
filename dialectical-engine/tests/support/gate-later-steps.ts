@@ -48,6 +48,8 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "answer-update.v1": "REPORT_ANSWER", "answer-update.follow-ups.v1": "REPORT_ANSWER", "answer-update.later.v1": "REPORT_ANSWER",
   "answer-update.later.follow-ups.v1": "REPORT_ANSWER", "answer-update-check.v1": "REPORT_ANSWER_CHECK",
   "report.story.v3": "REPORT_STORY", "report.story-check.v3": "REPORT_STORY_CHECK",
+  // The report's story version 4 (a short answer that gives the conclusion alone), in version 2's form; version 3's check goes with it.
+  "report.story.v4": "REPORT_STORY",
   "public.contribution-check.v1": "CONTRIBUTION_CHECK", "public.report-check.v1": "PUBLIC_REPORT_CHECK",
   // The one check on a dig of a public debate: allowed, nothing named, nothing proposed.
   "public.dig-check.v1": "DIG_CHECK",

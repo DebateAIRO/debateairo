@@ -314,7 +314,8 @@ export function publicDigResultsOf(debate: Pick<PublicDebate, "story_short" | "a
   for (const contribution of own) if (contribution.result !== undefined) newest.set(contribution.position_ref, contribution);
   const stillOpen = [...newest.values()].flatMap((contribution) => contribution.still_open === undefined ? []
     : [{ under: contribution.position_ref, still_open: contribution.still_open }]);
-  const change = wouldChangeTextOf(debate as PublicDebate);
+  // The story's own line only: the page shows no such card without it (apps/ui/lib/v4/publicMap.ts).
+  const change = debate.story_short?.change.text.trim() ?? "";
   const cards = [...debate.answer.residual_objections.map((text, index) => ({ place: `o:${String(index)}`, text })),
     ...(change === "" ? [] : [{ place: "w", text: change }])];
   // Each item kept only when it reads as the contract's, and the lists cut to their limits, so a page read never fails on them.
@@ -489,7 +490,11 @@ export type PublicDigAdmission =
   | Readonly<{ kind: "CARD_TAKEN"; state: Exclude<PublicCardState, "FREE"> }>
   | Readonly<{ kind: "MALFORMED"; reason: "FREE_PICKS_OVER" | "PICKS_NOT_ON_ONE_PATH" }>;
 
-/** What would change the answer as the public page shows it: the story's line, else the snapshot's reversal point (apps/ui/lib/v4/publicMap.ts). */
+/**
+ * The text behind the card "w": the story's line, as the public page shows it (apps/ui/lib/v4/publicMap.ts), else the snapshot's reversal
+ * point. Pages no longer show a card for the latter; it is still read so that a dig sent from a page opened before that, or already
+ * started on that card, finds its words.
+ */
 function wouldChangeTextOf(debate: PublicDebate): string {
   const story = debate.story_short?.change.text.trim() ?? "";
   return story.length > 0 ? story : debate.answer.reversal_point.trim();

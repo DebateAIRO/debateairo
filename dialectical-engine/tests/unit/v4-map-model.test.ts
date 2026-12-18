@@ -189,17 +189,17 @@ describe("buildV4Map", () => {
     expect(map.objections).toEqual(STORY_FIXTURE_ANSWER.residual_objections);
   });
 
-  it("uses the answer's turning point without a ready story, with node ids cut out (DATA-7)", () => {
-    const writing = buildV4Map({ runId: "r", answer: STORY_FIXTURE_ANSWER, story: storyFixture("WRITING") });
-    expect(writing.wouldChange).toBe(STORY_FIXTURE_ANSWER.reversal_point);
-    expect(writing.open.find((question) => question.id === "w")?.text).toBe(STORY_FIXTURE_ANSWER.reversal_point);
-    const withIds = answerWith([node("a", null)], [], {
-      reversal_point: "If point (0f8fad5b-d9cb-469f-a165-70867728950e) were wrong, see 7C9E6679-7425-40DE-944B-E07FC1F90AE7 too."
-    });
-    expect(buildV4Map({ runId: "r", answer: withIds, story: null }).wouldChange).toBe("If point were wrong, see too.");
+  it("never shows the judge's note (reversal_point) as what would change it: no line and no open question without the story's own", () => {
     const blankChange = storyFixture("READY");
     blankChange.story!.short.change.text = "   ";
-    expect(buildV4Map({ runId: "r", answer: STORY_FIXTURE_ANSWER, story: blankChange }).wouldChange).toBe(STORY_FIXTURE_ANSWER.reversal_point);
+    for (const story of [storyFixture("WRITING"), null, blankChange]) {
+      const map = buildV4Map({ runId: "r", answer: STORY_FIXTURE_ANSWER, story });
+      expect(map.wouldChange).toBeNull();
+      expect(allOpen(map).map((question) => question.id)).not.toContain("w");
+      expect(JSON.stringify(map)).not.toContain(STORY_FIXTURE_ANSWER.reversal_point);
+      // The star moves to what is left; it is never lost with the hidden question.
+      expect(allOpen(map).filter((question) => question.star).map((question) => question.id)).toEqual(["o:0"]);
+    }
   });
 
   it("keeps the other text of 'w' (the reversal_point) once the story's change text is used (R2DIG-4 / R2REG-2)", () => {
@@ -209,7 +209,7 @@ describe("buildV4Map", () => {
     // Node ids are cut from the other text too.
     const withIds = answerWith([node("a", null)], [], { reversal_point: "Cheaper gas (0f8fad5b-d9cb-469f-a165-70867728950e) for years." });
     expect(buildV4Map({ runId: "r", answer: withIds, story: storyFixture("READY") }).wouldChangeAlt).toBe("Cheaper gas for years.");
-    // No ready story: the reversal_point IS the text shown, so there is no other text.
+    // No ready story: there is no "w" to find, so there is no other text.
     expect(buildV4Map({ runId: "r", answer: STORY_FIXTURE_ANSWER, story: storyFixture("WRITING") }).wouldChangeAlt).toBeNull();
     expect(buildV4Map({ runId: "r", answer: STORY_FIXTURE_ANSWER, story: null }).wouldChangeAlt).toBeNull();
     // The story says the same thing (spaces aside), or there is no reversal_point: null.
@@ -403,7 +403,8 @@ describe("the one star", () => {
   });
 
   it("prefers 'w' over objections, objections over points, and has none when nothing is open", () => {
-    const withBoth = buildV4Map({ runId: "r", answer: answerWith([disputed("a")]), story: null });
+    // "w" is the story's own line, so this debate has its story.
+    const withBoth = buildV4Map({ runId: "r", answer: answerWith([disputed("a")]), story: storyFixture("READY") });
     expect(allOpen(withBoth).filter((question) => question.star).map((question) => question.id)).toEqual(["w"]);
     expect(openQuestionsOf(withBoth).map((question) => question.id)).toEqual(["w", "o:0", "p:a"]);
     const objectionOnly = buildV4Map({ runId: "r", answer: answerWith([disputed("a")], [], { reversal_point: " " }), story: null });
