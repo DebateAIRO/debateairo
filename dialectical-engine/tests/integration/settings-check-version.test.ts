@@ -277,7 +277,9 @@ describe("check-version over a real database (side-by-side §13, S14)", () => {
   it("(f) no engineContractHash row: SETTINGS_HASH_UNDECLARED:engineContractHash", async () => {
     const version = await publishFromSite({ drop: ["engineContractHash"] });
     const { runner } = await checkBoth(version, "local");
-    expect(runner).toMatchObject({ verdict: "FAIL", codes: ["SETTINGS_HASH_UNDECLARED:engineContractHash"] });
+    // The development version carries the engine row, so the runner's engine boot names the same missing seal first.
+    expect(runner).toMatchObject({ verdict: "FAIL",
+      codes: ["ENGINE_CONTRACT_HASH_UNSEALED", "SETTINGS_HASH_UNDECLARED:engineContractHash"] });
   });
 
   it("(g) a synthesizer role ref this release does not declare: SETTINGS_NEEDS_ENV_CHANGE:ROLE_REF:<ref>, beside the loader's own refusal", async () => {
@@ -299,7 +301,9 @@ describe("check-version over a real database (side-by-side §13, S14)", () => {
       [member, typeof value === "number" && Number.isSafeInteger(value) ? value + 2 : value]));
     const version = await publishFromSite({ replace: { sessionPolicy: changed, mapContractHash: "1".repeat(64) }, drop: ["engineContractHash"] });
     const { runner, api } = await checkBoth(version, "local");
-    expect(runner.codes).toEqual(["MAP_CONTRACT_HASH_MISMATCH", "SETTINGS_HASH_UNDECLARED:engineContractHash"]);
+    // The engine boot's own refusal of the missing seal comes first: the development version carries the engine row.
+    expect(runner.codes).toEqual(["ENGINE_CONTRACT_HASH_UNSEALED", "MAP_CONTRACT_HASH_MISMATCH",
+      "SETTINGS_HASH_UNDECLARED:engineContractHash"]);
     expect(api.codes).toEqual(["SETTINGS_SITE_MEMBER_DIFFERS:sessionPolicy"]);
     // An unknown version is a finding of both halves (one code), never a failure to check it.
     const unknown = await checkBoth(999999, "local");

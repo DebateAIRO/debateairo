@@ -56,7 +56,7 @@ import {
 } from "@debateai/providers";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, computeStructuralCeilingBasis, debateShapePolicyStartValues,
-  lengthGuidancePolicyStartValues
+  engineVersionPolicyStartValues, lengthGuidancePolicyStartValues
 } from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
 import type { Pool, PoolClient, QueryResult } from "pg";
@@ -79,6 +79,8 @@ const NOW = new Date("2026-10-22T12:00:20.000Z");
 /** The API's own register version (its release key's number), and the version the activation pointer names. */
 const SITE = 17;
 const ACTIVE = 18;
+/** Every version these views read carries the engine row and the length row beside it, as every sealed version will. */
+const GRADING = Object.freeze({ lengthGuidancePolicy: lengthGuidancePolicyStartValues(), engineVersionPolicy: engineVersionPolicyStartValues() });
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
   finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 4, fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1,
   synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5 });
@@ -632,7 +634,7 @@ describe("other preview runs are priced at their own version, through the admiss
 describe("(5, composition) main.ts answers the pages from the active version: createAdmissionView", () => {
   function loaded(version: number, scorecard: "VALID" | "ABSENT", shape: boolean): AdmissionVersionSettings {
     return Object.freeze({
-      registerVersion: version, debateShapePolicy: shape ? debateShapePolicyStartValues() : null, lengthGuidancePolicy: null,
+      registerVersion: version, debateShapePolicy: shape ? debateShapePolicyStartValues() : null, ...GRADING,
       modelPicker: { scorecard: { state: scorecard } }, previewConfig: undefined
     }) as unknown as AdmissionVersionSettings;
   }
@@ -642,9 +644,9 @@ describe("(5, composition) main.ts answers the pages from the active version: cr
     const load = vi.fn(async (version: number) => loaded(version, version === ACTIVE ? "VALID" : "ABSENT", version === ACTIVE));
     const view = createAdmissionView({ activeSettingsVersion: async () => answers.shift()!, admissionSettingsFor: load,
       fallback: loaded(SITE, "ABSENT", false), log: () => undefined });
-    expect(await view()).toEqual({ registerVersion: ACTIVE, debateShapePolicy: debateShapePolicyStartValues(), modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, ...GRADING, debateShapePolicy: debateShapePolicyStartValues(), modelScorecardInForce: true });
     await view();
-    expect(await view()).toEqual({ registerVersion: 19, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: 19, ...GRADING, modelScorecardInForce: false });
     expect(load.mock.calls).toEqual([[ACTIVE], [19]]);
   });
 
@@ -654,14 +656,14 @@ describe("(5, composition) main.ts answers the pages from the active version: cr
     let refusal: unknown = new TypedDomainError("PREVIEW_LINE_UP_REQUIRED", "PREVIEW_LINE_UP_REQUIRED");
     const view = createAdmissionView({ activeSettingsVersion: async () => ACTIVE,
       admissionSettingsFor: async () => { throw refusal; }, fallback: loaded(SITE, "ABSENT", false), log: (line) => lines.push(line) });
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...GRADING, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...GRADING, modelScorecardInForce: false });
     expect(lines).toEqual([JSON.stringify({
       kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_SETTINGS_UNSUPPORTED", version: ACTIVE, cause: "PREVIEW_LINE_UP_REQUIRED"
     })]);
     // Final fix wave F1: a database failure is answered too (no good view yet: the site version's), with its own one line.
     refusal = failure;
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...GRADING, modelScorecardInForce: false });
     expect(lines.slice(1)).toEqual([JSON.stringify({
       kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_VIEW_FALLBACK", version: ACTIVE, cause: "UNTYPED"
     })]);
@@ -693,7 +695,7 @@ describe("(5, composition) main.ts answers the pages from the active version: cr
  */
 describe("(F1) GET /v1/session and the room read never fail because a new active version did not load", () => {
   function loaded(version: number, scorecard: "VALID" | "ABSENT"): AdmissionVersionSettings {
-    return Object.freeze({ registerVersion: version, debateShapePolicy: null, lengthGuidancePolicy: null,
+    return Object.freeze({ registerVersion: version, debateShapePolicy: null, ...GRADING,
       modelPicker: { scorecard: { state: scorecard } }, previewConfig: undefined }) as unknown as AdmissionVersionSettings;
   }
   const DATABASE_DOWN = Object.assign(new Error("Connection terminated unexpectedly"), { code: "57P01" });
@@ -708,13 +710,13 @@ describe("(F1) GET /v1/session and the room read never fail because a new active
     });
     const view = createAdmissionView({ activeSettingsVersion: async () => active, admissionSettingsFor: load,
       fallback: loaded(SITE, "ABSENT"), log: (line) => lines.push(line) });
-    expect(await view()).toEqual({ registerVersion: ACTIVE, modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, ...GRADING, modelScorecardInForce: true });
     active = 19;
-    expect(await view()).toEqual({ registerVersion: ACTIVE, modelScorecardInForce: true });
-    expect(await view()).toEqual({ registerVersion: ACTIVE, modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, ...GRADING, modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, ...GRADING, modelScorecardInForce: true });
     expect(lines).toEqual([JSON.stringify({ kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_VIEW_FALLBACK", version: 19, cause: "UNTYPED" })]);
     down = false;
-    expect(await view()).toEqual({ registerVersion: 19, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: 19, ...GRADING, modelScorecardInForce: false });
     expect(load.mock.calls).toEqual([[ACTIVE], [19], [19], [19]]);
   });
 
@@ -722,8 +724,8 @@ describe("(F1) GET /v1/session and the room read never fail because a new active
     const lines: string[] = [];
     const view = createAdmissionView({ activeSettingsVersion: async () => { throw new Error("pointer down"); },
       admissionSettingsFor: async () => loaded(ACTIVE, "VALID"), fallback: loaded(SITE, "ABSENT"), log: (line) => lines.push(line) });
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...GRADING, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...GRADING, modelScorecardInForce: false });
     expect(lines).toEqual([JSON.stringify({ kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_VIEW_FALLBACK", version: null, cause: "UNTYPED" })]);
   });
 
@@ -941,7 +943,7 @@ describe("(SA6) on the preview an ask is admitted on its version's line-up (addi
 
   it("main.ts's view carries each version's composed config: the active one's, and the site's when it falls back", async () => {
     const loaded = (version: number, previewConfig: PreviewProviderTestConfig) => Object.freeze({ registerVersion: version,
-      debateShapePolicy: null, lengthGuidancePolicy: null, modelPicker: { scorecard: { state: "ABSENT" } }, previewConfig
+      debateShapePolicy: null, ...GRADING, modelPicker: { scorecard: { state: "ABSENT" } }, previewConfig
     }) as unknown as AdmissionVersionSettings;
     let refuse = false;
     const view = createAdmissionView({ activeSettingsVersion: async () => (refuse ? 19 : ACTIVE),

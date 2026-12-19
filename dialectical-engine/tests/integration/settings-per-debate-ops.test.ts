@@ -392,8 +392,10 @@ describe("case 4 (side-by-side §13 Testing): activation is refused by each cond
 
   it("condition 5 (hashes always declared): no engineContractHash row is SETTINGS_HASH_UNDECLARED:engineContractHash, then refused", async () => {
     const version = await publishFromDev({ drop: ["engineContractHash"] });
+    // The development version carries the engine row, so the runner's engine boot names the same missing seal before
+    // condition 5's own code: both are condition 5's.
     await expectRefusedByCondition(dev, version, await checkHosted(version),
-      { runner: ["SETTINGS_HASH_UNDECLARED:engineContractHash"], api: [] }, activateOnDev);
+      { runner: ["ENGINE_CONTRACT_HASH_UNSEALED", "SETTINGS_HASH_UNDECLARED:engineContractHash"], api: [] }, activateOnDev);
   });
 });
 
