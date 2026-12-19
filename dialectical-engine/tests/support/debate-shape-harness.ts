@@ -106,9 +106,11 @@ export function scriptedShapeAnswers(question: string, options: ShapeScriptOptio
     if (request.kind === "MAP") {
       const material = readFramedMaterial(wirePacket(chat));
       // Engine redesign R3: an engine-2 map contract (map.*.v2, map.check.v1) is answered by the engine script.
-      // A test's `chooseAnswers` reaches the new map's choose too; without it the stand-in names its default two.
+      // A test's `chooseAnswers` (one answer with CHOOSE_ONE_ANSWER) reaches the new map's choose too; without either the
+      // stand-in names its default two.
+      const chooseAnswers = fail.has("CHOOSE_ONE_ANSWER") ? 1 : options.chooseAnswers;
       const engineReply = engineMapScriptedContent(material.contractId, material.fields, {
-        ...(options.engineMap ?? {}), ...(options.chooseAnswers === undefined ? {} : { chooseAnswers: options.chooseAnswers }) });
+        ...(options.engineMap ?? {}), ...(chooseAnswers === undefined ? {} : { chooseAnswers }) });
       if (engineReply !== null) {
         // The same failures and the same stop as the older map's below, on the new grading's contracts.
         const engineName = mapEngineContractNameOf(material.contractId);
@@ -195,8 +197,20 @@ export function scriptedShapeAnswers(question: string, options: ShapeScriptOptio
       // run in six, so the root-0 cases depended on the random question.)
       const node = digestOf(JSON.stringify(readFramedMaterial(wirePacket(chat)).fields));
       if (!spreadLow.has(node)) spreadLow.set(node, request.model);
-      const parsed = JSON.parse(answer.content) as { steelman: { fidelity: number } };
-      return { content: JSON.stringify({ ...parsed, steelman: { ...parsed.steelman, fidelity: spreadLow.get(node) === request.model ? 0.05 : 0.95 } }) };
+      // Every measure of the grade is set, not the fidelity alone. The older grading's test composition reads only the
+      // fidelity; the new grading's grade is the mean of seven measures (the fidelity one of them, and capped at 0.5 below
+      // a fidelity of 0.5), and the stand-in's other measures come from a digest of the request, so with the fidelity alone
+      // a node's spread fell between about 0.10 and 0.31 and only sometimes reached the 0.25 that opens the extension.
+      // Here the low grade is about 0.16 and the high one about 0.99, so every node with two graders is a close call on
+      // either grading.
+      const low = spreadLow.get(node) === request.model;
+      const parsed = JSON.parse(answer.content) as Record<string, Record<string, unknown>>;
+      return { content: JSON.stringify({ ...parsed,
+        steelman: { ...parsed.steelman, fidelity: low ? 0.05 : 0.95 },
+        critic: { ...parsed.critic, counterargumentStrength: low ? 1 : 0 },
+        evidence: { quality: low ? 0 : 1, relevance: low ? 0 : 1 },
+        context: { ...parsed.context, fit: low ? 0 : 1, ambiguityFlags: [] },
+        fallacy: { ...parsed.fallacy, severity: low ? 0.95 : 0, fatalFlags: [] } }) };
     }
     return answer;
   };

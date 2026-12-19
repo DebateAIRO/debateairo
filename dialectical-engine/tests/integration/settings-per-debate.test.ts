@@ -55,7 +55,7 @@ import { TASK11_POLICY, internalFundingFixture } from "../support/internalFundin
 import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderPanel.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
-import { OLDER_GRADING } from "../support/newGradingSettings.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * Side-by-side spec §13 "Testing" (plan 2026-10-21-side-by-side-S-settings Task S19, with SA11's end-to-end case 10 folded
@@ -218,9 +218,10 @@ beforeAll(async () => {
   funding = internalFundingFixture(database.pool, runtime);
   await funding.selectFunding();
 
-  // The live preview's register: history v4, then the publish kit v2 with the plan's line-up and the site's lanes.
+  // The live preview's register: history v4, then the publish kit v2 with the plan's line-up, the site's lanes, and the
+  // length and engine rows at the code's start values, as every live version since the new grading carries them.
   const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", SITE_CALL_CONCURRENCY,
-    null, null, null, null, SITE_LINE_UP)];
+    null, null, NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, NEW_GRADING_RUN_SETTINGS.engineVersionPolicy, SITE_LINE_UP)];
   const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
     .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
   const base = [...source.filter((row) => !["consumerRecoveryPolicy", "publicationCheckPolicy", "taxAuthorities", "answerRoleRotationPolicy"]
@@ -320,15 +321,10 @@ async function admissionRoster(version: number, plan: "free" | "premium"): Promi
     await pool.end();
   }
 }
-/**
- * The settings versions this file publishes carry no engine row, so the API admits a debate on them on the older
- * grading; each debate here is admitted as it would be (and each runner reads that version's settings, engine included).
- */
-const AS_ADMITTED = { engine: OLDER_GRADING } as const;
 /** A debate admitted on `version` with the panel admission froze from that version's `plan` roster, stamped with the release. */
 async function admit(label: string, version: number, plan: "free" | "premium" = "premium"): Promise<AdmittedRun> {
   const roster = await admissionRoster(version, plan);
-  return harness.admittedRun(label, { panelRefs: roster.map(refOf), registerVersion: version, releaseKey: RELEASE, depth: 2, ...AS_ADMITTED });
+  return harness.admittedRun(label, { panelRefs: roster.map(refOf), registerVersion: version, releaseKey: RELEASE, depth: 2 });
 }
 
 /** The story checker always objects, so a story runs every round its version allows (its `storyLoopMaxRounds`). */
@@ -496,6 +492,12 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const [resultA, resultB] = await Promise.all([harness.completedRun(composed, a, gates), harness.completedRun(composed, b, gates)]);
     expect([resultA.kind, resultB.kind]).toEqual(["COMPLETED", "COMPLETED"]);
     expect([composed.versions.versionOf(a.runId), composed.versions.versionOf(b.runId)]).toEqual([S, S1]);
+    // Both versions carry the engine row, so both debates were admitted and graded the new way: A's judges voted.
+    const engineOnReceipt = async (runId: string) => (await database.pool.query<{ engine: boolean }>(
+      "SELECT envelope_basis ? 'engine' AS engine FROM core.run WHERE run_id=$1", [runId])).rows[0]!.engine;
+    expect([await engineOnReceipt(a.runId), await engineOnReceipt(b.runId)]).toEqual([true, true]);
+    expect(Number((await database.pool.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM ledger.verdict_vote WHERE run_id=$1", [a.runId])).rows[0]!.n)).toBeGreaterThan(0);
 
     // (a) Money: B's calls are refused at B's own per-run ceiling (the run's money stop ends its arguing); A's never are.
     const moneyMarks = async (answerId: string) => (await database.pool.query<{ mark: string }>(
@@ -601,7 +603,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const ownerRef = await subscriptionPerson();
     // BAD is S with a stale judge prompt fingerprint: admitted (stamped BAD) with S's roster, owned by a subscriber.
     const roster = await admissionRoster(S, "premium");
-    const debate = await harness.admittedRun("unsupported", { panelRefs: roster.map(refOf), registerVersion: BAD, releaseKey: RELEASE, depth: 2, ...AS_ADMITTED });
+    const debate = await harness.admittedRun("unsupported", { panelRefs: roster.map(refOf), registerVersion: BAD, releaseKey: RELEASE, depth: 2 });
     await ownRun(debate.runId, ownerRef);
     const warned: string[] = [];
     vi.spyOn(console, "warn").mockImplementation((line: unknown) => { warned.push(String(line)); });
@@ -624,7 +626,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     expect(line).toMatchObject({ runId: debate.runId, version: String(BAD), code: "REGISTER_PROMPT_CONTRACT_HASH_MISMATCH" });
     // Phase 1's readers: a charge on the set-aside run leaves the person's window and stays in the site's day; the same
     // person's run without a waiver counts in both (the control).
-    const other = await harness.admittedRun("unsupported-control", { panelRefs: roster.map(refOf), registerVersion: S, releaseKey: RELEASE, depth: 2, ...AS_ADMITTED });
+    const other = await harness.admittedRun("unsupported-control", { panelRefs: roster.map(refOf), registerVersion: S, releaseKey: RELEASE, depth: 2 });
     await ownRun(other.runId, ownerRef);
     await database.pool.query("UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE work_item_id=$1", [other.workItemId]);
     const store = new PostgresModelSpendStore(database.pool);
@@ -644,7 +646,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const unverdicted = await publishFrom(S1, { replace: { storyLoopMaxRounds: { kind: "STORY_LOOP_MAX_ROUNDS", maxRounds: 2 } } });
     expect((await database.pool.query("SELECT count(*)::int AS n FROM register.settings_verdict WHERE register_version=$1", [unverdicted])).rows)
       .toEqual([{ n: 0 }]);
-    const open = await harness.admittedRun("preload-open", { panelRefs: (await admissionRoster(S1, "premium")).map(refOf), registerVersion: unverdicted, releaseKey: RELEASE, depth: 2, ...AS_ADMITTED });
+    const open = await harness.admittedRun("preload-open", { panelRefs: (await admissionRoster(S1, "premium")).map(refOf), registerVersion: unverdicted, releaseKey: RELEASE, depth: 2 });
     try {
       expect((await database.pool.query("SELECT state FROM core.work_item WHERE work_item_id=$1", [open.workItemId])).rows).toEqual([{ state: "READY" }]);
       const queries: string[] = [];
