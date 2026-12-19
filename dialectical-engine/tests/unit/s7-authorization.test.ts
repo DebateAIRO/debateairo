@@ -55,7 +55,6 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   {route:'GET /v1/auth/providers',auth:'public',resource:'identity',action:'social-providers'},
   {route:'POST /v1/auth/social/{provider}/begin',auth:'public',origin:'trusted',resource:'identity',action:'social-begin'},
   {route:'GET /v1/auth/social/{provider}/callback',auth:'public',resource:'identity',action:'social-callback'},
-  {route:'POST /v1/auth/social/apple/callback',auth:'public',resource:'identity',action:'social-callback'},
   {route:'POST /v1/auth/social/login/status',auth:'public',origin:'trusted',resource:'identity',action:'social-signup'},
   ...['status','complete'].map(step=>({route:`POST /v1/auth/social/signup/${step}`,auth:'public',origin:'trusted',resource:'identity',action:'social-signup'})),
   {route:'GET /v1/account/social-providers',auth:'user',resource:'identity',action:'social-links'},
@@ -529,7 +528,8 @@ describe("S7 deny-by-default authorization", () => {
     // keep a dig private, the copy's one Delete and a dig's "try again" (GET /v1/account/private-copies/{id}, GET …/debate,
     // GET /v1/account/private-copy-offer, DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry): 278.
     // The list of a person's private copies (0264), for "My questions" (GET /v1/account/private-copies): 279.
-    expect(contractInventory.routes).toHaveLength(279);
+    // Apple's form-post return (POST /v1/auth/social/apple/callback) left with Apple sign-in; Google is the one company: 278.
+    expect(contractInventory.routes).toHaveLength(278);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

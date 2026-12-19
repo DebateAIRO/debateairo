@@ -138,7 +138,6 @@ export const LEGAL_COOKIES: readonly LegalInventoryItem[] = Object.freeze([
   { name: "__Host-debateai-mfa-recovery", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.mfaRecovery.purpose", lifeKey: "legal.cookies.mfaRecovery.life", recipientKey: "legal.cookies.recipient.server" },
   { name: "__Host-debateai-mfa-recovery-csrf", kindKey: "legal.cookies.csrf.kind", purposeKey: "legal.cookies.csrf.purpose", lifeKey: "legal.cookies.mfaRecovery.life", recipientKey: "legal.cookies.recipient.server" },
   { name: "__Host-debateai-social-flow", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.social.purpose", lifeKey: "legal.cookies.social.life", recipientKey: "legal.cookies.recipient.server" },
-  { name: "__Host-debateai-social-apple", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.social.purpose", lifeKey: "legal.cookies.social.life", recipientKey: "legal.cookies.recipient.server" },
   { name: "__Host-debateai-social-browser", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.social.purpose", lifeKey: "legal.cookies.social.life", recipientKey: "legal.cookies.recipient.server" },
   // Remember this device (0205): only after the person ticks the box at sign-in; the server keeps only the token's keyed hash.
   { name: "__Host-debateai-device", kindKey: "legal.cookies.session.kind", purposeKey: "legal.cookies.rememberedDevice.purpose", lifeKey: "legal.cookies.rememberedDevice.life", recipientKey: "legal.cookies.recipient.server" },

@@ -211,12 +211,12 @@ describe("the country gate in front of sign-in", () => {
     });
     expect(google.statusCode).toBe(303);
     expect(google.headers.location).toBe("/login");
-    const apple = await api.inject({
-      method: "POST", url: "/v1/auth/social/apple/callback", remoteAddress: "5.45.1.1",
-      headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "state=s&code=c"
-    });
-    expect(apple.statusCode).toBe(303);
-    expect(apple.headers.location).toBe("/login");
+    // Apple's form-post return address left with Apple sign-in: it answers as an address the API never had.
+    const form = { method: "POST" as const, remoteAddress: "5.45.1.1", headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "state=s&code=c" };
+    const apple = await api.inject({ ...form, url: "/v1/auth/social/apple/callback" });
+    const unknown = await api.inject({ ...form, url: "/v1/auth/social/github/callback" });
+    expect(apple.statusCode).toBe(404);
+    expect([apple.statusCode, apple.body]).toEqual([unknown.statusCode, unknown.body]);
     expect(calls).toEqual([]);
     await api.close();
   });

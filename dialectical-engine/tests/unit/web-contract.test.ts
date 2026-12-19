@@ -384,7 +384,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // A private copy of a public debate (0262): GET /v1/account/private-copies/{id}, GET …/debate, GET /v1/account/private-copy-offer,
     // DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry.
     // The list of a person's private copies (0264): GET /v1/account/private-copies.
-    expect(contractInventory.routes).toHaveLength(279);
+    // Apple's form-post return left with Apple sign-in: POST /v1/auth/social/apple/callback.
+    expect(contractInventory.routes).toHaveLength(278);
   });
 });
 

@@ -222,7 +222,8 @@ describe("privacy policy modal — rendered", () => {
     // 116 since section 2 gained the row on debates we could not continue; 118 since sections 4 and 7 each gained its row.
     // 125: the records of AI calls and the allowance add one row in section 2, two in section 4 and four in section 7.
     // 129: private copies of public debates add one row in section 2, one in section 4 and two in section 7.
-    expect(expectedBullets).toBe(129);
+    // 128: section 13's table loses the row of the Apple sign-in cookie, which is no longer set (Google is the one company).
+    expect(expectedBullets).toBe(128);
     expect(dialog.querySelectorAll(".lm-body .sec > div > p").length).toBe(expectedParagraphs);
     expect(dialog.querySelectorAll(".lm-body ul.list > li").length + dialog.querySelectorAll(".lm-body tbody tr").length).toBe(expectedBullets);
   });

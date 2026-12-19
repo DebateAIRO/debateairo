@@ -17,7 +17,7 @@ import {
   testSessionHeaders
 } from "../support/httpSession.js";
 
-/* Age gate — the API half: register and the Google and Apple sign-up need the ticked "I am 18 or
+/* Age gate — the API half: register and the Google sign-up need the ticked "I am 18 or
    over." box (`age_confirmed: true`) and nothing else about age; the one-time check of an existing
    account takes the same box and records the check as passed, at 18, under the current rule version. */
 

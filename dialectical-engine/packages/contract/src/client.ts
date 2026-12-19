@@ -446,18 +446,18 @@ export interface ContractClient {
   startRecovery(email: string, turnstileToken?: string): Promise<Readonly<{
     message: typeof RECOVERY_START_PUBLIC_MESSAGE;
   }>>;
-  beginSocialStepUp(provider:'google'|'apple'|'facebook'|'x',authorization:StepUpAuthorizationRequest):Promise<{authorization_url:string}>;
+  beginSocialStepUp(provider:'google',authorization:StepUpAuthorizationRequest):Promise<{authorization_url:string}>;
   socialStepUpStatus(continuationToken:string):Promise<SocialStepUpStatusResponse>;
   beginSocialStepUpPasskey(continuationToken:string):Promise<PasskeyAuthenticationOptionsResponse>;
   completeSocialStepUp(input:CompleteSocialStepUpRequest):Promise<StepUpResponse>;
   authProviders():Promise<AuthProvidersResponse>;
-  beginSocialLogin(provider:'google'|'apple'|'facebook'|'x',input?:{next?:'/'|'/new'|'/settings'|'/settings/security'|'/account'}):Promise<{authorization_url:string}>;
+  beginSocialLogin(provider:'google',input?:{next?:'/'|'/new'|'/settings'|'/settings/security'|'/account'}):Promise<{authorization_url:string}>;
   socialLoginStatus(continuationToken:string):Promise<SocialLoginStatusResponse>;
   socialSignupStatus(input:{continuation_token:string}):Promise<SocialSignupStatusResponse>;
   completeSocialSignup(input:CompleteSocialSignupRequest):Promise<CompleteSocialSignupResponse>;
   linkedSocialProviders():Promise<SocialLinksResponse>;
-  beginSocialLink(provider:'google'|'apple'|'facebook'|'x',grant:string):Promise<{authorization_url:string}>;
-  unlinkSocialProvider(provider:'google'|'apple'|'facebook'|'x',grant:string):Promise<void>;
+  beginSocialLink(provider:'google',grant:string):Promise<{authorization_url:string}>;
+  unlinkSocialProvider(provider:'google',grant:string):Promise<void>;
   beginPasskeyEnrollment(input:BeginPasskeyEnrollmentRequest):Promise<PasskeyRegistrationOptionsResponse>;
   completePasskeyEnrollment(input:CompletePasskeyEnrollmentRequest):Promise<PasskeyEnrollmentResponse>;
   beginPasskeyLogin(input?:BeginPasskeyLoginRequest):Promise<PasskeyAuthenticationOptionsResponse>;
@@ -926,18 +926,18 @@ export function createContractClient(
       }
       if (!response.ok) throw await contractErrorForResponse(response);
     },
-    beginSocialStepUp:(provider:'google'|'apple'|'facebook'|'x',authorization:StepUpAuthorizationRequest)=>request(`/v1/account/social/${provider}/step-up/begin`,BeginSocialLoginResponseSchema,{method:'POST',body:JSON.stringify({authorization,next:'/settings/security'})}),
+    beginSocialStepUp:(provider:'google',authorization:StepUpAuthorizationRequest)=>request(`/v1/account/social/${provider}/step-up/begin`,BeginSocialLoginResponseSchema,{method:'POST',body:JSON.stringify({authorization,next:'/settings/security'})}),
     socialStepUpStatus:(continuationToken:string)=>request('/v1/account/social/step-up/status',SocialStepUpStatusResponseSchema,{method:'POST',body:JSON.stringify({continuation_token:continuationToken})}),
     beginSocialStepUpPasskey:(continuationToken:string)=>request('/v1/account/social/step-up/passkey-options',PasskeyAuthenticationOptionsResponseSchema,{method:'POST',body:JSON.stringify({continuation_token:continuationToken})}),
     completeSocialStepUp:(input:CompleteSocialStepUpRequest)=>request('/v1/account/social/step-up/complete',StepUpResponseSchema,{method:'POST',body:JSON.stringify(input)}),
     authProviders:()=>request('/v1/auth/providers',AuthProvidersResponseSchema),
-    beginSocialLogin:(provider:"google"|"apple"|"facebook"|"x",input:{next?:"/"|"/new"|"/settings"|"/settings/security"|"/account"}={})=>request(`/v1/auth/social/${provider}/begin`,BeginSocialLoginResponseSchema,{method:'POST',body:JSON.stringify(input)}),
+    beginSocialLogin:(provider:"google",input:{next?:"/"|"/new"|"/settings"|"/settings/security"|"/account"}={})=>request(`/v1/auth/social/${provider}/begin`,BeginSocialLoginResponseSchema,{method:'POST',body:JSON.stringify(input)}),
     socialLoginStatus:(continuationToken:string)=>request('/v1/auth/social/login/status',SocialLoginStatusResponseSchema,{method:'POST',body:JSON.stringify({continuation_token:continuationToken})}),
     socialSignupStatus:(input:{continuation_token:string})=>request('/v1/auth/social/signup/status',SocialSignupStatusResponseSchema,{method:'POST',body:JSON.stringify(input)}),
     completeSocialSignup:(input:CompleteSocialSignupRequest)=>request('/v1/auth/social/signup/complete',CompleteSocialSignupResponseSchema,{method:'POST',body:JSON.stringify(input)}),
     linkedSocialProviders:()=>request('/v1/account/social-providers',SocialLinksResponseSchema),
-    beginSocialLink:(provider:"google"|"apple"|"facebook"|"x",grant:string)=>request(`/v1/account/social/${provider}/link`,BeginSocialLoginResponseSchema,{method:'POST',body:JSON.stringify({step_up_grant:grant,next:'/settings/security'})}),
-    unlinkSocialProvider:(provider:"google"|"apple"|"facebook"|"x",grant:string)=>requestNoContent(root.href,fetchImplementation,'/v1/account/social/unlink',{method:'POST',body:JSON.stringify({provider,step_up_grant:grant})},auth),
+    beginSocialLink:(provider:"google",grant:string)=>request(`/v1/account/social/${provider}/link`,BeginSocialLoginResponseSchema,{method:'POST',body:JSON.stringify({step_up_grant:grant,next:'/settings/security'})}),
+    unlinkSocialProvider:(provider:"google",grant:string)=>requestNoContent(root.href,fetchImplementation,'/v1/account/social/unlink',{method:'POST',body:JSON.stringify({provider,step_up_grant:grant})},auth),
     beginPasskeyEnrollment:(input:BeginPasskeyEnrollmentRequest)=>request('/v1/auth/passkeys/enrollment/options',PasskeyRegistrationOptionsResponseSchema,{method:'POST',body:JSON.stringify(input)}),
     completePasskeyEnrollment:(input:CompletePasskeyEnrollmentRequest)=>request('/v1/auth/passkeys/enrollment/complete',PasskeyEnrollmentResponseSchema,{method:'POST',body:JSON.stringify(input)}),
     beginPasskeyLogin:(input:BeginPasskeyLoginRequest={})=>request('/v1/auth/passkeys/login/options',PasskeyAuthenticationOptionsResponseSchema,{method:'POST',body:JSON.stringify(input)}),

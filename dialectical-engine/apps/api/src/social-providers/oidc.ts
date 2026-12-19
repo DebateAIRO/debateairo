@@ -1,18 +1,18 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { normalizeEmailForBlindIndex } from '@debateai/crypto';
 export interface OidcExpectation {
-    readonly provider: 'google' | 'apple';
+    readonly provider: 'google';
     readonly clientId: string;
     readonly nonce: string;
     readonly now: Date;
 }
 export interface SocialIdentityAssertion {
-    readonly provider: 'google' | 'apple' | 'facebook' | 'x';
+    readonly provider: 'google';
     readonly issuer: string;
     readonly subject: string;
     readonly email: string | null;
     readonly name: string | null;
-    readonly emailTrust: 'google-authoritative' | 'apple-verified' | 'local';
+    readonly emailTrust: 'google-authoritative' | 'local';
 }
 const invalid = (): never => { throw new Error('SOCIAL_PROOF_INVALID'); };
 function object(value: unknown): Record<string, unknown> { if (value === null || typeof value !== 'object' || Array.isArray(value))
@@ -67,9 +67,9 @@ export function verifyOidcIdentity(token: string, keys: unknown, expected: OidcE
             || Buffer.from(signature, 'base64url').toString('base64url') !== signature
             || !verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), publicKey, Buffer.from(signature, 'base64url')))
             return invalid();
-        const issuer = expected.provider === 'google' ? 'https://accounts.google.com' : 'https://appleid.apple.com';
+        const issuer = 'https://accounts.google.com';
         const now = expected.now.getTime() / 1000;
-        if ((claims.iss !== issuer && !(expected.provider === 'google' && claims.iss === 'accounts.google.com'))
+        if ((claims.iss !== issuer && claims.iss !== 'accounts.google.com')
             || claims.aud !== expected.clientId || (claims.azp !== undefined && claims.azp !== expected.clientId)
             || claims.nonce !== expected.nonce || typeof expected.nonce !== 'string' || expected.nonce.length < 1
             || typeof claims.sub !== 'string' || !/^[\x21-\x7e]{1,255}$/.test(claims.sub)
@@ -78,10 +78,9 @@ export function verifyOidcIdentity(token: string, keys: unknown, expected: OidcE
             || (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf > now)))
             return invalid();
         const email = socialEmail(claims.email);
-        const authoritativeGoogle = expected.provider === 'google' && email !== null && claims.email_verified === true
+        const authoritativeGoogle = email !== null && claims.email_verified === true
             && (email.endsWith('@gmail.com') || (typeof claims.hd === 'string' && /^[a-zA-Z0-9.-]{1,253}$/.test(claims.hd)));
-        const verifiedApple = expected.provider === 'apple' && email !== null && (claims.email_verified === true || claims.email_verified === 'true');
-        return Object.freeze({ provider: expected.provider, issuer, subject: claims.sub, email, name: socialName(claims.name), emailTrust: authoritativeGoogle ? 'google-authoritative' : verifiedApple ? 'apple-verified' : 'local' });
+        return Object.freeze({ provider: expected.provider, issuer, subject: claims.sub, email, name: socialName(claims.name), emailTrust: authoritativeGoogle ? 'google-authoritative' : 'local' });
     }
     catch {
         return invalid();
