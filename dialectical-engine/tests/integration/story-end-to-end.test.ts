@@ -985,8 +985,9 @@ describe("verdict story — end to end, after the debate is settled", () => {
       );
       const rootNodeId = root.rows[0]?.node_id;
       if (rootNodeId === undefined) throw new Error("STORY_E2E_ROOT_UNRESOLVED");
-      // M5 review, I2: one maker, so no comparing judge could sit: the floor is the judges' CONTESTED, and it is not the
-      // older ladder's "basis incomplete" (that mark belongs to a label read off a margin and a disagreement measure).
+      // M5 review, I2: one maker, so no comparing judge could sit: the floor is the judges' CONTESTED for want of a judge.
+      // "Basis incomplete" is set only for a label read off a margin and a disagreement measure with one of them missing
+      // (LABEL-BASIS-INCOMPLETE); this label is not read off them, so the floor says false.
       // Read as the owner reads it: the latest version with a row, under the run's ownership.
       expect((await new ServeDisclosureRepository(database.pool).readLatestForAnswer({
         answerId: result.answerId, ownership: { ownerRef: null, legacyAskerId: debate.askerId }
@@ -1072,8 +1073,8 @@ describe("verdict story — a review catch-up version keeps the story (M5 review
       expect(reads.story).toMatchObject({ answer_version: 1, status: "READY" });
       expect(reads.disclosure).toMatchObject({
         answer_version: 1,
-        // On the new grading the floor's label is the judges' CONTESTED for want of a judge (one maker): it is not read off
-        // a margin or a disagreement measure, so the floor does not carry the older ladder's "basis incomplete".
+        // The floor's label is the judges' CONTESTED for want of a judge (one maker). "Basis incomplete" is set only for a
+        // label read off a margin and a disagreement measure with one of them missing, so this floor's is false.
         floor: { verdict_state: "CONTESTED", basis_incomplete: false },
         floor_reason: "DIGEST_CANNOT_EXIST",
         digest: null
