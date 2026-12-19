@@ -15,7 +15,6 @@ import { stubChatBody, type GateOverride, type GateRequest } from "../support/pr
 import { scriptedShapeAnswers, shapeForTest } from "../support/debate-shape-harness.js";
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
-import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 /**
  * THE R21 MIMO SHAPE (run 3714be1b): MiMo's reply failed the content schema on its original answer and on the patch
@@ -95,11 +94,9 @@ const sameMakerReviews = (runId: string) => rows(`SELECT review.node_id FROM led
 const ended = (composed: Awaited<ReturnType<typeof harness.previewRunner>>, debate: AdmittedRun): Promise<string> =>
   composed.runner.executeWorkItem(debate.workItemId)
     .then((result) => result.kind, (error: unknown) => String((error as { code?: unknown }).code));
-/**
- * The shaped cases run on the older grading: they count the positions the older map's stand-in names and the seats those
- * positions take (the new grading's map stand-in names two answers unless asked for more).
- */
-const freeShape = () => ({ shape: shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD, engine: OLDER_GRADING });
+/** A Free shape: three positions, so the map's stand-in is asked to name three answers (FREE_ANSWERS). */
+const freeShape = () => ({ shape: shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD });
+const FREE_ANSWERS = { chooseAnswers: 3 } as const;
 
 describe("R22 · a refused position on the test site goes to a spare debater (shape on, a spare left)", () => {
   it.each([
@@ -107,7 +104,7 @@ describe("R22 · a refused position on the test site goes to a spare debater (sh
     ["position 1", MIMO_SECOND, 1, "JUDGE:root:secondary"]
   ] as const)("%s: the spare writes it, under its own route at the same site, and the answer says a stand-in answered", async (_label, pin, rootIndex, siteKey) => {
     const debate = await harness.admittedRun(`spare-${String(rootIndex)}`, { panelRefs: PANEL_REFS, pin, depth: 1, ...freeShape() });
-    const scripted = scriptedShapeAnswers(debate.question);
+    const scripted = scriptedShapeAnswers(debate.question, FREE_ANSWERS);
     const gates = await harness.startGates({}, undefined, (request, chat) => mimoRefusesPositions(request) ?? scripted(request, chat));
     const result = await harness.completedRun(await harness.previewRunner(gates, "resend", SHAPE_SETTINGS), debate, gates);
     // Every position was argued, by three makers, none of them MiMo: the spare (Haiku) wrote MiMo's.
@@ -134,7 +131,7 @@ describe("R22 · a refused position on the test site goes to a spare debater (sh
 
   it("a resumed run keeps the spare: MiMo is not asked again and the spare's answer is replayed, not bought twice", async () => {
     const debate = await harness.admittedRun("spare-resume", { panelRefs: PANEL_REFS, pin: MIMO_FIRST, depth: 1, ...freeShape() });
-    const scripted = scriptedShapeAnswers(debate.question);
+    const scripted = scriptedShapeAnswers(debate.question, FREE_ANSWERS);
     const abort = new AbortController();
     // The first copy loses the debate right after the spare answered position 0, before any node is saved (a pass
     // re-claimed after a saved node cannot finish on today's engine: STRENGTH_LINEAGE_UNRESOLVED, its own task).
@@ -180,7 +177,7 @@ describe("R22 · with no spare the refusal fails the debate exactly as today", (
   it("shape on, no spare: Pro argues all four makers' answers, so every seat holds a position", async () => {
     const debate = await harness.admittedRun("no-spare", {
       panelRefs: PANEL_REFS, pin: MIMO_SECOND, depth: 1,
-      shape: shapeForTest({ plan: "pro", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD, engine: OLDER_GRADING
+      shape: shapeForTest({ plan: "pro", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD
     });
     const scripted = scriptedShapeAnswers(debate.question, { chooseAnswers: 4 });
     const gates = await harness.startGates({}, undefined, (request, chat) => mimoRefusesPositions(request) ?? scripted(request, chat));
