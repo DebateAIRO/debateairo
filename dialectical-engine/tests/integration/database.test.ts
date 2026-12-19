@@ -37,11 +37,13 @@ import {
   type StoredServeDisclosure
 } from "@debateai/db";
 import { GraphRepository } from "@debateai/graph";
-import { JUDGE_LEG_KINDS, JudgementRepository } from "@debateai/judgement";
+import {
+  COMPARING_JUDGE_CONTRACT_ID, JUDGE_LEG_KINDS, JudgementRepository, POINT_INVESTIGATION_CONTRACT_ID, honestGrade, type JudgeAssessment
+} from "@debateai/judgement";
 import {
   DIGEST_LADDER,
   EVALUATOR_INSTRUCTIONS,
-  SYNTHESIZER_PROMPT_CONTRACT,
+  SYNTHESIZER_LENGTH_CONTRACT_ID,
   buildSynthesisDigest,
   type DigestSourceNode,
   type SynthesisDigest
@@ -57,12 +59,15 @@ import {
   parseRegisterVersionText,
   persistBootstrapRegister,
   readClaimTypeCompositionMap,
+  engineOfRun,
   registerVersionToSafeLegacyNumber,
   type StoryPolicy
 } from "@debateai/register";
 import {
   STORY_CHECKER_CONTRACT_ID,
+  STORY_CHECKER_V4_CONTRACT_ID,
   STORYTELLER_CONTRACT_ID,
+  STORYTELLER_V4_CONTRACT_ID,
   STORY_BACKUP_USED,
   STORY_CHECKER_BACKUP_USED,
   StoryRepository,
@@ -83,8 +88,9 @@ import {
   createPostgresProviderGateway,
   createPostgresReviewCatchUpDependencies,
   EVALUATOR_CONTRACT_TEXT,
-  EVALUATOR_PROMPT_CONTRACT,
+  EVALUATOR_LENGTH_CONTRACT_ID,
   FIRST_POSITION_CALL_SITE_KEY,
+  guidedCallBound,
   projectJudgedStanding,
   reviewCatchUpCallSiteKey,
   reviewerTurnOrder,
@@ -119,6 +125,8 @@ import {
   DEBATE_ROLES,
   debateRoleFromCallSiteKey,
   LEGACY_RELEASE_KEY,
+  LENGTH_ALLOWANCE_LIMITS,
+  SERVED_ROOT_SELECTION_RULE_JUDGES,
   TypedDomainError,
   type DebateRole,
   type ServedRootRuleHistory
@@ -152,6 +160,11 @@ import {
   apiTestPools, provisionRlsLogins, runnerPoolOrSuperuser, shareContentCipher, type ApiTestPools
 } from "../support/rls-logins.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import {
+  NEW_GRADING_RUNNER, OLDER_GRADING, newGradingReceipt, newGradingReceiptMembers, type OlderGrading
+} from "../support/newGradingSettings.js";
+import { engineLinkedGraph, engineOwnReplyEdgeIdsOf, type EngineLinkedGraph } from "../../apps/runner/src/engine-links.js";
+import { stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
 
 let database: TestDatabase;
 /**
@@ -203,8 +216,13 @@ const evaluatorSatisfied = (): string => JSON.stringify({
   }
 });
 
+/**
+ * The runner every debate of this file runs on. It carries this code's engine seal, as main.ts reads it from the settings,
+ * so a debate admitted on the new grading (`fixtureReceipt`) is graded the new way; a receipt without the engine member is
+ * graded the older way on the same runner.
+ */
 const runnerSettings = (): WalkingSkeletonSettings => ({
-  workerId: "runner:test-layer", claimMs: 10_000, claimMarginMs: 1_000,
+  workerId: "runner:test-layer", claimMs: 10_000, claimMarginMs: 1_000, engine: NEW_GRADING_RUNNER,
   judgeBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
   providerRef: "provider:test-layer", maker: "test-layer", judgeContractHash: "contract:judge:test-layer",
   composerContractHash: "contract:composer:test-layer", conformanceContractHash: "contract:conformance:test-layer",
@@ -372,13 +390,31 @@ const runnerSettings = (): WalkingSkeletonSettings => ({
  */
 const digitsOnlyId = (): string => randomUUID().replace(/[a-f]/gu, (hex) => String(hex.charCodeAt(0) - 87));
 
+/**
+ * The receipt a debate of this file is admitted with: the structural ceiling, and the new grading's length and engine
+ * members as an API resolves them for `agentCount` makers on settings with the engine row (the engine's added calls at
+ * the ceiling's one attempt per panel-member site). `OLDER_GRADING` leaves both members out: only the tests about the
+ * older grading itself ask for it.
+ */
+function fixtureReceipt(
+  maxModelAttempts: number,
+  agentCount = 1,
+  depth = 1,
+  grading: "NEW" | OlderGrading = "NEW"
+): Readonly<Record<string, unknown>> {
+  const ceiling = fixtureStructuralCeiling(maxModelAttempts, agentCount, depth);
+  return grading === OLDER_GRADING ? ceiling : Object.freeze({
+    ...ceiling, ...newGradingReceiptMembers({ makers: agentCount, panelMemberAttempts: ceiling.per_site_attempts.panel_member })
+  });
+}
+
 async function createRun(
   questionLine: string,
   maxModelAttempts = 10,
   agentCount = 1,
   depth = 1,
   askerId = `asker:${questionLine}`,
-  envelopeBasis: Readonly<Record<string, unknown>> = fixtureStructuralCeiling(maxModelAttempts, agentCount, Math.min(depth, 5)),
+  envelopeBasis: Readonly<Record<string, unknown>> = fixtureReceipt(maxModelAttempts, agentCount, Math.min(depth, 5)),
   // Paid plans S1a: the question's language as `submit` pins it (dev's RunRepository.startRun takes both).
   language: Readonly<{ tag: string; name: string }> | null = null
 ): Promise<string> {
@@ -394,7 +430,70 @@ async function createRun(
   });
 }
 
+/** The new grading's engine values as this file's receipts carry them (its scoring and link rules do not depend on the makers). */
+const NEW_GRADING_ENGINE = newGradingReceipt({ makers: 1 }).engine;
+
+/**
+ * A scripted judge's or panel member's assessment, graded as the new grading grades every voice: the seven measures at
+ * the engine row's weights, then its fatal cap and fidelity floor (packages/judgement/src/honest-score.ts). A point's
+ * score is the median of the other makers' grades, or its author's grade when no other maker graded it.
+ */
+function honestGradeOf(content: string): number {
+  return honestGrade(JSON.parse(content) as JudgeAssessment, NEW_GRADING_ENGINE.scoring).grade;
+}
+
+/**
+ * The graph the new grading serves from, rebuilt from the stored graph and the run's own review outcomes: engine 2's link
+ * rules (`engineLinkedGraph`) under the run's own receipt, as the runner applies them before its serve decision. Only for
+ * a debate in which no review came back "cannot assess": an investigation's outcome is not read here, so such a review
+ * stops it loudly rather than leaving a point at the wrong weight.
+ */
+async function newGradingServeGraph(
+  runId: string,
+  snapshot: Parameters<typeof engineLinkedGraph>[0]["snapshot"]
+): Promise<EngineLinkedGraph> {
+  const engine = engineOfRun(await new BudgetRepository(database.pool).readPinnedBasis(runId));
+  if (engine.engine !== 2) throw new Error("TEST_EXPECTED_NEW_GRADING_RECEIPT");
+  const judgements = new JudgementRepository(database.pool);
+  const cannotAssessNodeIds = await judgements.readCannotAssessNodeIds(runId);
+  if (cannotAssessNodeIds.length > 0) throw new Error("TEST_SERVE_GRAPH_NEEDS_INVESTIGATIONS");
+  const linked = engineLinkedGraph({
+    engine, snapshot,
+    reviewedNodeIds: await judgements.readReviewedNodeIds(runId),
+    disputedNodeIds: await judgements.readDisputedNodeIds(runId),
+    cannotAssessNodeIds,
+    ownReplyEdgeIds: engineOwnReplyEdgeIdsOf(snapshot)
+  });
+  if (linked === null) throw new Error("TEST_EXPECTED_NEW_GRADING_RECEIPT");
+  return linked;
+}
+
+/**
+ * Every scripted judgement of this file, by its statement. A panel member that mirrors (`MIRROR_PANEL`) grades a point
+ * as the point's own judge did, so on the new grading (where the other makers' grades are the point's score) a fixture
+ * still sets each point's strength through the judgement it scripts for it.
+ */
+const SCRIPTED_JUDGEMENTS = new Map<string, string>();
+
 function judgementDouble(statement: string, fidelity = 0.72): string {
+  const content = scriptedJudgement(statement, fidelity);
+  SCRIPTED_JUDGEMENTS.set(statement, content);
+  return content;
+}
+
+/** A judgement that flags one serious fatal flaw (severity at the engine row's fatal-cap severity, or above). */
+function fatallyFlaggedJudgementDouble(statement: string): string {
+  const content = JSON.stringify({
+    ...JSON.parse(scriptedJudgement(statement, 0.72)) as Record<string, unknown>,
+    fallacy: { severity: 0.28, fatalFlags: [{
+      type: "circular_reasoning", severity: NEW_GRADING_ENGINE.scoring.fatalCap.minFlagSeverity, description: "The point assumes what it argues."
+    }] }
+  });
+  SCRIPTED_JUDGEMENTS.set(statement, content);
+  return content;
+}
+
+function scriptedJudgement(statement: string, fidelity: number): string {
   return JSON.stringify({
     statement,
     way_of_knowing: "REASONING",
@@ -473,8 +572,12 @@ function withRequestDerivedBearings(content: string, edges: readonly RequestedRe
   });
 }
 
-async function createRunnerWork(questionLine: string): Promise<{ runId: string; workItemId: string }> {
-  const runId = await createRun(questionLine);
+/** A one-maker debate's run and its work item; `OLDER_GRADING` admits it without the new grading's receipt members. */
+async function createRunnerWork(
+  questionLine: string,
+  grading: "NEW" | OlderGrading = "NEW"
+): Promise<{ runId: string; workItemId: string }> {
+  const runId = await createRun(questionLine, 10, 1, 1, `asker:${questionLine}`, fixtureReceipt(10, 1, 1, grading));
   const workItemId = await new WorkItemRepository(database.pool).enqueue({
     runId, batteryRowId: "Q1", nodeSet: [], commandKey: `runner-test:${questionLine}`
   });
@@ -497,6 +600,23 @@ const DEFAULT_PANEL_ASSESSMENT = JSON.stringify({
   context: { fit: 0, ambiguityFlags: [] },
   fallacy: { severity: 1, fatalFlags: [] }
 });
+
+/**
+ * What a double answers a panel member's call with: one fixed assessment, or one chosen by the statement the member is
+ * asked to grade (the `statement` field of its material).
+ */
+type PanelAnswer = string | ((statement: string) => string);
+
+/**
+ * A panel member that grades each point as its author's judge did: the same seven measures as the scripted judgement of
+ * that statement. A point no judgement of this file scripted gets the default member's assessment.
+ */
+const MIRROR_PANEL: PanelAnswer = (statement) => {
+  const judged = SCRIPTED_JUDGEMENTS.get(statement);
+  if (judged === undefined) return DEFAULT_PANEL_ASSESSMENT;
+  const { steelman, critic, evidence, context, fallacy } = JSON.parse(judged) as Record<string, unknown>;
+  return JSON.stringify({ steelman, critic, evidence, context, fallacy });
+};
 
 function panelAssessmentDouble(fidelity: number): string {
   return JSON.stringify({
@@ -528,13 +648,65 @@ function requestedModel(body: string): string | undefined {
   }
 }
 
+/** One answer as a comparing judge is shown it: its fixed letter, and its words and case as one text. */
+type AnswerShown = Readonly<{ letter: string; text: string }>;
+
+/**
+ * How a double answers the new grading's two calls. A comparing judge names one letter of those it was shown (in its own
+ * rotated order); the default names the answer lettered A whenever it is shown, so every judge of a debate names the same
+ * answer and the count is the verdict's rules, never the rotation. A test about the judges' decision names its own
+ * choice (`voteFor`). An investigation reports one outcome.
+ */
+type NewGradingAnswers = Readonly<{
+  vote: (answersShown: readonly AnswerShown[]) => string;
+  investigation: "holds" | "fails" | "dead_end";
+}>;
+const NEW_GRADING_ANSWERS: NewGradingAnswers = Object.freeze({
+  vote: (answersShown: readonly AnswerShown[]) =>
+    answersShown.some((answer) => answer.letter === "A") ? "A" : answersShown[0]!.letter,
+  investigation: "holds"
+});
+
+/** A judge that names the answer whose words carry `statement` (the root's own statement, which the answer states). */
+function voteFor(statement: string): NewGradingAnswers {
+  return Object.freeze({
+    ...NEW_GRADING_ANSWERS,
+    vote: (answersShown: readonly AnswerShown[]) => {
+      const named = answersShown.filter((answer) => answer.text.includes(statement));
+      if (named.length !== 1) throw new Error(`TEST_JUDGE_CANNOT_FIND_ONE_ANSWER: ${statement}`);
+      return named[0]!.letter;
+    }
+  });
+}
+
+/** The answers a comparing judge's request shows, in its order (the `answers` field of its material). */
+function answersShownIn(body: string): readonly AnswerShown[] {
+  const field = readFramedMaterial(wirePacket(body)).fields.find((entry) => entry.name === "answers")?.content ?? "[]";
+  return (JSON.parse(field) as { letter: string; answer?: unknown; case?: unknown }[])
+    .map((entry) => Object.freeze({ letter: entry.letter, text: `${String(entry.answer ?? "")}\n${String(entry.case ?? "")}` }));
+}
+
+/** A v3 storyteller answer in the v4 form: no shape_id (code sets it), the reviewer's note before the long story. */
+function storyV4Of(storyV3: string): string {
+  const { short, why, long, reviewer_note } = JSON.parse(storyV3) as Record<string, unknown>;
+  return JSON.stringify({ short, why, reviewer_note: reviewer_note ?? null, long });
+}
+
+/** A v3 checker verdict in the v4 form: the same verdict, with `misleading` false. */
+function storyCheckerV4Of(checkerV3: string): string {
+  const { satisfied, objection, criteria } = JSON.parse(checkerV3) as Record<string, unknown>;
+  return JSON.stringify({ satisfied, misleading: false, objection, criteria });
+}
+
 async function startProviderDouble(
   contents: readonly ProviderDoubleResponse[],
-  panelAssessment: string = DEFAULT_PANEL_ASSESSMENT,
+  panelAssessment: PanelAnswer = DEFAULT_PANEL_ASSESSMENT,
   // A16a fix round 1: the first N panel calls this route answers fail at the transport (503).
   panelFailures = 0,
   // Part 4, P4-D: the verdict story's two answers, handed out by the request's story contract (never the queue).
-  storyAnswers?: Readonly<{ storyteller: string; checker: string }>
+  storyAnswers?: Readonly<{ storyteller: string; checker: string }>,
+  // The new grading's two calls, answered by their contract like the panel (never from the queue).
+  newGrading: NewGradingAnswers = NEW_GRADING_ANSWERS
 ): Promise<{
   endpoint: string; calls(): number; bodies(): readonly string[]; stop(): Promise<void>;
 }> {
@@ -588,11 +760,25 @@ async function startProviderDouble(
       const body = Buffer.concat(chunks).toString("utf8");
       bodies.push(body);
       const askedModel = requestedModel(body);
+      let contractId: string | null = null;
+      try { contractId = readFramedMaterial(wirePacket(body)).contractId; } catch { /* not a framed request */ }
+      // The new grading: a comparing judge's vote and a point's investigation, by the request's contract.
+      const gradingContent = contractId === COMPARING_JUDGE_CONTRACT_ID
+        ? stubComparingJudgeVote(newGrading.vote(answersShownIn(body)))
+        : contractId === POINT_INVESTIGATION_CONTRACT_ID ? stubPointInvestigation(newGrading.investigation) : null;
+      if (gradingContent !== null) {
+        calls += 1;
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+          id: `new-grading-${calls}`, model: askedModel, choices: [{ message: { content: gradingContent } }]
+        }));
+        return;
+      }
       if (storyAnswers !== undefined) {
-        let contractId: string | null = null;
-        try { contractId = readFramedMaterial(wirePacket(body)).contractId; } catch { /* not a framed story request */ }
+        // A debate on the new grading tells its story with the v4 contracts: the same answers in the v4 forms.
         const storyContent = contractId === STORYTELLER_CONTRACT_ID ? storyAnswers.storyteller
-          : contractId === STORY_CHECKER_CONTRACT_ID ? storyAnswers.checker : null;
+          : contractId === STORY_CHECKER_CONTRACT_ID ? storyAnswers.checker
+            : contractId === STORYTELLER_V4_CONTRACT_ID ? storyV4Of(storyAnswers.storyteller)
+              : contractId === STORY_CHECKER_V4_CONTRACT_ID ? storyCheckerV4Of(storyAnswers.checker) : null;
         if (storyContent !== null) {
           calls += 1;
           response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
@@ -633,10 +819,12 @@ async function startProviderDouble(
             .end(JSON.stringify({ error: "test-layer panel transport failure" }));
           return;
         }
+        const panelContent = typeof panelAssessment === "string" ? panelAssessment
+          : panelAssessment(readFramedMaterial(wirePacket(body)).fields.find((field) => field.name === "statement")?.content ?? "");
         response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
           id: `panel-assess-${calls}`,
           model: askedModel,
-          choices: [{ message: { content: panelAssessment } }]
+          choices: [{ message: { content: panelContent } }]
         }));
         return;
       }
@@ -709,27 +897,36 @@ async function executeResil01Scenario(input: {
   readonly settings?: Partial<WalkingSkeletonSettings>;
   /** Engine money rule, Task M3: every request each maker's gateway is handed, before the seam. */
   readonly observe?: (maker: "primary" | "secondary", request: ProviderCallRequest) => void;
+  /** How both makers answer a panel member's call (the default member's assessment unless a test chooses). */
+  readonly panel?: PanelAnswer;
+  /** `OLDER_GRADING`: admitted without the new grading's receipt members (a test about that grading itself). */
+  readonly grading?: OlderGrading;
+  /** How each maker's double answers the new grading's calls (its comparing judge's vote above all). */
+  readonly primaryGrading?: NewGradingAnswers;
+  readonly secondaryGrading?: NewGradingAnswers;
 }) {
-  const primary = await startProviderDouble(input.primary);
-  const secondary = await startProviderDouble(input.secondary);
+  const primary = await startProviderDouble(input.primary, input.panel, 0, undefined, input.primaryGrading);
+  const secondary = await startProviderDouble(input.secondary, input.panel, 0, undefined, input.secondaryGrading);
   const observed = (maker: "primary" | "secondary", gateway: ProviderGateway): ProviderGateway => input.observe === undefined
     ? gateway
     : { call: (request) => { input.observe!(maker, request); return gateway.call(request); } };
   try {
     const question = `${input.label}-${digitsOnlyId()}`;
-    const runId = input.envelopeBasis === undefined
-      ? await createRun(question, 100, 2, input.depth ?? 1)
-      : await createRun(question, 100, 2, input.depth ?? 1, `asker:${question}`, input.envelopeBasis);
+    const depth = input.depth ?? 1;
+    const runId = await createRun(question, 100, 2, depth, `asker:${question}`,
+      input.envelopeBasis ?? fixtureReceipt(100, 2, Math.min(depth, 5), input.grading === OLDER_GRADING ? OLDER_GRADING : "NEW"));
     const workItemId = await new WorkItemRepository(database.pool).enqueue({
       runId, batteryRowId: "Q1", nodeSet: [], commandKey: `${input.label}:${runId}`
     });
     await input.beforeExecute?.({ runId, workItemId });
     const runRepository = new RunRepository(database.pool);
     const runner = new WalkingSkeletonRunner(runnerPool, observed("primary", createPostgresProviderGateway(runnerPool, {
-      endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "Primary test maker",
+      endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "primary-test-maker",
       ...(input.primaryCostEnvelope === undefined ? {} : { buildCostEnvelopeSeam: input.primaryCostEnvelope })
     })), {
       ...runnerSettings(),
+      // The runner's maker is its primary gateway's, as main.ts builds both from one provider target.
+      maker: "primary-test-maker",
       claimMs: 1_204_000,
       runDeathPolicy: { cooldownMs: 600_000, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 2 },
       hiddenNodeScoreThreshold: { value: 0.35, sourceRef: "acceptance:DR-176:V-approved" },
@@ -748,11 +945,11 @@ async function executeResil01Scenario(input: {
       },
       critique: {
         provider: observed("secondary", createPostgresProviderGateway(runnerPool, {
-          endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "Secondary test maker",
+          endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "secondary-test-maker",
           ...(input.secondaryCostEnvelope === undefined ? {} : { buildCostEnvelopeSeam: input.secondaryCostEnvelope })
         })),
         providerRef: "provider:test-layer:secondary",
-        maker: "Secondary test maker"
+        maker: "secondary-test-maker"
       },
       scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" },
       ...input.settings
@@ -2370,7 +2567,7 @@ describe("apps/runner — legal command lifecycle", () => {
         depthParams: { depth: 1 },
         discoveredPanel: [secondaryMember],
         strangerSampleRate: 1,
-        envelopeBasis: fixtureStructuralCeiling(10, 1, 1),
+        envelopeBasis: fixtureReceipt(10, 1, 1),
         registerVersion: 1,
         batteryVersion: "s00",
         batteryRows
@@ -2384,15 +2581,15 @@ describe("apps/runner — legal command lifecycle", () => {
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
         endpoint: absentPrimary.endpoint,
         model: "test-layer/primary-model",
-        maker: "Primary test maker"
+        maker: "primary-test-maker"
       }), {
         ...runnerSettings(),
-        maker: "Primary test maker",
+        maker: "primary-test-maker",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
             endpoint: healthySecondary.endpoint,
             model: "test-layer/secondary-model",
-            maker: "Secondary test maker"
+            maker: "secondary-test-maker"
           }),
           providerRef: secondaryMember.provider_ref,
           maker: secondaryMember.maker
@@ -2551,18 +2748,18 @@ describe("apps/runner — legal command lifecycle", () => {
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
         endpoint: primary.endpoint,
         model: "test-layer/primary-model",
-        maker: "Primary test maker"
+        maker: "primary-test-maker"
       }), {
         ...runnerSettings(),
-        maker: "Primary test maker",
+        maker: "primary-test-maker",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
             endpoint: secondary.endpoint,
             model: "test-layer/secondary-model",
-            maker: "Secondary test maker"
+            maker: "secondary-test-maker"
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Secondary test maker"
+          maker: "secondary-test-maker"
         },
         scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" }
       });
@@ -2616,6 +2813,8 @@ describe("apps/runner — legal command lifecycle", () => {
     // provider-order rule (a tied first root satisfies both), and the lawful
     // lexicographic tiebreak makes the winner depend on which random UUID sorts
     // first. Both defects were live in the r2 version of this fixture.
+    // On the new grading a point's score is the other maker's grade, so each panel member mirrors the point's own
+    // judgement (MIRROR_PANEL): the roots' judgements still set their strengths.
     const WEAK_FIRST_CONFIGURED_ROOT = 0.3;
     const STRONG_SECOND_CONFIGURED_ROOT = 0.9;
     const primary = await startProviderDouble(
@@ -2623,14 +2822,16 @@ describe("apps/runner — legal command lifecycle", () => {
         judgementDouble("Primary maker position 1", WEAK_FIRST_CONFIGURED_ROOT),
         ...Array.from({ length: 7 }, (_, index) => judgementDouble(`Primary maker position ${index + 2}`)),
         ...Array.from({ length: 8 }, (_, index) => reviewDouble("agree", `Primary review ${index + 1}`))
-      ]
+      ],
+      MIRROR_PANEL
     );
     const secondary = await startProviderDouble(
       [
         judgementDouble("Secondary maker position 1", STRONG_SECOND_CONFIGURED_ROOT),
         ...Array.from({ length: 7 }, (_, index) => judgementDouble(`Secondary maker position ${index + 2}`)),
         ...Array.from({ length: 8 }, (_, index) => reviewDouble("dispute", `Secondary review ${index + 1}`))
-      ]
+      ],
+      MIRROR_PANEL
     );
     try {
       // Sixteen authored calls plus one cross-maker review per authored node
@@ -2651,19 +2852,20 @@ describe("apps/runner — legal command lifecycle", () => {
       const primaryGateway = createPostgresProviderGateway(runnerPool, {
         endpoint: primary.endpoint,
         model: "test-layer/primary-model",
-        maker: "Primary test maker"
+        maker: "primary-test-maker"
       });
       const secondaryGateway = createPostgresProviderGateway(runnerPool, {
         endpoint: secondary.endpoint,
         model: "test-layer/secondary-model",
-        maker: "Secondary test maker"
+        maker: "secondary-test-maker"
       });
       const runner = new WalkingSkeletonRunner(runnerPool, primaryGateway, {
         ...runnerSettings(),
+        maker: "primary-test-maker",
         critique: {
           provider: secondaryGateway,
           providerRef: "provider:test-layer:secondary",
-          maker: "Secondary test maker"
+          maker: "secondary-test-maker"
         },
         scoringOperator: {
           deploymentRowValue: "accumulate",
@@ -2772,9 +2974,12 @@ describe("apps/runner — legal command lifecycle", () => {
       // T10 (codex r1 B2, corrected per codex r2 B1): the record carries the LIVE
       // rule AND its subject is the STRICTLY strongest root, read from the run's
       // own node_strength_record. Roots are ordered by creation, so the first row
-      // is the FIRST-CONFIGURED maker's root.
+      // is the FIRST-CONFIGURED maker's root. On the new grading the live rule is
+      // the comparing judges', and the envelope this fixture exhausts leaves no
+      // judge asked (the doubles' call counts above), so no vote counts and the
+      // honest final strength decides, as that rule says.
       expect(unservedRecord).toMatchObject({
-        served_root_rule: "max-propagated-strength-lexicographic-tiebreak"
+        served_root_rule: SERVED_ROOT_SELECTION_RULE_JUDGES
       });
       const rootStrengthRows = await database.pool.query<{ node_id: string; strength: string }>(
         `SELECT strength.node_id, strength.strength::text
@@ -2854,27 +3059,27 @@ describe("apps/runner — legal command lifecycle", () => {
         commandKey: "runner-test:grok-01-three-maker-review-rotation"
       });
       const gatewayA = createPostgresProviderGateway(runnerPool, {
-        endpoint: makerA.endpoint, model: "test-layer/rotation-a", maker: "Rotation maker A"
+        endpoint: makerA.endpoint, model: "test-layer/rotation-a", maker: "rotation-maker-a"
       });
       const gatewayB = createPostgresProviderGateway(runnerPool, {
-        endpoint: makerB.endpoint, model: "test-layer/rotation-b", maker: "Rotation maker B"
+        endpoint: makerB.endpoint, model: "test-layer/rotation-b", maker: "rotation-maker-b"
       });
       const gatewayC = createPostgresProviderGateway(runnerPool, {
-        endpoint: makerC.endpoint, model: "test-layer/rotation-c", maker: "Rotation maker C"
+        endpoint: makerC.endpoint, model: "test-layer/rotation-c", maker: "rotation-maker-c"
       });
       const runner = new WalkingSkeletonRunner(runnerPool, gatewayA, {
         ...runnerSettings(),
           providerRef: "provider:test-layer",
-        maker: "Rotation maker A",
+        maker: "rotation-maker-a",
         critique: {
           provider: gatewayB,
           providerRef: "provider:test-layer:secondary",
-          maker: "Rotation maker B"
+          maker: "rotation-maker-b"
         },
         additionalMakers: [{
           provider: gatewayC,
           providerRef: "provider:test-layer:third",
-          maker: "Rotation maker C"
+          maker: "rotation-maker-c"
         }],
         scoringOperator: {
           deploymentRowValue: "accumulate",
@@ -2898,7 +3103,7 @@ describe("apps/runner — legal command lifecycle", () => {
       // author's first review goes to the maker after it round the circle; each later one moves on from the latest
       // PERSISTED reviewer, which with three makers alternates the other two. A runner that ignored the latest
       // reviewer would give every author its first pick five times.
-      const makers = ["Rotation maker A", "Rotation maker B", "Rotation maker C"] as const;
+      const makers = ["rotation-maker-a", "rotation-maker-b", "rotation-maker-c"] as const;
       const circle = reviewerTurnOrder(runId, makers);
       expect([...circle].sort()).toEqual([...makers]);
       for (const author of makers) {
@@ -2935,17 +3140,18 @@ describe("apps/runner — legal command lifecycle", () => {
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
         endpoint: primary.endpoint,
         model: "test-layer/primary-model",
-        maker: "Primary test maker"
+        maker: "primary-test-maker"
       }), {
         ...runnerSettings(),
+        maker: "primary-test-maker",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
             endpoint: secondary.endpoint,
             model: "test-layer/secondary-model",
-            maker: "Secondary test maker"
+            maker: "secondary-test-maker"
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Secondary test maker"
+          maker: "secondary-test-maker"
         },
         scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" }
       });
@@ -3015,9 +3221,10 @@ describe("apps/runner — legal command lifecycle", () => {
         }
       });
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "Primary test maker"
+        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "primary-test-maker"
       }), {
         ...runnerSettings(),
+        maker: "primary-test-maker",
         claimMs: 1_204_000,
         runDeathPolicy: { cooldownMs: 600_000, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 2 },
         hiddenNodeScoreThreshold: { value: 0.35, sourceRef: "acceptance:DR-176:V-approved" },
@@ -3028,10 +3235,10 @@ describe("apps/runner — legal command lifecycle", () => {
         },
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "Secondary test maker"
+            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "secondary-test-maker"
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Secondary test maker"
+          maker: "secondary-test-maker"
         },
         scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" }
       });
@@ -3185,21 +3392,33 @@ describe("apps/runner — legal command lifecycle", () => {
         "SELECT count(*)::text AS count FROM core.node WHERE run_id=$1", [runId]
       );
       expect(storedNodes.rows[0]?.count).toBe("8");
-      const storedSnapshot = await new GraphRepository(database.pool).materialiseSnapshot(runId);
-      const targetNodeIds = [...new Set(storedSnapshot.arrows
+      // The served number is the judged standing's propagation over the graph the new grading serves from: the stored
+      // graph under engine 2's link rules (a disputed point at the disputed weight), seeded with the reviewed points.
+      // `newGradingServeGraph` applies those rules with the code's own `engineLinkedGraph`, so this check proves the
+      // runner serves from that graph, not the rules' values; the number worked by hand below pins those.
+      const servedGraph = await newGradingServeGraph(runId, await new GraphRepository(database.pool).materialiseSnapshot(runId));
+      const targetNodeIds = [...new Set(servedGraph.snapshot.arrows
         .filter((arrow) => arrow.targetKind === "NODE")
         .map((arrow) => arrow.targetNodeId!))];
-      const reviewedNodeIds = await new JudgementRepository(database.pool).readReviewedNodeIds(runId);
       const judged = evaluate(projectJudgedStanding({
-        ...storedSnapshot,
+        ...servedGraph.snapshot,
         operatorResolutions: targetNodeIds.map((parentNodeId) => ({
           parentNodeId, operator: "accumulate" as const, suppliedBy: "deployment" as const
         }))
-      }, reviewedNodeIds).snapshot);
+      }, servedGraph.reviewedNodeIds).snapshot);
       const servedNode = answer?.nodes.find((node) => node.node_id !== hiddenNodeId && node.final_strength !== null);
       expect(servedNode?.final_strength?.value).toBe(
         judged.strengths.find((row) => row.nodeId === servedNode?.node_id)?.strength
       );
+      // One number worked by hand, independent of the code above. Every point here is graded by the default panel member:
+      // clarity 1 and the six other measures 0, each weighted 0.142857, so its grade is 0.142857. The secondary disputed
+      // every primary point, and a disputed point counts at the disputed weight 0.7. A primary leaf (no arrow into it)
+      // keeps its own strength, so it serves at 0.142857 x 0.7.
+      const primaryLeaf = answer?.nodes.find((node) => node.maker_lineage?.maker === "primary-test-maker"
+        && node.final_strength !== null
+        && !servedGraph.snapshot.arrows.some((arrow) => arrow.targetKind === "NODE" && arrow.targetNodeId === node.node_id));
+      expect(primaryLeaf).toBeDefined();
+      expect(primaryLeaf?.final_strength?.value).toBeCloseTo(0.142857 * 0.7, 12);
     } finally {
       await secondary.stop();
       await primary.stop();
@@ -3254,7 +3473,11 @@ describe("apps/runner — legal command lifecycle", () => {
     ]);
     try {
       const question = `t06-cannot-assess-class-h-${digitsOnlyId()}`;
-      const runId = await createRun(question, 40, 2, 1);
+      // The older grading's own rule: a cannot-assess review hides the point. The new grading has the point investigated by
+      // a maker that is neither its author nor its reviewer; in this two-maker debate there is none, so the investigation
+      // is skipped and the point stands at a reduced weight (UNASSESSED-AT-REDUCED-WEIGHT): no HIDDEN-UNJUDGEABLE, and
+      // nothing left set aside for the catch-up lane to read.
+      const runId = await createRun(question, 40, 2, 1, `asker:${question}`, fixtureReceipt(40, 2, 1, OLDER_GRADING));
       const workItemId = await new WorkItemRepository(database.pool).enqueue({
         runId, batteryRowId: "Q1", nodeSet: [], commandKey: `t06-cannot-assess-class-h:${runId}`
       });
@@ -3262,9 +3485,10 @@ describe("apps/runner — legal command lifecycle", () => {
       const scoringOperator = { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" } as const;
       const settings = runnerSettings();
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "Primary test maker"
+        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "primary-test-maker"
       }), {
         ...settings,
+        maker: "primary-test-maker",
         claimMs: 1_204_000,
         runDeathPolicy: { cooldownMs: 600_000, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 2 },
         hiddenNodeScoreThreshold: { value: 0.35, sourceRef: "acceptance:DR-176:V-approved" },
@@ -3283,10 +3507,10 @@ describe("apps/runner — legal command lifecycle", () => {
         },
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "Secondary test maker"
+            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "secondary-test-maker"
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Secondary test maker"
+          maker: "secondary-test-maker"
         },
         scoringOperator
       });
@@ -3523,6 +3747,11 @@ describe("apps/runner — legal command lifecycle", () => {
   it("T6/J14 discloses the cannot-assess class-D route, served and counted, with the review outcome as its reason", async () => {
     const scenario = await executeResil01Scenario({
       label: "t06-cannot-assess-class-d",
+      // The older grading's own rule: a cannot-assess review leaves the node to stand on its judged arguments. The new
+      // grading has it investigated by a maker that is neither its author nor its reviewer; in this two-maker debate there
+      // is none, so the investigation is skipped and the node stands at a reduced weight (UNASSESSED-AT-REDUCED-WEIGHT),
+      // never as DERIVED-STANDING-UNREVIEWED.
+      grading: OLDER_GRADING,
       primary: [
         ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary D position ${index + 1}`)),
         ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary D review ${index + 1}`)),
@@ -3688,16 +3917,19 @@ describe("apps/runner — legal command lifecycle", () => {
    * `edges: authoredNode.sourcedEdges` on the review call, and the runner's
    * `recordEdgeMeasurements` writeback. Removing either turns this RED.
    *
-   * Every node is scored at fidelity 0.5, so every tau is 0.5 and the σ oracle
-   * below is the same arithmetic as the constructed run in
-   * `t05-measured-edges-database.test.ts` — 0.5 attack bearing and 0.25 support
-   * bearing over tau-0.5 leaves, i.e. σ(0.5, 0.25, 0.125) = 0.4375 for a root
-   * carrying one measured attack and one measured support from leaves.
+   * Every node is scored by the same judgement (fidelity 0.5, the fixture's
+   * other measures as `judgementDouble` gives them), and on the new grading each
+   * panel member mirrors it (MIRROR_PANEL), so every point's honest score, its
+   * tau, is that judgement's grade: (0.5 + 0.72 x 4 + 1 + 0.72) x 0.142857 =
+   * 0.7285707 (asserted below). The σ oracle reads the run's own taus and the
+   * scripted bearings, 0.5 attack and 0.25 support, as the constructed run in
+   * `t05-measured-edges-database.test.ts` does.
    */
   it("T5 the production runner writes the reviewer's magnitudes and the graph goes numerically live", async () => {
     const bearings = { support: 0.25, attack: 0.5 } as const;
     const scenario = await executeResil01Scenario({
       label: "t05-production-seam",
+      panel: MIRROR_PANEL,
       primary: [
         ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary T5 position ${index + 1}`, 0.5)),
         ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary T5 review ${index + 1}`, bearings)),
@@ -3764,6 +3996,9 @@ describe("apps/runner — legal command lifecycle", () => {
       propagated.strengths.find((record) => record.nodeId === nodeId)!.strength;
     const tauOf = (nodeId: string): number =>
       scenario.snapshot.nodes.find((candidate) => candidate.nodeId === nodeId)!.baseStrength!;
+    const taus = new Set(scenario.snapshot.nodes.map((node) => node.baseStrength));
+    expect(taus.size).toBe(1);
+    expect([...taus][0]).toBeCloseTo(0.7285707, 12);
 
     // A parent all of whose measured incoming arrows come from LEAVES: its
     // children's values are their own taus, so σ can be recomputed by hand.
@@ -3848,24 +4083,34 @@ describe("apps/runner — legal command lifecycle", () => {
   });
 
   it("RESIL-01 rev2 R2 keeps a healthy tau-0.30 graph servable and makes class L presentation-only", async () => {
+    // On the new grading a point's score is the other maker's grade, so each panel member mirrors the point's own
+    // judgement (MIRROR_PANEL). Every judgement flags a serious fatal flaw, so every point grades at the engine row's
+    // fatal cap, 0.3 (a fidelity of 0.30 alone would be raised to the fidelity floor, 0.5); the secondary's disputes
+    // lower the primary's points further, to 0.3 x 0.7.
+    const fatalCap = NEW_GRADING_ENGINE.scoring.fatalCap.to;
     const scenario = await executeResil01Scenario({
       label: "resil01-r2-tau-030",
+      panel: MIRROR_PANEL,
       primary: [
-        ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary low position ${index + 1}`, 0.30)),
+        ...Array.from({ length: 4 }, (_, index) => fatallyFlaggedJudgementDouble(`Primary low position ${index + 1}`)),
         ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary low review ${index + 1}`)),
         resil01Composition,
         evaluatorSatisfied()
       ],
       secondary: [
-        ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Secondary low position ${index + 1}`, 0.30)),
+        ...Array.from({ length: 4 }, (_, index) => fatallyFlaggedJudgementDouble(`Secondary low position ${index + 1}`)),
         ...Array.from({ length: 4 }, (_, index) => reviewDouble("dispute", `Secondary low review ${index + 1}`))
       ]
     });
 
     expect(scenario.error).toBeNull();
     expect(scenario.result?.kind).toBe("COMPLETED");
+    expect(honestGradeOf(fatallyFlaggedJudgementDouble("Primary low position 1"))).toBe(fatalCap);
     const lowRecords = scenario.answer?.condition_mark_records.filter((record) => record.mark === "HIDDEN-LOW-SCORE") ?? [];
     expect(lowRecords.length).toBeGreaterThan(0);
+    // The low scores are the judgements' own: the secondary's points at the cap, the disputed primary's below it.
+    expect(lowRecords.some((record) => record.hidden_strength === fatalCap)).toBe(true);
+    expect(lowRecords.every((record) => record.hidden_strength !== null && record.hidden_strength <= fatalCap)).toBe(true);
     expect(lowRecords.every((record) => record.excluded_from_served_number === false)).toBe(true);
     expect(scenario.answer?.nodes.some((node) => node.final_strength !== null)).toBe(true);
     if (scenario.answer === null) throw new Error("TEST_EXPECTED_REAL_ANSWER_PROJECTION");
@@ -3875,18 +4120,27 @@ describe("apps/runner — legal command lifecycle", () => {
   });
 
   it("RESIL-01 rev2 R2 keeps a hidden low-scoring attack in the served-number evaluation", async () => {
+    // On the new grading a point's score is the other maker's grade, so each panel member mirrors the point's own
+    // judgement (MIRROR_PANEL). The low attack's judgement flags a serious fatal flaw, so its grade is the engine row's
+    // fatal cap (0.3), under the ruled hidden-node threshold. The primary's reviews of the secondary's points measure
+    // every link they offer (a bearing of 0.5 either way), so the low attack's link into the served root carries weight:
+    // with an UNKNOWN magnitude it would add nothing, and the served number could not show the node is in it.
+    const lowAttack = fatallyFlaggedJudgementDouble("Low scoring attack");
+    const lowAttackGrade = honestGradeOf(lowAttack);
+    expect(lowAttackGrade).toBe(NEW_GRADING_ENGINE.scoring.fatalCap.to);
     const scenario = await executeResil01Scenario({
       label: "resil01-r2-low-attack",
+      panel: MIRROR_PANEL,
       primary: [
         ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary attack-control ${index + 1}`)),
-        ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary attack review ${index + 1}`)),
+        ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary attack review ${index + 1}`, { support: 0.5, attack: 0.5 })),
         resil01Composition,
         evaluatorSatisfied()
       ],
       secondary: [
         judgementDouble("Secondary attack-control root"),
         judgementDouble("Healthy support"),
-        judgementDouble("Low scoring attack", 0.30),
+        lowAttack,
         judgementDouble("Healthy cross-root response"),
         ...Array.from({ length: 4 }, (_, index) => reviewDouble("dispute", `Secondary attack review ${index + 1}`))
       ]
@@ -3895,28 +4149,51 @@ describe("apps/runner — legal command lifecycle", () => {
     expect(scenario.error).toBeNull();
     expect(scenario.result?.kind).toBe("COMPLETED");
     const lowRecord = scenario.answer?.condition_mark_records.find((record) =>
-      record.mark === "HIDDEN-LOW-SCORE" && record.hidden_strength === 0.30
+      record.mark === "HIDDEN-LOW-SCORE" && record.hidden_strength === lowAttackGrade
     );
     expect(lowRecord).toMatchObject({ excluded_from_served_number: false });
     const selection = scenario.answer?.condition_mark_records.find((record) => record.mark === "UNSERVED-MAKER-POSITION");
     const servedNodeId = selection?.subject_ref;
     if (servedNodeId === undefined) throw new Error("TEST_EXPECTED_SERVED_ROOT");
-    const targetNodeIds = [...new Set(scenario.snapshot.arrows
-      .filter((arrow) => arrow.targetKind === "NODE")
-      .map((arrow) => arrow.targetNodeId!))];
-    const full = evaluate({
-      ...scenario.snapshot,
-      operatorResolutions: targetNodeIds.map((parentNodeId) => ({
-        parentNodeId, operator: "accumulate" as const, suppliedBy: "deployment" as const
-      }))
+    const lowNodeId = lowRecord?.subject_ref;
+    if (lowNodeId === undefined) throw new Error("TEST_EXPECTED_LOW_RECORD");
+    // The runner stored the low attack's link into the served root with the reviewer's measured magnitude.
+    expect(scenario.snapshot.arrows.filter((arrow) => arrow.sourceNodeId === lowNodeId)
+      .map((arrow) => [arrow.targetNodeId, arrow.polarity, arrow.magnitudeStatus])).toEqual([[servedNodeId, "attack", "MEASURED"]]);
+    // The whole graph the new grading serves from (engine 2's link rules over the stored graph), with and without the
+    // low attack. The number the runner served is the one WITH it, and it differs from the one without it.
+    const servedGraph = await newGradingServeGraph(scenario.runId, scenario.snapshot);
+    const propagate = (graph: typeof servedGraph.snapshot) => evaluate({
+      ...graph,
+      operatorResolutions: [...new Set(graph.arrows.filter((arrow) => arrow.targetKind === "NODE").map((arrow) => arrow.targetNodeId!))]
+        .map((parentNodeId) => ({ parentNodeId, operator: "accumulate" as const, suppliedBy: "deployment" as const }))
+    }).strengths.find((row) => row.nodeId === servedNodeId)?.strength;
+    const keptArrows = servedGraph.snapshot.arrows.filter((arrow) => arrow.sourceNodeId !== lowNodeId && arrow.targetNodeId !== lowNodeId);
+    const keptArrowIds = new Set(keptArrows.map((arrow) => arrow.arrowId));
+    const withLowAttack = propagate(servedGraph.snapshot);
+    const withoutLowAttack = propagate({
+      ...servedGraph.snapshot,
+      nodes: servedGraph.snapshot.nodes.filter((node) => node.nodeId !== lowNodeId),
+      arrows: keptArrows,
+      arrowOrder: servedGraph.snapshot.arrowOrder.filter((arrowId) => keptArrowIds.has(arrowId))
     });
-    expect(scenario.answer?.nodes.find((node) => node.node_id === servedNodeId)?.final_strength?.value)
-      .toBe(full.strengths.find((row) => row.nodeId === servedNodeId)?.strength);
+    const served = scenario.answer?.nodes.find((node) => node.node_id === servedNodeId)?.final_strength?.value;
+    expect(served).toBe(withLowAttack);
+    expect(withoutLowAttack).toBeDefined();
+    expect(served).not.toBe(withoutLowAttack);
   });
 
   it("RESIL-01 rev2 H6 classifies the exact <= 0.35 runner boundary as presentation-only class L", async () => {
+    // On the new grading a point's score is the other maker's grade, so each panel member mirrors the point's own
+    // judgement (MIRROR_PANEL). A 0.35 fidelity is under the engine row's fidelity floor, so the grade is the floor's
+    // value; the secondary disputes every primary point, and a disputed point counts at the disputed weight: floor x
+    // weight is the threshold exactly.
+    const boundary = NEW_GRADING_ENGINE.scoring.fidelityFloor.to * NEW_GRADING_ENGINE.scoring.disputedWeight;
+    expect(honestGradeOf(judgementDouble("Primary boundary 1", 0.35))).toBe(NEW_GRADING_ENGINE.scoring.fidelityFloor.to);
+    expect(boundary).toBe(0.35);
     const scenario = await executeResil01Scenario({
       label: "resil01-h6-boundary",
+      panel: MIRROR_PANEL,
       primary: [
         ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary boundary ${index + 1}`, 0.35)),
         ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary boundary review ${index + 1}`)),
@@ -4137,18 +4414,18 @@ describe("apps/runner — legal command lifecycle", () => {
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
         endpoint: primary.endpoint,
         model: "test-layer/primary-model",
-        maker: "Recorded shared maker"
+        maker: "recorded-shared-maker"
       }), {
         ...runnerSettings(),
-        maker: "Declared primary maker",
+        maker: "declared-primary-maker",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
             endpoint: secondary.endpoint,
             model: "test-layer/secondary-model",
-            maker: "Recorded shared maker"
+            maker: "recorded-shared-maker"
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Declared secondary maker"
+          maker: "declared-secondary-maker"
         },
         scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" }
       });
@@ -4321,31 +4598,34 @@ describe("apps/runner — legal command lifecycle", () => {
       // Same envelope shape as the three-maker rotation fixture above: the run reaches
       // its envelope terminal and serves without a composer leg. The root A authors is
       // judged FIRST, so its panel receipt is persisted long before that terminal.
-      const runId = await createRun("t3-repeated-family-and-partial", 90, 3, 1);
+      // The older grading's own rule: the panel's taus are selected by weight, so the family discount decides the
+      // selection (the new grading scores a point by the median of the other makers' grades and only records the weights).
+      const runId = await createRun("t3-repeated-family-and-partial", 90, 3, 1, "asker:t3-repeated-family-and-partial",
+        fixtureReceipt(90, 3, 1, OLDER_GRADING));
       const workItemId = await new WorkItemRepository(database.pool).enqueue({
         runId, batteryRowId: "Q1", nodeSet: [],
         commandKey: "runner-test:t3-repeated-family-and-partial"
       });
       const settings = runnerSettings();
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: makerA.endpoint, model: "test-layer/family-a", maker: "Family maker A"
+        endpoint: makerA.endpoint, model: "test-layer/family-a", maker: "family-maker-a"
       }), {
         ...settings,
         providerRef: "provider:test-layer",
-        maker: "Family maker A",
+        maker: "family-maker-a",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerB.endpoint, model: "test-layer/family-b", maker: "Family maker B"
+            endpoint: makerB.endpoint, model: "test-layer/family-b", maker: "family-maker-b"
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Family maker B"
+          maker: "family-maker-b"
         },
         additionalMakers: [{
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerC.endpoint, model: "test-layer/family-c", maker: "Family maker C"
+            endpoint: makerC.endpoint, model: "test-layer/family-c", maker: "family-maker-c"
           }),
           providerRef: "provider:test-layer:third",
-          maker: "Family maker C"
+          maker: "family-maker-c"
         }],
         panelPolicy: {
           ...settings.panelPolicy!,
@@ -4400,8 +4680,8 @@ describe("apps/runner — legal command lifecycle", () => {
       // author's own refused seat — author != judge is enforced on THIS node, not
       // merely in the abstract.
       expect(row.disagreement.panel.notes).toEqual(expect.arrayContaining([
-        expect.objectContaining({ memberRole: "Family maker C", failureKind: "PARSE_FAILURE" }),
-        expect.objectContaining({ memberRole: "Family maker A", failureKind: "PRODUCER_GRADING_FORBIDDEN" })
+        expect.objectContaining({ memberRole: "family-maker-c", failureKind: "PARSE_FAILURE" }),
+        expect.objectContaining({ memberRole: "family-maker-a", failureKind: "PRODUCER_GRADING_FORBIDDEN" })
       ]));
       expect(row.disagreement.panel.notes).toHaveLength(2);
 
@@ -4433,7 +4713,7 @@ describe("apps/runner — legal command lifecycle", () => {
         .find((record) => record.mark === "PANEL-PARTIAL");
       expect(partialRecord).toMatchObject({ scope: "node" });
       expect(partialRecord?.affected_node_ids ?? []).not.toHaveLength(0);
-      expect(partialRecord?.reason).toContain("Family maker C");
+      expect(partialRecord?.reason).toContain("family-maker-c");
     } finally {
       await makerC.stop();
       await makerB.stop();
@@ -4460,11 +4740,12 @@ describe("apps/runner — legal command lifecycle", () => {
   });
 
   it("claims, judges through the HTTP gateway, propagates, serves, and settles", async () => {
+    const judged = JSON.stringify({ statement: "A provisional answer.", way_of_knowing: "REASONING",
+      locator: null, restatement_text: "A provisional answer.", restatement_status: "PASS", value_laden: false,
+      steelman: { summary: "A provisional answer.", fidelity: 0.72 }, critic: { summary: "Plausible counter.", counterargumentStrength: 0.28, basis: "PLAUSIBLE_COUNTER" },
+      evidence: { quality: 0.72, relevance: 0.72 }, context: { fit: 0.72, ambiguityFlags: [] }, fallacy: { severity: 0.28, fatalFlags: [] } });
     const provider = await startProviderDouble([
-      JSON.stringify({ statement: "A provisional answer.", way_of_knowing: "REASONING",
-        locator: null, restatement_text: "A provisional answer.", restatement_status: "PASS", value_laden: false,
-        steelman: { summary: "A provisional answer.", fidelity: 0.72 }, critic: { summary: "Plausible counter.", counterargumentStrength: 0.28, basis: "PLAUSIBLE_COUNTER" },
-        evidence: { quality: 0.72, relevance: 0.72 }, context: { fit: 0.72, ambiguityFlags: [] }, fallacy: { severity: 0.28, fatalFlags: [] } }),
+      judged,
       JSON.stringify({ segments: [
         { segment_id: "segment:verdict", text: "A provisional answer.", node_refs: ["primary"], served_number_refs: ["number:final-strength"] },
         { segment_id: "segment:research", text: "Check an independent source.", node_refs: [], served_number_refs: [] }
@@ -4496,25 +4777,30 @@ describe("apps/runner — legal command lifecycle", () => {
         base_kind: "base-probability", final_kind: "propagated-probability",
         base_producer: "judgement:test-layer", final_producer: "propagation:test-layer" });
       expect(row.rows[0]?.walked_reduced_judgement_ref).toBe(row.rows[0]?.reduced_judgement_id);
+      // The new grading records its honest score beside it: one voice, the author's (no other maker graded the point),
+      // its grade the seven measures at the engine row's weights, uncapped.
+      const authorGrade = honestGradeOf(judged);
       expect(row.rows[0]?.disagreement).toEqual({
         kind: "NOT_MEASURED",
         reason: "SINGLE_JUDGE_WALKING_SKELETON",
         predicateRef: null,
         observationRef: null,
         certaintyEffect: "UNCHANGED",
-        abstention: false
+        abstention: false,
+        honest: {
+          voices: [{ memberRole: "test-layer", grade: authorGrade, weighted: authorGrade, caps: [] }],
+          median: authorGrade,
+          source: "AUTHOR_LAST_RESORT"
+        }
       });
       if (result.kind !== "COMPLETED") throw new Error("TEST_EXPECTED_COMPLETION");
       const projection = await new ServeRepository(database.pool).readAnswerProjection(result.answerId, "asker:happy-path");
-      // F-H-1 / T11 (goal 196-221). This fixture is agentCount=1, depth=1: ONE maker, so one
-      // servable root and no runner-up to measure a margin against; ONE judge, so the winning
-      // root's panel dispersion is NULL. Both limbs of the label basis are therefore ABSENT
-      // (receipt: basisAbsence ["MARGIN","DISAGREEMENT"], candidateCount 1), which is rung 0 of
-      // the ladder -- CONTESTED with LABEL-BASIS-INCOMPLETE, by design, because a solo voice can
-      // never print SUPPORTED (confirm-item 6). SUPPORTED lives at rung 3 and is UNREACHABLE
-      // here: rung 0 returns first and needs both limbs MEASURED to decline. The retired binary
-      // derivation this once asserted returned SUPPORTED for any usable basis; that property is
-      // still pinned, by `verdict_unavailable: null` on the next line.
+      // This fixture is agentCount=1, depth=1: ONE maker, so one servable answer. On the new grading
+      // the label is the comparing judges' count, and a debate with fewer than two answers is never
+      // judged: no judge sits, the label is at most a close call (CONTESTED), and the answer says no
+      // judge was available (VERDICT-JUDGES-UNAVAILABLE). A solo voice can never print SUPPORTED. The
+      // older grading's ladder (rung 0, LABEL-BASIS-INCOMPLETE) is pinned on that grading by T11 below.
+      // That a label is derived at all is still pinned by `verdict_unavailable: null` on the next line.
       expect(projection).toMatchObject({
         verdict_state: "CONTESTED",
         verdict_unavailable: null,
@@ -4526,8 +4812,8 @@ describe("apps/runner — legal command lifecycle", () => {
         // identical-refs warning describes". Same-identity operation is lawful, and
         // the served answer must now SAY SO, so `DEGRADED-DIVERSITY` joins this list.
         // Its position is measured, not chosen: the chain appends it after the fact
-        // bundle's marks and the runner appends LABEL-BASIS-INCOMPLETE after that.
-        condition_marks: ["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE", "DEGRADED-DIVERSITY", "LABEL-BASIS-INCOMPLETE"]
+        // bundle's marks, which carry the judges' VERDICT-JUDGES-UNAVAILABLE.
+        condition_marks: ["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE", "VERDICT-JUDGES-UNAVAILABLE", "DEGRADED-DIVERSITY"]
       });
       expect(projection?.condition_mark_records).toEqual(expect.arrayContaining([
         expect.objectContaining({
@@ -4810,7 +5096,10 @@ describe("apps/runner — legal command lifecycle", () => {
           // FENCED block, so neither a bare parse of a message nor a
           // `.role === "EVALUATOR"` test can find anything. The selector reads
           // the frame instead, which is what the packet actually is; the
-          // EVALUATOR is identified by its own prompt contract id.
+          // EVALUATOR is identified by its own prompt contract id: on the new
+          // grading, which always tells the length, `serve.evaluator.length.v1`
+          // (v2's instruction and answer form, plus the checker's length
+          // sentence), so the exported text below still leads every attempt.
           //
           // EVERY message is still scanned, never just the first, for the
           // reason the old comment gave: a repair appends a second block, and
@@ -4821,7 +5110,7 @@ describe("apps/runner — legal command lifecycle", () => {
           // round 3 wrapped around it. Every body on this wire passed the
           // gateway's door, so an unframed one is a defect to see, not a row
           // to drop from the selection.
-          return readFramedMaterial(packet).contractId === EVALUATOR_PROMPT_CONTRACT.contractId;
+          return readFramedMaterial(packet).contractId === EVALUATOR_LENGTH_CONTRACT_ID;
         });
 
       /**
@@ -4905,7 +5194,16 @@ describe("apps/runner — legal command lifecycle", () => {
       evaluatorSatisfied()
     ]);
     try {
-      const settings = runnerSettings();
+      // On the new grading the run's receipt carries the length numbers, and every call's bound is sized from them for
+      // its step (`guidedCallBound`): a token ceiling below the step's allowance is raised to it, whoever's bound it
+      // was. So the two roles' sealed token ceilings sit above the allowance's cap here, where only a role's OWN bound
+      // can put them, and each stays distinct from the other and from the judge's.
+      const base = runnerSettings();
+      const settings: typeof base = { ...base, synthesisRolePolicy: {
+        ...base.synthesisRolePolicy,
+        synthesizerBound: { ...base.synthesisRolePolicy.synthesizerBound, tokenCeiling: LENGTH_ALLOWANCE_LIMITS.capTokens + 512 },
+        evaluatorBound: { ...base.synthesisRolePolicy.evaluatorBound, tokenCeiling: LENGTH_ALLOWANCE_LIMITS.capTokens + 768 }
+      } };
       const { runner, evaluatorCalls, synthesizerCalls } = recordingRunner(provider.endpoint, settings);
       const work = await createRunnerWork("synthesis-bounds-at-the-gateway");
       const result = await runner.executeWorkItem(work.workItemId);
@@ -4916,15 +5214,24 @@ describe("apps/runner — legal command lifecycle", () => {
       expect(synthesizerCalls.length).toBeGreaterThanOrEqual(1);
       expect(evaluatorCalls.length).toBeGreaterThanOrEqual(1);
 
+      // Each role's sealed bound, sized for its own step from the receipt's length numbers, which leaves it as it is.
+      const length = (await new BudgetRepository(database.pool).readPinnedBasis(work.runId)).length;
+      if (length === undefined) throw new Error("TEST_EXPECTED_NEW_GRADING_RECEIPT");
+      expect(guidedCallBound(settings.synthesisRolePolicy.synthesizerBound, "answer_writer", length))
+        .toEqual(settings.synthesisRolePolicy.synthesizerBound);
+      expect(guidedCallBound(settings.synthesisRolePolicy.evaluatorBound, "answer_checker", length))
+        .toEqual(settings.synthesisRolePolicy.evaluatorBound);
       for (const [index, call] of synthesizerCalls.entries()) {
         expect(call.bound, `synthesizer attempt ${index}`)
           .toEqual(settings.synthesisRolePolicy.synthesizerBound);
         expect(call.bound, `synthesizer attempt ${index}`).not.toEqual(settings.judgeBound);
+        expect(call.bound, `synthesizer attempt ${index}`).not.toEqual(guidedCallBound(settings.judgeBound, "answer_writer", length));
       }
       for (const [index, call] of evaluatorCalls.entries()) {
         expect(call.bound, `evaluator attempt ${index}`)
           .toEqual(settings.synthesisRolePolicy.evaluatorBound);
         expect(call.bound, `evaluator attempt ${index}`).not.toEqual(settings.judgeBound);
+        expect(call.bound, `evaluator attempt ${index}`).not.toEqual(guidedCallBound(settings.judgeBound, "answer_checker", length));
       }
 
       // The contract hash names the OUTPUT contract (the composition and verdict
@@ -5199,9 +5506,11 @@ describe("apps/runner — legal command lifecycle", () => {
       expect(projection).toMatchObject({
         terminal: "COMPONENTS_ONLY",
         serve_state: "COMPONENTS_ONLY",
+        // The new grading says no comparing judge sat: a one-answer debate is never judged (VERDICT-JUDGES-UNAVAILABLE).
         condition_marks: [
           "SINGLE-LINEAGE",
           "CRITIQUE-UNAVAILABLE",
+          "VERDICT-JUDGES-UNAVAILABLE",
           "SKIPPED-BY-BUDGET",
           "ENVELOPE_EXHAUSTED"
         ],
@@ -5227,6 +5536,7 @@ describe("apps/runner — legal command lifecycle", () => {
       expect(projection?.nodes[0]?.condition_marks).toEqual([
         "SINGLE-LINEAGE",
         "CRITIQUE-UNAVAILABLE",
+        "VERDICT-JUDGES-UNAVAILABLE",
         "SKIPPED-BY-BUDGET",
         "ENVELOPE_EXHAUSTED"
       ]);
@@ -5302,7 +5612,8 @@ describe("apps/runner — legal command lifecycle", () => {
       expect(row.rows[0]).toMatchObject({
         state: "DONE", terminal: "COMPONENTS_ONLY", serve_state: "COMPONENTS_ONLY",
         composed_text_id: null, conformance_record_id: null,
-        condition_marks: ["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE", "DIGEST-CANNOT-EXIST"],
+        // The new grading says no comparing judge sat: a one-answer debate is never judged (VERDICT-JUDGES-UNAVAILABLE).
+        condition_marks: ["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE", "VERDICT-JUDGES-UNAVAILABLE", "DIGEST-CANNOT-EXIST"],
         fact_bundle_id: expect.any(String)
       });
       expect(row.rows[0]?.settled_artifact_ref).toBe(result.kind === "COMPLETED" ? result.answerId : null);
@@ -5316,7 +5627,7 @@ describe("apps/runner — legal command lifecycle", () => {
         verdict_unavailable: { reason_ref: "serve-gate:COMPONENTS_ONLY_DIGEST" },
         confidence_band: null, band_ceiling: null,
         composed_text: [],
-        condition_marks: ["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE", "DIGEST-CANNOT-EXIST"],
+        condition_marks: ["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE", "VERDICT-JUDGES-UNAVAILABLE", "DIGEST-CANNOT-EXIST"],
         conformance_outcome: "NOT_RUN"
       });
       const terminal = await database.pool.query(
@@ -5348,9 +5659,10 @@ describe("apps/runner — legal command lifecycle", () => {
       steelman: { summary: "A compact answer.", fidelity: 0.6 }, critic: { summary: "Plausible counter.", counterargumentStrength: 0.4, basis: "PLAUSIBLE_COUNTER" },
       evidence: { quality: 0.6, relevance: 0.6 }, context: { fit: 0.6, ambiguityFlags: [] }, fallacy: { severity: 0.4, fatalFlags: [] }
     });
+    // The writer's requests: on the new grading, which always tells the length, under `serve.synthesizer.length.v3`.
     const writerDigestIn = (bodies: readonly string[]): { readonly digest: SynthesisDigest; readonly codeLabel: string; readonly material: string } => {
       const material = bodies.map((body) => readFramedMaterial(wirePacket(body)))
-        .find((candidate) => candidate.contractId === SYNTHESIZER_PROMPT_CONTRACT.contractId);
+        .find((candidate) => candidate.contractId === SYNTHESIZER_LENGTH_CONTRACT_ID);
       if (material === undefined) throw new Error("the writer was never called");
       return {
         digest: JSON.parse(framedField(material, "digest")) as SynthesisDigest,
@@ -5429,7 +5741,7 @@ describe("apps/runner — legal command lifecycle", () => {
       // served prose is the model's own clean words, never an edited copy of the
       // first draft: the engine only puts the model's rewrite in its place.
       const writerAttempts = provider.bodies().map((body) => readFramedMaterial(wirePacket(body)))
-        .filter((material) => material.contractId === SYNTHESIZER_PROMPT_CONTRACT.contractId);
+        .filter((material) => material.contractId === SYNTHESIZER_LENGTH_CONTRACT_ID);
       expect(writerAttempts).toHaveLength(2);
       expect(framedField(writerAttempts[1]!, "machine_rejection_code")).toBe("COMPOSED_TEXT_NAMES_A_NODE");
       expect(framedField(writerAttempts[1]!, "machine_rejection_paths")).toBe("segments.0.text");
@@ -5457,7 +5769,7 @@ describe("apps/runner — legal command lifecycle", () => {
       if (result.kind !== "COMPLETED") throw new Error("TEST_EXPECTED_COMPLETION");
       expect(writerDigestIn(personal.bodies()).digest.compressionLevel).toBe(DIGEST_LADDER.compactRung);
       const writerAttempts = personal.bodies().map((body) => readFramedMaterial(wirePacket(body)))
-        .filter((material) => material.contractId === SYNTHESIZER_PROMPT_CONTRACT.contractId);
+        .filter((material) => material.contractId === SYNTHESIZER_LENGTH_CONTRACT_ID);
       expect(writerAttempts).toHaveLength(1);
       const projection = await new ServeRepository(database.pool)
         .readAnswerProjection(result.answerId, "asker:m4 compact trial arm n1 = 120 patients");
@@ -5585,19 +5897,19 @@ describe("a review refused for its content (production runner, plain gateways)",
         runId, batteryRowId: "Q1", nodeSet: [], commandKey: "runner-test:review-refused-shared-allowance"
       });
       const gateway = (endpoint: string, model: string, maker: string) => createPostgresProviderGateway(runnerPool, { endpoint, model, maker });
-      const runner = new WalkingSkeletonRunner(runnerPool, gateway(makerA.endpoint, "test-layer/shared-a", "Shared allowance maker A"), {
+      const runner = new WalkingSkeletonRunner(runnerPool, gateway(makerA.endpoint, "test-layer/shared-a", "shared-allowance-maker-a"), {
         ...runnerSettings(),
         providerRef: "provider:test-layer",
-        maker: "Shared allowance maker A",
+        maker: "shared-allowance-maker-a",
         critique: {
-          provider: gateway(makerB.endpoint, "test-layer/shared-b", "Shared allowance maker B"),
+          provider: gateway(makerB.endpoint, "test-layer/shared-b", "shared-allowance-maker-b"),
           providerRef: "provider:test-layer:secondary",
-          maker: "Shared allowance maker B"
+          maker: "shared-allowance-maker-b"
         },
         additionalMakers: [{
-          provider: gateway(makerC.endpoint, "test-layer/shared-c", "Shared allowance maker C"),
+          provider: gateway(makerC.endpoint, "test-layer/shared-c", "shared-allowance-maker-c"),
           providerRef: "provider:test-layer:third",
-          maker: "Shared allowance maker C"
+          maker: "shared-allowance-maker-c"
         }],
         scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" }
       });
@@ -5774,7 +6086,7 @@ describe("Engine money rule M2 — a stop while arguing never skips the answer (
         evaluatorSatisfied()
       ],
       secondary: [judgementDouble("Secondary M2 attempts position"), reviewDouble("dispute", "never reached")],
-      envelopeBasis: { ...fixtureStructuralCeiling(10, 2, 1), serve_reserve_attempts: 6 }
+      envelopeBasis: { ...fixtureReceipt(10, 2, 1), serve_reserve_attempts: 6 }
     });
 
     expect(scenario.error).toBeNull();
@@ -5923,27 +6235,27 @@ describe("Engine money rule M2 — a stop while arguing never skips the answer (
       });
       const settings = runnerSettings();
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: makerA.endpoint, model: "test-layer/maker-a", maker: "Maker A",
+        endpoint: makerA.endpoint, model: "test-layer/maker-a", maker: "maker-a",
         buildCostEnvelopeSeam: seamA.build
       }), {
         ...settings,
         providerRef: "provider:test-layer",
-        maker: "Maker A",
+        maker: "maker-a",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerB.endpoint, model: "test-layer/maker-b", maker: "Maker B",
+            endpoint: makerB.endpoint, model: "test-layer/maker-b", maker: "maker-b",
             buildCostEnvelopeSeam: seamB.build
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Maker B"
+          maker: "maker-b"
         },
         additionalMakers: [{
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerC.endpoint, model: "test-layer/maker-c", maker: "Maker C",
+            endpoint: makerC.endpoint, model: "test-layer/maker-c", maker: "maker-c",
             buildCostEnvelopeSeam: seamC.build
           }),
           providerRef: "provider:test-layer:third",
-          maker: "Maker C"
+          maker: "maker-c"
         }],
         scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" }
       });
@@ -5974,8 +6286,9 @@ describe("Engine money rule M2 — a stop while arguing never skips the answer (
       expect(partial[0]).toMatchObject({ subject_ref: rootNodeId, reason: "RUN_COST_ENVELOPE_MONEY_REACHED" });
       expect(answer?.confidence_band).toBe(settings.servePolicy!.candidateConfidenceBand);
 
-      // The heard voice is IN the selection: it scored above the author, so it
-      // is the selected judgement, and the spread between the two was measured.
+      // The heard voice is IN the selection. On the new grading a point's score is the median of the OTHER makers'
+      // grades, so the one heard voice is the score and the selected judgement (the author's grade counts only when no
+      // other maker graded it), and the spread between the two grades was measured.
       const receipt = await database.pool.query<{
         tau: string; selected: string; author: string; dispersion: number | null;
         voices: string; nonAuthor: string; stop: string | null; notes: string;
@@ -5994,8 +6307,11 @@ describe("Engine money rule M2 — a stop while arguing never skips the answer (
       expect(row.nonAuthor).toBe("1");
       expect(row.stop).toBe("RUN_COST_ENVELOPE_MONEY_REACHED");
       expect(row.selected).not.toBe(row.author);
-      expect(Number(row.tau)).toBeCloseTo(heardFidelity, 10);
-      expect(row.dispersion).toBeCloseTo(heardFidelity - authorFidelity, 10);
+      const heardGrade = honestGradeOf(panelAssessmentDouble(heardFidelity));
+      const authorGrade = honestGradeOf(judgementDouble("Maker A M2 partial position", authorFidelity));
+      expect(heardGrade).toBeGreaterThan(authorGrade);
+      expect(Number(row.tau)).toBeCloseTo(heardGrade, 10);
+      expect(row.dispersion).toBeCloseTo(heardGrade - authorGrade, 10);
       // The notes gathered before the stop are kept too: the author's own seat.
       expect(JSON.parse(row.notes)).toEqual([expect.objectContaining({ kind: "PRODUCER_GRADING_FORBIDDEN" })]);
     } finally {
@@ -6363,24 +6679,24 @@ describe("Engine money rule M3 — a cheaper maker when the planned one cannot b
       });
       const settings = runnerSettings();
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: makerA.endpoint, model: "test-layer/maker-a", maker: "Maker A", buildCostEnvelopeSeam: seamA.build
+        endpoint: makerA.endpoint, model: "test-layer/maker-a", maker: "maker-a", buildCostEnvelopeSeam: seamA.build
       }), {
         ...settings,
         providerRef: PRIMARY_REF,
-        maker: "Maker A",
+        maker: "maker-a",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerB.endpoint, model: "test-layer/maker-b", maker: "Maker B", buildCostEnvelopeSeam: seamB.build
+            endpoint: makerB.endpoint, model: "test-layer/maker-b", maker: "maker-b", buildCostEnvelopeSeam: seamB.build
           }),
           providerRef: SECONDARY_REF,
-          maker: "Maker B"
+          maker: "maker-b"
         },
         additionalMakers: [{
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerC.endpoint, model: "test-layer/maker-c", maker: "Maker C", buildCostEnvelopeSeam: seamC.build
+            endpoint: makerC.endpoint, model: "test-layer/maker-c", maker: "maker-c", buildCostEnvelopeSeam: seamC.build
           }),
           providerRef: THIRD_REF,
-          maker: "Maker C"
+          maker: "maker-c"
         }],
         scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" },
         // C is the cheapest and B the dearest: the roster order (B before C) is
@@ -6447,24 +6763,24 @@ describe("Engine money rule M3 — a cheaper maker when the planned one cannot b
       });
       const settings = runnerSettings();
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: makerA.endpoint, model: "test-layer/maker-a", maker: "Maker A", buildCostEnvelopeSeam: seamA.build
+        endpoint: makerA.endpoint, model: "test-layer/maker-a", maker: "maker-a", buildCostEnvelopeSeam: seamA.build
       }), {
         ...settings,
         providerRef: PRIMARY_REF,
-        maker: "Maker A",
+        maker: "maker-a",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerB.endpoint, model: "test-layer/maker-b", maker: "Maker B", buildCostEnvelopeSeam: seamB.build
+            endpoint: makerB.endpoint, model: "test-layer/maker-b", maker: "maker-b", buildCostEnvelopeSeam: seamB.build
           }),
           providerRef: SECONDARY_REF,
-          maker: "Maker B"
+          maker: "maker-b"
         },
         additionalMakers: [{
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerC.endpoint, model: "test-layer/maker-c", maker: "Maker C", buildCostEnvelopeSeam: seamC.build
+            endpoint: makerC.endpoint, model: "test-layer/maker-c", maker: "maker-c", buildCostEnvelopeSeam: seamC.build
           }),
           providerRef: THIRD_REF,
-          maker: "Maker C"
+          maker: "maker-c"
         }],
         scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" },
         // The sealed pair names two DIFFERENT makers: A writes, C checks.
@@ -6712,9 +7028,10 @@ describe("Engine money rule M3 — a cheaper maker when the planned one cannot b
     // Each draft refused for its own reason, read off the wire: every follow-up names why the draft before it was
     // refused (the artifact keeps only CONTENT_SCHEMA_FAILED readable). The first POST is the plain ask; the patch
     // request names the prose refusal; the re-ask after the unknown-node draft names that one. What the re-ask
-    // after the patch names is the patch step's business, not this test's.
+    // after the patch names is the patch step's business, not this test's. The writer asks under its length variant
+    // (`serve.synthesizer.length.v3`): the new grading always tells the length.
     expect(scenario.primaryBodies.map((body) => readFramedMaterial(wirePacket(body)))
-      .filter((material) => material.contractId === SYNTHESIZER_PROMPT_CONTRACT.contractId)
+      .filter((material) => material.contractId === SYNTHESIZER_LENGTH_CONTRACT_ID)
       .map((material) => material.fields.find((field) => field.name === "machine_rejection_code")?.content ?? null))
       .toEqual([null, "COMPOSED_TEXT_NAMES_A_NODE", expect.anything(), "COMPOSED_REF_NOT_IN_DIGEST"]);
     expect(await disclosureRowOf(answerIdOf(scenario)))
@@ -7456,8 +7773,8 @@ describe("Engine money rule M5 — the disclosure read over the runner's own row
   /** A DR-184 review catch-up version: what `prepareVersion` persists, and it runs no answer-writing step. */
   const catchUpVersion = (runId: string): Promise<number> => persistCatchUpVersion(database.pool, runId);
 
-  const PRIMARY_MODEL = { maker: "Primary test maker", model_id: "test-layer/primary-model", transport: "openai-compatible-http", provider_ref: PRIMARY_REF };
-  const SECONDARY_MODEL = { maker: "Secondary test maker", model_id: "test-layer/secondary-model", transport: "openai-compatible-http", provider_ref: SECONDARY_REF };
+  const PRIMARY_MODEL = { maker: "primary-test-maker", model_id: "test-layer/primary-model", transport: "openai-compatible-http", provider_ref: PRIMARY_REF };
+  const SECONDARY_MODEL = { maker: "secondary-test-maker", model_id: "test-layer/secondary-model", transport: "openai-compatible-http", provider_ref: SECONDARY_REF };
 
   it("reads the latest version that HAS a record — a catch-up version newer than it reads the one before — with each model named from its own calls", async () => {
     const primaryDebate = fullDebate("Primary M5 read fallback");
@@ -7547,7 +7864,7 @@ describe("Engine money rule M5 — the disclosure read over the runner's own row
     });
     // Both planned makers judged points, so the record can still name them.
     expect(read?.models).toMatchObject({
-      writerPlanned: { providerRef: PRIMARY_REF, maker: "Primary test maker" }, writerServed: null, checkerServed: null
+      writerPlanned: { providerRef: PRIMARY_REF, maker: "primary-test-maker" }, writerServed: null, checkerServed: null
     });
 
     // The operator's command prints the same record, by the run's id, one fact per line.
@@ -7567,7 +7884,7 @@ describe("Engine money rule M5 — the disclosure read over the runner's own row
       "floor reason: ENVELOPE_EXHAUSTED",
       `floor label basis: ${receipt.basisIncomplete
         ? "incomplete (derived without a margin or a disagreement measure)" : "complete"}`,
-      `answer writer planned: Primary test maker · test-layer/primary-model (${PRIMARY_REF})`,
+      `answer writer planned: primary-test-maker · test-layer/primary-model (${PRIMARY_REF})`,
       "answer writer used: none (no checked round was served)",
       "answer-writing cut short by: money",
       "digest the answer-writer read: rung 0, whole"
@@ -7817,9 +8134,11 @@ describe("TERM-01 rework 2 — the composer organ is told the ruled reasoning-an
         // synthesizer's system message opens with SYNTHESIZER_INSTRUCTIONS
         // now, so that branch routed nothing, `composerCalls` stayed 0 and the
         // case below could never pass.
+        // The new grading always tells the length, so the writer and the checker ask under their length variants
+        // (`serve.synthesizer.length.v3`, `serve.evaluator.length.v1`): today's instructions plus one length sentence.
         const { contractId } = readFramedMaterial(body);
         let content: string;
-        // A judge LEG is `judge.<leg>.<claimType>.v1`; the review and the panel
+        // A judge LEG is `judge.<leg>.<claimType>[.length].v1`; the review and the panel
         // carry their own ids and neither occurs in this one-maker, depth-1 run.
         if (JUDGE_LEG_KINDS.some((leg) => contractId.startsWith(`judge.${leg}.`))) {
           content = JSON.stringify({
@@ -7832,7 +8151,7 @@ describe("TERM-01 rework 2 — the composer organ is told the ruled reasoning-an
             context: { fit: 0.72, ambiguityFlags: [] },
             fallacy: { severity: 0.28, fatalFlags: [] }
           });
-        } else if (contractId === SYNTHESIZER_PROMPT_CONTRACT.contractId) {
+        } else if (contractId === SYNTHESIZER_LENGTH_CONTRACT_ID) {
           composerSystemPrompt = system;
           const contractDeclared = reasoningContractFragments.every((fragment) => system.includes(fragment));
           composerCalls += 1;
@@ -7847,7 +8166,7 @@ describe("TERM-01 rework 2 — the composer organ is told the ruled reasoning-an
             : JSON.stringify({ segments: [
                 { segment_id: "segment:verdict", text: "A reasoning-only provisional answer.", node_refs: ["primary"], served_number_refs: ["number:final-strength"] }
               ] });
-        } else if (contractId === EVALUATOR_PROMPT_CONTRACT.contractId) {
+        } else if (contractId === EVALUATOR_LENGTH_CONTRACT_ID) {
           // T9: the CONFORMANCE and post-compose-R9 prompts no longer exist on
           // the serve path; the EVALUATOR's is the only non-composer prompt a
           // served run can produce, and it is matched by its own contract id
@@ -8010,7 +8329,8 @@ describe("T10/T11 · the served root and its label, through the production runne
    */
   it("T11 the mono-maker path serves CONTESTED with the LABEL-BASIS-INCOMPLETE disclosure", async () => {
     const question = `t11-mono-maker-label-${digitsOnlyId()}`;
-    const work = await createRunnerWork(question);
+    // The older grading's own rule: its label ladder (the new grading's label is the comparing judges' count).
+    const work = await createRunnerWork(question, OLDER_GRADING);
     // Fidelity 0.95 — the most confident judgement the double can give. If the
     // ladder consulted confidence instead of BASIS, this would print SUPPORTED.
     const provider = await startProviderDouble([...servedRunResponses("A solo maker's confident position.", 0.95)]);
@@ -8173,7 +8493,7 @@ describe("T10/T11 · the served root and its label, through the production runne
         depthParams: { depth: 1 },
         discoveredPanel: panel,
         strangerSampleRate: 1,
-        envelopeBasis: fixtureStructuralCeiling(10, 2, 1),
+        envelopeBasis: fixtureReceipt(10, 2, 1),
         registerVersion: 1,
         batteryVersion: "s00",
         batteryRows
@@ -8183,15 +8503,15 @@ describe("T10/T11 · the served root and its label, through the production runne
       });
       const settings = runnerSettings();
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: absentRolePrimary.endpoint, model: "test-layer/primary-model", maker: "Primary test maker"
+        endpoint: absentRolePrimary.endpoint, model: "test-layer/primary-model", maker: "primary-test-maker"
       }), {
         ...settings,
-        maker: "Primary test maker",
+        maker: "primary-test-maker",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
             endpoint: healthySecondary.endpoint,
             model: "test-layer/secondary-model",
-            maker: "Secondary test maker"
+            maker: "secondary-test-maker"
           }),
           providerRef: secondaryMember.provider_ref,
           maker: secondaryMember.maker
@@ -8351,7 +8671,7 @@ describe("T10/T11 · the served root and its label, through the production runne
       effectiveRiskTier: "casual", tierSource: "ASKER",
       tierProvenanceRef: `asker-declaration:${question}`, compositionBudgetTier: "low",
       depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(1), strangerSampleRate: 1,
-      envelopeBasis: fixtureStructuralCeiling(90, 1, 1),
+      envelopeBasis: fixtureReceipt(90, 1, 1),
       registerVersion: 1, batteryVersion: "s00", batteryRows: []
     });
     const workItemId = await new WorkItemRepository(database.pool).enqueue({
@@ -8486,7 +8806,7 @@ describe("T10/T11 · the served root and its label, through the production runne
       effectiveRiskTier: "casual", tierSource: "ASKER",
       tierProvenanceRef: `asker-declaration:${question}`, compositionBudgetTier: "low",
       depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(1), strangerSampleRate: 1,
-      envelopeBasis: fixtureStructuralCeiling(90, 1, 1),
+      envelopeBasis: fixtureReceipt(90, 1, 1),
       registerVersion: 1, batteryVersion: "s00", batteryRows: []
     });
     const workItemId = await new WorkItemRepository(database.pool).enqueue({
@@ -8640,7 +8960,7 @@ describe("T10/T11 · the served root and its label, through the production runne
         depthParams: { depth: 1 },
         discoveredPanel: panel,
         strangerSampleRate: 1,
-        envelopeBasis: fixtureStructuralCeiling(10, 2, 1),
+        envelopeBasis: fixtureReceipt(10, 2, 1),
         registerVersion: 1,
         batteryVersion: "s00",
         batteryRows
@@ -8650,15 +8970,15 @@ describe("T10/T11 · the served root and its label, through the production runne
       });
       const settings = runnerSettings();
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: absentPrimary.endpoint, model: "test-layer/primary-model", maker: "Primary test maker"
+        endpoint: absentPrimary.endpoint, model: "test-layer/primary-model", maker: "primary-test-maker"
       }), {
         ...settings,
-        maker: "Primary test maker",
+        maker: "primary-test-maker",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
             endpoint: absentSecondary.endpoint,
             model: "test-layer/secondary-model",
-            maker: "Secondary test maker"
+            maker: "secondary-test-maker"
           }),
           providerRef: secondaryMember.provider_ref,
           maker: secondaryMember.maker
@@ -8776,6 +9096,8 @@ describe("T10/T11 · the served root and its label, through the production runne
   it("T10 the production runner serves the stronger root when the first-configured one is weaker", async () => {
     const weakerFirst = await executeResil01Scenario({
       label: "t10-reversed-config-order",
+      // The older grading's own rule: the strongest root is served (the new grading's comparing judges choose it).
+      grading: OLDER_GRADING,
       primary: [
         // The provider double is CLASS-KEYED, so the first JUDGE entry in each
         // queue is that maker's ROOT. The FIRST-CONFIGURED maker authors the
@@ -8878,6 +9200,118 @@ describe("T10/T11 · the served root and its label, through the production runne
  * Reading one through the public contract must not throw, catching one up must
  * not relabel it, and the database must be able to hold its own history.
  */
+/**
+ * The served root and its label on the new grading, through the production runner: the comparing judges decide, and
+ * code only counts their votes (`deriveJudgesVerdict`, packages/serve/src/engine-verdict.ts). This is the new grading's
+ * counterpart of T10 above, which pins the older grading's rule (the strongest root is served).
+ *
+ * Three makers each argue one answer, so three judges sit, one of each maker, and a judge's vote for its own maker's
+ * answer is never counted. Each panel member mirrors the point's own judgement (MIRROR_PANEL), so the roots' judgements
+ * set their strengths: A's root is graded at fidelity 0.9, B's at 0.3 (raised to the fidelity floor), C's at 0.72.
+ */
+describe("comparing judges · the served root and its label on the new grading (production runner)", () => {
+  const ROOT_STATEMENT = { a: "Maker A judged-debate answer", b: "Maker B judged-debate answer", c: "Maker C judged-debate answer" } as const;
+  const ROOT_FIDELITY = { a: 0.9, b: 0.3, c: 0.72 } as const;
+  type Route = keyof typeof ROOT_STATEMENT;
+
+  async function judgedDebate(label: string, votes: Readonly<Record<Route, Route>>) {
+    const queue = (route: Route) => [
+      judgementDouble(`${ROOT_STATEMENT[route]} (${label})`, ROOT_FIDELITY[route]),
+      ...Array.from({ length: 5 }, (_, index) => judgementDouble(`Maker ${route.toUpperCase()} ${label} point ${index + 1}`)),
+      ...Array.from({ length: 12 }, (_, index) => reviewDouble("agree", `Maker ${route.toUpperCase()} ${label} review ${index + 1}`))
+    ];
+    const double = (route: Route, extra: readonly string[]) => startProviderDouble([...queue(route), ...extra], MIRROR_PANEL, 0,
+      undefined, voteFor(`${ROOT_STATEMENT[votes[route]]} (${label})`));
+    // Maker A holds the sealed answer-writer and checker refs, so it also writes and checks the answer.
+    const makerA = await double("a", [resil01Composition, evaluatorSatisfied()]);
+    const makerB = await double("b", []);
+    const makerC = await double("c", []);
+    try {
+      const question = `${label}-${digitsOnlyId()}`;
+      const runId = await createRun(question, 300, 3, 1);
+      const workItemId = await new WorkItemRepository(database.pool).enqueue({
+        runId, batteryRowId: "Q1", nodeSet: [], commandKey: `${label}:${runId}`
+      });
+      const gateway = (endpoint: string, model: string, maker: string) =>
+        createPostgresProviderGateway(runnerPool, { endpoint, model, maker });
+      const result = await new WalkingSkeletonRunner(runnerPool, gateway(makerA.endpoint, "test-layer/maker-a", "maker-a"), {
+        ...runnerSettings(),
+        providerRef: "provider:test-layer",
+        maker: "maker-a",
+        critique: {
+          provider: gateway(makerB.endpoint, "test-layer/maker-b", "maker-b"),
+          providerRef: "provider:test-layer:secondary",
+          maker: "maker-b"
+        },
+        additionalMakers: [{
+          provider: gateway(makerC.endpoint, "test-layer/maker-c", "maker-c"),
+          providerRef: "provider:test-layer:third",
+          maker: "maker-c"
+        }],
+        scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" }
+      }).executeWorkItem(workItemId);
+      if (result.kind !== "COMPLETED") throw new Error("TEST_EXPECTED_COMPLETION");
+      const answer = await new ServeRepository(database.pool).readAnswerProjection(result.answerId, `asker:${question}`);
+      // Each maker's root and its honest final strength, from the run's last propagation.
+      const roots = await database.pool.query<{ node_id: string; maker: string; strength: string }>(
+        `SELECT node.node_id::text, artifact.maker, strength.strength::text
+           FROM core.node AS node
+           JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = node.provenance_ref
+           JOIN ledger.node_strength_record AS strength ON strength.node_id = node.node_id
+          WHERE node.run_id = $1 AND node.parent_node_id IS NULL
+            AND strength.propagation_run_id = (SELECT propagation_run_id FROM ledger.propagation_run
+              WHERE run_id = $1 ORDER BY at_seq DESC LIMIT 1)`,
+        [runId]
+      );
+      const rootOf = (route: Route): Readonly<{ nodeId: string; strength: number }> => {
+        const row = roots.rows.find((candidate) => candidate.maker === `maker-${route}`);
+        if (row === undefined) throw new Error(`TEST_EXPECTED_ROOT_OF_${route}`);
+        return { nodeId: row.node_id, strength: Number(row.strength) };
+      };
+      const ballots = await database.pool.query<{ maker: string; chosen_root_node_id: string; counted: boolean }>(
+        `SELECT maker, chosen_root_node_id::text, counted FROM ledger.verdict_vote WHERE run_id=$1 ORDER BY judge_seat`, [runId]
+      );
+      const served = answer?.condition_mark_records.find((record) => record.mark === "UNSERVED-MAKER-POSITION");
+      return { answer, roots: roots.rows, rootOf, ballots: ballots.rows, served };
+    } finally {
+      await makerC.stop();
+      await makerB.stop();
+      await makerA.stop();
+    }
+  }
+
+  it("serves the answer a majority of the judges chose, though another root is the strength leader, as a close call", async () => {
+    // Worked by hand: A's and C's judges name B, B's judge names A. No vote names its own maker's answer, so all three
+    // count: B two votes, A one, C none. The winner is B. Two of three seated judges is a majority (2 >= the row's
+    // close-call count 2, and 2 x 2 > 3), but not all three (the row's clear count is 3): a close call, CONTESTED.
+    const debate = await judgedDebate("judges-majority", { a: "b", b: "a", c: "b" });
+    expect(debate.roots).toHaveLength(3);
+    const [a, b, c] = [debate.rootOf("a"), debate.rootOf("b"), debate.rootOf("c")];
+    // The strength leader is A's root (fidelity 0.9 against 0.5 and 0.76), so strength alone would never serve B's.
+    expect(a.strength).toBeGreaterThan(b.strength);
+    expect(a.strength).toBeGreaterThan(c.strength);
+    expect(debate.ballots.map((ballot) => [ballot.maker, ballot.chosen_root_node_id, ballot.counted]).sort())
+      .toEqual([["maker-a", b.nodeId, true], ["maker-b", a.nodeId, true], ["maker-c", b.nodeId, true]].sort());
+    expect(debate.served).toMatchObject({ subject_ref: b.nodeId, served_root_rule: SERVED_ROOT_SELECTION_RULE_JUDGES });
+    expect(debate.answer?.verdict_state).toBe("CONTESTED");
+  });
+
+  it("with no majority, labels the debate SPLIT and serves the strength leader", async () => {
+    // Worked by hand: A's judge names B, B's names C, C's names A. All three count, one vote each: no answer has a
+    // majority (1 < the close-call count 2), so the label is SPLIT ("Contested"), and the tie between the three goes to
+    // the higher honest final strength: A's root.
+    const debate = await judgedDebate("judges-split", { a: "b", b: "c", c: "a" });
+    expect(debate.roots).toHaveLength(3);
+    const [a, b, c] = [debate.rootOf("a"), debate.rootOf("b"), debate.rootOf("c")];
+    expect(a.strength).toBeGreaterThan(b.strength);
+    expect(a.strength).toBeGreaterThan(c.strength);
+    expect(debate.ballots.map((ballot) => [ballot.maker, ballot.chosen_root_node_id, ballot.counted]).sort())
+      .toEqual([["maker-a", b.nodeId, true], ["maker-b", c.nodeId, true], ["maker-c", a.nodeId, true]].sort());
+    expect(debate.served).toMatchObject({ subject_ref: a.nodeId, served_root_rule: SERVED_ROOT_SELECTION_RULE_JUDGES });
+    expect(debate.answer?.verdict_state).toBe("SPLIT");
+  });
+});
+
 describe("T10/B3 · a pre-0055 answer stays readable, parseable and catch-up-able", () => {
   const RETIRED_RULE = "first-configured-provider";
 
@@ -8889,8 +9323,9 @@ describe("T10/B3 · a pre-0055 answer stays readable, parseable and catch-up-abl
    * so nothing is rewritten; the historical version is appended.
    *
    * The live CHECK is lifted for that one write and restored by RE-APPLYING THE
-   * SHIPPED MIGRATIONS (0055, then R2's 0121), never by re-typing its DDL here,
-   * so this helper cannot drift away from whatever 0055 actually ships.
+   * SHIPPED MIGRATION that last defines it (R2's 0121, which carries 0055's declared
+   * history), never by re-typing its DDL here, so this helper cannot drift away
+   * from what the chain actually ships.
    */
   async function sealedBeforeMigration0055(label: string): Promise<{
     readonly runId: string;
@@ -8926,8 +9361,9 @@ describe("T10/B3 · a pre-0055 answer stays readable, parseable and catch-up-abl
           ? { servedRootRule: RETIRED_RULE as never } : {}) })
       )));
     } finally {
-      await database.pool.query(await readFile("migrations/0055_t10_served_root_selection.sql", "utf8"));
-      // R2's 0121 re-adds this CHECK with the judges' rule after 0055 (and is replay-safe): restore the chain's version.
+      // R2's 0121 is the chain's last word on this CHECK (0055's declared history plus the judges' rule, replay-safe):
+      // it restores the chain's version by itself. 0055 is not replayed first: its CHECK alone refuses the judges' rule
+      // that this file's other debates, graded the new way, have already stored in this database.
       await database.pool.query(await readFile("migrations/0121_engine_verdict.sql", "utf8"));
     }
     const subject = source.answer.condition_mark_records
@@ -9138,7 +9574,8 @@ describe("T10/B3 · a pre-0055 answer stays readable, parseable and catch-up-abl
     await serve.persist(supersedingInput(source, legacy.runId, legacy.answerId, preserved));
 
     // Three versions now exist, and NO version was rewritten: the original
-    // fresh selection still says the live rule, and every version sealed under
+    // fresh selection still says the live rule (the new grading's: the comparing
+    // judges' rule this debate was graded under), and every version sealed under
     // the retired rule still says the retired rule. Catch-up neither relabels
     // history forward nor rewrites it backward.
     const versions = await database.pool.query<{ answer_version: number; served_root_rule: string | null }>(
@@ -9149,7 +9586,7 @@ describe("T10/B3 · a pre-0055 answer stays readable, parseable and catch-up-abl
       [legacy.answerId]
     );
     expect(versions.rows.length).toBeGreaterThanOrEqual(3);
-    expect(versions.rows[0]!.served_root_rule).toBe("max-propagated-strength-lexicographic-tiebreak");
+    expect(versions.rows[0]!.served_root_rule).toBe(SERVED_ROOT_SELECTION_RULE_JUDGES);
     expect(versions.rows.at(-1)!.served_root_rule).toBe(RETIRED_RULE);
     expect(versions.rows.slice(1).every((row) => row.served_root_rule === RETIRED_RULE)).toBe(true);
   });
@@ -9869,12 +10306,12 @@ async function runB9ThreeMakers(input: Readonly<{
     const workItemId = await new WorkItemRepository(database.pool).enqueue({
       runId, batteryRowId: "Q1", nodeSet: [], commandKey: `runner-test:${question}`
     });
-    const runner = new WalkingSkeletonRunner(runnerPool, gateway("a", "test-layer/maker-a", "Maker A"), {
+    const runner = new WalkingSkeletonRunner(runnerPool, gateway("a", "test-layer/maker-a", "maker-a"), {
       ...runnerSettings(),
       providerRef: PRIMARY_REF,
-      maker: "Maker A",
-      critique: { provider: gateway("b", "test-layer/maker-b", "Maker B"), providerRef: SECONDARY_REF, maker: "Maker B" },
-      additionalMakers: [{ provider: gateway("c", "test-layer/maker-c", "Maker C"), providerRef: THIRD_REF, maker: "Maker C" }],
+      maker: "maker-a",
+      critique: { provider: gateway("b", "test-layer/maker-b", "maker-b"), providerRef: SECONDARY_REF, maker: "maker-b" },
+      additionalMakers: [{ provider: gateway("c", "test-layer/maker-c", "maker-c"), providerRef: THIRD_REF, maker: "maker-c" }],
       scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" },
       bodyCostFallback: true,
       providerPrices: B9_THREE_PRICES
@@ -10216,8 +10653,8 @@ describe("B9c — a cheaper maker while arguing, the first call's try, the owner
     // B follows C, A's root goes to C. So whichever maker is planned there is refused for money on that first review,
     // and the review must move to the other one, never to C.
     const plannedOnMoved = (runId: string): "a" | "b" => {
-      const circle = reviewerTurnOrder(runId, ["Maker A", "Maker B", "Maker C"]);
-      return circle[(circle.indexOf("Maker C") + 1) % 3] === "Maker A" ? "a" : "b";
+      const circle = reviewerTurnOrder(runId, ["maker-a", "maker-b", "maker-c"]);
+      return circle[(circle.indexOf("maker-c") + 1) % 3] === "maker-a" ? "a" : "b";
     };
     const reviewsAsked = { a: 0, b: 0 };
     const refusedFirstReview = (maker: "a" | "b", key: string, runId: string): boolean =>
@@ -10254,7 +10691,7 @@ describe("B9c — a cheaper maker while arguing, the first call's try, the owner
     ]);
     // B's refused seats were left out, noted as refused for money and never as a vendor's fault.
     const notes = await b9PanelNotes(runId);
-    expect(notes.filter((note) => note.memberRole === "Maker B").map((note) => note.failureKind)).toContain("SPEND_REFUSED");
+    expect(notes.filter((note) => note.memberRole === "maker-b").map((note) => note.failureKind)).toContain("SPEND_REFUSED");
     expect(notes.map((note) => note.failureKind)).not.toContain("PROVIDER_ERROR");
     // The first expansion leg fitted nowhere: the arguing stopped there, and the answer was still written.
     expect(await disclosureRowOf(result.kind === "COMPLETED" ? result.answerId : "")).toMatchObject({ bodyStop: "MONEY" });
@@ -10369,9 +10806,9 @@ describe("A13 · the ledger names the debate role of every model call", () => {
 const SEAT_ROUTES = Object.freeze({
   primary: Object.freeze({ providerRef: "provider:test-layer", maker: "test-layer", model: "test-layer/primary-model" }),
   secondary: Object.freeze({
-    providerRef: "provider:test-layer:secondary", maker: "Secondary test maker", model: "test-layer/secondary-model"
+    providerRef: "provider:test-layer:secondary", maker: "secondary-test-maker", model: "test-layer/secondary-model"
   }),
-  third: Object.freeze({ providerRef: "provider:test-layer:third", maker: "Third test maker", model: "test-layer/third-model" })
+  third: Object.freeze({ providerRef: "provider:test-layer:third", maker: "third-test-maker", model: "test-layer/third-model" })
 });
 type SeatRoute = keyof typeof SEAT_ROUTES;
 
@@ -10391,10 +10828,10 @@ const SEAT_TWIN = Object.freeze({
  * `fourthTwin` is a second route of the fourth route's maker: two reviewer seats of one maker.
  */
 const SEAT_JUDGE_ONLY = Object.freeze({
-  fourth: Object.freeze({ providerRef: "provider:test-layer:fourth", maker: "Fourth test maker", model: "test-layer/fourth-model" }),
-  fifth: Object.freeze({ providerRef: "provider:test-layer:fifth", maker: "Fifth test maker", model: "test-layer/fifth-model" }),
+  fourth: Object.freeze({ providerRef: "provider:test-layer:fourth", maker: "fourth-test-maker", model: "test-layer/fourth-model" }),
+  fifth: Object.freeze({ providerRef: "provider:test-layer:fifth", maker: "fifth-test-maker", model: "test-layer/fifth-model" }),
   fourthTwin: Object.freeze({
-    providerRef: "provider:test-layer:fourth-twin", maker: "Fourth test maker", model: "test-layer/fourth-model"
+    providerRef: "provider:test-layer:fourth-twin", maker: "fourth-test-maker", model: "test-layer/fourth-model"
   })
 });
 type JudgeOnlyRoute = keyof typeof SEAT_JUDGE_ONLY;
@@ -10512,6 +10949,8 @@ async function executeSeatScenario(input: {
   readonly storyCostEnvelopes?: Readonly<Partial<Record<SeatRoute | JudgeOnlyRoute, (runId: string) => ProviderCostEnvelopeSeam>>>;
   /** Part 4, P4-D: the doubles that answer the verdict story (the third double also serves the judge-only routes). */
   readonly storyAnswers?: Readonly<Partial<Record<SeatRoute, Readonly<{ storyteller: string; checker: string }>>>>;
+  /** `OLDER_GRADING`: admitted without the new grading's receipt members (a test that cannot run the new grading yet). */
+  readonly grading?: OlderGrading;
 }) {
   const doubles = {
     primary: await startProviderDouble(input.primary, DEFAULT_PANEL_ASSESSMENT, input.panelFailures?.primary ?? 0, input.storyAnswers?.primary),
@@ -10536,7 +10975,8 @@ async function executeSeatScenario(input: {
   }));
   try {
     const question = `${input.label}-${digitsOnlyId()}`;
-    const runId = await createRun(question, 100, input.panelSize ?? 2, 1, `asker:${question}`, undefined, input.language ?? null);
+    const runId = await createRun(question, 100, input.panelSize ?? 2, 1, `asker:${question}`,
+      fixtureReceipt(100, input.panelSize ?? 2, 1, input.grading === OLDER_GRADING ? OLDER_GRADING : "NEW"), input.language ?? null);
     if (input.assignment !== undefined) await pinRoleAssignment(runId, input.assignment);
     if (input.rotation !== undefined) await insertRunRoleRotation(database.pool, { runId, ...input.rotation });
     const workItemId = await new WorkItemRepository(database.pool).enqueue({
@@ -12224,6 +12664,10 @@ describe("S1a · the answer's seats inside dev's money fallback and disclosure",
   it("exports a Romanian run's moments in Romanian, and replays every one as the recorded prompt", async () => {
     const scenario = await executeSeatScenario({
       label: "s1a-romanian-moments",
+      // Not yet on the new grading: the moment tools cannot rebuild a call made under a length contract
+      // (acceptance/moment-tools.ts `builderFromRecordedPacket`: MOMENT_CONTRACT_MISMATCH), and the new grading always
+      // tells the length.
+      grading: OLDER_GRADING,
       language: { tag: "ro", name: "Romanian" },
       assignment: seats([pinnedSeat(0, "secondary")], [pinnedSeat(0, "third")]),
       ...debate("S1a Romanian moments"),
@@ -12257,7 +12701,7 @@ describe("S1a · the answer's seats inside dev's money fallback and disclosure",
           thinkingLevel: "DEFAULT_ONLY",
           bound: { maxAttempts: 1, tokenCeiling: 512, deadlineMs: 5_000 },
           endpoint: {
-            providerRef: "replay:refusing", maker: "Refusing relay", tool: "claude", modelId: "refusing-model",
+            providerRef: "replay:refusing", maker: "refusing-relay", tool: "claude", modelId: "refusing-model",
             baseUrl: "http://127.0.0.1:9/v1", bearerToken: "r".repeat(43), thinkingLevels: [], contextWindowTokens: null
           },
           fetchImplementation: refusing,
@@ -12596,7 +13040,8 @@ describe("P4-D · control: a legacy run's story keeps the register's refs", () =
       label: "p4d-story-legacy",
       primary: [
         ...primaryDebate.judgements, ...primaryDebate.reviews, resil01Composition, evaluatorSatisfied(),
-        seatHarnessStory(), SEAT_STORY_CHECKER_SATISFIED
+        // A debate on the new grading tells its story with the v4 contracts: the same story and verdict, in v4's forms.
+        storyV4Of(seatHarnessStory()), storyCheckerV4Of(SEAT_STORY_CHECKER_SATISFIED)
       ],
       secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews],
       settings: {
@@ -13613,7 +14058,7 @@ const usualRecord = () => [
 
 /** A route no deployment configures: absent at every claim (CLAIM_GATEWAY_UNRESOLVED). */
 const SEAT_GHOST = Object.freeze({
-  candidateId: "candidate:ghost", providerRef: "provider:test-layer:ghost", maker: "Ghost test maker",
+  candidateId: "candidate:ghost", providerRef: "provider:test-layer:ghost", maker: "ghost-test-maker",
   modelId: "test-layer/ghost-model", thinkingLevel: "DEFAULT_ONLY"
 });
 
@@ -14322,6 +14767,10 @@ describe("A18 · every recorded call of a run is a moment, and replays as the sa
   it("exports all seven roles of a real run and sends each one's recorded prompt again", async () => {
     const scenario = await executeSeatScenario({
       label: "a18-moments",
+      // Not yet on the new grading: the moment tools cannot rebuild a call made under a length contract
+      // (acceptance/moment-tools.ts `builderFromRecordedPacket`: MOMENT_CONTRACT_MISMATCH), and the new grading always
+      // tells the length.
+      grading: OLDER_GRADING,
       assignment: pinnedAssignment({
         POSITION: [pinnedSeat(0, "primary"), pinnedSeat(1, "secondary")],
         SUPPORT_ATTACK: [pinnedSeat(0, "third")],
@@ -14402,7 +14851,7 @@ describe("A18 · every recorded call of a run is a moment, and replays as the sa
           thinkingLevel: "DEFAULT_ONLY",
           bound: { maxAttempts: 1, tokenCeiling: 512, deadlineMs: 5_000 },
           endpoint: {
-            providerRef: "replay:refusing", maker: "Refusing relay", tool: "claude", modelId: "refusing-model",
+            providerRef: "replay:refusing", maker: "refusing-relay", tool: "claude", modelId: "refusing-model",
             baseUrl: "http://127.0.0.1:9/v1", bearerToken: "r".repeat(43), thinkingLevels: [], contextWindowTokens: null
           },
           fetchImplementation: refusing,
