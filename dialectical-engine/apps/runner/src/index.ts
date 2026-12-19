@@ -6535,12 +6535,14 @@ export class WalkingSkeletonRunner {
     }
     /**
      * Engine redesign (R1d; INTERFACE §1.5, §3.3): the engine this run was admitted with, read ONLY from its receipt
-     * (`envelope_basis.engine`), never from the register row: ENGINE_ONE for a receipt without the member, so today's run is
-     * today's, byte for byte. An engine-2 run needs the runner's engine settings (the seal its engine-2 calls carry), else it
-     * is refused before any call.
+     * (`envelope_basis.engine`), never from the register row. A receipt without the member is a debate graded the older
+     * way, which this release no longer runs: it is set aside before any call, as a version this release cannot run is
+     * (ENGINE_ONE_RETIRED, below). An engine-2 run needs the runner's engine settings (the seal its engine-2 calls carry),
+     * else it is refused before any call.
      */
     const engine = engineOfRun(envelopeBasis);
-    if (engine.engine === 2 && settings.engine == null) {
+    if (engine.engine !== 2) throw new TypedDomainError("ENGINE_ONE_RETIRED", "This run's receipt has no engine member");
+    if (settings.engine == null) {
       throw new TypedDomainError("ENGINE_RUNNER_UNCONFIGURED",
         "This run was admitted with engine 2, and this runner has no sealed engine contracts");
     }
@@ -14291,6 +14293,19 @@ export class WalkingSkeletonRunner {
         const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
           reason: "SETTINGS_VERSION_UNSUPPORTED", readyOnly: false });
         console.warn(JSON.stringify({ kind: "DEBATEAI_RUN_HANDOVER", event: "IMPOSSIBLE", runId: claimedRunId, setAside }));
+        throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
+      }
+      if (error instanceof TypedDomainError && error.code === "ENGINE_ONE_RETIRED") {
+        /**
+         * A DEBATE GRADED THE OLDER WAY (its receipt has no engine member): this release no longer runs that grading, so it is
+         * set aside as a version this release cannot run is, before any call: FAILED with `RUN_SET_ASIDE:ENGINE_ONE_RETIRED`
+         * (the site reads SET_ASIDE's plain sentence) and the run's SETTINGS_VERSION_UNSUPPORTED waiver, on one transaction;
+         * none of the person's allowance is used. The task's catch then writes nothing over it.
+         */
+        keepAlive.stop();
+        const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
+          reason: "SETTINGS_VERSION_UNSUPPORTED", cause: "ENGINE_ONE_RETIRED", readyOnly: false });
+        console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ENGINE_ONE_RETIRED", runId: claimedRunId, setAside }));
         throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
       }
       if (!isMonthPausedStop(error)) throw error;

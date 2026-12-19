@@ -423,6 +423,23 @@ export function runSetAsideReason(reason: SetAsideReason): string {
   return `RUN_SET_ASIDE:${reason}`;
 }
 
+/**
+ * A set-aside whose FAILED row names its own cause instead of a waiver reason, each with the waiver reason it is written
+ * with (the waiver's reasons are a closed list in the database). ENGINE_ONE_RETIRED: a debate graded the older way,
+ * which this release no longer runs; like a settings version this release cannot run, it is set aside with that waiver.
+ */
+export const RUN_SET_ASIDE_CAUSES = Object.freeze({
+  ENGINE_ONE_RETIRED: "SETTINGS_VERSION_UNSUPPORTED"
+} as const satisfies Readonly<Record<string, SetAsideReason>>);
+export type RunSetAsideCause = keyof typeof RUN_SET_ASIDE_CAUSES;
+
+/** The FAILED row's terminal reason (`RUN_SET_ASIDE:<cause>`) and the waiver reason of a set-aside with its own cause. */
+function setAsideOfCause(cause: RunSetAsideCause | undefined, reason: SetAsideReason): Readonly<{ terminalReason: string; waiver: SetAsideReason }> {
+  if (cause === undefined) return Object.freeze({ terminalReason: runSetAsideReason(reason), waiver: reason });
+  if (!Object.hasOwn(RUN_SET_ASIDE_CAUSES, cause) || RUN_SET_ASIDE_CAUSES[cause] !== reason) throw new TypeError("SET_ASIDE_REASON_INVALID");
+  return Object.freeze({ terminalReason: `RUN_SET_ASIDE:${cause}`, waiver: reason });
+}
+
 /** One work item a set-aside wrote FAILED, and its run (whose waiver was written on the same transaction). */
 export type SetAsideWorkItem = Readonly<{ runId: string; workItemId: string }>;
 
@@ -1077,7 +1094,8 @@ export class WorkItemRepository {
   }
 
   /**
-   * Spec §4, §9: sets one open work item of `runId` aside — FAILED with `runSetAsideReason(reason)` — only when its run
+   * Spec §4, §9: sets one open work item of `runId` aside — FAILED with `runSetAsideReason(reason)`, or with
+   * `RUN_SET_ASIDE:<cause>` when a cause is given (RUN_SET_ASIDE_CAUSES, whose waiver reason `reason` must be) — only when its run
    * belongs to this fence's release and it is not settled. `readyOnly` limits it to a job never claimed; otherwise a
    * CLAIMED item qualifies too, except under another worker's live claim (D2). On the caller's transaction, with the
    * run's waiver (spec §9) when it wrote the item, so both commit together. True when this call wrote it. Plan C's
@@ -1086,9 +1104,9 @@ export class WorkItemRepository {
    */
   async setAsideWorkItemOn(
     client: PoolClient,
-    input: Readonly<{ runId: string; workItemId: string; reason: SetAsideReason; readyOnly: boolean }>
+    input: Readonly<{ runId: string; workItemId: string; reason: SetAsideReason; cause?: RunSetAsideCause; readyOnly: boolean }>
   ): Promise<boolean> {
-    const terminalReason = runSetAsideReason(input?.reason);
+    const { terminalReason, waiver } = setAsideOfCause(input?.cause, input?.reason);
     if (typeof input.readyOnly !== "boolean") throw new TypeError("Set-aside readyOnly must be a boolean");
     const result = await client.query(
       `UPDATE core.work_item AS item
@@ -1102,7 +1120,7 @@ export class WorkItemRepository {
       [input.workItemId, input.runId, terminalReason, this.#fence.releaseKey, this.#fence.workerId, input.readyOnly]
     );
     if (result.rowCount !== 1) return false;
-    await waiveSetAsideRuns(client, [input.runId], input.reason);
+    await waiveSetAsideRuns(client, [input.runId], waiver);
     // 0254: the set-aside's failure row, on the same transaction, after its waiver.
     await recordReasonFailureOn(client, input.workItemId, terminalReason, input.runId);
     return true;
@@ -1110,7 +1128,7 @@ export class WorkItemRepository {
 
   /** `setAsideWorkItemOn` in its own write transaction: the FAILED row and the run's waiver commit together. */
   async setAsideWorkItem(
-    input: Readonly<{ runId: string; workItemId: string; reason: SetAsideReason; readyOnly: boolean }>
+    input: Readonly<{ runId: string; workItemId: string; reason: SetAsideReason; cause?: RunSetAsideCause; readyOnly: boolean }>
   ): Promise<boolean> {
     return withWriteTransaction(this.pool, (client) => this.setAsideWorkItemOn(client, input));
   }

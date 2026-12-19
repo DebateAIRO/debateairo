@@ -17,14 +17,19 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(engineOfRun(today)).toBe(ENGINE_ONE);
   });
 
-  it("per run: engineOfRun over the parsed receipt, after the shape's per-run check, and an engine-2 run on an unconfigured runner is refused", () => {
+  it("per run: engineOfRun over the parsed receipt, after the shape's per-run check; a receipt without the member is set aside, and an engine-2 run on an unconfigured runner is refused", () => {
     // V4 start step, Task 53: a path debate's v2 sizes are read as a shape (`shapeViewOfV2`); every other run as before.
     const shapeAt = RUNNER.indexOf("const shapeShape = envelopeBasis.shape ?? (shapeV2 === null ? null : shapeViewOfV2(shapeV2));");
     const engineAt = RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);");
     expect(shapeAt).toBeGreaterThan(0);
     expect(engineAt).toBeGreaterThan(shapeAt);
     expect(engineAt).toBeLessThan(RUNNER.indexOf("const shapeSettings = shapeShape === null ? null : debateShapeSettingsOf(run.depthParams);"));
-    expect(RUNNER).toContain("if (engine.engine === 2 && settings.engine == null) {");
+    // The older grading is retired: a receipt without the engine member is refused at once, before any call, and the task's
+    // catch sets it aside (RUN_SET_ASIDE:ENGINE_ONE_RETIRED with the SETTINGS_VERSION_UNSUPPORTED waiver).
+    const retiredAt = RUNNER.indexOf("if (engine.engine !== 2) throw new TypedDomainError(\"ENGINE_ONE_RETIRED\", \"This run's receipt has no engine member\");");
+    expect(retiredAt).toBe(engineAt + "const engine = engineOfRun(envelopeBasis);\n    ".length);
+    expect(RUNNER).toContain("reason: \"SETTINGS_VERSION_UNSUPPORTED\", cause: \"ENGINE_ONE_RETIRED\", readyOnly: false });");
+    expect(RUNNER).toContain("if (settings.engine == null) {");
     expect(RUNNER).toContain("throw new TypedDomainError(\"ENGINE_RUNNER_UNCONFIGURED\",");
   });
 
