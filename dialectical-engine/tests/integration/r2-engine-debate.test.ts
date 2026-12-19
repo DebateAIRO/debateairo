@@ -184,8 +184,8 @@ describe("engine 2 end to end (spec §14.2)", () => {
       expect(receipt.rule).toBe(SERVED_ROOT_SELECTION_RULE_JUDGES);
       expect(receipt.verdictLabel).toMatchObject({ label, rung: 5, trigger: counted === 3 ? "JUDGES_UNANIMOUS" : "JUDGES_MAJORITY" });
       expect(receipt.servedNodeId).toBe(votes[0]!.chosen_root_node_id);
-      // B11's record-only members, on a real engine-2 receipt: today's ladder over the same strengths, and the groups.
-      expect(receipt.engine1Ladder).toMatchObject({ label: expect.stringMatching(/^(SUPPORTED|CONTESTED|UNSUPPORTED)$/u) });
+      // B11's record-only member, on a real engine-2 receipt: the groups. The older ladder is no longer worked out beside it.
+      expect(Object.hasOwn(receipt, "engine1Ladder")).toBe(false);
       expect(receipt.judgesGroups).toEqual([]);
       expect(answer!.judges_comparison).toMatchObject({ judges_seated: 3, judges_counted: counted });
       expect(answer!.judges_comparison!.answers.find((entry) => entry.root_node_id === receipt.servedNodeId)?.judges_chose).toBe(counted);

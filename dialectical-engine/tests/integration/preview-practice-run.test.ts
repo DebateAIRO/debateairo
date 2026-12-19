@@ -1425,15 +1425,15 @@ describe("engine 2's story (R1d)", () => {
     expect(report.storyLengthByField!.find((row) => row.field === "long")?.guidedWords).toBeNull();
     expect(stubs.requests.filter((request) => request.kind === "UNKNOWN")).toEqual([]);
     // R2 B11 carry (B12): a real engine-2 practice debate's report carries the comparing judges' block, read from the
-    // throwaway database (its reader swallows a failure into a progress line and leaves the block out), with today's
-    // ladder from the receipt's engine1Ladder record. The stand-in judges answered, in the question's language.
+    // throwaway database (its reader swallows a failure into a progress line and leaves the block out). The older
+    // ladder is no longer worked out beside the judges' label, so the receipt has no engine1Ladder record and the report
+    // says "not recorded" for it. The stand-in judges answered, in the question's language.
     expect(stubs.requests.filter((request) => request.kind === "VERDICT_JUDGE").length).toBeGreaterThan(0);
     expect(stubs.requests.filter((request) => request.kind === "VERDICT_JUDGE").every((request) => request.answer === "OK")).toBe(true);
     expect(lines.filter((line) => line.includes("could not be read"))).toEqual([]);
     expect(report.judgeVotes?.length).toBeGreaterThan(0);
     expect(report.judgeVotes!.every((vote) => vote.letter === "A")).toBe(true);
-    expect(report.labels).toMatchObject({ trigger: expect.stringMatching(/^JUDGES_/u),
-      engine1LadderLabel: expect.stringMatching(/^(SUPPORTED|CONTESTED|UNSUPPORTED)$/u) });
+    expect(report.labels).toMatchObject({ trigger: expect.stringMatching(/^JUDGES_/u), engine1LadderLabel: null });
     expect(readFileSync(join(out, "report.md"), "utf8")).toContain("Comparing judges (engine 2: the label comes from their votes;");
   }, 900_000);
 

@@ -27,9 +27,9 @@ describe("R2b: the comparing judges in the run body", () => {
       // A14's investigation rows are written only after the serve decision (Ruling PF-R2a8.10), so the judges read
       // this copy's outcomes from memory (pre-flight PF-R2b3.6).
       "await recordPointInvestigationRows({",
-      "const ladderLabel = deriveVerdictLabel(verdictLabelBasis);",
-      // V4 start step, Task 54: a path debate's label is its main trust word's (it has no comparing judge); every other run's as before.
-      "const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust)\n      : comparingJudges === null ? ladderLabel : verdictDerivationOfJudges(comparingJudges.verdict);"
+      // V4 start step, Task 54: a path debate's label is its main trust word's (it has no comparing judge); a run with comparing
+      // judges has theirs; the sealed ladder is derived only where neither decides (never worked out beside the judges' label).
+      "const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust)\n      : comparingJudges === null ? deriveVerdictLabel(verdictLabelBasis) : verdictDerivationOfJudges(comparingJudges.verdict);"
     ].map((anchor) => [anchor, source.indexOf(anchor)] as const);
     for (const [anchor, index] of anchors) expect([anchor, index >= 0]).toEqual([anchor, true]);
     const indices = anchors.map(([, index]) => index);
