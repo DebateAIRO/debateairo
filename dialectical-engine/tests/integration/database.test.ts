@@ -3473,8 +3473,10 @@ describe("apps/runner — legal command lifecycle", () => {
     ]);
     try {
       const question = `t06-cannot-assess-class-h-${digitsOnlyId()}`;
-      // The older grading's own rule: a cannot-assess review hides the point (the new grading investigates it, and keeps an
-      // unsettled one at a reduced weight, UNASSESSED-AT-REDUCED-WEIGHT).
+      // The older grading's own rule: a cannot-assess review hides the point. The new grading has the point investigated by
+      // a maker that is neither its author nor its reviewer; in this two-maker debate there is none, so the investigation
+      // is skipped and the point stands at a reduced weight (UNASSESSED-AT-REDUCED-WEIGHT): no HIDDEN-UNJUDGEABLE, and
+      // nothing left set aside for the catch-up lane to read.
       const runId = await createRun(question, 40, 2, 1, `asker:${question}`, fixtureReceipt(40, 2, 1, OLDER_GRADING));
       const workItemId = await new WorkItemRepository(database.pool).enqueue({
         runId, batteryRowId: "Q1", nodeSet: [], commandKey: `t06-cannot-assess-class-h:${runId}`
@@ -3745,8 +3747,10 @@ describe("apps/runner — legal command lifecycle", () => {
   it("T6/J14 discloses the cannot-assess class-D route, served and counted, with the review outcome as its reason", async () => {
     const scenario = await executeResil01Scenario({
       label: "t06-cannot-assess-class-d",
-      // The older grading's own rule: a cannot-assess review leaves the node to stand on its judged arguments (the new
-      // grading investigates it, and keeps an unsettled one at a reduced weight, UNASSESSED-AT-REDUCED-WEIGHT).
+      // The older grading's own rule: a cannot-assess review leaves the node to stand on its judged arguments. The new
+      // grading has it investigated by a maker that is neither its author nor its reviewer; in this two-maker debate there
+      // is none, so the investigation is skipped and the node stands at a reduced weight (UNASSESSED-AT-REDUCED-WEIGHT),
+      // never as DERIVED-STANDING-UNREVIEWED.
       grading: OLDER_GRADING,
       primary: [
         ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary D position ${index + 1}`)),
