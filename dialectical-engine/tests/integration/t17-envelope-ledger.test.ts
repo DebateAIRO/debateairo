@@ -18,7 +18,7 @@ import { requestedReviewEdges, withRequestDerivedBearings } from "../support/rev
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { argumentLanguageDirective } from "@debateai/kernel";
 import { COMPARING_JUDGE_CONTRACT_ID, POINT_INVESTIGATION_CONTRACT_ID } from "@debateai/judgement";
-import { NEW_GRADING_RUNNER, newGradingReceipt } from "../support/new-grading.js";
+import { NEW_GRADING_RUNNER, newGradingReceipt } from "../support/newGradingSettings.js";
 import { comparingJudgeLettersShown, stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
 
 /**
@@ -57,7 +57,8 @@ import { comparingJudgeLettersShown, stubComparingJudgeVote, stubPointInvestigat
  * recompose loop and post-compose R9 ONCE AFTER it, so the maximum is
  * 2 composers + 4 conformance + 1 R9 = SEVEN sites — not the eight that
  * `maxRecompose * ENGINE_FIXED_ORGANS_PER_COMPOSITION` bills by multiplying a
- * per-run organ across rounds. *
+ * per-run organ across rounds.
+ *
  * The debate is graded the new way (the receipt's length and engine members,
  * the runner's engine seal): after the arguing, each comparing judge is driven
  * to its last allowed attempt too, and every point the reviewers could not

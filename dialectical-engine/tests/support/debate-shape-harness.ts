@@ -15,7 +15,7 @@ import {
   OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, type AdmittedRun, type PreviewGates, type PreviewRunnerMoney,
   type previewDebateHarness
 } from "./preview-debate-harness.js";
-import { NEW_GRADING_RUNNER, newGradingReceipt } from "./new-grading.js";
+import { NEW_GRADING_RUNNER, OLDER_GRADING, newGradingReceipt, type OlderGrading } from "./newGradingSettings.js";
 import { stubChatBody, type GateOverride, type GateRecord, type GateRequest } from "./preview-gate-stubs.js";
 import { scriptedAnswers } from "./scripted-answers.js";
 
@@ -78,7 +78,10 @@ export type ShapeScriptOptions = Readonly<{
    * panel reaches the close-call extension are graded in full; the stop applies from the next such node on.
    */
   stopCloseCallSkip?: number;
-  /** How many of the merged answers the choose names (default 3; plan Task 15's SHARE case names all four). */
+  /**
+   * How many of the merged answers the choose names (the older map's default 3; plan Task 15's SHARE case names all
+   * four). The new map's choose names the same number when this is given, else its own default of two.
+   */
   chooseAnswers?: number;
   /** Engine redesign R3: how the scripted engine-2 map answers (failed checks, reserves). */
   engineMap?: EngineMapScriptOptions;
@@ -103,7 +106,9 @@ export function scriptedShapeAnswers(question: string, options: ShapeScriptOptio
     if (request.kind === "MAP") {
       const material = readFramedMaterial(wirePacket(chat));
       // Engine redesign R3: an engine-2 map contract (map.*.v2, map.check.v1) is answered by the engine script.
-      const engineReply = engineMapScriptedContent(material.contractId, material.fields, options.engineMap ?? {});
+      // A test's `chooseAnswers` reaches the new map's choose too; without it the stand-in names its default two.
+      const engineReply = engineMapScriptedContent(material.contractId, material.fields, {
+        ...(options.engineMap ?? {}), ...(options.chooseAnswers === undefined ? {} : { chooseAnswers: options.chooseAnswers }) });
       if (engineReply !== null) {
         // The same failures and the same stop as the older map's below, on the new grading's contracts.
         const engineName = mapEngineContractNameOf(material.contractId);
@@ -218,10 +223,10 @@ export type ShapeDebateOptions = Readonly<{
   length?: LengthGuidance;
   /**
    * The grading. Absent or true: the new grading (with the length row it needs), the runner booted with the engine seal.
-   * False: the older grading, a receipt with no engine member on a runner without engine settings, for the tests that are
-   * about that grading.
+   * OLDER_GRADING: the older grading, a receipt with no engine member on a runner without engine settings, for the tests
+   * that are about that grading.
    */
-  engine?: boolean;
+  engine?: true | OlderGrading;
 }>;
 /** One captured framed packet: its system message and its fenced material fields (P2L Task 17). */
 export type ShapePrompt = Readonly<{ system: string; fields: readonly FramedMaterialField[] }>;
@@ -274,19 +279,19 @@ export function framedPromptsOf(requests: readonly GateRecord[]): readonly Shape
  * One shaped debate, end to end: admitted with the sizes P2a would freeze on its receipt (`shapeForTest`, the four-member
  * panel), argued against the scripted gates (`scriptedShapeAnswers`) by a runner booted with the shape settings (the
  * map hash of this code), to a completed answer. Defaults: label "shape", plan "free", the standard settings, depth 1,
- * the owner's concurrency row (`concurrency: false` is the one-call-at-a-time lane), the new grading (`engine: false` is
- * the older one).
+ * the owner's concurrency row (`concurrency: false` is the one-call-at-a-time lane), the new grading (`engine: OLDER_GRADING`
+ * is the older one).
  */
 export async function runShapeDebate(harness: ShapeDebateHarness, options: ShapeDebateOptions = {}): Promise<ShapeDebateRun> {
   const settings: DebateShapeSettings = options.settings ?? { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" };
   const depth = options.depth ?? 1;
   const shape = shapeForTest({ plan: options.plan ?? "free", makers: PANEL_REFS.length, settings });
   // The new grading needs the length row; a given `length` wins.
-  const newGrading = options.engine !== false;
+  const newGrading = options.engine !== OLDER_GRADING;
   const start = newGrading
     ? newGradingReceipt({ makers: PANEL_REFS.length, mapOpening: true, plan: options.plan ?? "free", answerLength: settings.answerLength }) : null;
   const length = options.length ?? start?.length;
-  const engine = start?.engine ?? null;
+  const engine = start?.engine ?? OLDER_GRADING;
   const debate = await harness.admittedRun(options.label ?? "shape", {
     panelRefs: PANEL_REFS, depth, shape, settings,
     ...(options.language === undefined ? {} : { language: options.language }),
@@ -304,7 +309,7 @@ export async function runShapeDebate(harness: ShapeDebateHarness, options: Shape
     ...(options.stoppingPolicy === undefined ? {} : { stoppingPolicy: options.stoppingPolicy }),
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.money === undefined ? {} : { money: options.money }),
-    engine: newGrading ? NEW_GRADING_RUNNER : null
+    engine: newGrading ? NEW_GRADING_RUNNER : OLDER_GRADING
   });
   const result = await harness.completedRun(composed, debate, gates);
   return { debate, gates, shape, result, calls: await harness.modelCalls(debate.runId), prompts: framedPromptsOf(gates.requests) };

@@ -113,7 +113,7 @@ import {
   type StubUsage
 } from "./preview-gate-stubs.js";
 import { clearPendingRunId, fixedRunIdTaken, nextRandomUUIDIs } from "./fixed-run-id.js";
-import { NEW_GRADING_RUNNER, newGradingReceipt } from "./new-grading.js";
+import { NEW_GRADING_RUNNER, OLDER_GRADING, newGradingReceipt, type OlderGrading } from "./newGradingSettings.js";
 import { runnerPoolOrSuperuser, shareContentCipher } from "./rls-logins.js";
 import type { TestDatabase } from "./testDatabase.js";
 
@@ -388,10 +388,10 @@ export function previewDebateHarness(input: Readonly<{
       /**
        * The runner's engine settings (the seal its engine-2 calls carry), passed as main.ts passes
        * `readEngineRunnerSettings`' answer. Absent: this code's own engine seal, as a runner booted on settings with the
-       * engine row. Null: no engine settings, so an engine-2 receipt is refused (ENGINE_RUNNER_UNCONFIGURED) and only a
-       * debate admitted on the older grading can run.
+       * engine row. OLDER_GRADING: no engine settings, so an engine-2 receipt is refused (ENGINE_RUNNER_UNCONFIGURED) and
+       * only a debate admitted on the older grading can run.
        */
-      engine?: EngineRunnerSettings | null;
+      engine?: EngineRunnerSettings | OlderGrading;
       /** R2 (B12): every composition budget's bound at one byte, so no digest can exist and the answer ends at its floor. */
       noDigest?: boolean;
       /** Side-by-side spec §3 (B6): the release this runner runs as, as main.ts passes RELEASE_KEY; absent, `legacy`. */
@@ -608,7 +608,7 @@ export function previewDebateHarness(input: Readonly<{
       ...(options.resilience === undefined ? {} : { runResilience: options.resilience }),
       callScheduler,
       ...(options.debateShape === undefined ? {} : { debateShape: options.debateShape }),
-      ...(options.engine === null ? {} : { engine: options.engine ?? NEW_GRADING_RUNNER }),
+      ...(options.engine === OLDER_GRADING ? {} : { engine: options.engine ?? NEW_GRADING_RUNNER }),
       // Grouped panel scoring: the debate's settings version's choice, as the loader reads it (absent: PER_ARGUMENT).
       ...(options.panelScoring === undefined ? {} : { panelScoring: options.panelScoring }),
       ...(options.noDigest === true ? { servePolicy: { ...fixture.servePolicy!, compositionBudgets: {
@@ -654,17 +654,20 @@ export function previewDebateHarness(input: Readonly<{
   });
 
   /**
-   * The grading a run is admitted with: the new grading unless the caller asks for the older one with `engine: null`.
-   * The new grading always carries the length numbers it reads its word targets from.
+   * The grading a run is admitted with: the new grading unless the caller asks for the older one (`engine: OLDER_GRADING`).
+   * The new grading always carries the length numbers it reads its word targets from, at the plan the shape was sized
+   * for (Free without a shape), as the API resolves them for the ask's plan.
    */
   function gradingOf(admission: Readonly<{
-    panelRefs: readonly string[]; shape?: DebateShapeCeilingInput; settings?: DebateShapeSettings; length?: LengthGuidance;
-    engine?: EngineSettings | null;
+    panelRefs: readonly string[]; shape?: DebateShapeCeilingInput; shapeV2?: DebateShapeV2Input; settings?: DebateShapeSettings;
+    length?: LengthGuidance;
+    engine?: EngineSettings | OlderGrading;
   }>): Readonly<{ length?: LengthGuidance; engine?: EngineSettings }> {
-    if (admission.engine === null) return admission.length === undefined ? {} : { length: admission.length };
+    if (admission.engine === OLDER_GRADING) return admission.length === undefined ? {} : { length: admission.length };
     const start = newGradingReceipt({
       makers: new Set(admission.panelRefs.map((ref) => configured(ref).maker)).size,
-      mapOpening: admission.shape !== undefined, plan: "free", answerLength: admission.settings?.answerLength ?? "standard"
+      mapOpening: admission.shape !== undefined, plan: admission.shape?.plan ?? admission.shapeV2?.plan ?? "free",
+      answerLength: admission.settings?.answerLength ?? "standard"
     });
     return { length: admission.length ?? start.length, engine: admission.engine ?? start.engine };
   }
@@ -685,16 +688,16 @@ export function previewDebateHarness(input: Readonly<{
     shapeV2?: DebateShapeV2Input;
     /**
      * The length row's numbers frozen on the receipt (`envelope_basis.length`). Absent: on the new grading, the start
-     * values at the Free plan and the run's answer length (`standard` without settings), which the new grading needs; on
-     * the older grading (`engine: null`), no length member.
+     * values at the shape's plan (Free without a shape) and the run's answer length (`standard` without settings), which the new grading needs; on
+     * the older grading (`engine: OLDER_GRADING`), no length member.
      */
     length?: LengthGuidance;
     /**
      * The grading frozen on the receipt (`envelope_basis.engine`). Absent: the new grading at the start values, sized for
      * the panel's distinct makers, with the answer check only when the shape's map opens the debate, as the API admits it.
-     * Null: the older grading, a receipt with no engine member, for the tests that are about that grading.
+     * OLDER_GRADING: the older grading, a receipt with no engine member, for the tests that are about that grading.
      */
-    engine?: EngineSettings | null;
+    engine?: EngineSettings | OlderGrading;
     /**
      * R2a final wave W2: an encrypted run's owner (the pool's content cipher must already name it, as
      * tests/support/storyEncryptedOwner.ts provisions it); absent, today's legacy asker.

@@ -37,7 +37,7 @@ import { AskRoom } from "../../apps/api/src/ask-room.js";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
-import { NEW_GRADING_RUNNER, newGradingReceiptMembers } from "../support/new-grading.js";
+import { NEW_GRADING_RUNNER, newGradingReceiptMembers } from "../support/newGradingSettings.js";
 import { comparingJudgeLettersShown, stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
 import { COMPARING_JUDGE_CONTRACT_ID, POINT_INVESTIGATION_CONTRACT_ID } from "@debateai/judgement";
 import {

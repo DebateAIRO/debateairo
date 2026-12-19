@@ -15,6 +15,7 @@ import { stubChatBody, type GateOverride, type GateRequest } from "../support/pr
 import { scriptedShapeAnswers, shapeForTest } from "../support/debate-shape-harness.js";
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 /**
  * THE R21 MIMO SHAPE (run 3714be1b): MiMo's reply failed the content schema on its original answer and on the patch
@@ -95,10 +96,10 @@ const ended = (composed: Awaited<ReturnType<typeof harness.previewRunner>>, deba
   composed.runner.executeWorkItem(debate.workItemId)
     .then((result) => result.kind, (error: unknown) => String((error as { code?: unknown }).code));
 /**
- * The shaped cases run on the older grading for now: they count the positions the older map's stand-in names (the new
- * grading's map stand-in names two answers) and the seats those positions take.
+ * The shaped cases run on the older grading: they count the positions the older map's stand-in names and the seats those
+ * positions take (the new grading's map stand-in names two answers unless asked for more).
  */
-const freeShape = () => ({ shape: shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD, engine: null });
+const freeShape = () => ({ shape: shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD, engine: OLDER_GRADING });
 
 describe("R22 · a refused position on the test site goes to a spare debater (shape on, a spare left)", () => {
   it.each([
@@ -179,7 +180,7 @@ describe("R22 · with no spare the refusal fails the debate exactly as today", (
   it("shape on, no spare: Pro argues all four makers' answers, so every seat holds a position", async () => {
     const debate = await harness.admittedRun("no-spare", {
       panelRefs: PANEL_REFS, pin: MIMO_SECOND, depth: 1,
-      shape: shapeForTest({ plan: "pro", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD, engine: null
+      shape: shapeForTest({ plan: "pro", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD, engine: OLDER_GRADING
     });
     const scripted = scriptedShapeAnswers(debate.question, { chooseAnswers: 4 });
     const gates = await harness.startGates({}, undefined, (request, chat) => mimoRefusesPositions(request) ?? scripted(request, chat));

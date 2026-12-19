@@ -55,6 +55,7 @@ import { TASK11_POLICY, internalFundingFixture } from "../support/internalFundin
 import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderPanel.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 /**
  * Side-by-side spec §13 "Testing" (plan 2026-10-21-side-by-side-S-settings Task S19, with SA11's end-to-end case 10 folded
@@ -323,7 +324,7 @@ async function admissionRoster(version: number, plan: "free" | "premium"): Promi
  * The settings versions this file publishes carry no engine row, so the API admits a debate on them on the older
  * grading; each debate here is admitted as it would be (and each runner reads that version's settings, engine included).
  */
-const AS_ADMITTED = { engine: null } as const;
+const AS_ADMITTED = { engine: OLDER_GRADING } as const;
 /** A debate admitted on `version` with the panel admission froze from that version's `plan` roster, stamped with the release. */
 async function admit(label: string, version: number, plan: "free" | "premium" = "premium"): Promise<AdmittedRun> {
   const roster = await admissionRoster(version, plan);

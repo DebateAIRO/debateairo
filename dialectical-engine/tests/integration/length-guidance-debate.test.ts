@@ -12,6 +12,7 @@ import { stubChatBody, type GateRecord } from "../support/preview-gate-stubs.js"
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { runShapeDebate } from "../support/debate-shape-harness.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 let database: TestDatabase;
 const stubClosers: (() => Promise<void>)[] = [];
@@ -74,7 +75,7 @@ describe("a debate with the length row (spec 2026-10-15 §6)", () => {
     const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers: PANEL_REFS.length, mapOpening: false });
     const debate = await harness.admittedRun("engine-unconfigured", { panelRefs: PANEL_REFS, depth: 1, length: GUIDANCE, engine });
     const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
-    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, engine: null });
+    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, engine: OLDER_GRADING });
     const outcome = await composed.runner.executeWorkItem(debate.workItemId)
       .then((result) => ({ result, code: null as string | null }), (error: unknown) => ({ result: null, code: String((error as { code?: unknown }).code) }));
     const workItem = (await database.pool.query<{ terminal_reason: string | null }>(
@@ -88,7 +89,7 @@ describe("a debate with the length row (spec 2026-10-15 §6)", () => {
   // A receipt without the length row exists only on the older grading (the new one always carries it), so this debate is
   // admitted on the older grading.
   it("the same debate without the row: today's contracts, no length field, no guided words", async () => {
-    const debate = await harness.admittedRun("length-absent", { panelRefs: PANEL_REFS, depth: 1, engine: null });
+    const debate = await harness.admittedRun("length-absent", { panelRefs: PANEL_REFS, depth: 1, engine: OLDER_GRADING });
     const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
     const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY });
     await harness.completedRun(composed, debate, gates);
@@ -103,7 +104,7 @@ describe("a debate with the length row (spec 2026-10-15 §6)", () => {
   // The map contracts with a length variant (`map.*.length.v1`) are the older grading's map; the new grading's map is
   // tested in tests/integration/engine-map-run.test.ts. So this debate is admitted on the older grading.
   it("the new shape: the map is told its parts, never trims, and the debate ends with an answer", async () => {
-    const run = await runShapeDebate(harness, { label: "length-shape", length: GUIDANCE, engine: false });
+    const run = await runShapeDebate(harness, { label: "length-shape", length: GUIDANCE, engine: OLDER_GRADING });
     const mapRequests = run.gates.requests.filter((request) => request.kind === "MAP" && request.answer === "OK");
     expect(mapRequests.length).toBeGreaterThan(0);
     for (const request of mapRequests) expect(contractOf(request)).toMatch(/^map\..*\.length\.v1$/u);

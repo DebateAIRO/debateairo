@@ -33,6 +33,7 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { rootZeroKeepRoomMicros, rootZeroRoomAttempts } from "../../apps/runner/src/map-stage.js";
 import { argumentLanguageDirective, questionLanguageFromRun } from "@debateai/kernel";
+import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 let database: TestDatabase;
 /** A connection to the cluster's maintenance database, for making and dropping the per-run copies. */
@@ -61,13 +62,13 @@ const argue = (label: string, plan: "free" | "pro", settings: DebateShapeSetting
   script: ShapeScriptOptions = {}, concurrency = true, more: ShapeDebateOptions = {}) =>
   runShapeDebate(harness, { label, plan, settings, depth, script, concurrency, ...more });
 /**
- * The same debate on the older grading, for the cases that have not been brought to the new grading's map yet: they
- * count the positions the older map's stand-in names, price root 0's room as the older map does, or argue its close-call
- * extension and its hand-over of positions.
+ * The same debate on the older grading. The cases that use it count the positions the older map's stand-in names, price
+ * root 0's room as the older map does, or argue its close-call extension and its hand-over of positions; on the new
+ * grading these figures and rules differ.
  */
 const argueOlder = (label: string, plan: "free" | "pro", settings: DebateShapeSettings, depth: number,
   script: ShapeScriptOptions = {}, concurrency = true, more: ShapeDebateOptions = {}) =>
-  argue(label, plan, settings, depth, script, concurrency, { ...more, engine: false });
+  argue(label, plan, settings, depth, script, concurrency, { ...more, engine: OLDER_GRADING });
 
 /** The framed material a gate request carried (Haiku's system text put back in front of its turns). */
 const materialOf = (request: GateRequest): FramedMaterial => readFramedMaterial(wirePacket(stubChatBody(request.provider, request.body)));
@@ -140,6 +141,10 @@ describe("the debate shape in the runner (spec §3.3)", () => {
     // Final review I-3: the choose names four answers, so the run argues every position the receipt priced (P = 4).
     const { debate, shape, calls } = await argue("ceiling", "pro", fixed, 2, { chooseAnswers: 4 });
     const priced = debateShapeSiteCounts(shape, 2);
+    // Not vacuous: the run argued every priced position (one root each), so the bounds below have no position's slack.
+    const roots = await q(database.pool, `SELECT count(*)::int AS n FROM core.node WHERE run_id=$1 AND parent_node_id IS NULL`, debate.runId);
+    expect(shape.answers).toBe(4);
+    expect(roots[0]!.n).toBe(shape.answers);
     const nodes = await q(database.pool, `SELECT count(*)::int AS n FROM core.node WHERE run_id=$1`, debate.runId);
     expect(nodes[0]!.n).toBeLessThanOrEqual(priced.nodes);
     const mapKeys = new Set(calls.filter((call) => call.call_site_key.startsWith("MAP:")).map((call) => call.call_site_key));
