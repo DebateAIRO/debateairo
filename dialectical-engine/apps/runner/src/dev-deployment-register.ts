@@ -42,6 +42,10 @@ import {
   canonicalRegisterJson,
   composeStaffPolicyRegisterPublicationRows,
   createPostgresRegisterPublicationPort,
+  engineVersionPolicyRow,
+  engineVersionPolicyStartValues,
+  lengthGuidancePolicyRow,
+  lengthGuidancePolicyStartValues,
   parseCanonicalRegisterJson,
   parseRegisterVersionText,
   type CanonicalJsonAst,
@@ -69,6 +73,9 @@ export const DEVELOPMENT_ALGORITHM_SOURCE_REF =
 /** Verdict story · dev provenance for the OPTIONAL story rows (spec 2026-09-26 §9). */
 export const DEVELOPMENT_STORY_SOURCE_REF =
   "DEV-verdict-story-register.md#2026-09-26" as const;
+/** Dev provenance for the engine row and the length row the local seeder seals at the code's start values. */
+export const DEVELOPMENT_ENGINE_SOURCE_REF =
+  "DEV-engine-version-register.md#start-values" as const;
 /**
  * The organ bounds this deployment seals: the judge's alone. Versions published before also hold the two retired
  * steps' bounds, which no reader reads (@debateai/register organ-cost-bounds.ts).
@@ -803,6 +810,37 @@ export async function buildDevelopmentDeploymentRegisterPublicationRows(
   ));
 }
 
+/**
+ * The two rows that make a local debate use the new grading: the engine row and the length row, at the code's own start
+ * values. The engine row needs the length row beside it and the engine seal, which the runner rows above already carry.
+ *
+ * Only the local seeder and the local provider-set publisher below add them. They are never part of
+ * `buildDevelopmentDeploymentRegisterPublicationRows`: the preview publish kits build their source from those rows and
+ * carry the live engine and length rows themselves, so start values in that source would replace the live settings.
+ */
+export function buildDevelopmentEngineRegisterRows(): readonly RegisterPublicationRow[] {
+  return Object.freeze([
+    engineVersionPolicyRow(engineVersionPolicyStartValues(), DEVELOPMENT_ENGINE_SOURCE_REF),
+    lengthGuidancePolicyRow(lengthGuidancePolicyStartValues(), DEVELOPMENT_ENGINE_SOURCE_REF)
+  ]);
+}
+
+/** The rows a local version seals: the publication rows and the engine and length rows, each key once. */
+async function buildDevelopmentLocalRegisterRows(
+  bootstrap: BootstrapRegister,
+  providerPanel: DevelopmentProviderPanel,
+  roleRefs: DevelopmentSynthesisRoleRefs
+): Promise<readonly RegisterPublicationRow[]> {
+  const rows = [
+    ...await buildDevelopmentDeploymentRegisterPublicationRows(bootstrap, providerPanel, roleRefs, "local"),
+    ...buildDevelopmentEngineRegisterRows()
+  ];
+  if (new Set(rows.map(({ rowKey }) => rowKey)).size !== rows.length) {
+    throw new TypeError("DEV_DEPLOYMENT_REGISTER_DEFINITION_INVALID");
+  }
+  return Object.freeze(rows);
+}
+
 async function assertAdmin(client: PoolClient): Promise<void> {
   const row = (await client.query<{
     session_principal: string;
@@ -955,7 +993,7 @@ export async function publishDevelopmentDeploymentRegisterProviderSet(
       synthesizerRoleRef: preservedRoleRefs.get("synthesizerRoleRef")!,
       evaluatorRoleRef: preservedRoleRefs.get("evaluatorRoleRef")!
     });
-  const generatedRows = await buildDevelopmentDeploymentRegisterPublicationRows(
+  const generatedRows = await buildDevelopmentLocalRegisterRows(
     bootstrap,
     input.providerPanel,
     roleRefs
@@ -1007,7 +1045,7 @@ export async function seedDevelopmentDeploymentRegister(
     authorityClient.release();
   }
   await persistOrAcceptSealedHistoricalBootstrap(input.adminPool, bootstrap);
-  const publicationRows = await buildDevelopmentDeploymentRegisterPublicationRows(
+  const publicationRows = await buildDevelopmentLocalRegisterRows(
     bootstrap,
     input.providerPanel,
     roleRefs

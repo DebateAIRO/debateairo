@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID, hkdfSync } from 'node:crypto';
-import { SocialLoginStatusRequestSchema, SocialLoginStatusResponseSchema, type SocialLoginStatusResponse, BeginSocialStepUpRequestSchema, BeginSocialLoginRequestSchema, BeginSocialLinkRequestSchema, SocialSignupStatusRequestSchema, CompleteSocialSignupRequestSchema, UnlinkSocialProviderRequestSchema, SocialLinksResponseSchema, type AuthProvidersResponse, type SocialSignupStatusResponse, type SocialLinksResponse } from '@debateai/contract';
+import { SocialLoginStatusRequestSchema, SocialLoginStatusResponseSchema, type SocialLoginStatusResponse, BeginSocialStepUpRequestSchema, BeginSocialLoginRequestSchema, BeginSocialLinkRequestSchema, SocialSignupStatusRequestSchema, CompleteSocialSignupRequestSchema, UnlinkSocialProviderRequestSchema, SocialLinksResponseSchema, SocialProviderSchema, type AuthProvidersResponse, type SocialSignupStatusResponse, type SocialLinksResponse } from '@debateai/contract';
 import { createEmailBlindIndex, hashToken } from '@debateai/crypto';
 import type { AuthSourceContext, PostgresSocialIdentityRepository, PostgresConsumerSecurityRepository } from '@debateai/db';
 import type { AuthPolicy } from '@debateai/register';
@@ -7,11 +7,9 @@ import { consumerPasswordUsable, consumerSecuritySession, parseConsumerSecurityI
 import { AuthFlowError, type AuthSourceAdmission, type RegistrationService, type RegistrationSource, type SocialRegistrationResult } from './registration.js';
 import type { AuthenticatedSession, ConsumerSessionProducer } from './sessions.js';
 import { SocialProviders, socialAuthorizationUrl, type SocialProvider, type SocialProviderConfiguration } from './social-providers/provider.js';
-import { socialName } from './social-providers/oidc.js';
 import { socialHash } from './social-providers/hashes.js';
 export const SOCIAL_BROWSER_COOKIE = '__Host-debateai-social-browser';
 export const SOCIAL_FLOW_COOKIE = '__Host-debateai-social-flow';
-export const SOCIAL_APPLE_FLOW_COOKIE = '__Host-debateai-social-apple';
 const random = () => randomBytes(32).toString('base64url');
 export class SocialAuthError extends Error {
     readonly statusCode: 400 | 503;
@@ -63,7 +61,7 @@ export class SocialAuthService implements SocialAuthApplication {
     private derived(purpose: 'nonce' | 'pkce', state: string) { return createHmac('sha256', this.flowKey).update(purpose + '\0' + state).digest('base64url'); }
     private async configured(provider: SocialProvider): Promise<SocialProviderConfiguration> { const config = (await this.providers.available()).find(p => p.provider === provider); if (!config)
         throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE'); return config; }
-    async authProviders(): Promise<AuthProvidersResponse> { const names = { google: 'Google', apple: 'Apple', facebook: 'Facebook', x: 'X' } as const; return { providers: (await this.providers.available()).map(p => ({ id: p.provider, name: names[p.provider] })) }; }
+    async authProviders(): Promise<AuthProvidersResponse> { const names = { google: 'Google' } as const; return { providers: (await this.providers.available()).map(p => ({ id: p.provider, name: names[p.provider] })) }; }
     async beginStepUp(provider: SocialProvider, input: unknown, source: AuthSourceContext, session: AuthenticatedSession) { return this.beginFlow(provider, input, source, session, true); }
     async begin(provider: SocialProvider, input: unknown, source: AuthSourceContext, session?: AuthenticatedSession) { return this.beginFlow(provider, input, source, session, false); }
     private async beginFlow(provider: SocialProvider, input: unknown, source: AuthSourceContext, session: AuthenticatedSession | undefined, stepUp: boolean) {
@@ -85,7 +83,7 @@ export class SocialAuthService implements SocialAuthApplication {
         // always comes from the independently verified signed token.
         // Google names itself on the way back (`iss`, RFC 9207). It is accepted only as Google's own issuer; a return
         // that names anyone else is refused before the flow is claimed.
-        const allowedFields=['state','code','error','error_description',...(provider==='google'?['scope','authuser','prompt','hd','iss']:provider==='apple'?['user']:[])];
+        const allowedFields=['state','code','error','error_description','scope','authuser','prompt','hd','iss'];
         if (typeof p.state !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(p.state) || !flowCookie || !/^[A-Za-z0-9_-]{43}$/.test(flowCookie)
             || Object.keys(p).some(k => !allowedFields.includes(k)) || JSON.stringify(p).length > 8192
             || (p.iss !== undefined && p.iss !== 'https://accounts.google.com'))
@@ -102,19 +100,6 @@ export class SocialAuthService implements SocialAuthApplication {
         }
         catch {
             throw new SocialAuthError('SOCIAL_PROOF_INVALID');
-        }
-        if (provider === 'apple' && typeof p.user === 'string' && p.user.length <= 2048) {
-            try {
-                const first = JSON.parse(p.user) as {
-                    name?: {
-                        firstName?: unknown;
-                        lastName?: unknown;
-                    };
-                };
-                const parts = [first.name?.firstName, first.name?.lastName].filter((x): x is string => typeof x === 'string');
-                assertion = { ...assertion, name: socialName(parts.join(' ')) };
-            }
-            catch { /* unsigned optional display only */ }
         }
         const token = random(), browserCookie = random(), proofHash = socialHash(claim.purpose === 'PROVIDER_STEP_UP' ? 'step-up' : 'signup', token);
         const outcome = await this.repository.callback({ ...lookup, claimId: claim.claimId, issuer: assertion.issuer, appScope: config.appScope, subject: assertion.subject,
@@ -172,6 +157,8 @@ export class SocialAuthService implements SocialAuthApplication {
         }
     }
     private async password(session: AuthenticatedSession) { const passwordHashSnapshot = await this.dependencies.security.readPasswordState(consumerSecuritySession(session)); return { passwordHashSnapshot, passwordUsable: consumerPasswordUsable(passwordHashSnapshot, this.dependencies.authPolicy) }; }
-    async linked(session: AuthenticatedSession): Promise<SocialLinksResponse> { const result = await this.repository.linked(consumerSecuritySession(session), await this.password(session), (await this.providers.available()).map(p => p.configuration)) as SocialLinksResponse; return SocialLinksResponseSchema.parse({ providers: result.providers.map(p => ({ ...p, linked_at: new Date(p.linked_at).toISOString() })) }); }
+    // The database still accepts the names of companies this site no longer signs in with. A stored link to one of them
+    // cannot sign anyone in, so the list leaves it out rather than failing the whole Settings page.
+    async linked(session: AuthenticatedSession): Promise<SocialLinksResponse> { const result = await this.repository.linked(consumerSecuritySession(session), await this.password(session), (await this.providers.available()).map(p => p.configuration)) as { providers: readonly { provider: string; linked_at: string; removable: boolean }[] }; return SocialLinksResponseSchema.parse({ providers: result.providers.filter(p => SocialProviderSchema.safeParse(p.provider).success).map(p => ({ ...p, linked_at: new Date(p.linked_at).toISOString() })) }); }
     async unlink(input: unknown, session: AuthenticatedSession, source: AuthSourceContext): Promise<void> { const p = parseConsumerSecurityInput(UnlinkSocialProviderRequestSchema, input); await this.repository.unlink(consumerSecuritySession(session), p.provider, hashToken('step-up-grant', p.step_up_grant), await this.password(session), (await this.providers.available()).map(p => p.configuration), source); }
 }

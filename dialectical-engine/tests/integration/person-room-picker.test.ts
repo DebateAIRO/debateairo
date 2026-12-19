@@ -36,6 +36,7 @@ import { economyCaps, testCandidate, testEntry, testScorecard } from "../support
 import { createLegacyStoryRun } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 let database: TestDatabase;
 
@@ -111,6 +112,7 @@ function settings(site: AskMoneyPolicy = SITE, world: World = TWO_TIERS): RunCre
     resolveDiscoveredPanel: async () => world.panel,
     resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned }),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     modelPicker: askModelPickerSettings({
       scorecard: Object.freeze({ state: "VALID" as const, scorecard: world.scorecard, sourceRef: "test:s2-scorecard" }),

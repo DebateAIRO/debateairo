@@ -122,7 +122,9 @@ describe("Support knowledge context", () => {
     // The support-cases and settings-help-menus articles, English and Romanian, say the help chat saves each conversation
     // for 12 months after its last message: their bytes, chat texts and SOL records (the owner has not read them) moved
     // the version again.
-    expect(corpus.kbVersion).toBe("99c290b8b000f313147a2883e22d9cefef95355bc5cec9760ff9b0729b53a2e8");
+    // 2026-12-16 (sign-in Google only): the owner signed the privacy-consent pair at 13 cookies again (the Apple sign-in
+    // cookie left); its bytes, recovery rows and OWNER records moved the version.
+    expect(corpus.kbVersion).toBe("542cd0fbb495f887f961823958a63aa3f4fa39fa6d63f368bf136208e3e19caf");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 

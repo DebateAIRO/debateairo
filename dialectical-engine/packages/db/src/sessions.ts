@@ -624,7 +624,7 @@ export class PostgresSessionRepository {
       grantId: string;
       grantTokenHash: string;
       action: "DELETE_ACCOUNT" | "CHANGE_EMAIL" | "WITHDRAW_SUBSCRIPTION" | "READ_PHONE_PROFILE" | "CHANGE_PHONE_PROFILE" | "CHANGE_RECOVERY_EMAIL" | "ADD_PASSKEY" | "ADD_TOTP" | "REGENERATE_RECOVERY_CODES" | "EXPORT_DATA" | "REMOVE_AUTH_METHOD" | "LINK_PROVIDER" | "UNLINK_PROVIDER" | "ENABLE_EMAIL_CODES" | "TRUST_PASSKEY";
-      targetFactorId?:string; targetProvider?:"google"|"apple"|"facebook"|"x";
+      targetFactorId?:string; targetProvider?:"google";
       expiresAt: Date;
     }>;
   }>): Promise<boolean> {

@@ -36,6 +36,7 @@ import {
   registerFixtureRow
 } from "../support/registerFixtures.js";
 import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderPanel.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
@@ -277,7 +278,9 @@ describe("check-version over a real database (side-by-side §13, S14)", () => {
   it("(f) no engineContractHash row: SETTINGS_HASH_UNDECLARED:engineContractHash", async () => {
     const version = await publishFromSite({ drop: ["engineContractHash"] });
     const { runner } = await checkBoth(version, "local");
-    expect(runner).toMatchObject({ verdict: "FAIL", codes: ["SETTINGS_HASH_UNDECLARED:engineContractHash"] });
+    // The development version carries the engine row, so the runner's engine boot names the same missing seal first.
+    expect(runner).toMatchObject({ verdict: "FAIL",
+      codes: ["ENGINE_CONTRACT_HASH_UNSEALED", "SETTINGS_HASH_UNDECLARED:engineContractHash"] });
   });
 
   it("(g) a synthesizer role ref this release does not declare: SETTINGS_NEEDS_ENV_CHANGE:ROLE_REF:<ref>, beside the loader's own refusal", async () => {
@@ -299,7 +302,9 @@ describe("check-version over a real database (side-by-side §13, S14)", () => {
       [member, typeof value === "number" && Number.isSafeInteger(value) ? value + 2 : value]));
     const version = await publishFromSite({ replace: { sessionPolicy: changed, mapContractHash: "1".repeat(64) }, drop: ["engineContractHash"] });
     const { runner, api } = await checkBoth(version, "local");
-    expect(runner.codes).toEqual(["MAP_CONTRACT_HASH_MISMATCH", "SETTINGS_HASH_UNDECLARED:engineContractHash"]);
+    // The engine boot's own refusal of the missing seal comes first: the development version carries the engine row.
+    expect(runner.codes).toEqual(["ENGINE_CONTRACT_HASH_UNSEALED", "MAP_CONTRACT_HASH_MISMATCH",
+      "SETTINGS_HASH_UNDECLARED:engineContractHash"]);
     expect(api.codes).toEqual(["SETTINGS_SITE_MEMBER_DIFFERS:sessionPolicy"]);
     // An unknown version is a finding of both halves (one code), never a failure to check it.
     const unknown = await checkBoth(999999, "local");
@@ -342,7 +347,8 @@ describe("check-version on the preview's line-up (SA10, addition D19-D20)", () =
   beforeAll(async () => {
     preview = await startTestDatabase();
     await migrate(preview.pool);
-    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null, null, null, SITE_LINE_UP)];
+    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null,
+      NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, NEW_GRADING_RUN_SETTINGS.engineVersionPolicy, SITE_LINE_UP)];
     const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
       .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
     const base = [...source.filter((row) => !["consumerRecoveryPolicy", "publicationCheckPolicy", "taxAuthorities", "answerRoleRotationPolicy"]

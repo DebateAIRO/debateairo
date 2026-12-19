@@ -1392,7 +1392,7 @@ export const StepUpAuthorizationRequestSchema = z.discriminatedUnion("action", [
   }).strict(),
   z.object({ action: z.literal("DELETE_ACCOUNT") }).strict(),
   z.object({ action: z.literal("REMOVE_AUTH_METHOD"), target_factor_id: z.uuid() }).strict(),
-  z.object({ action: z.enum(["LINK_PROVIDER", "UNLINK_PROVIDER"]), target_provider: z.enum(["google", "apple", "facebook", "x"]) }).strict(),
+  z.object({ action: z.enum(["LINK_PROVIDER", "UNLINK_PROVIDER"]), target_provider: z.enum(["google"]) }).strict(),
   z.object({ action: z.literal("CHANGE_EMAIL") }).strict(),
   z.object({ action: z.enum(["READ_PHONE_PROFILE", "CHANGE_PHONE_PROFILE", "CHANGE_RECOVERY_EMAIL", "ADD_PASSKEY", "ADD_TOTP", "REGENERATE_RECOVERY_CODES", "EXPORT_DATA"]) }).strict(),
   z.object({ action: z.literal("WITHDRAW_SUBSCRIPTION") }).strict(),
@@ -1405,7 +1405,7 @@ export const StepUpAuthorizationRequestSchema = z.discriminatedUnion("action", [
 ]);
 export const StepUpGrantResponseSchema = z.discriminatedUnion("action", [
   z.object({ token:z.string().regex(/^[A-Za-z0-9_-]{43}$/), action:z.literal("REMOVE_AUTH_METHOD"), target_factor_id:z.uuid(), expires_at:z.iso.datetime() }).strict(),
-  z.object({ token:z.string().regex(/^[A-Za-z0-9_-]{43}$/), action:z.enum(["LINK_PROVIDER","UNLINK_PROVIDER"]), target_provider:z.enum(["google","apple","facebook","x"]), expires_at:z.iso.datetime() }).strict(),
+  z.object({ token:z.string().regex(/^[A-Za-z0-9_-]{43}$/), action:z.enum(["LINK_PROVIDER","UNLINK_PROVIDER"]), target_provider:z.enum(["google"]), expires_at:z.iso.datetime() }).strict(),
   z.object({
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     action: RunTargetedGrantActionSchema,
@@ -1514,7 +1514,7 @@ export type NewPasskeyActions = z.infer<typeof NewPasskeyActionsSchema>;
  * EVERYDAY_CONFIRMATION_ACTIONS only (POST /v1/auth/step-up/email-code/*); `new_passkey_actions`, what this session may do
  * about a new passkey.
  */
-export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean(),synced:z.boolean().nullable().optional(),trusted_from:z.iso.datetime().nullable().optional() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider","email_code"])).max(4),step_up_providers:z.array(z.enum(["google","apple","facebook","x"])).max(4),email_codes:EmailCodesStateSchema.optional(),new_passkey_actions:NewPasskeyActionsSchema.optional() }).strict();
+export const AuthMethodsResponseSchema = z.object({ methods:z.array(z.object({ factor_id:z.uuid(),type:z.enum(["passkey","totp"]),label:z.string().nullable(),created_at:z.iso.datetime(),last_used_at:z.iso.datetime().nullable(),removable:z.boolean(),synced:z.boolean().nullable().optional(),trusted_from:z.iso.datetime().nullable().optional() }).strict()),recovery_codes_remaining:z.number().int().min(0).max(10),available_step_up_methods:z.array(z.enum(["passkey","password_totp","provider","email_code"])).max(4),step_up_providers:z.array(z.enum(["google"])).max(4),email_codes:EmailCodesStateSchema.optional(),new_passkey_actions:NewPasskeyActionsSchema.optional() }).strict();
 export type AuthMethodsResponse = z.infer<typeof AuthMethodsResponseSchema>;
 export const RemoveAuthMethodRequestSchema = z.object({factor_id:z.uuid(),step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
 export const RegenerateRecoveryCodesRequestSchema = z.object({step_up_grant:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}).strict();
@@ -2547,7 +2547,6 @@ export const contractInventory = Object.freeze({
     "GET /v1/auth/providers",
     "POST /v1/auth/social/{provider}/begin",
     "GET /v1/auth/social/{provider}/callback",
-    "POST /v1/auth/social/apple/callback",
     "POST /v1/auth/social/signup/status",
     "POST /v1/auth/social/login/status",
     "POST /v1/auth/social/signup/complete",

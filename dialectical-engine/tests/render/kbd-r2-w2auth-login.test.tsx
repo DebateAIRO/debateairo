@@ -107,19 +107,19 @@ it("AUTH-2: a cancelled passkey on the two-step screen gives focus back to its p
 it("AUTH-15: a social sign-in that fails to start gives focus back to the pressed provider button", async () => {
   const client = {
     beginLogin: vi.fn(), completeLogin: vi.fn(),
-    authProviders: vi.fn().mockResolvedValue({ providers: [{ id: "google", name: "Google" }, { id: "apple", name: "Apple" }] }),
+    authProviders: vi.fn().mockResolvedValue({ providers: [{ id: "google", name: "Google" }] }),
     beginSocialLogin: vi.fn().mockRejectedValue(new ContractHttpError("SERVER_FAILURE", 503, "down", "UNAVAILABLE"))
   };
   await mount(client);
   await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
   const providers = [...document.querySelectorAll<HTMLButtonElement>(".authSocial button")];
-  expect(providers.length).toBeGreaterThan(1);
-  const second = providers[1]!;
-  pressByKeyboard(second);
+  expect(providers).toHaveLength(1);
+  const google = providers[0]!;
+  pressByKeyboard(google);
   await settled();
   expect(client.beginSocialLogin).toHaveBeenCalledOnce();
   expect(document.activeElement).not.toBe(document.body);
-  expect(document.activeElement).toBe(second);
+  expect(document.activeElement).toBe(google);
 });
 
 it("after email and password, a passkey step that ends without a passkey says this device may hold none of the account's; the first screen keeps the cancelled sentence", async () => {

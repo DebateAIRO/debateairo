@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PickerOutcome, RoleAssignment, RoleSeat, Scorecard, SeatCandidate } from "@debateai/scorecard";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const picker = vi.hoisted(() => ({ outcome: null as unknown }));
 /** `insertRunRoleAssignment` is a module function (P2 A6), so the pin is recorded through a module mock. */
@@ -180,6 +181,7 @@ function versionMembers(version: number, used: string[], extra: Partial<Admissio
       return Object.freeze({ ...computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth),
         backupSequencesProvisioned, ...(shape === null ? {} : { shape }) }), version_mark: version });
     },
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => {
       used.push(`risk:${String(version)}`);
       return { effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef: `${tierProvenanceRef}:v${String(version)}` };
@@ -299,8 +301,9 @@ describe("(1) an ask is admitted on the active version: every frozen part is ver
     });
     await application.submit(ask({ depth_params: { depth: 2, depthMode: "fixed", scrutiny: "deep", answerLength: "short" } }),
       session, principal);
-    // Without the shape row (and the length row) the stored ask is `{ depth }` exactly (spec 2026-10-12 §3.2).
-    expect(started[0]!.depthParams).toEqual({ depth: 2 });
+    // Without the shape row the stored ask is the depth and, under 18's own length row, the answer length (spec
+    // 2026-10-12 §3.2): the site's shape settings (depth mode, scrutiny) are dropped.
+    expect(started[0]!.depthParams).toEqual({ depth: 2, answerLength: "short" });
     expect(started[0]!.envelopeBasis).not.toHaveProperty("shape");
     expect(started[0]!.registerVersion).toBe(ACTIVE);
   });
@@ -632,7 +635,7 @@ describe("other preview runs are priced at their own version, through the admiss
 describe("(5, composition) main.ts answers the pages from the active version: createAdmissionView", () => {
   function loaded(version: number, scorecard: "VALID" | "ABSENT", shape: boolean): AdmissionVersionSettings {
     return Object.freeze({
-      registerVersion: version, debateShapePolicy: shape ? debateShapePolicyStartValues() : null, lengthGuidancePolicy: null,
+      registerVersion: version, debateShapePolicy: shape ? debateShapePolicyStartValues() : null, ...NEW_GRADING_RUN_SETTINGS,
       modelPicker: { scorecard: { state: scorecard } }, previewConfig: undefined
     }) as unknown as AdmissionVersionSettings;
   }
@@ -642,9 +645,9 @@ describe("(5, composition) main.ts answers the pages from the active version: cr
     const load = vi.fn(async (version: number) => loaded(version, version === ACTIVE ? "VALID" : "ABSENT", version === ACTIVE));
     const view = createAdmissionView({ activeSettingsVersion: async () => answers.shift()!, admissionSettingsFor: load,
       fallback: loaded(SITE, "ABSENT", false), log: () => undefined });
-    expect(await view()).toEqual({ registerVersion: ACTIVE, debateShapePolicy: debateShapePolicyStartValues(), modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, ...NEW_GRADING_RUN_SETTINGS, debateShapePolicy: debateShapePolicyStartValues(), modelScorecardInForce: true });
     await view();
-    expect(await view()).toEqual({ registerVersion: 19, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: 19, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
     expect(load.mock.calls).toEqual([[ACTIVE], [19]]);
   });
 
@@ -654,14 +657,14 @@ describe("(5, composition) main.ts answers the pages from the active version: cr
     let refusal: unknown = new TypedDomainError("PREVIEW_LINE_UP_REQUIRED", "PREVIEW_LINE_UP_REQUIRED");
     const view = createAdmissionView({ activeSettingsVersion: async () => ACTIVE,
       admissionSettingsFor: async () => { throw refusal; }, fallback: loaded(SITE, "ABSENT", false), log: (line) => lines.push(line) });
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
     expect(lines).toEqual([JSON.stringify({
       kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_SETTINGS_UNSUPPORTED", version: ACTIVE, cause: "PREVIEW_LINE_UP_REQUIRED"
     })]);
     // Final fix wave F1: a database failure is answered too (no good view yet: the site version's), with its own one line.
     refusal = failure;
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
     expect(lines.slice(1)).toEqual([JSON.stringify({
       kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_VIEW_FALLBACK", version: ACTIVE, cause: "UNTYPED"
     })]);
@@ -693,7 +696,7 @@ describe("(5, composition) main.ts answers the pages from the active version: cr
  */
 describe("(F1) GET /v1/session and the room read never fail because a new active version did not load", () => {
   function loaded(version: number, scorecard: "VALID" | "ABSENT"): AdmissionVersionSettings {
-    return Object.freeze({ registerVersion: version, debateShapePolicy: null, lengthGuidancePolicy: null,
+    return Object.freeze({ registerVersion: version, debateShapePolicy: null, ...NEW_GRADING_RUN_SETTINGS,
       modelPicker: { scorecard: { state: scorecard } }, previewConfig: undefined }) as unknown as AdmissionVersionSettings;
   }
   const DATABASE_DOWN = Object.assign(new Error("Connection terminated unexpectedly"), { code: "57P01" });
@@ -708,13 +711,13 @@ describe("(F1) GET /v1/session and the room read never fail because a new active
     });
     const view = createAdmissionView({ activeSettingsVersion: async () => active, admissionSettingsFor: load,
       fallback: loaded(SITE, "ABSENT"), log: (line) => lines.push(line) });
-    expect(await view()).toEqual({ registerVersion: ACTIVE, modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: true });
     active = 19;
-    expect(await view()).toEqual({ registerVersion: ACTIVE, modelScorecardInForce: true });
-    expect(await view()).toEqual({ registerVersion: ACTIVE, modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: true });
     expect(lines).toEqual([JSON.stringify({ kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_VIEW_FALLBACK", version: 19, cause: "UNTYPED" })]);
     down = false;
-    expect(await view()).toEqual({ registerVersion: 19, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: 19, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
     expect(load.mock.calls).toEqual([[ACTIVE], [19], [19], [19]]);
   });
 
@@ -722,8 +725,8 @@ describe("(F1) GET /v1/session and the room read never fail because a new active
     const lines: string[] = [];
     const view = createAdmissionView({ activeSettingsVersion: async () => { throw new Error("pointer down"); },
       admissionSettingsFor: async () => loaded(ACTIVE, "VALID"), fallback: loaded(SITE, "ABSENT"), log: (line) => lines.push(line) });
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
-    expect(await view()).toEqual({ registerVersion: SITE, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
     expect(lines).toEqual([JSON.stringify({ kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_VIEW_FALLBACK", version: null, cause: "UNTYPED" })]);
   });
 
@@ -941,7 +944,7 @@ describe("(SA6) on the preview an ask is admitted on its version's line-up (addi
 
   it("main.ts's view carries each version's composed config: the active one's, and the site's when it falls back", async () => {
     const loaded = (version: number, previewConfig: PreviewProviderTestConfig) => Object.freeze({ registerVersion: version,
-      debateShapePolicy: null, lengthGuidancePolicy: null, modelPicker: { scorecard: { state: "ABSENT" } }, previewConfig
+      debateShapePolicy: null, ...NEW_GRADING_RUN_SETTINGS, modelPicker: { scorecard: { state: "ABSENT" } }, previewConfig
     }) as unknown as AdmissionVersionSettings;
     let refuse = false;
     const view = createAdmissionView({ activeSettingsVersion: async () => (refuse ? 19 : ACTIVE),
@@ -1331,7 +1334,7 @@ describe("(S11) the admission re-check also needs a passed settings version (sid
  */
 describe("(S12) an ask whose choices the active version no longer offers is asked to choose again", () => {
   const SHAPED = Object.freeze({ depth: 2, depthMode: "fixed" as const, scrutiny: "deep" as const, answerLength: "short" as const });
-  /** The site (17) has the shape and length rows; 18 has neither (its members carry none). */
+  /** The site (17) has the shape and length rows; 18 has no shape row (its members carry the engine and length rows only). */
   const shapedSite = () => ({ debateShapePolicy: debateShapePolicyStartValues(), lengthGuidancePolicy: lengthGuidancePolicyStartValues() });
 
   function refusedUntouched(arranged: Arranged): void {
@@ -1422,7 +1425,8 @@ describe("(S12) an ask whose choices the active version no longer offers is aske
       const { application, started } = arrange({ site: shapedSite });
       await expect(application.submit(ask({ depth_params: SHAPED, ...named }), session, principal))
         .resolves.toMatchObject({ status: "QUEUED" });
-      expect(started[0]!.depthParams).toEqual({ depth: 2 });
+      // 18's length row keeps the answer length; the shape settings it does not offer are dropped silently.
+      expect(started[0]!.depthParams).toEqual({ depth: 2, answerLength: "short" });
       expect(started[0]!.registerVersion).toBe(ACTIVE);
       vi.restoreAllMocks();
     }

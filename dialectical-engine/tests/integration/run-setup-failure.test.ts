@@ -11,6 +11,7 @@ import {
 } from "../support/testDatabase.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * `submit` writes the run row first and then, outside that write, records the
@@ -52,6 +53,7 @@ const settings: RunCreationSettings = {
     probed_at: "2026-09-28T00:00:00.000Z"
   })),
   resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+  ...NEW_GRADING_RUN_SETTINGS,
   resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
     effectiveRiskTier,
     tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY",
