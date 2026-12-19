@@ -16,9 +16,9 @@
 # - code that starts a database outside a vitest test file: the acceptance and support-eval command-line tools, and
 #   the child processes a test spawns (tools/rls/proof.ts, the practice and upload-check tools, the obs-agent fixtures);
 # - superuser logins other than the harness's own (none found);
-# - the five copy-database runner groups, which stay on the superuser (ruling R26): debate-shape-row-absent,
-#   r2-engine-row-absent, reclaim-resume, and the variant parts of debate-shape-run and parallel-calls-debate. They
-#   are runners, not requests, so the guard does not touch them.
+# - the four copy-database runner groups, which stay on the superuser (ruling R26): debate-shape-row-absent,
+#   reclaim-resume, and the variant parts of debate-shape-run and parallel-calls-debate. They are runners, not
+#   requests, so the guard does not touch them.
 #
 # Task 8 moved the setups that built API pieces on the superuser by hand onto the product's own logins:
 # tests/support/billingStack.ts (the five billing files), registration-database, sf-s04-ask-gate-database,

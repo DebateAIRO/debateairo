@@ -11,7 +11,6 @@ import { stubChatBody, type GateRequest } from "../support/preview-gate-stubs.js
 import { runShapeDebate } from "../support/debate-shape-harness.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
-import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 let database: TestDatabase;
 const stubClosers: (() => Promise<void>)[] = [];
@@ -27,7 +26,7 @@ const RESERVE = "Only for the night lines, where riders are few.";
 
 describe("engine 2's map answer step in the runner (spec §5)", () => {
   it("one MAP:check by another maker, the engine seal on every map call, a failing answer replaced, its words defended whole", async () => {
-    const run = await runShapeDebate(harness, { label: "engine-map", engine: true, script: { engineMap: { failChecks: ["a2"] } } });
+    const run = await runShapeDebate(harness, { label: "engine-map", script: { engineMap: { failChecks: ["a2"] } } });
     const mapCalls = await q(database.pool, `SELECT call_site_key, contract_hash, actor_ref, outcome FROM ledger.ledger_entry
       WHERE run_id=$1 AND action_kind='MODEL_CALL' AND call_site_key LIKE 'MAP:%' ORDER BY sequence`, run.debate.runId);
     const ok = mapCalls.filter((row) => row.outcome === "OK");
@@ -65,16 +64,5 @@ describe("engine 2's map answer step in the runner (spec §5)", () => {
       && materialOf(request).contractId === MAP_ENGINE_CONTRACT_IDS.choose)).toHaveLength(1);
     expect(mapCalls.filter((row) => row.call_site_key === "MAP:check")).toHaveLength(1);
     expect(choice?.opening).toBe("MAP");
-  }, 600_000);
-
-  it("engine 1: no check, no new rows, today's map contracts (Review Focus 4)", async () => {
-    const run = await runShapeDebate(harness, { label: "engine-one-map", engine: OLDER_GRADING });
-    expect(run.calls.some((call) => call.call_site_key === "MAP:check")).toBe(false);
-    for (const request of run.gates.requests.filter((entry) => entry.kind === "MAP")) expect(ENGINE_IDS.has(materialOf(request).contractId)).toBe(false);
-    for (const table of ["map_item_rests_on", "map_answer_check"]) {
-      expect((await q(database.pool, `SELECT count(*)::int AS n FROM core.${table} WHERE run_id=$1`, run.debate.runId))[0]!.n).toBe(0);
-    }
-    const positions = run.gates.requests.filter((request) => request.kind === "JUDGE" && materialOf(request).contractId.startsWith("judge.assigned-root."));
-    for (const request of positions) expect(materialOf(request).contractId).not.toMatch(/\.v2$/u);
   }, 600_000);
 });

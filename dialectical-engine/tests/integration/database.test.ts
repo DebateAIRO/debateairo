@@ -161,7 +161,7 @@ import {
 } from "../support/rls-logins.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import {
-  NEW_GRADING_RUNNER, OLDER_GRADING, newGradingReceipt, newGradingReceiptMembers, type OlderGrading
+  NEW_GRADING_RUNNER, newGradingReceipt, newGradingReceiptMembers
 } from "../support/newGradingSettings.js";
 import { engineLinkedGraph, engineOwnReplyEdgeIdsOf, type EngineLinkedGraph } from "../../apps/runner/src/engine-links.js";
 import { stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
@@ -219,7 +219,7 @@ const evaluatorSatisfied = (): string => JSON.stringify({
 /**
  * The runner every debate of this file runs on. It carries this code's engine seal, as main.ts reads it from the settings,
  * so a debate admitted on the new grading (`fixtureReceipt`) is graded the new way; a receipt without the engine member is
- * graded the older way on the same runner.
+ * set aside at its claim (the older grading is retired).
  */
 const runnerSettings = (): WalkingSkeletonSettings => ({
   workerId: "runner:test-layer", claimMs: 10_000, claimMarginMs: 1_000, engine: NEW_GRADING_RUNNER,
@@ -393,17 +393,15 @@ const digitsOnlyId = (): string => randomUUID().replace(/[a-f]/gu, (hex) => Stri
 /**
  * The receipt a debate of this file is admitted with: the structural ceiling, and the new grading's length and engine
  * members as an API resolves them for `agentCount` makers on settings with the engine row (the engine's added calls at
- * the ceiling's one attempt per panel-member site). `OLDER_GRADING` leaves both members out: only the tests about the
- * older grading itself ask for it.
+ * the ceiling's one attempt per panel-member site).
  */
 function fixtureReceipt(
   maxModelAttempts: number,
   agentCount = 1,
-  depth = 1,
-  grading: "NEW" | OlderGrading = "NEW"
+  depth = 1
 ): Readonly<Record<string, unknown>> {
   const ceiling = fixtureStructuralCeiling(maxModelAttempts, agentCount, depth);
-  return grading === OLDER_GRADING ? ceiling : Object.freeze({
+  return Object.freeze({
     ...ceiling, ...newGradingReceiptMembers({ makers: agentCount, panelMemberAttempts: ceiling.per_site_attempts.panel_member })
   });
 }
@@ -572,12 +570,11 @@ function withRequestDerivedBearings(content: string, edges: readonly RequestedRe
   });
 }
 
-/** A one-maker debate's run and its work item; `OLDER_GRADING` admits it without the new grading's receipt members. */
+/** A one-maker debate's run and its work item, admitted on the new grading. */
 async function createRunnerWork(
-  questionLine: string,
-  grading: "NEW" | OlderGrading = "NEW"
+  questionLine: string
 ): Promise<{ runId: string; workItemId: string }> {
-  const runId = await createRun(questionLine, 10, 1, 1, `asker:${questionLine}`, fixtureReceipt(10, 1, 1, grading));
+  const runId = await createRun(questionLine, 10, 1, 1, `asker:${questionLine}`, fixtureReceipt(10, 1, 1));
   const workItemId = await new WorkItemRepository(database.pool).enqueue({
     runId, batteryRowId: "Q1", nodeSet: [], commandKey: `runner-test:${questionLine}`
   });
@@ -899,8 +896,6 @@ async function executeResil01Scenario(input: {
   readonly observe?: (maker: "primary" | "secondary", request: ProviderCallRequest) => void;
   /** How both makers answer a panel member's call (the default member's assessment unless a test chooses). */
   readonly panel?: PanelAnswer;
-  /** `OLDER_GRADING`: admitted without the new grading's receipt members (a test about that grading itself). */
-  readonly grading?: OlderGrading;
   /** How each maker's double answers the new grading's calls (its comparing judge's vote above all). */
   readonly primaryGrading?: NewGradingAnswers;
   readonly secondaryGrading?: NewGradingAnswers;
@@ -914,7 +909,7 @@ async function executeResil01Scenario(input: {
     const question = `${input.label}-${digitsOnlyId()}`;
     const depth = input.depth ?? 1;
     const runId = await createRun(question, 100, 2, depth, `asker:${question}`,
-      input.envelopeBasis ?? fixtureReceipt(100, 2, Math.min(depth, 5), input.grading === OLDER_GRADING ? OLDER_GRADING : "NEW"));
+      input.envelopeBasis ?? fixtureReceipt(100, 2, Math.min(depth, 5)));
     const workItemId = await new WorkItemRepository(database.pool).enqueue({
       runId, batteryRowId: "Q1", nodeSet: [], commandKey: `${input.label}:${runId}`
     });
@@ -3425,436 +3420,6 @@ describe("apps/runner — legal command lifecycle", () => {
     }
   });
 
-  /**
-   * T6 r2 / J14 — the SECOND route into hidden-unjudgeable gets its disclosure.
-   *
-   * This is T33's fixture with one byte-level change: the review that T33 kills
-   * with transport failures (`{status:503}` twice) instead comes back as an
-   * honest `cannot-assess`. The reviewer was reached, answered, and said it
-   * could not judge. Under T6's outcome filter that node has no judged basis
-   * and lands in exactly the same class — but the class-H record schema demands
-   * a transport outcome that truthfully does not exist here, so before J14 the
-   * node left the served graph with NO record and NO mark: a silent skip, which
-   * goal 26 forbids.
-   *
-   * The two assertions are the two halves of the consequence: the answer
-   * discloses the route (naming the review outcome instead of a transport
-   * outcome), and the review-catch-up lane can still READ that disclosure —
-   * `transportFields` threw CATCH_UP_DISCLOSURE_MISMATCH for any hidden node
-   * whose record was missing, so the silent route did not merely under-disclose,
-   * it stopped the catch-up lane on every run containing one.
-   */
-  const runCannotAssessClassHScenario = async () => {
-    const composition = JSON.stringify({ segments: [
-      { segment_id: "segment:verdict", text: "The judged position survives.", node_refs: ["primary"], served_number_refs: ["number:final-strength"] },
-      { segment_id: "segment:research", text: "Check an independent source.", node_refs: [], served_number_refs: [] }
-    ] });
-    const primary = await startProviderDouble([
-      judgementDouble("Primary unassessable-frame position 1"),
-      reviewDouble("agree", "Primary review 1"),
-      judgementDouble("Primary unassessable-frame position 2"),
-      judgementDouble("Primary unassessable-frame position 3"),
-      reviewDouble("cannot-assess", "Primary cannot assess position 2"),
-      reviewDouble("agree", "Primary review 3"),
-      judgementDouble("Primary unassessable-frame position 4"),
-      reviewDouble("agree", "Primary review 4"),
-      composition,
-      evaluatorSatisfied()
-    ]);
-    const secondary = await startProviderDouble([
-      judgementDouble("Secondary unassessable-frame position 1"),
-      reviewDouble("agree", "Secondary review 1"),
-      judgementDouble("Secondary unassessable-frame position 2"),
-      judgementDouble("Secondary unassessable-frame position 3"),
-      reviewDouble("agree", "Secondary review 2"),
-      reviewDouble("agree", "Secondary review 3"),
-      judgementDouble("Secondary unassessable-frame position 4"),
-      reviewDouble("agree", "Secondary review 4")
-    ]);
-    try {
-      const question = `t06-cannot-assess-class-h-${digitsOnlyId()}`;
-      // The older grading's own rule: a cannot-assess review hides the point. The new grading has the point investigated by
-      // a maker that is neither its author nor its reviewer; in this two-maker debate there is none, so the investigation
-      // is skipped and the point stands at a reduced weight (UNASSESSED-AT-REDUCED-WEIGHT): no HIDDEN-UNJUDGEABLE, and
-      // nothing left set aside for the catch-up lane to read.
-      const runId = await createRun(question, 40, 2, 1, `asker:${question}`, fixtureReceipt(40, 2, 1, OLDER_GRADING));
-      const workItemId = await new WorkItemRepository(database.pool).enqueue({
-        runId, batteryRowId: "Q1", nodeSet: [], commandKey: `t06-cannot-assess-class-h:${runId}`
-      });
-      const runRepository = new RunRepository(database.pool);
-      const scoringOperator = { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" } as const;
-      const settings = runnerSettings();
-      const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "primary-test-maker"
-      }), {
-        ...settings,
-        maker: "primary-test-maker",
-        claimMs: 1_204_000,
-        runDeathPolicy: { cooldownMs: 600_000, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 2 },
-        hiddenNodeScoreThreshold: { value: 0.35, sourceRef: "acceptance:DR-176:V-approved" },
-        holdRecorder: {
-          countCooldownHolds: (candidateRunId) => runRepository.countCooldownHolds(candidateRunId),
-          record: (event: HoldProgressEvent) => runRepository.recordRunLifecycleEvent({
-            runId: event.runId,
-            kind: event.kind,
-            value: {
-              state: event.state, call_site_key: event.callSiteKey, parent_node_ref: event.parentNodeId,
-              hold_ms: event.holdMs, hold_until: event.holdUntil, attempts_spent: event.attemptsSpent,
-              transport_outcome: event.transportOutcome, planned_leg_count: event.plannedLegCount
-            }
-          }),
-          wait: async () => undefined
-        },
-        critique: {
-          provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "secondary-test-maker"
-          }),
-          providerRef: "provider:test-layer:secondary",
-          maker: "secondary-test-maker"
-        },
-        scoringOperator
-      });
-
-      const result = await runner.executeWorkItem(workItemId);
-      if (result.kind !== "COMPLETED") throw new Error("TEST_EXPECTED_COMPLETION");
-
-      // The run really did take the honest-cannot-assess route, not a transport
-      // death: exactly one stored review says so, and no review call was lost.
-      const outcomes = await database.pool.query<{ outcome: string; count: string }>(
-        "SELECT outcome, count(*)::text AS count FROM ledger.node_review WHERE run_id=$1 GROUP BY outcome ORDER BY outcome",
-        [runId]
-      );
-      expect(outcomes.rows).toEqual([
-        { outcome: "agree", count: "7" },
-        { outcome: "cannot-assess", count: "1" }
-      ]);
-
-      return {
-        runId,
-        settings,
-        scoringOperator,
-        answer: await new ServeRepository(database.pool)
-          .readAnswerProjection(result.answerId, `asker:${question}`)
-      };
-    } finally {
-      await secondary.stop();
-      await primary.stop();
-    }
-  };
-
-  it("T6/J14 discloses the cannot-assess hidden route with the review outcome in place of a transport outcome", async () => {
-    const scenario = await runCannotAssessClassHScenario();
-
-    // The mark is raised and its typed record names the REAL reason — the
-    // review outcome — where the transport route names a transport outcome.
-    // Neither route may name both, and neither may name none.
-    expect(scenario.answer?.condition_marks).toContain("HIDDEN-UNJUDGEABLE");
-    const hiddenRecord = scenario.answer?.condition_mark_records.find(
-      (candidate) => candidate.mark === "HIDDEN-UNJUDGEABLE"
-    );
-    expect(hiddenRecord).toMatchObject({
-      call_site_key: expect.stringMatching(/^JUDGE:review:/),
-      terminal_transport_outcome: null,
-      review_outcome: "cannot-assess",
-      excluded_from_served_number: true
-    });
-    const hiddenNodeId = hiddenRecord?.affected_node_ids[0];
-    if (hiddenNodeId === undefined) throw new Error("TEST_EXPECTED_HIDDEN_NODE");
-    expect(scenario.answer?.nodes.find((node) => node.node_id === hiddenNodeId)).toMatchObject({
-      final_strength: null,
-      condition_marks: expect.arrayContaining(["HIDDEN-UNJUDGEABLE"])
-    });
-
-    const answerId = scenario.answer?.answer_id;
-    const answerVersion = scenario.answer?.answer_version;
-    if (answerId === undefined || answerVersion === undefined) throw new Error("TEST_EXPECTED_ANSWER");
-
-    // T6 r3 / J14 ADDENDUM (2) — the stored row's PROVENANCE is the review row
-    // itself. The writer did not take the caller's word for which review it
-    // meant: it looked the node's own `cannot-assess` review up in the ledger,
-    // and the answer row carries that `node_review_id` under a composite
-    // foreign key. So the disclosure cannot drift from the fact it reports.
-    const reviews = await database.pool.query<{ node_review_id: string; node_id: string; outcome: string }>(
-      `SELECT node_review_id::text, node_id::text, outcome FROM ledger.node_review
-        WHERE run_id=$1 ORDER BY outcome, at_seq`,
-      [scenario.runId]
-    );
-    const unassessedReview = reviews.rows.find((row) => row.outcome === "cannot-assess")!;
-    const agreedReview = reviews.rows.find((row) => row.outcome === "agree")!;
-    expect(unassessedReview.node_id).toBe(hiddenNodeId);
-    const storedHidden = await database.pool.query<{
-      review_ref: string | null; review_node_ref: string | null; terminal_transport_outcome: string | null;
-    }>(
-      `SELECT review_ref::text AS review_ref, review_node_ref::text AS review_node_ref,
-              terminal_transport_outcome
-         FROM serve.condition_mark
-        WHERE answer_id=$1 AND answer_version=$2 AND mark='HIDDEN-UNJUDGEABLE'`,
-      [answerId, answerVersion]
-    );
-    expect(storedHidden.rows).toEqual([{
-      review_ref: unassessedReview.node_review_id,
-      review_node_ref: hiddenNodeId,
-      terminal_transport_outcome: null
-    }]);
-
-    // What the DATABASE itself refuses, probed against the real constraints in
-    // a rolled-back transaction and named one by one — a probe that only shows
-    // "something threw" cannot tell a vocabulary rule from a foreign key.
-    //
-    // The one shape the DDL still ACCEPTS is called out rather than blessed:
-    // a transport reason on a node whose review landed is cross-table truth,
-    // which no CHECK can express and which J14's addendum (3) explicitly
-    // declines to mandate a trigger for. That row is refused by the atomic
-    // writer guard instead — proved in `t06-review-teeth-database.test.ts`.
-    const ddlClient = await database.pool.connect();
-    const probe = (input: {
-      readonly transport?: "TIMED_OUT" | "FAILED";
-      readonly review?: string;
-      readonly reviewRef?: string;
-      readonly reviewNodeRef?: string;
-      readonly subject?: string;
-    }) => ddlClient.query(
-      `INSERT INTO serve.condition_mark (
-         answer_id, answer_version, mark, scope, subject_ref, reason,
-         call_site_key, terminal_transport_outcome, review_outcome,
-         review_ref, review_node_ref, excluded_from_served_number, at_seq
-       ) VALUES ($1,$2,'HIDDEN-UNJUDGEABLE','node',$3,'ddl-probe',
-         'JUDGE:review:test',$4,$5,$6::uuid,$7::uuid,true,ledger.allocate_sequence())`,
-      [answerId, answerVersion, input.subject ?? hiddenNodeId,
-        input.transport ?? null, input.review ?? null,
-        input.reviewRef ?? null, input.reviewNodeRef ?? null]
-    );
-    const rolledBack = async (name: string, run: () => Promise<unknown>) => {
-      await ddlClient.query(`SAVEPOINT ${name}`);
-      await run();
-      await ddlClient.query(`ROLLBACK TO SAVEPOINT ${name}`);
-    };
-    try {
-      await ddlClient.query("BEGIN");
-      // ACCEPTED by DDL, refused by the writer: the transport arm for a node
-      // whose review landed. Named as the DDL's honest limit, not as a
-      // correct row.
-      await rolledBack("transport_arm_ddl_limit", async () => {
-        await expect(probe({ transport: "FAILED" })).resolves.toBeDefined();
-      });
-      // ACCEPTED, and true: the review arm naming this node's own review row.
-      await rolledBack("review_arm_true", async () => {
-        await expect(probe({
-          review: "cannot-assess",
-          reviewRef: unassessedReview.node_review_id,
-          reviewNodeRef: hiddenNodeId
-        })).resolves.toBeDefined();
-      });
-      // Cardinality (r2's rule, kept): never both, never neither.
-      await rolledBack("both_reasons", async () => {
-        await expect(probe({
-          transport: "FAILED",
-          review: "cannot-assess",
-          reviewRef: unassessedReview.node_review_id,
-          reviewNodeRef: hiddenNodeId
-        })).rejects.toThrow(/condition_mark_unjudged_reason_check/);
-      });
-      await rolledBack("no_reason", async () => {
-        await expect(probe({})).rejects.toThrow(/condition_mark_unjudged_reason_check/);
-      });
-      // J14 addendum (1) at the SQL layer: `agree` and `dispute` both SEED
-      // judged standing, so the review arm admits neither.
-      for (const [name, outcome] of [["agree_arm", "agree"], ["dispute_arm", "dispute"]] as const) {
-        await rolledBack(name, async () => {
-          await expect(probe({
-            review: outcome,
-            reviewRef: agreedReview.node_review_id,
-            reviewNodeRef: agreedReview.node_id,
-            subject: agreedReview.node_id
-          })).rejects.toThrow(/condition_mark_review_outcome_check/);
-        });
-      }
-      // J14 addendum (2) at the SQL layer: the review arm without provenance,
-      // with provenance for the WRONG node, and with provenance for a review
-      // that reached a judgement — codex's LIE 1 made unspellable.
-      await rolledBack("review_arm_no_ref", async () => {
-        await expect(probe({ review: "cannot-assess" }))
-          .rejects.toThrow(/condition_mark_review_provenance_check/);
-      });
-      await rolledBack("review_arm_other_subject", async () => {
-        await expect(probe({
-          review: "cannot-assess",
-          reviewRef: unassessedReview.node_review_id,
-          reviewNodeRef: agreedReview.node_id
-        })).rejects.toThrow(/condition_mark_review_subject_check/);
-      });
-      await rolledBack("review_arm_judged_row", async () => {
-        await expect(probe({
-          review: "cannot-assess",
-          reviewRef: agreedReview.node_review_id,
-          reviewNodeRef: agreedReview.node_id,
-          subject: agreedReview.node_id
-        })).rejects.toThrow(/condition_mark_review_row_fk/);
-      });
-    } finally {
-      await ddlClient.query("ROLLBACK");
-      ddlClient.release();
-    }
-  });
-
-  /**
-   * The consequence T6 r1 could only READ, executed. `prepareVersion` rebuilds
-   * every class-H/class-D record from the PREVIOUS answer's records, and a
-   * hidden node with no record there is a typed loud stop. So the silent route
-   * did not merely under-disclose: it stopped the review-catch-up lane on every
-   * run that contained a cannot-assess review, including runs where catch-up
-   * had no work to do at all.
-   */
-  it("T6/J14 the review-catch-up lane reads the cannot-assess disclosure instead of stopping on it", async () => {
-    const scenario = await runCannotAssessClassHScenario();
-    const source = await new ServeRepository(database.pool).readReviewCatchUpSource(scenario.runId);
-    const dependencies = createPostgresReviewCatchUpDependencies({
-      pool: database.pool,
-      reviewers: [],
-      scoringOperator: scenario.scoringOperator,
-      propagationContractHash: scenario.settings.propagationContractHash,
-      propagationNumberKind: scenario.settings.propagationNumberKind,
-      propagationProducer: scenario.settings.propagationProducer,
-      judgementSelectionRule: { ...scenario.settings.judgementPolicy!.selectionRule },
-      compositionBudget: scenario.settings.servePolicy!.compositionBudgets.low
-    });
-
-    const candidate = await dependencies.prepareVersion({
-      runId: scenario.runId, answerId: source.answerId, fromVersion: source.answerVersion
-    });
-    // The set-aside node is still set aside — catch-up cannot repair it
-    // (`UNIQUE (node_id)` refuses a second review) — but the lane now READS
-    // that state instead of stopping on it.
-    expect(candidate.stillSetAside).toBeGreaterThan(0);
-  });
-
-  /**
-   * T6 r3 / codex r1 N1 — the class-D twin gets its own PRODUCTION arm.
-   *
-   * r2 proved the cannot-assess route at the production seam for class H only,
-   * and proved class D for cannot-assess only at the standing projection. So a
-   * mutant that filtered review-outcome disclosures out of `classDReviewRecords`
-   * left every J14 production assertion green while restoring, for class D,
-   * exactly the silence F-T6-4 says was fixed.
-   *
-   * This is DR-184 C-5's own fixture with one change: the review that C-5 kills
-   * with two transport failures instead comes back as an honest
-   * `cannot-assess`. The node keeps its judged arguments, so it still SERVES —
-   * it is included in the served number, unlike the class-H route — and the
-   * record must name the review outcome, carry the ledger review row, count a
-   * positive judged basis, and stay readable by the catch-up lane.
-   */
-  it("T6/J14 discloses the cannot-assess class-D route, served and counted, with the review outcome as its reason", async () => {
-    const scenario = await executeResil01Scenario({
-      label: "t06-cannot-assess-class-d",
-      // The older grading's own rule: a cannot-assess review leaves the node to stand on its judged arguments. The new
-      // grading has it investigated by a maker that is neither its author nor its reviewer; in this two-maker debate there
-      // is none, so the investigation is skipped and the node stands at a reduced weight (UNASSESSED-AT-REDUCED-WEIGHT),
-      // never as DERIVED-STANDING-UNREVIEWED.
-      grading: OLDER_GRADING,
-      primary: [
-        ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary D position ${index + 1}`)),
-        ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary D review ${index + 1}`)),
-        resil01Composition,
-        evaluatorSatisfied()
-      ],
-      secondary: [
-        ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Secondary D position ${index + 1}`)),
-        reviewDouble("cannot-assess", "Secondary D cannot assess review 1"),
-        ...Array.from({ length: 3 }, (_, index) => reviewDouble("dispute", `Secondary D review ${index + 2}`))
-      ]
-    });
-
-    expect(scenario.error).toBeNull();
-    expect(scenario.result?.kind).toBe("COMPLETED");
-
-    // The run really took the honest cannot-assess route: one stored review
-    // says so, and no review call was lost to transport.
-    const outcomes = await database.pool.query<{ outcome: string; count: string }>(
-      `SELECT outcome, count(*)::text AS count FROM ledger.node_review
-        WHERE run_id=$1 GROUP BY outcome ORDER BY outcome`,
-      [scenario.runId]
-    );
-    expect(outcomes.rows.find((row) => row.outcome === "cannot-assess")).toEqual({
-      outcome: "cannot-assess", count: "1"
-    });
-
-    // The class-D record names the REVIEW outcome, not a transport outcome,
-    // and keeps class D's own presentation contract: a positive judged basis
-    // and INCLUSION in the served number.
-    expect(scenario.answer?.condition_marks).toContain("DERIVED-STANDING-UNREVIEWED");
-    const derivedRecords = (scenario.answer?.condition_mark_records ?? [])
-      .filter((record) => record.mark === "DERIVED-STANDING-UNREVIEWED");
-    const unassessedDerived = derivedRecords.find((record) => record.review_outcome !== null);
-    expect(unassessedDerived).toMatchObject({
-      call_site_key: expect.stringMatching(/^JUDGE:review:/),
-      terminal_transport_outcome: null,
-      review_outcome: "cannot-assess",
-      excluded_from_served_number: false
-    });
-    expect(unassessedDerived?.judged_basis_count ?? 0).toBeGreaterThan(0);
-    const derivedNodeId = unassessedDerived?.subject_ref;
-    if (derivedNodeId === undefined) throw new Error("TEST_EXPECTED_DERIVED_NODE");
-
-    // The disclosure is bound to the ledger row it reports, and the node it
-    // reports on is the node whose review actually came back cannot-assess.
-    const unassessedReview = await database.pool.query<{ node_review_id: string; node_id: string }>(
-      `SELECT node_review_id::text, node_id::text FROM ledger.node_review
-        WHERE run_id=$1 AND outcome='cannot-assess'`,
-      [scenario.runId]
-    );
-    expect(unassessedReview.rows[0]?.node_id).toBe(derivedNodeId);
-    const storedDerived = await database.pool.query<{ review_ref: string; review_node_ref: string }>(
-      `SELECT review_ref::text AS review_ref, review_node_ref::text AS review_node_ref
-         FROM serve.condition_mark
-        WHERE answer_id=$1 AND answer_version=$2
-          AND mark='DERIVED-STANDING-UNREVIEWED' AND review_outcome='cannot-assess'`,
-      [scenario.answer?.answer_id, scenario.answer?.answer_version]
-    );
-    expect(storedDerived.rows).toEqual([{
-      review_ref: unassessedReview.rows[0]!.node_review_id,
-      review_node_ref: derivedNodeId
-    }]);
-
-    // T6 r4 / codex r2 B1 — the node projection reports the LEDGER's own
-    // review vocabulary, not the narrowed disclosure one. This run stores
-    // `agree`, `dispute` AND `cannot-assess` reviews, so a served node must be
-    // able to carry a live judged verdict. r3 typed that column as
-    // `"cannot-assess" | null` at the serve boundary while runtime kept putting
-    // `agree` through it; this asserts the value the type was lying about.
-    const projectedReviewOutcomes = new Set(
-      (scenario.answer?.nodes ?? [])
-        .map((node) => node.review?.outcome)
-        .filter((outcome): outcome is NonNullable<typeof outcome> => outcome !== undefined)
-    );
-    expect(projectedReviewOutcomes.size).toBeGreaterThan(0);
-    for (const outcome of projectedReviewOutcomes) {
-      expect(["agree", "dispute", "cannot-assess"]).toContain(outcome);
-    }
-    expect([...projectedReviewOutcomes].some((outcome) => outcome !== "cannot-assess")).toBe(true);
-
-    // Class D SERVES — that is the whole difference from class H. The node
-    // still carries a final strength and is not excluded from the number.
-    expect(scenario.answer?.nodes.find((node) => node.node_id === derivedNodeId)?.final_strength)
-      .not.toBeNull();
-
-    // ... and the catch-up lane reads the disclosure instead of stopping on it.
-    const source = await new ServeRepository(database.pool).readReviewCatchUpSource(scenario.runId);
-    const settings = runnerSettings();
-    const dependencies = createPostgresReviewCatchUpDependencies({
-      pool: database.pool,
-      reviewers: [],
-      scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" },
-      propagationContractHash: settings.propagationContractHash,
-      propagationNumberKind: settings.propagationNumberKind,
-      propagationProducer: settings.propagationProducer,
-      judgementSelectionRule: { ...settings.judgementPolicy!.selectionRule },
-      compositionBudget: settings.servePolicy!.compositionBudgets.low
-    });
-    await expect(dependencies.prepareVersion({
-      runId: scenario.runId, answerId: source.answerId, fromVersion: source.answerVersion
-    })).resolves.toBeDefined();
-  });
 
   it("DR-184 C-5 serves a class-D root when its own review dies but judged arguments remain", async () => {
     const scenario = await executeResil01Scenario({
@@ -4551,176 +4116,6 @@ describe("apps/runner — legal command lifecycle", () => {
     }
   });
 
-  /**
-   * T3 r2 · B4 + B5 — the repeated-family MULTIPLIER and the PARTIAL mark, on one
-   * M=3 real-database fixture.
-   *
-   * Topology: makers A and B share ONE sealed provider family; C is its own. The
-   * register's family map groups by maker, so two provider refs sharing a family is a
-   * lawful deployment (two endpoints of one maker) — not a contrivance.
-   *
-   * On the node A authors:
-   *   - B assesses successfully. B is the SECOND appearance of the shared family, so
-   *     `applyCorrelatedErrorDiscount` gives it ordinal 2 and multiplies its weight.
-   *   - C returns prose, so the panel records a typed PARSE_FAILURE and PROCEEDS on the
-   *     voices that parsed — confirm-item 5's middle arm, marked PANEL-PARTIAL.
-   *
-   * The discount is made LOAD-BEARING FOR THE OUTCOME, not merely recorded: B scores a
-   * HIGHER tau than A (0.9 vs 0.5). Undiscounted, B would win selection outright
-   * (0.9 > 0.5). Discounted, B scores 0.9 × 0.5 = 0.45 and A's 0.5 survives. Asserting
-   * the selected tau is therefore an assertion about the multiplier arithmetic itself.
-   */
-  it("B4/B5 — discounts a repeated provider family and marks a partial panel (M=3)", async () => {
-    const authorFidelity = 0.5;
-    const repeatedFamilyFidelity = 0.9;
-    const makerA = await startProviderDouble([
-      ...Array.from({ length: 6 }, (_, index) => judgementDouble(`Family A position ${index + 1}`, authorFidelity)),
-      ...Array.from({ length: 12 }, (_, index) => reviewDouble("agree", `Family A review ${index + 1}`)),
-      // The primary maker also carries the composer/conformance chain, so this run
-      // reaches a real serve instead of an envelope terminal.
-      JSON.stringify({ segments: [
-        { segment_id: "segment:verdict", text: "Family A position 1", node_refs: ["primary"], served_number_refs: ["number:final-strength"] },
-        { segment_id: "segment:research", text: "Check a test-layer source.", node_refs: [], served_number_refs: [] }
-      ] }),
-      evaluatorSatisfied()
-    ]);
-    // B parses, and scores ABOVE the author — only the discount keeps it from winning.
-    const makerB = await startProviderDouble([
-      ...Array.from({ length: 6 }, (_, index) => judgementDouble(`Family B position ${index + 1}`, authorFidelity)),
-      ...Array.from({ length: 12 }, (_, index) => reviewDouble("agree", `Family B review ${index + 1}`))
-    ], panelAssessmentDouble(repeatedFamilyFidelity));
-    // C refuses in prose: a typed PARSE_FAILURE member, never a silent drop.
-    const makerC = await startProviderDouble([
-      ...Array.from({ length: 6 }, (_, index) => judgementDouble(`Family C position ${index + 1}`, authorFidelity)),
-      ...Array.from({ length: 12 }, (_, index) => reviewDouble("agree", `Family C review ${index + 1}`))
-    ], "I decline to assess another maker's node.");
-    try {
-      // Same envelope shape as the three-maker rotation fixture above: the run reaches
-      // its envelope terminal and serves without a composer leg. The root A authors is
-      // judged FIRST, so its panel receipt is persisted long before that terminal.
-      // The older grading's own rule: the panel's taus are selected by weight, so the family discount decides the
-      // selection (the new grading scores a point by the median of the other makers' grades and only records the weights).
-      const runId = await createRun("t3-repeated-family-and-partial", 90, 3, 1, "asker:t3-repeated-family-and-partial",
-        fixtureReceipt(90, 3, 1, OLDER_GRADING));
-      const workItemId = await new WorkItemRepository(database.pool).enqueue({
-        runId, batteryRowId: "Q1", nodeSet: [],
-        commandKey: "runner-test:t3-repeated-family-and-partial"
-      });
-      const settings = runnerSettings();
-      const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: makerA.endpoint, model: "test-layer/family-a", maker: "family-maker-a"
-      }), {
-        ...settings,
-        providerRef: "provider:test-layer",
-        maker: "family-maker-a",
-        critique: {
-          provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerB.endpoint, model: "test-layer/family-b", maker: "family-maker-b"
-          }),
-          providerRef: "provider:test-layer:secondary",
-          maker: "family-maker-b"
-        },
-        additionalMakers: [{
-          provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: makerC.endpoint, model: "test-layer/family-c", maker: "family-maker-c"
-          }),
-          providerRef: "provider:test-layer:third",
-          maker: "family-maker-c"
-        }],
-        panelPolicy: {
-          ...settings.panelPolicy!,
-          // A and B share one sealed family; C stands alone.
-          providerFamilies: [
-            {
-              familyRef: "test-layer:family:shared",
-              providerRefs: ["provider:test-layer", "provider:test-layer:secondary"]
-            },
-            { familyRef: "test-layer:family:solo", providerRefs: ["provider:test-layer:third"] }
-          ]
-        },
-        scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" }
-      });
-
-      const result = await runner.executeWorkItem(workItemId);
-      expect(result.kind).toBe("COMPLETED");
-      if (result.kind !== "COMPLETED") throw new Error("TEST_EXPECTED_COMPLETION");
-
-      const receipt = await database.pool.query<{
-        tau: string;
-        dispersion: number | null;
-        disagreement: {
-          readonly marks: readonly string[];
-          readonly panel: {
-            readonly authorProviderRef: string;
-            readonly nonAuthorVoiceCount: number;
-            readonly members: readonly {
-              readonly memberRole: string;
-              readonly familyRef: string | null;
-              readonly familyOrdinal: number | null;
-              readonly earnedWeight: number;
-              readonly effectiveWeight: number;
-            }[];
-            readonly notes: readonly { readonly memberRole: string; readonly failureKind: string }[];
-          };
-        };
-      }>(
-        `SELECT tau::text AS tau, dispersion, disagreement FROM ledger.reduced_judgement
-         WHERE run_id=$1 AND disagreement->'panel'->>'authorProviderRef' = 'provider:test-layer'
-         ORDER BY at_seq LIMIT 1`,
-        [runId]
-      );
-      const row = receipt.rows[0];
-      if (row === undefined) throw new Error("T3_PANEL_RECEIPT_MISSING_FOR_AUTHOR");
-
-      // B5 — confirm-item 5's middle arm: proceed on the parsed voices, and SAY SO.
-      expect(row.disagreement.marks).toContain("PANEL-PARTIAL");
-      expect(row.disagreement.marks).not.toContain("PANEL-DEGRADED-SINGLE-VOICE");
-      expect(row.disagreement.panel.nonAuthorVoiceCount).toBe(1);
-      // Two notes, and both matter: C's typed parse failure (the partial arm), and the
-      // author's own refused seat — author != judge is enforced on THIS node, not
-      // merely in the abstract.
-      expect(row.disagreement.panel.notes).toEqual(expect.arrayContaining([
-        expect.objectContaining({ memberRole: "family-maker-c", failureKind: "PARSE_FAILURE" }),
-        expect.objectContaining({ memberRole: "family-maker-a", failureKind: "PRODUCER_GRADING_FORBIDDEN" })
-      ]));
-      expect(row.disagreement.panel.notes).toHaveLength(2);
-
-      // B4 — the repeated family is DISCOUNTED, with the sealed multiplier.
-      const members = row.disagreement.panel.members;
-      expect(members).toHaveLength(2);
-      const [first, second] = members;
-      expect(first).toMatchObject({ familyRef: "test-layer:family:shared", familyOrdinal: 1 });
-      expect(first!.effectiveWeight).toBe(first!.earnedWeight);
-      expect(second).toMatchObject({ familyRef: "test-layer:family:shared", familyOrdinal: 2 });
-      expect(second!.effectiveWeight)
-        .toBe(second!.earnedWeight * settings.panelPolicy!.repeatedFamilyMultiplier);
-      // Not merely recorded — DECISIVE. B's higher tau loses only because its repeated
-      // family was discounted; drop the multiplier and the selected tau becomes 0.9.
-      expect(Number(row.tau)).toBeCloseTo(authorFidelity, 10);
-      expect(row.dispersion).toBeCloseTo(repeatedFamilyFidelity - authorFidelity, 10);
-
-      // J13(b) / B6 — the disclosure must survive the CANONICAL machinery, not only the
-      // untyped receipt JSON above. This reads the served answer back through
-      // `ServeRepository.readAnswerProjection`, whose every mark goes through
-      // `ConditionMarkSchema.parse` — a mark absent from the kernel vocabulary is
-      // REJECTED there rather than disclosed, so this assertion is the production seam.
-      const projection = await new ServeRepository(database.pool)
-        .readAnswerProjection(result.answerId, "asker:t3-repeated-family-and-partial");
-      expect(projection?.condition_marks).toEqual(expect.arrayContaining(["PANEL-PARTIAL"]));
-      // Node scope, bound to the node whose panel was partial — the disclosure is
-      // visible where the degradation happened, not only on the answer (T4 discipline).
-      const partialRecord = projection?.condition_mark_records
-        .find((record) => record.mark === "PANEL-PARTIAL");
-      expect(partialRecord).toMatchObject({ scope: "node" });
-      expect(partialRecord?.affected_node_ids ?? []).not.toHaveLength(0);
-      expect(partialRecord?.reason).toContain("family-maker-c");
-    } finally {
-      await makerC.stop();
-      await makerB.stop();
-      await makerA.stop();
-    }
-  });
-
   // J12 coherence: a MONO-maker run is untouched by the panel guard — the walking
   // skeleton keeps working on a deployment that never needed panel rows at all.
   it("J12 — leaves a single-maker run free of any panel-weighting requirement", async () => {
@@ -4798,8 +4193,7 @@ describe("apps/runner — legal command lifecycle", () => {
       // This fixture is agentCount=1, depth=1: ONE maker, so one servable answer. On the new grading
       // the label is the comparing judges' count, and a debate with fewer than two answers is never
       // judged: no judge sits, the label is at most a close call (CONTESTED), and the answer says no
-      // judge was available (VERDICT-JUDGES-UNAVAILABLE). A solo voice can never print SUPPORTED. The
-      // older grading's ladder (rung 0, LABEL-BASIS-INCOMPLETE) is pinned on that grading by T11 below.
+      // judge was available (VERDICT-JUDGES-UNAVAILABLE). A solo voice can never print SUPPORTED.
       // That a label is derived at all is still pinned by `verdict_unavailable: null` on the next line.
       expect(projection).toMatchObject({
         verdict_state: "CONTESTED",
@@ -8322,64 +7716,6 @@ describe("T10/T11 · the served root and its label, through the production runne
   ];
 
   /**
-   * confirm-item 6, goal 200-203. A mono-maker run has ONE root, so no margin
-   * exists, and its panel is a single voice, so no dispersion exists. The label
-   * is CONTESTED and the answer SAYS SO — a solo voice can never print
-   * SUPPORTED, however confident the judgement it produced.
-   */
-  it("T11 the mono-maker path serves CONTESTED with the LABEL-BASIS-INCOMPLETE disclosure", async () => {
-    const question = `t11-mono-maker-label-${digitsOnlyId()}`;
-    // The older grading's own rule: its label ladder (the new grading's label is the comparing judges' count).
-    const work = await createRunnerWork(question, OLDER_GRADING);
-    // Fidelity 0.95 — the most confident judgement the double can give. If the
-    // ladder consulted confidence instead of BASIS, this would print SUPPORTED.
-    const provider = await startProviderDouble([...servedRunResponses("A solo maker's confident position.", 0.95)]);
-    try {
-      const result = await runnerWithEndpoint(provider.endpoint).executeWorkItem(work.workItemId);
-      expect(result.kind).toBe("COMPLETED");
-      if (result.kind !== "COMPLETED") throw new Error("TEST_EXPECTED_COMPLETION");
-
-      const projection = await new ServeRepository(database.pool).readAnswerProjection(
-        result.answerId, `asker:${question}`
-      );
-      // A served number exists — so a label was really derived, not skipped.
-      expect(projection?.number_slots.some((slot) => slot.status === "PRESENT")).toBe(true);
-      expect(projection?.verdict_state).toBe("CONTESTED");
-      expect(projection?.verdict_unavailable).toBeNull();
-      expect(projection?.condition_marks).toContain("LABEL-BASIS-INCOMPLETE");
-      expect(projection?.condition_mark_records).toContainEqual(expect.objectContaining({
-        mark: "LABEL-BASIS-INCOMPLETE",
-        scope: "answer",
-        served_root_rule: null
-      }));
-      const disclosure = projection?.condition_mark_records
-        .find((record) => record.mark === "LABEL-BASIS-INCOMPLETE");
-      // The disclosure names BOTH absent limbs: one root, one voice.
-      expect(disclosure?.reason).toContain("no runner-up root exists");
-      expect(disclosure?.reason).toContain("fewer than two parseable judgements");
-
-      // The receipt carries the same decision the answer was labelled from.
-      const receipt = await database.pool.query<{ served_root_selection: Record<string, unknown> | null }>(
-        `SELECT propagation.served_root_selection
-           FROM ledger.propagation_run AS propagation
-          WHERE propagation.run_id = $1
-          ORDER BY propagation.at_seq DESC
-          LIMIT 1`,
-        [work.runId]
-      );
-      const selection = receipt.rows[0]?.served_root_selection;
-      expect(selection).toMatchObject({
-        rule: "max-propagated-strength-lexicographic-tiebreak",
-        runnerUp: null,
-        margin: { kind: "ABSENT", reason: "SINGLE_SERVABLE_ROOT" },
-        tiebreak: "NOT_APPLIED",
-        candidateCount: 1,
-        verdictLabel: { label: "CONTESTED", rung: 0, trigger: "BASIS_INCOMPLETE" }
-      });
-    } finally { await provider.stop(); }
-  });
-
-  /**
    * Global DoD, goal 39-40: "every new policy value lives in sealed register
    * rows; missing rows fail loudly". The label reads gamma, the two cuts and the
    * disagreement threshold from T16's rows, so a deployment that never sealed
@@ -9086,109 +8422,6 @@ describe("T10/T11 · the served root and its label, through the production runne
       expect(provider.calls()).toBe(0);
     } finally { await provider.stop(); }
   });
-
-  /**
-   * THE T10 RED, at run level. The FIRST configured provider authors the WEAKER
-   * root; the second authors the stronger one. The served number, the served
-   * root's disclosure and the receipt must all name the STRONGER root — under
-   * the retired first-configured-provider rule they would all name the weaker.
-   */
-  it("T10 the production runner serves the stronger root when the first-configured one is weaker", async () => {
-    const weakerFirst = await executeResil01Scenario({
-      label: "t10-reversed-config-order",
-      // The older grading's own rule: the strongest root is served (the new grading's comparing judges choose it).
-      grading: OLDER_GRADING,
-      primary: [
-        // The provider double is CLASS-KEYED, so the first JUDGE entry in each
-        // queue is that maker's ROOT. The FIRST-CONFIGURED maker authors the
-        // WEAKER root: under the retired rule its root would still be served.
-        judgementDouble("The first-configured maker's weaker position.", 0.3),
-        ...Array.from({ length: 3 }, (_, index) => judgementDouble(`Primary child ${index + 1}`)),
-        ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary review ${index + 1}`)),
-        resil01Composition,
-        evaluatorSatisfied()
-      ],
-      secondary: [
-        // The SECOND-configured maker authors the STRONGER root.
-        judgementDouble("The second-configured maker's stronger position.", 0.9),
-        ...Array.from({ length: 3 }, (_, index) => judgementDouble(`Secondary child ${index + 1}`)),
-        ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Secondary review ${index + 1}`))
-      ]
-    });
-
-    expect(weakerFirst.error).toBeNull();
-    expect(weakerFirst.result?.kind).toBe("COMPLETED");
-
-    // (1) The run's OWN recorded root strengths — the oracle. Never the
-    //     selection's own claim about itself.
-    const strengths = await database.pool.query<{ node_id: string; strength: string }>(
-      `SELECT strength.node_id, strength.strength::text
-         FROM ledger.node_strength_record AS strength
-         JOIN ledger.propagation_run AS propagation
-           ON propagation.propagation_run_id = strength.propagation_run_id
-        WHERE propagation.run_id = $1`,
-      [weakerFirst.runId]
-    );
-    const rootIds = new Set(weakerFirst.snapshot.nodes
-      .filter((node) => node.parentNodeId === null || node.parentNodeId === undefined)
-      .map((node) => node.nodeId));
-    const rootStrengths = strengths.rows
-      .filter((row) => rootIds.has(row.node_id))
-      .map((row) => ({ nodeId: row.node_id, strength: Number(row.strength) }));
-    expect(rootStrengths.length).toBeGreaterThanOrEqual(2);
-    const strongest = rootStrengths.reduce((best, row) => row.strength > best.strength ? row : best);
-    const runnerUpStrength = rootStrengths
-      .filter((row) => row.nodeId !== strongest.nodeId)
-      .reduce((best, row) => row.strength > best.strength ? row : best).strength;
-    // The fixture really did make the roots differ, so "strongest" is a choice.
-    expect(strongest.strength).toBeGreaterThan(runnerUpStrength);
-
-    // (2) THE RED. The served answer's own disclosure names the STRONGEST root
-    //     as the one that was served, under the live rule. On the baseline this
-    //     names the first-configured (weaker) root and the retired rule.
-    const unserved = weakerFirst.answer?.condition_mark_records
-      .find((record) => record.mark === "UNSERVED-MAKER-POSITION");
-    expect(unserved).toEqual(expect.objectContaining({
-      subject_ref: strongest.nodeId,
-      served_root_rule: "max-propagated-strength-lexicographic-tiebreak"
-    }));
-    // The served NUMBER is the served root's strength, not the first root's.
-    const servedNumberValue = weakerFirst.answer?.number_slots
-      .find((slot) => slot.status === "PRESENT");
-    expect(servedNumberValue).toBeDefined();
-
-    // (3) The receipt carries the same decision and the margin to the runner-up.
-    const receipt = await database.pool.query<{ served_root_selection: {
-      servedNodeId: string;
-      servedStrength: number;
-      runnerUp: { nodeId: string; strength: number } | null;
-      margin: { kind: string; value?: number };
-      rule: string;
-      tiebreak: string;
-    } | null }>(
-      `SELECT propagation.served_root_selection
-         FROM ledger.propagation_run AS propagation
-        WHERE propagation.run_id = $1
-        ORDER BY propagation.at_seq DESC
-        LIMIT 1`,
-      [weakerFirst.runId]
-    );
-    const selection = receipt.rows[0]?.served_root_selection;
-    expect(selection).not.toBeNull();
-    expect(selection).not.toBeUndefined();
-    expect(selection!.rule).toBe("max-propagated-strength-lexicographic-tiebreak");
-    expect(selection!.servedNodeId).toBe(strongest.nodeId);
-    expect(selection!.servedStrength).toBeCloseTo(strongest.strength, 12);
-    expect(selection!.runnerUp).not.toBeNull();
-    expect(selection!.margin.kind).toBe("MEASURED");
-    expect(selection!.margin.value).toBeCloseTo(strongest.strength - runnerUpStrength, 12);
-    expect(selection!.tiebreak).toBe("NOT_APPLIED");
-
-    // (4) Two roots and a two-voice panel: the basis is complete, so the
-    //     incomplete-basis disclosure must NOT ride this answer.
-    expect(weakerFirst.answer?.condition_marks).not.toContain("LABEL-BASIS-INCOMPLETE");
-    expect(["SUPPORTED", "CONTESTED", "UNSUPPORTED"]).toContain(weakerFirst.answer?.verdict_state);
-  });
 });
 
 /**
@@ -9202,8 +8435,8 @@ describe("T10/T11 · the served root and its label, through the production runne
  */
 /**
  * The served root and its label on the new grading, through the production runner: the comparing judges decide, and
- * code only counts their votes (`deriveJudgesVerdict`, packages/serve/src/engine-verdict.ts). This is the new grading's
- * counterpart of T10 above, which pins the older grading's rule (the strongest root is served).
+ * code only counts their votes (`deriveJudgesVerdict`, packages/serve/src/engine-verdict.ts), where the retired older
+ * grading served the strongest root.
  *
  * Three makers each argue one answer, so three judges sit, one of each maker, and a judge's vote for its own maker's
  * answer is never counted. Each panel member mirrors the point's own judgement (MIRROR_PANEL), so the roots' judgements
@@ -10949,8 +10182,6 @@ async function executeSeatScenario(input: {
   readonly storyCostEnvelopes?: Readonly<Partial<Record<SeatRoute | JudgeOnlyRoute, (runId: string) => ProviderCostEnvelopeSeam>>>;
   /** Part 4, P4-D: the doubles that answer the verdict story (the third double also serves the judge-only routes). */
   readonly storyAnswers?: Readonly<Partial<Record<SeatRoute, Readonly<{ storyteller: string; checker: string }>>>>;
-  /** `OLDER_GRADING`: admitted without the new grading's receipt members (a test that cannot run the new grading yet). */
-  readonly grading?: OlderGrading;
 }) {
   const doubles = {
     primary: await startProviderDouble(input.primary, DEFAULT_PANEL_ASSESSMENT, input.panelFailures?.primary ?? 0, input.storyAnswers?.primary),
@@ -10976,7 +10207,7 @@ async function executeSeatScenario(input: {
   try {
     const question = `${input.label}-${digitsOnlyId()}`;
     const runId = await createRun(question, 100, input.panelSize ?? 2, 1, `asker:${question}`,
-      fixtureReceipt(100, input.panelSize ?? 2, 1, input.grading === OLDER_GRADING ? OLDER_GRADING : "NEW"), input.language ?? null);
+      fixtureReceipt(100, input.panelSize ?? 2, 1), input.language ?? null);
     if (input.assignment !== undefined) await pinRoleAssignment(runId, input.assignment);
     if (input.rotation !== undefined) await insertRunRoleRotation(database.pool, { runId, ...input.rotation });
     const workItemId = await new WorkItemRepository(database.pool).enqueue({
