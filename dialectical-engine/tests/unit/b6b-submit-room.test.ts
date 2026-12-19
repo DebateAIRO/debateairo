@@ -16,6 +16,7 @@ import {
   type RoomPreview
 } from "../../apps/api/src/ask-room.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * Budget spec §2.7 (B6b): with a room, `submit` takes the owner's lease FIRST
@@ -161,6 +162,7 @@ function arrange(input: {
       }));
     },
     resolveEnvelopeBasis: async () => Object.freeze({}),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (askerRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier: askerRiskTier, tierSource: tierSource as never, tierProvenanceRef
     }),

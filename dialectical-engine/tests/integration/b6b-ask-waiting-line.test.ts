@@ -10,6 +10,7 @@ import { AskRoom } from "../../apps/api/src/ask-room.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * Budget spec §2.7 (B6b) end to end, in real SQL: a hosted ask with the band
@@ -78,6 +79,7 @@ function applicationWith(room: AskRoom, dispatcher: Dispatcher): PostgresAskAppl
       probe_evidence_ref: randomUUID(), probed_at: "2026-09-28T00:00:00.000Z"
     })),
     resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
     }),

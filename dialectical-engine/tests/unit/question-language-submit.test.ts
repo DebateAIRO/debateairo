@@ -36,6 +36,7 @@ import {
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { questionCheckPass } from "../support/questionCheckPass.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 // stubPool, PANEL, CEILING_TERMS, serverSession, serverPrincipal, fixtureApplication, billingFor: as debate-shape-submit.test.ts.
 const OWNER_REF = "44444444-4444-4444-8444-444444444444";
@@ -156,6 +157,7 @@ function arrangeWith(input: Readonly<{ policy: boolean; port?: QuestionLanguageP
     ...(input.openAdmissionLock === undefined ? {} : { previewBudgetGate: { openAdmissionLock: input.openAdmissionLock } as never }),
     resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned, ...(shape === null ? {} : { shape }) }),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     ...(input.policy ? { debateShapePolicy: debateShapePolicyStartValues() } : {}),
     ...(input.port === undefined ? {} : { questionLanguage: input.port }),

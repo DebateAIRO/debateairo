@@ -25,6 +25,7 @@ import {
 } from "../support/httpSession.js";
 import { questionCheckPass } from "../support/questionCheckPass.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const QUEUED_RUN_ID = "22222222-2222-4222-8222-222222222222";
@@ -110,6 +111,7 @@ function admissionSettings(
       tierSource,
       tierProvenanceRef
     }),
+    ...NEW_GRADING_RUN_SETTINGS,
     ...override
   };
 }

@@ -36,6 +36,7 @@ import {
   registerFixtureRow
 } from "../support/registerFixtures.js";
 import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderPanel.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
@@ -346,7 +347,8 @@ describe("check-version on the preview's line-up (SA10, addition D19-D20)", () =
   beforeAll(async () => {
     preview = await startTestDatabase();
     await migrate(preview.pool);
-    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null, null, null, SITE_LINE_UP)];
+    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null,
+      NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, NEW_GRADING_RUN_SETTINGS.engineVersionPolicy, SITE_LINE_UP)];
     const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
       .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
     const base = [...source.filter((row) => !["consumerRecoveryPolicy", "publicationCheckPolicy", "taxAuthorities", "answerRoleRotationPolicy"]

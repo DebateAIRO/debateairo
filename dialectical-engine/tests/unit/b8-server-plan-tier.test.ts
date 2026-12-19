@@ -21,6 +21,7 @@ import type { AskRoomPort, AskRoomReader, RoomDecision, RoomQuestion } from "../
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { questionCheckPass } from "../support/questionCheckPass.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * PAID PLANS (spec 2026-09-29 §2.3.4, §2.6 item 7; R1 A5; ruling R-28). With
@@ -93,6 +94,7 @@ function settingsWith(
     settlementWatchHandle: "b8-unit",
     resolveDiscoveredPanel: async () => panel.map(member),
     resolveEnvelopeBasis: async () => Object.freeze({}),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (askerRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier: askerRiskTier, tierSource: tierSource as never, tierProvenanceRef
     }),
