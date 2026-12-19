@@ -142,6 +142,8 @@ describe("parallel calls: the opening positions (Task 10)", () => {
     expect(first!.reviews.length).toBe(first!.nodes.length);
     expect(first!.reduced.length).toBe(first!.nodes.length);
     expect(first!.edges.length).toBeGreaterThan(0);
+    // The comparing judges voted, so the finish orders are compared on the votes the answer was chosen by, too.
+    expect(first!.votes.length).toBeGreaterThan(0);
     for (const [index, other] of rest.entries()) {
       expect(other, variants[index + 1]!.name).toEqual(first);
     }

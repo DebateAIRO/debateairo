@@ -119,9 +119,11 @@ function promptSeen(request: GateRequest, chat: string): PromptSeen {
   let contractId: string | null = null;
   let masked = chat;
   try {
-    const frame = readPromptFrame(wirePacket(chat) as PromptPacket);
+    const packet = wirePacket(chat) as PromptPacket;
+    const frame = readPromptFrame(packet);
     contractId = frame.contractId;
-    masked = chat.split(frame.fence).join("#|<fence>|#").split(frame.canary).join("<canary>");
+    masked = request.kind === "VERDICT_JUDGE" ? judgePromptWithPointsSorted(packet, frame)
+      : chat.split(frame.fence).join("#|<fence>|#").split(frame.canary).join("<canary>");
   } catch {
     // A claim probe is not framed: its text is compared whole.
   }
@@ -129,6 +131,28 @@ function promptSeen(request: GateRequest, chat: string): PromptSeen {
     model: request.model, kind: request.kind, contractId,
     fingerprint: createHash("sha256").update(masked.replace(UUID, "<id>"), "utf8").digest("hex")
   });
+}
+
+/**
+ * A comparing judge's prompt with its points in a fixed order. The judges are shown each answer's points strongest first,
+ * and points of equal strength in the order of their node ids, which are random in each copy of the database; so two
+ * copies of one debate can send the same points in another order. Here every list of points (an answer's supporting
+ * points and objections, the disputed points) is sorted by its own words; the instruction, the contract and every word
+ * of the material are still compared.
+ */
+function judgePromptWithPointsSorted(packet: PromptPacket, frame: ReturnType<typeof readPromptFrame>): string {
+  const sorted = (list: readonly unknown[]): unknown[] => [...list].map((entry) => JSON.stringify(entry)).sort()
+    .map((entry) => JSON.parse(entry) as unknown);
+  const fields = frame.fields.map((field) => {
+    if (field.name === "disputed_points") return { name: field.name, content: sorted(JSON.parse(field.content) as unknown[]) };
+    if (field.name !== "answers") return field;
+    const answers = JSON.parse(field.content) as Record<string, unknown>[];
+    return { name: field.name, content: answers.map((answer) => ({ ...answer,
+      supporting_points: sorted(answer.supporting_points as unknown[]), objections: sorted(answer.objections as unknown[]) })) };
+  });
+  const instruction = packet.messages[0]?.content;
+  const masked = typeof instruction === "string" ? instruction.split(frame.fence).join("#|<fence>|#").split(frame.canary).join("<canary>") : null;
+  return JSON.stringify({ instruction: masked, contractId: frame.contractId, fields });
 }
 
 /** A key a ledger row carries that is its own place on the clock or a random id of its own (not what was done). */

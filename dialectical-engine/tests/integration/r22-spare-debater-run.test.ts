@@ -94,7 +94,11 @@ const sameMakerReviews = (runId: string) => rows(`SELECT review.node_id FROM led
 const ended = (composed: Awaited<ReturnType<typeof harness.previewRunner>>, debate: AdmittedRun): Promise<string> =>
   composed.runner.executeWorkItem(debate.workItemId)
     .then((result) => result.kind, (error: unknown) => String((error as { code?: unknown }).code));
-const freeShape = () => ({ shape: shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD });
+/**
+ * The shaped cases run on the older grading for now: they count the positions the older map's stand-in names (the new
+ * grading's map stand-in names two answers) and the seats those positions take.
+ */
+const freeShape = () => ({ shape: shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD, engine: null });
 
 describe("R22 · a refused position on the test site goes to a spare debater (shape on, a spare left)", () => {
   it.each([
@@ -175,7 +179,7 @@ describe("R22 · with no spare the refusal fails the debate exactly as today", (
   it("shape on, no spare: Pro argues all four makers' answers, so every seat holds a position", async () => {
     const debate = await harness.admittedRun("no-spare", {
       panelRefs: PANEL_REFS, pin: MIMO_SECOND, depth: 1,
-      shape: shapeForTest({ plan: "pro", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD
+      shape: shapeForTest({ plan: "pro", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD, engine: null
     });
     const scripted = scriptedShapeAnswers(debate.question, { chooseAnswers: 4 });
     const gates = await harness.startGates({}, undefined, (request, chat) => mimoRefusesPositions(request) ?? scripted(request, chat));

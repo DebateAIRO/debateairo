@@ -13,7 +13,7 @@ import {
 } from "@debateai/budget";
 import type { DebateShapeSettings } from "@debateai/contract";
 import { createPool, migrate, type Pool } from "@debateai/db";
-import { MAP_CONTRACT_IDS, mapPromptContractHash } from "@debateai/map";
+import { MAP_CONTRACT_IDS, MAP_ENGINE_CONTRACT_IDS, mapPromptContractHash } from "@debateai/map";
 import { PREVIEW_REQUEST_BODY_MAX_BYTES, type ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { debateShapeSiteCounts, type DebateShapeCeilingInput } from "@debateai/register";
 import { readFramedMaterial, wirePacket, type FramedMaterial } from "../support/framed-packet.js";
@@ -60,6 +60,14 @@ const q = (pool: Pool, sql: string, id: string) => pool.query(sql, [id]).then((r
 const argue = (label: string, plan: "free" | "pro", settings: DebateShapeSettings, depth: number,
   script: ShapeScriptOptions = {}, concurrency = true, more: ShapeDebateOptions = {}) =>
   runShapeDebate(harness, { label, plan, settings, depth, script, concurrency, ...more });
+/**
+ * The same debate on the older grading, for the cases that have not been brought to the new grading's map yet: they
+ * count the positions the older map's stand-in names, price root 0's room as the older map does, or argue its close-call
+ * extension and its hand-over of positions.
+ */
+const argueOlder = (label: string, plan: "free" | "pro", settings: DebateShapeSettings, depth: number,
+  script: ShapeScriptOptions = {}, concurrency = true, more: ShapeDebateOptions = {}) =>
+  argue(label, plan, settings, depth, script, concurrency, { ...more, engine: false });
 
 /** The framed material a gate request carried (Haiku's system text put back in front of its turns). */
 const materialOf = (request: GateRequest): FramedMaterial => readFramedMaterial(wirePacket(stubChatBody(request.provider, request.body)));
@@ -82,7 +90,7 @@ const authorMakers = async (pool: Pool, runId: string): Promise<Map<string, stri
 
 describe("the debate shape in the runner (spec §3.3)", () => {
   it("argues P assigned positions, K points each, one cross-reply each, adaptive exchanges, and serves an answer", async () => {
-    const { debate, gates, shape, result, calls } = await argue("assigned", "free", STANDARD, 2);
+    const { debate, gates, shape, result, calls } = await argueOlder("assigned", "free", STANDARD, 2);
     const okKeys = calls.filter((call) => call.outcome === "OK").map((call) => call.call_site_key);
     expect(okKeys.filter((key) => key.startsWith("MAP:"))).toEqual(expect.arrayContaining(["MAP:angles", "MAP:merge", "MAP:choose"]));
     const assigned = gates.requests.filter((request) => request.kind === "JUDGE"
@@ -147,7 +155,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
     const depth = 3;
     // Final review I-3: the choose names four answers, so all P = 4 priced positions are argued — no position's worth of
     // slack for a runner that kept every chain on one of them.
-    const { debate, shape, calls } = await argue("adaptive-ceiling", "pro", STANDARD, depth, { chooseAnswers: 4 });
+    const { debate, shape, calls } = await argueOlder("adaptive-ceiling", "pro", STANDARD, depth, { chooseAnswers: 4 });
     const priced = debateShapeSiteCounts(shape, depth);
     const kinds = {
       map: (key: string) => key.startsWith("MAP:"),
@@ -259,13 +267,14 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   }, 600_000);
 
   it.each([
-    ["the angle planner fails", new Set(["ANGLES"] as const), "MAP_ANGLES_FALLBACK"],
-    ["the merge fails", new Set(["MERGE"] as const), "MAP_MERGE_FALLBACK"],
-    ["the choose fails", new Set(["CHOOSE"] as const), "MAP_CHOOSE_FALLBACK"],
-    ["the choose names one answer", new Set(["CHOOSE_ONE_ANSWER"] as const), "ANSWERS_FILLED"],
-    ["only one list arrives", new Set(["LISTS_BUT_ONE"] as const), "MAP_UNAVAILABLE_TODAYS_OPENING"]
-  ])("%s: the run still ends with an answer, and the mark rides it with its record", async (_label, fail, mark) => {
-    const { debate, result } = await argue(`fallback-${mark}`, "free", STANDARD, 1, { fail });
+    // The choose naming one answer is scripted for the older map only, so that row runs on the older grading.
+    ["the angle planner fails", new Set(["ANGLES"] as const), "MAP_ANGLES_FALLBACK", argue],
+    ["the merge fails", new Set(["MERGE"] as const), "MAP_MERGE_FALLBACK", argue],
+    ["the choose fails", new Set(["CHOOSE"] as const), "MAP_CHOOSE_FALLBACK", argue],
+    ["the choose names one answer", new Set(["CHOOSE_ONE_ANSWER"] as const), "ANSWERS_FILLED", argueOlder],
+    ["only one list arrives", new Set(["LISTS_BUT_ONE"] as const), "MAP_UNAVAILABLE_TODAYS_OPENING", argue]
+  ])("%s: the run still ends with an answer, and the mark rides it with its record", async (_label, fail, mark, argueIt) => {
+    const { debate, result } = await argueIt(`fallback-${mark}`, "free", STANDARD, 1, { fail });
     expect(result.kind).toBe("COMPLETED");
     const rows = await q(database.pool, `SELECT mark, scope, call_site_key FROM serve.condition_mark WHERE answer_id=$1`, result.answerId);
     expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ mark, scope: "answer", call_site_key: null })]));
@@ -357,9 +366,9 @@ describe("the debate shape in the runner (spec §3.3)", () => {
      * One run with money to spare, as the seam saw it: the map's calls (the only ones that name root 0's room) and root
      * 0's first call right after them. One call at a time, so the seam admits each call right before it is sent.
      */
-    async function measured(label: string, question: string, priceOf: (providerRef: string) => Price) {
+    async function measured(label: string, question: string, priceOf: (providerRef: string) => Price, older = false) {
       const probe = hostedMoney(1_000_000_000, priceOf);
-      const run = await argue(label, "free", STANDARD, 1, {}, false, { money: probe.money, question });
+      const run = await (older ? argueOlder : argue)(label, "free", STANDARD, 1, {}, false, { money: probe.money, question });
       const body = probe.seamLog.filter((entry) => entry.phase === "BODY");
       const mapCalls = body.filter((entry) => entry.room > 0);
       expect(mapCalls).toHaveLength(run.gates.requests.filter((request) => request.kind === "MAP").length);
@@ -397,15 +406,15 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       // Root 0's maker is priced cheap and the others dear, so a dear map call can cross a ceiling that root 0's room
       // (priced at root 0's own seat, T12-R2) and every earlier map call fit under. Root 0's first grader is cheap too:
       // it fits after the stop, so the only thing that holds every other root back is the run-wide stop at rank [].
-      const first = await measured("hosted-money-who", question, () => CHEAP);
+      const first = await measured("hosted-money-who", question, () => CHEAP, true);
       const rootZeroRef = first.rootZero.providerRef;
       const cheapRefs = new Set([rootZeroRef, first.rootZeroGrader]);
       const priceOf = (providerRef: string) => cheapRefs.has(providerRef) ? CHEAP : DEAR;
-      const { mapCalls, rootZero } = await measured("hosted-money-measure", question, priceOf);
+      const { mapCalls, rootZero } = await measured("hosted-money-measure", question, priceOf, true);
       expect(rootZero.providerRef).toBe(rootZeroRef);
       const stop = stopAt(mapCalls, rootZero, "MONEY");
       const hosted = hostedMoney(stop.ceiling, priceOf);
-      const { debate, gates, result, calls } = await argue("hosted-money-stop", "free", STANDARD, 1, {}, false, { money: hosted.money, question });
+      const { debate, gates, result, calls } = await argueOlder("hosted-money-stop", "free", STANDARD, 1, {}, false, { money: hosted.money, question });
       expect(result.kind).toBe("COMPLETED");
       // The map call was refused before it was sent, as the run's real money stop; nothing of the map was asked after it.
       expect(outcomes(hosted.seamLog)).toEqual([...Array.from({ length: stop.index }, () => "ADMITTED"), "RUN_COST_ENVELOPE_MONEY_REACHED"]);
@@ -464,7 +473,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       const question = "debate-shape-hosted-lock-1234567890";
       const roomOf = async (label: string, language: Readonly<{ tag: string; name: string }>) => {
         const probe = hostedMoney(1_000_000_000, () => CHEAP);
-        const run = await argue(label, "free", STANDARD, 1, {}, false, { money: probe.money, question, language });
+        const run = await argueOlder(label, "free", STANDARD, 1, {}, false, { money: probe.money, question, language });
         expect(run.result.kind).toBe("COMPLETED");
         const rooms = [...new Set(probe.seamLog.filter((entry) => entry.phase === "BODY" && entry.room > 0).map((entry) => entry.room))];
         expect(rooms).toHaveLength(1);
@@ -491,7 +500,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       const repairCeiling = Object.freeze({ providerRef: "preview:claude-haiku-5-5", requestBytes: PREVIEW_REQUEST_BODY_MAX_BYTES,
         completionTokenCeiling: 32_768 });
       const probe = hostedMoney(1_000_000_000, () => CHEAP);
-      const run = await argue("hosted-repair-room", "free", STANDARD, 1, {}, false,
+      const run = await argueOlder("hosted-repair-room", "free", STANDARD, 1, {}, false,
         { money: { ...probe.money, structureRepairCeiling: repairCeiling }, question, language });
       expect(run.result.kind).toBe("COMPLETED");
       const rooms = [...new Set(probe.seamLog.filter((entry) => entry.phase === "BODY" && entry.room > 0).map((entry) => entry.room))];
@@ -517,7 +526,9 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
       const debate = await harness.admittedRun("lost-claim-map", { panelRefs: PANEL_REFS, depth: 1, shape, settings: STANDARD });
       const scripted = scriptedShapeAnswers(debate.question);
-      const lists = new Set<string>([MAP_CONTRACT_IDS.listAngle, MAP_CONTRACT_IDS.listOpen, MAP_CONTRACT_IDS.listSnowball]);
+      // The list calls of either grading's map (the new grading's map has contracts of its own).
+      const lists = new Set<string>([MAP_CONTRACT_IDS.listAngle, MAP_CONTRACT_IDS.listOpen, MAP_CONTRACT_IDS.listSnowball,
+        MAP_ENGINE_CONTRACT_IDS.listAngle, MAP_ENGINE_CONTRACT_IDS.listOpen, MAP_ENGINE_CONTRACT_IDS.listSnowball]);
       const lost = new AbortController();
       const gates = await harness.startGates({}, undefined, (request, chat) => {
         // The claim is lost as the first list call arrives; that call (and any sent beside it) is still answered.
@@ -575,7 +586,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   // Binding note 5: root 0's panel is AUTHOR_ONLY, so its extension's stop comes back with what was heard (RETURN_HEARD).
   it("a money stop on root 0's close-call extension still saves root 0 and the run answers", async () => {
     const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
-    const { debate, result } = await argue("close-call-stop", "free", STANDARD, 1,
+    const { debate, result } = await argueOlder("close-call-stop", "free", STANDARD, 1,
       { panelSpread: true, stopCloseCallAfter: shape.graders }, false);
     expect(result.kind).toBe("COMPLETED");
     const marks = await q(database.pool, `SELECT mark FROM serve.condition_mark WHERE answer_id=$1`, result.answerId);
@@ -593,7 +604,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   // still answers. Root 0's extension is graded in full (`stopCloseCallSkip: 1`); the next extension meets the stop.
   it("a money stop on a later node's close-call extension travels: that node is dropped, the run stops and answers", async () => {
     const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
-    const { debate, gates, result } = await argue("close-call-travel", "free", STANDARD, 1,
+    const { debate, gates, result } = await argueOlder("close-call-travel", "free", STANDARD, 1,
       { panelSpread: true, stopCloseCallAfter: shape.graders, stopCloseCallSkip: 1 }, false);
     expect(result.kind).toBe("COMPLETED");
     // The stop was met: a grading request of an extension was refused.
@@ -666,7 +677,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
 
   it("the answer writer is asked for about N words under max(sealed, writerBound), on every writer request", async () => {
     const detailed = { depthMode: "adaptive", scrutiny: "standard", answerLength: "detailed" } as const;
-    const { gates, shape } = await argue("length", "free", detailed, 1);
+    const { gates, shape } = await argueOlder("length", "free", detailed, 1);
     const writers = gates.requests.filter((request) => request.kind === "COMPOSE");
     expect(writers.length).toBeGreaterThan(0);
     for (const writer of writers) {
@@ -708,7 +719,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
 
   it("a position whose maker sits out before its first call goes to a maker no position uses (SWAP)", async () => {
     const busy = busyOnRootZero();
-    const { debate, shape, calls } = await argue("hand-over-swap", "free", STANDARD, 1, {}, false, { resilience: true, before: busy.before });
+    const { debate, shape, calls } = await argueOlder("hand-over-swap", "free", STANDARD, 1, {}, false, { resilience: true, before: busy.before });
     expect(busy.busy()).not.toBeNull();
     // Free argues 3 of the 4 makers' answers: the fourth maker's seat takes the busy one's position.
     const makers = await rootMakers(debate.runId);
@@ -724,7 +735,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   it("a position whose maker sits out with no maker free is shared with one that argues already (SHARE), and the arguing keeps two makers", async () => {
     const busy = busyOnRootZero();
     // The choose names all four answers, so Pro argues four positions on four makers.
-    const { debate, shape, calls } = await argue("hand-over-share", "pro", STANDARD, 1, { chooseAnswers: 4 }, false, { resilience: true, before: busy.before });
+    const { debate, shape, calls } = await argueOlder("hand-over-share", "pro", STANDARD, 1, { chooseAnswers: 4 }, false, { resilience: true, before: busy.before });
     // Pro argues all 4 makers' answers, so no maker is free: one maker argues two positions.
     const makers = await rootMakers(debate.runId);
     expect(makers).toHaveLength(shape.answers);
@@ -775,7 +786,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       }
       return lastMaker !== null && request.model !== lastMaker ? { unbilled: true } : null;
     };
-    const { debate, gates, result } = await argue("share-last-maker", "pro", STANDARD, 1, { chooseAnswers: 4 }, false, { resilience: true, before });
+    const { debate, gates, result } = await argueOlder("share-last-maker", "pro", STANDARD, 1, { chooseAnswers: 4 }, false, { resilience: true, before });
     expect(result.kind).toBe("COMPLETED");
     expect(lastMaker).not.toBeNull();
     expect(new Set(await rootMakers(debate.runId)).size).toBe(3);

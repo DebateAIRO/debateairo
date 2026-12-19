@@ -319,10 +319,15 @@ async function admissionRoster(version: number, plan: "free" | "premium"): Promi
     await pool.end();
   }
 }
+/**
+ * The settings versions this file publishes carry no engine row, so the API admits a debate on them on the older
+ * grading; each debate here is admitted as it would be (and each runner reads that version's settings, engine included).
+ */
+const AS_ADMITTED = { engine: null } as const;
 /** A debate admitted on `version` with the panel admission froze from that version's `plan` roster, stamped with the release. */
 async function admit(label: string, version: number, plan: "free" | "premium" = "premium"): Promise<AdmittedRun> {
   const roster = await admissionRoster(version, plan);
-  return harness.admittedRun(label, { panelRefs: roster.map(refOf), registerVersion: version, releaseKey: RELEASE, depth: 2 });
+  return harness.admittedRun(label, { panelRefs: roster.map(refOf), registerVersion: version, releaseKey: RELEASE, depth: 2, ...AS_ADMITTED });
 }
 
 /** The story checker always objects, so a story runs every round its version allows (its `storyLoopMaxRounds`). */
@@ -595,7 +600,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const ownerRef = await subscriptionPerson();
     // BAD is S with a stale judge prompt fingerprint: admitted (stamped BAD) with S's roster, owned by a subscriber.
     const roster = await admissionRoster(S, "premium");
-    const debate = await harness.admittedRun("unsupported", { panelRefs: roster.map(refOf), registerVersion: BAD, releaseKey: RELEASE, depth: 2 });
+    const debate = await harness.admittedRun("unsupported", { panelRefs: roster.map(refOf), registerVersion: BAD, releaseKey: RELEASE, depth: 2, ...AS_ADMITTED });
     await ownRun(debate.runId, ownerRef);
     const warned: string[] = [];
     vi.spyOn(console, "warn").mockImplementation((line: unknown) => { warned.push(String(line)); });
@@ -618,7 +623,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     expect(line).toMatchObject({ runId: debate.runId, version: String(BAD), code: "REGISTER_PROMPT_CONTRACT_HASH_MISMATCH" });
     // Phase 1's readers: a charge on the set-aside run leaves the person's window and stays in the site's day; the same
     // person's run without a waiver counts in both (the control).
-    const other = await harness.admittedRun("unsupported-control", { panelRefs: roster.map(refOf), registerVersion: S, releaseKey: RELEASE, depth: 2 });
+    const other = await harness.admittedRun("unsupported-control", { panelRefs: roster.map(refOf), registerVersion: S, releaseKey: RELEASE, depth: 2, ...AS_ADMITTED });
     await ownRun(other.runId, ownerRef);
     await database.pool.query("UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE work_item_id=$1", [other.workItemId]);
     const store = new PostgresModelSpendStore(database.pool);
@@ -638,7 +643,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const unverdicted = await publishFrom(S1, { replace: { storyLoopMaxRounds: { kind: "STORY_LOOP_MAX_ROUNDS", maxRounds: 2 } } });
     expect((await database.pool.query("SELECT count(*)::int AS n FROM register.settings_verdict WHERE register_version=$1", [unverdicted])).rows)
       .toEqual([{ n: 0 }]);
-    const open = await harness.admittedRun("preload-open", { panelRefs: (await admissionRoster(S1, "premium")).map(refOf), registerVersion: unverdicted, releaseKey: RELEASE, depth: 2 });
+    const open = await harness.admittedRun("preload-open", { panelRefs: (await admissionRoster(S1, "premium")).map(refOf), registerVersion: unverdicted, releaseKey: RELEASE, depth: 2, ...AS_ADMITTED });
     try {
       expect((await database.pool.query("SELECT state FROM core.work_item WHERE work_item_id=$1", [open.workItemId])).rows).toEqual([{ state: "READY" }]);
       const queries: string[] = [];
