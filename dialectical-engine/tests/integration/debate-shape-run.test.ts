@@ -565,9 +565,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   // heard at the node, the node is reduced again with them, its record is filled, and the record's count is the REDUCED
   // extras (ruling T14-P: the voices the node gained, never the extras merely asked).
   it("a close call gains graders: PANEL-CLOSE-CALL-EXTENDED on the node, with more voices than J, of new makers", async () => {
-    // On the new grading this case passed or failed from run to run (no node reached the extension in about half the
-    // runs), so it stays on the older grading with the close-call money stops below.
-    const { result } = await argueOlder("close-call", "free", STANDARD, 1, { panelSpread: true });
+    const { result } = await argue("close-call", "free", STANDARD, 1, { panelSpread: true });
     const records = await q(database.pool, `SELECT subject_ref, reason FROM serve.condition_mark WHERE answer_id=$1 AND mark='PANEL-CLOSE-CALL-EXTENDED'`, result.answerId);
     expect(records.length).toBeGreaterThan(0);
     const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
@@ -593,7 +591,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   // Binding note 5: root 0's panel is AUTHOR_ONLY, so its extension's stop comes back with what was heard (RETURN_HEARD).
   it("a money stop on root 0's close-call extension still saves root 0 and the run answers", async () => {
     const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
-    const { debate, result } = await argueOlder("close-call-stop", "free", STANDARD, 1,
+    const { debate, result } = await argue("close-call-stop", "free", STANDARD, 1,
       { panelSpread: true, stopCloseCallAfter: shape.graders }, false);
     expect(result.kind).toBe("COMPLETED");
     const marks = await q(database.pool, `SELECT mark FROM serve.condition_mark WHERE answer_id=$1`, result.answerId);
@@ -611,7 +609,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   // still answers. Root 0's extension is graded in full (`stopCloseCallSkip: 1`); the next extension meets the stop.
   it("a money stop on a later node's close-call extension travels: that node is dropped, the run stops and answers", async () => {
     const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
-    const { debate, gates, result } = await argueOlder("close-call-travel", "free", STANDARD, 1,
+    const { debate, gates, result } = await argue("close-call-travel", "free", STANDARD, 1,
       { panelSpread: true, stopCloseCallAfter: shape.graders, stopCloseCallSkip: 1 }, false);
     expect(result.kind).toBe("COMPLETED");
     // The stop was met: a grading request of an extension was refused.
