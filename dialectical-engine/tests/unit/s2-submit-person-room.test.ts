@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelStrength } from "@debateai/kernel";
 import type { PickerMoneyLimits, PickerOutcome, RoleAssignment, RoleSeat, Scorecard, SeatCandidate } from "@debateai/scorecard";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const picker = vi.hoisted(() => ({ outcomes: [] as unknown[], inputs: [] as Array<{ moneyLimits?: unknown; strength?: unknown }> }));
 const pins = vi.hoisted(() => ({ order: [] as string[], pinned: [] as Array<{ strength: string; steppedDown: boolean }> }));
@@ -202,6 +203,7 @@ function arrange(input: Readonly<{
     resolveDiscoveredPanel: async () => { order.push("panel"); return PANEL; },
     resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned }),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     room,
     billing,

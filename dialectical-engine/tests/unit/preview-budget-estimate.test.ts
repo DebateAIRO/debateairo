@@ -80,6 +80,7 @@ import { grantLateWorkRoom, startLateWorkRoom, LATE_WORK_ROOM_BOUNDS } from "../
 import type { LateWorkRoomDue, LateWorkRoomGrant } from "@debateai/db";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { questionCheckPass } from "../support/questionCheckPass.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
@@ -246,6 +247,7 @@ function settings(counters: Counters, extra: Partial<RunCreationSettings> = {}):
       ];
     },
     resolveEnvelopeBasis: async (input) => basis(input.panelSize),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     ...extra
   } as RunCreationSettings;

@@ -9,6 +9,7 @@ import {
 import { normaliseAskForDebateShape } from "../../apps/api/src/debate-shape-ask.js";
 import { lengthGuidanceForAsk } from "../../apps/api/src/length-guidance-ask.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
   finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 4, fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1,
@@ -22,7 +23,8 @@ const ASK: AskRequest = { question_line: "Should cities price congestion?", risk
   tier_provenance_ref: "asker:test", composition_budget_tier: "low", depth_params: { depth: 2 }, decision_scope: "length admission test",
   as_of: "2026-10-15T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [] };
 
-function settings(input: Readonly<{ length?: boolean; seen?: (LengthGuidance | null)[] }>): RunCreationSettings {
+/** `olderGrading`: a version with neither the engine row nor the length row, for the case about a version without the row. */
+function settings(input: Readonly<{ length?: boolean; olderGrading?: boolean; seen?: (LengthGuidance | null)[] }>): RunCreationSettings {
   return {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:length", settlementWatchHandle: "watch:length",
     resolveDiscoveredPanel: async () => PANEL,
@@ -31,6 +33,7 @@ function settings(input: Readonly<{ length?: boolean; seen?: (LengthGuidance | n
       return computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(length === null ? {} : { length }) });
     },
+    ...(input.olderGrading === true ? {} : NEW_GRADING_RUN_SETTINGS),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     ...(input.length === true ? { lengthGuidancePolicy: LENGTH } : {})
   };
@@ -65,7 +68,8 @@ describe("the answer-length choice without the shape row (spec §3.1; OVERVIEW �
 describe("admission freezes the debate's numbers on its receipt (spec §3.1)", () => {
   it("no row: nothing is resolved and the receipt has no length member", async () => {
     const seen: (LengthGuidance | null)[] = [];
-    const admitted = await evaluateAskAdmission(settings({ seen }), ASK);
+    // A version without the length row is one of the older grading (the engine row needs the length row beside it).
+    const admitted = await evaluateAskAdmission(settings({ olderGrading: true, seen }), ASK);
     expect(seen).toEqual([null]);
     expect(Object.hasOwn(admitted.envelopeBasis, "length")).toBe(false);
     expect(lengthGuidanceForAsk(undefined, ASK.depth_params, "free")).toBeNull();

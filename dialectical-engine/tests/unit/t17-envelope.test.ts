@@ -10,6 +10,7 @@ import { evaluateAskAdmission, type RunCreationSettings } from "@debateai/api";
 import { PLAN_TIER_ROSTERS, type AskRequest } from "@debateai/contract";
 import { fixtureDiscoveredPanel } from "../support/discoveredPanel.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * T17 — the cost envelope for the LIVE topology (goal-v4 285-295, F36).
@@ -425,6 +426,7 @@ describe("T17 · an over-bound input still refuses loudly at admission", () => {
       resolveEnvelopeBasis: async (input) => computeStructuralCeilingBasis({
         ...ceilingInput(input.panelSize, Number(input.depthParams.depth))
       }),
+      ...NEW_GRADING_RUN_SETTINGS,
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
         effectiveRiskTier,
         tierSource,

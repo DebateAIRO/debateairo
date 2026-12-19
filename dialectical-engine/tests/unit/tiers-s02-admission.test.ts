@@ -15,6 +15,7 @@ import {
 } from "../support/httpSession.js";
 import { questionCheckPass } from "../support/questionCheckPass.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const HTTP_IDENTITY = testHttpIdentity("tiers-s02-admission");
@@ -61,6 +62,7 @@ function settingsFor(
       observedPanelSizes.push(panelSize);
       return { max_model_attempts: 1 };
     },
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier,
       tierSource,

@@ -8,6 +8,7 @@ import {
 import { decideSettingsForPlan, normaliseAskForPlan } from "../../apps/api/src/ask-billing.js";
 import { normaliseAskForDebateShape, roomDepthParams } from "../../apps/api/src/debate-shape-ask.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
   finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 4, fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1,
@@ -31,6 +32,7 @@ function settings(input: Readonly<{ policy?: boolean; panel?: readonly Discovere
       return computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }) });
     },
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     ...(input.policy === true ? { debateShapePolicy: POLICY } : {})
   };

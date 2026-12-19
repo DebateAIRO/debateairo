@@ -59,6 +59,7 @@ import {
 } from "../support/registerFixtures.js";
 import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderPanel.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 /**
@@ -392,8 +393,10 @@ describe("case 4 (side-by-side §13 Testing): activation is refused by each cond
 
   it("condition 5 (hashes always declared): no engineContractHash row is SETTINGS_HASH_UNDECLARED:engineContractHash, then refused", async () => {
     const version = await publishFromDev({ drop: ["engineContractHash"] });
+    // The development version carries the engine row, so the runner's engine boot names the same missing seal before
+    // condition 5's own code: both are condition 5's.
     await expectRefusedByCondition(dev, version, await checkHosted(version),
-      { runner: ["SETTINGS_HASH_UNDECLARED:engineContractHash"], api: [] }, activateOnDev);
+      { runner: ["ENGINE_CONTRACT_HASH_UNSEALED", "SETTINGS_HASH_UNDECLARED:engineContractHash"], api: [] }, activateOnDev);
   });
 });
 
@@ -558,7 +561,8 @@ describe("cases 6, 7 and the S13 extra (side-by-side §13 \"The API re-checks at
     const resolveRisk: RunCreationSettings["resolveRisk"] = (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
     });
-    const members = (version: number): AdmissionRunMembers => Object.freeze({ registerVersion: version, resolveEnvelopeBasis, resolveRisk });
+    const members = (version: number): AdmissionRunMembers => Object.freeze({ registerVersion: version, resolveEnvelopeBasis, resolveRisk,
+      ...NEW_GRADING_RUN_SETTINGS });
     let hook = spies.afterActiveRead;
     const settings: RunCreationSettings = {
       strangerSampleRate: 0,
@@ -572,6 +576,7 @@ describe("cases 6, 7 and the S13 extra (side-by-side §13 \"The API re-checks at
       })),
       resolveEnvelopeBasis,
       resolveRisk,
+      ...NEW_GRADING_RUN_SETTINGS,
       room,
       waitingLine: room,
       admissionSettings: {
@@ -847,7 +852,8 @@ describe("case 4, condition 6, and the SA10 extra: the preview release (history 
   beforeAll(async () => {
     preview = await startTestDatabase();
     await migrate(preview.pool);
-    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null, null, null, SITE_LINE_UP)];
+    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null,
+      NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, NEW_GRADING_RUN_SETTINGS.engineVersionPolicy, SITE_LINE_UP)];
     const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
       .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
     const base = [...source.filter((row) => !["consumerRecoveryPolicy", "publicationCheckPolicy", "taxAuthorities", "answerRoleRotationPolicy"]

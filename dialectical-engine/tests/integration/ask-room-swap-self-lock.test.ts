@@ -21,6 +21,7 @@ import { testHttpIdentity } from "../support/httpSession.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * Preview incident 2026-10-22 (docs/operations/preview-release-r20/ASK-SELF-LOCK-DIAGNOSIS.md, outside the repo):
@@ -110,6 +111,7 @@ function application(dispatched: string[]): PostgresAskApplication {
     settlementWatchHandle: "settlement-watch:ask-room-swap-self-lock",
     resolveDiscoveredPanel: async () => PANEL,
     resolveEnvelopeBasis: async ({ depthParams, panelSize }) => fixtureStructuralCeiling(100, panelSize, Number(depthParams.depth)),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
     }),
