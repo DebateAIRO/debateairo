@@ -19,7 +19,8 @@ import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
  * A debate is continuable (`failedRunContinuable`, which the FAILED read and the route share) when it is FAILED, its content is live, its stop
  * was ours (`stopIsOurs`: never the person's own act, a spending wall or a step's tries used up; a reason the runner recorded without a typed
  * code counts as ours), it was queued as a debate (not a setup failure), its stored path set does not refuse it for good (Task 57h), never
- * settled, and not paused at the month wall. An upload's set-aside continues only where Continue moves it to the release that is current
+ * settled, not paused at the month wall, and not graded the older way (its receipt has no engine member: this release no longer runs that
+ * grading). An upload's set-aside continues only where Continue moves it to the release that is current
  * (Task 57j, below). Continue stops after 2 continues that fail on our side (Task 57m); a re-open an update set aside is never one of them
  * (Task 57m-fix, the owner's answer of 8 Nov, "Update doesn't count": 0168 leaves it out of `failed_continues`). A debate that failed before
  * Task 57e's automatic retry existed reads the same: nothing here asks for its retry row.
@@ -189,6 +190,8 @@ export async function readFailedRunMark(input: Readonly<{ ownerRef: string; runI
   if (facts === null) return null;
   const end = facts.state === "FAILED" && ports.store.readEnd !== undefined ? await ports.store.readEnd(input.ownerRef, input.runId) : null;
   if (end?.ended === true) return "ENDED";
+  // A debate graded the older way is neither continued nor waits for a team Reopen: the page is the plain failed one.
+  if (facts.state === "FAILED" && await ports.store.readGradedOlderWay(input.runId)) return null;
   const moves = await setAsideDestination(facts, input.runId, ports.handover) !== null;
   if (failedRunContinuable(facts, moves)) return "CONTINUABLE";
   return failedRunKeepsFailing(facts, moves) && end?.account_closing !== true ? "KEEPS_FAILING" : null;
@@ -209,6 +212,12 @@ export type RunEndFacts = Readonly<{ ended: boolean; account_closing: boolean }>
 /** The database's half, on the API's own pool (packages/db PostgresDigModelRepository). */
 export interface FailedRunContinuePort {
   readContinue(ownerRef: string, runId: string): Promise<RunContinueFacts | null>;
+  /**
+   * Whether the person's FAILED debate was graded the older way (its receipt has no engine member). Such a debate is never
+   * continued: this release no longer runs that grading, and its claim would set it aside. Asked only after `readContinue`
+   * found the debate the person's and FAILED.
+   */
+  readGradedOlderWay(runId: string): Promise<boolean>;
   /** Migration 0261, inside the person's own request: whether their failed debate was ended and their account is closing (absent: never). */
   readEnd?(ownerRef: string, runId: string): Promise<RunEndFacts | null>;
   /**
@@ -270,6 +279,8 @@ export async function continueFailedRun(input: Readonly<{ ownerRef: string; runI
   if (facts.paused) return Object.freeze({ kind: "NOT_FAILED" as const });
   if (facts.state === "OPEN" && facts.reopened) return woken(input.runId, ports.wake, log);
   if (facts.state !== "FAILED") return Object.freeze({ kind: "NOT_FAILED" as const });
+  // A debate graded the older way is never continued: this release no longer runs that grading.
+  if (await ports.store.readGradedOlderWay(input.runId)) return Object.freeze({ kind: "NOT_CONTINUABLE" as const });
   // Task 57j: a set-aside continues only where it moves to this release, so its destination is asked first.
   const setAside = stopIsSetAside(facts.terminal_reason);
   const moving = await setAsideDestination(facts, input.runId, ports.handover);

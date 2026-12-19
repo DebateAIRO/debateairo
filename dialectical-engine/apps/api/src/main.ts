@@ -2547,6 +2547,9 @@ const api = buildApi({
   failedRunContinue: {
     store: {
       readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),
+      // Inside the person's own request, after the read above found the debate theirs. A run this read cannot see reads as not
+      // graded the older way, so Continue is never lost to a failed read; the runner's claim sets such a debate aside anyway.
+      readGradedOlderWay: async (runId) => (await new PostgresDigModelRepository(pool).readRunGradedOlderWay(runId)) === true,
       // 0261: whether the team ended it, and whether the person's account is closing, inside the person's own request.
       readEnd: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunEnd(ownerRef, runId),
       reopen: (ownerRef, runId, destination) => new PostgresDigModelRepository(pool)

@@ -95,6 +95,8 @@ const storeOn = (pool: Pool): FailedRunContinuePort => {
   const repository = new PostgresDigModelRepository(pool);
   return {
     readContinue: (ownerRef, runId) => repository.readRunContinue(ownerRef, runId),
+    // The fixture debates' hand-written receipts carry no engine member; tests/integration/door-engine-row.test.ts reads it for real.
+    readGradedOlderWay: async () => false,
     reopen: (ownerRef, runId, destination) => repository.continueFailedRun(ownerRef, runId, destination?.releaseKey ?? null, destination?.registerVersion ?? null)
   };
 };
