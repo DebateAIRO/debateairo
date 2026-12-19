@@ -447,7 +447,11 @@ async function writeExport(
     emit(`MOMENT ${moment.role} ${moment.momentId} ${moment.source.callSiteKey}`);
   }
   for (const skip of exported.skipped) emit(`MOMENT SKIPPED ${skip.callSiteKey} ${skip.code}`);
-  emit(`MOMENTS WRITTEN ${String(exported.moments.length)} ${outputPath}`);
+  // The last line says what was passed over too, so a run with skips never reads as "everything exported" (every
+  // new-grading debate skips its comparing judges). With nothing skipped it is the line it always was.
+  emit(exported.skipped.length === 0
+    ? `MOMENTS WRITTEN ${String(exported.moments.length)} ${outputPath}`
+    : `MOMENTS WRITTEN ${String(exported.moments.length)} SKIPPED ${String(exported.skipped.length)} ${outputPath}`);
 }
 
 /** Test seams, refused outside NODE_ENV=test: the command line never passes them. */
