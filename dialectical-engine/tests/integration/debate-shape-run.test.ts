@@ -636,11 +636,14 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   it("the close-call threshold on the new grading: a spread just under 0.25 extends no node", async () => {
     const question = "debate-shape-threshold-under-1234567890";
     const { result, debate } = await argue("threshold-under", "free", STANDARD, 1, {}, true, { question, before: gradedAt(question, 0.74) });
+    const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
+    const graders = Math.min(shape.graders, PANEL_REFS.length - 1);
     const nodes = await gradedNodes(debate.runId);
     expect(nodes.length).toBeGreaterThan(0);
     for (const node of nodes) {
+      // The author and its J graders only: no extra grader joined.
+      expect(node.voices).toBe(1 + graders);
       expect(Math.max(...node.grades) - Math.min(...node.grades)).toBeCloseTo(0.24857118, 6);
-      expect(node.voices).toBe(node.grades.length);
     }
     expect(await q(database.pool, `SELECT 1 FROM serve.condition_mark WHERE answer_id=$1 AND mark='PANEL-CLOSE-CALL-EXTENDED'`, result.answerId)).toEqual([]);
   }, 600_000);
