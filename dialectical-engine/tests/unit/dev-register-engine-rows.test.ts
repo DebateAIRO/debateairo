@@ -52,8 +52,8 @@ describe("the development engine and length rows stay out of the publish kits' s
     expect(engineAndLengthKeys(await buildPreviewSourceRowsV2(bootstrap, runtime))).toEqual([]);
     expect(engineAndLengthKeys(await buildPreviewSourceRowsV3(bootstrap, runtime, HOSTED_OFF))).toEqual([]);
 
-    // Handed by the operator, the rows are the operator's: here a length row with fewer investigations in the engine row,
-    // so a source that took the development start values instead would not match.
+    // Handed by the operator, the rows are the operator's: here an engine row with fewer investigations than the start
+    // values and the length row as it is, so a source that took the development start values instead would not match.
     const operatorEngine = { ...engineVersionPolicyStartValues(), investigate: { maxPerDebate: 1 } };
     const operatorLength = lengthGuidancePolicyStartValues();
     const handedV2 = await buildPreviewSourceRowsV2(bootstrap, runtime, undefined, undefined, null, null, null,
@@ -93,7 +93,10 @@ describe("the development engine and length rows stay out of the publish kits' s
       readFile("deploy/preview-auth-dev/v1/publish-register-v3.ts", "utf8")
     ]);
     for (const kit of kits) {
-      expect(kit).not.toMatch(/buildDevelopmentEngineRegisterRows|buildDevelopmentLocalRegisterRows|seedDevelopmentDeploymentRegister/u);
+      // Every function that carries the two development rows, the local provider-set publisher included.
+      expect(kit).not.toMatch(
+        /buildDevelopmentEngineRegisterRows|buildDevelopmentLocalRegisterRows|seedDevelopmentDeploymentRegister|publishDevelopmentDeploymentRegisterProviderSet/u
+      );
     }
   });
 });
