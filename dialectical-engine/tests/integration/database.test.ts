@@ -164,7 +164,7 @@ import {
   NEW_GRADING_RUNNER, OLDER_GRADING, newGradingReceipt, newGradingReceiptMembers, type OlderGrading
 } from "../support/newGradingSettings.js";
 import { engineLinkedGraph, engineOwnReplyEdgeIdsOf, type EngineLinkedGraph } from "../../apps/runner/src/engine-links.js";
-import { comparingJudgeLettersShown, stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
+import { stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
 
 let database: TestDatabase;
 /**
@@ -648,19 +648,43 @@ function requestedModel(body: string): string | undefined {
   }
 }
 
+/** One answer as a comparing judge is shown it: its fixed letter, and its words and case as one text. */
+type AnswerShown = Readonly<{ letter: string; text: string }>;
+
 /**
  * How a double answers the new grading's two calls. A comparing judge names one letter of those it was shown (in its own
  * rotated order); the default names the answer lettered A whenever it is shown, so every judge of a debate names the same
- * answer and the count is the verdict's rules, never the rotation. An investigation reports one outcome.
+ * answer and the count is the verdict's rules, never the rotation. A test about the judges' decision names its own
+ * choice (`voteFor`). An investigation reports one outcome.
  */
 type NewGradingAnswers = Readonly<{
-  vote: (lettersShown: readonly string[]) => string;
+  vote: (answersShown: readonly AnswerShown[]) => string;
   investigation: "holds" | "fails" | "dead_end";
 }>;
 const NEW_GRADING_ANSWERS: NewGradingAnswers = Object.freeze({
-  vote: (lettersShown: readonly string[]) => lettersShown.includes("A") ? "A" : lettersShown[0]!,
+  vote: (answersShown: readonly AnswerShown[]) =>
+    answersShown.some((answer) => answer.letter === "A") ? "A" : answersShown[0]!.letter,
   investigation: "holds"
 });
+
+/** A judge that names the answer whose words carry `statement` (the root's own statement, which the answer states). */
+function voteFor(statement: string): NewGradingAnswers {
+  return Object.freeze({
+    ...NEW_GRADING_ANSWERS,
+    vote: (answersShown: readonly AnswerShown[]) => {
+      const named = answersShown.filter((answer) => answer.text.includes(statement));
+      if (named.length !== 1) throw new Error(`TEST_JUDGE_CANNOT_FIND_ONE_ANSWER: ${statement}`);
+      return named[0]!.letter;
+    }
+  });
+}
+
+/** The answers a comparing judge's request shows, in its order (the `answers` field of its material). */
+function answersShownIn(body: string): readonly AnswerShown[] {
+  const field = readFramedMaterial(wirePacket(body)).fields.find((entry) => entry.name === "answers")?.content ?? "[]";
+  return (JSON.parse(field) as { letter: string; answer?: unknown; case?: unknown }[])
+    .map((entry) => Object.freeze({ letter: entry.letter, text: `${String(entry.answer ?? "")}\n${String(entry.case ?? "")}` }));
+}
 
 /** A v3 storyteller answer in the v4 form: no shape_id (code sets it), the reviewer's note before the long story. */
 function storyV4Of(storyV3: string): string {
@@ -740,7 +764,7 @@ async function startProviderDouble(
       try { contractId = readFramedMaterial(wirePacket(body)).contractId; } catch { /* not a framed request */ }
       // The new grading: a comparing judge's vote and a point's investigation, by the request's contract.
       const gradingContent = contractId === COMPARING_JUDGE_CONTRACT_ID
-        ? stubComparingJudgeVote(newGrading.vote(comparingJudgeLettersShown(body)))
+        ? stubComparingJudgeVote(newGrading.vote(answersShownIn(body)))
         : contractId === POINT_INVESTIGATION_CONTRACT_ID ? stubPointInvestigation(newGrading.investigation) : null;
       if (gradingContent !== null) {
         calls += 1;
@@ -877,9 +901,12 @@ async function executeResil01Scenario(input: {
   readonly panel?: PanelAnswer;
   /** `OLDER_GRADING`: admitted without the new grading's receipt members (a test about that grading itself). */
   readonly grading?: OlderGrading;
+  /** How each maker's double answers the new grading's calls (its comparing judge's vote above all). */
+  readonly primaryGrading?: NewGradingAnswers;
+  readonly secondaryGrading?: NewGradingAnswers;
 }) {
-  const primary = await startProviderDouble(input.primary, input.panel);
-  const secondary = await startProviderDouble(input.secondary, input.panel);
+  const primary = await startProviderDouble(input.primary, input.panel, 0, undefined, input.primaryGrading);
+  const secondary = await startProviderDouble(input.secondary, input.panel, 0, undefined, input.secondaryGrading);
   const observed = (maker: "primary" | "secondary", gateway: ProviderGateway): ProviderGateway => input.observe === undefined
     ? gateway
     : { call: (request) => { input.observe!(maker, request); return gateway.call(request); } };
@@ -898,6 +925,8 @@ async function executeResil01Scenario(input: {
       ...(input.primaryCostEnvelope === undefined ? {} : { buildCostEnvelopeSeam: input.primaryCostEnvelope })
     })), {
       ...runnerSettings(),
+      // The runner's maker is its primary gateway's, as main.ts builds both from one provider target.
+      maker: "primary-test-maker",
       claimMs: 1_204_000,
       runDeathPolicy: { cooldownMs: 600_000, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 2 },
       hiddenNodeScoreThreshold: { value: 0.35, sourceRef: "acceptance:DR-176:V-approved" },
@@ -2832,6 +2861,7 @@ describe("apps/runner — legal command lifecycle", () => {
       });
       const runner = new WalkingSkeletonRunner(runnerPool, primaryGateway, {
         ...runnerSettings(),
+        maker: "primary-test-maker",
         critique: {
           provider: secondaryGateway,
           providerRef: "provider:test-layer:secondary",
@@ -3113,6 +3143,7 @@ describe("apps/runner — legal command lifecycle", () => {
         maker: "primary-test-maker"
       }), {
         ...runnerSettings(),
+        maker: "primary-test-maker",
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
             endpoint: secondary.endpoint,
@@ -3193,6 +3224,7 @@ describe("apps/runner — legal command lifecycle", () => {
         endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "primary-test-maker"
       }), {
         ...runnerSettings(),
+        maker: "primary-test-maker",
         claimMs: 1_204_000,
         runDeathPolicy: { cooldownMs: 600_000, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 2 },
         hiddenNodeScoreThreshold: { value: 0.35, sourceRef: "acceptance:DR-176:V-approved" },
@@ -3362,6 +3394,8 @@ describe("apps/runner — legal command lifecycle", () => {
       expect(storedNodes.rows[0]?.count).toBe("8");
       // The served number is the judged standing's propagation over the graph the new grading serves from: the stored
       // graph under engine 2's link rules (a disputed point at the disputed weight), seeded with the reviewed points.
+      // `newGradingServeGraph` applies those rules with the code's own `engineLinkedGraph`, so this check proves the
+      // runner serves from that graph, not the rules' values; the number worked by hand below pins those.
       const servedGraph = await newGradingServeGraph(runId, await new GraphRepository(database.pool).materialiseSnapshot(runId));
       const targetNodeIds = [...new Set(servedGraph.snapshot.arrows
         .filter((arrow) => arrow.targetKind === "NODE")
@@ -3376,6 +3410,15 @@ describe("apps/runner — legal command lifecycle", () => {
       expect(servedNode?.final_strength?.value).toBe(
         judged.strengths.find((row) => row.nodeId === servedNode?.node_id)?.strength
       );
+      // One number worked by hand, independent of the code above. Every point here is graded by the default panel member:
+      // clarity 1 and the six other measures 0, each weighted 0.142857, so its grade is 0.142857. The secondary disputed
+      // every primary point, and a disputed point counts at the disputed weight 0.7. A primary leaf (no arrow into it)
+      // keeps its own strength, so it serves at 0.142857 x 0.7.
+      const primaryLeaf = answer?.nodes.find((node) => node.maker_lineage?.maker === "primary-test-maker"
+        && node.final_strength !== null
+        && !servedGraph.snapshot.arrows.some((arrow) => arrow.targetKind === "NODE" && arrow.targetNodeId === node.node_id));
+      expect(primaryLeaf).toBeDefined();
+      expect(primaryLeaf?.final_strength?.value).toBeCloseTo(0.142857 * 0.7, 12);
     } finally {
       await secondary.stop();
       await primary.stop();
@@ -3443,6 +3486,7 @@ describe("apps/runner — legal command lifecycle", () => {
         endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "primary-test-maker"
       }), {
         ...settings,
+        maker: "primary-test-maker",
         claimMs: 1_204_000,
         runDeathPolicy: { cooldownMs: 600_000, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 2 },
         hiddenNodeScoreThreshold: { value: 0.35, sourceRef: "acceptance:DR-176:V-approved" },
@@ -3869,16 +3913,19 @@ describe("apps/runner — legal command lifecycle", () => {
    * `edges: authoredNode.sourcedEdges` on the review call, and the runner's
    * `recordEdgeMeasurements` writeback. Removing either turns this RED.
    *
-   * Every node is scored at fidelity 0.5, so every tau is 0.5 and the σ oracle
-   * below is the same arithmetic as the constructed run in
-   * `t05-measured-edges-database.test.ts` — 0.5 attack bearing and 0.25 support
-   * bearing over tau-0.5 leaves, i.e. σ(0.5, 0.25, 0.125) = 0.4375 for a root
-   * carrying one measured attack and one measured support from leaves.
+   * Every node is scored by the same judgement (fidelity 0.5, the fixture's
+   * other measures as `judgementDouble` gives them), and on the new grading each
+   * panel member mirrors it (MIRROR_PANEL), so every point's honest score, its
+   * tau, is that judgement's grade: (0.5 + 0.72 x 4 + 1 + 0.72) x 0.142857 =
+   * 0.7285707 (asserted below). The σ oracle reads the run's own taus and the
+   * scripted bearings, 0.5 attack and 0.25 support, as the constructed run in
+   * `t05-measured-edges-database.test.ts` does.
    */
   it("T5 the production runner writes the reviewer's magnitudes and the graph goes numerically live", async () => {
     const bearings = { support: 0.25, attack: 0.5 } as const;
     const scenario = await executeResil01Scenario({
       label: "t05-production-seam",
+      panel: MIRROR_PANEL,
       primary: [
         ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary T5 position ${index + 1}`, 0.5)),
         ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary T5 review ${index + 1}`, bearings)),
@@ -3945,6 +3992,9 @@ describe("apps/runner — legal command lifecycle", () => {
       propagated.strengths.find((record) => record.nodeId === nodeId)!.strength;
     const tauOf = (nodeId: string): number =>
       scenario.snapshot.nodes.find((candidate) => candidate.nodeId === nodeId)!.baseStrength!;
+    const taus = new Set(scenario.snapshot.nodes.map((node) => node.baseStrength));
+    expect(taus.size).toBe(1);
+    expect([...taus][0]).toBeCloseTo(0.7285707, 12);
 
     // A parent all of whose measured incoming arrows come from LEAVES: its
     // children's values are their own taus, so σ can be recomputed by hand.
@@ -4029,24 +4079,34 @@ describe("apps/runner — legal command lifecycle", () => {
   });
 
   it("RESIL-01 rev2 R2 keeps a healthy tau-0.30 graph servable and makes class L presentation-only", async () => {
+    // On the new grading a point's score is the other maker's grade, so each panel member mirrors the point's own
+    // judgement (MIRROR_PANEL). Every judgement flags a serious fatal flaw, so every point grades at the engine row's
+    // fatal cap, 0.3 (a fidelity of 0.30 alone would be raised to the fidelity floor, 0.5); the secondary's disputes
+    // lower the primary's points further, to 0.3 x 0.7.
+    const fatalCap = NEW_GRADING_ENGINE.scoring.fatalCap.to;
     const scenario = await executeResil01Scenario({
       label: "resil01-r2-tau-030",
+      panel: MIRROR_PANEL,
       primary: [
-        ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary low position ${index + 1}`, 0.30)),
+        ...Array.from({ length: 4 }, (_, index) => fatallyFlaggedJudgementDouble(`Primary low position ${index + 1}`)),
         ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary low review ${index + 1}`)),
         resil01Composition,
         evaluatorSatisfied()
       ],
       secondary: [
-        ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Secondary low position ${index + 1}`, 0.30)),
+        ...Array.from({ length: 4 }, (_, index) => fatallyFlaggedJudgementDouble(`Secondary low position ${index + 1}`)),
         ...Array.from({ length: 4 }, (_, index) => reviewDouble("dispute", `Secondary low review ${index + 1}`))
       ]
     });
 
     expect(scenario.error).toBeNull();
     expect(scenario.result?.kind).toBe("COMPLETED");
+    expect(honestGradeOf(fatallyFlaggedJudgementDouble("Primary low position 1"))).toBe(fatalCap);
     const lowRecords = scenario.answer?.condition_mark_records.filter((record) => record.mark === "HIDDEN-LOW-SCORE") ?? [];
     expect(lowRecords.length).toBeGreaterThan(0);
+    // The low scores are the judgements' own: the secondary's points at the cap, the disputed primary's below it.
+    expect(lowRecords.some((record) => record.hidden_strength === fatalCap)).toBe(true);
+    expect(lowRecords.every((record) => record.hidden_strength !== null && record.hidden_strength <= fatalCap)).toBe(true);
     expect(lowRecords.every((record) => record.excluded_from_served_number === false)).toBe(true);
     expect(scenario.answer?.nodes.some((node) => node.final_strength !== null)).toBe(true);
     if (scenario.answer === null) throw new Error("TEST_EXPECTED_REAL_ANSWER_PROJECTION");
@@ -4058,7 +4118,9 @@ describe("apps/runner — legal command lifecycle", () => {
   it("RESIL-01 rev2 R2 keeps a hidden low-scoring attack in the served-number evaluation", async () => {
     // On the new grading a point's score is the other maker's grade, so each panel member mirrors the point's own
     // judgement (MIRROR_PANEL). The low attack's judgement flags a serious fatal flaw, so its grade is the engine row's
-    // fatal cap (0.3), under the ruled hidden-node threshold.
+    // fatal cap (0.3), under the ruled hidden-node threshold. The primary's reviews of the secondary's points measure
+    // every link they offer (a bearing of 0.5 either way), so the low attack's link into the served root carries weight:
+    // with an UNKNOWN magnitude it would add nothing, and the served number could not show the node is in it.
     const lowAttack = fatallyFlaggedJudgementDouble("Low scoring attack");
     const lowAttackGrade = honestGradeOf(lowAttack);
     expect(lowAttackGrade).toBe(NEW_GRADING_ENGINE.scoring.fatalCap.to);
@@ -4067,7 +4129,7 @@ describe("apps/runner — legal command lifecycle", () => {
       panel: MIRROR_PANEL,
       primary: [
         ...Array.from({ length: 4 }, (_, index) => judgementDouble(`Primary attack-control ${index + 1}`)),
-        ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary attack review ${index + 1}`)),
+        ...Array.from({ length: 4 }, (_, index) => reviewDouble("agree", `Primary attack review ${index + 1}`, { support: 0.5, attack: 0.5 })),
         resil01Composition,
         evaluatorSatisfied()
       ],
@@ -4089,20 +4151,32 @@ describe("apps/runner — legal command lifecycle", () => {
     const selection = scenario.answer?.condition_mark_records.find((record) => record.mark === "UNSERVED-MAKER-POSITION");
     const servedNodeId = selection?.subject_ref;
     if (servedNodeId === undefined) throw new Error("TEST_EXPECTED_SERVED_ROOT");
-    // The whole graph the new grading serves from (engine 2's link rules over the stored graph), the low attack in it.
+    const lowNodeId = lowRecord?.subject_ref;
+    if (lowNodeId === undefined) throw new Error("TEST_EXPECTED_LOW_RECORD");
+    // The runner stored the low attack's link into the served root with the reviewer's measured magnitude.
+    expect(scenario.snapshot.arrows.filter((arrow) => arrow.sourceNodeId === lowNodeId)
+      .map((arrow) => [arrow.targetNodeId, arrow.polarity, arrow.magnitudeStatus])).toEqual([[servedNodeId, "attack", "MEASURED"]]);
+    // The whole graph the new grading serves from (engine 2's link rules over the stored graph), with and without the
+    // low attack. The number the runner served is the one WITH it, and it differs from the one without it.
     const servedGraph = await newGradingServeGraph(scenario.runId, scenario.snapshot);
-    expect(servedGraph.snapshot.nodes.some((node) => node.nodeId === lowRecord?.subject_ref)).toBe(true);
-    const targetNodeIds = [...new Set(servedGraph.snapshot.arrows
-      .filter((arrow) => arrow.targetKind === "NODE")
-      .map((arrow) => arrow.targetNodeId!))];
-    const full = evaluate({
+    const propagate = (graph: typeof servedGraph.snapshot) => evaluate({
+      ...graph,
+      operatorResolutions: [...new Set(graph.arrows.filter((arrow) => arrow.targetKind === "NODE").map((arrow) => arrow.targetNodeId!))]
+        .map((parentNodeId) => ({ parentNodeId, operator: "accumulate" as const, suppliedBy: "deployment" as const }))
+    }).strengths.find((row) => row.nodeId === servedNodeId)?.strength;
+    const keptArrows = servedGraph.snapshot.arrows.filter((arrow) => arrow.sourceNodeId !== lowNodeId && arrow.targetNodeId !== lowNodeId);
+    const keptArrowIds = new Set(keptArrows.map((arrow) => arrow.arrowId));
+    const withLowAttack = propagate(servedGraph.snapshot);
+    const withoutLowAttack = propagate({
       ...servedGraph.snapshot,
-      operatorResolutions: targetNodeIds.map((parentNodeId) => ({
-        parentNodeId, operator: "accumulate" as const, suppliedBy: "deployment" as const
-      }))
+      nodes: servedGraph.snapshot.nodes.filter((node) => node.nodeId !== lowNodeId),
+      arrows: keptArrows,
+      arrowOrder: servedGraph.snapshot.arrowOrder.filter((arrowId) => keptArrowIds.has(arrowId))
     });
-    expect(scenario.answer?.nodes.find((node) => node.node_id === servedNodeId)?.final_strength?.value)
-      .toBe(full.strengths.find((row) => row.nodeId === servedNodeId)?.strength);
+    const served = scenario.answer?.nodes.find((node) => node.node_id === servedNodeId)?.final_strength?.value;
+    expect(served).toBe(withLowAttack);
+    expect(withoutLowAttack).toBeDefined();
+    expect(served).not.toBe(withoutLowAttack);
   });
 
   it("RESIL-01 rev2 H6 classifies the exact <= 0.35 runner boundary as presentation-only class L", async () => {
@@ -9122,6 +9196,118 @@ describe("T10/T11 · the served root and its label, through the production runne
  * Reading one through the public contract must not throw, catching one up must
  * not relabel it, and the database must be able to hold its own history.
  */
+/**
+ * The served root and its label on the new grading, through the production runner: the comparing judges decide, and
+ * code only counts their votes (`deriveJudgesVerdict`, packages/serve/src/engine-verdict.ts). This is the new grading's
+ * counterpart of T10 above, which pins the older grading's rule (the strongest root is served).
+ *
+ * Three makers each argue one answer, so three judges sit, one of each maker, and a judge's vote for its own maker's
+ * answer is never counted. Each panel member mirrors the point's own judgement (MIRROR_PANEL), so the roots' judgements
+ * set their strengths: A's root is graded at fidelity 0.9, B's at 0.3 (raised to the fidelity floor), C's at 0.72.
+ */
+describe("comparing judges · the served root and its label on the new grading (production runner)", () => {
+  const ROOT_STATEMENT = { a: "Maker A judged-debate answer", b: "Maker B judged-debate answer", c: "Maker C judged-debate answer" } as const;
+  const ROOT_FIDELITY = { a: 0.9, b: 0.3, c: 0.72 } as const;
+  type Route = keyof typeof ROOT_STATEMENT;
+
+  async function judgedDebate(label: string, votes: Readonly<Record<Route, Route>>) {
+    const queue = (route: Route) => [
+      judgementDouble(`${ROOT_STATEMENT[route]} (${label})`, ROOT_FIDELITY[route]),
+      ...Array.from({ length: 5 }, (_, index) => judgementDouble(`Maker ${route.toUpperCase()} ${label} point ${index + 1}`)),
+      ...Array.from({ length: 12 }, (_, index) => reviewDouble("agree", `Maker ${route.toUpperCase()} ${label} review ${index + 1}`))
+    ];
+    const double = (route: Route, extra: readonly string[]) => startProviderDouble([...queue(route), ...extra], MIRROR_PANEL, 0,
+      undefined, voteFor(`${ROOT_STATEMENT[votes[route]]} (${label})`));
+    // Maker A holds the sealed answer-writer and checker refs, so it also writes and checks the answer.
+    const makerA = await double("a", [resil01Composition, evaluatorSatisfied()]);
+    const makerB = await double("b", []);
+    const makerC = await double("c", []);
+    try {
+      const question = `${label}-${digitsOnlyId()}`;
+      const runId = await createRun(question, 300, 3, 1);
+      const workItemId = await new WorkItemRepository(database.pool).enqueue({
+        runId, batteryRowId: "Q1", nodeSet: [], commandKey: `${label}:${runId}`
+      });
+      const gateway = (endpoint: string, model: string, maker: string) =>
+        createPostgresProviderGateway(runnerPool, { endpoint, model, maker });
+      const result = await new WalkingSkeletonRunner(runnerPool, gateway(makerA.endpoint, "test-layer/maker-a", "maker-a"), {
+        ...runnerSettings(),
+        providerRef: "provider:test-layer",
+        maker: "maker-a",
+        critique: {
+          provider: gateway(makerB.endpoint, "test-layer/maker-b", "maker-b"),
+          providerRef: "provider:test-layer:secondary",
+          maker: "maker-b"
+        },
+        additionalMakers: [{
+          provider: gateway(makerC.endpoint, "test-layer/maker-c", "maker-c"),
+          providerRef: "provider:test-layer:third",
+          maker: "maker-c"
+        }],
+        scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" }
+      }).executeWorkItem(workItemId);
+      if (result.kind !== "COMPLETED") throw new Error("TEST_EXPECTED_COMPLETION");
+      const answer = await new ServeRepository(database.pool).readAnswerProjection(result.answerId, `asker:${question}`);
+      // Each maker's root and its honest final strength, from the run's last propagation.
+      const roots = await database.pool.query<{ node_id: string; maker: string; strength: string }>(
+        `SELECT node.node_id::text, artifact.maker, strength.strength::text
+           FROM core.node AS node
+           JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = node.provenance_ref
+           JOIN ledger.node_strength_record AS strength ON strength.node_id = node.node_id
+          WHERE node.run_id = $1 AND node.parent_node_id IS NULL
+            AND strength.propagation_run_id = (SELECT propagation_run_id FROM ledger.propagation_run
+              WHERE run_id = $1 ORDER BY at_seq DESC LIMIT 1)`,
+        [runId]
+      );
+      const rootOf = (route: Route): Readonly<{ nodeId: string; strength: number }> => {
+        const row = roots.rows.find((candidate) => candidate.maker === `maker-${route}`);
+        if (row === undefined) throw new Error(`TEST_EXPECTED_ROOT_OF_${route}`);
+        return { nodeId: row.node_id, strength: Number(row.strength) };
+      };
+      const ballots = await database.pool.query<{ maker: string; chosen_root_node_id: string; counted: boolean }>(
+        `SELECT maker, chosen_root_node_id::text, counted FROM ledger.verdict_vote WHERE run_id=$1 ORDER BY judge_seat`, [runId]
+      );
+      const served = answer?.condition_mark_records.find((record) => record.mark === "UNSERVED-MAKER-POSITION");
+      return { answer, roots: roots.rows, rootOf, ballots: ballots.rows, served };
+    } finally {
+      await makerC.stop();
+      await makerB.stop();
+      await makerA.stop();
+    }
+  }
+
+  it("serves the answer a majority of the judges chose, though another root is the strength leader, as a close call", async () => {
+    // Worked by hand: A's and C's judges name B, B's judge names A. No vote names its own maker's answer, so all three
+    // count: B two votes, A one, C none. The winner is B. Two of three seated judges is a majority (2 >= the row's
+    // close-call count 2, and 2 x 2 > 3), but not all three (the row's clear count is 3): a close call, CONTESTED.
+    const debate = await judgedDebate("judges-majority", { a: "b", b: "a", c: "b" });
+    expect(debate.roots).toHaveLength(3);
+    const [a, b, c] = [debate.rootOf("a"), debate.rootOf("b"), debate.rootOf("c")];
+    // The strength leader is A's root (fidelity 0.9 against 0.5 and 0.76), so strength alone would never serve B's.
+    expect(a.strength).toBeGreaterThan(b.strength);
+    expect(a.strength).toBeGreaterThan(c.strength);
+    expect(debate.ballots.map((ballot) => [ballot.maker, ballot.chosen_root_node_id, ballot.counted]).sort())
+      .toEqual([["maker-a", b.nodeId, true], ["maker-b", a.nodeId, true], ["maker-c", b.nodeId, true]].sort());
+    expect(debate.served).toMatchObject({ subject_ref: b.nodeId, served_root_rule: SERVED_ROOT_SELECTION_RULE_JUDGES });
+    expect(debate.answer?.verdict_state).toBe("CONTESTED");
+  });
+
+  it("with no majority, labels the debate SPLIT and serves the strength leader", async () => {
+    // Worked by hand: A's judge names B, B's names C, C's names A. All three count, one vote each: no answer has a
+    // majority (1 < the close-call count 2), so the label is SPLIT ("Contested"), and the tie between the three goes to
+    // the higher honest final strength: A's root.
+    const debate = await judgedDebate("judges-split", { a: "b", b: "c", c: "a" });
+    expect(debate.roots).toHaveLength(3);
+    const [a, b, c] = [debate.rootOf("a"), debate.rootOf("b"), debate.rootOf("c")];
+    expect(a.strength).toBeGreaterThan(b.strength);
+    expect(a.strength).toBeGreaterThan(c.strength);
+    expect(debate.ballots.map((ballot) => [ballot.maker, ballot.chosen_root_node_id, ballot.counted]).sort())
+      .toEqual([["maker-a", b.nodeId, true], ["maker-b", c.nodeId, true], ["maker-c", a.nodeId, true]].sort());
+    expect(debate.served).toMatchObject({ subject_ref: a.nodeId, served_root_rule: SERVED_ROOT_SELECTION_RULE_JUDGES });
+    expect(debate.answer?.verdict_state).toBe("SPLIT");
+  });
+});
+
 describe("T10/B3 · a pre-0055 answer stays readable, parseable and catch-up-able", () => {
   const RETIRED_RULE = "first-configured-provider";
 
