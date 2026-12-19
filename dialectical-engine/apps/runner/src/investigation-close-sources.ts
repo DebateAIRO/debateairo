@@ -13,6 +13,7 @@ import {
 import { TypedDomainError } from "@debateai/kernel";
 import type { AttemptProjection, ProviderGateway, ProviderCallRequest, TokenCounter } from "@debateai/providers";
 import { projectedCallCeilingMicros, type ProviderTargetPrice } from "@debateai/budget";
+import { citedCodesOf } from "@debateai/serve";
 import {
   storedReportAnswerOf, type InvestigationCloseInput, type InvestigationCloseSettings, type InvestigationCloseSources,
   type InvestigationReportContent, type InvestigationReportPayer, type InvestigationReportSettled
@@ -117,16 +118,21 @@ async function objectionsOf(pool: Pool, runId: string): Promise<readonly string[
   }
 }
 
-/** The sources each point's locator names, each as its shown quote (0139) and reader 1's page note, in the locator's order. */
-async function sourcesOfPoints(pool: Pool, runId: string, pointIds: readonly string[]): Promise<readonly DossierSource[]> {
-  if (pointIds.length === 0) return [];
+/**
+ * The sources each point's locator names, each as its shown quote (0139) and reader 1's page note, in the locator's order; then those only its
+ * words name, marked so: the report lists them for the reader, and no AI is given them.
+ */
+async function sourcesOfPoints(pool: Pool, runId: string, points: readonly Readonly<{ id: string; text: string }>[]): Promise<readonly DossierSource[]> {
+  if (points.length === 0) return [];
+  const pointIds = points.map((point) => point.id);
   const located = (await pool.query<{ node_id: string; locator: string | null }>(
     "SELECT node_id::text AS node_id, locator FROM core.node WHERE run_id = $1 AND node_id = ANY($2::uuid[]) ORDER BY node_id",
     [runId, [...pointIds]])).rows;
   const callerId = new Map(pointIds.map((id) => [id.toLowerCase(), id] as const));
-  const named = pointIds.flatMap((id) => {
-    const row = located.find((candidate) => candidate.node_id.toLowerCase() === id.toLowerCase());
-    return [...new Set(row?.locator?.match(LOCATOR_EXTRACT_IDS) ?? [])].map((label) => ({ pointId: callerId.get(id.toLowerCase()) ?? id, label }));
+  const named = points.flatMap(({ id, text }) => {
+    const locator = located.find((candidate) => candidate.node_id.toLowerCase() === id.toLowerCase())?.locator ?? null;
+    const inLocator = new Set(locator?.match(LOCATOR_EXTRACT_IDS) ?? []);
+    return citedCodesOf({ text, locator }).map((label) => ({ pointId: callerId.get(id.toLowerCase()) ?? id, label, onlyInWords: !inLocator.has(label) }));
   });
   if (named.length === 0) return [];
   // A runner stopped between an extract and its shown quote leaves no quote: written now, so the report still lists the source.
@@ -139,7 +145,7 @@ async function sourcesOfPoints(pool: Pool, runId: string, pointIds: readonly str
     const cipher = await prepareLeasedContentEncryptionForRun(pool, runId);
     try {
       const sources: DossierSource[] = [];
-      for (const { pointId, label } of named) {
+      for (const { pointId, label, onlyInWords } of named) {
         const shown = quotes.find((candidate) => candidate.label === label);
         const page = shown === undefined ? undefined : evidence.pages.find((candidate) => candidate.page_id === shown.page_id);
         if (shown === undefined || page === undefined) continue;
@@ -152,7 +158,8 @@ async function sourcesOfPoints(pool: Pool, runId: string, pointIds: readonly str
           : decryptLeasedContentForRun<unknown>(cipher, WEB_EVIDENCE_CARRIERS.reading, reading.reading_id, reading.content, null);
         sources.push(Object.freeze({ pointId, site: about.site, link: typeof about.url === "string" ? about.url : null,
           title: typeof about.title === "string" ? about.title : null, quote: cutQuoteAtWordEdge(quote.quote),
-          line: isRecord(opened) && typeof opened.line === "string" && opened.line.trim() !== "" ? opened.line : null }));
+          line: isRecord(opened) && typeof opened.line === "string" && opened.line.trim() !== "" ? opened.line : null,
+          code: label, ...(onlyInWords ? { onlyInWords: true as const } : {}) }));
       }
       await cipher.assertLive();
       return Object.freeze(sources);
@@ -415,7 +422,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       const pointIds = path.nodeRefs.filter((id) => id.toLowerCase() !== path.positionNodeId.toLowerCase());
       const points = await pointsOf(pool, root, pointIds);
       paths.push(Object.freeze({ ref: path.ref, storyLine: path.line, storyFate: path.fate, points,
-        sources: await sourcesOfPoints(pool, root, points.map((point) => point.id)), current: rootLine.newest.get(path.ref) ?? null }));
+        sources: await sourcesOfPoints(pool, root, points), current: rootLine.newest.get(path.ref) ?? null }));
     }
     const digs: DossierDig[] = [];
     const turnsOfParent = new Map<string, readonly PathRewriteEntry[]>();
@@ -486,11 +493,10 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       // Only what the AIs wrote: a stored path's extract words are dropped here, unread; its sources are the shown quotes.
       const aiText = Object.freeze(digPaths.map((path) => Object.freeze({ positionRef: path.positionRef, statement: path.statement,
         points: path.points, extracts: Object.freeze([]) })));
-      const pointIds = aiText.flatMap((path) => path.points.map((point) => point.id));
       const ownMaterial: DossierDig["ownMaterial"] = aiText.length === 0 ? null : Object.freeze({
         answer: Object.freeze([]),
         paths: aiText,
-        sources: await sourcesOfPoints(pool, member.run_id, pointIds)
+        sources: await sourcesOfPoints(pool, member.run_id, aiText.flatMap((path) => path.points))
       });
       // What the dig gave back: its own rewrite's; for a dig under the main question that added a path (no rewrite of its own), the
       // main-answer version written for it. And the card under the main question it was dug from, when its first pick names one.
@@ -513,7 +519,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       // V4 start step, Task 55b (Task 50's dossier path rule): the paths the person chose, each by its path id, at its newest text.
       const ofRoot = await v2FirstPathsOf({ set: chosen.set, roots: await pathResults.readPathRoots(root), outcomes: chosen.outcomes,
         newest: newestOfPaths(rootLine, digs), pointsOf: (rootNodeId) => pointsUnderRoot(pool, root, rootNodeId) });
-      for (const path of ofRoot) paths.push(Object.freeze({ ...path, sources: await sourcesOfPoints(pool, root, path.points.map((point) => point.id)) }));
+      for (const path of ofRoot) paths.push(Object.freeze({ ...path, sources: await sourcesOfPoints(pool, root, path.points) }));
       firstPointRuns.push([root, paths.flatMap((path) => path.points.map((point) => point.id))]);
       // Spec §4.4: a path the person left out before Start ("+ N more") is dug under the main question, and shows up as a new first-level
       // path: each of that dig's own paths joins the chosen ones (in the order the digs settled), named by the item its pick named, and
@@ -543,7 +549,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
           taken.add(ref);
           moved.set(`${dig.runId.toLowerCase()}\u0000${path.ref}`, Object.freeze({ parentRunId: root, positionRef: ref }));
           const ids = path.points.map((point) => point.id);
-          paths.push(Object.freeze({ ...path, ref, sources: await sourcesOfPoints(pool, dig.runId, ids),
+          paths.push(Object.freeze({ ...path, ref, sources: await sourcesOfPoints(pool, dig.runId, path.points),
             ...(path.stored === undefined ? {} : { stored: Object.freeze({ ...path.stored, pathId: null }) }) }));
           firstPointRuns.push([dig.runId, ids]);
         }

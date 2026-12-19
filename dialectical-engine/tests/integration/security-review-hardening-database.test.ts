@@ -2221,6 +2221,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0261: whether the person's own debate or dig was ended and whether their account is closing; it answers only inside the owner's own
     // signed-in request (it asks identity.request_owner_matches).
     "core.read_failed_run_end(uuid,uuid)",
+    // 0274: the person's own running debate's kind and its first AI call's start, for the bar at the foot of every page; it answers only
+    // inside the owner's own request and only for the debate's latest owner, and SQL NULL to anyone else.
+    "ledger.read_own_run_ready_kind(uuid,uuid)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",

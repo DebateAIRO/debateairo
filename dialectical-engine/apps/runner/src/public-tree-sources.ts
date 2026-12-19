@@ -45,7 +45,8 @@ export const pointsOfPath = (path: PublicMaterialPath): readonly PathRewritePoin
   id: point.id, text: point.text, onId: point.on_id, side: point.side, trust: null, disputed: point.disputed })));
 /** A path's sources as the report reads them: each by the point that cites it. */
 const dossierSourcesOfPath = (path: PublicMaterialPath): readonly DossierSource[] => Object.freeze(path.extracts.map((extract) => Object.freeze({
-  pointId: extract.point_id, site: extract.site, link: extract.link, title: extract.title, quote: cutQuoteAtWordEdge(extract.quote), line: extract.note })));
+  pointId: extract.point_id, site: extract.site, link: extract.link, title: extract.title, quote: cutQuoteAtWordEdge(extract.quote), line: extract.note,
+  code: extract.label })));
 /** A path's extracts as the writer reads them (also the private copy's). */
 export const extractsOfPath = (path: PublicMaterialPath): readonly PathRewriteExtract[] => Object.freeze(path.extracts.map((extract) => Object.freeze({
   pointId: extract.point_id, label: extract.label, site: extract.site, title: extract.title, quote: extract.quote, ...(extract.note === null ? {} : { note: extract.note }) })));
@@ -280,7 +281,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     return Object.freeze(paths.flatMap((path) => (listed.get(path.positionRef) ?? []).flatMap((source) => source.cited_by.flatMap((place) => {
       const point = path.points[place - 1];
       return point === undefined ? [] : [Object.freeze({ pointId: point.id, site: source.site, link: source.link, title: source.title, quote: source.quote,
-        line: source.explanation?.text ?? null })];
+        line: source.explanation?.text ?? null, code: source.extract_id })];
     }))));
   };
   const sealUnder = (runId: string, carrier: string, id: string, content: unknown, failure: string): Promise<WebSealed> => withRunContentLease(pool, [runId], async () => {

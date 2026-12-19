@@ -2268,6 +2268,12 @@ export interface ApiOptions {
    * story and what follows a dig on it, never a report): the scope `runQuotaExpected` predicts, read for the same person as the share.
    */
   readonly runQuotaOwnWork?: (ownerRef: string, runId: string) => Promise<number | null>;
+  /**
+   * UX review finding 24 (design C at the foot of every page): when the owner's running debate is usually ready, an ISO time (its first AI
+   * call plus the high minutes of its kind's measured figure: 0274's read, 0270's figure), or null when it cannot be said (no call yet, too
+   * few of its kind finished, not the person's). Absent: no run read carries it.
+   */
+  readonly runReadyBy?: (ownerRef: string, runId: string) => Promise<string | null>;
   /** R22 W3-8: after Continue, the paused debate's work item is handed to its runner again (./month-pause.ts). */
   readonly continuedRunWake?: ContinuedRunWake;
   /** Decision 12 (./month-pause.ts): where Continue hands a debate of another release; absent: Continue resumes it where it is. */
@@ -6740,7 +6746,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // Read only for a debate that was shown a figure, so a debate asked before the figure was stored costs no more reads than before.
     const soFar = expected === null || ownerRef === undefined || options.runQuotaOwnWork === undefined ? null
       : await options.runQuotaOwnWork(ownerRef, runId).catch(() => null);
-    const live = expected === null ? run : RunProjectionSchema.parse({ ...run, ...expectedMember, ...(soFar === null ? {} : { quota_so_far_basis_points: soFar }) });
+    // Finding 24 (design C at the foot of every page): while it runs, when it is usually ready; nothing where the server cannot say.
+    const readyBy = ownerRef === undefined || options.runReadyBy === undefined
+      || !(run.state === "CLAIMED" || run.state === "RUNNING" || run.state === "HOLDING") ? null
+      : await options.runReadyBy(ownerRef, runId).catch(() => null);
+    const live = expected === null && readyBy === null ? run : RunProjectionSchema.parse({ ...run, ...expectedMember,
+      ...(soFar === null ? {} : { quota_so_far_basis_points: soFar }), ...(readyBy === null ? {} : { ready_by: readyBy }) });
     if (options.digModel === undefined || ownerRef === undefined
       || !(run.state === "CLAIMED" || run.state === "RUNNING" || run.state === "HOLDING")) return reply.send(live);
     const pause = await options.digModel.readPause(ownerRef, runId);

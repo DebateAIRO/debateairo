@@ -18,7 +18,9 @@ export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITE
   | "REPORT_STORY" | "REPORT_STORY_CHECK" | "CONTRIBUTION_CHECK" | "DIG_CHECK" | "PUBLIC_REPORT_CHECK" | "ASK_CLARIFY" | "DIG_BRIEF" | "WEB_PLAN" | "WEB_DIG_PLAN" | "WEB_READ_ALL"
   | "WEB_PICK" | "WEB_READ_TOP" | "WEB_PREPICK" | "QUESTION_CHECK" | "START_LIST" | "START_MERGE" | "START_MERGE_LATE" | "START_COMBINE" | "START_FIT"
   // V4 start step (Task 52): the path steps after Start: the gap round, each path's answer so far and its check, and story v5 and its check.
-  | "PATH_GAP" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "STORY_PATHS" | "STORY_PATHS_CHECK";
+  | "PATH_GAP" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "STORY_PATHS" | "STORY_PATHS_CHECK"
+  // The report PDF's graphics (design 2026-12-17).
+  | "REPORT_GRAPHIC";
 
 /** Every version is a row of its own: a new version may ask for a new form, so it is new to the stand-in until someone looks. */
 export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Object.freeze({
@@ -46,6 +48,8 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "answer-update.v1": "REPORT_ANSWER", "answer-update.follow-ups.v1": "REPORT_ANSWER", "answer-update.later.v1": "REPORT_ANSWER",
   "answer-update.later.follow-ups.v1": "REPORT_ANSWER", "answer-update-check.v1": "REPORT_ANSWER_CHECK",
   "report.story.v3": "REPORT_STORY", "report.story-check.v3": "REPORT_STORY_CHECK",
+  // The report's story version 4 (a short answer that gives the conclusion alone), in version 2's form; version 3's check goes with it.
+  "report.story.v4": "REPORT_STORY",
   "public.contribution-check.v1": "CONTRIBUTION_CHECK", "public.report-check.v1": "PUBLIC_REPORT_CHECK",
   // The one check on a dig of a public debate: allowed, nothing named, nothing proposed.
   "public.dig-check.v1": "DIG_CHECK",
@@ -82,7 +86,8 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "dig.brief.v2": "DIG_BRIEF",
   // The writers whose form says the rules code holds their reply to: their replies have the forms of the versions they replace, so the
   // same defaults answer them (a dig's own rewrite v5 has v4's form, the climb's writer v3's).
-  "path.outcome.v2": "PATH_OUTCOME_WRITER", "path-rewrite.writer.v5": "PATH_REWRITE_WRITER", "path-rewrite.climb-writer.v1": "PATH_REWRITE_WRITER"
+  "path.outcome.v2": "PATH_OUTCOME_WRITER", "path-rewrite.writer.v5": "PATH_REWRITE_WRITER", "path-rewrite.climb-writer.v1": "PATH_REWRITE_WRITER",
+  "report.graphic.v1": "REPORT_GRAPHIC"
 });
 
 const LATER_PROSE = Object.freeze({
@@ -182,6 +187,8 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     case "REPORT_ANSWER": return JSON.stringify({ segments: [{ text: prose.answer, rests_on: [] }],
       ...(contractId.startsWith("answer-update.") ? { moved: prose.changed, settled: "", still_open: null } : {}) });
     case "REPORT_ANSWER_CHECK": return JSON.stringify(satisfied);
+    // None fits: the report prints as it is.
+    case "REPORT_GRAPHIC": return JSON.stringify({ graphics: [] });
     case "REPORT_STORY": return JSON.stringify({ short_answer: prose.answer, what_would_change: prose.change, how_it_went: [], still_open: [] });
     case "REPORT_STORY_CHECK": return JSON.stringify({ ...satisfied, misleading: false });
     case "CONTRIBUTION_CHECK": return JSON.stringify({ verdict: "ALLOW", reason: null });

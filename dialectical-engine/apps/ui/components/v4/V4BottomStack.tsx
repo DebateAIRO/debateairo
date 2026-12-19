@@ -64,7 +64,7 @@ export type V4BarJob =
    * V4 screen review (3 Nov 2026), report-d2: while the report waits or is written, the bar says so where the dig button
    * lives ("Your report · Being written", with the working dot); digging rests meanwhile.
    */
-  | Readonly<{ kind: "status"; text: string; working: boolean }>
+  | Readonly<{ kind: "status"; text: string; working: boolean; /** Finding 24 (design C): a running debate's meter, above the bar. */ meter?: ReactNode }>
   | Readonly<{ kind: "none" }>;
 
 /** The stack's real height, as the page's bottom room (a CSS variable on the page root), while it is on screen. */
@@ -296,6 +296,7 @@ export function V4BottomStack(props: Readonly<{
             {...(job.keepPrivate.hold === undefined ? {} : { hold: job.keepPrivate.hold })} />
         </div>
       ) : null}
+      {job.kind === "status" && job.meter !== undefined ? <div className="mp-sBarMeter" data-bar-meter="">{job.meter}</div> : null}
       <div className="mp-sBar m4DebPhoneBar">
         <button ref={props.mapButtonRef} type="button" className="btn out m4Btn m4DebPhoneMap" onClick={props.onMap} aria-haspopup="dialog">
           <I.map />{t(catalog, "v4.debate.mapButton")}

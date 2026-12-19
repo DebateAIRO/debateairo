@@ -530,7 +530,7 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
     // The next report version: the answer asks the goal versions, the story and its check are today's.
     expect(await closeAgain(parent.investigationId)).toBeGreaterThan(1);
     const report = await writeReport(parent.rootId, parent.investigationId);
-    expect(report.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6", "report.story.v3"]);
+    expect(report.vendors.haiku.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer.later.follow-ups.v6", "report.story.v4"]);
     expect(report.vendors.glm.requests.map((request) => contractOf(request.packet))).toEqual(["report.answer-check.v5", "report.story-check.v3"]);
     // Every AI read the care answer's words, and none read its mark.
     for (const request of [update.haiku, update.glm, report.vendors.haiku, report.vendors.glm].flatMap((vendor) => vendor.requests)) {

@@ -114,11 +114,13 @@ overrides:
   # no exclusion. readdir-glob asks for minimatch ^5.1.0 and has been held on 11.x by this floor since 2026-11-01.
   # 2026-12-16: GHSA-rfgr-cjwv-66j6 (semver >=7.0.0 <7.8.6, moderate; through fastify, the Hatchet SDK and sharp)
   # turned pnpm audit red. Floor published 2026-11-02: cooldown satisfied, no exclusion.
+  # 2026-12-17: GHSA-p4f5-76q4-ffq7 (vite >=8.2.0 <8.2.5, critical, its dev server open to the network; test tooling only:
+  # vitest) turned pnpm audit red. 8.2.5 was never published; the floor is 8.2.6 (published 2026-11-09): cooldown satisfied, no exclusion.
   'follow-redirects@>=1.16.0 <1.16.2': '1.16.2'
   'semver@>=7.0.0 <7.8.6': '7.8.6'
   'minimatch@<11.0.9': '11.0.9'
   'glob@>=9.0.0 <14.0.6': '14.0.6'
-  'vite@>=8.2.0 <8.2.4': '8.2.4'
+  'vite@>=8.2.0 <8.2.6': '8.2.6'
   # GHSA-68fv-2mgg-jv7q: exact 1.2.2 security patch; one-time early use explicitly user-approved.
   'source-map-js@>=1.0.0 <1.2.2': '1.2.2'
   'postcss@<8.5.23': '8.5.23'

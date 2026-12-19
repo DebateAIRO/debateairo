@@ -55,6 +55,9 @@ describe("a focus mark that survives forced colours", () => {
       "button.m4TzHead:focus-visible",
       // a point teaser's ring (V 2026-12-13): its ring is drawn round the whole point (.m4Tz:has(> .m4TzHead > .m4TzGo:focus-visible))
       ".m4TzGo:focus-visible",
+      // a path card's fold line (V 2026-12-14): its ring is drawn round its words (.m4LineToggle:focus-visible .m4LineTab)
+      // (split at the comma in :is(), as above)
+      ":is(.card.mp-cb", ".m4PathCardHost) > .m4LineToggle:focus-visible",
       // the report's status line and cover, regions focus is moved to
       ".rp-status:focus", ".rp-cov:focus",
       // a gate dialog's heading
@@ -76,6 +79,8 @@ describe("a focus mark that survives forced colours", () => {
     expect(all).toMatch(/\.pd-pathH:focus-visible::after\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.m4Tz:has\(> \.m4TzHead:focus-visible\)\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.m4Tz:has\(> \.m4TzHead > \.m4TzGo:focus-visible\)\{outline:2px solid var\(--pro\)/);
+    expect(all).toMatch(/\.m4LineToggle:focus-visible \.m4LineTab\{outline:2px solid var\(--pro\)/);
+    expect(all).toMatch(/:is\(\.m4MapCanvas,\.m4OutTree\) \.m4LineToggle:focus-visible \.m4LineTab\{outline:3px solid var\(--ink\)/);
     expect(all).toMatch(/\.sw-send:focus-within\{[^}]*outline:2px solid var\(--pro\)/);
   });
 
