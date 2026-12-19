@@ -1338,12 +1338,22 @@ describe("T17D · with three makers the maximum path spends the new grading's ce
       expect(observed).toBe(threeMakerBasis.max_model_attempts);
       expect({ ...callSites }).toEqual({ author: 15, reviewer: 15, panel: 30, serve: 6 });
       expect(observed).toBe(243);
-      // Two investigations were really made, each by a maker that neither wrote nor reviewed its point.
-      const investigated = await database.pool.query<{ result: string }>(
-        `SELECT result FROM ledger.point_investigation WHERE run_id=$1 AND raw_artifact_ref IS NOT NULL ORDER BY investigation_order`,
+      // Two investigations were really made, each by a maker that neither wrote nor reviewed its point (read off the
+      // point's author and reviewer artifacts).
+      const investigated = await database.pool.query<{ result: string; investigator: string; author: string; reviewer: string }>(
+        `SELECT investigation.result, investigation.maker AS investigator, author.maker AS author, reviewer.maker AS reviewer
+         FROM ledger.point_investigation AS investigation
+         JOIN ledger.node_review AS review ON review.run_id = investigation.run_id AND review.node_id = investigation.node_id
+         JOIN ledger.raw_artifact AS author ON author.raw_artifact_id = review.author_raw_artifact_ref
+         JOIN ledger.raw_artifact AS reviewer ON reviewer.raw_artifact_id = review.review_raw_artifact_ref
+         WHERE investigation.run_id=$1 AND investigation.raw_artifact_ref IS NOT NULL ORDER BY investigation.investigation_order`,
         [runId]
       );
       expect(investigated.rows.map((row) => row.result)).toEqual(["HOLDS", "HOLDS"]);
+      for (const row of investigated.rows) {
+        expect(row.investigator).not.toBe(row.author);
+        expect(row.investigator).not.toBe(row.reviewer);
+      }
     } finally {
       await third.stop();
       await secondary.stop();
