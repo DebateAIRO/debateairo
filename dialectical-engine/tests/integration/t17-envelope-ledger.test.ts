@@ -517,7 +517,8 @@ function runnerSettings(): WalkingSkeletonSettings {
       oneStepDown: { TEST_CAPPED_BAND: "TEST_CAPPED_BAND", TEST_TOP_BAND: "TEST_CAPPED_BAND" },
       providerFamilies: [
         { familyRef: "test-layer:family:primary", providerRefs: ["provider:test-layer"] },
-        { familyRef: "test-layer:family:secondary", providerRefs: ["provider:test-layer:secondary"] }
+        { familyRef: "test-layer:family:secondary", providerRefs: ["provider:test-layer:secondary"] },
+        { familyRef: "test-layer:family:third", providerRefs: ["provider:test-layer:third"] }
       ],
       unmappedReason: "PROVIDER_FAMILY_UNMAPPED",
       sourceRefs: {
@@ -1190,6 +1191,161 @@ describe("T17C · Task M2 — an attempt stop while arguing is answered out of t
       );
       expect(envelopeRecords.rows.map((row) => row.reason)).toEqual(["RUN_COST_ENVELOPE_EXHAUSTED"]);
     } finally {
+      await secondary.stop();
+      await primary.stop();
+    }
+  }, 240_000);
+});
+
+/**
+ * T17D · THE SAME LEDGER PROOF WITH THREE MAKERS, where every site the receipt bills can be used.
+ *
+ * With two makers no maker may investigate a point (it must be neither the point's writer's maker nor its reviewer's),
+ * so T17's ceiling keeps two investigation sites unspent. With a third maker every point the reviewers could not assess
+ * has a fair investigator, so the two investigation sites are spent too and the maximum path spends the ceiling EXACTLY.
+ *
+ * The run: three makers, depth 1, the same doubles as T17 (every site driven to its last allowed attempt, every point
+ * "cannot assess"), the receipt minted by the same function admission calls, for a panel of three, with the new
+ * grading's members for three makers. The count, site kind by site kind, is read from that receipt's own call sites:
+ *
+ *   author and reviewer sites (cooldown-wrapped):  (call_sites.author + call_sites.reviewer) x 4 attempts
+ *   panel sites:                                    call_sites.panel x 3 attempts
+ *   comparing judges (one per maker):               3 x 3 attempts
+ *   investigations (the cap):                       2 x 3 attempts
+ *   the answer's sites (three synthesis rounds):    6 x 3 attempts
+ *
+ * and the ledger must equal their sum, and that sum must be the receipt's ceiling. For three makers at depth 1 the
+ * receipt names 15 author sites (3 roots, a defender and a critic leg under each, 6 cross-replies), 15 reviewer sites and
+ * 30 panel sites (two other makers at each of the 15 nodes): 15 x 4 + 15 x 4 + 30 x 3 + 5 x 3 + 6 x 3 = 243.
+ */
+const PANEL_SIZE_THREE = 3;
+const NEW_GRADING_THREE = newGradingReceipt({ makers: PANEL_SIZE_THREE });
+const threeMakerBasis = computeStructuralCeilingBasis({
+  panelSize: PANEL_SIZE_THREE,
+  depth: 1,
+  judgeMaxAttempts: JUDGE_MAX_ATTEMPTS,
+  organMaxAttempts: ORGAN_MAX_ATTEMPTS,
+  maxRecompose: 2,
+  maxCooldownHoldsPerRun: 2,
+  finalRetryAttempts: FINAL_RETRY_ATTEMPTS,
+  branchingFactor: 2,
+  compositionSegmentCap: 2,
+  fixedOrgansPerComposition: 4,
+  reviewerCallsPerNode: 1,
+  synthesizerMaxRounds: 3,
+  evaluatorMaxRounds: 3,
+  maxDepth: 5,
+  length: NEW_GRADING_THREE.length,
+  engine: NEW_GRADING_THREE.engine
+});
+
+describe("T17D · with three makers the maximum path spends the new grading's ceiling exactly", () => {
+  it("every site, the investigations included, is driven to its last attempt and the ledger equals the ceiling", async () => {
+    const primary = await startMaximumPathProvider("primary");
+    const secondary = await startMaximumPathProvider("secondary");
+    const third = await startMaximumPathProvider("third");
+    try {
+      const question = `t17d-three-makers-${digitsOnlyId()}`;
+      const runRepository = new RunRepository(database.pool);
+      const runId = await runRepository.startRun({
+        questionLine: question, principal: { kind: "legacy", legacyAskerId: `asker:${question}` },
+        sessionId: `session:${question}`, callerScope: "ASKER",
+        asOf: new Date("2026-09-02T00:00:00.000Z"), askerRiskTier: "casual", effectiveRiskTier: "casual",
+        tierSource: "ASKER", tierProvenanceRef: `asker-declaration:${question}`,
+        compositionBudgetTier: "low", depthParams: { depth: 1 },
+        discoveredPanel: fixtureDiscoveredPanel(PANEL_SIZE_THREE), strangerSampleRate: 1,
+        envelopeBasis: threeMakerBasis,
+        registerVersion: 1, batteryVersion: "s00", batteryRows
+      });
+      const workItemId = await new WorkItemRepository(database.pool).enqueue({
+        runId, batteryRowId: "Q1", nodeSet: [], commandKey: `t17d:${runId}`
+      });
+      const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
+        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "test-layer"
+      }), {
+        ...runnerSettings(),
+        runDeathPolicy: { cooldownMs: 1, finalRetryAttempts: FINAL_RETRY_ATTEMPTS, maxCooldownHoldsPerRun: 2 },
+        hiddenNodeScoreThreshold: { value: 0.35, sourceRef: "acceptance:DR-176:V-approved" },
+        holdRecorder: {
+          countCooldownHolds: (candidate) => runRepository.countCooldownHolds(candidate),
+          record: (event) => runRepository.recordRunLifecycleEvent({
+            runId: event.runId, kind: event.kind,
+            value: {
+              state: event.state, call_site_key: event.callSiteKey, parent_node_ref: event.parentNodeId,
+              hold_ms: event.holdMs, hold_until: event.holdUntil, attempts_spent: event.attemptsSpent,
+              transport_outcome: event.transportOutcome, planned_leg_count: event.plannedLegCount
+            }
+          }),
+          wait: async () => undefined
+        },
+        critique: {
+          provider: createPostgresProviderGateway(runnerPool, {
+            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "secondary-test-maker"
+          }),
+          providerRef: "provider:test-layer:secondary",
+          maker: "secondary-test-maker"
+        },
+        additionalMakers: [{
+          provider: createPostgresProviderGateway(runnerPool, {
+            endpoint: third.endpoint, model: "test-layer/third-model", maker: "third-test-maker"
+          }),
+          providerRef: "provider:test-layer:third",
+          maker: "third-test-maker"
+        }]
+      });
+
+      const result = await runner.executeWorkItem(workItemId);
+      expect(result.kind).toBe("COMPLETED");
+
+      const sites = await database.pool.query<{ call_site_key: string; attempts: string }>(
+        `SELECT call_site_key, count(*)::text AS attempts FROM ledger.ledger_entry
+         WHERE run_id=$1 AND action_kind='MODEL_CALL' GROUP BY call_site_key ORDER BY call_site_key`,
+        [runId]
+      );
+      const attemptsOf = (pattern: RegExp) => sites.rows.filter((row) => pattern.test(row.call_site_key));
+      const sum = (rows: readonly { attempts: string }[]) => rows.reduce((total, row) => total + Number(row.attempts), 0);
+      const observed = sum(sites.rows);
+      const callSites = threeMakerBasis.call_sites as { author: number; reviewer: number; panel: number; serve: number };
+      console.info("T17D MEASURED:", JSON.stringify({ observed, ceiling: threeMakerBasis.max_model_attempts, callSites,
+        sites: sites.rows.map((row) => `${row.call_site_key}=${row.attempts}`) }));
+
+      // Root 0's own author site is the bare key `JUDGE`.
+      const judgeSites = attemptsOf(/^JUDGE(?::|$)/u);
+      const panelSites = attemptsOf(/^PANEL:/u);
+      const verdictSites = attemptsOf(/^VERDICT:judge:/u);
+      const investigationSites = attemptsOf(/^VERDICT:investigate:/u);
+      const serveSites = attemptsOf(/^(COMPOSER|POST_COMPOSE_R9):/u);
+      // Every site of each kind spent its whole allowance.
+      expect(judgeSites.every((row) => Number(row.attempts) === ATTEMPTS_PER_COOLDOWN_SITE)).toBe(true);
+      expect(panelSites.every((row) => Number(row.attempts) === ATTEMPTS_PER_PANEL_SITE)).toBe(true);
+      expect([...verdictSites, ...investigationSites].every((row) => Number(row.attempts) === ATTEMPTS_PER_ENGINE_SITE)).toBe(true);
+      expect(serveSites.every((row) => Number(row.attempts) === ATTEMPTS_PER_SERVE_SITE)).toBe(true);
+      // Site counts, from the receipt's own call sites and the new grading's sites.
+      expect(judgeSites).toHaveLength(callSites.author + callSites.reviewer);
+      expect(panelSites).toHaveLength(callSites.panel);
+      expect(verdictSites).toHaveLength(NEW_GRADING_THREE.engine.sites.comparingJudges);
+      expect(NEW_GRADING_THREE.engine.sites.comparingJudges).toBe(3);
+      expect(investigationSites).toHaveLength(NEW_GRADING_THREE.engine.sites.investigations);
+      expect(NEW_GRADING_THREE.engine.sites.investigations).toBe(2);
+      expect(serveSites).toHaveLength(SERVE_SITES);
+      // Nothing else was called, and the sum is the ceiling, exactly.
+      expect(judgeSites.length + panelSites.length + verdictSites.length + investigationSites.length + serveSites.length)
+        .toBe(sites.rows.length);
+      expect(observed).toBe((callSites.author + callSites.reviewer) * ATTEMPTS_PER_COOLDOWN_SITE
+        + callSites.panel * ATTEMPTS_PER_PANEL_SITE
+        + (3 + 2) * ATTEMPTS_PER_ENGINE_SITE
+        + SERVE_SITES * ATTEMPTS_PER_SERVE_SITE);
+      expect(observed).toBe(threeMakerBasis.max_model_attempts);
+      expect({ ...callSites }).toEqual({ author: 15, reviewer: 15, panel: 30, serve: 6 });
+      expect(observed).toBe(243);
+      // Two investigations were really made, each by a maker that neither wrote nor reviewed its point.
+      const investigated = await database.pool.query<{ result: string }>(
+        `SELECT result FROM ledger.point_investigation WHERE run_id=$1 AND raw_artifact_ref IS NOT NULL ORDER BY investigation_order`,
+        [runId]
+      );
+      expect(investigated.rows.map((row) => row.result)).toEqual(["HOLDS", "HOLDS"]);
+    } finally {
+      await third.stop();
       await secondary.stop();
       await primary.stop();
     }
