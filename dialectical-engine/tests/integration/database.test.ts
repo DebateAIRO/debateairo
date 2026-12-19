@@ -12664,10 +12664,6 @@ describe("S1a · the answer's seats inside dev's money fallback and disclosure",
   it("exports a Romanian run's moments in Romanian, and replays every one as the recorded prompt", async () => {
     const scenario = await executeSeatScenario({
       label: "s1a-romanian-moments",
-      // Not yet on the new grading: the moment tools cannot rebuild a call made under a length contract
-      // (acceptance/moment-tools.ts `builderFromRecordedPacket`: MOMENT_CONTRACT_MISMATCH), and the new grading always
-      // tells the length.
-      grading: OLDER_GRADING,
       language: { tag: "ro", name: "Romanian" },
       assignment: seats([pinnedSeat(0, "secondary")], [pinnedSeat(0, "third")]),
       ...debate("S1a Romanian moments"),
@@ -12678,8 +12674,10 @@ describe("S1a · the answer's seats inside dev's money fallback and disclosure",
     const exported = await exportRunMoments(createPostgresMomentSource(database.pool), {
       runId: scenario.runId, exportedAt: new Date().toISOString(), engineCommit: null
     });
-    expect(exported.skipped).toEqual([]);
+    // The debate is graded the new way: only its comparing judges' calls are passed over (no moment family builds them).
+    expect(exported.skipped).toEqual(await callsWithoutAMomentFamily(scenario.runId));
     expect(new Set(exported.moments.map((moment) => moment.role))).toEqual(new Set(DEBATE_ROLES));
+    expectEveryMomentLengthed(exported.moments);
     expect(exported.moments.filter((moment) =>
       (moment.builder.inputs as { argumentLanguageName?: unknown }).argumentLanguageName !== "Romanian"
     ).map((moment) => moment.source.callSiteKey)).toEqual([]);
@@ -14763,14 +14761,50 @@ describe("A16c · carry 14c — a site no slot can answer fails terminally citin
   });
 });
 
+/**
+ * The calls of a run that no moment family builds (the new grading's comparing judges and point investigations), as
+ * `exportRunMoments` lists what it passed over: read from each call's own recorded prompt, never from its key.
+ */
+async function callsWithoutAMomentFamily(runId: string): Promise<readonly Readonly<{ callSiteKey: string; code: string }>[]> {
+  // Each key's first recorded prompt, the keys in the order of their first call (the export's own order).
+  const keys = await database.pool.query<{ call_site_key: string; attempt_id: string | null }>(
+    `SELECT entry.call_site_key,
+            (array_agg(entry.attempt_id::text ORDER BY entry.sequence) FILTER (WHERE EXISTS
+              (SELECT 1 FROM ledger.call_prompt AS prompt WHERE prompt.attempt_id = entry.attempt_id)))[1] AS attempt_id
+       FROM ledger.ledger_entry AS entry
+      WHERE entry.run_id=$1 AND entry.action_kind='MODEL_CALL' AND entry.call_site_key IS NOT NULL
+      GROUP BY entry.call_site_key ORDER BY min(entry.sequence)`,
+    [runId]
+  );
+  const found: { callSiteKey: string; code: string }[] = [];
+  for (const row of keys.rows) {
+    if (row.attempt_id === null) continue;
+    const record = await readCallPrompt(database.pool, row.attempt_id);
+    const contractId = readFramedMaterial({ messages: JSON.parse(record!.promptText) } as Parameters<typeof readFramedMaterial>[0]).contractId;
+    if (contractId === COMPARING_JUDGE_CONTRACT_ID || contractId === POINT_INVESTIGATION_CONTRACT_ID) {
+      found.push({ callSiteKey: row.call_site_key, code: "MOMENT_FAMILY_UNSUPPORTED" });
+    }
+  }
+  return found;
+}
+
+/** Every moment of a debate graded the new way was recorded under its length contract: its inputs carry the words told. */
+function expectEveryMomentLengthed(moments: readonly Readonly<{ builder: Readonly<{ family: string; inputs: unknown }>; source: { callSiteKey: string } }>[]): void {
+  const unlengthed = moments.filter((moment) => {
+    const inputs = moment.builder.inputs as { lengthWords?: unknown; answerWords?: unknown; ownWords?: unknown };
+    switch (moment.builder.family) {
+      case "SYNTHESIS_WRITER": return typeof inputs.answerWords !== "number";
+      case "SYNTHESIS_CHECKER": return typeof inputs.answerWords !== "number" || typeof inputs.ownWords !== "number";
+      default: return typeof inputs.lengthWords !== "number";
+    }
+  }).map((moment) => moment.source.callSiteKey);
+  expect(unlengthed).toEqual([]);
+}
+
 describe("A18 · every recorded call of a run is a moment, and replays as the same prompt", () => {
   it("exports all seven roles of a real run and sends each one's recorded prompt again", async () => {
     const scenario = await executeSeatScenario({
       label: "a18-moments",
-      // Not yet on the new grading: the moment tools cannot rebuild a call made under a length contract
-      // (acceptance/moment-tools.ts `builderFromRecordedPacket`: MOMENT_CONTRACT_MISMATCH), and the new grading always
-      // tells the length.
-      grading: OLDER_GRADING,
       assignment: pinnedAssignment({
         POSITION: [pinnedSeat(0, "primary"), pinnedSeat(1, "secondary")],
         SUPPORT_ATTACK: [pinnedSeat(0, "third")],
@@ -14800,9 +14834,14 @@ describe("A18 · every recorded call of a run is a moment, and replays as the sa
     const exported = await exportRunMoments(createPostgresMomentSource(database.pool), {
       runId: scenario.runId, exportedAt: new Date().toISOString(), engineCommit: null
     });
-    // Every model call of this run is a debate role's call with a prompt record, and an answer.
-    expect(exported.skipped).toEqual([]);
+    // Every model call of this run is a debate role's call with a prompt record, and an answer, except the new grading's
+    // comparing judges, whose prompts no moment family builds: those, and only those, are passed over, by name.
+    const withoutAFamily = await callsWithoutAMomentFamily(scenario.runId);
+    expect(withoutAFamily.length).toBeGreaterThan(0);
+    expect(exported.skipped).toEqual(withoutAFamily);
     expect(new Set(exported.moments.map((moment) => moment.role))).toEqual(new Set(DEBATE_ROLES));
+    // Graded the new way: every moment was recorded under its length contract, and carries the words it was told.
+    expectEveryMomentLengthed(exported.moments);
     expect(exported.moments.filter((moment) => moment.recorded === null).map((moment) => moment.source.callSiteKey))
       .toEqual([]);
 
@@ -14822,6 +14861,7 @@ describe("A18 · every recorded call of a run is a moment, and replays as the sa
     );
     const gatewayRecorded: Record<string, string> = {};
     for (const row of firstAttempts.rows) {
+      if (withoutAFamily.some((skip) => skip.callSiteKey === row.call_site_key)) continue;
       const record = await readCallPrompt(database.pool, row.attempt_id);
       expect(record, row.call_site_key).not.toBeNull();
       gatewayRecorded[row.call_site_key] = record!.promptFingerprint;
