@@ -69,8 +69,10 @@ const argue = (label: string, plan: "free" | "pro", settings: DebateShapeSetting
  *    the start values 4,096 + 4 x 300 x 3 = 7,696, under the sealed 8,192, so 8,192 and its length retry 16,384;
  *  - the frame is the length variant's, holding the new grading's root material within the lengthed map limits
  *    (`rootZeroEngineMaterialCharsFor(mapLimitsFor(true))`): the chosen words (4,000 characters), the map points and the
- *    points raised (31,024 each) and the assumptions (6,032). The older grading's frame held 480 and 4,624, which is why
- *    this room is several times the older one.
+ *    points raised (31,024 each) and the assumptions (6,032).
+ * The room is the first attempt plus the larger of the two retries (`rootZeroKeepRoomMicros`). For the locked question
+ * of the lock case, at one micro-unit per token: the first attempt ceil(295,645 / 2) + 8,192 = 156,015; the length retry
+ * ceil(295,646 / 2) + 16,384 = 164,207; the format repair ceil(331,001 / 2) + 8,192 = 173,693, the larger; so 329,708.
  */
 const FREE_STANDARD_LENGTH = newGradingReceipt({ makers: PANEL_REFS.length, mapOpening: true, plan: "free", answerLength: "standard" }).length;
 const rootZeroAttemptsOnNewGrading = (questionLine: string, language: Readonly<{ tag: string; name: string }>) => rootZeroRoomAttempts({
@@ -323,8 +325,8 @@ describe("the debate shape in the runner (spec §3.3)", () => {
      * priced at root 0's own (cheap) seat: on the new grading about 330,000 micro-units (its two attempts, sized in
      * `rootZeroAttemptsOnNewGrading`). For a map call to be refused for MONEY rather than for the room, its own
      * projection must outgrow every earlier map call's projection plus that room; a merge or choose call's 32,768-token
-     * bound does so only when its maker's price is this far above root 0's (at four times, the room was always larger,
-     * and no such ceiling existed).
+     * bound does so only when its maker's price is this far above root 0's (at four times the room is always larger,
+     * and no such ceiling exists).
      */
     const DEAR = Object.freeze({ inputMicrosPerMillionTokens: 32_000_000, outputMicrosPerMillionTokens: 32_000_000 });
     type Price = Readonly<{ inputMicrosPerMillionTokens: number; outputMicrosPerMillionTokens: number }>;
@@ -594,6 +596,70 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       expect(roles.filter((role) => role === panel.authorMaker)).toHaveLength(1);
       expect(panel.spendStop).toBeUndefined();
     }
+  }, 600_000);
+
+  /**
+   * The close-call threshold on the new grading, end to end. An honest grade is the sum of seven measures, each weighed
+   * 0.142857 at the start values (`honestGrade`; `engineVersionPolicyStartValues`), capped at 0.3 by a fatal flag and at
+   * 0.5 below a fidelity of 0.5. Here no voice has a fatal flag and every fidelity is 1, so neither cap applies:
+   *   every author:  fidelity 1, counter-resilience 1, evidence 1 and 1, fit 1, clarity 1, fallacy-resilience 1
+   *                  grade = 0.142857 x 7 = 0.999999
+   *   every grader:  the same but counter-resilience 0 (strength 1) and fallacy-resilience 1 - low
+   *                  grade = 0.142857 x (6 - low)
+   * so every node's spread (the author against its graders, `measureDispersion`, scale 1) is 0.142857 x (1 + low):
+   *   low = 0.74: 0.142857 x 1.74 = 0.24857118, under the 0.25 that opens the extension: no node is extended;
+   *   low = 0.76: 0.142857 x 1.76 = 0.25142832, over it: every node with graders is extended.
+   */
+  const gradedAt = (question: string, low: number) => {
+    const script = scriptedShapeAnswers(question);
+    return (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "JUDGE" && request.kind !== "PANEL") return null;
+      const answer = script(request, chat);
+      if (answer === null || !("content" in answer)) return answer;
+      const parsed = JSON.parse(answer.content) as Record<string, Record<string, unknown>>;
+      if (parsed.steelman === undefined) return answer;
+      const grader = request.kind === "PANEL";
+      return { content: JSON.stringify({ ...parsed,
+        steelman: { ...parsed.steelman, fidelity: 1 },
+        critic: { ...parsed.critic, counterargumentStrength: grader ? 1 : 0 },
+        evidence: { quality: 1, relevance: 1 },
+        context: { ...parsed.context, fit: 1, ambiguityFlags: [] },
+        fallacy: { ...parsed.fallacy, severity: grader ? low : 0, fatalFlags: [] } }) };
+    };
+  };
+  /** Every graded node's first spread (the author and its J graders) and its voices, read off the stored reduction. */
+  const gradedNodes = async (runId: string) => (await q(database.pool, `SELECT disagreement->'honest' AS honest,
+      (disagreement->'panel'->>'voiceCount')::int AS voices FROM ledger.reduced_judgement WHERE run_id=$1`, runId))
+    .map((row) => ({ voices: Number(row.voices), grades: ((row.honest as { voices?: { grade: number }[] } | null)?.voices ?? []).map((voice) => voice.grade) }))
+    .filter((node) => node.grades.length > 1);
+
+  it("the close-call threshold on the new grading: a spread just under 0.25 extends no node", async () => {
+    const question = "debate-shape-threshold-under-1234567890";
+    const { result, debate } = await argue("threshold-under", "free", STANDARD, 1, {}, true, { question, before: gradedAt(question, 0.74) });
+    const nodes = await gradedNodes(debate.runId);
+    expect(nodes.length).toBeGreaterThan(0);
+    for (const node of nodes) {
+      expect(Math.max(...node.grades) - Math.min(...node.grades)).toBeCloseTo(0.24857118, 6);
+      expect(node.voices).toBe(node.grades.length);
+    }
+    expect(await q(database.pool, `SELECT 1 FROM serve.condition_mark WHERE answer_id=$1 AND mark='PANEL-CLOSE-CALL-EXTENDED'`, result.answerId)).toEqual([]);
+  }, 600_000);
+
+  it("the close-call threshold on the new grading: a spread just over 0.25 extends every node with graders", async () => {
+    const question = "debate-shape-threshold-over-1234567890";
+    const { result, debate } = await argue("threshold-over", "free", STANDARD, 1, {}, true, { question, before: gradedAt(question, 0.76) });
+    const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
+    const graders = Math.min(shape.graders, PANEL_REFS.length - 1);
+    const nodes = await gradedNodes(debate.runId);
+    expect(nodes.length).toBeGreaterThan(0);
+    for (const node of nodes) {
+      // The first spread (the author and its J graders) is just over the threshold; the extra grader joined.
+      const first = node.grades.slice(0, 1 + graders);
+      expect(Math.max(...first) - Math.min(...first)).toBeCloseTo(0.25142832, 6);
+      expect(node.voices).toBeGreaterThan(1 + graders);
+    }
+    const records = await q(database.pool, `SELECT 1 FROM serve.condition_mark WHERE answer_id=$1 AND mark='PANEL-CLOSE-CALL-EXTENDED'`, result.answerId);
+    expect(records.length).toBe(nodes.length);
   }, 600_000);
 
   // Pre-flight PF-B32 (BLOCKER, law: always an answer): Task 11's unit row proves the fold; this is the runner-level row.
