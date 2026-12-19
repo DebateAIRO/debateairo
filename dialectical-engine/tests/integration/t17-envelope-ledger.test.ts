@@ -14,9 +14,12 @@ import {
 import { runnerPoolOrSuperuser } from "../support/rls-logins.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { fixtureDiscoveredPanel } from "../support/discoveredPanel.js";
-import { withRequestDerivedBearings } from "../support/reviewBearings.js";
+import { requestedReviewEdges, withRequestDerivedBearings } from "../support/reviewBearings.js";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { argumentLanguageDirective } from "@debateai/kernel";
+import { COMPARING_JUDGE_CONTRACT_ID, POINT_INVESTIGATION_CONTRACT_ID } from "@debateai/judgement";
+import { NEW_GRADING_RUNNER, newGradingReceipt } from "../support/newGradingSettings.js";
+import { comparingJudgeLettersShown, stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
 
 /**
  * T17 · the DoD's maximum-path LEDGER-COUNT test (codex r1 B1).
@@ -55,6 +58,14 @@ import { argumentLanguageDirective } from "@debateai/kernel";
  * 2 composers + 4 conformance + 1 R9 = SEVEN sites — not the eight that
  * `maxRecompose * ENGINE_FIXED_ORGANS_PER_COMPOSITION` bills by multiplying a
  * per-run organ across rounds.
+ *
+ * The debate is graded the new way (the receipt's length and engine members,
+ * the runner's engine seal): after the arguing, each comparing judge is driven
+ * to its last allowed attempt too, and every point the reviewers could not
+ * assess is a candidate for an investigation. With two makers no maker is free
+ * to investigate (it must be neither the point's writer nor its reviewer), so
+ * the two investigation sites the receipt bills are never called: that is the
+ * only part of the ceiling the maximum path leaves unspent.
  */
 
 let database: TestDatabase;
@@ -71,6 +82,11 @@ const FINAL_RETRY_ATTEMPTS = 1;
 const ATTEMPTS_PER_COOLDOWN_SITE = JUDGE_MAX_ATTEMPTS + FINAL_RETRY_ATTEMPTS;
 /** A panel member call is one sequence, not cooldown-wrapped. */
 const ATTEMPTS_PER_PANEL_SITE = JUDGE_MAX_ATTEMPTS;
+/**
+ * The new grading's own calls (each comparing judge, each investigation) are billed at the panel member's allowance:
+ * one sequence each, as the receipt counts them (`engine.sites`).
+ */
+const ATTEMPTS_PER_ENGINE_SITE = ATTEMPTS_PER_PANEL_SITE;
 /** Serve organs are not cooldown-wrapped either: one sequence, organ bound. */
 const ATTEMPTS_PER_SERVE_SITE = ORGAN_MAX_ATTEMPTS;
 /**
@@ -189,7 +205,7 @@ const COMPOSITION = JSON.stringify({ segments: [
   { segment_id: "segment:research", text: "Check an independent source.", node_refs: [], served_number_refs: [] }
 ] });
 
-type RequestKind = "PANEL" | "REVIEW" | "JUDGE" | "CONFORMANCE" | "R9" | "COMPOSE" | "EVALUATOR";
+type RequestKind = "PANEL" | "REVIEW" | "JUDGE" | "CONFORMANCE" | "R9" | "COMPOSE" | "EVALUATOR" | "VERDICT" | "INVESTIGATE";
 
 /**
  * S-LANG (as `tests/integration/database.test.ts` does): every packet's
@@ -217,6 +233,11 @@ const ARGUMENT_LANGUAGE_DIRECTIVE_PATTERN = new RegExp(
 const digitsOnlyId = (): string => randomUUID().replace(/[a-f]/gu, (hex) => String(hex.charCodeAt(0) - 87));
 
 function classify(rawBody: string): RequestKind {
+  // The new grading's two calls are named by their contract: the comparing judges, and the investigation of a point the
+  // reviewers could not assess.
+  const contractId = readFramedMaterial(wirePacket(rawBody)).contractId;
+  if (contractId === COMPARING_JUDGE_CONTRACT_ID) return "VERDICT";
+  if (contractId === POINT_INVESTIGATION_CONTRACT_ID) return "INVESTIGATE";
   const body = rawBody.replace(ARGUMENT_LANGUAGE_DIRECTIVE_PATTERN, "");
   // W7 / V-BLIND-CONTEXT: the panel and review keys are STRUCTURAL — keys of the
   // organ's own JSON contract — never prose. The sentences they replaced
@@ -302,7 +323,7 @@ async function startMaximumPathProvider(label: string): Promise<{
   stop(): Promise<void>;
 }> {
   const counts: Record<RequestKind, number> = {
-    PANEL: 0, REVIEW: 0, JUDGE: 0, CONFORMANCE: 0, R9: 0, COMPOSE: 0, EVALUATOR: 0
+    PANEL: 0, REVIEW: 0, JUDGE: 0, CONFORMANCE: 0, R9: 0, COMPOSE: 0, EVALUATOR: 0, VERDICT: 0, INVESTIGATE: 0
   };
   /**
    * Failures are counted PER SITE, keyed by the request packet's framed material
@@ -339,7 +360,7 @@ async function startMaximumPathProvider(label: string): Promise<{
       counts[kind] += 1;
       served += 1;
       // EVERY reachable namespace is driven to its final allowed attempt.
-      const failureBudget = kind === "PANEL" ? ATTEMPTS_PER_PANEL_SITE - 1
+      const failureBudget = kind === "PANEL" || kind === "VERDICT" || kind === "INVESTIGATE" ? ATTEMPTS_PER_ENGINE_SITE - 1
         : kind === "COMPOSE" || kind === "CONFORMANCE" || kind === "R9" || kind === "EVALUATOR"
           ? ATTEMPTS_PER_SERVE_SITE - 1
           : ATTEMPTS_PER_COOLDOWN_SITE - 1;
@@ -355,13 +376,17 @@ async function startMaximumPathProvider(label: string): Promise<{
         }
         failuresByPacket.set(packetKey, 0);
       }
-      const content = kind === "PANEL" ? PANEL_ASSESSMENT
+      const content = kind === "VERDICT" ? stubComparingJudgeVote(comparingJudgeLettersShown(body)[0]!)
+        : kind === "INVESTIGATE" ? stubPointInvestigation("holds")
+        : kind === "PANEL" ? PANEL_ASSESSMENT
         : kind === "REVIEW"
           // T5/S3-1: a review artifact carries one bearing per edge THAT CALL
           // offered, so the policy is expanded against the live request body.
+          // A point (it sources an edge) is one the reviewer cannot assess, so the new grading investigates as many
+          // points as its cap allows: the investigation sites are reached too. A root is agreed with.
           ? withRequestDerivedBearings(
             JSON.stringify({
-              outcome: "agree",
+              outcome: requestedReviewEdges(body).length > 0 ? "cannot-assess" : "agree",
               reasons: [`${label} review`],
               edge_bearings: { __policy: "cannot-assess" }
             }),
@@ -395,6 +420,22 @@ async function startMaximumPathProvider(label: string): Promise<{
   };
 }
 
+/**
+ * The new grading at the start values for this panel of two makers: two comparing judges (the judges are capped by the
+ * makers) and at most two investigations, no answer check (no map opens this debate).
+ */
+const NEW_GRADING = newGradingReceipt({ makers: PANEL_SIZE });
+const VERDICT_SITES = NEW_GRADING.engine.sites.comparingJudges;
+const INVESTIGATION_SITES = NEW_GRADING.engine.sites.investigations;
+/** Every attempt the receipt bills for the new grading, at its last allowed attempt per site. */
+const ENGINE_ATTEMPTS = (VERDICT_SITES + INVESTIGATION_SITES) * ATTEMPTS_PER_ENGINE_SITE;
+/**
+ * What this debate can really spend on the new grading: the comparing judges only. A point is investigated by a maker
+ * that neither wrote it nor reviewed it; with two makers there is none, so every point the reviewers could not assess
+ * is skipped, never called, and the two investigation sites the receipt bills stay unspent.
+ */
+const JUDGING_ATTEMPTS = VERDICT_SITES * ATTEMPTS_PER_ENGINE_SITE;
+
 /** The ceiling this run is admitted under — the same function admission calls. */
 const ceilingBasis = computeStructuralCeilingBasis({
   panelSize: PANEL_SIZE,
@@ -410,12 +451,14 @@ const ceilingBasis = computeStructuralCeilingBasis({
   reviewerCallsPerNode: 1,
   synthesizerMaxRounds: 3,
   evaluatorMaxRounds: 3,
-  maxDepth: 5
+  maxDepth: 5,
+  length: NEW_GRADING.length,
+  engine: NEW_GRADING.engine
 });
 
 function runnerSettings(): WalkingSkeletonSettings {
   return {
-    workerId: "runner:t17", claimMs: 1_204_000, claimMarginMs: 1_000,
+    workerId: "runner:t17", claimMs: 1_204_000, claimMarginMs: 1_000, engine: NEW_GRADING_RUNNER,
     judgeBound: { maxAttempts: JUDGE_MAX_ATTEMPTS, tokenCeiling: 256, deadlineMs: 2_000 },
     providerRef: "provider:test-layer", maker: "test-layer",
     judgeContractHash: "contract:judge:t17", composerContractHash: "contract:composer:t17",
@@ -598,7 +641,7 @@ describe("T17 · the recomputed ceiling covers a maximum-path run's OBSERVED led
         runId, batteryRowId: "Q1", nodeSet: [], commandKey: `t17:${runId}`
       });
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "Primary test maker"
+        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "test-layer"
       }), {
         ...runnerSettings(),
         runDeathPolicy: { cooldownMs: 1, finalRetryAttempts: FINAL_RETRY_ATTEMPTS, maxCooldownHoldsPerRun: 2 },
@@ -617,10 +660,10 @@ describe("T17 · the recomputed ceiling covers a maximum-path run's OBSERVED led
         },
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "Secondary test maker"
+            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "secondary-test-maker"
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Secondary test maker"
+          maker: "secondary-test-maker"
         }
       });
 
@@ -729,8 +772,32 @@ describe("T17 · the recomputed ceiling covers a maximum-path run's OBSERVED led
       // The post-T9 maximum this run actually spends, and — since V ruled the
       // true number sealed (2026-09-05) — the ceiling too. Nothing here is
       // padded: block (3) pins the ceiling to this same measured total.
-      expect(observed).toBe(PRE_SERVE_ATTEMPTS + SYNTHESIS_ROLE_SITES * ATTEMPTS_PER_SERVE_SITE);
-      expect(observed).toBe(106);
+      expect(observed).toBe(PRE_SERVE_ATTEMPTS + JUDGING_ATTEMPTS + SYNTHESIS_ROLE_SITES * ATTEMPTS_PER_SERVE_SITE);
+      expect(observed).toBe(112);
+
+      // (2c) THE NEW GRADING'S SITES, MEASURED from the same ledger: every comparing judge spent its whole allowance,
+      //      and no point was investigated. The reviewers could not assess any point, so each one was a candidate, and
+      //      each was skipped (or capped) for want of a third maker: recorded, never called.
+      const engineSites = await database.pool.query<{ call_site_key: string; attempts: string }>(
+        `SELECT call_site_key, count(*)::text AS attempts
+         FROM ledger.ledger_entry
+         WHERE run_id=$1 AND action_kind='MODEL_CALL' AND call_site_key LIKE 'VERDICT:%'
+         GROUP BY call_site_key ORDER BY call_site_key`,
+        [runId]
+      );
+      expect(engineSites.rows.map((row) => `${row.call_site_key}=${row.attempts}`)).toEqual(
+        Array.from({ length: VERDICT_SITES }, (_unused, index) => `VERDICT:judge:${String(index + 1)}=${String(ATTEMPTS_PER_ENGINE_SITE)}`));
+      expect({ verdict: primary.counts().VERDICT + secondary.counts().VERDICT, investigate: primary.counts().INVESTIGATE + secondary.counts().INVESTIGATE })
+        .toEqual({ verdict: JUDGING_ATTEMPTS, investigate: 0 });
+      const investigations = await database.pool.query<{ result: string; called: boolean }>(
+        `SELECT result, raw_artifact_ref IS NOT NULL AS called FROM ledger.point_investigation WHERE run_id=$1 ORDER BY investigation_order`,
+        [runId]
+      );
+      expect(investigations.rows.length).toBeGreaterThan(0);
+      for (const row of investigations.rows) {
+        expect(["INVESTIGATION_SKIPPED", "INVESTIGATION_CAPPED"]).toContain(row.result);
+        expect(row.called).toBe(false);
+      }
 
       // (2b) THE SERVE NAMESPACE, MEASURED from the same ledger. T9 kept the
       //      SLOT prefixes — `COMPOSER:` feeds `composer_calls` and
@@ -773,22 +840,24 @@ describe("T17 · the recomputed ceiling covers a maximum-path run's OBSERVED led
       expect(observed).toBe(8 * ATTEMPTS_PER_COOLDOWN_SITE
         + 8 * ATTEMPTS_PER_COOLDOWN_SITE
         + 8 * ATTEMPTS_PER_PANEL_SITE
+        + VERDICT_SITES * ATTEMPTS_PER_ENGINE_SITE
         + SERVE_SITES * ATTEMPTS_PER_SERVE_SITE);
-      expect(observed).toBe(106);
+      expect(observed).toBe(112);
       expect(observed).toBeLessThanOrEqual(ceiling);
-      // The ceiling is TIGHT, and now truthfully so: V ruled on 2026-09-05 to
-      // seal the true number rather than keep the retired chain's extra serve
-      // site as padding, so the maximum path spends the ceiling EXACTLY. Before
-      // that ruling this line read 109 against an observed 106 and the word
-      // "tight" was false by three attempts (F-T17T9-3, P5).
-      expect(ceiling).toBe(106);
-      expect(ceiling).toBe(observed);
+      // The ceiling is the true number for every site this debate can open: the
+      // maximum path spends all of it but the two investigation sites, which a
+      // debate of two makers can never seat (JUDGING_ATTEMPTS above). Nothing
+      // else is padding: the debate's and the answer's sites are spent exactly.
+      expect(ceiling).toBe(118);
+      expect(ceiling - observed).toBe(INVESTIGATION_SITES * ATTEMPTS_PER_ENGINE_SITE);
+      expect(ceiling).toBe(PRE_SERVE_ATTEMPTS + ENGINE_ATTEMPTS + SERVE_SITES * ATTEMPTS_PER_SERVE_SITE);
       // (3b) Engine money rule, Task M1: the receipt holds the serve leg back
       //      from the body — 6 sites x 3 attempts — and the maximum-path body
       //      spends EXACTLY the share it is left, so the reserve stops no lawful
       //      body early and this run completed with its answer.
       expect(ceilingBasis.serve_reserve_attempts).toBe(SERVE_SITES * ATTEMPTS_PER_SERVE_SITE);
-      expect(ceiling - ceilingBasis.serve_reserve_attempts).toBe(observed - roleAttempts);
+      expect(ceiling - ceilingBasis.serve_reserve_attempts)
+        .toBe(observed - roleAttempts + INVESTIGATION_SITES * ATTEMPTS_PER_ENGINE_SITE);
 
       // (4) …and the DR-184-v2 ceiling for this exact topology would have been
       //     BREACHED by this same run. Without this arm, (3) is satisfiable by
@@ -817,7 +886,7 @@ describe("T17 · the recomputed ceiling covers a maximum-path run's OBSERVED led
         [runId]
       );
       expect(envelopeState.rows[0]?.value_json).toBe("WITHIN");
-      expect(observed).toBe(ceiling);
+      expect(observed).toBeLessThan(ceiling);
 
       // (6) THE ANSWER SURVIVES. The served answer is the one the chain
       //     produced, not an envelope terminal that replaced it.
@@ -887,7 +956,7 @@ describe("T17B · a provider attempt REFUSED at the equality boundary reaches th
     // The boundary is DERIVED from the same per-site constants the maximum-path
     // test measures, then stated: everything before the serve leg.
     expect(PRE_SERVE_ATTEMPTS).toBe(88);
-    expect(PRE_SERVE_ATTEMPTS + SERVE_SITES * ATTEMPTS_PER_SERVE_SITE)
+    expect(PRE_SERVE_ATTEMPTS + ENGINE_ATTEMPTS + SERVE_SITES * ATTEMPTS_PER_SERVE_SITE)
       .toBe(ceilingBasis.max_model_attempts);
 
     const primary = await startMaximumPathProvider("primary");
@@ -909,7 +978,9 @@ describe("T17B · a provider attempt REFUSED at the equality boundary reaches th
       // still reach it, and this is that run.
       const { serve_reserve_attempts: mintedReserve, ...preReserveBasis } = ceilingBasis;
       expect(mintedReserve).toBe(SERVE_SITES * ATTEMPTS_PER_SERVE_SITE);
-      const undercountingBasis = { ...preReserveBasis, max_model_attempts: PRE_SERVE_ATTEMPTS };
+      // The comparing judges are asked after the arguing and before the answer, so the receipt leaves room for them
+      // too: the first call refused at the boundary is the answer's.
+      const undercountingBasis = { ...preReserveBasis, max_model_attempts: PRE_SERVE_ATTEMPTS + JUDGING_ATTEMPTS };
       const runId = await runRepository.startRun({
         questionLine: question, principal: { kind: "legacy", legacyAskerId: `asker:${question}` },
         sessionId: `session:${question}`, callerScope: "ASKER",
@@ -924,7 +995,7 @@ describe("T17B · a provider attempt REFUSED at the equality boundary reaches th
         runId, batteryRowId: "Q1", nodeSet: [], commandKey: `t17b:${runId}`
       });
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "Primary test maker"
+        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "test-layer"
       }), {
         ...runnerSettings(),
         runDeathPolicy: { cooldownMs: 1, finalRetryAttempts: FINAL_RETRY_ATTEMPTS, maxCooldownHoldsPerRun: 2 },
@@ -943,10 +1014,10 @@ describe("T17B · a provider attempt REFUSED at the equality boundary reaches th
         },
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "Secondary test maker"
+            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "secondary-test-maker"
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Secondary test maker"
+          maker: "secondary-test-maker"
         }
       });
 
@@ -966,7 +1037,7 @@ describe("T17B · a provider attempt REFUSED at the equality boundary reaches th
          WHERE run_id=$1 AND action_kind='MODEL_CALL'`,
         [runId]
       );
-      expect(Number(ledger.rows[0]!.total)).toBe(PRE_SERVE_ATTEMPTS);
+      expect(Number(ledger.rows[0]!.total)).toBe(PRE_SERVE_ATTEMPTS + JUDGING_ATTEMPTS);
       expect(Number(ledger.rows[0]!.serve)).toBe(0);
 
       // (3) THE ENVELOPE STATE IS EXHAUSTED. This is the direction J28 does NOT
@@ -1047,7 +1118,7 @@ describe("T17C · Task M2 — an attempt stop while arguing is answered out of t
         runId, batteryRowId: "Q1", nodeSet: [], commandKey: `t17c:${runId}`
       });
       const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
-        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "Primary test maker"
+        endpoint: primary.endpoint, model: "test-layer/primary-model", maker: "test-layer"
       }), {
         ...runnerSettings(),
         runDeathPolicy: { cooldownMs: 1, finalRetryAttempts: FINAL_RETRY_ATTEMPTS, maxCooldownHoldsPerRun: 2 },
@@ -1066,10 +1137,10 @@ describe("T17C · Task M2 — an attempt stop while arguing is answered out of t
         },
         critique: {
           provider: createPostgresProviderGateway(runnerPool, {
-            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "Secondary test maker"
+            endpoint: secondary.endpoint, model: "test-layer/secondary-model", maker: "secondary-test-maker"
           }),
           providerRef: "provider:test-layer:secondary",
-          maker: "Secondary test maker"
+          maker: "secondary-test-maker"
         }
       });
 

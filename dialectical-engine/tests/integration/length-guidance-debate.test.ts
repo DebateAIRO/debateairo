@@ -12,6 +12,7 @@ import { stubChatBody, type GateRecord } from "../support/preview-gate-stubs.js"
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { runShapeDebate } from "../support/debate-shape-harness.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 let database: TestDatabase;
 const stubClosers: (() => Promise<void>)[] = [];
@@ -58,9 +59,14 @@ describe("a debate with the length row (spec 2026-10-15 §6)", () => {
     // pre-flight PF-C6.2: OVERVIEW C-1, the writer's Standard words are 350 (`standardWords.answer_writer`).
     expect(rows.find((row) => row.key.startsWith("COMPOSER:SYNTHESIZER:"))?.guided).toBe(350);
     expect(rows.find((row) => row.key.startsWith("POST_COMPOSE_R9:EVALUATOR:"))?.guided).toBe(150);
-    // The story is LG-D's (now R1d's): it is not told a target yet, so it records none. R1d flips this assertion
-    // (Cross-phase notes, R1d) (pre-flight PF-C6.8).
-    for (const row of rows.filter((entry) => entry.key.startsWith("STORY:"))) expect(row.guided, row.key).toBeNull();
+    // On the new grading the story is told its target too, so every story call records its guided words.
+    const storyRows = rows.filter((entry) => entry.key.startsWith("STORY:"));
+    expect(storyRows.length).toBeGreaterThan(0);
+    for (const row of storyRows) expect(row.guided, row.key).not.toBeNull();
+    // The comparing judges are told their target in the `length` field as well.
+    const judges = gates.requests.filter((request) => request.kind === "VERDICT_JUDGE" && request.answer === "OK");
+    expect(judges.length).toBeGreaterThan(0);
+    for (const request of judges) expect(fieldsOf(request).some((field) => field.name === "length"), request.kind).toBe(true);
   }, 900_000);
 
   // Engine redesign R1d, Task 5 review 2 (final wave B3): an engine-2 receipt on a runner composed without the engine's
@@ -69,7 +75,7 @@ describe("a debate with the length row (spec 2026-10-15 §6)", () => {
     const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers: PANEL_REFS.length, mapOpening: false });
     const debate = await harness.admittedRun("engine-unconfigured", { panelRefs: PANEL_REFS, depth: 1, length: GUIDANCE, engine });
     const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
-    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY });
+    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, engine: OLDER_GRADING });
     const outcome = await composed.runner.executeWorkItem(debate.workItemId)
       .then((result) => ({ result, code: null as string | null }), (error: unknown) => ({ result: null, code: String((error as { code?: unknown }).code) }));
     const workItem = (await database.pool.query<{ terminal_reason: string | null }>(
@@ -80,8 +86,10 @@ describe("a debate with the length row (spec 2026-10-15 §6)", () => {
     expect(await guidedByKey(debate.runId)).toEqual([]);
   }, 900_000);
 
+  // A receipt without the length row exists only on the older grading (the new one always carries it), so this debate is
+  // admitted on the older grading.
   it("the same debate without the row: today's contracts, no length field, no guided words", async () => {
-    const debate = await harness.admittedRun("length-absent", { panelRefs: PANEL_REFS, depth: 1 });
+    const debate = await harness.admittedRun("length-absent", { panelRefs: PANEL_REFS, depth: 1, engine: OLDER_GRADING });
     const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
     const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY });
     await harness.completedRun(composed, debate, gates);
@@ -93,8 +101,10 @@ describe("a debate with the length row (spec 2026-10-15 §6)", () => {
     for (const row of await guidedByKey(debate.runId)) expect(row.guided, row.key).toBeNull();
   }, 900_000);
 
+  // The map contracts with a length variant (`map.*.length.v1`) are the older grading's map; the new grading's map is
+  // tested in tests/integration/engine-map-run.test.ts. So this debate is admitted on the older grading.
   it("the new shape: the map is told its parts, never trims, and the debate ends with an answer", async () => {
-    const run = await runShapeDebate(harness, { label: "length-shape", length: GUIDANCE });
+    const run = await runShapeDebate(harness, { label: "length-shape", length: GUIDANCE, engine: OLDER_GRADING });
     const mapRequests = run.gates.requests.filter((request) => request.kind === "MAP" && request.answer === "OK");
     expect(mapRequests.length).toBeGreaterThan(0);
     for (const request of mapRequests) expect(contractOf(request)).toMatch(/^map\..*\.length\.v1$/u);

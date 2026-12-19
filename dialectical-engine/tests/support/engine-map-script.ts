@@ -15,8 +15,10 @@ export type EngineMapScriptOptions = Readonly<{
   premiseChecks?: readonly string[];
   /** How many reserve answers choose names (default 1). */
   reserves?: number;
+  /** How many of the merged answers choose names (default 2), so a shaped test can argue every position it priced. */
+  chooseAnswers?: number;
 }>;
-export const ENGINE_MAP_SCRIPT_DEFAULTS = Object.freeze({ reserves: 1 });
+export const ENGINE_MAP_SCRIPT_DEFAULTS = Object.freeze({ reserves: 1, chooseAnswers: 2 });
 
 const PROSE = Object.freeze({
   en: Object.freeze({
@@ -90,11 +92,15 @@ export function engineMapScriptedContent(contractId: string, fields: readonly Fr
   if (name === "choose") {
     const keyPoints = (JSON.parse(field(fields, "key_points")) as { key_point_id: string }[]).map((row) => row.key_point_id);
     const answers = JSON.parse(field(fields, "answers")) as { answer_id: string; answer: string }[];
-    const chosen = answers.slice(0, 2);
+    const named = options.chooseAnswers ?? ENGINE_MAP_SCRIPT_DEFAULTS.chooseAnswers;
+    const chosen = answers.slice(0, named);
+    // Each answer takes every (2 x named)-th key point from its own place, for and against: with two answers named, every
+    // fourth from 0 and 1 (the first), and from 2 and 3 (the second).
+    const spread = 2 * named;
     const reserves = Math.min(options.reserves ?? ENGINE_MAP_SCRIPT_DEFAULTS.reserves, 2);
     return JSON.stringify({
       answers: chosen.map((answer, index) => ({ answer_id: answer.answer_id, statement: answer.answer,
-        for: keyPoints.filter((_id, at) => at % 4 === index * 2).slice(0, 2), against: keyPoints.filter((_id, at) => at % 4 === index * 2 + 1).slice(0, 2),
+        for: keyPoints.filter((_id, at) => at % spread === index * 2).slice(0, 2), against: keyPoints.filter((_id, at) => at % spread === index * 2 + 1).slice(0, 2),
         strongest_rival: chosen[(index + 1) % chosen.length]!.answer_id, assumptions: index === 0 ? [prose.assumption] : [] })),
       // As many reserves as asked (at most 2), each a distinct statement.
       reserve_answers: Array.from({ length: reserves }, (_unused, index) =>

@@ -19,6 +19,7 @@ import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { copyDatabase, dropDatabase, savedDebate, type SavedDebate } from "../support/saved-debate.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 let database: TestDatabase;
 let admin: Pool;
@@ -93,7 +94,8 @@ describe("a run admitted without the engine member is today's run (spec §15)", 
     const seedPool = createPool(databaseUrl(seedName));
     let debate: AdmittedRun;
     try {
-      debate = await previewDebateHarness({ pool: () => seedPool, stubClosers }).admittedRun("r2-engine-absent", { panelRefs: PANEL_REFS, depth: 2 });
+      // A run admitted WITHOUT the engine member: the older grading, asked for by name.
+      debate = await previewDebateHarness({ pool: () => seedPool, stubClosers }).admittedRun("r2-engine-absent", { panelRefs: PANEL_REFS, depth: 2, engine: OLDER_GRADING });
     } finally {
       await seedPool.end();
     }
@@ -112,7 +114,7 @@ describe("a run admitted without the engine member is today's run (spec §15)", 
         };
         const gates = await harness.startGates({}, undefined, answers);
         const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY,
-          ...(variant === "ENGINE_ROW" ? { engine: { engineContractHash: engineContractHash() } } : {}) });
+          engine: variant === "ENGINE_ROW" ? { engineContractHash: engineContractHash() } : OLDER_GRADING });
         const result = await harness.completedRun(composed, debate, gates);
         const calls = await harness.modelCalls(debate.runId);
         expect(calls.filter((call) => call.call_site_key.startsWith("VERDICT:")), variant).toEqual([]);

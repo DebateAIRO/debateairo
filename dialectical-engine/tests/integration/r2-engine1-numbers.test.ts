@@ -17,6 +17,7 @@ import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js
 import { savedDebate } from "../support/saved-debate.js";
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 let database: TestDatabase;
 const stubClosers: (() => Promise<void>)[] = [];
@@ -93,9 +94,10 @@ async function engineNumbers(pool: Pool, runId: string, answerId: string): Promi
 describe("an engine-1 debate's numbers stay as recorded at Task A1 (spec §15)", () => {
   it("today's shape, four makers, depth 2: reductions, selection rules and final strengths", async () => {
     const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
-    const debate = await harness.admittedRun("golden", { panelRefs: PANEL_REFS, depth: 2, question: QUESTION });
+    // This file is about the older grading's numbers: the debate is admitted on it and argued by a runner without engine settings.
+    const debate = await harness.admittedRun("golden", { panelRefs: PANEL_REFS, depth: 2, question: QUESTION, engine: OLDER_GRADING });
     const gates = await harness.startGates({}, undefined, answersOf(debate.question));
-    const composed = await harness.previewRunner(gates, "resend");
+    const composed = await harness.previewRunner(gates, "resend", { engine: OLDER_GRADING });
     const result = await harness.completedRun(composed, debate, gates);
     const now = JSON.parse(JSON.stringify(await engineNumbers(database.pool, debate.runId, result.answerId))) as
       Record<string, unknown[]>;

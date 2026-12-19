@@ -11,6 +11,7 @@ import { stubChatBody, type GateRequest } from "../support/preview-gate-stubs.js
 import { runShapeDebate } from "../support/debate-shape-harness.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
+import { OLDER_GRADING } from "../support/newGradingSettings.js";
 
 let database: TestDatabase;
 const stubClosers: (() => Promise<void>)[] = [];
@@ -67,7 +68,7 @@ describe("engine 2's map answer step in the runner (spec §5)", () => {
   }, 600_000);
 
   it("engine 1: no check, no new rows, today's map contracts (Review Focus 4)", async () => {
-    const run = await runShapeDebate(harness, { label: "engine-one-map" });
+    const run = await runShapeDebate(harness, { label: "engine-one-map", engine: OLDER_GRADING });
     expect(run.calls.some((call) => call.call_site_key === "MAP:check")).toBe(false);
     for (const request of run.gates.requests.filter((entry) => entry.kind === "MAP")) expect(ENGINE_IDS.has(materialOf(request).contractId)).toBe(false);
     for (const table of ["map_item_rests_on", "map_answer_check"]) {

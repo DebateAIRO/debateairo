@@ -11,20 +11,17 @@ import { PostgresStartPathsStore, type PathProgressStore, type Pool, type Stored
 import type { PreviewGateRemaining, ProviderCallRequest } from "@debateai/providers";
 import type { RotatedRoles } from "@debateai/scorecard";
 import { mapPromptContractHash } from "@debateai/map";
-import {
-  debateShapePolicyStartValues, engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveDebateShapeV2,
-  resolveLengthGuidance, type DebateShapePlanKey, type DebateShapeV2Input
-} from "@debateai/register";
+import { debateShapePolicyStartValues, resolveDebateShapeV2, type DebateShapePlanKey, type DebateShapeV2Input } from "@debateai/register";
 import type { DebateShapeSettings } from "@debateai/contract";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
-import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { framedPromptsOf, scriptedShapeAnswers, type ShapePrompt } from "./debate-shape-harness.js";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
 import {
   OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, type AdmittedRun, type PreviewGates, type previewDebateHarness
 } from "./preview-debate-harness.js";
+import { NEW_GRADING_RUNNER, newGradingReceipt } from "./newGradingSettings.js";
 import { stubChatBody, type GateOverride, type GateRequest } from "./preview-gate-stubs.js";
 import type { StoryEncryptedOwner } from "./storyEncryptedOwner.js";
 import { perplexity, searchMoney } from "./web-step-world.js";
@@ -173,8 +170,7 @@ export async function admittedPathsRun(harness: PathsHarness, pool: Pool, option
   const source = options.source ?? "MENU";
   const makers = options.makers ?? PANEL_REFS.length;
   const shape = pathsShapeOf(plan, count, source, makers);
-  const length = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan, answerLength: PATHS_SETTINGS.answerLength });
-  const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers, mapOpening: false });
+  const { length, engine } = newGradingReceipt({ makers, mapOpening: false, plan, answerLength: PATHS_SETTINGS.answerLength });
   const debate = options.debate ?? await harness.admittedRun(options.label, {
     panelRefs: panelOf(makers), depth: options.depth ?? 1, shapeV2: shape, ...(options.pin === undefined ? {} : { pin: options.pin }),
     settings: { ...PATHS_SETTINGS, ...(options.readingLevel === undefined ? {} : { readingLevel: options.readingLevel }) } as DebateShapeSettings,
@@ -214,7 +210,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.callConcurrency === null ? {} : { callConcurrency: options.callConcurrency ?? OWNER_CALL_CONCURRENCY }),
     ...(options.panelScoring === undefined ? {} : { panelScoring: options.panelScoring }),
     debateShape: { mapContractHash: mapPromptContractHash() },
-    engine: { engineContractHash: engineContractHash() },
+    engine: NEW_GRADING_RUNNER,
     ...(web === null ? {} : { webSearch: web.settings }),
     ...(options.pathProgress === undefined ? {} : { pathProgress: options.pathProgress }),
     ...(options.finalWriterTier === true ? { gateRemaining: { anthropic: async () => FINAL_WRITER_ROOM } } : {}),
