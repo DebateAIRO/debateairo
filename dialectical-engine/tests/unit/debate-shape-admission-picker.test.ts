@@ -12,6 +12,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PickerInput, PickerOutcome, RoleAssignment, RoleSeat, Scorecard, SeatCandidate } from "@debateai/scorecard";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 
 const picker = vi.hoisted(() => ({ calls: [] as unknown[], outcome: null as unknown }));
@@ -32,6 +33,7 @@ import {
   type EngineSettings
 } from "@debateai/register";
 import { normaliseAskForDebateShape } from "../../apps/api/src/debate-shape-ask.js";
+import { answerTokenCeilingsForBasis } from "../../apps/api/src/ask-model-picker.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
   finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 4, fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1,
@@ -60,14 +62,17 @@ function settings(input: Readonly<{ policy: boolean; shapes?: unknown[]; dropsBa
   return {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:shape", settlementWatchHandle: "watch:shape",
     resolveDiscoveredPanel: async () => PANEL,
-    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape }) => {
+    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, length, engine }) => {
       input.shapes?.push(shape);
       const basis = computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth),
-        ...(input.dropsBackup === true ? {} : { backupSequencesProvisioned }), ...(shape === null ? {} : { shape }) });
+        ...(input.dropsBackup === true ? {} : { backupSequencesProvisioned }), ...(shape === null ? {} : { shape }),
+        ...(length === null ? {} : { length }), ...(engine === null ? {} : { engine }) });
       return input.mangle === undefined ? basis : input.mangle(basis);
     },
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     modelPicker,
+    // Every version admits on the engine row in force, with the length row it needs beside it.
+    ...NEW_GRADING_RUN_SETTINGS,
     ...(input.policy ? { debateShapePolicy: POLICY } : {})
   };
 }
@@ -115,17 +120,26 @@ describe("a shaped run with a runner-up is admitted (note 3)", () => {
 });
 
 describe("the picker's window check reads the run's own bounds (note 4)", () => {
-  it("with the row: the writer's answer length and the map's merge and choose bounds; the other roles keep the sealed ones", async () => {
+  // Every debate now carries the length numbers (the new grading needs them), so each role is asked at its guided allowance
+  // (`answerTokenCeilingsForBasis` over the run's own receipt), never below the sealed bound; the shape row adds the map's and
+  // the writer's own bounds under them.
+  it("with the row: the map's merge and choose bound and the writer's bound raise the length-guided table; never below the sealed one", async () => {
     picker.outcome = assigned(TWO);
-    await evaluateAskAdmission(settings({ policy: true }), shaped);
+    const admitted = await evaluateAskAdmission(settings({ policy: true }), shaped);
     const input = picker.calls.at(-1) as PickerInput;
-    expect(input.answerTokenCeilingByRole).toEqual({ ...SEALED, POSITION: 32_768, ANSWER_WRITER: 16_384 });
+    expect(input.answerTokenCeilingByRole).toEqual(answerTokenCeilingsForBasis(SEALED, admitted.envelopeBasis));
+    expect(input.answerTokenCeilingByRole.POSITION).toBe(32_768);
+    expect(input.answerTokenCeilingByRole.ANSWER_WRITER).toBeGreaterThan(16_384);
+    for (const role of Object.keys(SEALED) as (keyof typeof SEALED)[]) expect(input.answerTokenCeilingByRole[role]).toBeGreaterThanOrEqual(SEALED[role]);
   });
 
-  it("without the row the picker gets the sealed table itself, byte for byte", async () => {
+  it("without the row the picker gets the length-guided table alone: no map bound, the writer at its own allowance", async () => {
     picker.outcome = assigned(TWO);
-    await evaluateAskAdmission(settings({ policy: false }), ASK);
-    expect((picker.calls.at(-1) as PickerInput).answerTokenCeilingByRole).toBe(SEALED);
+    const admitted = await evaluateAskAdmission(settings({ policy: false }), ASK);
+    const table = (picker.calls.at(-1) as PickerInput).answerTokenCeilingByRole;
+    expect(table).toEqual(answerTokenCeilingsForBasis(SEALED, admitted.envelopeBasis));
+    expect(table.POSITION).toBeLessThan(32_768);
+    for (const role of Object.keys(SEALED) as (keyof typeof SEALED)[]) expect(table[role]).toBeGreaterThanOrEqual(SEALED[role]);
   });
 });
 

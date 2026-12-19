@@ -161,7 +161,7 @@ import {
 } from "../support/rls-logins.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import {
-  NEW_GRADING_RUNNER, newGradingReceipt, newGradingReceiptMembers
+  NEW_GRADING_RUNNER, NEW_GRADING_RUN_SETTINGS, newGradingReceipt, newGradingReceiptMembers
 } from "../support/newGradingSettings.js";
 import { engineLinkedGraph, engineOwnReplyEdgeIdsOf, type EngineLinkedGraph } from "../../apps/runner/src/engine-links.js";
 import { stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
@@ -1107,12 +1107,14 @@ describe("S-LANG argument language persistence", () => {
         batteryVersion: "slang-test",
         settlementWatchHandle: "slang-test",
         resolveDiscoveredPanel: async () => panel,
-        resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+        // The new grading's receipt, as every version with the engine row admits it.
+        resolveEnvelopeBasis: async ({ panelSize }) => fixtureReceipt(12, panelSize, 1),
         resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
           effectiveRiskTier,
           tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY",
           tierProvenanceRef
-        })
+        }),
+        ...NEW_GRADING_RUN_SETTINGS
       };
       const application = new PostgresAskApplication(
         runtime,
