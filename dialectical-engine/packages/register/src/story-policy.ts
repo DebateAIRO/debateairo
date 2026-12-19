@@ -358,6 +358,8 @@ export const INVESTIGATION_REPORT_POLICY = Object.freeze({
   storyBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 81_920, deadlineMs: 600_000 }),
   freeStoryBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 16_384, deadlineMs: 300_000 }),
   checkerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 32_768, deadlineMs: 300_000 }),
+  /** The PDF's graphics (design 2026-12-17): one call, sent once; the report never waits long for it. */
+  graphicBound: Object.freeze({ maxAttempts: 1, tokenCeiling: 8_192, deadlineMs: 120_000 }),
   firstDebateCheckerBound: Object.freeze({ maxAttempts: 3, tokenCeiling: 16_384, deadlineMs: 300_000 })
 } as const);
 

@@ -44,10 +44,12 @@ import "./design/screens/53-about.css";
 import "./design/screens/60-staff.css";
 import "./design/screens/70-consent.css";
 import "./design/screens/95-help-widget.css";
+import "./design/screens/96-run-dock.css";
 import { LiveCards } from "@/components/ui/live";
 import { DocumentTitle } from "@/components/DocumentTitle";
 import { FocusGuard } from "@/components/FocusGuard";
 import { SkipLink } from "@/components/SkipLink";
+import { V4RunDock } from "@/components/v4/V4RunDock";
 
 /*
  * The redesign's two faces (build/app/app.css): Piazzolla for what is said (page titles, questions, answers) and Fira Sans
@@ -88,6 +90,17 @@ async function requestSession(): Promise<"IN" | "OUT"> {
   return readSessionCookie(await cookies()) === null ? "OUT" : "IN";
 }
 
+/**
+ * UX review finding 24 (design C at the foot of every page): the words the bar for a running debate uses, picked from the v4
+ * catalogue (its own "dock" group, the state words, the path steps and the few lines it shares with the debate's page), so the
+ * layout does not send the whole catalogue to every page. Only for a signed-in page: the bar is a person's own debate.
+ */
+const DOCK_KEYS = /^v4\.(?:dock\.|state\.|paths\.step\.|paths\.writingAnswer$|paths\.carryOn\.ANSWER$|wait\.longer$|ready\.answer$)/u;
+async function runDockWords(locale: LocaleCode): Promise<Readonly<Record<string, string>>> {
+  const v4 = await loadNamespace(locale, "v4");
+  return Object.freeze(Object.fromEntries(Object.entries(v4).filter(([key]) => DOCK_KEYS.test(key))));
+}
+
 async function requestLocale(): Promise<LocaleCode> {
   const cookieLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
   return isLocale(cookieLocale) ? cookieLocale : "en";
@@ -109,6 +122,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const localeDefinition = getLocale(locale);
   // Started first, so the one-line footer's plans read (at most one a minute) runs beside the catalogue loads.
   const lineBilling = lineFooterBilling();
+  const dockWords = session === "IN" ? runDockWords(locale) : null;
   const [chrome, debateViews, support, home, consentNamespace, legalNamespace, privacy, terms, auth] = await Promise.all([
     loadNamespace(locale, "chrome"),
     loadNamespace(locale, "debateViews"),
@@ -178,6 +192,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <CookieConsent />
                 <SiteFooter variant="line" billing={await lineBilling} />
                 <SupportConversationGuard />
+                {/* Finding 24: while the person's own debate runs, the bar at the foot of every page (components/v4/V4RunDock.tsx). */}
+                {dockWords === null ? null : <V4RunDock catalog={await dockWords} locale={locale} />}
                 {/* "Log in" opens the passkey sheet first where the browser can, with no sign-in page in between. */}
                 <PasskeyFirstSignIn />
                 <DocumentTitle brand="Dialectical Engine" />

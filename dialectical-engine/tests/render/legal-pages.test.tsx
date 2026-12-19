@@ -618,13 +618,14 @@ describe("the model providers page lists the companies the API's targets reach (
   });
 
   it("renders one register entry per provider, the support chat's model last", () => {
-    // No answer from the API: every reviewed company that serves one of the site's models to us (Anthropic, DeepInfra and
-    // NanoGPT), not the hosted cloud rows. Amazon is left out: it refuses OpenAI's models for our account, so no text goes
-    // to it (COMPANIES_NOT_SERVING_US in pages.ts). No row for a partner of DeepInfra: no model DeepInfra forwards to one
+    // No answer from the API: every reviewed company the site uses for one of its models (Anthropic, DeepInfra and
+    // OpenAI), not the hosted cloud rows. Amazon and NanoGPT are left out: Amazon refuses OpenAI's models for our account,
+    // and the site calls OpenAI's model at OpenAI itself instead of through NanoGPT, so no new debate's text goes to either
+    // (COMPANIES_NOT_SERVING_US in pages.ts). No row for a partner of DeepInfra: no model DeepInfra forwards to one
     // is seated (tests/unit/partner-served-line-up.test.ts).
     const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={PROVIDER_REGISTER} />);
     const headings = texts(view.querySelectorAll(".lg-prov h2"));
-    expect(headings).toEqual(["Anthropic", "DeepInfra", "NanoGPT (OpenAI models)", "Perplexity", "Support chat model"]);
+    expect(headings).toEqual(["Anthropic", "DeepInfra", "OpenAI", "Perplexity", "Support chat model"]);
     expect(PROVIDER_REGISTER.at(-1)?.key).toBe("support");
   });
 

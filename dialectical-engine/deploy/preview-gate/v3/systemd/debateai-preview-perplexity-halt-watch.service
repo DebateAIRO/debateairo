@@ -57,5 +57,6 @@ InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-anthropic-authority-v1 
 InaccessiblePaths=-/etc/debateai-v3-preview/auth-dev-v1 -/var/lib/debateai-v3-preview/provider-test-authority -/var/lib/debateai-v3-preview/api -/etc/debateai-v3-preview/lifecycle
 InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-bedrock-authority-v1 -/etc/debateai-v3-preview/provider-bedrock-go-v1.json
 InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1 -/etc/debateai-v3-preview/provider-nanogpt-go-v1.json
+InaccessiblePaths=-/var/lib/debateai-v3-preview/provider-openai-authority-v1 -/etc/debateai-v3-preview/provider-openai-go-v1.json
 RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any

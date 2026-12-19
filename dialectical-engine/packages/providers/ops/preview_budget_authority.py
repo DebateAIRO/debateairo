@@ -454,6 +454,9 @@ GATE_PATHS = {
     # NanoGPT, a second road to OpenAI's GPT-6 Luna (deploy/preview-gate/v3/README-nanogpt.md).
     'nanogpt': ('/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1',
                 '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json'),
+    # OpenAI's own API, for its GPT-6 Luna (deploy/preview-gate/v3/README-openai.md).
+    'openai': ('/var/lib/debateai-v3-preview/provider-openai-authority-v1',
+               '/etc/debateai-v3-preview/provider-openai-go-v1.json'),
 }
 # The retired gates' state (v1, v2) and v2's GO: hidden from every probe too.
 RETIRED_GATE_PATHS = ('/var/lib/debateai-v3-preview/provider-test-authority',
@@ -2189,7 +2192,7 @@ def execute_request(private, go_path, input, *, peer_uid, slots, dispatch=None, 
                     on_settled({'changes': changes, 'halt_reason': None, 'response': response, 'row': row, **outcome})
                 raise ChargeBookedMax('PROVIDER_CHARGE_BOOKED_MAX')
         # A profile may say why the vendor refused the call (NAMED_REFUSAL_HALTS, judged on the RAW reply): the key itself
-        # (Amazon Bedrock's and NanoGPT's 401 and 403), or no credit left (NanoGPT's 402). The call halts exactly as
+        # (Amazon Bedrock's, NanoGPT's and OpenAI's 401 and 403), or no credit left (NanoGPT's 402). The call halts exactly as
         # before; only the halt's name says what root must fix.
         if halt_reason == 'uncertain_charge':
             for hook_name, named in NAMED_REFUSAL_HALTS:

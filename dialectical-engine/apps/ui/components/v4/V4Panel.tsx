@@ -946,8 +946,8 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
           </>
         )
         : fallback.length > 0 && writing
-          // V4 screen review (3 Nov 2026), map-f21 / wait-f9: while the short answer is written, one line says so and the
-          // long answer waits under "Read the full answer" (below), so nothing swaps under the reader's eyes.
+          // V4 screen review (3 Nov 2026), map-f21 / wait-f9, finding 30: while the short answer is written, one line says the full
+          // answer is ready; its first sentence and "Read the full answer" stand below, so nothing swaps under the reader's eyes.
           ? <p className="sm t2 m4PanelHint">{t(catalog, lateKey ?? "v4.panel.fallbackWriting")}</p>
           : fallback.length > 0
             ? (
@@ -959,7 +959,7 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
               </>
             )
             : noStory ? null : <p className="t2">{t(catalog, lateKey ?? (writing ? "v4.panel.storyWriting" : missingKey))}</p>}
-      <V4FullAnswerFold paragraphs={writing ? fallback : []} catalog={catalog} />
+      <V4FullAnswerFold paragraphs={writing ? fallback : []} catalog={catalog} openingClass="m4PanelText" />
     </>
   );
   const sent = addedLines(map.question).length > 0

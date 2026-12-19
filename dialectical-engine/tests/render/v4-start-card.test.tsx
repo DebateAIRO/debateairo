@@ -156,7 +156,11 @@ function Holder({ initial }: Readonly<{ initial: Stage }>) {
         questionsShown={stage.questionsShown ?? true}
         quotaLine={stage.quotaLine ?? null}
         narrow={stage.narrow ?? false}
-        share={{ wider: stage.wider ?? null }}
+        share={{
+          wider: stage.wider ?? null,
+          // As V4AskClient gives it: the share after joining the picked paths (finding 21's pile).
+          combine: plan === null || plan.selected.length < 2 ? null : startShareChange(room, plan.paths.length, plan.paths.length - startCombineFrees(plan))
+        }}
         onPathsUsed={() => setFolded(true)}
         planActions={planActions}
       />
@@ -249,8 +253,9 @@ const tickBox = (n: number): HTMLInputElement => rows()[n - 1]!.querySelector<HT
 const ticked = (): number[] => rows().flatMap((one, at) => one.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked === true ? [at + 1] : []);
 const hint = (): string | null => card()!.querySelector<HTMLElement>(".a4StartCardHint")?.textContent ?? null;
 const foot = (): HTMLElement | null => host!.querySelector<HTMLElement>(".testFoot .a4StartCombineBar");
-/** A button of the combine line in the page's foot (the card's suggestions have a Combine and a Keep apart of their own). */
-const footButton = (name: string): HTMLButtonElement => [...foot()!.querySelectorAll<HTMLButtonElement>("button")].find((one) => one.textContent?.trim() === name)!;
+/** Finding 21: the pile under the card's paths, and its one button. */
+const pile = (): HTMLElement => card()!.querySelector<HTMLElement>(".a4StartPile")!;
+const joinButton = (): HTMLButtonElement => pile().querySelector<HTMLButtonElement>(".a4StartPileJoin")!;
 const notice = (): string | null => card()!.querySelector<HTMLElement>(".a4StartNotice p")?.textContent ?? null;
 /** Buttons on the card outside any ⋯ menu, by their visible words. */
 const buttons = (name: string): HTMLButtonElement[] =>
@@ -269,6 +274,11 @@ const rowMenu = async (n: number, item: string): Promise<void> => {
   const found = [...host!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((one) => one.textContent?.trim() === item);
   expect(found, item).toBeDefined();
   await press(found!);
+};
+/** Finding 21: the paths pressed in this order, then the pile's Join. */
+const join = async (...paths: number[]): Promise<void> => {
+  for (const n of paths) await press(tickBox(n));
+  await press(joinButton());
 };
 const ownField = (): HTMLTextAreaElement => card()!.querySelector<HTMLTextAreaElement>(".a4StartOwnField")!;
 const typeInto = async (element: HTMLTextAreaElement, value: string): Promise<void> => {
@@ -533,8 +543,7 @@ describe("notices, one at a time above the list (choose-f16, choose-f8)", () => 
 
   it("combining two of five, then the written question: the notice and 'Combined. 4 paths. About 15% of today's quota.'", async () => {
     await ready();
-    await rowMenu(1, "Combine with…");
-    await press(rowButton(2));
+    await join(1, 2);
     expect(rows()).toHaveLength(4);
     expect(notice()).toBeNull();
     await act(async () => control!.outside({
@@ -546,8 +555,7 @@ describe("notices, one at a time above the list (choose-f16, choose-f8)", () => 
 
   it("Free: the month's quota in the combined line; with no share, the count alone", async () => {
     await ready(pathPlanFromMenu(NUCLEAR_MENU, 3, true), { room: FREE, freePlan: true });
-    await rowMenu(1, "Combine with…");
-    await press(rowButton(2));
+    await join(1, 2);
     await act(async () => control!.outside({ type: "COMBINE_WRITTEN", key: "p1", title: "Costs", question: "What would it cost?", combineRef: "cmb.sig" }));
     expect(spoken()).toBe("Combined. 2 paths. About 12% of this month's quota.");
   });
@@ -555,16 +563,14 @@ describe("notices, one at a time above the list (choose-f16, choose-f8)", () => 
   it("with no share the combined line says the count alone", async () => {
     const noShares = StartStepRoomSchema.parse({ lists: "ON", widths: { options: [3, 5, 7], default: 5 } });
     await ready(undefined, { room: noShares });
-    await rowMenu(1, "Combine with…");
-    await press(rowButton(2));
+    await join(1, 2);
     await act(async () => control!.outside({ type: "COMBINE_WRITTEN", key: "p1", title: "Costs", question: "What would it cost?", combineRef: "cmb.sig" }));
     expect(spoken()).toBe("Combined. 4 paths.");
   });
 
   it("a combine the AI could not write keeps the joined words and says so", async () => {
     await ready();
-    await rowMenu(1, "Combine with…");
-    await press(rowButton(2));
+    await join(1, 2);
     await act(async () => control!.outside({ type: "COMBINE_FAILED", key: "p1" }));
     expect(notice()).toBe("We couldn't write one question for these just now. Their own questions are kept; you can rewrite them.");
   });
@@ -573,8 +579,7 @@ describe("notices, one at a time above the list (choose-f16, choose-f8)", () => 
     const four = planAfter(fourOwnInFirst(pathPlanFromMenu(NUCLEAR_MENU, 5, false)),
       { type: "REMOVE", key: "kp05" }, { type: "ADD_OWN", text: "Point five", intoPathKey: null });
     await ready(four);
-    await rowMenu(5, "Combine with…");
-    await press(rowButton(1));
+    await join(5, 1);
     expect(notice()).toBe("A path holds up to four of your own points. Start a new path for this one.");
     expect(spoken()).toBe("A path holds up to four of your own points. Start a new path for this one.");
     // The last path cannot go.
@@ -585,22 +590,22 @@ describe("notices, one at a time above the list (choose-f16, choose-f8)", () => 
   });
 });
 
-describe("tick two to combine them (Design Document v2, 16b)", () => {
-  it("the title's line ends with '5 paths, most important first, tick two to combine them', while the list shows", async () => {
+describe("press the ones that belong together (UX review finding 21, the pile)", () => {
+  it("the title's line ends with '5 paths, most important first, press the ones that belong together', while the list shows", async () => {
     await mount({ phase: "READING", progress: { answered: 1, of: 4 } });
     expect(hint()).toBeNull();
     await act(async () => control!.land(pathPlanFromMenu(NUCLEAR_MENU, 5, false)));
-    expect(hint()).toBe("5 paths, most important first, tick two to combine them");
+    expect(hint()).toBe("5 paths, most important first, press the ones that belong together");
     // It sits on the title's line, and what the card said under the title is still said.
     const head = card()!.querySelector<HTMLElement>(".a4StartCardHead")!;
     // The redesign (10-ask.js AskPaths): the head is a tile, then the title with the hint under it.
     expect(head.querySelector("h2")!.textContent).toBe("What we'll look into");
-    expect(head.querySelector("h2")!.nextElementSibling!.textContent).toBe("5 paths, most important first, tick two to combine them");
+    expect(head.querySelector("h2")!.nextElementSibling!.textContent).toBe("5 paths, most important first, press the ones that belong together");
     expect(card()!.getAttribute("aria-labelledby")).toBe(head.querySelector("h2")!.id);
     expect([...card()!.querySelectorAll(".a4StartCardLine")].map((one) => one.textContent)).toEqual(["Reloading this page reads your question again."]);
     // The count follows the list.
     await rowMenu(5, "Remove");
-    expect(hint()).toBe("4 paths, most important first, tick two to combine them");
+    expect(hint()).toBe("4 paths, most important first, press the ones that belong together");
   });
 
   it("one path: its count alone (no order, nothing to combine), and its box is greyed; Free keeps its line", async () => {
@@ -608,72 +613,71 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(hint()).toBe("1 path");
     expect(tickBox(1).disabled).toBe(true);
     await remount(pathPlanFromMenu(NUCLEAR_MENU, 3, true), { room: FREE, freePlan: true, questionsShown: false });
-    expect(hint()).toBe("3 paths, most important first, tick two to combine them");
+    expect(hint()).toBe("3 paths, most important first, press the ones that belong together");
     expect(cardText()).toContain("Free looks into up to 3 paths.");
   });
 
-  it("two ticked, then Combine in the page's foot: sent the card's way, with the written question's notice and spoken line", async () => {
+  it("two pressed, then Join in the card's pile: sent the card's way, with the written question's notice and spoken line", async () => {
     await ready();
     expect(rows().map((one) => one.querySelectorAll('input[type="checkbox"]').length)).toEqual([1, 1, 1, 1, 1]);
     await press(tickBox(1));
-    // The first tick is the person's first act on a path (read-d4 A): the answered questions fold.
+    // The first press is the person's first act on a path (read-d4 A): the answered questions fold.
     expect(host!.querySelector(".a4StartFold")).not.toBeNull();
     await press(tickBox(2));
     expect(ticked()).toEqual([1, 2]);
-    expect(foot()!.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked Combining frees 1 path (about 3% of today).");
+    // The pile joins; the page's foot shows no line for these picks.
+    expect(foot()).toBeNull();
+    expect(joinButton().textContent).toBe("Join 2 into one");
+    expect(pile().querySelector(".a4StartPileFrees")?.textContent).toBe("Combining frees 1 path (about 3% of today).");
     actions = [];
-    await press(footButton("Combine"));
+    await press(joinButton());
     expect(actions).toEqual([{ type: "COMBINE_SELECTED" }]);
     expect(rows()).toHaveLength(4);
     expect(ticked()).toEqual([]);
-    expect(foot()).toBeNull();
-    expect(hint()).toBe("4 paths, most important first, tick two to combine them");
+    expect(hint()).toBe("4 paths, most important first, press the ones that belong together");
     expect(document.activeElement).toBe(rowButton(1));
     await act(async () => control!.outside({
       type: "COMBINE_WRITTEN", key: "p1", title: "Costs and a calm winter", question: "What would the costs be, and the lights in winter?", combineRef: "cmb.sig"
     }));
     expect(notice()).toBe("Combined. An AI wrote one question that covers them.");
     expect(spoken()).toBe("Combined. 4 paths. About 15% of today's quota.");
-    // Undo gives the two paths back, unticked.
+    // Undo gives the two paths back, unpicked.
     await press(button("Undo"));
     expect(rows()).toHaveLength(5);
     expect(ticked()).toEqual([]);
   });
 
-  it("Keep apart in the page's foot unticks both and combines nothing", async () => {
-    await ready();
-    const before = latest!.paths;
+  it("three pressed join in one go; on Free the pile names the month's share", async () => {
+    await ready(pathPlanFromMenu(NUCLEAR_MENU, 3, true), { room: FREE, freePlan: true });
+    await press(tickBox(1));
     await press(tickBox(2));
     await press(tickBox(3));
-    actions = [];
-    await press(footButton("Keep apart"));
-    expect(actions).toEqual([{ type: "CLEAR_SELECTION" }]);
-    expect(latest!.paths).toBe(before);
-    expect(ticked()).toEqual([]);
-    expect(foot()).toBeNull();
-    expect(notice()).toBeNull();
-    expect(buttons("Undo")).toEqual([]);
+    expect(joinButton().textContent).toBe("Join 3 into one");
+    expect(pile().querySelector(".a4StartPileFrees")?.textContent).toMatch(/^Combining frees 2 paths \(about \d+% of this month\)\.$/u);
+    await press(joinButton());
+    expect(rows()).toHaveLength(1);
   });
 
-  it("a refused Combine says why in the card's notice, as a refused 'Combine with…' does; the two stay ticked", async () => {
+  it("a refused join says why in the card's notice; the picks stay in the pile", async () => {
     const four = planAfter(fourOwnInFirst(pathPlanFromMenu(NUCLEAR_MENU, 5, false)),
       { type: "REMOVE", key: "kp05" }, { type: "ADD_OWN", text: "Point five", intoPathKey: null });
     await ready(four);
     await press(tickBox(1));
     await press(tickBox(5));
     const before = latest!.paths;
-    await press(footButton("Combine"));
+    await press(joinButton());
     expect(notice()).toBe("A path holds up to four of your own points. Start a new path for this one.");
     expect(spoken()).toBe("A path holds up to four of your own points. Start a new path for this one.");
     expect(latest!.paths).toBe(before);
     expect(ticked()).toEqual([1, 5]);
-    expect(foot()).not.toBeNull();
+    expect(pile().querySelectorAll(".a4StartPileStrip")).toHaveLength(2);
   });
 
   it("the hint's and the line's words, and the hint's quiet look", () => {
     expect(CATALOG["v4.start.hint.order"]).toBe("most important first");
-    expect(CATALOG["v4.start.hint.tick"]).toBe("tick two to combine them");
-    expect(CATALOG["v4.start.combinePicked"]).toBe("{count} picked");
+    expect(CATALOG["v4.start.hint.press"]).toBe("press the ones that belong together");
+    // 16b's words left with its line.
+    expect(CATALOG["v4.start.hint.tick"]).toBeUndefined();
     // The design's head (10-ask.css .ap-head) and its quiet small line (app.css .sm .mut).
     expect(CSS).toContain(".ap-head{display:flex;align-items:flex-start;gap:14px;min-width:0}");
   });

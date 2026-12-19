@@ -951,6 +951,7 @@
   "staff.gates.name.anthropic": "Anthropic",
   "staff.gates.name.perplexity": "Perplexity (web search)",
   "staff.gates.name.nanogpt": "NanoGPT",
+  "staff.gates.name.openai": "OpenAI",
   "staff.gates.pill.on": "On",
   "staff.gates.pill.stopped": "Stopped",
   "staff.gates.pill.notOpened": "Not opened yet",

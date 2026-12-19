@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { TypedDomainError, teamAlarm } from "@debateai/kernel";
 import { PROVIDER_MODEL_NAME_DIFFERS, PROVIDER_MODEL_OTHER_ANSWERED, THINKING_LEVEL_TOKEN, sameModelAsPinned } from "./index.js";
-import { PREVIEW_MAX_OUTPUT_BOUND, previewModelRow, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
+import { PREVIEW_MAX_OUTPUT_BOUND, openAiDatedName, openAiRequiredMembers, previewModelRow, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
 import type { ProviderDiscoveryTarget } from "./index.js";
 import { PROVIDER_GATE_UNAVAILABLE, PreviewUnbilledRefusal, waitBeforePreviewUnbilledResend } from "./preview-test.js";
 import {
@@ -198,11 +198,11 @@ type ProbeReading = Readonly<{ failureCode: string | null; vendorModel: unknown 
  * Whether the model a reply names is the target's, by the gateway's one rule (`sameModelAsPinned`): the pinned name, or the same model
  * under the vendor's own stamped name. A name other than the pinned one alarms the team, as a debate call's does: the same model
  * (PROVIDER_MODEL_NAME_DIFFERS), or another one, which the probe then records as a mismatch (PROVIDER_MODEL_OTHER_ANSWERED). Names
- * and refs only.
+ * and refs only. OpenAI's own id with a build's date alarms nobody (`openAiDatedName`).
  */
 function probeModelIsTarget(vendorModel: unknown, target: ProviderDiscoveryTarget): boolean {
   const same = sameModelAsPinned(vendorModel, target.model);
-  if (typeof vendorModel === "string" && vendorModel !== target.model) {
+  if (typeof vendorModel === "string" && vendorModel !== target.model && !openAiDatedName(target.baseUrl, target.model, vendorModel)) {
     teamAlarm(same ? PROVIDER_MODEL_NAME_DIFFERS : PROVIDER_MODEL_OTHER_ANSWERED, {
       code: same ? null : PROBE_FAILURE.MODEL_MISMATCH, step: "PROVIDER_PROBE", providerRef: target.providerRef,
       pinnedModel: target.model, vendorModel
@@ -303,7 +303,9 @@ export async function observeProviderTarget(input: Readonly<{
           messages: [{
             role: "user",
             content: PROBE_PROMPT
-          }]
+          }],
+          // OpenAI's own row: the two members its every request carries (none for any other target).
+          ...openAiRequiredMembers(input.target.baseUrl, input.target.model)
         })
       };
     }

@@ -135,14 +135,39 @@ export function webReaderOneLadder<T extends Readonly<{ model: string; maker: st
   return Object.freeze([...(first === undefined ? [] : [first]), ...(backup === undefined ? [] : [backup])]);
 }
 /**
- * Readers 2 and 3, in order: DeepSeek and GPT-6 Luna through NanoGPT, GLM as the other choice. They are
+ * Readers 2 and 3, in order: DeepSeek and GPT-6 Luna at OpenAI, GLM as the other choice. They are
  * taken from every model the server has an address for, whether or not the line-up seats it, so Luna reads only where its
- * NanoGPT address is set; without it DeepSeek and GLM read. GLM also reads in place of a reader whose call failed
+ * OpenAI address is set; without it DeepSeek and GLM read. GLM also reads in place of a reader whose call failed
  * (web-readers-top.ts). Qwen is not in the order: it is partner-served, and a backup must never send it debate text.
  */
 export const WEB_TOP_READER_MODEL_ORDER = Object.freeze([
-  "deepseek-ai/DeepSeek-V4.1-Flash-1017", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash"
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017", "gpt-6-luna", "zai-org/GLM-5.3-Flash"
 ] as const);
+/**
+ * The model an earlier release read with in a place of the order, by the model that has that place now: GPT-6 Luna through
+ * NanoGPT, before the site called it at OpenAI itself. Only a resumed copy of a run uses it (`webTopReaderCandidates`).
+ */
+const WEB_TOP_READER_EARLIER_MODEL: Readonly<Record<string, string>> = Object.freeze({ "gpt-6-luna": "openai/gpt-6-luna" });
+/** Whether a call-site key is one of readers 2 and 3 in a debate's web step (their backups' included). */
+export function isWebTopReaderCallSiteKey(callSiteKey: string): boolean {
+  return callSiteKey.startsWith("WEB:read-top:");
+}
+/**
+ * Readers 2 and 3's candidates, in WEB_TOP_READER_MODEL_ORDER, at most one member each. A copy of a run resumed after an upload
+ * whose record holds an answer of the model an earlier release read with in a place (`answered`: the refs the run's record holds an
+ * answer of at readers 2 and 3's sites) keeps that member in the place while the server still has its address, so its recorded
+ * answers are handed back; otherwise the place's own model reads. Never both: one place, one member.
+ */
+export function webTopReaderCandidates<T extends Readonly<{ model: string; providerRef: string }>>(members: readonly T[],
+  answered: readonly string[] = []): readonly T[] {
+  return Object.freeze(WEB_TOP_READER_MODEL_ORDER.flatMap((model) => {
+    const earlier = WEB_TOP_READER_EARLIER_MODEL[model];
+    const resumed = earlier === undefined ? undefined
+      : members.find((member) => member.model === earlier && answered.includes(member.providerRef));
+    const member = resumed ?? members.find((candidate) => candidate.model === model);
+    return member === undefined ? [] : [member];
+  }));
+}
 /** The most extracts one pack names (0132's `extract_labels` limit). */
 export const WEB_PACK_EXTRACTS_MAX = 64 as const;
 /**
@@ -302,6 +327,12 @@ export type WebStepInput = Readonly<{
    * none (a first copy).
    */
   readerOneAnswered?: readonly string[];
+  /**
+   * The members an earlier copy of the run asked at readers 2 and 3's sites and got answered (the run's record,
+   * `ReplayBook.answeredBy`): one of the model an earlier release read with keeps its place (`webTopReaderCandidates`). Absent:
+   * none (a first copy).
+   */
+  topReadersAnswered?: readonly string[];
 }>;
 
 /**
@@ -704,7 +735,7 @@ export async function runWebStep(input: WebStepInput): Promise<WebStepResult> {
     if (stored === null) return unsearched("WEB_EVIDENCE_NOT_LIVE");
     const evidence = stored;
     const readersOne = webReaderOneLadder(input.members, input.readerOneAnswered ?? []);
-    const topMembers = WEB_TOP_READER_MODEL_ORDER.flatMap((model) => input.members.filter((member) => member.model === model).slice(0, 1));
+    const topMembers = webTopReaderCandidates(input.members, input.topReadersAnswered ?? []);
     // The same words from two picks are one search: the first to ask sends it, the other is handed its answer (R22).
     const oneSearch = new Map<string, Promise<OneSearchAnswer>>();
     const settled = await Promise.allSettled(plan.groups.map((group) =>

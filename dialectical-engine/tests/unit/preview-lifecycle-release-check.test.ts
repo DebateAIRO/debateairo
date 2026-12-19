@@ -459,6 +459,73 @@ describe('the settings line (side-by-side spec §13, S15)', () => {
   });
 });
 
+describe('a gate with a switch of its own whose boot drop-in is out (OpenAI before its switch-on, NanoGPT after its retirement)', () => {
+  const PINNED: Options = { releases: { [PREV]: { key: PREV_KEY, slot: 'B', state: 'RETIRED' }, [OLD]: { key: OLD_KEY, slot: 'A', state: 'CURRENT', manifest: OLDER }, [NEW]: { key: NEW_KEY, slot: 'B', state: 'STAGED' } },
+    units: { [U('api', NEW)]: 'inactive', [U('ui', NEW)]: 'inactive', [U('runner', NEW)]: 'inactive' } };
+  const dropIn = (gate: string) => `/etc/systemd/system/debateai-preview.target.d/50-${gate}-gate.conf`;
+  /** The check with these gate states, these boot drop-ins in place, and the live condition 6 answering `live` (a code list refuses). */
+  const checkWith = async (options: Options, inPlace: string[], live: string[] | null = null, overrides: Record<string, unknown> = {}) => {
+    const { fake, args } = input(overrides, { ...PINNED, ...options });
+    const asked: unknown[] = [];
+    const deps = { ...fake.deps, bootDropInPresent: async (path: string) => inPlace.some(gate => dropIn(gate) === path),
+      checkGatesLive: async (request: unknown) => {
+        asked.push(request);
+        if (live !== null) throw Object.assign(new Error('SETTINGS_GATE_LIVE_CHECK_FAILED'), { code: 'SETTINGS_GATE_LIVE_CHECK_FAILED', fields: { codes: live } });
+        return { version: 19, checked: true };
+      } };
+    return { r: await releaseCheck({ ...args, deps }), asked };
+  };
+
+  it('the layout names the two gates with a switch of their own and their boot drop-ins', () => {
+    const own = LAYOUT.gates.filter((gate: { ownSwitch?: boolean }) => gate.ownSwitch === true);
+    expect(own.map((gate: { name: string; bootDropIn: string }) => [gate.name, gate.bootDropIn])).toEqual([['nanogpt', dropIn('nanogpt')], ['openai', dropIn('openai')]]);
+  });
+
+  it('skips such a gate when it is not installed or stopped, once the version in force seats none of its AIs, and names it', async () => {
+    for (const [gate, state] of [['openai', 'unknown'], ['openai', 'halted'], ['nanogpt', 'halted'], ['nanogpt', 'unknown']] as const) {
+      const { r, asked } = await checkWith({ gates: { [gate]: state } }, [gate === 'openai' ? 'nanogpt' : 'openai']);
+      expect(named(r, 'GATES_ACTIVE'), `${gate} ${state}`).toEqual({ name: 'GATES_ACTIVE', ok: true,
+        detail: `the others active; skipped by its own switch (boot drop-in out): ${gate}: ${state}; version 19 seats none of their AIs` });
+      expect(asked).toEqual([{ label: NEW, version: 19, withhold: [gate] }]);
+      expect(r.verdict).toBe('SIDE_BY_SIDE');
+    }
+    // Both out at once (OpenAI's probe failed, NanoGPT retired later): both named, one live check.
+    const both = await checkWith({ gates: { nanogpt: 'halted', openai: 'unknown' } }, []);
+    expect(named(both.r, 'GATES_ACTIVE')).toMatchObject({ ok: true, detail: expect.stringContaining('nanogpt: halted, openai: unknown') });
+    expect(both.asked).toEqual([{ label: NEW, version: 19, withhold: ['nanogpt', 'openai'] }]);
+    // The switch's --activate decides the version in force.
+    const activated = await checkWith({ gates: { openai: 'unknown' }, settingsPlan: { expectedActiveSettings: 19, activate: 21, planned: true } }, [], null, { activate: 21 });
+    expect(activated.asked).toEqual([{ label: NEW, version: 21, withhold: ['openai'] }]);
+  });
+
+  it('a version in force that seats one of its AIs still needs the gate: the live check\'s codes make it a miss', async () => {
+    const { r } = await checkWith({ gates: { openai: 'unknown' } }, [], ['SETTINGS_GATE_UNANSWERED:openai']);
+    expect(r.verdict).toBe('NOT_READY');
+    expect(named(r, 'GATES_ACTIVE')).toEqual({ name: 'GATES_ACTIVE', ok: false,
+      detail: 'skipped by its own switch (boot drop-in out): openai: unknown; version 19 needs them: SETTINGS_GATE_UNANSWERED:openai' });
+  });
+
+  it('a gate whose boot drop-in is in place, or one without a switch of its own, is checked as before', async () => {
+    const inPlace = await checkWith({ gates: { openai: 'halted' } }, ['openai', 'nanogpt']);
+    expect(named(inPlace.r, 'GATES_ACTIVE')).toEqual({ name: 'GATES_ACTIVE', ok: false, detail: 'openai: halted' });
+    expect(inPlace.asked).toEqual([]);
+    const plain = await checkWith({ gates: { deepinfra: 'halted', nanogpt: 'halted' } }, []);
+    expect(named(plain.r, 'GATES_ACTIVE')).toEqual({ name: 'GATES_ACTIVE', ok: false, detail: 'deepinfra: halted' });
+    expect(plain.asked).toEqual([]);
+    // Every gate active: nothing skipped, nothing asked, whatever the drop-ins.
+    const active = await checkWith({}, []);
+    expect(named(active.r, 'GATES_ACTIVE')).toEqual({ name: 'GATES_ACTIVE', ok: true, detail: 'both active' });
+    expect(active.asked).toEqual([]);
+  });
+
+  it('a new release that is not pinned yet cannot show which version it runs: a miss that says so', async () => {
+    const { fake, args } = input({}, { gates: { openai: 'unknown' } });
+    const r = await releaseCheck({ ...args, deps: { ...fake.deps, bootDropInPresent: async () => false, checkGatesLive: async () => { throw new Error('not asked'); } } });
+    expect(named(r, 'GATES_ACTIVE')).toEqual({ name: 'GATES_ACTIVE', ok: false,
+      detail: `skipped by its own switch (boot drop-in out): openai: unknown; pin ${NEW} first, so the check can read whether the version in force seats their AIs` });
+  });
+});
+
 describe('status, maintenance and the retirement receipt (side-by-side spec §4)', () => {
   it('lists every pinned release with its state, units and open work', async () => {
     const { deps } = host({

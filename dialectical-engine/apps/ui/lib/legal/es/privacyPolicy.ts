@@ -484,7 +484,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Cuando modificamos esta política, publicamos la nueva versión con un resumen de los cambios y una nueva fecha de entrada en vigor, y conservamos las versiones anteriores en dezbatere.ro/privacy/versions. Si un cambio añade una nueva finalidad, se lo comunicamos por correo electrónico y en el producto antes de que comience el nuevo tratamiento, y le damos tiempo para oponerse. Un cambio de proveedores de IA es distinto: podemos añadir, sustituir o retirar un proveedor de IA para una finalidad que esta política ya describe (sección 5) sin comunicárselo con antelación. Ese cambio surte efecto el día en que el Registro de proveedores de IA, disponible en dezbatere.ro/providers, lo muestra, y el Registro conserva la fecha de cada cambio. Un nuevo tipo de destinatario que esta política no describe se anuncia como una nueva finalidad. Cuando una nueva finalidad dependa de su consentimiento —por ejemplo, si alguna vez quisiéramos utilizar contenido para mejorar modelos—, solicitaremos dicho consentimiento de forma independiente y específica; nunca consideramos la aceptación de unos Términos actualizados como consentimiento para un nuevo tratamiento. Cuando se trate de aclaraciones que no cambien nada de lo que hacemos, simplemente publicaremos la nueva versión." },
-      { kind: "p", text: "Esta política se actualizó por última vez el 7 de diciembre de 2026." }
+      { kind: "p", text: "Esta política se actualizó por última vez el 16 de diciembre de 2026." }
     ]
   },
   {
@@ -549,8 +549,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "867b0b63ec6ec7ea21b0f07e2cb74c7646bb144bd508f1f36ff5b95b3c27d685",
-  eyebrow: "POLÍTICA DE PRIVACIDAD · v1.0 · EN VIGOR DESDE 7 DE DICIEMBRE DE 2026",
+  sha256: "967e47b98e05088184bc3dd8fbddd811374ebe1a61970116957c93a2f7f4ffdc",
+  eyebrow: "POLÍTICA DE PRIVACIDAD · v1.0 · EN VIGOR DESDE 16 DE DICIEMBRE DE 2026",
   title: "Qué almacenamos y por qué",
   lede: "Sus derechos y nuestras obligaciones conforme al RGPD – GDPR (EU) 2016/679, en lenguaje claro. Catorce secciones y el anexo B — desplácese hasta el final.",
   endMarker: "FIN DE LA POLÍTICA · RGPD – GDPR (EU) 2016/679 · v1.0",

@@ -14,17 +14,21 @@ import { V4ReportDigWait } from "@/components/v4/V4DigUndo";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { useRunCallsFollow } from "@/lib/v4/runCalls";
-import { ReportBack, ReportShare, ReportSteps, type ReportShareItem } from "@/components/v4/V4ReportHeader";
+import { ReportActsRow, ReportTake, useReportActs, useReportPhone } from "@/components/v4/V4ReportActs";
+import { ReportBack, ReportSteps } from "@/components/v4/V4ReportHeader";
 import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip";
 import { CitedText } from "@/components/v4/V4CitedText";
 import { V4OtherPages, V4SearchNote, V4SourceList, V4WebNoteLine } from "@/components/v4/V4Sources";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { isNotFound } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
+import { isLocale } from "@/lib/i18n/locales";
+import { questionLocale } from "@/lib/i18n/questionLocale";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
 import { pathTrustWord } from "@/lib/report/pathTrust";
+import { reportSupportedForLocale } from "@/lib/report/reportLanguage";
 import { STORY_POLLING, unreadableStory } from "@/lib/v3/useAnswerStory";
 import { addedLines, ownWords, startsWithLabel } from "@/lib/v4/askText";
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
@@ -43,7 +47,7 @@ import { waitForDigs } from "@/lib/v4/digUndo";
 import { loadedLevelOf } from "@/lib/v4/debateLevel";
 import { replayHighlight } from "@/lib/v4/highlight";
 import { reportWaitLine } from "@/lib/v4/money";
-import { publicPageHref, usePublicStage } from "@/lib/v4/publicState";
+import { publicPageHref, readShareWho, usePublicStage } from "@/lib/v4/publicState";
 import { quotaChanged } from "@/lib/v4/quotaPulse";
 import { keepsGoing, stateWordText, whenText, type WaitState } from "@/lib/v4/stateWords";
 import {
@@ -76,7 +80,8 @@ import {
  *  - f2, f6, f7, f8: the report's reads and presses say what happened, never a time nobody measured; a slow report says so
  *    after 15 minutes and keeps checking, at once when the tab or the network comes back. f9: a dig's report address moves
  *    to the first question's report. f10: a report that cannot be found says so.
- *  - f5, f11, f12: the old V3 PDF is gone from V4; the report's PDF is made from inside the page; one header row with Share.
+ *  - f5, f11, f12: the old V3 PDF is gone from V4; the report's PDF is made from inside the page. Finding 40 (owner, 16 Dec:
+ *    design B): Download PDF, Share and More stand on the cover (V4ReportActs.tsx), the download for the newest version only.
  *  - f13, r2-13: on paper each source prints its address, the version prints its own date, and Free's web line is its
  *    short honest half. f14: AI text carries the debate's language and follows its own direction. f16: the report's space
  *    is held while it loads; after a press focus moves to the status line. f17: under a written report, how digging goes
@@ -199,40 +204,6 @@ export function V4ReportClient({ id, locale, catalog, newDebateCatalog }: Props)
       {() => <ReportBody id={id} locale={locale} catalog={catalog} />}
     </AuthGate>
   );
-}
-
-/** report-f11: the PDF's file name from the route's Content-Disposition (its UTF-8 form first), or null. */
-export function pdfFileName(disposition: string | null): string | null {
-  if (disposition === null) return null;
-  const utf8 = /filename\*=UTF-8''([^;]+)/iu.exec(disposition);
-  if (utf8 !== null) {
-    try {
-      return decodeURIComponent(utf8[1]!.trim());
-    } catch {
-      // A malformed encoded name: the plain one below.
-    }
-  }
-  return /filename="([^"]+)"/iu.exec(disposition)?.[1] ?? null;
-}
-
-/** report-f11: fetches the PDF and saves it as a file without leaving the page; false on any failure (nothing was saved). */
-export async function savePdf(href: string, fallbackName: string): Promise<boolean> {
-  try {
-    const response = await fetch(href, { credentials: "same-origin" });
-    if (!response.ok || !(response.headers.get("content-type") ?? "").startsWith("application/pdf")) return false;
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = pdfFileName(response.headers.get("content-disposition")) ?? fallbackName;
-    link.hidden = true;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 type InvestigationState =
@@ -411,8 +382,6 @@ function useInvestigation(runId: string | null): Investigation {
     slow
   };
 }
-
-type ShareNote = "MAKING" | "PDF_FAILED" | "COPIED" | "COPY_FAILED";
 
 function ReportBody({ id, locale, catalog }: Readonly<{
   id: string;
@@ -684,30 +653,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     return () => { active = false; };
   }, [current, pdfHref]);
 
-  // Question 35 A: what a Share choice says stays until the next Share choice, which replaces it (Print clears it). Copy
-  // link clears the line first, so a second "Link copied." is a new line the status region reads out again.
-  const [shareNote, setShareNote] = useState<ShareNote | null>(null);
-  const savePdfNow = async () => {
-    if (pdfHref === null || current === null) return;
-    setShareNote("MAKING");
-    const saved = await savePdf(pdfHref, `report-version-${current}.pdf`);
-    if (alive.current) setShareNote(saved ? null : "PDF_FAILED");
-  };
-  // report-d5 A (owner, 3 Nov; built 9 Nov): on a Free debate that is public, Copy link copies its public page, under the public
-  // mark's own words ("Copy link"), never "only you can open it". Kept private by its check, not public yet, or paid: the
-  // owner-only report address, as before.
-  const publicRef = free && publicStage?.kind === "PUBLIC" ? publicStage.publicRef : null;
-  const copyLink = async () => {
-    if (runId === null) return;
-    setShareNote(null);
-    try {
-      await navigator.clipboard.writeText(publicRef !== null ? `${window.location.origin}${publicPageHref(publicRef)}`
-        : `${window.location.origin}/debates/${encodeURIComponent(runId)}/report`);
-      if (alive.current) setShareNote("COPIED");
-    } catch {
-      if (alive.current) setShareNote("COPY_FAILED");
-    }
-  };
+  const pdfOffered = current !== null && pdfCheck === "OFFERED";
+  const acts = useReportActs(pdfOffered ? pdfHref : null, current);
 
   // The page is drawn once the debate, its report versions and its digs are read (report-f16: one placeholder until then).
   // A dig found only later (by its text, once the story lands) shows "Loading…" in its own section; the page stays drawn.
@@ -726,38 +673,19 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     if (!title.hasAttribute("tabindex")) title.setAttribute("tabindex", "-1");
     title.focus();
   }, [ready]);
-  const share: ReportShareItem[] = [];
-  if (ready && current !== null && pdfCheck === "OFFERED") {
-    share.push({ id: "pdf", label: t(catalog, "v4.investigation.downloadVersion", { n: current }), onSelect: () => void savePdfNow() });
-  }
-  if (ready) {
-    // Until a report is written, Print is the way to keep the first answer (report-f5: the old V3 PDF is not offered).
-    share.push({ id: "print", label: t(catalog, "v4.report.print"), onSelect: () => {
-      setShareNote(null);
-      window.print();
-    } });
-    share.push({ id: "copy", label: t(catalog, publicRef !== null ? "v4.publicMark.copyLink" : "v4.report.copyLink"), onSelect: () => void copyLink() });
-  }
-  const status = shareNote === null ? null : shareNote === "PDF_FAILED" ? (
-    <span data-report-share-line="">
-      {t(catalog, "v4.report.pdfFailed")}{" "}
-      <button type="button" className="link rp-plain" onClick={() => void savePdfNow()}>{t(catalog, "v4.common.retry")}</button>
-    </span>
-  ) : (
-    <span data-report-share-line="">
-      {t(catalog, shareNote === "MAKING" ? "v4.report.pdfMaking" : shareNote === "COPIED" ? "v4.report.linkCopied" : "v4.report.copyFailed")}
-    </span>
+  // Download PDF (`pdf`: the version shown is the newest finished one and its PDF can be made), Share and More.
+  const actsRow = (pdf: boolean) => (
+    <ReportActsRow acts={acts} pdf={pdf} ownPage readWho={() => readShareWho(target)} mapHref={mapHref} publicAddress={publicPageHref}
+      privateAddress={`${mapHref}/report`} catalog={catalog} />
   );
-  // The side column's first and last parts: the way back, then Share and Print with what a Share choice is doing.
   const back = (
     <ReportBack catalog={catalog} href={load.kind === "NOT_FOUND" ? null : mapHref} backKey={failed ? "v4.report.backToQuestion" : "v4.report.backToMap"} />
   );
-  const shareBlock = <ReportShare catalog={catalog} share={share} status={status} />;
   const steps = <ReportSteps catalog={catalog} mapHref={load.kind === "NOT_FOUND" ? null : mapHref} />;
 
   if (load.kind !== "SERVED" || map === null || ownQuestion === null) {
     return (
-      <ReportFrame catalog={catalog} back={back} share={shareBlock}>
+      <ReportFrame catalog={catalog} back={back}>
         <article className="rp-doc" id="page-content" tabIndex={-1} data-report-state="">
           {steps}
           <div className="rp-open">
@@ -806,7 +734,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
 
   if (!ready) {
     return (
-      <ReportFrame catalog={catalog} back={back} share={shareBlock}>
+      <ReportFrame catalog={catalog} back={back}>
         <article className="rp-doc" id="page-content" tabIndex={-1}>
           {steps}
           <div className="tray rp-open rp-loading" role="status" data-report-loading="">
@@ -847,7 +775,10 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       language={language}
       catalog={catalog}
       back={back}
-      share={shareBlock}
+      actsRow={actsRow}
+      take={pdfOffered ? (line) => <ReportTake acts={acts} line={line} catalog={catalog} /> : null}
+      // Before the first version is written: whether it will have a PDF (the route's own rule for the question's language).
+      pdfComing={reportSupportedForLocale(questionLocale(language, isLocale(locale) ? locale : "en"))}
       steps={steps}
       question={question}
       lead={(
@@ -873,13 +804,13 @@ function ReportBody({ id, locale, catalog }: Readonly<{
 export type TocItem = Readonly<{ id: string; label: string }>;
 
 /**
- * The page: the side column (the way back, where the reader is, the versions, Share and Print) and the document. Marked
+ * The page: the side column (the way back, where the reader is, the versions; Share and More until a finished version is shown) and the document. Marked
  * `data-rl-page` (a redesigned V4 page: the V4 wrapper's old colours step back, app/design/screens/20-lists-report.css).
  */
-export function ReportFrame({ catalog, back, share, contents = null, versions = null, children }: Readonly<{
+export function ReportFrame({ catalog, back, share = null, contents = null, versions = null, children }: Readonly<{
   catalog: MessageCatalog;
   back: ReactNode;
-  share: ReactNode;
+  share?: ReactNode;
   contents?: ReactNode;
   versions?: ReactNode;
   children: ReactNode;
@@ -1362,7 +1293,7 @@ function twoParts(text: string): readonly [string, string] {
  * to. No report yet: the cover says so, with "Write my report".
  */
 function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPublic, free, pdfRefused, mapHref, locale, language, catalog,
-  back, share, steps, question, lead, first, firstFolded, firstToc }: Readonly<{
+  back, actsRow, take, pdfComing, steps, question, lead, first, firstFolded, firstToc }: Readonly<{
   runId: string;
   investigation: Investigation;
   runningDig: string | null;
@@ -1379,7 +1310,11 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   language: string | null;
   catalog: MessageCatalog;
   back: ReactNode;
-  share: ReactNode;
+  /** Share and More, with Download PDF when asked: on a finished version's cover, else in the side column. */
+  actsRow: (pdf: boolean) => ReactNode;
+  /** The newest version's end: its PDF again; null when it has none. */
+  take: ((line: string) => ReactNode) | null;
+  pdfComing: boolean;
   steps: ReactNode;
   /** The h1's words: "Report:" for a screen reader, then the person's question. */
   question: ReactNode;
@@ -1389,6 +1324,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   firstFolded: boolean;
   firstToc: readonly TocItem[];
 }>) {
+  const phone = useReportPhone();
   const [chosen, setChosen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<PressNote | null>(null);
@@ -1543,7 +1479,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
     // LOADING never reaches here (the page holds its placeholder until the first read answers). report-f2: the versions could
     // not be read: the cover says so, with Try again, and keeps Write my report.
     return (
-      <ReportFrame catalog={catalog} back={back} share={share}>
+      <ReportFrame catalog={catalog} back={back} share={actsRow(false)}>
         <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
           {steps}
           {lead}
@@ -1602,7 +1538,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   if (read.versions.length === 0) {
     // No report yet (what a first visit sees after a first answer): the cover says so, with Write my report.
     return (
-      <ReportFrame catalog={catalog} back={back} share={share} contents={<ReportToc items={firstToc} label={contentsLabel} />}>
+      <ReportFrame catalog={catalog} back={back} share={actsRow(false)} contents={<ReportToc items={firstToc} label={contentsLabel} />}>
         <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
           {steps}
           {lead}
@@ -1659,6 +1595,8 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
           );
         })}
       </div>
+      {newest?.state === "WRITING" && current === null && pdfComing
+        ? <p className="sm t2 rp-soon" data-report-pdf-soon=""><I.download /><span>{t(catalog, "v4.report.pdfSoon")}</span></p> : null}
     </div>
   );
 
@@ -1704,7 +1642,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   const toc = finished === null ? firstToc : versionToc(finished, catalog);
 
   return (
-    <ReportFrame catalog={catalog} back={back} share={share} versions={versions}
+    <ReportFrame catalog={catalog} back={back} share={finished === null ? actsRow(false) : null} versions={phone && finished !== null ? null : versions}
       contents={<ReportToc items={toc} label={contentsLabel} />}>
       <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
         {steps}
@@ -1713,6 +1651,8 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
         {finished !== null ? (
           <ReportVersion key={finished.report_version} version={finished} isCurrent={finished.report_version === current} webNote={webNote}
             question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog}
+            versions={phone ? versions : null}
+            actions={actsRow(take !== null && finished.report_version === current)}
             // The totals are those of now, so only the current version carries them: an earlier one was written with fewer digs.
             totals={finished.report_version === current
               ? <V4RunTotals runId={runId} ready catalog={catalog} locale={locale} className="rp-totals" />
@@ -1722,6 +1662,9 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
                 {pdfRefused && current !== null
                   ? <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>
                   : null}
+                {take !== null && finished.report_version === current ? take(t(catalog, "v4.investigation.versionWrittenLine", {
+                  n: finished.report_version, date: formatDate(locale, finished.written_at, LONG_DATE)
+                })) : null}
                 {keep}
               </>
             )} />
@@ -2024,7 +1967,7 @@ function versionCounts(version: FinishedReportVersion): Readonly<{ counts: Trust
  * report-f13), the short answer large, how sure, the shades' words, Free's web line and the shortened line. Then the answer's
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
  */
-export function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after, totals = null, byline = null,
+export function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null, totals = null, byline = null,
   publicWords }: Readonly<{
   version: FinishedReportVersion;
   /** Under the version line: who wrote it (a public report names its writer only as a reference). */
@@ -2043,6 +1986,10 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
   locale: string;
   language: string | null;
   catalog: MessageCatalog;
+  /** What a reader does with this version, under its headline (ReportActsRow). */
+  actions: ReactNode;
+  /** On a phone, the versions, under the cover (elsewhere the side column has them). */
+  versions?: ReactNode;
   /** What follows the sources (the PDF line, Keep digging). */
   after: ReactNode;
 }>) {
@@ -2076,6 +2023,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
                 ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null}
               {totals}
             </div>
+            {actions}
             {footed ? (
               <div className="rp-covFoot">
                 {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
@@ -2091,6 +2039,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
             ) : null}
           </div>
         </section>
+        {versions}
         <section className="rp-row rp-ch" aria-labelledby="rp-whole-h" data-report-answer-text="">
           <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />
           <div className="rp-text">

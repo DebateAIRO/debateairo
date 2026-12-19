@@ -14,12 +14,12 @@ import { webPageTextRef } from "@debateai/db";
 import {
   WEB_READ_TOP_V2_CONTRACT_ID, WEB_TOP_COUNT_BY_MODE, webReadTopV2MaterialFields, type WebMode
 } from "@debateai/judgement";
-import { previewModelRow, previewThinkingStepOf, type ModelReplyFacts } from "@debateai/providers";
+import { previewModelRow, previewModelSeatable, previewThinkingStepOf, type ModelReplyFacts } from "@debateai/providers";
 import {
   WEB_TOP_READERS_THINKING, classifyWebReadTopReply, runWebTopReaders, webMaterialWithPageTexts, webTopReaderSeats,
   type WebTopPage, type WebTopReaderCall, type WebTopReaderCallInput, type WebTopReaderSeat, type WebVerbatimCheck
 } from "../../apps/runner/src/web-readers-top.js";
-import { WEB_TOP_READER_MODEL_ORDER } from "../../apps/runner/src/web-step.js";
+import { WEB_TOP_READER_MODEL_ORDER, isWebTopReaderCallSiteKey, webTopReaderCandidates } from "../../apps/runner/src/web-step.js";
 
 const STOP: ModelReplyFacts = { finishReason: "stop" };
 const seat = (maker: string, providerRef: string): WebTopReaderSeat => Object.freeze({ maker, providerRef });
@@ -438,8 +438,25 @@ describe("a failed reader is read again once by the next seat of another company
     expect(anthropicSpare.seen).toHaveLength(2);
   });
 
-  it("the runner's order: DeepSeek and Luna read, GLM is the other choice and the spare; no partner-served model is in it", () => {
-    expect(WEB_TOP_READER_MODEL_ORDER).toEqual(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash"]);
-    for (const model of WEB_TOP_READER_MODEL_ORDER) expect(previewModelRow(model)?.partnerServed).toBeUndefined();
+  it("the runner's order: DeepSeek and Luna at OpenAI read, GLM is the other choice and the spare; no model a new version may not seat is in it", () => {
+    expect(WEB_TOP_READER_MODEL_ORDER).toEqual(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "gpt-6-luna", "zai-org/GLM-5.3-Flash"]);
+    for (const model of WEB_TOP_READER_MODEL_ORDER) expect(previewModelSeatable(model), model).toBe(true);
+  });
+
+  it("Luna's place goes to OpenAI's row where its address is set; never NanoGPT's, but for a resumed run that NanoGPT's already answered", () => {
+    const member = (model: string, providerRef: string) => ({ model, providerRef });
+    const deepseek = member("deepseek-ai/DeepSeek-V4.1-Flash-1017", "preview:deepseek-v4-1-flash-1017");
+    const glm = member("zai-org/GLM-5.3-Flash", "preview:fixture-a");
+    const openai = member("gpt-6-luna", "preview:gpt-6-luna-openai");
+    const nanogpt = member("openai/gpt-6-luna", "preview:gpt-6-luna-nanogpt");
+    expect(webTopReaderCandidates([nanogpt, glm, openai, deepseek])).toEqual([deepseek, openai, glm]);
+    // No OpenAI address: the readers go without Luna, as they did without NanoGPT's.
+    expect(webTopReaderCandidates([nanogpt, glm, deepseek])).toEqual([deepseek, glm]);
+    // A copy resumed after the upload whose record holds an answer of NanoGPT's Luna keeps it in Luna's place, so its answers are handed back.
+    expect(webTopReaderCandidates([nanogpt, glm, openai, deepseek], [nanogpt.providerRef])).toEqual([deepseek, nanogpt, glm]);
+    // Only while the server still has NanoGPT's address; without it, OpenAI's Luna reads the place again.
+    expect(webTopReaderCandidates([glm, openai, deepseek], [nanogpt.providerRef])).toEqual([deepseek, openai, glm]);
+    expect([isWebTopReaderCallSiteKey("WEB:read-top:0:2"), isWebTopReaderCallSiteKey("WEB:read-top:1:3:seat:runnerUp"),
+      isWebTopReaderCallSiteKey("WEB:read1:0")]).toEqual([true, true, false]);
   });
 });

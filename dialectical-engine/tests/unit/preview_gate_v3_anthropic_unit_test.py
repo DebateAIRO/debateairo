@@ -194,6 +194,7 @@ class GateUnitTests(unittest.TestCase):
             'google': (GOOGLE_PRIVATE, '/etc/debateai-v3-preview/provider-google-go-v1.json'),
             'bedrock': ('/var/lib/debateai-v3-preview/provider-bedrock-authority-v1', '/etc/debateai-v3-preview/provider-bedrock-go-v1.json'),
             'nanogpt': ('/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1', '/etc/debateai-v3-preview/provider-nanogpt-go-v1.json'),
+            'openai': ('/var/lib/debateai-v3-preview/provider-openai-authority-v1', '/etc/debateai-v3-preview/provider-openai-go-v1.json'),
         'team-v2': ('/var/lib/debateai-v3-preview/provider-team-authority-v2', '/etc/debateai-v3-preview/provider-team-go-v2.json'),
         }
         units = sorted(SYSTEMD.glob('*.service'))

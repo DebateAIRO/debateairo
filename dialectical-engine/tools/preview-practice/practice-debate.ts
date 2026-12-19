@@ -251,7 +251,7 @@ export type PracticeDebateResult = Readonly<{
   lengthByModelAndStep?: readonly PracticeLengthRow[];
   failedCalls: number;
   refusedCalls: number;
-  /** Each gate the practice forwarded: DeepInfra's and Anthropic's, and NanoGPT's when the line-up seats an AI there. */
+  /** Each gate the practice forwarded: DeepInfra's and Anthropic's, and NanoGPT's or OpenAI's when the line-up seats an AI there. */
   remaining: Readonly<Partial<Record<PracticeGateName, Readonly<{ before: PreviewGateRemaining | null; after: PreviewGateRemaining | null }>>>>;
   seconds: Readonly<{ admission: number; debate: number }>;
   /** Parallel AI calls: the setting the runner ran with and how many calls really went at once (practice-parallel.ts). */
@@ -803,7 +803,7 @@ export async function runPracticeDebate(input: Readonly<{
 }>): Promise<PracticeDebateResult> {
   const progress = input.progress ?? (() => undefined);
   const remainingPorts = practiceRemainingPorts(input.settings, input.sockets);
-  // Every gate the practice forwards: DeepInfra's and Anthropic's, and NanoGPT's when the line-up seats an AI there.
+  // Every gate the practice forwards: DeepInfra's and Anthropic's, and NanoGPT's or OpenAI's when the line-up seats an AI there.
   const gates = practiceSocketGates(input.sockets);
   const remaining: Partial<Record<PracticeGateName, { before: PreviewGateRemaining | null; after: PreviewGateRemaining | null }>> = {};
   for (const gate of gates) remaining[gate] = { before: await readRemaining(remainingPorts[gate]!), after: null };

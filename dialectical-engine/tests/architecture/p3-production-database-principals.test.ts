@@ -2516,6 +2516,13 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0272_private_copy_dig_check.sql",
   "grants": ["EXECUTE ON FUNCTION held_copy.check_dig(uuid,uuid,uuid,uuid,text)"]
+},
+// 0274: when a running debate is usually ready: the person's own read of their debate's kind and its first AI call, on the API's request
+// login inside the person's own request, as 0261's person read.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0274_run_ready_by.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4388,6 +4395,28 @@ it("discloses exactly 0272's grant and takes none back: the private copy's dig c
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
   expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION held_copy.check_dig(uuid,uuid,uuid,uuid,text) TO debateai_billing_runtime;"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("0273 grants nothing and takes nothing back: CREATE OR REPLACE keeps the gate re-open door's owner and grants", async () => {
+  const SOURCE = "migrations/0273_gate_reopen_openai.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  expect([...sql.matchAll(/^(?:GRANT|REVOKE|ALTER) [^\n]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SOURCE)).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0274's grants and takes none back: the person's own ready-kind read to the API's request login alone", async () => {
+  const SOURCE = "migrations/0274_run_ready_by.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid) TO debateai_billing_runtime;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

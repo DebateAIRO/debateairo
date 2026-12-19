@@ -70,6 +70,24 @@ export async function readPublicStage(runId: string, client: Pick<ContractClient
   }
 }
 
+/** Who can see a debate now, for the report's Share. UNKNOWN is never drawn as private: a person must not be told "only you" on a guess. */
+export type ShareWho =
+  | Readonly<{ kind: "PUBLIC"; publicRef: string }>
+  /** `mayPublish`: the server offers "Make public" on it. `stage`: it will be public, or is being checked. */
+  | Readonly<{ kind: "PRIVATE"; mayPublish: boolean; stage: PublicStage | null }>
+  | Readonly<{ kind: "UNKNOWN" }>;
+
+export async function readShareWho(runId: string, client: Pick<ContractClient, "readRunVisibility"> = contractClient): Promise<ShareWho> {
+  try {
+    const read = await Promise.resolve().then(() => client.readRunVisibility(runId));
+    const stage = publicStageOf(read);
+    if (stage?.kind === "PUBLIC") return { kind: "PUBLIC", publicRef: stage.publicRef };
+    return read.state === "PRIVATE" ? { kind: "PRIVATE", mayPublish: read.may_publish === true, stage } : { kind: "UNKNOWN" };
+  } catch {
+    return { kind: "UNKNOWN" };
+  }
+}
+
 /**
  * The stage of `runId` (null: none to show; undefined: its first read has not answered yet), read when the debate on screen changes
  * and when `readAgain` changes (the answer settled), then every PUBLIC_STAGE_REREAD_MS while it may still change and the page is visible.

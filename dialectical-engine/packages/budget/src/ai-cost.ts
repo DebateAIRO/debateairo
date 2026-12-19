@@ -127,7 +127,8 @@ const UNANSWERED_SOURCES: ReadonlySet<string> = new Set(["RUN_UNANSWERED", "STOR
 export const AI_COST_GATE_VENDORS: Readonly<Record<string, string>> = Object.freeze({
   deepinfra: "DeepInfra",
   anthropic: "Anthropic",
-  nanogpt: "NanoGPT"
+  nanogpt: "NanoGPT",
+  openai: "OpenAI"
 });
 /** Web searches go through the Perplexity gate and are billed by Perplexity. */
 export const AI_COST_SEARCH_VENDOR = "Perplexity" as const;

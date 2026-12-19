@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+/**
+ * UX review finding 24, design C at the foot of every page (components/v4/V4RunDock.tsx): while a person's own debate runs, the bar
+ * at the foot of the page they are on counts its paths, draws the meter and says when it is usually ready; a tap opens it; when it
+ * is over it says "Your answer is ready" until pressed or closed. On the debate's own page it is solid and the page's own note says
+ * the ending. Digs keep their own notes. Every run and question is made up.
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setPathname } from "next/navigation";
+import type { RunProjection } from "@debateai/contract";
+import { V4RunDock } from "../../apps/ui/components/v4/V4RunDock.js";
+
+const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
+const RUN = "55555555-5555-4555-8555-555555550024";
+const DIG = "55555555-5555-4555-8555-555555550025";
+const QUESTION = "Should the library open on Sundays?";
+const READY_BY = new Date(2026, 11, 14, 14, 38);
+
+const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[] }));
+vi.mock("@/lib/contractClient", async (original) => ({
+  ...(await original<typeof import("../../apps/ui/lib/contractClient.js")>()),
+  contractClient: {
+    readAnswerIndex: async () => ({ items: [], limit: 12, offset: 0, total: 2, open_runs: [
+      { run_ref: DIG, question_line: "Dig: why Sundays?", state: "RUNNING", terminal_reason: null, created_at_sequence: 9, dug_from: RUN },
+      { run_ref: RUN, question_line: QUESTION, state: "RUNNING", terminal_reason: null, created_at_sequence: 8, dug_from: null }
+    ] }),
+    readRun: async (id: string) => {
+      server.reads.push(id);
+      return server.run;
+    }
+  }
+}));
+
+class ResizeObserverStub {
+  observe(): void {}
+  disconnect(): void {}
+}
+
+function running(state: RunProjection["state"] = "RUNNING"): RunProjection {
+  const paths = [["ARGUED", null], ["LOOKING", "ARGUING"], ["LOOKING", "CHECKING"]] as const;
+  return {
+    run_ref: RUN, question_line: QUESTION, state, terminal_reason: null, hold_until: null,
+    branches: { source: "MENU", width: 3, more: [], also_raised: [], main_trust: null, carry_on_to_report: false,
+      paths: paths.map(([branch], index) => ({ path_id: `b${String(index + 1)}`, order: index + 1, title: "A path", question: "A path?",
+        author: "AI", viewpoints: [], state: branch, root_node_id: null, outcome: null })) },
+    path_progress: paths.map(([, step], index) => ({ path_id: `b${String(index + 1)}`, step, points: [], findings: [] })),
+    ...(state === "RUNNING" ? { ready_by: READY_BY.toISOString() } : {})
+  } as unknown as RunProjection;
+}
+
+let host: HTMLDivElement;
+let root: Root;
+async function flush(ms = 0): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+async function mount(pathname: string): Promise<void> {
+  setPathname(pathname);
+  host = document.createElement("div");
+  host.className = "appShell";
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root.render(<V4RunDock catalog={EN} locale="en" />);
+  });
+  await flush();
+  await flush();
+}
+const dock = () => host.querySelector<HTMLElement>("[data-run-dock]");
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers({ now: new Date(2026, 11, 14, 14, 33) });
+  vi.stubGlobal("ResizeObserver", ResizeObserverStub);
+  server.run = running();
+  server.reads = [];
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  document.documentElement.style.removeProperty("--run-dock-room");
+});
+
+describe("the bar at the foot of every page", () => {
+  it("on another page: one line for the person's own debate, the opened band with its question and a way to it; digs are not shown", async () => {
+    await mount("/debates");
+    const line = dock()?.querySelector(".rdSlim .rdLine");
+    expect(line?.textContent).toContain("1 of 3 paths ready");
+    expect(line?.textContent).toContain("Usually ready by 14:38");
+    const full = dock()!.querySelector(".rdFull")!;
+    expect(full.querySelector(".rdQ")?.textContent).toBe(QUESTION);
+    expect(full.querySelector<HTMLAnchorElement>("a.link")?.getAttribute("href")).toBe(`/debates/${RUN}`);
+    expect(full.querySelector("[role=img]")?.getAttribute("aria-label")).toBe("1 of 3 paths ready. Still working: Arguing for and against, Checking each point");
+    expect(dock()!.querySelector("[role=group]")?.getAttribute("aria-label")).toBe("Your debate: 1 of 3 paths ready");
+    expect(server.reads).toEqual([RUN]);
+    expect(dock()!.querySelectorAll(".rdRow")).toHaveLength(1);
+  });
+
+  it("a tap opens it and Escape closes it", async () => {
+    await mount("/debates");
+    const group = dock()!.querySelector<HTMLElement>(".rdRun")!;
+    await act(async () => group.click());
+    expect(group.classList.contains("open")).toBe(true);
+    await act(async () => group.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(group.classList.contains("open")).toBe(false);
+  });
+
+  it("when it is over: solid by itself, \"Your answer is ready\", until Read your answer or close", async () => {
+    await mount("/debates");
+    server.run = running("SETTLED");
+    await flush(10_000);
+    const done = dock()?.querySelector("[data-run-dock-ended=READY]");
+    expect(done?.textContent).toContain("Your answer is ready");
+    expect(done?.textContent).toContain(`Finished 14:33 · ${QUESTION}`);
+    expect(done?.querySelector("a.btn")?.getAttribute("href")).toBe(`/debates/${RUN}`);
+    expect(dock()!.querySelector(".rdRun")).toBeNull();
+    await act(async () => done!.querySelector<HTMLButtonElement>("button.rdX")!.click());
+    expect(dock()).toBeNull();
+  });
+
+  it("on the debate's own page: solid, without its question or a way to itself, and the page says the ending", async () => {
+    await mount(`/debates/${RUN}`);
+    const group = dock()!.querySelector(".rdRun")!;
+    expect(group.classList.contains("own")).toBe(true);
+    expect(group.querySelector(".rdQ")).toBeNull();
+    expect(group.querySelector("a.link")).toBeNull();
+    server.run = running("SETTLED");
+    await flush(10_000);
+    expect(dock()).toBeNull();
+  });
+
+  it("nothing running: no bar, and no room kept", async () => {
+    server.run = running("SETTLED");
+    await mount("/debates");
+    expect(dock()).toBeNull();
+    expect(document.documentElement.style.getPropertyValue("--run-dock-room")).toBe("");
+  });
+
+  it("covers nothing a page pins to the window's foot: the start bar, the phone's map bar, the map panel's tray and dig block sit above it", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/96-run-dock.css"), "utf8");
+    for (const rule of [
+      ".appShell:has(> .runDock) :is(.ap-start,.mp-sStackPhone){bottom:var(--run-dock-room,0px)}",
+      ".appShell:has(> .runDock) .m4DebPanelCol > .mp-pTray.m4DebTrayDock{bottom:var(--run-dock-room,0px)}",
+      ".appShell:has(> .runDock) .mp-pBody > .mp-pFoot.m4PanelDig{bottom:calc(var(--v4-dock-room,0px) + var(--run-dock-room,0px))}",
+      ".appShell:has(> .runDock):has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget{bottom:calc(16px + var(--v4-stack-room,0px) + var(--run-dock-room,0px))}"
+    ]) expect(css, rule).toContain(rule);
+    // A phone has no room for the tall start bar and this one together.
+    expect(css).toMatch(/@media \(max-width:640px\)\{\s*\.appShell:has\(> \.runDock\) \.ap-start\{position:static\}/u);
+    // A control the keyboard reaches is scrolled clear of the bar and of what sits above it (WCAG 2.4.11).
+    expect(css).toMatch(/html:has\(\.appShell > \.runDock\)[^{]*\{scroll-padding-block-end:calc\(var\(--run-dock-room,0px\) \+ max\(/u);
+  });
+});

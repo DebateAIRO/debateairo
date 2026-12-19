@@ -354,37 +354,32 @@ describe("the answers live in the question box (read-d3, chat-one-place-for-answ
   });
 });
 
-describe("tick two to combine them (Design Document v2, 16b)", () => {
-  it("the title's hint; two ticked put '2 picked' with Combine and Keep apart in the foot, above Start; Combine asks for one question", async () => {
+describe("press the ones that belong together (UX review finding 21, the pile)", () => {
+  it("the title's hint; pressed paths land in the card's pile, whose Join asks for one question; the foot keeps Start alone", async () => {
     await toStepTwo();
     await toReady();
-    expect(host!.querySelector(".a4StartCardHint")?.textContent).toBe("5 paths, most important first, tick two to combine them");
+    expect(host!.querySelector(".a4StartCardHint")?.textContent).toBe("5 paths, most important first, press the ones that belong together");
     const tick = (n: number): HTMLInputElement => rows()[n - 1]!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    const line = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4StartBar .a4StartCombineBar");
+    const pile = (): HTMLElement => host!.querySelector<HTMLElement>(".a4StartCard .a4StartPile")!;
+    const join = (): HTMLButtonElement | null => pile().querySelector<HTMLButtonElement>(".a4StartPileJoin");
     expect(rows().every((row) => row.querySelector('input[type="checkbox"]') !== null)).toBe(true);
-    expect(line()).toBeNull();
-    // One ticked is only a tick, as the design draws it: no line until a second is ticked.
+    expect(pile().textContent).toBe("Nothing picked yet. Press a path to put it here.");
     await click(tick(1));
-    expect(line()).toBeNull();
+    expect(pile().textContent).toContain("Press one more.");
+    expect(join()).toBeNull();
     await click(tick(2));
-    // This room's made-up shares: five paths about 12%, four about 10%.
-    expect(line()!.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked Combining frees 1 path (about 2% of today).");
-    expect(line()!.compareDocumentPosition(startButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Keep apart: nothing asked, nothing ticked, five rows.
-    await click(buttonNamed("Keep apart", line()!)!);
-    expect(line()).toBeNull();
-    expect(rows().filter((row) => row.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked)).toEqual([]);
-    expect(rows()).toHaveLength(5);
+    // This room's made-up shares: five paths about 12%, four about 10%; the page hands the pile the share after joining.
+    expect(pile().querySelector(".a4StartPileFrees")?.textContent).toBe("Combining frees 1 path (about 2% of today).");
+    // No combine line in the foot for these picks.
+    expect(host!.querySelector(".a4StartBar .a4StartCombineBar")).toBeNull();
     expect(server.combines).toHaveLength(0);
-    // Combine: one row being written, one combine asked, the ticks gone.
-    await click(tick(1));
-    await click(tick(2));
-    await click(buttonNamed("Combine", line()!)!);
+    // Join: one row being written, one combine asked, the picks gone.
+    await click(join()!);
     expect(rows()).toHaveLength(4);
     expect(server.combines).toHaveLength(1);
-    expect(line()).toBeNull();
     expect(rows().filter((row) => row.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked)).toEqual([]);
-    expect(host!.querySelector(".a4StartCardHint")?.textContent).toBe("4 paths, most important first, tick two to combine them");
+    expect(pile().textContent).toBe("Nothing picked yet. Press a path to put it here.");
+    expect(host!.querySelector(".a4StartCardHint")?.textContent).toBe("4 paths, most important first, press the ones that belong together");
     expect(document.activeElement).toBe(rows()[0]!.querySelector(".a4StartRowButton"));
   });
 });

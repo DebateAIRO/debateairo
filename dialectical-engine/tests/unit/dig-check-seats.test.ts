@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PREVIEW_MODEL_ROWS, previewThinkingLevelFor, previewThinkingStepOf } from "@debateai/providers";
 import { PublicDigCheckReplySchema, digCheckCallKindOf, framedPublicDigCheck, parseStructuredArtifact, replyIsThisCalls, digCheckCallValue } from "@debateai/judgement";
 import { CONTENT_CHECK_GATE_MODEL } from "../../apps/api/src/publication-check/gate-transport.js";
-import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, digCheckMakerOrder, digCheckReaderFirst, digOfferWritersOf, keptPartAnswerOf } from "../../apps/runner/src/public-contribution.js";
+import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_EARLIER_MODEL, DIG_CHECK_OFFER_READER_MODEL, digCheckMakerOrder, digCheckOfferByOf, digCheckReaderFirst, digOfferWritersOf, keptPartAnswerOf } from "../../apps/runner/src/public-contribution.js";
 import { PATH_REWRITE_CHECKER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 
 /**
@@ -77,6 +77,16 @@ describe("the one check's first AIs", () => {
     expect(refs(digCheckMakerOrder({ readerFirst: true, checker, offerReader: null, primary: glm, backups: [deepseek] }))).toEqual(["ref-haiku", "ref-glm", "ref-deepseek"]);
     expect(refs(digCheckMakerOrder({ readerFirst: false, checker: null, offerReader: reader, primary: glm, backups: [] }))).toEqual(["ref-luna", "ref-glm"]);
     expect(refs(digCheckMakerOrder({ readerFirst: false, checker: null, offerReader: null, primary: glm, backups: [deepseek] }))).toEqual(["ref-glm", "ref-deepseek"]);
+  });
+
+  it("the reader is GPT-6 Luna at OpenAI; an offer NanoGPT's Luna wrote counts as the reader's, so Luna never reads its own model's offer first", () => {
+    expect([DIG_CHECK_OFFER_READER_MODEL, DIG_CHECK_OFFER_READER_EARLIER_MODEL]).toEqual(["gpt-6-luna", "openai/gpt-6-luna"]);
+    const seats = { checker: "preview:claude-haiku-5-5", offerReader: "preview:gpt-6-luna-openai" };
+    expect([digCheckOfferByOf(null, seats), digCheckOfferByOf("", seats), digCheckOfferByOf(seats.checker, seats),
+      digCheckOfferByOf(seats.offerReader, seats), digCheckOfferByOf("preview:gpt-6-luna-nanogpt", seats),
+      digCheckOfferByOf("preview:fixture-a", seats)]).toEqual([null, "UNKNOWN", "CHECKER", "READER", "READER", "OTHER"]);
+    // With no reader address (no OpenAI gate yet), NanoGPT's Luna's offer is still its model's.
+    expect(digCheckOfferByOf("preview:gpt-6-luna-nanogpt", { checker: seats.checker, offerReader: null })).toBe("READER");
   });
 
   it("every call of the check, first AI and backups, thinks at high on both AIs", () => {

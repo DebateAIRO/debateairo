@@ -505,7 +505,9 @@ describe("each send is paid and admitted", () => {
     expect(roomyClosing.store.records[0]).toMatchObject({ outcome: "READY", storyOutcome: "FAILED" });
     expect(roomyClosing.logged.filter((entry) => entry.event === "INVESTIGATION_REPORT_CEILING").map((entry) => entry.detail))
       .toEqual([expect.objectContaining({ callSiteKey: "INVESTIGATION_REPORT:STORY:1", spentMicros: writer + firstSend + secondSend,
-        reason: "REAL_SPEND_REACHED" })]);
+        reason: "REAL_SPEND_REACHED" }),
+      // The PDF's graphics, asked last, find the reserve spent too: none is drawn.
+      expect.objectContaining({ callSiteKey: "INVESTIGATION_REPORT:GRAPHIC:1", reason: "REAL_SPEND_REACHED" })]);
     // The writer's answer and the check's first send spend the whole reserve: the second send is refused.
     const reserve = writer + firstSend;
     const tight = glmHarness([{ content: VERDICT_REFUSED }, { content: "{\"satisfied\": true}" }]);

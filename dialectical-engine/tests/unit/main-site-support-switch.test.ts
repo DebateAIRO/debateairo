@@ -7,7 +7,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SUPPORT_API_READ_ON, SUPPORT_API_READ_STATEMENTS, SUPPORT_STATUS_SQL } from '../../deploy/preview-auth-dev/v1/support-switch.js';
+import {
+  planSupportSwitch, publicationSql, SUPPORT_API_READ_ON, SUPPORT_API_READ_STATEMENTS, SUPPORT_STATUS_SQL
+} from '../../deploy/preview-auth-dev/v1/support-switch.js';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const runbook = readFileSync(resolve(ROOT, 'deploy/preview-auth-dev/v1/MAIN-SITE.md'), 'utf8');
@@ -173,5 +175,18 @@ describe('SUPPORTOFF: the help chat\'s own brake', () => {
     expect(result.last).toBe('SUPPORTOFF_DONE');
     expect(result.all).toContain('the help chat was never set up on this server: it is off already; nothing changed');
     expect(result.published).toBeNull();
+  });
+});
+
+describe('the publication SQL quotes any text whole', () => {
+  it.each(['plain', 'x$', 'ends in $v', 'holds $v$ and ends in $vv', "$v$::text); SELECT 1; --"])('%s', (text) => {
+    const { publication } = planSupportSwitch('on', null, '4', '00000000-0000-4000-8000-000000000001');
+    const sql = publicationSql({ ...publication!, sourceRef: text });
+    // As PostgreSQL reads a dollar-quoted literal: it closes at the FIRST repeat of its opening tag.
+    const argument = sql.slice(sql.lastIndexOf('::jsonb, ') + '::jsonb, '.length);
+    const tag = /^\$v+\$/u.exec(argument)![0];
+    const end = argument.indexOf(tag, tag.length);
+    expect(argument.slice(tag.length, end)).toBe(text);
+    expect(argument.slice(end + tag.length)).toBe('::text);\nCOMMIT;\n');
   });
 });

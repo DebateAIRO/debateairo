@@ -484,7 +484,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "När vi ändrar denna policy publicerar vi den nya versionen med en sammanfattning av vad som har ändrats och ett nytt ikraftträdandedatum, och vi behåller tidigare versioner på dezbatere.ro/privacy/versions. Om en ändring lägger till ett nytt ändamål informerar vi dig via e-post och i produkten innan den nya behandlingen börjar och ger dig tid att invända. En ändring av AI-leverantörer är annorlunda: vi kan lägga till, byta ut eller ta bort en AI-leverantör för ett ändamål som denna policy redan beskriver (avsnitt 5) utan att informera dig i förväg. En sådan ändring träder i kraft den dag registret över AI-leverantörer på dezbatere.ro/providers visar den, och registret sparar datumet för varje ändring. En ny typ av mottagare som denna policy inte beskriver meddelas på samma sätt som ett nytt ändamål. Om ett nytt ändamål är beroende av ditt samtycke — exempelvis om vi någon gång skulle vilja använda innehåll för att förbättra modeller — ber vi separat och specifikt om det samtycket; vi behandlar aldrig godkännande av uppdaterade villkor som samtycke till ny behandling. Vid förtydliganden som inte ändrar något i det vi gör publicerar vi helt enkelt den nya versionen." },
-      { kind: "p", text: "Denna policy uppdaterades senast den 7 december 2026." }
+      { kind: "p", text: "Denna policy uppdaterades senast den 16 december 2026." }
     ]
   },
   {
@@ -549,8 +549,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "38a50109140f266760e4b04a9aa5fe148f4b243cff93125c3d8d8a6513ca7481",
-  eyebrow: "INTEGRITETSPOLICY · v1.0 · GÄLLER FRÅN 7 DECEMBER 2026",
+  sha256: "eac1e15fdd8014fb9264feac3ac65502767e20fbdd8848a9e994b8d548dae16b",
+  eyebrow: "INTEGRITETSPOLICY · v1.0 · GÄLLER FRÅN 16 DECEMBER 2026",
   title: "Vad vi lagrar och varför",
   lede: "Dina rättigheter och våra skyldigheter enligt GDPR (EU) 2016/679, på ett lättbegripligt språk. Fjorton avsnitt och bilaga B — rulla till slutet.",
   endMarker: "SLUT PÅ POLICYN · GDPR (EU) 2016/679 · v1.0",

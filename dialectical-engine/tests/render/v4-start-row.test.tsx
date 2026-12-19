@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { StartStepRoomSchema, type StartStepRoom } from "../../packages/contract/src/index.js";
 
 import { startCombineFrees, V4StartCombineBar } from "../../apps/ui/components/v4/V4StartCombineBar.js";
+import { V4StartPile } from "../../apps/ui/components/v4/V4StartPile.js";
 import { V4StartList, type StartPlanProps } from "../../apps/ui/components/v4/V4StartRow.js";
 import { startShareChange } from "../../apps/ui/lib/v4/money.js";
 import {
@@ -26,6 +27,11 @@ import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
  * picks the path, the combine line says what combining frees (the true share after it, owner answer Q7), and the next row
  * pressed is combined with it. A path holds any number of viewpoints and at most four of the person's own points (owner
  * answer "Four per path" A, 5 Nov; Task 92c). On a phone the title takes the whole row and Rewrite lives only in ⋯.
+ * UX review finding 21, "the thread and the pile" (owner, 16 Dec 2026), replaces 16b's two ticks on the choosing card: one
+ * press anywhere on a row picks it (the hidden box stays, the number is its knot on a rail), a thread runs from the first
+ * picked row into the pile under the list, and the pile's one button joins every picked path at once. "Combine with…", the
+ * chips always shown and the row's Rewrite button stay a dig's (tested here on a dig's rows); on the choosing card the chips
+ * fold under "N viewpoints" and Rewrite lives in ⋯.
  * The plan is the real path plan model; only the hook around it is stood in by a small holder. Shares are made up: Plus
  * [6, 9, 12, 15, 18, 21, 24] for 1..7 paths, as Task 69's test has them.
  */
@@ -91,6 +97,9 @@ function stubMotion(): void {
   });
 }
 
+/** A dig's rows (no `ticks`): no pile, "Combine with…" in ⋯, the chips always shown and the Rewrite button on the row. */
+const mountDig = (initial: PathPlan = pathPlanFromMenu(NUCLEAR_MENU, 5, false), narrow = false): Promise<HTMLDivElement> => mount(initial, narrow, false);
+
 async function mount(initial: PathPlan = pathPlanFromMenu(NUCLEAR_MENU, 5, false), narrow = false, ticks = true): Promise<HTMLDivElement> {
   stubMotion();
   latest = initial;
@@ -139,6 +148,16 @@ const label = (element: Element): string => element.getAttribute("aria-label") ?
 const pageButtons = (name: string, within: ParentNode = host!): HTMLButtonElement[] =>
   [...within.querySelectorAll<HTMLButtonElement>("button")].filter((one) => one.closest('[role="menu"]') === null && one.textContent?.trim() === name);
 const combineBar = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4StartCombineBar");
+/** Finding 21: the pile under the choosing card's rows, its strips (number and title, in the order pressed) and its button. */
+const pile = (): HTMLElement => host!.querySelector<HTMLElement>(".a4StartPile")!;
+const strips = (): string[] => [...pile().querySelectorAll(".a4StartPileStrip")].map((one) => [...one.children].map((part) => part.textContent).join(" "));
+const joinButton = (): HTMLButtonElement | null => pile().querySelector<HTMLButtonElement>(".a4StartPileJoin");
+const threaded = (): number[] => rows().flatMap((one, at) => one.classList.contains("a4StartRow--threaded") ? [at + 1] : []);
+/** Finding 21: "N viewpoints" at a row's end folds and unfolds its chips. */
+const viewpoints = (n: number): HTMLButtonElement => row(n).querySelector<HTMLButtonElement>(".a4StartRowViewpoints")!;
+const unfold = async (n: number): Promise<void> => {
+  if (viewpoints(n).getAttribute("aria-expanded") !== "true") await press(viewpoints(n));
+};
 /** Every tick box on the page (a native one, or anything with its role), and one row's. */
 const boxes = (): HTMLInputElement[] => [...host!.querySelectorAll<HTMLInputElement>('[role="checkbox"], input[type="checkbox"]')];
 const box = (n: number): HTMLInputElement => row(n).querySelector<HTMLInputElement>('input[type="checkbox"]')!;
@@ -177,6 +196,10 @@ describe("clean rows: a tick box, number, words, chips and tag", () => {
     const third = row(3);
     expect(third.querySelector(".a4StartRowTitle")?.textContent).toBe("Security and weapons risks");
     expect(third.querySelector(".a4StartRowQuestion")?.textContent).toBe("Do imports and weapons risks make new plants less safe for Romania?");
+    // Finding 21: the chips fold under "2 viewpoints" at the row's end.
+    expect(third.textContent).not.toContain("viewpoints together");
+    expect(viewpoints(3).textContent).toBe("2 viewpoints");
+    await unfold(3);
     expect(third.textContent).toContain("2 viewpoints together:");
     expect(chips(3).map((chip) => chip.textContent?.trim())).toEqual(["Imports of fuel and minerals", "Weapons spread and sabotage"]);
     // The redesign (10-ask.js): the tag is a chip and Split a link beside it, with no middle dot between them.
@@ -223,6 +246,7 @@ describe("keyboard and screen reader", () => {
     await mount();
     expect(label(rowButton(3))).toBe("Path 3 of 5, Security and weapons risks, 2 viewpoints, not selected");
     expect(label(rowButton(1))).toBe("Path 1 of 5, Whole-system costs, 1 viewpoint, not selected");
+    await unfold(3);
     expect(chips(3).map(label)).toEqual([
       "Viewpoint 1 of 2 in path 3, Imports of fuel and minerals, not selected",
       "Viewpoint 2 of 2 in path 3, Weapons spread and sabotage, not selected"
@@ -268,22 +292,23 @@ describe("keyboard and screen reader", () => {
     expect(document.activeElement).toBe(rowButton(3));
   });
 
-  it("Enter opens ⋯ with Rewrite · Combine with… · Split apart · Move up · Move down · Remove; Escape brings focus back", async () => {
+  it("Enter opens ⋯ with Rewrite · Split apart · Move up · Move down · Remove (a dig's adds Combine with…); Escape brings focus back", async () => {
     await mount();
     await openMenu(3);
-    expect(menuItems()).toEqual(["Rewrite", "Combine with…", "Split apart", "Move up", "Move down", "Remove"]);
+    // Finding 21: on the choosing card a press picks and the pile joins, so "Combine with…" is a dig's only.
+    expect(menuItems()).toEqual(["Rewrite", "Split apart", "Move up", "Move down", "Remove"]);
     expect(label(menu()!)).toBe("More for path 3");
     expect(rowButton(3).getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(menuItem("Rewrite"));
     await keyDown(menuItem("Rewrite"), "ArrowDown");
-    expect(document.activeElement).toBe(menuItem("Combine with…"));
-    await keyDown(menuItem("Combine with…"), "Escape");
+    expect(document.activeElement).toBe(menuItem("Split apart"));
+    await keyDown(menuItem("Split apart"), "Escape");
     expect(menu()).toBeNull();
     expect(document.activeElement).toBe(rowButton(3));
     expect(actions).toEqual([]);
     // One viewpoint: no Split apart. The first path cannot move up.
     await openMenu(1);
-    expect(menuItems()).toEqual(["Rewrite", "Combine with…", "Move up", "Move down", "Remove"]);
+    expect(menuItems()).toEqual(["Rewrite", "Move up", "Move down", "Remove"]);
     expect(menuItem("Move up").getAttribute("aria-disabled")).toBe("true");
     await keyDown(menu()!, "Escape");
     expect(document.activeElement).toBe(rowButton(1));
@@ -297,6 +322,12 @@ describe("keyboard and screen reader", () => {
     expect(label(menu()!)).toBe("More for path 2");
     await press(rowButton(2));
     expect(menu()).toBeNull();
+    // A dig's ⋯ has "Combine with…" after Rewrite.
+    act(() => root?.unmount());
+    host?.remove();
+    await mountDig();
+    await openMenu(3);
+    expect(menuItems()).toEqual(["Rewrite", "Combine with…", "Split apart", "Move up", "Move down", "Remove"]);
   });
 
   it("Move down, Move up, Remove and Split apart from ⋯; focus follows the path", async () => {
@@ -337,7 +368,7 @@ describe("keyboard and screen reader", () => {
 
 describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
   it("picks the path, says what combining frees, and the next row pressed is combined with it", async () => {
-    await mount();
+    await mountDig();
     expect(combineBar()).toBeNull();
     await openMenu(1);
     await press(menuItem("Combine with…"));
@@ -352,8 +383,6 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
     expect(combineBar()!.querySelector(".a4ShareChange")?.textContent).toBe("−3%");
     expect(text()).not.toMatch(/stays/iu);
     expect(text()).not.toMatch(/allowance/iu);
-    // The picked path's box is the one ticked: the boxes and "Combine with…" are one selection.
-    expect(ticked()).toEqual([1]);
     actions = [];
     await focus(rowButton(2));
     await keyDown(rowButton(2), "Enter");
@@ -364,13 +393,12 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
     expect(row(1).textContent).toContain("Writing one question that covers them…");
     expect(row(1).textContent).toContain("2 viewpoints together:");
     expect(combineBar()).toBeNull();
-    expect(ticked()).toEqual([]);
     expect(document.activeElement).toBe(rowButton(1));
     expect(onRefusal).not.toHaveBeenCalled();
   });
 
   it("a tap anywhere on another row combines too", async () => {
-    await mount();
+    await mountDig();
     await openMenu(4);
     await press(menuItem("Combine with…"));
     actions = [];
@@ -380,7 +408,7 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
   });
 
   it("Escape in that mode combines nothing, empties the selection and puts focus on the first row", async () => {
-    await mount();
+    await mountDig();
     await openMenu(3);
     await press(menuItem("Combine with…"));
     expect(latest!.selected).toEqual(["kp03"]);
@@ -395,7 +423,7 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
   });
 
   it("Cancel on the combine line does the same", async () => {
-    await mount();
+    await mountDig();
     await openMenu(3);
     await press(menuItem("Combine with…"));
     actions = [];
@@ -407,7 +435,7 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
   });
 
   it("the combined path snaps together when its question is written; with reduced motion it takes the highlight instead", async () => {
-    await mount();
+    await mountDig();
     await openMenu(1);
     await press(menuItem("Combine with…"));
     await press(rowButton(2));
@@ -420,7 +448,7 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
     act(() => root?.unmount());
     host?.remove();
     reducedMotion = true;
-    await mount();
+    await mountDig();
     await openMenu(3);
     await press(menuItem("Split apart"));
     expect(row(3).classList.contains("a4StartRow--snap")).toBe(false);
@@ -429,7 +457,7 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
   });
 
   it("the split pieces snap apart", async () => {
-    await mount();
+    await mountDig();
     await press(pageButtons("Split", row(3))[0]!);
     expect(actions).toEqual([{ type: "SPLIT", key: "kp03" }]);
     expect(row(3).classList.contains("a4StartRow--snap")).toBe(true);
@@ -438,8 +466,8 @@ describe("Combine with… (choose-d3, choose-f7, owner answer Q7)", () => {
   });
 });
 
-describe("tick two to combine them (Design Document v2, 16b)", () => {
-  it("each box says which path it ticks; ticking one picks the path and gives its row the brand edge, with no line yet", async () => {
+describe("the thread and the pile (UX review finding 21, owner 16 Dec 2026)", () => {
+  it("each row's press names its path; one press picks it: the knot fills, the thread starts there, and it lands in the pile", async () => {
     await mount();
     expect(boxes().map(label)).toEqual([
       "Pick path 1 to combine: Whole-system costs",
@@ -448,91 +476,97 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
       "Pick path 4 to combine: Using less power first",
       "Pick path 5 to combine: Unproven designs and risk"
     ]);
-    expect(boxes().every((one) => !one.disabled)).toBe(true);
+    // The whole row is the box's press: its label is stretched over the row, the number drawn as the knot inside it.
+    for (const one of rows()) expect(one.querySelector(".a4StartRowTick")?.classList.contains("cardLink")).toBe(true);
+    expect(rows().map((one) => one.querySelector(".a4StartRowTick .a4StartRowNumber")?.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+    // Nothing picked: no thread, an empty pile that says how to fill it, no button.
+    expect(threaded()).toEqual([]);
+    expect(pile().getAttribute("aria-label")).toBe("Paths picked to join");
+    expect(pile().textContent).toBe("Nothing picked yet. Press a path to put it here.");
+    expect(joinButton()).toBeNull();
     await press(box(2));
     expect(actions).toEqual([{ type: "SELECT", key: "kp02" }]);
-    expect(latest!.selected).toEqual(["kp02"]);
     expect(ticked()).toEqual([2]);
-    expect(rows().map((one) => one.classList.contains("a4StartRow--picked"))).toEqual([false, true, false, false, false]);
-    // The row's own name and menu are as they were; its state says it is picked.
     expect(label(rowButton(2))).toBe("Path 2 of 5, Keeping the lights on in a calm winter week, 1 viewpoint, picked to combine");
-    // One box ticked is only a tick, as the design draws it: no line, and the other rows keep their own press.
+    // The thread runs from the first picked row down to the pile.
+    expect(threaded()).toEqual([2, 3, 4, 5]);
+    expect(strips()).toEqual(["2 Keeping the lights on in a calm winter week"]);
+    expect(pile().textContent).toContain("Press one more.");
+    expect(joinButton()).toBeNull();
+    // No combine line in the foot: the pile is where picks are joined. The other rows keep their own press.
     expect(combineBar()).toBeNull();
     expect(label(rowButton(1))).toBe("Path 1 of 5, Whole-system costs, 1 viewpoint, not selected");
-    // Unticking lets it go.
+    // A second press lets it go.
     await press(box(2));
     expect(actions.at(-1)).toEqual({ type: "UNSELECT", key: "kp02" });
-    expect(latest!.selected).toEqual([]);
     expect(ticked()).toEqual([]);
-    expect(combineBar()).toBeNull();
-    expect(label(rowButton(1))).toBe("Path 1 of 5, Whole-system costs, 1 viewpoint, not selected");
-    expect(latest!.paths.map((one) => one.key)).toEqual(["kp01", "kp02", "kp03", "kp04", "kp05"]);
+    expect(threaded()).toEqual([]);
+    expect(pile().textContent).toBe("Nothing picked yet. Press a path to put it here.");
   });
 
-  it("two ticked: '2 picked', then 'Combining frees 1 path (about 3% of today).', with Combine and Keep apart; the rows press as usual", async () => {
+  it("three pressed: three strips in the order pressed, 'Join 3 into one' and what it frees; the thread from the first picked row", async () => {
     await mount();
-    await press(box(1));
     await press(box(4));
-    expect(latest!.selected).toEqual(["kp01", "kp04"]);
-    expect(ticked()).toEqual([1, 4]);
-    expect(rows().map((one) => one.classList.contains("a4StartRow--picked"))).toEqual([true, false, false, true, false]);
-    const bar = combineBar()!;
-    expect(bar.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked Combining frees 1 path (about 3% of today).");
-    expect(bar.querySelector(".a4StartCombineBarLine .b")?.textContent).toBe("2 picked");
-    // The design's sentence names what combining frees; the grey "−3%" belongs to the "Combine with…" line.
-    expect(bar.querySelector(".a4ShareChange")).toBeNull();
-    expect([...bar.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["Combine", "Keep apart"]);
-    expect(bar.textContent).not.toContain("Pick a path");
+    await press(box(2));
+    await press(box(5));
+    expect(latest!.selected).toEqual(["kp04", "kp02", "kp05"]);
+    expect(threaded()).toEqual([2, 3, 4, 5]);
+    expect(strips()).toEqual(["4 Using less power first", "2 Keeping the lights on in a calm winter week", "5 Unproven designs and risk"]);
+    // The AIs' titles keep their AI text mark on the strips.
+    for (const one of pile().querySelectorAll(".a4StartPileStrip span")) expect(one.getAttribute("data-ai-generated")).toBe("true");
+    expect(joinButton()!.textContent).toBe("Join 3 into one");
+    // Task 69's made-up Plus shares: five paths about 18%, three about 12%.
+    expect(pile().querySelector(".a4StartPileFrees")?.textContent).toBe("Combining frees 2 paths (about 6% of today).");
+    expect(combineBar()).toBeNull();
     expect(text()).not.toMatch(/allowance|stays/iu);
-    // No row is "press to combine with it" now: a press on a row opens its ⋯, and combines nothing.
-    expect(rows().some((one) => one.classList.contains("a4StartRow--pickable"))).toBe(false);
-    expect(label(rowButton(2))).toBe("Path 2 of 5, Keeping the lights on in a calm winter week, 1 viewpoint, not selected");
-    actions = [];
-    await press(rowButton(2));
-    expect(label(menu()!)).toBe("More for path 2");
-    await press(row(3).querySelector<HTMLElement>(".a4StartRowQuestion")!);
-    expect(actions).toEqual([]);
-    expect(rows()).toHaveLength(5);
+    // Two is enough for the button.
+    await press(box(5));
+    expect(joinButton()!.textContent).toBe("Join 2 into one");
+    expect(pile().querySelector(".a4StartPileFrees")?.textContent).toBe("Combining frees 1 path (about 3% of today).");
   });
 
-  it("Combine combines the two, unticks them and puts focus on the combined path", async () => {
+  it("Join joins them all at once, empties the pile and puts focus on the joined path, where the first of them was", async () => {
     await mount();
+    await press(box(5));
     await press(box(2));
     await press(box(4));
     actions = [];
-    await focus(pageButtons("Combine", combineBar()!)[0]!);
-    await press(pageButtons("Combine", combineBar()!)[0]!);
+    await press(joinButton()!);
     expect(actions).toEqual([{ type: "COMBINE_SELECTED" }]);
     expect(onRefusal).not.toHaveBeenCalled();
     expect(latest!.selected).toEqual([]);
-    expect(latest!.paths.map((one) => one.wording)).toEqual(["AI", "WRITING", "AI", "AI"]);
-    expect(rows()).toHaveLength(4);
+    expect(rows()).toHaveLength(3);
+    expect(latest!.paths.map((one) => one.wording)).toEqual(["AI", "WRITING", "AI"]);
     expect(row(2).textContent).toContain("Writing one question that covers them…");
-    expect(row(2).textContent).toContain("2 viewpoints together:");
+    expect(viewpoints(2).textContent).toBe("3 viewpoints");
     expect(ticked()).toEqual([]);
-    expect(combineBar()).toBeNull();
+    expect(threaded()).toEqual([]);
+    expect(pile().textContent).toBe("Nothing picked yet. Press a path to put it here.");
     expect(document.activeElement).toBe(rowButton(2));
   });
 
-  it("Keep apart unticks them and combines nothing; so does Escape on the line or on a box", async () => {
-    await mount();
-    const before = latest!.paths;
+  it("a refused join is reported with its action, nothing changes and the picks stay in the pile", async () => {
+    const own = (words: string) => (plan: PathPlan): PathPlanAction => ({ type: "ADD_OWN", text: words, intoPathKey: plan.paths[0]!.key });
+    const plan = planAfter(pathPlanFromMenu(NUCLEAR_MENU, 5, false),
+      own("Own point one"), own("Own point two"), own("Own point three"), own("Own point four"),
+      { type: "ADD_OWN", text: "Own point five", intoPathKey: "kp02" });
+    await mount(plan);
     await press(box(1));
     await press(box(2));
+    const picked = latest!.selected;
     actions = [];
-    await press(pageButtons("Keep apart", combineBar()!)[0]!);
-    expect(actions).toEqual([{ type: "CLEAR_SELECTION" }]);
-    expect(latest!.selected).toEqual([]);
-    expect(latest!.paths).toBe(before);
-    expect(ticked()).toEqual([]);
-    expect(combineBar()).toBeNull();
-    expect(document.activeElement).toBe(rowButton(1));
-    await press(box(3));
-    await press(box(5));
-    actions = [];
-    await keyDown(pageButtons("Combine", combineBar()!)[0]!, "Escape");
-    expect(actions).toEqual([{ type: "CLEAR_SELECTION" }]);
-    expect(ticked()).toEqual([]);
+    await press(joinButton()!);
+    expect(actions).toEqual([{ type: "COMBINE_SELECTED" }]);
+    expect(onRefusal).toHaveBeenCalledWith("OWN_WORDS_FULL", { type: "COMBINE_SELECTED" });
+    expect(latest!.paths).toBe(plan.paths);
+    expect(latest!.selected).toEqual(picked);
+    expect(ticked()).toEqual([1, 2]);
+    expect(strips()).toHaveLength(2);
+  });
+
+  it("Escape on a row's box lets every pick go and combines nothing", async () => {
+    await mount();
+    const before = latest!.paths;
     await press(box(3));
     await press(box(5));
     actions = [];
@@ -542,64 +576,19 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(ticked()).toEqual([]);
     expect(latest!.paths).toBe(before);
     expect(document.activeElement).toBe(rowButton(1));
-    // With nothing ticked, Escape on a box sends nothing.
+    // With nothing picked, Escape on a box sends nothing.
     actions = [];
     await keyDown(box(5), "Escape");
     expect(actions).toEqual([]);
   });
 
-  it("the boxes and 'Combine with…' are one selection: ⋯ picks its path alone, and a box ticked first is combined by a row's press", async () => {
-    await mount();
-    // Two ticked, then "Combine with…" on a third: that path alone is picked, and the line asks for the other one.
-    await press(box(1));
-    await press(box(2));
-    await openMenu(4);
-    await press(menuItem("Combine with…"));
-    expect(latest!.selected).toEqual(["kp04"]);
-    expect(ticked()).toEqual([4]);
-    expect(combineBar()!.textContent).toContain("Combine “Using less power first” with… Pick a path.");
-    expect(pageButtons("Combine", combineBar()!)).toEqual([]);
-    // Ticking a second box there shows Combine and Keep apart; unticking it goes back to "Pick a path".
-    await press(box(5));
-    expect(ticked()).toEqual([4, 5]);
-    expect(combineBar()!.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked Combining frees 1 path (about 3% of today).");
-    await press(box(5));
-    expect(ticked()).toEqual([4]);
-    expect(combineBar()!.textContent).toContain("Pick a path.");
-    // A box ticked, then another row pressed: combined with it, as after "Combine with…".
-    actions = [];
-    await focus(rowButton(1));
-    await keyDown(rowButton(1), "Enter");
-    expect(actions).toEqual([{ type: "SELECT", key: "kp01" }, { type: "COMBINE_SELECTED" }]);
-    expect(latest!.selected).toEqual([]);
-    expect(rows()).toHaveLength(4);
-    expect(ticked()).toEqual([]);
-    expect(combineBar()).toBeNull();
-  });
-
-  it("while one path is picked, a tap on another row's box ticks that box and does not combine", async () => {
-    await mount();
-    await openMenu(1);
-    await press(menuItem("Combine with…"));
-    actions = [];
-    await press(box(3));
-    expect(actions).toEqual([{ type: "SELECT", key: "kp03" }]);
-    expect(rows()).toHaveLength(5);
-    expect(ticked()).toEqual([1, 3]);
-    // The press area around the box is the box's, too.
-    await press(box(3).closest("label")!);
-    expect(actions.at(-1)).toEqual({ type: "UNSELECT", key: "kp03" });
-    expect(rows()).toHaveLength(5);
-  });
-
-  it("the keyboard: Tab reaches the box, Space ticks it, and the row's own keys are as they were", async () => {
+  it("the keyboard: Tab reaches the box, Space picks it, and the row's own keys are as they were", async () => {
     await mount();
     // A native tick box in the tab order, right before its row's button.
     expect(box(2).tagName).toBe("INPUT");
     expect(box(2).type).toBe("checkbox");
     expect(box(2).tabIndex).toBe(0);
     await focus(box(2));
-    expect(document.activeElement).toBe(box(2));
     // Space is left to the browser (nothing here takes the key), whose own press of a tick box is a click (jsdom makes no click from a key).
     const space = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
     await act(async () => { box(2).dispatchEvent(space); });
@@ -612,16 +601,11 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     await keyDown(box(2), "ArrowDown");
     expect(document.activeElement).toBe(box(2));
     await press(box(2));
-    // The row's keys: the arrows between rows; Enter opens ⋯, and so does Space, through the button's own click when the
-    // key comes up (nothing takes its key-down, so no menu item is chosen by that click). Space on a row never ticks its path.
+    // The row's keys: the arrows between rows; Enter opens ⋯ (the title button's own activation, as a screen reader's).
     actions = [];
     await focus(rowButton(2));
     await keyDown(rowButton(2), "ArrowDown");
     expect(document.activeElement).toBe(rowButton(3));
-    const rowSpace = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
-    await act(async () => { rowButton(3).dispatchEvent(rowSpace); });
-    expect(rowSpace.defaultPrevented).toBe(false);
-    expect(menu()).toBeNull();
     await press(rowButton(3));
     expect(label(menu()!)).toBe("More for path 3");
     expect(actions).toEqual([]);
@@ -630,52 +614,43 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(document.activeElement).toBe(rowButton(3));
   });
 
-  it("a third tick takes the line away, as the design draws it for exactly two; unticking one brings it back", async () => {
+  it("'N viewpoints' at the row's end folds the chips; it opens and shuts them, and ArrowRight opens them and goes in", async () => {
     await mount();
-    await press(box(1));
-    await press(box(2));
-    expect(combineBar()).not.toBeNull();
-    await press(box(5));
-    expect(ticked()).toEqual([1, 2, 5]);
-    expect(combineBar()).toBeNull();
-    expect(rows()).toHaveLength(5);
-    await press(box(5));
-    expect(ticked()).toEqual([1, 2]);
-    expect(combineBar()!.querySelector(".a4StartCombineBarLine .b")?.textContent).toBe("2 picked");
+    // One viewpoint: the words alone, no button.
+    expect(row(1).querySelector("button.a4StartRowViewpoints")).toBeNull();
+    expect(row(1).querySelector(".a4StartRowViewpoints")?.textContent).toBe("1 viewpoint");
+    expect(viewpoints(3).textContent).toBe("2 viewpoints");
+    expect(label(viewpoints(3))).toBe("2 viewpoints in path 3");
+    expect(viewpoints(3).getAttribute("aria-expanded")).toBe("false");
+    expect(viewpoints(3).tabIndex).toBe(-1);
+    expect(chips(3)).toEqual([]);
+    await press(viewpoints(3));
+    expect(viewpoints(3).getAttribute("aria-expanded")).toBe("true");
+    expect(viewpoints(3).getAttribute("aria-controls")).toBe(row(3).querySelector(".a4StartRowTogether")?.id);
+    expect(chips(3).map((chip) => chip.textContent?.trim())).toEqual(["Imports of fuel and minerals", "Weapons spread and sabotage"]);
+    await press(viewpoints(3));
+    expect(chips(3)).toEqual([]);
+    expect(actions).toEqual([]);
+    // The keyboard: ArrowRight from the row opens them and puts focus on the first chip.
+    await focus(rowButton(3));
+    await keyDown(rowButton(3), "ArrowRight");
+    expect(viewpoints(3).getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(chips(3)[0]);
   });
 
-  it("a refused Combine is reported with its action, nothing changes and the two stay ticked", async () => {
-    const own = (words: string) => (plan: PathPlan): PathPlanAction => ({ type: "ADD_OWN", text: words, intoPathKey: plan.paths[0]!.key });
-    const plan = planAfter(pathPlanFromMenu(NUCLEAR_MENU, 5, false),
-      own("Own point one"), own("Own point two"), own("Own point three"), own("Own point four"),
-      { type: "ADD_OWN", text: "Own point five", intoPathKey: "kp02" });
-    await mount(plan);
-    await press(box(1));
-    await press(box(2));
-    const picked = latest!.selected;
-    actions = [];
-    await press(pageButtons("Combine", combineBar()!)[0]!);
-    expect(actions).toEqual([{ type: "COMBINE_SELECTED" }]);
-    expect(onRefusal).toHaveBeenCalledWith("OWN_WORDS_FULL", { type: "COMBINE_SELECTED" });
-    expect(latest!.paths).toBe(plan.paths);
-    expect(latest!.selected).toEqual(picked);
-    expect(ticked()).toEqual([1, 2]);
-    expect(pageButtons("Keep apart", combineBar()!)).toHaveLength(1);
-  });
-
-  it("with no share the line says the count alone", async () => {
+  it("with no share the pile says what joining frees in paths alone", async () => {
     stubMotion();
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    const plan = planAfter(pathPlanFromMenu(NUCLEAR_MENU, 5, false), { type: "SELECT", key: "kp01" }, { type: "SELECT", key: "kp02" });
+    const plan = planAfter(pathPlanFromMenu(NUCLEAR_MENU, 5, false), { type: "SELECT", key: "kp01" }, { type: "SELECT", key: "kp02" }, { type: "SELECT", key: "kp03" });
     await act(async () => root!.render(
-      <V4StartCombineBar plan={plan} catalog={CATALOG} locale="en" dispatch={() => null} onRefusal={onRefusal} share={null} narrow={false} />
+      <V4StartPile plan={plan} catalog={CATALOG} locale="en" dispatch={() => null} onRefusal={onRefusal} share={null} narrow={false} ticks />
     ));
-    expect(combineBar()!.querySelector(".a4StartCombineBarLine")?.textContent).toBe("2 picked");
+    expect(pile().querySelector(".a4StartPileFrees")?.textContent).toBe("Combining frees 2 paths.");
   });
 
-  it("startCombineFrees: one path for 'Combine with…', one less than the paths ticked after that", () => {
+  it("startCombineFrees: one path for 'Combine with…', one less than the paths picked after that", () => {
     const menuPlan = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
     const pick = (...keys: string[]): PathPlan => keys.reduce<PathPlan>((plan, key) => pathPlanReduce(plan, { type: "SELECT", key }).plan, menuPlan);
     expect(startCombineFrees(menuPlan)).toBe(1);
@@ -684,9 +659,10 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
     expect(startCombineFrees(pick("kp01", "kp03", "kp05"))).toBe(2);
   });
 
-  it("without `ticks` (a dig's rows) there is no box, and 'Combine with…' works as before", async () => {
-    await mount(pathPlanFromMenu(NUCLEAR_MENU, 5, false), false, false);
+  it("without `ticks` (a dig's rows) there is no box, no pile, and 'Combine with…' works as before", async () => {
+    await mountDig();
     expect(boxes()).toEqual([]);
+    expect(host!.querySelector(".a4StartPile")).toBeNull();
     for (const [at, one] of rows().entries()) expect(tabStops(one), `row ${at + 1}`).toEqual([rowButton(at + 1)]);
     await openMenu(1);
     await press(menuItem("Combine with…"));
@@ -699,7 +675,7 @@ describe("tick two to combine them (Design Document v2, 16b)", () => {
 
 describe("a chip's ⋯", () => {
   it("Move to path N · Its own path · Remove; Enter opens it, Escape brings focus back to the chip", async () => {
-    await mount();
+    await mountDig();
     const chip = chipNamed(3, "Weapons spread and sabotage");
     await focus(chip);
     await keyDown(chip, "Enter");
@@ -718,7 +694,7 @@ describe("a chip's ⋯", () => {
   });
 
   it("Its own path puts it right under its path; Remove sends it to more", async () => {
-    await mount();
+    await mountDig();
     await focus(chipNamed(3, "Imports of fuel and minerals"));
     await keyDown(chipNamed(3, "Imports of fuel and minerals"), "Enter");
     await press(menuItem("Its own path"));
@@ -736,7 +712,7 @@ describe("a path may hold more than four viewpoints; at most four of the person'
     const fourTogether = planAfter(pathPlanFromMenu(NUCLEAR_MENU, 5, false),
       { type: "SELECT", key: "kp01" }, { type: "SELECT", key: "kp02" }, { type: "SELECT", key: "kp03" }, { type: "COMBINE_SELECTED" },
       (plan) => ({ type: "COMBINE_WRITTEN", key: plan.paths[0]!.key, title: "Costs, winters and security", question: "What would it cost, and how safe?", combineRef: "cmb.sig" }));
-    await mount(fourTogether);
+    await mountDig(fourTogether);
     expect(label(rowButton(1))).toBe("Path 1 of 3, Costs, winters and security, 4 viewpoints, not selected");
     await openMenu(2);
     await press(menuItem("Combine with…"));
@@ -755,7 +731,7 @@ describe("a path may hold more than four viewpoints; at most four of the person'
     const fourOwn = planAfter(pathPlanFromMenu(NUCLEAR_MENU, 5, false),
       own("Own point one", first), own("Own point two", first), own("Own point three", first), own("Own point four", first),
       own("Own point five", () => "kp03"));
-    await mount(fourOwn);
+    await mountDig(fourOwn);
     const before = latest;
     const fifth = chipNamed(3, "Own point five");
     expect(fifth.hasAttribute("data-ai-generated")).toBe(false);
@@ -779,7 +755,7 @@ describe("a path may hold more than four viewpoints; at most four of the person'
     const plan = planAfter(pathPlanFromMenu(NUCLEAR_MENU, 5, false),
       own("Own point one"), own("Own point two"), own("Own point three"), own("Own point four"),
       { type: "ADD_OWN", text: "Own point five", intoPathKey: "kp02" });
-    await mount(plan);
+    await mountDig(plan);
     await openMenu(2);
     await press(menuItem("Combine with…"));
     actions = [];
@@ -794,7 +770,7 @@ describe("a path may hold more than four viewpoints; at most four of the person'
 
 describe("Rewrite, then 'Rewrite it for me / Keep my wording'", () => {
   it("the inline editor saves the person's words; when the viewpoints change the row asks, and Keep my wording keeps them", async () => {
-    await mount();
+    await mountDig();
     await press(pageButtons("Rewrite", row(1))[0]!);
     const editor = row(1).querySelector<HTMLFormElement>(".a4StartRewrite")!;
     expect([...editor.querySelectorAll("label")].map((one) => one.textContent)).toEqual(["Title", "Your wording for path 1"]);
@@ -829,7 +805,7 @@ describe("Rewrite, then 'Rewrite it for me / Keep my wording'", () => {
   it("Rewrite it for me writes them again; an empty Save is refused and the editor stays; Cancel and Escape close it", async () => {
     const asking = planAfter(pathPlanFromMenu(NUCLEAR_MENU, 5, false),
       { type: "REWRITE", key: "kp01", question: "Mine?" }, { type: "MOVE_CHIP", chipKey: "pt15", toPathKey: "kp01" });
-    await mount(asking);
+    await mountDig(asking);
     await press(pageButtons("Rewrite it for me", row(1))[0]!);
     expect(actions).toEqual([{ type: "REWORD", key: "kp01" }]);
     expect(row(1).textContent).toContain("Writing one question that covers them…");
@@ -854,22 +830,33 @@ describe("Rewrite, then 'Rewrite it for me / Keep my wording'", () => {
 });
 
 describe("on a phone (choose-f6)", () => {
-  it("the design's Rewrite button stays on each row (a pointer's shortcut, out of the Tab order); Rewrite is first in ⋯; the title spans the row", async () => {
-    await mount(pathPlanFromMenu(NUCLEAR_MENU, 5, false), true);
+  it("a dig's row keeps the design's Rewrite button (a pointer's shortcut, out of the Tab order); Rewrite is first in ⋯; the title spans the row", async () => {
+    await mountDig(pathPlanFromMenu(NUCLEAR_MENU, 5, false), true);
     // The redesign (10-ask.js AskPathsPhone): the row's actions sit under its words, Rewrite among them.
     expect(pageButtons("Rewrite")).toHaveLength(5);
     for (const one of pageButtons("Rewrite")) expect(one.tabIndex).toBe(-1);
     for (const one of rows()) expect(one.querySelector(".a4StartRowTitle")?.classList.contains("a4StartRowTitle--full")).toBe(true);
     await openMenu(1);
     expect(menuItems()[0]).toBe("Rewrite");
-    // Each row keeps its tick box, before its words.
-    expect(boxes()).toHaveLength(5);
     // No drag grip on a phone, and none here at all (Task 77 adds the mouse's drag).
     expect(host!.querySelector('[draggable="true"]')).toBeNull();
   });
 
-  it("on a computer each row has its Rewrite button and the title does not take the class", async () => {
+  it("on the choosing card (finding 21) Rewrite lives in ⋯ on a phone and a computer; each row keeps its box and ends with its viewpoints", async () => {
+    await mount(pathPlanFromMenu(NUCLEAR_MENU, 5, false), true);
+    expect(pageButtons("Rewrite")).toEqual([]);
+    expect(boxes()).toHaveLength(5);
+    for (const one of rows()) expect(one.querySelector(".a4StartRowControls .a4StartRowViewpoints")).not.toBeNull();
+    await openMenu(1);
+    expect(menuItems()[0]).toBe("Rewrite");
+    act(() => root?.unmount());
+    host?.remove();
     await mount();
+    expect(pageButtons("Rewrite")).toEqual([]);
+  });
+
+  it("on a computer a dig's row has its Rewrite button and the title does not take the class", async () => {
+    await mountDig();
     expect(pageButtons("Rewrite")).toHaveLength(5);
     expect(host!.querySelector(".a4StartRowTitle--full")).toBeNull();
   });
@@ -896,11 +883,21 @@ describe("words and styles", () => {
       "v4.start.rewrite.title": "Title",
       "v4.start.rewrite.wording": "Your wording for path {n}",
       "v4.start.combineWith.pick": "Combine “{title}” with… Pick a path.",
-      "v4.start.combinePicked": "{count} picked",
+      "v4.start.hint.press": "press the ones that belong together",
+      "v4.start.row.viewpointsOf": "{viewpoints} in path {n}",
+      "v4.start.pile.label": "Paths picked to join",
+      "v4.start.pile.empty": "Nothing picked yet. Press a path to put it here.",
+      "v4.start.pile.oneMore": "Press one more.",
+      "v4.start.pile.join.other": "Join {count} into one",
+      "v4.start.pile.frees.one": "Combining frees {count} path.",
+      "v4.start.pile.frees.other": "Combining frees {count} paths.",
       "v4.start.suggest.combineButton": "Combine",
       "v4.start.suggest.keepApart": "Keep apart"
     };
     expect(Object.fromEntries(Object.keys(words).map((key) => [key, CATALOG[key]]))).toEqual(words);
+    // 16b's words left with its line.
+    expect(CATALOG["v4.start.hint.tick"]).toBeUndefined();
+    expect(CATALOG["v4.start.combinePicked"]).toBeUndefined();
     const rowKeys = Object.keys(CATALOG).filter((key) => /^v4\.start\.(?:row|tag|menu|chip|chipMenu|rewrite|reword|combineWith)\.|^v4\.start\.writing$/u.test(key));
     expect(rowKeys.filter((key) => /allowance|left after|raised by/iu.test(CATALOG[key]!))).toEqual([]);
   });
@@ -913,6 +910,15 @@ describe("words and styles", () => {
     expect(CSS).toContain(".ap-tick:has(input:checked) .chkBox{border-color:var(--ink);background:var(--ink);color:var(--surface)}");
     expect(CSS).toContain(".ap-tick:has(input:focus-visible) .chkBox{outline:2px solid var(--pro);outline-offset:2px}");
     expect(CSS).toContain(".ap-path:has(> .ap-tick input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}");
+    // Finding 21: the choosing card's row is a knot on a rail, picked rows tinted, the thread from the first pick into the
+    // pile; the title is pressed through so a tap on it picks; the Join key and the Start key travel down when pressed.
+    expect(CSS).toContain(".ap-pick > .ap-tick:has(input:checked) .ap-knot{border-color:var(--pro);background:var(--pro);color:var(--surface)}");
+    expect(CSS).toContain(".ap-pick .ap-title{pointer-events:none}");
+    expect(CSS).toContain(".ap-pick.a4StartRow--threaded .ap-thread{transform:none}");
+    expect(CSS).toContain(".ap-join:active{transform:translateY(4px)");
+    expect(CSS).toContain(".btn.a4StartBarStart:not(:disabled):active{transform:translateY(4px)");
+    expect(CSS).toMatch(/\.btn\.a4StartBarStart\{[^}]*border-radius:18px/u);
+    expect(CSS).toMatch(/@media \(prefers-reduced-motion:reduce\)\{[^\n]*\.ap-join:active\{transform:none/u);
     // The snap and every press have a still twin; the app's own additions place by start and end, never left or right.
     expect(CSS).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[^\n]*\.ap-snap/u);
     // (The one exception undoes the design's own right margin on the share meter, for pages read right to left.)

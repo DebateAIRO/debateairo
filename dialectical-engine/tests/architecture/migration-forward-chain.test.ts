@@ -5049,6 +5049,123 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
+  it("chains a gate re-opened from the Team page, OpenAI's too, 0273 after 0272 as a drained step that keeps 0130's verifier, declares its amendment of 0209, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0273_gate_reopen_openai.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0272_private_copy_dig_check.sql", "0273_gate_reopen_openai.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    const door = "staff.record_gate_reopen(jsonb,uuid,jsonb,jsonb,jsonb)";
+    const amendments = [{ step: "0209_gate_reopen.sql", field: "function_definition", functions: [door] }];
+    expect(JSON.parse((await bytesOf("lineage/gate-reopen-openai-forward0273.json")).toString("utf8"))).toEqual({
+      version: "gate-reopen-openai-forward0273-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0272_private_copy_dig_check.sql", manifestSha256: sha256(await bytesOf("lineage/private-copy-dig-check-forward0272.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0273_gate_reopen_openai.sql", sha256: sha256(await bytesOf("0273_gate_reopen_openai.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: amendments
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/gate-reopen-openai-forward0273.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: false, drained: true, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf).toEqual(amendments);
+    // The one function it restates, and nothing else: no table, schema, grant, owner change or drop.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(["staff.record_gate_reopen"]);
+    // The door's own body writes the audit event 'GRANT', so grants are looked for as statements.
+    expect(statements).not.toMatch(/\bCREATE (?:TABLE|SCHEMA|INDEX|TRIGGER)\b|\bDROP\b|^\s*(?:GRANT|REVOKE|ALTER)\b|\bbilling\./mu);
+    expect(statements).toContain("GATE_REOPEN_OPENAI_0273_DRIFT");
+    // 0209's door, word for word, with the one gate name added.
+    const body = (sql: string) => sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION staff.record_gate_reopen("), sql.indexOf("END $$;", sql.indexOf("CREATE OR REPLACE FUNCTION staff.record_gate_reopen(")));
+    const before = body((await bytesOf("0209_gate_reopen.sql")).toString("utf8"));
+    const after = body(step.sql);
+    expect(after).toContain("NOT IN('deepinfra','anthropic','perplexity','bedrock','nanogpt','openai')");
+    expect(after.replace(",'openai')", ")")).toBe(before);
+    const loader = await readFile(new URL("migration-forward0273.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0272_private_copy_dig_check.sql";');
+    expect(loader).toContain(`"${door}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## A gate re-opened from the Team page, OpenAI's too (0273)"));
+    expect(section.startsWith("## A gate re-opened from the Team page, OpenAI's too (0273)")).toBe(true);
+    for (const needle of ["0272", "private-copy-dig-check-forward0272.json", "0273_gate_reopen_openai.sql", "gate-reopen-openai-forward0273.json",
+      "packages/db/src/migration-forward0273.ts", "MIGRATION_FORWARD0273_", "`STEPS`", "-- n1: drained", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      door, "debateai_billing_runtime", "debateai_staff_security_owner", "GATE_REOPEN_COMMAND_INVALID", "GATE_REOPEN_OPENAI_0273_DRIFT",
+      "tests/integration/gate-reopen-0209.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a gate re-opened from the Team page, OpenAI's too \(0273, below\) the one hundred and sixty-first[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0273_gate_reopen_openai.sql") {
+      expect(flat).toContain("(0273, below) the one hundred and sixty-first. A step is added");
+      for (const needle of ["(after 0273: 0273, `gate-reopen-openai-forward0273.json`, and", "0131 to 0273 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
+  it("chains when a running debate is usually ready 0274 after 0273 as an expand step that adds the person's own ready-kind read, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0274_run_ready_by.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0273_gate_reopen_openai.sql", "0274_run_ready_by.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/run-ready-by-forward0274.json")).toString("utf8"))).toEqual({
+      version: "run-ready-by-forward0274-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0273_gate_reopen_openai.sql", manifestSha256: sha256(await bytesOf("lineage/gate-reopen-openai-forward0273.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0274_run_ready_by.sql", sha256: sha256(await bytesOf("0274_run_ready_by.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/run-ready-by-forward0274.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // One new read, the API's request login's alone; no table, index or trigger, nothing earlier replaced or taken back.
+    const KIND = "ledger.read_own_run_ready_kind(uuid,uuid)";
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
+    expect(created).toEqual([KIND.slice(0, KIND.indexOf("("))]);
+    expect(step.sql).not.toMatch(/\bCREATE (?:TABLE|INDEX|TRIGGER|POLICY|VIEW|SCHEMA)\b/u);
+    expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${KIND} TO debateai_billing_runtime;`]);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP\b|\bALTER\b|\bUPDATE\b|\bDELETE\b|\bINSERT\b|\bEXECUTE format\b/u);
+    // The owner's request only, the debate's latest owner only; the first call is the calls' own, the story's left out.
+    for (const needle of ["identity.request_owner_matches(p_owner_ref)", "FROM core.run_ownership_event AS event", "FROM ledger.ledger_entry AS entry",
+      "entry.action_kind = 'MODEL_CALL'", "NOT LIKE 'STORY:%'"]) {
+      expect(statements, needle).toContain(needle);
+    }
+    expect(statements).not.toContain("FUNCTION ledger.read_expected_ready_samples(");
+    const loader = await readFile(new URL("migration-forward0274.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0273_gate_reopen_openai.sql";');
+    expect(loader).toContain(`"${KIND}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## When a running debate is usually ready (0274)"));
+    expect(section.startsWith("## When a running debate is usually ready (0274)")).toBe(true);
+    for (const needle of ["0270", "0273", "gate-reopen-openai-forward0273.json", "0274_run_ready_by.sql", "run-ready-by-forward0274.json", "packages/db/src/migration-forward0274.ts",
+      "MIGRATION_FORWARD0274_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql",
+      "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime",
+      "tests/integration/run-ready-by-0274.test.ts", KIND, "ready_by"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and when a running debate is usually ready \(0274, below\) the one hundred and sixty-second[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0274_run_ready_by.sql") {
+      expect(flat).toContain("(0274, below) the one hundred and sixty-second. A step is added");
+      for (const needle of ["(after 0274: 0274, `run-ready-by-forward0274.json`, and", "0131 to 0274 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

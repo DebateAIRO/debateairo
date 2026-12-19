@@ -162,14 +162,20 @@ export function fittingStory(packet: PromptPacket): string {
     still_open: ["Whether the summer peak lasts."] });
 }
 
-export type Vendor = { requests: ProviderCallRequest[] };
+/** `graphicRequests`: the report PDF's one graphic call, apart from the answer's and the story's, which most tests are about. */
+export type Vendor = { requests: ProviderCallRequest[]; graphicRequests: ProviderCallRequest[] };
 export type Script = (packet: PromptPacket, call: number) => string;
 
-function vendor(name: "Anthropic" | "Z.AI" | "Alibaba" | "DeepSeek", model: string, script: Script) {
+function vendor(name: "Anthropic" | "Z.AI" | "Alibaba" | "DeepSeek", model: string, script: Script, graphic: Script = () => "{\"graphics\":[]}") {
   const state: Vendor & { provider: { call: (request: ProviderCallRequest) => Promise<ProviderCallResult> } } = {
-    requests: [],
+    requests: [], graphicRequests: [],
     provider: {
       call: async (request: ProviderCallRequest) => {
+        if (request.callSiteKey === "INVESTIGATION_REPORT:GRAPHIC:1") {
+          state.graphicRequests.push(request);
+          return Object.freeze({ rawArtifactRef: `artifact-${model}-graphic`, ledgerEntryRef: "ledger-graphic", content: graphic(request.packet, 1),
+            provider: "openai-compatible-http" as const, model, maker: name, modelVersion: "1" });
+        }
         state.requests.push(request);
         // As the gateway does: a reply code refuses gets the follow-up (one more try), so a slip costs a second POST.
         let content = script(request.packet, state.requests.length);
@@ -195,9 +201,9 @@ export const satisfiedCheck: Script = (packet) => (contractOf(packet).startsWith
  * order; every other test runs on the two. `deepseekReplaced` is DeepSeek's older build, which a newer settings version no longer
  * seats: configured before the newer build when scripted, as a runner that still serves older debates has it.
  */
-export function team(scripts: Partial<{ haiku: Script; glm: Script; deepseek: Script; deepseekReplaced: Script; qwen: Script }> = {}) {
+export function team(scripts: Partial<{ haiku: Script; graphic: Script; glm: Script; deepseek: Script; deepseekReplaced: Script; qwen: Script }> = {}) {
   const haiku = vendor("Anthropic", MODELS.haiku, scripts.haiku ?? ((packet) =>
-    contractOf(packet).startsWith("report.story") ? fittingStory(packet) : contractOf(packet).startsWith("answer-update.") ? fittingUpdate() : fittingAnswer()));
+    contractOf(packet).startsWith("report.story") ? fittingStory(packet) : contractOf(packet).startsWith("answer-update.") ? fittingUpdate() : fittingAnswer()), scripts.graphic);
   const glm = vendor("Z.AI", MODELS.glm, scripts.glm ?? satisfiedCheck);
   const deepseek = scripts.deepseek === undefined ? undefined : vendor("DeepSeek", MODELS.deepseek, scripts.deepseek);
   const deepseekReplaced = scripts.deepseekReplaced === undefined ? undefined : vendor("DeepSeek", MODELS.deepseekReplaced, scripts.deepseekReplaced);

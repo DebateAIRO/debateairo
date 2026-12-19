@@ -1209,8 +1209,15 @@ export const RunProjectionSchema = z.object({
   quota_so_far_basis_points: z.number().int().min(0).max(100_000_000).optional(),
   // A finished debate or dig with `quota_expected`, read by its owner, last: what its own work took of their month (the same scope as
   // `quota_so_far_basis_points`), beside `quota_share_basis_points`, which counts everything charged on the run, a report included.
-  quota_own_work_basis_points: z.number().int().min(0).max(100_000_000).optional()
+  quota_own_work_basis_points: z.number().int().min(0).max(100_000_000).optional(),
+  // UX review finding 24 (design C at the foot of every page, 14 Dec 2026), while it runs, read by its owner, last: when it is usually
+  // ready, a clock time: its first AI call plus the high minutes of how long five or more finished debates of its kind took (0270, 0274).
+  // Measured, never guessed: absent before its first call, while too few of its kind finished, once it ended, and to anyone else.
+  ready_by: z.iso.datetime().optional()
 }).strict().superRefine((run, context) => {
+  if (run.ready_by !== undefined && (run.state === "SETTLED" || run.state === "FAILED")) {
+    context.addIssue({ code: "custom", path: ["ready_by"], message: "only a debate that still runs says when it is usually ready" });
+  }
   if (run.found !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", message: "only a debate that stopped lists what was found so far" });
   }

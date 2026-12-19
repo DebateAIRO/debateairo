@@ -34,11 +34,11 @@ const at = (baseUrl: string, providerRef = "test:target"): ProviderDiscoveryTarg
   Object.freeze({ providerRef, maker: "Maker", baseUrl, model: "test-model" });
 
 describe("providerCompaniesOfTargets (addition D24)", () => {
-  it("the preview's seven reviewed models, through their refs, reach Anthropic, DeepInfra and NanoGPT", () => {
+  it("the preview's eight reviewed models, through their refs, reach Anthropic, DeepInfra and OpenAI; NanoGPT's no longer counts", () => {
     const targets = reviewedTargets(PREVIEW_REVIEWED_PROVIDER_REFS);
     expect(new Set(targets.map((target) => target.model))).toEqual(new Set(PREVIEW_MODEL_ROWS.map((row) => row.model)));
-    expect(new Set(targets.map((target) => target.model)).size).toBe(7);
-    expect(providerCompaniesOfTargets(targets)).toEqual(["anthropic", "deepinfra", "nanogpt"]);
+    expect(new Set(targets.map((target) => target.model)).size).toBe(8);
+    expect(providerCompaniesOfTargets(targets)).toEqual(["anthropic", "deepinfra", "openai"]);
     expect(Object.isFrozen(providerCompaniesOfTargets(targets))).toBe(true);
   });
 
@@ -46,8 +46,10 @@ describe("providerCompaniesOfTargets (addition D24)", () => {
     expect(providerCompaniesOfTargets(reviewedTargets(["preview:fixture-a", "preview:fixture-b"]))).toEqual(["deepinfra"]);
   });
 
-  it("no row carries the notServedToUs mark now; a partner-served row still counts", () => {
-    expect(PREVIEW_MODEL_ROWS.filter((row) => row.notServedToUs === true).map((row) => row.model)).toEqual([]);
+  it("one row carries the notServedToUs mark, NanoGPT's GPT-6 Luna, which counts no more; a partner-served row still counts", () => {
+    expect(PREVIEW_MODEL_ROWS.filter((row) => row.notServedToUs === true).map((row) => row.model)).toEqual(["openai/gpt-6-luna"]);
+    expect(providerCompaniesOfTargets(reviewedTargets(["preview:gpt-6-luna-nanogpt"]))).toEqual([]);
+    expect(providerCompaniesOfTargets(reviewedTargets(["preview:gpt-6-luna-openai"]))).toEqual(["openai"]);
     // Qwen's partner-served mark changes nothing here.
     expect(providerCompaniesOfTargets(reviewedTargets(["preview:qwen-3-8-flash"]))).toEqual(["deepinfra"]);
     // Amazon's address is no reviewed connection any more: a target there is an unchecked host, never a reviewed company.
@@ -99,7 +101,7 @@ describe("providerCompaniesOfTargets (addition D24)", () => {
     const catalogue = pages.match(/const REVIEWED_PROVIDER_COMPANIES[^=]*= Object\.freeze\(\[([\s\S]*?)\]\s*as const\)/u)?.[1];
     expect(catalogue).toBeDefined();
     const keys = [...(catalogue ?? "").matchAll(/\["([a-z]+)",/gu)].map((match) => match[1]);
-    expect(keys).toEqual(["anthropic", "deepinfra", "amazon", "nanogpt"]);
+    expect(keys).toEqual(["anthropic", "deepinfra", "amazon", "nanogpt", "openai"]);
     for (const company of new Set(Object.values(PROVIDER_COMPANY_HOSTS))) expect(keys, company).toContain(company);
   });
 });
@@ -122,6 +124,6 @@ describe("web search is not a debater", () => {
     const reviewed = reviewedTargets(PREVIEW_REVIEWED_PROVIDER_REFS);
     const searchTarget = Object.freeze({ ...reviewed[0]!, baseUrl: "https://api.perplexity.ai" });
     expect(() => assertPreviewTargetSet([searchTarget, ...reviewed.slice(1)])).toThrowError("PREVIEW_PROVIDER_TEST_CONFIGURATION_INVALID");
-    expect(providerCompaniesOfTargets(reviewed)).toEqual(["anthropic", "deepinfra", "nanogpt"]);
+    expect(providerCompaniesOfTargets(reviewed)).toEqual(["anthropic", "deepinfra", "openai"]);
   });
 });

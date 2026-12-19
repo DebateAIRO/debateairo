@@ -484,7 +484,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "When we change this policy we post the new version with a summary of what changed and a new effective date, and keep the previous versions at dezbatere.ro/privacy/versions. For a change that adds a new purpose we tell you before the new processing starts, by email and in the product, and give you time to object. A change of AI providers is different: we may add, replace or remove an AI provider for a purpose this policy already describes (section 5) without telling you in advance. Such a change takes effect on the day the AI Provider Register at dezbatere.ro/providers shows it, and the Register keeps the date of every change. A new kind of recipient that this policy does not describe is announced like a new purpose. Where a new purpose depends on your consent — for example if we ever wanted to use content to improve models — we ask for that consent separately and specifically; we never treat acceptance of updated Terms as consent to new processing. For clarifications that change nothing about what we do, we simply post the new version." },
-      { kind: "p", text: "This policy was last updated on 7 December 2026." }
+      { kind: "p", text: "This policy was last updated on 16 December 2026." }
     ]
   },
   {
@@ -549,8 +549,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "44341b38030c09141a987d591d2d179e48650fe773de1fb3e805472e53ef19ec",
-  eyebrow: "PRIVACY POLICY · v1.0 · EFFECTIVE 7 DECEMBER 2026",
+  sha256: "e5a0a1cefb21259c32ee963af2936d3adefb0673fa58268d043f5b132ea44bf7",
+  eyebrow: "PRIVACY POLICY · v1.0 · EFFECTIVE 16 DECEMBER 2026",
   title: "What we store, and why",
   lede: "Your rights and our obligations under the GDPR (EU) 2016/679, in plain language. Fourteen sections and Annex B — scroll to the end.",
   endMarker: "END OF POLICY · GDPR (EU) 2016/679 · v1.0",

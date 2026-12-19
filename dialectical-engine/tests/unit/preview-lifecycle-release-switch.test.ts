@@ -802,6 +802,72 @@ describe('the switch\'s settings step (side-by-side spec §13, §11; S15, ruling
   });
 });
 
+describe('a gate with a switch of its own whose boot drop-in is out (OpenAI before its switch-on, NanoGPT after its retirement)', () => {
+  const dropIn = (gate: string) => `/etc/systemd/system/debateai-preview.target.d/50-${gate}-gate.conf`;
+  /** A host whose gates are in `states`, with these boot drop-ins in place, and a live condition 6 that refuses with `live` codes. */
+  const withGates = (states: Record<string, string>, inPlace: string[], live: string[] | null = null, options: Options = {}) => {
+    const h = host({ gates: states, ...options });
+    const asked: unknown[] = [];
+    h.deps.bootDropInPresent = async (path: string) => inPlace.some(gate => dropIn(gate) === path);
+    h.deps.checkGatesLive = async (request: { label: string; version: number }) => {
+      asked.push(request);
+      h.log.push(`read:gates-live(${request.label} ${request.version})`);
+      if (live !== null) throw Object.assign(fail('SETTINGS_GATE_LIVE_CHECK_FAILED'), { fields: { codes: live } });
+      return { version: request.version, checked: true };
+    };
+    return { h, asked };
+  };
+  const gateReads = (h: { log: string[] }, name: string) => h.log.filter(entry => entry === `read:gate(${name})`).length;
+
+  it('switches without it once the version in force seats none of its AIs, names it, and does not read it after the write', async () => {
+    for (const [gate, state] of [['openai', 'unknown'], ['nanogpt', 'halted']] as const) {
+      const { h, asked } = withGates({ [gate]: state }, [gate === 'openai' ? 'nanogpt' : 'openai'], null, { settings: { [NEW_KEY]: { expectedActiveSettings: 19, activate: null } } });
+      const r = await switchRelease({ to: 'new-v1', from: 'old-v1', layout, deps: h.deps });
+      expect(r.event, gate).toBe('PREVIEW_RELEASE_SWITCHED');
+      expect(r.gatesSkipped).toEqual([gate]);
+      expect(r.bad).toEqual([]);
+      expect(asked).toEqual([{ label: 'new-v1', version: 19, withhold: [gate] }]);
+      // Read once, before the write; the version check comes before the write too.
+      expect(gateReads(h, gate)).toBe(1);
+      expect(h.log.indexOf('read:gates-live(new-v1 19)')).toBeLessThan(h.log.findIndex(entry => entry.startsWith('recordReleaseSwitch')));
+    }
+  });
+
+  it('a switch that activates another version checks that one, once, with the gate withheld', async () => {
+    const { h, asked } = withGates({ openai: 'unknown' }, [], null, { settings: { [NEW_KEY]: { expectedActiveSettings: 19, activate: 21 } } });
+    const r = await switchRelease({ to: 'new-v1', from: 'old-v1', activate: 21, layout, deps: h.deps });
+    expect([r.event, r.gatesSkipped]).toEqual(['PREVIEW_RELEASE_SWITCHED', ['openai']]);
+    expect(asked).toEqual([{ label: 'new-v1', version: 21, withhold: ['openai'] }]);
+  });
+
+  it('a version that seats one of its AIs refuses the switch before anything is written', async () => {
+    const { h } = withGates({ openai: 'unknown' }, [], ['SETTINGS_GATE_UNANSWERED:openai'], { settings: { [NEW_KEY]: { expectedActiveSettings: 19, activate: null } } });
+    const error = await refusal(switchRelease({ to: 'new-v1', from: 'old-v1', layout, deps: h.deps }));
+    expect(error).toMatchObject({ code: 'SETTINGS_GATE_LIVE_CHECK_FAILED', fields: { codes: ['SETTINGS_GATE_UNANSWERED:openai'] } });
+    expect(h.writes()).toEqual([]);
+    expect(h.switchCalls()).toEqual([]);
+  });
+
+  it('a gate whose boot drop-in is in place, a gate without a switch of its own, and a rollback still want it active', async () => {
+    for (const [states, inPlace] of [[{ openai: 'halted' }, ['openai']], [{ deepinfra: 'halted' }, []]] as [Record<string, string>, string[]][]) {
+      const { h, asked } = withGates(states, inPlace);
+      const error = await refusal(switchRelease({ to: 'new-v1', from: 'old-v1', layout, deps: h.deps }));
+      expect([error.code, error.fields]).toEqual(['SWITCH_PRECONDITION_FAILED', ['gates']]);
+      expect([asked, h.writes()]).toEqual([[], []]);
+    }
+    const { h } = withGates({ openai: 'unknown' }, [], null, { history: AFTER_SWITCH, units: AFTER_SWITCH_UNITS });
+    const error = await refusal(rollbackRelease({ to: 'old-v1', from: 'new-v1', layout, deps: h.deps }));
+    expect(error.code).toMatch(/PRECONDITION_FAILED$/u);
+    expect(error.fields).toContain('gates');
+  });
+
+  it('every gate active: nothing skipped, no extra check, the result as before', async () => {
+    const { h, asked } = withGates({}, []);
+    const r = await switchRelease({ to: 'new-v1', from: 'old-v1', layout, deps: h.deps });
+    expect([r.event, 'gatesSkipped' in r, asked]).toEqual(['PREVIEW_RELEASE_SWITCHED', false, []]);
+  });
+});
+
 describe('finishing a switch whose database write landed (D10 review)', () => {
   // The write made new current and old draining, then the command died (crash, ssh drop) before the stop.
   const WRITTEN: [string, string, string?][] = [...DEFAULT_HISTORY, [NEW_KEY, 'CURRENT'], [OLD_KEY, 'DRAINING']];

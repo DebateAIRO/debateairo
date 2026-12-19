@@ -8,6 +8,7 @@ import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import {
   cutText, isPicking, PATH_PLAN_LIMITS, pathPlanReduce, type PathPlan, type PathPlanAction, type PathPlanRefusal, type PlanPath, type PlanViewpoint
 } from "@/lib/v4/pathPlan";
+import { V4StartPile } from "./V4StartPile";
 
 /*
  * V4 start step, Task 72 (choose-d3, choose-f6, choose-f7, choose-d4, chat-quota-word-on-choosing-card; spec 2026-11-03 §2
@@ -47,6 +48,13 @@ import {
  * or the browser taking the pointer back, ends a drag with nothing sent.
  * Every change goes through `dispatch` (the path plan model, through useStartPaths); a refusal goes to `onRefusal`, whose
  * words the card says (Task 73). Nothing here fetches, stores or keeps anything in the browser.
+ * UX review finding 21, "the thread and the pile" (owner, 16 Dec 2026, draft ui_designs/paths-thread-pile-draft.html), which
+ * replaces 16b's tick boxes on the choosing card (`ticks`): one press anywhere on a row picks it (a press on its title too;
+ * the check box stays, hidden, for the keyboard and screen readers), and its number is drawn as a knot on a rail. From the
+ * first picked row a blue thread runs down the rail into the pile under the list (V4StartPile), which holds the picked
+ * paths and the one button that joins them, however many. "Combine with…" leaves this card's ⋯ (a dig keeps it). A path's
+ * viewpoint chips fold under "N viewpoints" at the row's end (the reviewer's "Hide chips under '9 viewpoints'"); ArrowRight
+ * from the row opens them and goes in, as before. Rewrite lives in ⋯ here, as on a phone.
  */
 
 /** What the rows, the combine line and (Task 74) the drawer and suggestions share. */
@@ -370,6 +378,12 @@ type RowProps = Readonly<{
   onChipDown?: ((event: ReactPointerEvent<HTMLButtonElement>, chipKey: string) => void) | undefined;
   /** Task 77: while something is dragged, what this row shows of it; null or absent: nothing is dragged. */
   drag?: RowDrag | null;
+  /** Finding 21: the thread runs through this row (it is the first picked row or below it); absent: no thread. */
+  threaded?: boolean;
+  /** Finding 21: this row's viewpoint chips are unfolded (on the choosing card they fold under "N viewpoints"). */
+  viewpointsOpen?: boolean;
+  /** Finding 21: "N viewpoints" pressed: fold or unfold the chips. */
+  onViewpoints?: () => void;
 }>;
 
 /** Design Document v2 (16b): a row's tick box: greyed when there is nothing to combine with, what a tick or untick sends, and its keys (Escape). */
@@ -431,6 +445,7 @@ export function V4StartRow(props: RowProps) {
   // page's, read once the line is on the page (the server draws the left-to-right words; the line is hidden until a key
   // puts the ring on its row, long after this has run).
   const chipsHintId = useId();
+  const chipsId = useId();
   const chipsHintRef = useRef<HTMLSpanElement | null>(null);
   const [mirrored, setMirrored] = useState(false);
   useEffect(() => {
@@ -444,12 +459,23 @@ export function V4StartRow(props: RowProps) {
     }
     : undefined;
   const drag = props.drag ?? null;
+  // The line that says how the keyboard reaches the chips: in the chips, or (finding 21) under the row while they are folded.
+  const chipsHint = (
+    <span id={chipsHintId} ref={chipsHintRef} className="sm mut ap-chipsHint a4StartChipsHint">
+      {t(catalog, mirrored ? "v4.start.chip.keysHintRtl" : "v4.start.chip.keysHint")}
+    </span>
+  );
+  // Finding 21: on the choosing card the row is a knot on the thread, and its chips fold under their count.
+  const pick = props.tick !== undefined;
+  const chipsShown = together && (!pick || props.viewpointsOpen === true);
   // The redesign (10-ask.js AskPaths): a path is a living card. The tick box is the card's one stretched control (a press
   // anywhere on it ticks it; while "Combine with…" picks, a press on another row combines instead); then the grip, the
   // number, the title (the row's own button: Enter opens its menu), its question and its tag, and Rewrite with ⋯ at the end.
   // The a4StartRow* classes are hooks (the page's focus moves, the drag, tests), styled by nothing.
   const classes = ["card", "tight", "ap-path", "a4StartRow"];
   if (narrow) classes.push("a4StartRow--narrow");
+  if (pick) classes.push("ap-pick");
+  if (pick && props.threaded === true) classes.push("a4StartRow--threaded");
   if (picked) classes.push("on", "a4StartRow--picked");
   else if (combining) classes.push("a4StartRow--pickable");
   if (props.snapClass !== null) classes.push(props.snapClass);
@@ -462,7 +488,8 @@ export function V4StartRow(props: RowProps) {
       {gapBefore === undefined ? null : <DropGap index={gapBefore.index} over={gapBefore.over} after={false} />}
       {drag === null || drag.over === null || drag.over === "" ? null : <span className="tag ink ap-drop a4StartDropLabel" aria-hidden="true">{drag.over}</span>}
       {props.tick === undefined ? <span aria-hidden="true" /> : (
-        // Design Document v2 (16b): the 22px box, a real check box (hidden) with the design's drawn box; it names itself.
+        // Finding 21: the whole row is the check box's label (a real check box, hidden, that names itself); the path's number
+        // is its knot on the thread.
         <label className={combining && !picked ? "ap-tick a4StartRowTick" : "ap-tick cardLink a4StartRowTick"}>
           <input
             type="checkbox"
@@ -473,13 +500,14 @@ export function V4StartRow(props: RowProps) {
             onChange={(event) => props.tick?.onChange(event.target.checked)}
             onKeyDown={props.tick.onKeyDown}
           />
-          <span className="chkBox" aria-hidden="true"><I.tick /></span>
+          <span className="ap-knot a4StartRowNumber" aria-hidden="true">{n}</span>
         </label>
       )}
+      {pick ? <><i className="ap-rail" aria-hidden="true" /><i className="ap-thread" aria-hidden="true" /></> : null}
       {narrow ? null : props.onGripDown === undefined ? <span className="ap-grip" aria-hidden="true" /> : (
         <span className="ap-grip a4StartRowGrip" aria-hidden="true" onPointerDown={props.onGripDown}>⋮⋮</span>
       )}
-      <span className="ap-n a4StartRowNumber" aria-hidden="true">{n}</span>
+      {pick ? null : <span className="ap-n a4StartRowNumber" aria-hidden="true">{n}</span>}
       <span className="stack g4 a4StartRowBody">
         <button
           ref={props.rowRef}
@@ -509,8 +537,8 @@ export function V4StartRow(props: RowProps) {
             </span>
           </span>
         ) : null}
-        {together ? (
-          <span className="stack g8 ap-chips a4StartRowTogether">
+        {chipsShown ? (
+          <span id={chipsId} className="stack g8 ap-chips a4StartRowTogether">
             <span className="sm mut a4StartRowTogetherLine">{tPlural(catalog, "v4.start.row.together", path.viewpoints.length, locale)}</span>
             <ul className="row g8 a4StartChips">
               {path.viewpoints.map((viewpoint, chip) => (
@@ -531,18 +559,32 @@ export function V4StartRow(props: RowProps) {
                 />
               ))}
             </ul>
-            <span id={chipsHintId} ref={chipsHintRef} className="sm mut ap-chipsHint a4StartChipsHint">
-              {t(catalog, mirrored ? "v4.start.chip.keysHintRtl" : "v4.start.chip.keysHint")}
-            </span>
+            {pick ? null : chipsHint}
             {chipMenu?.node ?? null}
           </span>
         ) : null}
+        {pick && together ? chipsHint : null}
         {tagLine(path, catalog, props.onSplit)}
       </span>
       <span className="row g8 ap-acts a4StartRowControls">
-        <button type="button" tabIndex={-1} className="btn out sm a4StartRowRewrite" onClick={props.onRewrite}>
-          {t(catalog, "v4.start.rewrite.open")}
-        </button>
+        {!pick ? (
+          <button type="button" tabIndex={-1} className="btn out sm a4StartRowRewrite" onClick={props.onRewrite}>
+            {t(catalog, "v4.start.rewrite.open")}
+          </button>
+        ) : together ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            className="ap-vp a4StartRowViewpoints"
+            aria-label={t(catalog, "v4.start.row.viewpointsOf", { viewpoints, n })}
+            aria-expanded={chipsShown}
+            aria-controls={chipsShown ? chipsId : undefined}
+            onClick={props.onViewpoints}
+          >
+            <span className="sm">{viewpoints}</span>
+            <I.chev />
+          </button>
+        ) : <span className="sm mut ap-vp a4StartRowViewpoints">{viewpoints}</span>}
         <button
           type="button"
           tabIndex={-1}
@@ -572,6 +614,17 @@ export function V4StartList(props: StartPlanProps) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [snap, setSnap] = useState<readonly string[]>([]);
+  // Finding 21: the rows whose viewpoint chips are unfolded (the choosing card folds them under "N viewpoints").
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
+  const pick = props.ticks === true;
+  const unfold = (key: string, open: boolean): void => setUnfolded((was) => {
+    if (was.has(key) === open) return was;
+    const next = new Set(was);
+    if (open) next.add(key); else next.delete(key);
+    return next;
+  });
+  // Finding 21: the thread starts at the first picked row and runs down to the pile.
+  const firstPicked = pick ? plan.paths.findIndex((path) => plan.selected.includes(path.key)) : -1;
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
   const chipButtons = useRef(new Map<string, HTMLButtonElement>());
   const focusWish = useRef<FocusWish | null>(null);
@@ -685,10 +738,17 @@ export function V4StartList(props: StartPlanProps) {
         break;
       }
       case into: {
-        const first = path.viewpoints.length > 1 ? chipButtons.current.get(path.viewpoints[0]!.key) : undefined;
-        if (first === undefined) break;
+        if (path.viewpoints.length < 2) break;
+        const firstKey = path.viewpoints[0]!.key;
+        const first = chipButtons.current.get(firstKey);
         event.preventDefault();
-        first.focus();
+        if (first !== undefined) {
+          first.focus();
+          break;
+        }
+        // Finding 21: folded chips unfold first; focus goes in once they are drawn.
+        unfold(path.key, true);
+        focusWish.current = { chip: firstKey };
         break;
       }
       // Enter only: Space is left to the button, which clicks on key-up (onPress). Opening the menu on Space's key-down
@@ -881,7 +941,8 @@ export function V4StartList(props: StartPlanProps) {
       id: "rewrite", label: t(catalog, "v4.start.menu.rewrite"),
       onChoose: () => { setMenu(null); setEditing(path.key); }
     }];
-    if (canCombine) {
+    // Finding 21: on the choosing card a press picks and the pile joins, so "Combine with…" is a dig's only.
+    if (canCombine && !pick) {
       items.push({
         id: "combine", label: t(catalog, "v4.start.menu.combineWith"),
         onChoose: () => {
@@ -945,7 +1006,7 @@ export function V4StartList(props: StartPlanProps) {
   };
 
   const snapClass = reduced ? "v4Highlight" : "ap-snap a4StartRow--snap";
-  return (
+  const list = (
     <ol className={drag === null ? "cards ap-list rise a4StartList" : "cards ap-list rise a4StartList a4StartList--dragging"}>
       {plan.paths.map((path, at) => (
         <V4StartRow
@@ -984,8 +1045,18 @@ export function V4StartList(props: StartPlanProps) {
           onGripDown={narrow ? undefined : (event) => pressToDrag(event, { kind: "PATH", key: path.key, pathKey: path.key })}
           onChipDown={narrow ? undefined : (event, chipKey) => pressToDrag(event, { kind: "CHIP", key: chipKey, pathKey: path.key })}
           drag={rowDrag(path, at)}
+          threaded={firstPicked >= 0 && at >= firstPicked}
+          viewpointsOpen={unfolded.has(path.key)}
+          onViewpoints={() => unfold(path.key, !unfolded.has(path.key))}
         />
       ))}
     </ol>
+  );
+  if (!pick) return list;
+  return (
+    <>
+      {list}
+      <V4StartPile {...props} />
+    </>
   );
 }

@@ -13,6 +13,7 @@ import {
   GOOGLE_PREVIEW_PROVIDER,
   MODEL_PROVIDERS,
   NANOGPT_PROVIDER,
+  OPENAI_PROVIDER,
   PERPLEXITY_PROVIDER,
   SUPPORT_PROVIDER,
   providerRegister,
@@ -74,16 +75,19 @@ const CASES: ReadonlyArray<readonly [label: string, companies: readonly string[]
   ["the answer's order does not matter", ["deepinfra", "anthropic"], ["claude", "deepinfra", "perplexity", "support"]],
   ["deepinfra alone (the GLM-only set)", ["deepinfra"], ["deepinfra", "perplexity", "support"]],
   ["anthropic alone", ["anthropic"], ["claude", "perplexity", "support"]],
-  // No answer lists every reviewed company but Amazon, which serves none of the site's models to us: Amazon refuses
-  // OpenAI's models for our account, so the site reaches GPT-6 Luna through NanoGPT only.
-  ["no answer", null, ["claude", "deepinfra", "nanogpt", "perplexity", "support"]],
-  ["an empty answer", [], ["claude", "deepinfra", "nanogpt", "perplexity", "support"]],
+  // No answer lists every reviewed company but Amazon and NanoGPT, which the site uses for none of its models: Amazon
+  // refuses OpenAI's models for our account, and the site calls GPT-6 Luna at OpenAI itself instead of through NanoGPT.
+  ["no answer", null, ["claude", "deepinfra", "openai", "perplexity", "support"]],
+  ["an empty answer", [], ["claude", "deepinfra", "openai", "perplexity", "support"]],
   // Named by the API, Amazon still gets its checked row, after DeepInfra's, whatever the answer's order.
   ["amazon + anthropic + deepinfra", ["amazon", "anthropic", "deepinfra"], ["claude", "deepinfra", "amazon", "perplexity", "support"]],
   ["deepinfra + amazon", ["deepinfra", "amazon"], ["deepinfra", "amazon", "perplexity", "support"]],
   // NanoGPT serves the same model under its own id: its row comes after Amazon's, whatever the answer's order.
   ["nanogpt + amazon + anthropic + deepinfra", ["nanogpt", "amazon", "anthropic", "deepinfra"], ["claude", "deepinfra", "amazon", "nanogpt", "perplexity", "support"]],
   ["deepinfra + nanogpt", ["nanogpt", "deepinfra"], ["deepinfra", "nanogpt", "perplexity", "support"]],
+  // OpenAI's own row comes after NanoGPT's, whatever the answer's order.
+  ["openai + nanogpt + anthropic + deepinfra", ["openai", "nanogpt", "anthropic", "deepinfra"], ["claude", "deepinfra", "nanogpt", "openai", "perplexity", "support"]],
+  ["deepinfra + openai", ["openai", "deepinfra"], ["deepinfra", "openai", "perplexity", "support"]],
   ["deepinfra + an unknown host", ["deepinfra", ACME], ["deepinfra", ACME, "perplexity", "support"]],
   ["perplexity named by the API is still listed once", ["deepinfra", "perplexity"], ["deepinfra", "perplexity", "support"]]
 ];
@@ -119,8 +123,10 @@ describe("the rows are the companies the API answers (addition D24)", () => {
     for (const company of new Set(Object.values(PROVIDER_COMPANY_HOSTS))) {
       expect(fallback.includes(providerRegister([company])[0]!), company).toBe(serving.has(company));
     }
-    expect([...serving].sort()).toEqual(["anthropic", "deepinfra", "nanogpt"]);
+    expect([...serving].sort()).toEqual(["anthropic", "deepinfra", "openai"]);
     expect(fallback).not.toContain(AMAZON_BEDROCK_PROVIDER);
+    expect(fallback).not.toContain(NANOGPT_PROVIDER);
+    expect(providerRegister(["nanogpt"])[0]).toBe(NANOGPT_PROVIDER);
     expect(providerRegister(["amazon"])[0]).toBe(AMAZON_BEDROCK_PROVIDER);
   });
 
@@ -215,7 +221,9 @@ describe("the hosted site's cloud rows never show (owner, 10 October 2026; addit
       for (const key of ["gpt", "gemini", "grok", "qwen"]) expect(keysOf(entries), key).not.toContain(key);
       for (const hosted of MODEL_PROVIDERS) expect(entries).not.toContain(hosted);
       for (const catalog of [en, ro]) {
-        const rendered = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={entries} />);
+        // OpenAI's own reviewed row (key `openai`, the company the site calls GPT-6 Luna at) names OpenAI by right; the hosted
+        // cloud row it is not (key `gpt`) never shows.
+        const rendered = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={entries.filter((entry) => entry !== OPENAI_PROVIDER)} />);
         // Amazon's row is headed "Amazon (OpenAI models)" and says that OpenAI, the maker of the model it serves, does not
         // receive the text, and NanoGPT's row is headed "NanoGPT (OpenAI models)": the places the name may stand.
         const html = rendered.split(escaped(catalog["legal.providers.retentionAmazon"]!)).join("").split(escaped(AMAZON_BEDROCK_PROVIDER.provider!)).join("")

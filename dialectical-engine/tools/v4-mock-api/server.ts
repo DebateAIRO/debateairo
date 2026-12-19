@@ -874,7 +874,11 @@ function runProjection(run: MockRun, now = Date.now()) {
     ...(state === "SETTLED" ? { quota_share_basis_points: MOCK_RUN_SHARE_BASIS_POINTS[run.runRef] ?? 320 } : {}),
     // 0243: what it was expected to take (none on a failed run), what its own work used so far while it runs (growing over two minutes),
     // and once finished what its own work took beside the whole (the rest is its report). Made-up figures.
-    ...mockQuotaExpectedPart(run, state, now)
+    ...mockQuotaExpectedPart(run, state, now),
+    // UX review finding 24 (design C at the foot of every page; 0274, made up here): while it runs, when it is usually ready, at 60% of
+    // the mock's run, so the bar says "Usually ready by" first and "Taking longer than usual" for the rest of the run.
+    ...((state === "CLAIMED" || state === "RUNNING" || state === "HOLDING") && run.settleAt !== undefined && run.startedAt !== undefined
+      ? { ready_by: new Date(run.startedAt + Math.round((run.settleAt - run.startedAt) * 0.6)).toISOString() } : {})
   };
 }
 
@@ -1536,7 +1540,7 @@ function startupCheck(): number {
   check("GET /v1/billing/subscription", C.BillingSubscriptionResponseSchema, billingSubscription());
   check("GET /v1/billing/invoices", C.BillingInvoicesResponseSchema, { invoices: [] });
   check("POST /v1/billing/subscription/withdraw", C.BillingWithdrawResponseSchema, { refund: "18.00", currency: "EUR" });
-  // The Owner's Gates tab (gates-seed.ts): the four example gates.
+  // The Owner's Gates tab (gates-seed.ts): the five example gates.
   check("GET /v1/admin/gates", C.GatesPageSchema, gatesPage());
   for (const country of ["DE", "RO", "US", "CA", "JP", "KR"] as const) {
     check(`GET /v1/billing/plans?country=${country}`, C.BillingPlansResponseSchema, withPurchase(billingPlans(country), true));

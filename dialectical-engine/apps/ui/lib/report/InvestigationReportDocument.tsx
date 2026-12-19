@@ -5,6 +5,7 @@ import { AI_GENERATED_KEYWORD, REPORT_PDF_VERSION } from "./pdfAiMark.js";
 import { REPORT_FONT_FAMILIES } from "./reportFonts.js";
 import { reportLineBreaker } from "./reportLineBreaks.js";
 import { reportLayout, reportPrintedText, type ReportLayout } from "./reportLayout.js";
+import { ReportGraphicBlock } from "./ReportGraphic.js";
 import type { InvestigationReportPdfModel, InvestigationReportPdfPath } from "./investigationReportModel.js";
 
 /**
@@ -211,6 +212,14 @@ function Source({ look, source }: { look: Look; source: NonNullable<Investigatio
   );
 }
 
+function Graphic({ look, at }: { look: Look; at: number }): JSX.Element | null {
+  const graphic = look.model.graphics[at];
+  return graphic === undefined ? null : (
+    <ReportGraphicBlock graphic={graphic} locale={look.model.language} rtl={look.layout.direction === "rtl"}
+      Words={({ style, text }) => <Words look={look} style={style} text={text} />} />
+  );
+}
+
 function pageWords(model: InvestigationReportPdfModel, page: number, total: number): string {
   return model.footer.pageWords.replace("{page}", formatNumber(model.language, page)).replace("{total}", formatNumber(model.language, total));
 }
@@ -241,8 +250,10 @@ export function InvestigationReportDocument({ model }: { model: InvestigationRep
         <Heading look={look} title={model.pointsTo.title} />
         {model.pointsTo.lead === null ? null : <Words look={look} style={styles.lead} text={model.pointsTo.lead} />}
         {model.pointsTo.storyNotChecked === null ? null : <Words look={look} style={styles.note} text={model.pointsTo.storyNotChecked} />}
+        <Graphic look={look} at={0} />
         {model.totals === null ? null : <Words look={look} style={styles.note} text={model.totals} />}
         {model.pointsTo.paragraphs.map((paragraph, at) => <Words key={at} look={look} style={styles.paragraph} text={paragraph} />)}
+        <Graphic look={look} at={1} />
         {model.pointsTo.reservation === null ? null : <Words look={look} style={styles.note} text={model.pointsTo.reservation} />}
 
         {model.wouldChange === null ? null : (
@@ -269,11 +280,14 @@ export function InvestigationReportDocument({ model }: { model: InvestigationRep
 
         {model.stillOpen === null ? null : (
           <>
-            <Heading look={look} title={model.stillOpen.title} />
+            {/* The heading never ends a page alone: it stays with its first item. */}
             {model.stillOpen.items.map((item, at) => (
-              <View key={at} style={[styles.listRow, look.row]}>
-                <Words look={look} style={styles.listMark} text="•" />
-                <Words look={look} style={styles.listText} text={item} />
+              <View key={at} wrap={at > 0}>
+                {at > 0 ? null : <Heading look={look} title={model.stillOpen!.title} />}
+                <View style={[styles.listRow, look.row]}>
+                  <Words look={look} style={styles.listMark} text="•" />
+                  <Words look={look} style={styles.listText} text={item} />
+                </View>
               </View>
             ))}
           </>

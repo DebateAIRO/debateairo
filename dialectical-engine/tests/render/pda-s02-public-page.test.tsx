@@ -78,7 +78,8 @@ describe("S02 public debate answer surface", () => {
     expect.soft(text).not.toContain(new Intl.DateTimeFormat("en-GB").format(new Date(publicDebate.published_at)));
     expect.soft(text).toContain("The public summary remains readable.");
     expect.soft(text).toContain("A later primary source could change the result.");
-    expect.soft(text).toContain("A replicated contrary result.");
+    // The judge's own note (reversal_point) is not written for a reader: the page says what would change the answer only from the story.
+    expect.soft(text).not.toContain("A replicated contrary result.");
     expect(text).toContain(publicEnglish["public.disclosure.indexing"]);
     expect(text).toContain("may be indexed by search engines");
     // public-f1: no verdict label, confidence band, badge or state code; no engine line of the disclosure either.

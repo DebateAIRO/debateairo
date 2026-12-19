@@ -484,7 +484,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Při změně těchto zásad zveřejníme novou verzi se shrnutím změn a novým datem účinnosti a předchozí verze ponecháme na dezbatere.ro/privacy/versions. O změně, která přidává nový účel, vás informujeme e-mailem a v produktu před zahájením nového zpracování a poskytneme vám čas vznést námitku. Změna poskytovatelů AI je jiná: poskytovatele AI můžeme přidat, nahradit nebo odebrat pro účel, který tyto zásady již popisují (oddíl 5), aniž bychom vás předem informovali. Taková změna nabývá účinnosti dnem, kdy ji zobrazí Registr poskytovatelů AI na adrese dezbatere.ro/providers, a Registr uchovává datum každé změny. Nový druh příjemce, kterého tyto zásady nepopisují, oznamujeme stejně jako nový účel. Pokud nový účel závisí na vašem souhlasu — například kdybychom někdy chtěli používat obsah ke zlepšování modelů — požádáme o tento souhlas samostatně a konkrétně; přijetí aktualizovaných Podmínek nikdy nepovažujeme za souhlas s novým zpracováním. Upřesnění, která nic nemění na našem postupu, pouze zveřejníme v nové verzi." },
-      { kind: "p", text: "Tyto zásady byly naposledy aktualizovány dne 7. prosince 2026." }
+      { kind: "p", text: "Tyto zásady byly naposledy aktualizovány dne 16. prosince 2026." }
     ]
   },
   {
@@ -549,8 +549,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "4119611292a422217d6f75717b03c2c745cb875b3a3020377969533aa2dce8c2",
-  eyebrow: "ZÁSADY OCHRANY OSOBNÍCH ÚDAJŮ · v1.0 · ÚČINNÉ OD 7. PROSINCE 2026",
+  sha256: "7cb8a5668139830a58816f4a17f16adae35bd4ab5efc34c370cc3293209894bc",
+  eyebrow: "ZÁSADY OCHRANY OSOBNÍCH ÚDAJŮ · v1.0 · ÚČINNÉ OD 16. PROSINCE 2026",
   title: "Co uchováváme a proč",
   lede: "Vaše práva a naše povinnosti podle GDPR (EU) 2016/679 srozumitelným jazykem. Čtrnáct oddílů a příloha B — přejděte až na konec.",
   endMarker: "KONEC ZÁSAD · GDPR (EU) 2016/679 · v1.0",

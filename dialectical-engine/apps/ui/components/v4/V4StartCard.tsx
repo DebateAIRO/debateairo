@@ -331,7 +331,8 @@ export type V4StartCardProps = Readonly<{
   /** At most 600 px wide (choose-d1, choose-f6). */
   narrow: boolean;
   /** Look wider's share: the share at the next width up and its change (startShareChange(step, paths, wider)). */
-  share: Readonly<{ wider: StartShare | null }>;
+  /** `combine`: the share after joining the picked paths (finding 21's pile), null or absent without one. */
+  share: Readonly<{ wider: StartShare | null; combine?: StartShare | null }>;
   /** read-d4 A: the person first acted on a path, once per card (the page folds the answered questions). */
   onPathsUsed?(): void;
   /**
@@ -523,12 +524,12 @@ export function V4StartCard(props: V4StartCardProps) {
   const missing = missingLine(start, catalog, props.quotaLine);
   const undoCount = plan?.undo.length ?? 0;
   // Task 74: what the rows, "Another way to see it", the suggestions and "+ N more" share; their changes go through `send`.
-  const parts: StartPlanProps | null = listShown ? { plan, catalog, locale, dispatch: send, onRefusal, share: null, narrow, ticks: true } : null;
+  const parts: StartPlanProps | null = listShown ? { plan, catalog, locale, dispatch: send, onRefusal, share: share.combine ?? null, narrow, ticks: true } : null;
   // Design Document v2 (16b): the title's hint. With one path there is no order to speak of and nothing to combine.
   // The design writes the hint as one line of three parts joined by commas, never by middle dots.
   const hint = parts === null ? null : [
     tPlural(catalog, "v4.start.pathCount", parts.plan.paths.length, locale),
-    ...(parts.plan.paths.length > 1 ? [t(catalog, "v4.start.hint.order"), t(catalog, "v4.start.hint.tick")] : [])
+    ...(parts.plan.paths.length > 1 ? [t(catalog, "v4.start.hint.order"), t(catalog, "v4.start.hint.press")] : [])
   ].join(", ");
   const fullChoice = (request: StartFullRequest): ReactNode => parts === null ? null : (
     <V4StartFullChoice plan={parts.plan} widths={widths} catalog={catalog} wider={share.wider} send={send} request={request} />

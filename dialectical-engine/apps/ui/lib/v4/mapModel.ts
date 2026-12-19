@@ -411,19 +411,18 @@ function pathTrustOf(spec: PathSpec & { rewrites?: V4PathRewrites }, byId: Reado
 type TurningPoint = Readonly<{ text: string | null; alt: string | null }>;
 
 /**
- * DATA-7: the story's checked "change" paragraph when a ready body has one, else the answer's reversal_point.
- * R2DIG-4 / R2REG-2: `alt` is the reversal_point (node ids cut) when the story's text is the one used and the two
- * differ, so a dig named after the earlier text still finds "w"; null otherwise.
+ * DATA-7: the story's checked "change" paragraph when a ready body has one, else nothing. The answer's reversal_point is never shown as
+ * it (finding 41): it is the judge's own note on the strongest counterargument, not written for the reader and not what would change the
+ * answer. A dig, which has no story, therefore has no such line and no such open question.
+ * R2DIG-4 / R2REG-2: `alt` is the reversal_point (node ids cut) when the story has a text and the two differ: earlier pages showed it,
+ * so a dig named after it still finds "w"; null otherwise.
  */
 function turningPoint(answer: Answer, body: StoryBody | null): TurningPoint {
   const fromStory = body === null ? "" : body.short.change.text.trim();
+  if (fromStory.length === 0) return { text: null, alt: null };
   const raw = withoutNodeIds(answer.reversal_point);
-  const rawText = raw.length > 0 ? raw : null;
-  if (fromStory.length > 0) {
-    const differs = rawText !== null && rawText.replace(/\s+/gu, " ") !== fromStory.replace(/\s+/gu, " ");
-    return { text: fromStory, alt: differs ? rawText : null };
-  }
-  return { text: rawText, alt: null };
+  const differs = raw.length > 0 && raw.replace(/\s+/gu, " ") !== fromStory.replace(/\s+/gu, " ");
+  return { text: fromStory, alt: differs ? raw : null };
 }
 
 function rootOpen(answer: Answer, turn: string | null): V4OpenQuestion[] {

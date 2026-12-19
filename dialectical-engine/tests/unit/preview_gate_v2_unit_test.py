@@ -637,7 +637,8 @@ class HaltReminderTests(unittest.TestCase):
 
     def test_each_gate_gets_its_own_reminder_kind_and_google_none(self):
         for kind, reminder in (('anthropic-halted', 'anthropic-reminder'), ('perplexity-halted', 'perplexity-reminder'),
-                               ('bedrock-halted', 'bedrock-reminder'), ('nanogpt-halted', 'nanogpt-reminder')):
+                               ('bedrock-halted', 'bedrock-reminder'), ('nanogpt-halted', 'nanogpt-reminder'),
+                               ('openai-halted', 'openai-reminder')):
             with self.subTest(kind=kind):
                 self.state.unlink(missing_ok=True)
                 self.watch(self.status(), self.START, '--notice', kind)
@@ -721,7 +722,7 @@ class UndeliveredAlertTests(unittest.TestCase):
         self.assertNotIn('0.4321', json.dumps(self.calls))
 
     def test_each_gate_gets_its_own_kind_and_google_none(self):
-        for kind in ('anthropic', 'perplexity', 'bedrock', 'nanogpt'):
+        for kind in ('anthropic', 'perplexity', 'bedrock', 'nanogpt', 'openai'):
             with self.subTest(kind=kind):
                 self.undelivered.unlink(missing_ok=True)
                 self.assertEqual(self.watch(self.status(2), '--notice', kind + '-halted')[1]['undelivered_notice'],
@@ -826,7 +827,7 @@ class ReopenedAlertTests(unittest.TestCase):
         self.assertNotIn('0.4321', json.dumps(self.calls))
 
     def test_each_gate_gets_its_own_kind_and_google_none(self):
-        for kind in ('anthropic', 'perplexity', 'bedrock', 'nanogpt'):
+        for kind in ('anthropic', 'perplexity', 'bedrock', 'nanogpt', 'openai'):
             with self.subTest(kind=kind):
                 self.reopened.unlink(missing_ok=True)
                 self.assertEqual(self.watch(self.status(2), '--notice', kind + '-halted')[1]['reopened_notice'],

@@ -438,7 +438,9 @@ export const AMAZON_BEDROCK_PROVIDER: ProviderRegisterEntry = Object.freeze({
  * that best effort, since it cannot inspect that provider. So zero retention and training are what NanoGPT declares,
  * not what we could confirm: both read "to confirm". Its published terms name no transfer mechanism, and a data
  * processing agreement exists only on request (the row says we have asked for it). Listed when the API's declared
- * targets reach NanoGPT's address (company `nanogpt`).
+ * targets reach NanoGPT's address (company `nanogpt`). The site now calls the same model at OpenAI itself
+ * (`OPENAI_PROVIDER`), so the API no longer names NanoGPT and the no-answer list leaves it out (`COMPANIES_NOT_SERVING_US`);
+ * the entry and its words stay until the NanoGPT route is removed.
  */
 export const NANOGPT_PROVIDER: ProviderRegisterEntry = Object.freeze({
   ...UNCHECKED_CLOUD,
@@ -459,6 +461,35 @@ export const NANOGPT_PROVIDER: ProviderRegisterEntry = Object.freeze({
   basisKey: "legal.providers.basisNanoGpt",
   contact: "support@nano-gpt.com",
   checkedOn: "2026-11-28"
+});
+
+/**
+ * OpenAI, for its own GPT-6 Luna, called at OpenAI's API (`docs/legal/2026-11-17-provider-contract-facts.md`, read 15 December
+ * 2026). A customer in the European Economic Area contracts with OpenAI Ireland Ltd, Ireland (OpenAI's data processing addendum).
+ * The text is processed in the United States and wherever OpenAI and its subprocessors work: no routing that keeps it inside the
+ * European Union is in use. OpenAI keeps API requests and answers for up to 30 days to detect abuse, longer only where the law
+ * requires; zero data retention is not switched on. It does not train on them (Services Agreement 4.2; data sharing is off in our
+ * account). What OpenAI Ireland passes to other OpenAI companies rests on the EU standard contractual clauses or an adequacy
+ * decision (the addendum, section 4.1). The contact is the address OpenAI's privacy policy for Europe and the addendum give.
+ * The same jobs as the NanoGPT row it replaces. Listed when the API's declared targets reach OpenAI's address
+ * (company `openai`).
+ */
+export const OPENAI_PROVIDER: ProviderRegisterEntry = Object.freeze({
+  ...UNCHECKED_CLOUD,
+  key: "openai",
+  provider: "OpenAI",
+  models: "GPT-6 Luna",
+  entity: "OpenAI Ireland Ltd",
+  homeCountryKey: "legal.providers.ireland",
+  purposes: NANOGPT_PROVIDER.purposes,
+  purposesConfirmed: true,
+  locationKey: "legal.providers.locationOpenAi",
+  retentionKey: "legal.providers.retentionOpenAi",
+  zeroRetention: "no",
+  training: "no",
+  basisKey: "legal.providers.basisOpenAi",
+  contact: "privacy@openai.com",
+  checkedOn: "2026-12-15"
 });
 
 /**
@@ -566,18 +597,19 @@ const REVIEWED_PROVIDER_COMPANIES = Object.freeze([
   ["anthropic", ANTHROPIC_PREVIEW_PROVIDER],
   ["deepinfra", DEEPINFRA_PROVIDER],
   ["amazon", AMAZON_BEDROCK_PROVIDER],
-  ["nanogpt", NANOGPT_PROVIDER]
+  ["nanogpt", NANOGPT_PROVIDER],
+  ["openai", OPENAI_PROVIDER]
 ] as const);
 const REVIEWED_COMPANY_KEYS: ReadonlySet<string> = new Set(REVIEWED_PROVIDER_COMPANIES.map(([company]) => company));
 /**
- * The reviewed companies that serve none of the site's models to our account: Amazon, whose one reviewed model (OpenAI's
- * GPT-6 Luna) it refuses for the account, so the site reaches that model through NanoGPT only. The website's own copy of
- * the providers' mark (`notServedToUs` on the model's row in `@debateai/providers`; this bundle does not import that
- * package, and tests/render/preview-provider-register.test.tsx keeps the two equal). No settings version can seat such a
- * company's model, so no debate text goes to it: the API leaves it out of its answer, and the no-answer list leaves it
- * out too. Named by the API, it still gets its checked row.
+ * The reviewed companies the site uses for none of its models: Amazon, whose one reviewed model (OpenAI's GPT-6 Luna) it
+ * refuses for the account, and NanoGPT, whose one (the same model) the site now calls at OpenAI itself. The website's own copy
+ * of the providers' mark (`notServedToUs` on the model's row in `@debateai/providers`; this bundle does not import that
+ * package, and tests/render/preview-provider-register.test.tsx keeps the two equal). No new settings version can seat such a
+ * company's model: the API leaves it out of its answer, and the no-answer list leaves it out too. Named by the API, it still
+ * gets its checked row.
  */
-const COMPANIES_NOT_SERVING_US: ReadonlySet<string> = new Set(["amazon"]);
+const COMPANIES_NOT_SERVING_US: ReadonlySet<string> = new Set(["amazon", "nanogpt"]);
 /** The prefix the API gives a public host no catalogue row knows yet (ruling R20). */
 const HOST_COMPANY_PREFIX = "host:";
 
@@ -605,7 +637,7 @@ function uncheckedCompanyEntry(company: string): ProviderRegisterEntry {
  * The AI Provider Register, in the order `/providers` shows it (addition D24, owner 2026-10-22: "providers only,
  * not the models, listed automatically"). `companies` is the API's answer (`readAiProviderCompanies`): the
  * companies its declared provider targets reach. Each reviewed company it names gets its checked row, Anthropic
- * then DeepInfra then Amazon then NanoGPT; each other company (`host:<hostname>`) one unchecked row headed by its host
+ * then DeepInfra then Amazon then NanoGPT then OpenAI; each other company (`host:<hostname>`) one unchecked row headed by its host
  * name, sorted; the support chat's model always last. No answer (`null`) or an empty list lists the whole reviewed
  * catalogue but the companies that serve none of the site's models to us (`COMPANIES_NOT_SERVING_US`): a legal page
  * discloses rather than hides, and no text goes to those. No row names a model, so a model or line-up change never

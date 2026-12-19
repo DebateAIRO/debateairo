@@ -118,7 +118,12 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "public.dig-check.v1",
   // The first debate's story v7: version 6's words and the sentence that no text of the short version opens with a label for its own
   // part. Its check stays version 6's; the v6 storyteller stays sealed, unused.
-  "story.paths.v7"];
+  "story.paths.v7",
+  // The report PDF's graphics (a draft wording): one call, sent once, that picks and fills them from the finished answer.
+  "report.graphic.v1",
+  // The report's story v4: version 3's words, with a short answer that gives the conclusion alone. Its check stays version 3's; the v3
+  // writer stays sealed, unused.
+  "report.story.v4"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -165,8 +170,11 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // path-rewrite.climb-writer.v1, last: the writers whose form says the rules code holds their reply to
 // (18292cc89b1821554c8b8b0db97428caf3391c8f5f9f7b4de8fe713470916348, history). Then + public.dig-check.v1, last: the one check on a dig of a
 // public debate, with its proposed version (c5d496d5a83bbc480d4b03ef455b64c0a81bdcf0adb49c618bd3861a97447ab1, history). Then
-// + story.paths.v7, last: the first debate's story, told that no text of its short version opens with a label for its own part.
-const ENGINE_CONTRACT_HASH_SEALED = "ef084912e9db12653e5fd9c0abc192f4751823d1430ed11df49ee17d8afa28ef";
+// + story.paths.v7, last: the first debate's story, told that no text of its short version opens with a label for its own part
+// (ef084912e9db12653e5fd9c0abc192f4751823d1430ed11df49ee17d8afa28ef, history). Then + report.graphic.v1, last: the report PDF's graphics
+// (78f92aafe59ddc44410d829923f714572e92dc0acf700ff1a20f3eb3cd131b27, history). Then + report.story.v4, last: the report's story, whose short
+// answer gives the conclusion alone.
+const ENGINE_CONTRACT_HASH_SEALED = "d43af2b91bd3386155ae5b413d02718c0ddfcb1a4a657024b37194f1402c8fd2";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };
