@@ -204,7 +204,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             }
         }
     }
-    async function provider(provider: 'google' | 'apple' | 'facebook' | 'x') {
+    async function provider(provider: 'google') {
         if (flight.current || disabled)
             return;
         const owner = sequence.current;
@@ -414,7 +414,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             }}>{t(catalog, "auth.security.confirm")}</button>{cancel("btn quiet")}</div></> : <>
 {look === 'radios' ? <>
  {refusal}
- {methods && hasProvider ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: providerId === 'google' ? 'Google' : providerId === 'apple' ? 'Apple' : providerId === 'facebook' ? 'Facebook' : 'X' })}</button>)}</div></div> : null}
+ {methods && hasProvider ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: 'Google' })}</button>)}</div></div> : null}
  {methods && (hasPasskey || hasPassword || hasEmail) ? <div className="stack g8" role="radiogroup" aria-label={t(catalog, "auth.security.title")}>
  {hasPasskey ? <label className="rad"><input type="radio" name={`${id}-way`} checked={passkeyChosen} disabled={busy || disabled} onChange={() => { setPasskeyChosen(true); setPasswordMode(false); setEmailMode(false); }}/><span className="radBox" aria-hidden="true"/><span>{t(catalog, "auth.passkey.use")}</span></label> : null}
  {hasPassword ? <label className="rad"><input type="radio" name={`${id}-way`} checked={passwordMode} disabled={busy || disabled} onChange={() => { browser.cancel(); setPasskeyChosen(false); setPasswordMode(true); setEmailMode(false); }}/><span className="radBox" aria-hidden="true"/><span>{passwordWords}</span></label> : null}
@@ -427,7 +427,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
  {!methods ? cancel("btn out") : null}
  </> : <>
  {passwordOpen || emailOpen ? null : refusal}
- {methods && hasProvider ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: providerId === 'google' ? 'Google' : providerId === 'apple' ? 'Apple' : providerId === 'facebook' ? 'Facebook' : 'X' })}</button>)}</div></div> : null}
+ {methods && hasProvider ? <div className="stack g8"><p className="sm t2">{t(catalog, "auth.security.providerProof")}</p><div className="stack g8 authSecurityActions">{methods.step_up_providers.map(providerId => <button type="button" className="btn out wide" key={providerId} disabled={busy || disabled} onClick={() => void provider(providerId)}>{t(catalog, "auth.social.continue", { provider: 'Google' })}</button>)}</div></div> : null}
  {methods ? <div className="stack g8 authSecurityActions">
  {hasPasskey ? <button type="button" className={passwordOpen || emailOpen ? "btn out wide" : "btn wide"} disabled={busy || disabled} onClick={() => void passkey()}><I.key />{t(catalog, "auth.passkey.use")}</button> : null}
  {methods.available_step_up_methods.includes('password_totp') && !passwordOpen ? <button type="button" className="btn out wide" aria-expanded={false} aria-pressed={false} disabled={busy || disabled} onClick={() => {

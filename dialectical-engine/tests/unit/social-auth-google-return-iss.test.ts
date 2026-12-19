@@ -67,10 +67,3 @@ describe("a return from Google that names its issuer", () => {
     expect(seen.claims).toBe(0);
   });
 });
-
-describe("a return from another company", () => {
-  it("is refused when it carries an issuer field", async () => {
-    const { social } = service();
-    await expect(social.callback("x", { state: "A".repeat(43), code: "c", iss: "https://accounts.google.com" }, "B".repeat(43), SOURCE as never)).rejects.toMatchObject({ code: "SOCIAL_PROOF_INVALID" });
-  });
-});

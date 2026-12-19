@@ -5,7 +5,7 @@ import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { InlineFieldMessage } from './InlineFieldMessage';
 
 /**
- * The required "I am 18 or over." box: sign-up, the Google and Apple sign-up step, the step that finishes an
+ * The required "I am 18 or over." box: sign-up, the Google sign-up step, the step that finishes an
  * account's missing answers, and the one-time age check of an older account all ask the age with it, and no date
  * of birth is asked. It always starts empty and is never ticked for the person. Drawn as the other consent rows:
  * the drawn box and a real <label for>, so a click on the box or on its sentence ticks it. The real checkbox

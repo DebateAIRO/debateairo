@@ -23,7 +23,8 @@ import { hasNoRecoveryCodes, lockoutNeed } from '@/lib/lockoutRisk';
 import { useMfaRecoveryCatalog } from './MfaRecoveryCatalog';
 import { OkTag, Sec, SettingsNav, SettingsPage, StDialog, StTile, bareWords, type SettingsNavLabels } from './settings/SettingsFrame';
 import { I } from './ui/kit';
-const providerName = (id: string) => id === 'google' ? 'Google' : id === 'apple' ? 'Apple' : id === 'facebook' ? 'Facebook' : 'X';
+const PROVIDER_NAMES = { google: 'Google' } as const;
+const providerName = (id: keyof typeof PROVIDER_NAMES) => PROVIDER_NAMES[id];
 /**
  * A passkey still waiting before it confirms account changes: one added after a sign-in with an emailed code, until its
  * date or until someone says "It was me". The site sends no date once it is trusted.

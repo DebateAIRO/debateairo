@@ -23,7 +23,7 @@ async function mount(view: React.ReactNode) {
 }
 async function flush() { await act(async () => { await Promise.resolve(); }); }
 function click(text: string) { const button = [...(host?.querySelectorAll("button") ?? [])].find((item) => item.textContent?.includes(text)); if (!button) throw new Error(`BUTTON_MISSING:${text}`); return act(async () => button.click()); }
-const methods = { methods: [], recovery_codes_remaining: 0, available_step_up_methods: ["passkey", "provider", "password_totp"], step_up_providers: ["google", "apple"] };
+const methods = { methods: [], recovery_codes_remaining: 0, available_step_up_methods: ["passkey", "provider", "password_totp"], step_up_providers: ["google"] };
 const exportClient = () => ({ readDataExportStatus: vi.fn(async () => ({ status: "NONE" })), requestDataExport: vi.fn(), authMethods: vi.fn(async () => methods) });
 afterEach(async () => { if (root) await act(async () => root!.unmount()); root = null; host?.remove(); host = null; document.head.querySelectorAll("style").forEach((style) => style.remove()); sessionStorage.clear(); vi.unstubAllGlobals(); });
 

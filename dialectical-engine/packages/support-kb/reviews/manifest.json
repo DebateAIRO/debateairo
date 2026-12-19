@@ -229,24 +229,24 @@
     {
       "id": "privacy-consent",
       "lang": "en",
-      "sha256": "85e9f86b0b1cf2bad07288424257190acc1bc577cb073daef983ec733664842b",
+      "sha256": "4b7a40ee59a03bfb6aed19b3a959b4db8048d75aec19d3f3908f5e8ef0eea885",
       "reviewedBy": "OWNER",
-      "reviewerSession": "d7ecae5e-b696-46e6-8959-baa4c01cd7cf (Claude Code desktop, debate-languages session; the owner answered the help-article question on 2026-12-11)",
-      "reviewedOn": "2026-12-11",
-      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb.md",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, sign-in Google only; the owner answered the help-article question on 2026-12-16)",
+      "reviewedOn": "2026-12-16",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-13-cookies.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-12-11"
+      "ratifiedOn": "2026-12-16"
     },
     {
       "id": "privacy-consent",
       "lang": "ro",
-      "sha256": "9d9b9a1dcc5916d7d80c17f2796434cf90f6d7081a62040628a0b8a8ee2bb544",
+      "sha256": "e56f0e678f2d1d55b04d2d8f7a1e51849212009db8f634c9d465e52018a97127",
       "reviewedBy": "OWNER",
-      "reviewerSession": "d7ecae5e-b696-46e6-8959-baa4c01cd7cf (Claude Code desktop, debate-languages session; the owner answered the help-article question on 2026-12-11)",
-      "reviewedOn": "2026-12-11",
-      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb.md",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, sign-in Google only; the owner answered the help-article question on 2026-12-16)",
+      "reviewedOn": "2026-12-16",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-13-cookies.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-12-11"
+      "ratifiedOn": "2026-12-16"
     },
     {
       "id": "product-identity",
@@ -426,7 +426,7 @@
     }
   ],
   "recovery": {
-    "componentFileSha256": "2644f02042c1ffa24959b6ea4f4fe0aaafbaa4937cb35643da26a4299256f387",
+    "componentFileSha256": "7f27e53195f682a6a866c77f0a3506d237d81da73028f03e562bc157c4f19a95",
     "components": [
       {
         "id": "account-access",
@@ -743,28 +743,28 @@
       {
         "id": "privacy-consent",
         "lang": "en",
-        "articleSha256": "85e9f86b0b1cf2bad07288424257190acc1bc577cb073daef983ec733664842b",
-        "modelProjectionSha256": "c3bea2abe737a875510c318efbca4eb9d1cc7f238b914a0997fad66977827aae",
-        "fallbackSha256": "a5872c952ac871ff9a64bcae005565c86ba8a08a634719cc12ef778fdc994266",
+        "articleSha256": "4b7a40ee59a03bfb6aed19b3a959b4db8048d75aec19d3f3908f5e8ef0eea885",
+        "modelProjectionSha256": "152d4326ff7a99043e38bdacbdc74c63ab3d04179a75f59f751e5eadaf51d9d0",
+        "fallbackSha256": "c629bac06d9aa1472debd1ee0b442f2c7bb71f07872fd79ce2e27bd2f8c71f91",
         "reviewedBy": "OWNER",
-        "reviewerSession": "d7ecae5e-b696-46e6-8959-baa4c01cd7cf (Claude Code desktop, debate-languages session; the owner answered the help-article question on 2026-12-11)",
-        "reviewedOn": "2026-12-11",
-        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb.md",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, sign-in Google only; the owner answered the help-article question on 2026-12-16)",
+        "reviewedOn": "2026-12-16",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-13-cookies.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-12-11"
+        "ratifiedOn": "2026-12-16"
       },
       {
         "id": "privacy-consent",
         "lang": "ro",
-        "articleSha256": "9d9b9a1dcc5916d7d80c17f2796434cf90f6d7081a62040628a0b8a8ee2bb544",
-        "modelProjectionSha256": "692bdf0fe3db9ece35347d2d9b9a9c2a314d6ec15e2304d1df23a066efa77a9e",
-        "fallbackSha256": "236e106c0442879765a4ece1470e11b08795c27b5b313c573c09daa6b98fc065",
+        "articleSha256": "e56f0e678f2d1d55b04d2d8f7a1e51849212009db8f634c9d465e52018a97127",
+        "modelProjectionSha256": "71a638afab059c57c52ea80e3a0dac381daac063dd0039c425ff434bd0f2cc33",
+        "fallbackSha256": "7b510da9840b2dbc9161ea095ccd4a0bd9d2cc7c2a68477084aec18f6708c2d3",
         "reviewedBy": "OWNER",
-        "reviewerSession": "d7ecae5e-b696-46e6-8959-baa4c01cd7cf (Claude Code desktop, debate-languages session; the owner answered the help-article question on 2026-12-11)",
-        "reviewedOn": "2026-12-11",
-        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb.md",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, sign-in Google only; the owner answered the help-article question on 2026-12-16)",
+        "reviewedOn": "2026-12-16",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-13-cookies.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-12-11"
+        "ratifiedOn": "2026-12-16"
       },
       {
         "id": "product-identity",

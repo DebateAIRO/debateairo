@@ -593,6 +593,22 @@ describe('actual signed-provider and restricted-database journeys', () => {
         }finally{await h.registration.drainMailDispatches();}
     });
 
+    // Google is the one company the site signs in with. The database still accepts the names Apple, Facebook and X (no
+    // database step removed them), so a link stored under one of them must not break Settings: the list of linked
+    // companies leaves it out, and the security check offers Google alone.
+    it('leaves a stored link to a company the site no longer signs in with out of Settings, and Settings still answers',async()=>{
+        const h=await harness();try{
+            const signup=await h.signup();if(!('status' in signup.result))throw new Error('EXPECTED_ENROLLMENT');
+            const key=consumerFixture(),options=await h.passkeys.beginPasskeyEnrollment({enrollment_token:signup.result.enrollment_token},signup.bound),first=await h.passkeys.completePasskeyEnrollment({challenge_handle:options.challenge_handle,credential:key.registration(options.options.challenge)},signup.bound);if(first.status!=='authenticated')throw new Error('EXPECTED_SESSION');
+            const session=(await h.sessions.authenticate(first.sessionToken,h.source))!;
+            for(const provider of ['apple','facebook','x'])await db.pool.query('INSERT INTO identity.social_identity(user_id,provider,issuer,app_scope,subject,configuration) VALUES($1,$2,$3,$4,$5,$6)',[session.userId,provider,'https://'+provider+'.example.test','scope-'+provider,randomUUID(),'sha256:'+'a'.repeat(64)]);
+            expect((await db.pool.query('SELECT provider FROM identity.social_identity WHERE user_id=$1 AND revoked_at IS NULL ORDER BY provider',[session.userId])).rows.map(r=>r.provider)).toEqual(['apple','facebook','google','x']);
+            const links=await h.social.linked(session);
+            expect(links.providers.map(p=>p.provider)).toEqual(['google']);
+            expect((await h.security.authMethods(session)).step_up_providers).toEqual(['google']);
+        }finally{await h.registration.drainMailDispatches();}
+    });
+
     it('accepts harmless Google callback metadata without treating unsigned hd as mailbox authority',async()=>{
         const h=await harness();try{const begun=await h.social.begin('google',{},h.source),callback=await h.finishFlow(begun,{email:'third-party@example.test'},{scope:'openid email profile',authuser:'0',prompt:'consent',hd:'unsigned.example'});expect(callback.status).toBe('signup_required');expect((await db.pool.query('SELECT asserted_email_index FROM identity.social_flow WHERE proof_hash=$1',[socialHash('signup',callback.token)])).rows[0].asserted_email_index).toBeNull();}finally{await h.registration.drainMailDispatches();}
     });

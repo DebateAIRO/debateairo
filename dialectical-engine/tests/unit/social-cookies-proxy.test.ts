@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as route from "../../apps/ui/app/api/[...path]/route.js";
 
 /**
- * The API writes three short-lived social sign-in cookies (apps/api/src/index.ts, socialCookie /
+ * The API writes two short-lived social sign-in cookies (apps/api/src/index.ts, socialCookie /
  * clearedSocialCookie; names in apps/api/src/social-auth.ts). The /api proxy passes them to the
  * browser only in the exact shape the API writes: a 43-character base64url value, Max-Age 1..300,
- * or the cleared form; HttpOnly, Secure, and SameSite=None for the Apple flow cookie alone.
+ * or the cleared form; HttpOnly, Secure, SameSite=Lax. The Apple flow cookie left with Apple sign-in.
  */
 const originalFetch = globalThis.fetch, originalBase = process.env.DIALECTICAL_API_BASE;
 const TOKEN = "A".repeat(21) + "-_" + "z".repeat(20);
@@ -23,13 +23,14 @@ async function proxy(outgoing: string[]) {
   }), { params: Promise.resolve({ path: ["v1", "auth", "social", "google", "begin"] }) });
 }
 
-const FLOW = "__Host-debateai-social-flow", APPLE = "__Host-debateai-social-apple", BROWSER = "__Host-debateai-social-browser";
-const sameSite = (name: string) => name === APPLE ? "None" : "Lax";
-const issued = (name: string, age: number, value = TOKEN) => `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=${sameSite(name)}`;
-const cleared = (name: string) => `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=${sameSite(name)}`;
+const FLOW = "__Host-debateai-social-flow", BROWSER = "__Host-debateai-social-browser";
+// The cookie Apple's form-post return needed; the API no longer writes it, so the proxy passes it in neither direction.
+const APPLE = "__Host-debateai-social-apple";
+const issued = (name: string, age: number, value = TOKEN) => `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`;
+const cleared = (name: string) => `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
 describe("social sign-in cookies through the /api proxy", () => {
-  it.each([FLOW, APPLE, BROWSER])("passes %s as the API issues it", async name => {
+  it.each([FLOW, BROWSER])("passes %s as the API issues it", async name => {
     for (const age of [1, 299, 300]) {
       const response = await proxy([issued(name, age)]);
       expect(response.status).toBe(200);
@@ -37,26 +38,26 @@ describe("social sign-in cookies through the /api proxy", () => {
     }
   });
 
-  it.each([FLOW, APPLE, BROWSER])("passes the cleared %s", async name => {
+  it.each([FLOW, BROWSER])("passes the cleared %s", async name => {
     expect((await proxy([cleared(name)])).headers.getSetCookie()).toEqual([cleared(name)]);
   });
 
-  it("passes the three together", async () => {
-    const outgoing = [cleared(FLOW), issued(BROWSER, 300), issued(APPLE, 120)];
+  it("passes the two together", async () => {
+    const outgoing = [cleared(FLOW), issued(BROWSER, 300)];
     expect((await proxy(outgoing)).headers.getSetCookie()).toEqual(outgoing);
   });
 
   it.each([
     ["the flow cookie with SameSite=None", `${FLOW}=${TOKEN}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=None`],
     ["the browser cookie with SameSite=None", `${BROWSER}=${TOKEN}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=None`],
+    ["the Apple cookie as the API once wrote it", `${APPLE}=${TOKEN}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=None`],
+    ["the cleared Apple cookie as the API once wrote it", `${APPLE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None`],
     ["the Apple cookie with SameSite=Lax", `${APPLE}=${TOKEN}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax`],
-    ["the cleared Apple cookie with SameSite=Lax", `${APPLE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`],
     ["a SameSite=Strict flow cookie", `${FLOW}=${TOKEN}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Strict`],
     ["a missing HttpOnly", `${FLOW}=${TOKEN}; Path=/; Max-Age=300; Secure; SameSite=Lax`],
     ["a missing Secure", `${BROWSER}=${TOKEN}; Path=/; Max-Age=300; HttpOnly; SameSite=Lax`],
     ["a missing SameSite", `${FLOW}=${TOKEN}; Path=/; Max-Age=300; HttpOnly; Secure`],
     ["Max-Age 301", issued(FLOW, 301)],
-    ["Max-Age 301 on the Apple cookie", issued(APPLE, 301)],
     ["Max-Age 0 with a value", issued(BROWSER, 0)],
     ["an empty value that is not expired", `${FLOW}=; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax`],
     ["a leading-zero Max-Age", `${FLOW}=${TOKEN}; Path=/; Max-Age=030; HttpOnly; Secure; SameSite=Lax`],
@@ -100,20 +101,21 @@ const SESSION = `__Host-debateai-session=${"S".repeat(43)}`;
 const OTHER = "Q".repeat(43);
 
 describe("social sign-in cookies from the browser to the API", () => {
-  it.each([FLOW, APPLE, BROWSER])("forwards %s", async name => {
+  it.each([FLOW, BROWSER])("forwards %s", async name => {
     expect(await forwardedCookie(`${name}=${TOKEN}`)).toBe(`${name}=${TOKEN}`);
   });
 
-  it("forwards all three next to the session cookie, in a fixed order", async () => {
+  it("forwards both next to the session cookie, in a fixed order, and leaves the old Apple cookie out", async () => {
     expect(await forwardedCookie(`${BROWSER}=${OTHER}; unrelated=drop; ${APPLE}=${TOKEN}; ${SESSION}; ${FLOW}=${TOKEN}`))
-      .toBe(`${SESSION}; ${FLOW}=${TOKEN}; ${APPLE}=${TOKEN}; ${BROWSER}=${OTHER}`);
+      .toBe(`${SESSION}; ${FLOW}=${TOKEN}; ${BROWSER}=${OTHER}`);
   });
 
   it.each([
     ["a 42-character value", `${FLOW}=${TOKEN.slice(1)}`],
     ["a 44-character value", `${FLOW}=${TOKEN}A`],
     ["a value outside base64url", `${BROWSER}=${TOKEN.slice(1)}=`],
-    ["an empty value", `${APPLE}=`],
+    ["an empty value", `${FLOW}=`],
+    ["the old Apple flow cookie", `${APPLE}=${TOKEN}`],
     ["a repeated cookie, even with equal values", `${FLOW}=${TOKEN}; ${FLOW}=${TOKEN}`],
     ["a repeated cookie whose second value is malformed", `${BROWSER}=${TOKEN}; ${BROWSER}=bad`],
     ["a foreign social name", `__Host-debateai-social-other=${TOKEN}`],
@@ -127,6 +129,6 @@ describe("social sign-in cookies from the browser to the API", () => {
   });
 
   it("sends no cookie header when only a bad social cookie came", async () => {
-    expect(await forwardedCookie(`${APPLE}=short`)).toBeNull();
+    expect(await forwardedCookie(`${FLOW}=short`)).toBeNull();
   });
 });

@@ -22,7 +22,7 @@ import { settingsVersionPassed, type ReleaseLifecycleState, type ReleaseState, t
 import { activeVersionAlarm, journalSettingsCode, type ActiveVersionAlarm } from "./admission-alarm.js";
 import type { BackupEmailApplication, MfaRecoveryApplication } from "./email-mfa-recovery.js";
 import type { SocialStepUpApplication } from './social-step-up.js';
-import { SocialAuthError, SOCIAL_BROWSER_COOKIE, SOCIAL_FLOW_COOKIE, SOCIAL_APPLE_FLOW_COOKIE, type SocialAuthApplication } from './social-auth.js';
+import { SocialAuthError, SOCIAL_BROWSER_COOKIE, SOCIAL_FLOW_COOKIE, type SocialAuthApplication } from './social-auth.js';
 import { socialBrowserHash } from './social-providers/hashes.js';
 import { SocialProviderSchema, CompleteSocialSignupRequestSchema } from '@debateai/contract';
 import type {ConsumerRecoveryApplication} from "./consumer-recovery.js";
@@ -1545,7 +1545,6 @@ export const authorizationPolicyInventory = Object.freeze([
   {route:'GET /v1/auth/providers',auth:'public',resource:'identity',action:'social-providers'},
   {route:'POST /v1/auth/social/{provider}/begin',auth:'public',origin:'trusted',resource:'identity',action:'social-begin'},
   {route:'GET /v1/auth/social/{provider}/callback',auth:'public',resource:'identity',action:'social-callback'},
-  {route:'POST /v1/auth/social/apple/callback',auth:'public',resource:'identity',action:'social-callback'},
   {route:'POST /v1/auth/social/login/status',auth:'public',origin:'trusted',resource:'identity',action:'social-signup'},
   {route:'POST /v1/auth/social/signup/status',auth:'public',origin:'trusted',resource:'identity',action:'social-signup'},
   {route:'POST /v1/auth/social/signup/complete',auth:'public',origin:'trusted',resource:'identity',action:'social-signup'},
@@ -2864,7 +2863,6 @@ const SIGN_IN_ROUTES: ReadonlySet<string> = new Set([
   "/v1/auth/passkeys/login/options",
   "/v1/auth/passkeys/login/complete",
   "/v1/auth/social/:provider/begin",
-  "/v1/auth/social/apple/callback",
   "/v1/auth/social/login/status",
   "/v1/auth/recovery/start",
   "/v1/auth/recovery/prove",
@@ -3327,7 +3325,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : request.method === "GET" && route === "/v1/auth/social/:provider/callback";
     if (!isSignIn || options.countryGate.service(sourceFor(request)) === null) return;
     // A social callback is a browser navigation: the login page says why, in the visitor's language.
-    if (request.method === "GET" || route === "/v1/auth/social/apple/callback") return reply.redirect("/login", 303);
+    if (request.method === "GET") return reply.redirect("/login", 303);
     return reply.status(403).send({ error: COUNTRY_SERVICE_UNAVAILABLE });
   });
   /** Region picker S01 (SPEC R17, R18): parse the declared region after the IP gate and before age. */
@@ -3601,38 +3599,25 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     });
   });
 
-  const socialCookie = (name:string,value:string,expiresAt:string,sameSite:'Lax'|'None'='Lax') => `${name}=${value}; Path=/; Max-Age=${Math.max(0,Math.min(300,Math.floor((new Date(expiresAt).getTime()-Date.now())/1000)))}; HttpOnly; Secure; SameSite=${sameSite}`;
-  const clearedSocialCookie = (name:string,sameSite:'Lax'|'None'='Lax') => `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=${sameSite}`;
+  const socialCookie = (name:string,value:string,expiresAt:string) => `${name}=${value}; Path=/; Max-Age=${Math.max(0,Math.min(300,Math.floor((new Date(expiresAt).getTime()-Date.now())/1000)))}; HttpOnly; Secure; SameSite=Lax`;
+  const clearedSocialCookie = (name:string) => `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
   api.get('/v1/auth/providers',routePolicy('GET /v1/auth/providers'),async(request,reply)=>{if(!admitOrRefuse(reply,'publicReads','GET /v1/auth/providers',clientIpNetworkScope(sourceFor(request).ip)))return reply;return reply.send(await options.socialAuth?.authProviders() ?? {providers:[]});});
   api.post<{Params:{provider:string}}>('/v1/auth/social/:provider/begin',credentialRoutePolicy('POST /v1/auth/social/{provider}/begin'),async(request,reply)=>{
     const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success)throw new SocialAuthError('SOCIAL_PROOF_INVALID');if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');
     const result=await options.socialAuth.begin(provider.data,request.body??{},sourceFor(request));
-    reply.header('set-cookie',socialCookie(provider.data==='apple'?SOCIAL_APPLE_FLOW_COOKIE:SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt,provider.data==='apple'?'None':'Lax'));
+    reply.header('set-cookie',socialCookie(SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt));
     return reply.send({authorization_url:result.authorization_url});
   });
-  const socialCallback = async(provider:'google'|'apple'|'facebook'|'x',input:unknown,request:FastifyRequest,reply:FastifyReply)=>{
-    const cookieName=provider==='apple'?SOCIAL_APPLE_FLOW_COOKIE:SOCIAL_FLOW_COOKIE;
-    reply.header('set-cookie',clearedSocialCookie(cookieName,provider==='apple'?'None':'Lax'));
+  const socialCallback = async(provider:'google',input:unknown,request:FastifyRequest,reply:FastifyReply)=>{
+    reply.header('set-cookie',clearedSocialCookie(SOCIAL_FLOW_COOKIE));
     if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');
-    const result=await options.socialAuth.callback(provider,input,exactCookie(request.headers.cookie,cookieName),sourceFor(request));
+    const result=await options.socialAuth.callback(provider,input,exactCookie(request.headers.cookie,SOCIAL_FLOW_COOKIE),sourceFor(request));
     if(result.status==='linked')return reply.redirect(result.next,303);
-    reply.header('set-cookie',[clearedSocialCookie(cookieName,provider==='apple'?'None':'Lax'),socialCookie(SOCIAL_BROWSER_COOKIE,result.browserCookie,result.expiresAt)]);
+    reply.header('set-cookie',[clearedSocialCookie(SOCIAL_FLOW_COOKIE),socialCookie(SOCIAL_BROWSER_COOKIE,result.browserCookie,result.expiresAt)]);
     return reply.redirect('/social/complete#'+new URLSearchParams({kind:result.status==='mfa_required'?'login':result.status==='provider_step_up_required'?'stepup':'signup',token:result.token,next:result.next}),303);
   };
   api.get<{Params:{provider:string}}>('/v1/auth/social/:provider/callback',routePolicy('GET /v1/auth/social/{provider}/callback'),async(request,reply)=>{
-    const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success||provider.data==='apple')throw new SocialAuthError('SOCIAL_PROOF_INVALID');return socialCallback(provider.data,request.query,request,reply);
-  });
-  void api.register(async apple=>{
-    // Replace the inherited billing-only parser in this callback's encapsulated scope.
-    // The parent registers no form-body parser (its one extra parser is NETOPIA's notify route's), so form bodies
-    // stay refused everywhere else.
-    if (apple.hasContentTypeParser('application/x-www-form-urlencoded')) apple.removeContentTypeParser('application/x-www-form-urlencoded');
-    apple.addContentTypeParser('application/x-www-form-urlencoded',{parseAs:'string',bodyLimit:8192},(_request,body,done)=>{
-      try {const form=new URLSearchParams(body as string);const value:Record<string,string>={};for(const [key,member] of form){if(Object.hasOwn(value,key)||!['state','code','error','error_description','user'].includes(key))throw new SocialAuthError('SOCIAL_PROOF_INVALID');value[key]=member;}done(null,value);}catch{done(new SocialAuthError('SOCIAL_PROOF_INVALID'));}
-    });
-    apple.post('/v1/auth/social/apple/callback',{...routePolicy('POST /v1/auth/social/apple/callback'),bodyLimit:8192},async(request,reply)=>{
-      if(request.headers['content-type']?.split(';')[0]?.trim()!=='application/x-www-form-urlencoded')throw new SocialAuthError('SOCIAL_PROOF_INVALID');return socialCallback('apple',request.body,request,reply);
-    });
+    const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success)throw new SocialAuthError('SOCIAL_PROOF_INVALID');return socialCallback(provider.data,request.query,request,reply);
   });
   api.post('/v1/auth/social/login/status',credentialRoutePolicy('POST /v1/auth/social/login/status'),async(request,reply)=>{if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');return reply.send(await options.socialAuth.loginStatus(request.body,sourceFor(request)));});
   api.post('/v1/auth/social/signup/status',credentialRoutePolicy('POST /v1/auth/social/signup/status'),async(request,reply)=>{if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');return reply.send(await options.socialAuth.signupStatus(request.body,sourceFor(request)));});
@@ -3645,11 +3630,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.get('/v1/account/social-providers',routePolicy('GET /v1/account/social-providers'),async(request,reply)=>{if(!options.socialAuth)return reply.send({providers:[]});return reply.send(await options.socialAuth.linked(request.authenticatedSession!));});
   api.post<{Params:{provider:string}}>('/v1/account/social/:provider/link',credentialRoutePolicy('POST /v1/account/social/{provider}/link'),async(request,reply)=>{
     const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success)throw new SocialAuthError('SOCIAL_PROOF_INVALID');if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');
-    const result=await options.socialAuth.begin(provider.data,request.body,sourceFor(request),request.authenticatedSession!);reply.header('set-cookie',socialCookie(provider.data==='apple'?SOCIAL_APPLE_FLOW_COOKIE:SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt,provider.data==='apple'?'None':'Lax'));return reply.send({authorization_url:result.authorization_url});
+    const result=await options.socialAuth.begin(provider.data,request.body,sourceFor(request),request.authenticatedSession!);reply.header('set-cookie',socialCookie(SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt));return reply.send({authorization_url:result.authorization_url});
   });
   api.post<{Params:{provider:string}}>('/v1/account/social/:provider/step-up/begin',credentialRoutePolicy('POST /v1/account/social/{provider}/step-up/begin'),async(request,reply)=>{
     const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success)throw new SocialAuthError('SOCIAL_PROOF_INVALID');if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');
-    const result=await options.socialAuth.beginStepUp(provider.data,request.body,sourceFor(request),request.authenticatedSession!);reply.header('set-cookie',socialCookie(provider.data==='apple'?SOCIAL_APPLE_FLOW_COOKIE:SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt,provider.data==='apple'?'None':'Lax'));return reply.send({authorization_url:result.authorization_url});
+    const result=await options.socialAuth.beginStepUp(provider.data,request.body,sourceFor(request),request.authenticatedSession!);reply.header('set-cookie',socialCookie(SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt));return reply.send({authorization_url:result.authorization_url});
   });
   api.post('/v1/account/social/step-up/status',credentialRoutePolicy('POST /v1/account/social/step-up/status'),async(request,reply)=>{if(!options.socialStepUp)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');return reply.send(await options.socialStepUp.status(request.body,request.authenticatedSession!,sourceFor(request)));});
   api.post('/v1/account/social/step-up/passkey-options',credentialRoutePolicy('POST /v1/account/social/step-up/passkey-options'),async(request,reply)=>{if(!options.socialStepUp)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');return reply.send(await options.socialStepUp.beginPasskey(request.body,request.authenticatedSession!,sourceFor(request)));});

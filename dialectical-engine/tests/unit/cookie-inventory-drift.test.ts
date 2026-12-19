@@ -157,8 +157,8 @@ describe("the storage inventory of record equals what the product writes (SPEC-v
     expect(apiWritten.filter((name) => !passed.has(name)).sort()).toEqual([]);
   });
   it("counts concrete MFA CSRF and both social flow producers without unrelated identifiers", () => {
-    const sources=new Map([["apps/api/a.ts", 'const SOCIAL_FLOW_COOKIE="__Host-flow", UNUSED="__Host-unused"; const SOCIAL_APPLE_FLOW_COOKIE="__Host-apple";const n="__Host-mfa",csrfName=`${n}-csrf`;const socialCookie=(name:string,value:string)=>`${name}=${value}`;reply.header("set-cookie",[`${n}=v`,`${csrfName}=c`,socialCookie(provider===\'apple\'?SOCIAL_APPLE_FLOW_COOKIE:SOCIAL_FLOW_COOKIE,value)]);']]);
-    expect([...scanWritten(sources).written].sort()).toEqual(["__Host-apple","__Host-flow","__Host-mfa","__Host-mfa-csrf"]);
+    const sources=new Map([["apps/api/a.ts", 'const SOCIAL_FLOW_COOKIE="__Host-flow", UNUSED="__Host-unused"; const SOCIAL_OTHER_FLOW_COOKIE="__Host-other";const n="__Host-mfa",csrfName=`${n}-csrf`;const socialCookie=(name:string,value:string)=>`${name}=${value}`;reply.header("set-cookie",[`${n}=v`,`${csrfName}=c`,socialCookie(provider===\'other\'?SOCIAL_OTHER_FLOW_COOKIE:SOCIAL_FLOW_COOKIE,value)]);']]);
+    expect([...scanWritten(sources).written].sort()).toEqual(["__Host-flow","__Host-mfa","__Host-mfa-csrf","__Host-other"]);
     expect([...scanWritten(new Map([["apps/api/a.ts",'const SOCIAL_FLOW_COOKIE="__Host-flow";const socialCookie=(name:string)=>name;/* set-cookie */ socialCookie(SOCIAL_FLOW_COOKIE);']])).written]).toEqual([]);
   });
 
