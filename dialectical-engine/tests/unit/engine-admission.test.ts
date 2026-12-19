@@ -1,6 +1,6 @@
 // Engine redesign R1d, Task 6 (spec §3.2, §3.3; INTERFACE §1.4, §1.5 row 1): admission freezes engine 2's settings on the
-// receipt only with the row in force; without it the receipt keeps today's bytes. The API boot refuses an engine row in
-// force without the length row; engineForAsk refuses it again as a belt.
+// receipt with the row in force; without it the ask is refused (ENGINE_ROW_REQUIRED: the older grading is retired). The API
+// boot refuses an engine row in force without the length row; engineForAsk refuses both again as a belt.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { askRefusalPublicMessage, evaluateAskAdmission, type RunCreationSettings } from "@debateai/api";
@@ -50,9 +50,13 @@ const sitesOf = (basis: Readonly<Record<string, unknown>>) => (basis.engine as {
 const panelMemberAttempts = (basis: Readonly<Record<string, unknown>>) => (basis.per_site_attempts as { panel_member: number }).panel_member;
 
 describe("engineForAsk (INTERFACE §1.4)", () => {
-  it("no row in force: null, whatever else is given", () => {
-    expect(engineForAsk({ policy: undefined, length: null, makers: 2, mapOpening: false })).toBeNull();
-    expect(engineForAsk({ policy: undefined, length: LENGTH, makers: 3, mapOpening: true })).toBeNull();
+  it("no row in force: refused ENGINE_ROW_REQUIRED, whatever else is given (the older grading is retired)", () => {
+    for (const input of [{ length: null, makers: 2, mapOpening: false }, { length: LENGTH, makers: 3, mapOpening: true }]) {
+      let thrown: unknown = null;
+      try { engineForAsk({ policy: undefined, ...input }); } catch (error) { thrown = error; }
+      expect(thrown).toBeInstanceOf(TypedDomainError);
+      expect(thrown).toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    }
   });
 
   it("the row with the length numbers: the row's settings with this panel's sites", () => {
@@ -86,19 +90,15 @@ describe("engineForAsk (INTERFACE §1.4)", () => {
 });
 
 describe("admission freezes the engine on the receipt (spec §3.2)", () => {
-  it("no row: nothing is resolved and the receipt is today's, byte for byte, with the length row or without it", async () => {
+  it("no row: the ask is refused ENGINE_ROW_REQUIRED, with the length row or without it, and no receipt is minted", async () => {
     const seen: (EngineSettings | null)[] = [];
     const ask = normaliseAskForDebateShape(ASK, null, "free", LENGTH_POLICY);
-    const admitted = await evaluateAskAdmission(settings({ length: true, seen }), ask);
-    expect(seen).toEqual([null]);
-    expect(Object.hasOwn(admitted.envelopeBasis, "engine")).toBe(false);
-    expect(JSON.stringify(admitted.envelopeBasis)).toBe(JSON.stringify(computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: 2,
-      depth: 2, backupSequencesProvisioned: 0, length: LENGTH })));
-    const bare: (EngineSettings | null)[] = [];
-    const today = await evaluateAskAdmission(settings({ seen: bare }), ASK);
-    expect(bare).toEqual([null]);
-    expect(JSON.stringify(today.envelopeBasis)).toBe(JSON.stringify(computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: 2,
-      depth: 2, backupSequencesProvisioned: 0 })));
+    await expect(evaluateAskAdmission(settings({ length: true, seen }), ask)).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    const refusal = await evaluateAskAdmission(settings({ seen }), ASK).then(() => null, (error: unknown) => error as { code: string; message: string });
+    expect(refusal?.code).toBe("ENGINE_ROW_REQUIRED");
+    expect(seen).toEqual([]);
+    // An HTTP caller is told the code only: the message names a settings row.
+    expect(askRefusalPublicMessage(refusal!.code, refusal!.message)).toBe("ENGINE_ROW_REQUIRED");
   });
 
   it("the row in force with the length row, today's shape: engine 2 frozen, no answer check, its sites added to the ceiling", async () => {
@@ -109,9 +109,10 @@ describe("admission freezes the engine on the receipt (spec §3.2)", () => {
     expect(seen[0]?.sites).toEqual({ comparingJudges: 2, investigations: 2, answerCheck: 0 });
     const perSite = panelMemberAttempts(admitted.envelopeBasis);
     expect(sitesOf(admitted.envelopeBasis)).toEqual({ comparing_judges: 2, investigations: 2, answer_check: 0, added_model_attempts: 4 * perSite });
-    const lengthOnly = await evaluateAskAdmission(settings({ length: true }), ask);
-    expect(admitted.envelopeBasis.formula_version).toBe(lengthOnly.envelopeBasis.formula_version);
-    expect(admitted.envelopeBasis.max_model_attempts).toBe(Number(lengthOnly.envelopeBasis.max_model_attempts) + 4 * perSite);
+    // The same ceiling minted with the length member alone: the engine's sites are added on top of it.
+    const lengthOnly = computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: 2, depth: 2, backupSequencesProvisioned: 0, length: LENGTH });
+    expect(admitted.envelopeBasis.formula_version).toBe(lengthOnly.formula_version);
+    expect(admitted.envelopeBasis.max_model_attempts).toBe(Number(lengthOnly.max_model_attempts) + 4 * perSite);
   });
 
   it("the row in force with the shape (its opening is the map): the answer check is a site", async () => {
@@ -148,6 +149,7 @@ describe("the wiring (source pins)", () => {
     // Pre-flight PF-D3.5: the engine ceiling's refusal names receipt figures, so the caller is told the code only.
     const figures = api.slice(api.indexOf("const ASK_REFUSALS_WITH_OPERATOR_FIGURES"), api.indexOf("]);", api.indexOf("const ASK_REFUSALS_WITH_OPERATOR_FIGURES")));
     expect(figures).toContain("\"STRUCTURAL_CEILING_SHAPE_INVALID\",\n  \"STRUCTURAL_CEILING_ENGINE_INVALID\",");
+    expect(figures).toContain("\"ENGINE_ROW_REQUIRED\",");
   });
 
   it("apps/api/src/main.ts reads the row once, after the length row, refuses engine 2 without it, and hands the in-force row on", () => {
@@ -162,6 +164,11 @@ describe("the wiring (source pins)", () => {
     expect(main.indexOf("const siteAdmission = await loadAdmissionSettings(")).toBeLessThan(main.indexOf("new PostgresAskApplication("));
     expect(loader).toContain("const engineInForcePolicy = engineInForce(engineVersionPolicy);");
     expect(loader).toContain("await run(\"engine-requires-length-policy\", () => assertEngineHasLengthPolicy(engineInForcePolicy, lengthGuidancePolicy));");
+    // The older grading is retired: the row absent or switched off refuses the version, before the length row is asked about.
+    const door = "await run(\"engine-row-required\", () => engineRowInForce(engineVersionPolicy));";
+    expect(loader.split(door)).toHaveLength(2);
+    expect(loader.indexOf(door)).toBeGreaterThan(loader.indexOf(stage));
+    expect(loader.indexOf(door)).toBeLessThan(loader.indexOf("await run(\"engine-requires-length-policy\""));
     expect(loader).toContain("engineVersionPolicy: engineInForcePolicy,");
     expect(loader.split("...(engineVersionPolicy === null ? {} : { engineVersionPolicy }),")).toHaveLength(2);
     expect(main).toContain("...admissionSettingsOfVersion(siteAdmission),");

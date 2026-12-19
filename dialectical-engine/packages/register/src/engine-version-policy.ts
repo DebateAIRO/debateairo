@@ -6,9 +6,10 @@ import { canonicalDecimal, canonicalRegisterJson, type CanonicalJsonAst, type Ca
 
 /**
  * Engine redesign (spec docs/superpowers/specs/2026-10-15-engine-redesign-design.md §3; INTERFACE §1): ONE optional row
- * in its own family, built like `debateShapePolicy`. It is NOT a register.required_row, not in the bootstrap and not in
- * the development rows, so every sealed version without it keeps parsing and reads ABSENT: engine 1, today's debate byte
- * for byte. A row that does not parse is loud: the boots refuse. A new value is a new register version, never an edit.
+ * in its own family, built like `debateShapePolicy`. It is NOT a register.required_row and not in the bootstrap, so every
+ * sealed version without it keeps parsing and reads ABSENT; no debate is admitted or run on such a version
+ * (`engineRowInForce`, ENGINE_ROW_REQUIRED). A row that does not parse is loud: the boots refuse. A new value is a new
+ * register version, never an edit.
  *
  * Plain words: the row turns on engine 2 and holds its numbers: how a grade is scored, how much a disputed point or a
  * "cannot assess" link counts, how many investigations, comparing judges and reserve answers a debate may use, and how
@@ -160,7 +161,7 @@ export function parseEngineVersionPolicy(value: unknown): EngineVersionPolicy {
   return deepFreeze(parsed.data) as EngineVersionPolicy;
 }
 
-/** ABSENT reads as null (engine 1); a malformed row throws, so the caller's boot refuses. */
+/** ABSENT reads as null (each loader refuses it by name); a malformed row throws, so the caller's boot refuses. */
 export async function readEngineVersionPolicy(pool: Pick<Pool, "query">, registerVersion: number): Promise<EngineVersionPolicy | null> {
   const result = await pool.query<{ value_json: unknown }>(
     `SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2`,
@@ -177,6 +178,26 @@ export async function readEngineVersionPolicy(pool: Pick<Pool, "query">, registe
  */
 export function engineInForce(policy: EngineVersionPolicy | null): EngineVersionPolicy | null {
   return policy === null || policy.enabled === false ? null : policy;
+}
+
+/**
+ * The code a settings version is refused with when no debate may be admitted or run on it: its engineVersionPolicy row
+ * is absent (every loader that admits or runs a debate), or written with `enabled: false` (the API's loader only: a
+ * runner still finishes the debates admitted before the switch).
+ */
+export const ENGINE_ROW_REQUIRED = "ENGINE_ROW_REQUIRED" as const;
+
+/**
+ * The older grading is retired: a debate is admitted only on a version whose engine row is in force. Absent, or
+ * switched off, refuses ENGINE_ROW_REQUIRED; otherwise the row in force.
+ */
+export function engineRowInForce(policy: EngineVersionPolicy | null): EngineVersionPolicy {
+  const inForce = engineInForce(policy);
+  if (inForce === null) {
+    throw new TypedDomainError(ENGINE_ROW_REQUIRED, policy === null
+      ? "The settings version has no engineVersionPolicy row" : "The settings version's engineVersionPolicy row is switched off");
+  }
+  return inForce;
 }
 
 /** The canonical AST: every number a DECIMAL node (whole numbers and the six-decimal shares alike); arrays kept arrays. */

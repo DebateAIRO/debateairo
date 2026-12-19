@@ -502,7 +502,8 @@ describe("check-version, the API half (side-by-side §13)", () => {
     ["the API's own run ceiling", "RUN_CEILING_BELOW_ONE_CALL"],
     ["condition 4", "STORY_DAILY_CEILING_INSUFFICIENT"],
     ["the preview's roster against a valid scorecard", "PREVIEW_SCORECARD_CONFLICT"],
-    ["the engine without its length row", "ENGINE_REQUIRES_LENGTH_POLICY"]
+    ["the engine without its length row", "ENGINE_REQUIRES_LENGTH_POLICY"],
+    ["no engine row in force (the older grading is retired)", "ENGINE_ROW_REQUIRED"]
   ])("FAIL on the admission loader's refusal: %s", async (_name, code) => {
     const { readers } = apiReaders({ loadVersion: async () => { throw typed(code); } });
     expect(await checkApi(readers)).toMatchObject({ verdict: "FAIL", codes: [code] });
@@ -597,8 +598,10 @@ describe("V4 start step, Task 42: a start step that would never run, and the pot
     const scorecard = await checkApi(onPreview(loadedWith({ modelPicker: { scorecard: { state: "VALID" } } })).readers, previewEnv);
     expect(scorecard).toMatchObject({ verdict: "FAIL", codes: unreachable("SCORECARD") });
     expect(scorecard.codes).toContain("START_STEP_UNREACHABLE:plus:SCORECARD");
-    // Engine 2 off: one code per switched-on plan.
-    expect((await checkApi(onPreview(loadedWith({ engineVersionPolicy: null })).readers, previewEnv)).codes).toEqual(unreachable("ENGINE_OFF"));
+    // Without the engine row in force the loader refuses the version first (ENGINE_ROW_REQUIRED), so this step never sees it
+    // and names no plan: the one code is the loader's.
+    const noEngine = onPreview(undefined, TWO_MAKERS, { loadVersion: async () => { throw typed("ENGINE_ROW_REQUIRED"); } });
+    expect(await checkApi(noEngine.readers, previewEnv)).toMatchObject({ verdict: "FAIL", codes: ["ENGINE_ROW_REQUIRED"] });
     // A plus line-up of one maker (the paid plans share the premium roster; Free keeps its two makers).
     expect((await checkApi(onPreview(loadedWith(), lineUp([GLM, DEEPSEEK], [GLM])).readers, previewEnv)).codes)
       .toEqual(unreachable("ONE_MAKER", ["max", "plus", "premium", "pro"]));

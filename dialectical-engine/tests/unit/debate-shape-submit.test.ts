@@ -76,8 +76,8 @@ const PANEL = [...PLAN_TIER_ROSTERS.free, ...PLAN_TIER_ROSTERS.premium].map((mod
   probe_evidence_ref: `probe:${index}`, probed_at: "2026-10-13T00:00:00.000Z"
 }));
 
-/** `olderGrading`: a version with neither the engine row nor the length row, for the one case about that version's bytes. */
-function settingsWith(input: Readonly<{ policy: boolean; length?: boolean; olderGrading?: boolean; billing?: AskBilling; room?: AskRoomPort;
+/** `noEngineRow`: a version with neither the engine row nor the length row, whose asks are refused. */
+function settingsWith(input: Readonly<{ policy: boolean; length?: boolean; noEngineRow?: boolean; billing?: AskBilling; room?: AskRoomPort;
   shapes?: unknown[] }>): RunCreationSettings {
   return {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "shape-submit", settlementWatchHandle: "shape-submit",
@@ -88,7 +88,7 @@ function settingsWith(input: Readonly<{ policy: boolean; length?: boolean; older
       return computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(length === null ? {} : { length }) });
     },
-    ...(input.olderGrading === true ? {} : NEW_GRADING_RUN_SETTINGS),
+    ...(input.noEngineRow === true ? {} : NEW_GRADING_RUN_SETTINGS),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     ...(input.billing === undefined ? {} : { billing: input.billing }),
     ...(input.room === undefined ? {} : { room: input.room }),
@@ -139,7 +139,7 @@ function billingFor(planId: PlanId, day: Readonly<{ spent: number; limit: number
   return { billing, estimateMicros };
 }
 
-function arrange(input: Readonly<{ policy: boolean; length?: boolean; olderGrading?: boolean; billing?: AskBilling; room?: AskRoomPort }>) {
+function arrange(input: Readonly<{ policy: boolean; length?: boolean; noEngineRow?: boolean; billing?: AskBilling; room?: AskRoomPort }>) {
   const started: Array<Parameters<RunRepository["startRun"]>[0]> = [];
   const shapes: unknown[] = [];
   vi.spyOn(LivenessRepository.prototype, "recordQuery").mockResolvedValue(1);
@@ -210,14 +210,13 @@ describe("submit stores the normalised ask (note 1)", () => {
     expectStoredShape(started[0]!.depthParams, { depth: 3, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" });
   });
 
-  it("the row absent: the shape settings a client sends are dropped and the stored bytes are today's", async () => {
-    // A version without the length row is one of the older grading (the engine row needs the length row beside it).
-    const { application, started, shapes } = arrange({ policy: false, olderGrading: true });
-    await application.submit(ask({ depth_params: { depth: 3, depthMode: "fixed", scrutiny: "exhaustive", answerLength: "detailed" } }),
-      serverSession, serverPrincipal);
-    expect(JSON.stringify(started[0]!.depthParams)).toBe('{"depth":3}');
-    expect(shapes).toEqual([null]);
-    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-184-v4" });
+  it("neither the shape row, the length row nor the engine row: the ask is refused and nothing is started", async () => {
+    // The older grading is retired: a version without the engine row (which needs the length row beside it) admits no ask.
+    const { application, started, shapes } = arrange({ policy: false, noEngineRow: true });
+    await expect(application.submit(ask({ depth_params: { depth: 3, depthMode: "fixed", scrutiny: "exhaustive", answerLength: "detailed" } }),
+      serverSession, serverPrincipal)).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    expect(started).toEqual([]);
+    expect(shapes).toEqual([]);
   });
 
   // Task 4 review 1: the submit path end to end with the length row alone (no shape row).

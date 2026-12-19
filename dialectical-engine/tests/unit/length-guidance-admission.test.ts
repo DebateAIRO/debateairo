@@ -23,8 +23,8 @@ const ASK: AskRequest = { question_line: "Should cities price congestion?", risk
   tier_provenance_ref: "asker:test", composition_budget_tier: "low", depth_params: { depth: 2 }, decision_scope: "length admission test",
   as_of: "2026-10-15T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [] };
 
-/** `olderGrading`: a version with neither the engine row nor the length row, for the case about a version without the row. */
-function settings(input: Readonly<{ length?: boolean; olderGrading?: boolean; seen?: (LengthGuidance | null)[] }>): RunCreationSettings {
+/** `noEngineRow`: a version with neither the engine row nor the length row, whose asks are refused. */
+function settings(input: Readonly<{ length?: boolean; noEngineRow?: boolean; seen?: (LengthGuidance | null)[] }>): RunCreationSettings {
   return {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:length", settlementWatchHandle: "watch:length",
     resolveDiscoveredPanel: async () => PANEL,
@@ -33,7 +33,7 @@ function settings(input: Readonly<{ length?: boolean; olderGrading?: boolean; se
       return computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(length === null ? {} : { length }) });
     },
-    ...(input.olderGrading === true ? {} : NEW_GRADING_RUN_SETTINGS),
+    ...(input.noEngineRow === true ? {} : NEW_GRADING_RUN_SETTINGS),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     ...(input.length === true ? { lengthGuidancePolicy: LENGTH } : {})
   };
@@ -66,12 +66,11 @@ describe("the answer-length choice without the shape row (spec §3.1; OVERVIEW �
 });
 
 describe("admission freezes the debate's numbers on its receipt (spec §3.1)", () => {
-  it("no row: nothing is resolved and the receipt has no length member", async () => {
+  it("no row: a version without the length row has no engine row either, so its ask is refused and nothing is resolved", async () => {
     const seen: (LengthGuidance | null)[] = [];
-    // A version without the length row is one of the older grading (the engine row needs the length row beside it).
-    const admitted = await evaluateAskAdmission(settings({ olderGrading: true, seen }), ASK);
-    expect(seen).toEqual([null]);
-    expect(Object.hasOwn(admitted.envelopeBasis, "length")).toBe(false);
+    // The engine row needs the length row beside it, and the older grading is retired: no receipt is ever minted.
+    await expect(evaluateAskAdmission(settings({ noEngineRow: true, seen }), ASK)).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    expect(seen).toEqual([]);
     expect(lengthGuidanceForAsk(undefined, ASK.depth_params, "free")).toBeNull();
   });
 

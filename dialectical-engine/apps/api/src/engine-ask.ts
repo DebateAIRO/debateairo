@@ -1,25 +1,27 @@
 import type { AskParent, AskRequest } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  engineSettingsOf, webOriginOfPaths, webSitesOf, type EngineSettings, type EngineVersionPolicy, type LengthGuidance, type LengthGuidancePolicy,
+  ENGINE_ROW_REQUIRED, engineSettingsOf, webOriginOfPaths, webSitesOf, type EngineSettings, type EngineVersionPolicy, type LengthGuidance, type LengthGuidancePolicy,
   type WebOrigin, type WebSites
 } from "@debateai/register";
 
 /**
  * Engine redesign (spec 2026-10-15 §3.2; INTERFACE §1.4): engine 2's settings for one admitted panel, frozen on the
- * receipt by the composition; null without the row in force, so the receipt keeps today's bytes. `makers` is the number of
- * distinct makers on the admitted panel (the comparing judges are capped by it); `mapOpening` is true when the shape is in
- * force and resolved for this panel, so the map opens the debate (the answer check is then a site). Engine 2 reads its
- * word targets from the length numbers: without them it is refused (the boot refuses first; this is a belt for a direct
- * caller).
+ * receipt by the composition. `makers` is the number of distinct makers on the admitted panel (the comparing judges are
+ * capped by it); `mapOpening` is true when the shape is in force and resolved for this panel, so the map opens the debate
+ * (the answer check is then a site). Without the row in force the ask is refused (ENGINE_ROW_REQUIRED: the older grading
+ * is retired), and engine 2 reads its word targets from the length numbers, so without them it is refused too
+ * (ENGINE_REQUIRES_LENGTH_POLICY). The version's loader refuses both first; these are belts for a direct caller.
  */
 export function engineForAsk(input: Readonly<{
   policy: EngineVersionPolicy | undefined;
   length: LengthGuidance | null;
   makers: number;
   mapOpening: boolean;
-}>): EngineSettings | null {
-  if (input.policy === undefined) return null;
+}>): EngineSettings {
+  if (input.policy === undefined) {
+    throw new TypedDomainError(ENGINE_ROW_REQUIRED, "No engineVersionPolicy row is in force for this ask");
+  }
   if (input.length === null) {
     throw new TypedDomainError("ENGINE_REQUIRES_LENGTH_POLICY", "Engine 2 is in force without length guidance for this ask");
   }
