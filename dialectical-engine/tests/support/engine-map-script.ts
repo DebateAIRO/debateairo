@@ -101,7 +101,8 @@ export function engineMapScriptedContent(contractId: string, fields: readonly Fr
     return JSON.stringify({
       answers: chosen.map((answer, index) => ({ answer_id: answer.answer_id, statement: answer.answer,
         for: keyPoints.filter((_id, at) => at % spread === index * 2).slice(0, 2), against: keyPoints.filter((_id, at) => at % spread === index * 2 + 1).slice(0, 2),
-        strongest_rival: chosen[(index + 1) % chosen.length]!.answer_id, assumptions: index === 0 ? [prose.assumption] : [] })),
+        // A choose asked to name one answer names no rival.
+        strongest_rival: named > 1 ? chosen[(index + 1) % chosen.length]!.answer_id : null, assumptions: index === 0 ? [prose.assumption] : [] })),
       // As many reserves as asked (at most 2), each a distinct statement.
       reserve_answers: Array.from({ length: reserves }, (_unused, index) =>
         ({ statement: index === 0 ? prose.reserve : prose.missing, for: [], against: [], assumptions: [] }))

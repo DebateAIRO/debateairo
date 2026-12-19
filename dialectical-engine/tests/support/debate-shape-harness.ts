@@ -106,9 +106,11 @@ export function scriptedShapeAnswers(question: string, options: ShapeScriptOptio
     if (request.kind === "MAP") {
       const material = readFramedMaterial(wirePacket(chat));
       // Engine redesign R3: an engine-2 map contract (map.*.v2, map.check.v1) is answered by the engine script.
-      // A test's `chooseAnswers` reaches the new map's choose too; without it the stand-in names its default two.
+      // A test's `chooseAnswers` (one answer with CHOOSE_ONE_ANSWER) reaches the new map's choose too; without either the
+      // stand-in names its default two.
+      const chooseAnswers = fail.has("CHOOSE_ONE_ANSWER") ? 1 : options.chooseAnswers;
       const engineReply = engineMapScriptedContent(material.contractId, material.fields, {
-        ...(options.engineMap ?? {}), ...(options.chooseAnswers === undefined ? {} : { chooseAnswers: options.chooseAnswers }) });
+        ...(options.engineMap ?? {}), ...(chooseAnswers === undefined ? {} : { chooseAnswers }) });
       if (engineReply !== null) {
         // The same failures and the same stop as the older map's below, on the new grading's contracts.
         const engineName = mapEngineContractNameOf(material.contractId);
