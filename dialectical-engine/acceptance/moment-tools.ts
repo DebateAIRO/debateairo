@@ -3,16 +3,19 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import {
+  COMPARING_JUDGE_CONTRACT_ID,
+  COMPARING_JUDGE_SOURCES_CONTRACT_ID,
   JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
   Judge,
+  POINT_INVESTIGATION_CONTRACT_ID,
   PanelMemberFailure,
   judgeLegFrameSpec,
   judgeLegModelRole,
   type JudgeLeg
 } from "@debateai/judgement";
 import {
-  LENGTH_GUIDANCE_START, QUESTION_LANGUAGE_FIELD, TypedDomainError, exhaustive, questionLanguageFromRun, type DebateRole,
-  type QuestionLanguage
+  LENGTH_FIELD, LENGTH_GUIDANCE_START, QUESTION_LANGUAGE_FIELD, TypedDomainError, exhaustive, questionLanguageFromRun,
+  type DebateRole, type LengthGuide, type QuestionLanguage
 } from "@debateai/kernel";
 import {
   PROVIDER_CONTEXT_WINDOW_EXCEEDED,
@@ -28,6 +31,7 @@ import {
 import { resolveDeploymentMode } from "@debateai/register";
 import {
   EVALUATOR_CONTRACTS_FINGERPRINT_TEXT,
+  EVALUATOR_LENGTH_CONTRACT_ID,
   EVALUATOR_PROMPT_CONTRACT,
   buildSynthesisRolePrompt,
   classifySynthesisRoleContent,
@@ -112,20 +116,26 @@ const digestSchema = z.custom<SynthesisDigest>(
   "a synthesis digest"
 );
 
+/**
+ * Length guidance: the words a lengthed judge, review or panel call was told (its `length` field, "about N words"). Absent
+ * on every moment recorded without the length row, so their ids are unchanged.
+ */
+const lengthWords = z.number().int().positive();
 export const JudgeJudgeInputsSchema = z.object({
   questionLine: text, leg: judgeLegSchema, argumentLanguageName: languageName.optional(),
-  questionLanguage: questionLanguageSchema.optional()
+  questionLanguage: questionLanguageSchema.optional(), lengthWords: lengthWords.optional()
 }).strict();
 export const JudgeReviewInputsSchema = z.object({
   questionLine: text,
   statement: text,
   edges: z.array(z.object({ targetStatement: text, polarity: z.enum(["support", "attack"]) }).strict()),
   argumentLanguageName: languageName.optional(),
-  questionLanguage: questionLanguageSchema.optional()
+  questionLanguage: questionLanguageSchema.optional(),
+  lengthWords: lengthWords.optional()
 }).strict();
 export const JudgeAssessInputsSchema = z.object({
   questionLine: text, statement: text, argumentLanguageName: languageName.optional(),
-  questionLanguage: questionLanguageSchema.optional()
+  questionLanguage: questionLanguageSchema.optional(), lengthWords: lengthWords.optional()
 }).strict();
 export const SynthesisWriterInputsSchema = z.object({
   round: z.number().int().positive(),
@@ -144,8 +154,13 @@ export const SynthesisCheckerInputsSchema = z.object({
   codeLabel: codeLabelSchema,
   candidateStatement: z.string(),
   argumentLanguageName: languageName.optional(),
-  questionLanguage: questionLanguageSchema.optional()
-}).strict();
+  questionLanguage: questionLanguageSchema.optional(),
+  // Length guidance: a lengthed checker call carries the writer's target (`answer_length`) and its own (`length`), both
+  // or neither. Absent on every moment recorded without the length row, so their ids are unchanged.
+  answerWords: z.number().int().positive().optional(),
+  ownWords: z.number().int().positive().optional()
+}).strict().refine((inputs) => (inputs.answerWords === undefined) === (inputs.ownWords === undefined),
+  "a lengthed checker carries both targets");
 
 /** A moment's builder with its inputs validated for its family (`MomentBuilder.inputs` is `unknown`). */
 export type TypedMomentBuilder =
@@ -165,17 +180,38 @@ function momentQuestionLanguage(builder: TypedMomentBuilder): QuestionLanguage |
   return builder.inputs.questionLanguage ?? null;
 }
 
-/** The answer length a recorded writer call carried (debate shape), or null: a writer call without one, or a checker call. */
+/** The answer length a recorded writer or checker call carried (debate shape, length guidance), or null: none. */
 function momentAnswerWords(builder: TypedMomentBuilder): number | null {
-  return builder.family === "SYNTHESIS_WRITER" ? builder.inputs.answerWords ?? null : null;
+  return builder.family === "SYNTHESIS_WRITER" || builder.family === "SYNTHESIS_CHECKER" ? builder.inputs.answerWords ?? null : null;
 }
 
-/** The writer's recorded target as the live builder takes it (always "about N words": a characters target is not replayable). */
+/**
+ * The writer's or checker's recorded targets as the live builder takes them (always "about N words": a characters target
+ * is not replayable). The checker's own target (`ownWords`) only on a checker call.
+ */
 function momentSynthesisLength(builder: TypedMomentBuilder): RoleLength | null {
   const words = momentAnswerWords(builder);
+  const ownWords = builder.family === "SYNTHESIS_CHECKER" ? builder.inputs.ownWords ?? null : null;
   return words === null ? null
-    : Object.freeze({ answerWords: words, ownWords: null, languageCode: null, charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord });
+    : Object.freeze({ answerWords: words, ownWords, languageCode: null, charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord });
 }
+
+/** A judge, review or panel call's recorded target as the live builder takes it ("about N words"), or nothing. */
+function momentJudgeLength(builder: Extract<TypedMomentBuilder, { readonly family: "JUDGE_JUDGE" | "JUDGE_REVIEW" | "JUDGE_ASSESS" }>):
+  Readonly<{ length?: LengthGuide }> {
+  const words = builder.inputs.lengthWords;
+  return words === undefined ? {}
+    : { length: Object.freeze({ words, languageCode: null, charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord }) };
+}
+
+/**
+ * The new grading's own calls that no moment family builds: the comparing judges and the point investigations. Their
+ * prompts have builders and inputs of their own (`@debateai/scorecard`'s families are the five debate roles' builders),
+ * so `--all` passes them over by this code, and asking for one of them alone is refused with it.
+ */
+const CONTRACTS_WITHOUT_A_MOMENT_FAMILY: ReadonlySet<string> = new Set([
+  COMPARING_JUDGE_CONTRACT_ID, COMPARING_JUDGE_SOURCES_CONTRACT_ID, POINT_INVESTIGATION_CONTRACT_ID
+]);
 
 /**
  * A moment's builder, validated for its family. With the moment's `role` (A18
@@ -287,13 +323,36 @@ export function builderFromRecordedPacket(
       `${callSiteKey}: ${role} was recorded under contract ${frame.contractId}, which its builder never uses`
     );
   };
+  if (CONTRACTS_WITHOUT_A_MOMENT_FAMILY.has(frame.contractId)) {
+    throw new TypedDomainError(
+      "MOMENT_FAMILY_UNSUPPORTED",
+      `${callSiteKey}: ${frame.contractId} is a call no moment family builds`
+    );
+  }
+  /**
+   * A recorded target ("about N words", the only form a moment replays: a characters target needs the run's language tag,
+   * which a moment does not carry). Used for the `length` and `answer_length` fields of every lengthed contract.
+   */
+  const recordedWords = (name: string): number => {
+    const words = /^about ([1-9][0-9]*) words$/u.exec(field(name))?.[1];
+    if (words === undefined) throw new TypedDomainError("MOMENT_RECORDED_PROMPT_UNREADABLE", `${callSiteKey}: ${name}`);
+    return Number(words);
+  };
+  /** A length variant and its `length` field travel together; the words, when it is lengthed. */
+  const lengthOf = (lengthed: boolean): Readonly<{ lengthWords?: number }> => {
+    if (lengthed !== has(LENGTH_FIELD)) {
+      throw new TypedDomainError("MOMENT_FIELD_UNEXPECTED", `${callSiteKey}: ${LENGTH_FIELD} does not match the contract`);
+    }
+    return lengthed ? { lengthWords: recordedWords(LENGTH_FIELD) } : {};
+  };
   const family = momentFamilyOf(role);
   const siteKey = seatBaseCallSiteKey(callSiteKey);
   switch (family) {
     case "JUDGE_JUDGE": {
-      const parsed = /^judge\.([a-z-]+)(?:\.consideration)?\.(unknown|resolved)\.v1$/u.exec(frame.contractId);
+      const parsed = /^judge\.([a-z-]+)(?:\.consideration)?\.(unknown|resolved)(\.length)?\.v1$/u.exec(frame.contractId);
       const kind = parsed?.[1];
       const claim = parsed?.[2] === "unknown" || parsed?.[2] === "resolved" ? parsed[2] : mismatch();
+      const lengthed = parsed?.[3] !== undefined;
       const leg: JudgeLeg = kind === "support" || kind === "attack"
         ? {
             kind, positionUnderDebate: field("position_under_debate"),
@@ -308,14 +367,18 @@ export function builderFromRecordedPacket(
               : mismatch();
       // The framer's own decision (`judgeLegFrameSpec`): the rebuilt leg must name the recorded contract and send
       // exactly the recorded fields, so a variant id without its consideration (or the reverse) is refused.
-      const spec = judgeLegFrameSpec(leg, claim);
+      const spec = judgeLegFrameSpec(leg, claim, lengthed);
       if (spec.contract.contractId !== frame.contractId) mismatch();
       if (fields.map((entry) => entry.name).join("\n") !== spec.materialFields.join("\n")) mismatch();
       if (judgeLegModelRole(leg) !== role) mismatch();
-      return parseMomentBuilder({ family, inputs: { questionLine: field("question_line"), leg, ...language, ...lock } });
+      return parseMomentBuilder({
+        family, inputs: { questionLine: field("question_line"), leg, ...language, ...lock, ...lengthOf(lengthed) }
+      });
     }
     case "JUDGE_REVIEW": {
-      if (frame.contractId !== "judge.review.v1") mismatch();
+      const lengthed = frame.contractId === "judge.review.length.v1";
+      if (!lengthed && frame.contractId !== "judge.review.v1") mismatch();
+      const length = lengthOf(lengthed);
       const edges = z.array(z.object({
         ordinal: z.number().int(),
         relation: z.enum(["support", "attack"]),
@@ -331,14 +394,17 @@ export function builderFromRecordedPacket(
           statement: field("statement"),
           edges: edges.data.map((edge) => ({ targetStatement: edge.target_statement, polarity: edge.relation })),
           ...language,
-          ...lock
+          ...lock,
+          ...length
         }
       });
     }
     case "JUDGE_ASSESS": {
-      if (frame.contractId !== "judge.panel.v1") mismatch();
+      const lengthed = frame.contractId === "judge.panel.length.v1";
+      if (!lengthed && frame.contractId !== "judge.panel.v1") mismatch();
       return parseMomentBuilder({
-        family, inputs: { questionLine: field("question_line"), statement: field("statement"), ...language, ...lock }
+        family,
+        inputs: { questionLine: field("question_line"), statement: field("statement"), ...language, ...lock, ...lengthOf(lengthed) }
       });
     }
     case "SYNTHESIS_WRITER": {
@@ -348,10 +414,7 @@ export function builderFromRecordedPacket(
       if (lengthed !== has("answer_length")) {
         throw new TypedDomainError("MOMENT_FIELD_UNEXPECTED", `${callSiteKey}: answer_length does not match the contract`);
       }
-      const words = lengthed ? /^about ([1-9][0-9]*) words$/u.exec(field("answer_length"))?.[1] : undefined;
-      if (lengthed && words === undefined) {
-        throw new TypedDomainError("MOMENT_RECORDED_PROMPT_UNREADABLE", `${callSiteKey}: answer_length`);
-      }
+      const words = lengthed ? recordedWords("answer_length") : undefined;
       const site = /^COMPOSER:SYNTHESIZER:(INITIAL|RETRY):(\d+)$/u.exec(siteKey);
       if (site === null) return mismatch();
       const retry = site[1] === "RETRY";
@@ -365,14 +428,19 @@ export function builderFromRecordedPacket(
           digest: json("digest"),
           codeLabel: json("code_label"),
           priorObjection: retry ? field("prior_objection") : null,
-          ...(words === undefined ? {} : { answerWords: Number(words) }),
+          ...(words === undefined ? {} : { answerWords: words }),
           ...language,
           ...lock
         }
       });
     }
     case "SYNTHESIS_CHECKER": {
-      if (frame.contractId !== EVALUATOR_PROMPT_CONTRACT.contractId) mismatch();
+      const lengthed = frame.contractId === EVALUATOR_LENGTH_CONTRACT_ID;
+      if (!lengthed && frame.contractId !== EVALUATOR_PROMPT_CONTRACT.contractId) mismatch();
+      // The length variant carries the writer's target (`answer_length`) and the checker's own (`length`), together.
+      if (lengthed !== has("answer_length") || lengthed !== has(LENGTH_FIELD)) {
+        throw new TypedDomainError("MOMENT_FIELD_UNEXPECTED", `${callSiteKey}: answer_length and length do not match the contract`);
+      }
       const site = /^POST_COMPOSE_R9:EVALUATOR:(\d+)$/u.exec(siteKey);
       if (site === null) return mismatch();
       return parseMomentBuilder({
@@ -382,6 +450,7 @@ export function builderFromRecordedPacket(
           digest: json("digest"),
           codeLabel: json("code_label"),
           candidateStatement: field("candidate_statement"),
+          ...(lengthed ? { answerWords: recordedWords("answer_length"), ownWords: recordedWords(LENGTH_FIELD) } : {}),
           ...language,
           ...lock
         }
@@ -523,7 +592,7 @@ export async function invokeMomentBuilder(builder: TypedMomentBuilder, gateway: 
     case "JUDGE_JUDGE": {
       const judged = await judge.judge({
         ...subject, questionLine: builder.inputs.questionLine,
-        argumentLanguageName: momentArgumentLanguageName(builder), leg: builder.inputs.leg, ...lockInput
+        argumentLanguageName: momentArgumentLanguageName(builder), leg: builder.inputs.leg, ...lockInput, ...momentJudgeLength(builder)
       });
       return Object.freeze({
         statement: judged.statement, wayOfKnowing: judged.wayOfKnowing, locator: judged.locator,
@@ -537,6 +606,7 @@ export async function invokeMomentBuilder(builder: TypedMomentBuilder, gateway: 
         questionLine: builder.inputs.questionLine,
         argumentLanguageName: momentArgumentLanguageName(builder),
         ...lockInput,
+        ...momentJudgeLength(builder),
         statement: builder.inputs.statement,
         authorMaker: WITHHELD_AUTHOR,
         // Edge ids never reach the prompt; the bearings come back in this order.
@@ -552,7 +622,7 @@ export async function invokeMomentBuilder(builder: TypedMomentBuilder, gateway: 
     case "JUDGE_ASSESS": {
       const assessed = await judge.assess({
         ...subject, questionLine: builder.inputs.questionLine, argumentLanguageName: momentArgumentLanguageName(builder),
-        statement: builder.inputs.statement, authorMaker: WITHHELD_AUTHOR, ...lockInput
+        statement: builder.inputs.statement, authorMaker: WITHHELD_AUTHOR, ...lockInput, ...momentJudgeLength(builder)
       });
       return Object.freeze({ assessment: assessed.assessment });
     }
