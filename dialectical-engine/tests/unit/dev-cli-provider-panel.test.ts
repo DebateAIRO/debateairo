@@ -190,6 +190,7 @@ describe("development provider-set publication", () => {
     // grows a provider slot supersedes the old set by publication, never by edit.
     const { developmentConfiguredProviderPanel } = await import("../../apps/runner/src/dev-provider-panel.js");
     const {
+      buildDevelopmentEngineRegisterRows,
       developmentProviderSetPublicationId,
       publishDevelopmentDeploymentRegisterProviderSet,
       readDevelopmentDeploymentRegisterReceipt
@@ -234,6 +235,8 @@ describe("development provider-set publication", () => {
     const providerRow = published.rows.find(({ rowKey }) => rowKey === "configuredProviderSet");
     expect(JSON.parse(providerRow!.valueJsonText).providers.map((p: { providerRef: string }) => p.providerRef))
       .toEqual(DEVELOPMENT_CLI_PROVIDER_ROSTER.map(({ providerRef }) => providerRef));
+    // A local republish keeps the new grading: the engine and length rows at the code's start values.
+    for (const row of buildDevelopmentEngineRegisterRows()) expect(published.rows).toContainEqual(row);
     // deterministic id: republishing the same set on the same base replays, never forks
     expect(published.publicationId).toBe(
       developmentProviderSetPublicationId(parseRegisterVersionText("4"), computeRegisterSnapshotSha256(published.rows as never))
