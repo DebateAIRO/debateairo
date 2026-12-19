@@ -6,8 +6,9 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
+import { COMPARING_JUDGE_PROMPT_CONTRACT } from "@debateai/judgement";
 import type { DebateRole } from "@debateai/kernel";
-import { appendFramedRejection, type PromptPacket } from "@debateai/providers";
+import { appendFramedRejection, buildFramedPrompt, type PromptPacket } from "@debateai/providers";
 import { MomentFileSchema, canonicalPromptFingerprint, momentIdFor, type MomentBuilder } from "@debateai/scorecard";
 import { buildSynthesisDigest, type SynthesisDigest } from "@debateai/serve";
 import {
@@ -160,6 +161,21 @@ describe("A18 · exportMoment", () => {
     await expect(exportRunMoments(memorySource([
       { key: "PANEL:root:provider:a", modelRole: "JUDGE", packet: await packetOf(ASSESS), outcomes: ["OK"], storedFingerprint: "f".repeat(64) }
     ]), { runId: RUN, exportedAt: EXPORTED_AT, engineCommit: null })).rejects.toMatchObject({ code: "MOMENT_FINGERPRINT_INCONSISTENT" });
+  });
+
+  it("passes over the new grading's comparing judges by name in a whole run, and refuses one asked for alone", async () => {
+    const judge = buildFramedPrompt({ contract: COMPARING_JUDGE_PROMPT_CONTRACT, material: [{ name: "question", content: QUESTION }] }).packet;
+    const lengthedPanel = await packetOf({ family: "JUDGE_ASSESS", inputs: { questionLine: QUESTION, statement: "Build it.", lengthWords: 66 } });
+    const source = memorySource([
+      { key: "PANEL:root:provider:a", modelRole: "JUDGE", packet: lengthedPanel, outcomes: ["OK"] },
+      { key: "VERDICT:judge:1:seat:main", modelRole: "JUDGE", packet: judge, outcomes: ["OK"] }
+    ]);
+    const exported = await exportRunMoments(source, { runId: RUN, exportedAt: EXPORTED_AT, engineCommit: null });
+    expect(exported.moments.map((moment) => [moment.source.callSiteKey, moment.builder.inputs])).toEqual([
+      ["PANEL:root:provider:a", { questionLine: QUESTION, statement: "Build it.", lengthWords: 66 }]
+    ]);
+    expect(exported.skipped).toEqual([{ callSiteKey: "VERDICT:judge:1:seat:main", code: "MOMENT_FAMILY_UNSUPPORTED" }]);
+    await expect(exportOne(source, "VERDICT:judge:1:seat:main")).rejects.toMatchObject({ code: "MOMENT_FAMILY_UNSUPPORTED" });
   });
 });
 

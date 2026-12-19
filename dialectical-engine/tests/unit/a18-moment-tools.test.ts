@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, PanelMemberFailure, judgeLegFrameSpec } from "@debateai/judgement";
+import {
+  COMPARING_JUDGE_PROMPT_CONTRACT, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, POINT_INVESTIGATION_PROMPT_CONTRACT, PanelMemberFailure,
+  judgeLegFrameSpec
+} from "@debateai/judgement";
 import { TypedDomainError, type DebateRole } from "@debateai/kernel";
 import {
   buildFramedPrompt,
@@ -131,6 +134,85 @@ describe("A18 · the same prompt, rebuilt from recorded material, for every deba
       expect(Object.hasOwn(unlocked.inputs, "questionLanguage")).toBe(false);
       expect(momentIdFor({ role, contractHash: "h", builder: unlocked })).toBe(momentIdFor({ role, contractHash: "h", builder }));
     });
+
+  /**
+   * Length guidance: every role's call on a debate admitted with the length row (every debate of the new grading) is
+   * sent under its length variant with the words it was told. Each case is a CASES builder with its recorded target.
+   */
+  const lengthedOf = (builder: MomentBuilder): MomentBuilder => {
+    const inputs = builder.inputs as object;
+    switch (builder.family) {
+      case "SYNTHESIS_WRITER": return { family: builder.family, inputs: { ...inputs, answerWords: 420 } };
+      case "SYNTHESIS_CHECKER": return { family: builder.family, inputs: { ...inputs, answerWords: 420, ownWords: 55 } };
+      default: return { family: builder.family, inputs: { ...inputs, lengthWords: 66 } };
+    }
+  };
+  const LENGTHED_CASES: readonly (readonly [DebateRole, string, MomentBuilder])[] = [
+    ...CASES.map(([role, key, builder]) => [role, key, lengthedOf(builder)] as const),
+    ["SUPPORT_ATTACK", "JUDGE:defender:root0:r1:p0", lengthedOf({
+      family: "JUDGE_JUDGE",
+      inputs: { questionLine: QUESTION, leg: { kind: "support", positionUnderDebate: "Build it.", consideration: "The cost over thirty years." } }
+    })]
+  ];
+
+  it.each(LENGTHED_CASES)("length guidance: %s at %s under its length contract -> inputs -> rebuilt packet, same fingerprint",
+    async (role, key, builder) => {
+      const typed = parseMomentBuilder(builder, role);
+      const recorded = await captureMomentPacket(typed);
+      const frame = readPromptFrame(recorded);
+      // The live builder sent the length variant with the recorded words: the moment is a lengthed call.
+      expect(frame.contractId).toMatch(/\.length\.v[0-9]+$/u);
+      expect(frame.fields.some((field) => field.name === "length" || field.name === "answer_length")).toBe(true);
+      const inputs = builderFromRecordedPacket(role, key, recorded);
+      expect(inputs).toEqual(typed);
+      expect(canonicalPromptFingerprint((await captureMomentPacket(inputs)).messages)).toBe(canonicalPromptFingerprint(recorded.messages));
+    });
+
+  it("length guidance: a lengthed judge call with a lock reads its length field before the trailing language field", async () => {
+    const RO = { code: "ro", name: "Romanian" };
+    const locked = parseMomentBuilder({ family: "JUDGE_REVIEW", inputs: {
+      ...(CASES[6]![2].inputs as object), lengthWords: 66, questionLanguage: RO
+    } });
+    const recorded = await captureMomentPacket(locked);
+    expect(readPromptFrame(recorded).fields.slice(-2).map((field) => field.name)).toEqual(["length", "question_language"]);
+    const inputs = builderFromRecordedPacket("REVIEWER", `JUDGE:review:${NODE}`, recorded);
+    expect(inputs).toEqual(locked);
+    expect(canonicalPromptFingerprint((await captureMomentPacket(inputs)).messages)).toBe(canonicalPromptFingerprint(recorded.messages));
+  });
+
+  it("length guidance: refuses a length variant without its target, a target in characters, and a checker with one target", async () => {
+    const lengthed = await captureMomentPacket(parseMomentBuilder(lengthedOf(CASES[5]![2])));
+    const frame = readPromptFrame(lengthed);
+    const contract = judgeLegFrameSpec({ kind: "primary-root" }, "unknown", true).contract;
+    expect(frame.contractId).toBe("judge.panel.length.v1");
+    // The panel's length variant with its `length` field left out, and the plain contract with one added.
+    const panelContract = { contractId: frame.contractId, instruction: "x", answerForm: "y" };
+    const withoutTarget = buildFramedPrompt({ contract: panelContract, material: frame.fields.filter((field) => field.name !== "length") }).packet;
+    expect(() => builderFromRecordedPacket("JUDGE", "PANEL:root:provider:a:seat:main", withoutTarget))
+      .toThrowError(expect.objectContaining({ code: "MOMENT_FIELD_UNEXPECTED" }));
+    const plainWithTarget = buildFramedPrompt({ contract: { ...panelContract, contractId: "judge.panel.v1" }, material: frame.fields }).packet;
+    expect(() => builderFromRecordedPacket("JUDGE", "PANEL:root:provider:a:seat:main", plainWithTarget))
+      .toThrowError(expect.objectContaining({ code: "MOMENT_FIELD_UNEXPECTED" }));
+    // A characters target (zh / ja / th) needs the run's language tag, which a moment does not carry: not replayable.
+    const characters = buildFramedPrompt({ contract, material: [{ name: "question_line", content: QUESTION },
+      { name: "length", content: "about 105 characters" }] }).packet;
+    expect(() => builderFromRecordedPacket("POSITION", "JUDGE", characters))
+      .toThrowError(expect.objectContaining({ code: "MOMENT_RECORDED_PROMPT_UNREADABLE" }));
+    expect(() => parseMomentBuilder({ family: "SYNTHESIS_CHECKER", inputs: { ...(CASES[9]![2].inputs as object), answerWords: 420 } }))
+      .toThrowError(expect.objectContaining({ code: "MOMENT_BUILDER_INVALID" }));
+  });
+
+  it("the new grading's comparing judges and investigations are refused by name (no moment family builds them); an unknown contract stays a mismatch", () => {
+    for (const contract of [COMPARING_JUDGE_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT]) {
+      const packet = buildFramedPrompt({ contract, material: [{ name: "question", content: QUESTION }] }).packet;
+      expect(() => builderFromRecordedPacket("JUDGE", "VERDICT:judge:1:seat:main", packet), contract.contractId)
+        .toThrowError(expect.objectContaining({ code: "MOMENT_FAMILY_UNSUPPORTED" }));
+    }
+    const unknown = buildFramedPrompt({ contract: { contractId: "judge.review.length.sources.v1", instruction: "x", answerForm: "y" },
+      material: [{ name: "question_line", content: QUESTION }] }).packet;
+    expect(() => builderFromRecordedPacket("REVIEWER", `JUDGE:review:${NODE}`, unknown))
+      .toThrowError(expect.objectContaining({ code: "MOMENT_CONTRACT_MISMATCH" }));
+  });
 
   it("PF-L39/PF-L40: a lengthed writer moment with a lock reads answer_length before the trailing language field", async () => {
     const RO = { code: "ro", name: "Romanian" };

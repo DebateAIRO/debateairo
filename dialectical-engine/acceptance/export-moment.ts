@@ -300,8 +300,13 @@ export async function exportMoment(source: MomentSource, input: MomentExportInpu
   });
 }
 
-/** A call that cannot be a moment and is skipped by `--all`; anything else is loud. */
-const SKIPPABLE_EXPORT_CODES: ReadonlySet<string> = new Set(["MOMENT_INPUTS_NOT_RECORDED", "MOMENT_ROLE_UNRESOLVED"]);
+/**
+ * A call that cannot be a moment and is skipped by `--all`; anything else is loud. `MOMENT_FAMILY_UNSUPPORTED`: one of the
+ * new grading's own calls (the comparing judges, the point investigations), whose prompts no moment family builds.
+ */
+const SKIPPABLE_EXPORT_CODES: ReadonlySet<string> = new Set([
+  "MOMENT_INPUTS_NOT_RECORDED", "MOMENT_ROLE_UNRESOLVED", "MOMENT_FAMILY_UNSUPPORTED"
+]);
 
 export async function exportRunMoments(
   source: MomentSource,
