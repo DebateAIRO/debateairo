@@ -6,7 +6,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  COMPARING_JUDGE_PROMPT_CONTRACT, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, POINT_INVESTIGATION_PROMPT_CONTRACT, PanelMemberFailure,
+  COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, POINT_INVESTIGATION_PROMPT_CONTRACT, PanelMemberFailure,
   judgeLegFrameSpec
 } from "@debateai/judgement";
 import { TypedDomainError, type DebateRole } from "@debateai/kernel";
@@ -203,7 +203,7 @@ describe("A18 · the same prompt, rebuilt from recorded material, for every deba
   });
 
   it("the new grading's comparing judges and investigations are refused by name (no moment family builds them); an unknown contract stays a mismatch", () => {
-    for (const contract of [COMPARING_JUDGE_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT]) {
+    for (const contract of [COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT]) {
       const packet = buildFramedPrompt({ contract, material: [{ name: "question", content: QUESTION }] }).packet;
       expect(() => builderFromRecordedPacket("JUDGE", "VERDICT:judge:1:seat:main", packet), contract.contractId)
         .toThrowError(expect.objectContaining({ code: "MOMENT_FAMILY_UNSUPPORTED" }));
