@@ -97,6 +97,7 @@ import {
   rotateSeats,
   rotatedSeatSelection,
   runnerTerminalFailureReason,
+  runReviewCatchUp,
   seatRotationOffset,
   seatSiteOrdinal,
   WalkingSkeletonRunner,
@@ -7366,11 +7367,11 @@ describe("Engine money rule M5 review — a catch-up version re-derives the floo
   });
 
   /**
-   * A debate graded the older way (its receipt has no engine member) is never re-graded: the catch-up refuses it, typed
-   * (ENGINE_ONE_RETIRED), before it links the graph or writes a propagation version; the same debate with the member is
-   * prepared as above.
+   * A debate graded the older way (its receipt has no engine member) is never re-graded: the catch-up job refuses it,
+   * typed (ENGINE_ONE_RETIRED), from the receipt it is handed, before any reviewer is probed, any review is asked for or
+   * recorded and any version is prepared. `prepareVersion` alone refuses it too (for a caller that hands no receipt).
    */
-  it("refuses a run whose receipt has no engine member, typed, and writes nothing", async () => {
+  it("refuses a run whose receipt has no engine member, typed, before any call or write", async () => {
     const primaryDebate = fullDebate("Primary catch-up older receipt");
     const secondaryDebate = fullDebate("Secondary catch-up older receipt");
     const scenario = await executeResil01Scenario({
@@ -7379,10 +7380,13 @@ describe("Engine money rule M5 review — a catch-up version re-derives the floo
       secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews]
     });
     expect(SERVED_TERMINALS).toContain(scenario.answer?.terminal);
-    const versions = async () => Number((await database.pool.query<{ n: string }>(
-      "SELECT count(*)::text AS n FROM ledger.propagation_run WHERE run_id=$1", [scenario.runId])).rows[0]!.n);
-    const before = await versions();
-    expect(before).toBeGreaterThan(0);
+    const answerId = answerIdOf(scenario);
+    const counts = async () => (await database.pool.query<{ calls: string; entries: string; reviews: string; versions: string; answers: string }>(
+      `SELECT (SELECT count(*) FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL')::text AS calls,
+              (SELECT count(*) FROM ledger.ledger_entry WHERE run_id=$1)::text AS entries,
+              (SELECT count(*) FROM ledger.node_review WHERE run_id=$1)::text AS reviews,
+              (SELECT count(*) FROM ledger.propagation_run WHERE run_id=$1)::text AS versions,
+              (SELECT count(*) FROM serve.answer WHERE run_id=$1)::text AS answers`, [scenario.runId])).rows[0];
     // The receipt as the debates graded the older way have it, written past core.run's insert-only rule.
     const client = await database.pool.connect();
     try {
@@ -7391,9 +7395,39 @@ describe("Engine money rule M5 review — a catch-up version re-derives the floo
       await client.query("UPDATE core.run SET envelope_basis = envelope_basis - 'engine' WHERE run_id = $1", [scenario.runId]);
       await client.query("COMMIT");
     } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
-    await expect(catchUpDependencies().prepareVersion({ runId: scenario.runId, answerId: answerIdOf(scenario), fromVersion: 1 }))
+    const before = await counts();
+    const run = await new RunRepository(database.pool).readFrozenHead(scenario.runId);
+    expect(Object.hasOwn(run.envelopeBasis as object, "engine")).toBe(false);
+    const base = catchUpDependencies();
+    const touched: string[] = [];
+    const watched = <K extends keyof typeof base>(name: K) => ((...args: unknown[]) => {
+      touched.push(name);
+      return (base[name] as (...inner: unknown[]) => unknown)(...args);
+    }) as (typeof base)[K];
+    const dependencies = {
+      ...base,
+      readPinnedReviewers: watched("readPinnedReviewers"),
+      probePinnedPanel: watched("probePinnedPanel"),
+      readUnreviewedNodes: watched("readUnreviewedNodes"),
+      recordReviewWithMeasurements: watched("recordReviewWithMeasurements"),
+      prepareVersion: watched("prepareVersion")
+    };
+    const settings = runnerSettings();
+    await expect(runReviewCatchUp({
+      runId: scenario.runId, answerId, fromVersion: 1, workItemId: randomUUID(), questionLine: run.questionLine,
+      argumentLanguageTag: run.argumentLanguageTag, envelopeBasis: run.envelopeBasis, invocationId: randomUUID(),
+      pinnedPanel: [], judgeBound: settings.judgeBound, judgeContractHash: settings.judgeContractHash,
+      runDeathPolicy: { cooldownMs: 1, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 0 },
+      hold: { countCooldownHolds: async () => 0, record: async () => undefined, wait: async () => undefined },
+      dependencies
+    })).rejects.toMatchObject({ code: "ENGINE_ONE_RETIRED" });
+    // No reviewer probed or asked, no review recorded, no version prepared, and nothing written.
+    expect(touched).toEqual([]);
+    expect(await counts()).toEqual(before);
+    // prepareVersion on its own refuses the same receipt (a caller that hands no receipt to the job reaches it).
+    await expect(base.prepareVersion({ runId: scenario.runId, answerId, fromVersion: 1 }))
       .rejects.toMatchObject({ code: "ENGINE_ONE_RETIRED" });
-    expect(await versions()).toBe(before);
+    expect(await counts()).toEqual(before);
   });
 });
 

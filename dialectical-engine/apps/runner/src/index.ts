@@ -2335,6 +2335,12 @@ export async function runReviewCatchUp(input: {
   const catchUpTag = input.argumentLanguageTag ?? "und";
   // V4 start step, Task 53: a path debate's receipt (shape receipt v2) locks the question's language as a v1 shape's does.
   const catchUpBasis = input.envelopeBasis === undefined ? null : parseCostEnvelopeBasis(input.envelopeBasis);
+  // A run graded the older way (its receipt has no engine member) is never re-graded: refused, typed, here, before any
+  // reviewer is probed, any review is asked for or recorded and any version is prepared. `prepareVersion` refuses it too,
+  // for a caller that hands no receipt or prepares a version on its own.
+  if (catchUpBasis !== null && catchUpBasis.engine === undefined) {
+    throw new TypedDomainError("ENGINE_ONE_RETIRED", "This run's receipt has no engine member");
+  }
   const catchUpLanguage: QuestionLanguage | null = catchUpBasis === null ? null
     : runQuestionLanguageLock(catchUpBasis.shape ?? catchUpBasis.shapeV2 ?? null, {
       argumentLanguageTag: catchUpTag,
