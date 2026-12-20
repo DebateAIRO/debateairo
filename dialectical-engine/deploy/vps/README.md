@@ -1699,9 +1699,9 @@ and restart both: the older runner refuses this release's seals the other way (`
 Not before the program's switch-on release: engine 2's AI wording (the story v4 texts) awaits the owners' approval, and the
 comparing judges, investigations and answer check arrive in R2-R3. Until then publish no version with this member.
 
-The engine row (`engineVersionPolicy`, engine redesign spec 2026-10-15 §3) switches new debates to engine 2. It stays OFF
-until a register version carries the member (`deploy/vps/register/README.md`), and that version must carry the length row
-(`lengthGuidancePolicy`) too. Every version this release publishes already seals `engineContractHash`, the code's engine
+The engine row (`engineVersionPolicy`, engine redesign spec 2026-10-15 §3) switches new debates to engine 2. The API and
+the runner refuse a version without it in force (`ENGINE_ROW_REQUIRED`; `deploy/vps/register/README.md`), and that version
+must carry the length row (`lengthGuidancePolicy`) too. Every version this release publishes already seals `engineContractHash`, the code's engine
 seal (the runner reads it only beside the engine row), so there is no separate step for it. In this order, with no debate
 running across the switch:
 
@@ -1711,10 +1711,8 @@ running across the switch:
    and without the length member is refused (`HOSTED_REGISTER_ENGINE_REQUIRES_LENGTH`). Pin the version in `REGISTER_VERSION`.
 3. Restart the API, then the runner.
 
-Rollback: publish a version whose member carries `"enabled": false` and restart the API: every new debate is engine 1, and the
-runner (which keeps its engine settings on that version) finishes the engine-2 debates admitted before. Only once none is
-running, publish a version without the member if you want the row gone: a runner on a version without the member refuses an
-engine-2 debate (`ENGINE_RUNNER_UNCONFIGURED`).
+Rollback: none by settings. A version whose member carries `"enabled": false`, or a version without the member, is refused
+(`ENGINE_ROW_REQUIRED`): the older grading is retired.
 
 ### Upgrading to the engine redesign R2a (the engine seal and migration 0121)
 
