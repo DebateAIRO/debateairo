@@ -1,4 +1,5 @@
 // tests/unit/r2-engine2-reduction.test.ts
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { honestSelectionRule, judgeAssessmentSchema, type JudgeAssessment } from "@debateai/judgement";
 import { ENGINE_VERSION_POLICY_ROW_KEY, engineSettingsOf, engineVersionPolicyStartValues, type EngineSettings } from "@debateai/register";
@@ -126,5 +127,29 @@ describe("engine 2 reduces a node's panel by the honest median", () => {
       .toThrowError(expect.objectContaining({ code: "ENGINE_SCORING_COMBINE_UNSUPPORTED" }));
     expect(() => honestAuthorOnly({ authorJudgementRef: "author", authorMaker: "maker-0", authorAssessment: assessment(0.9),
       engine: other, rule: RULE })).toThrowError(expect.objectContaining({ code: "ENGINE_SCORING_COMBINE_UNSUPPORTED" }));
+  });
+});
+
+/**
+ * The runner's wiring of the reduction, read off its source: the panel runs inside the run body, where no unit test can
+ * call it, so these pins are what sees every voice heard lose its way to the median, or the `honest` record drop off the
+ * reduced judgement (the integration suites that read the stored record do not run in the unit gate).
+ */
+describe("the runner hands every voice heard to the honest median and records its result", () => {
+  const RUNNER = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
+  const once = (needle: string) => expect(RUNNER.split(needle), needle).toHaveLength(2);
+
+  it("a panel's voices: every one heard, the base panel's and again with the close-call extras", () => {
+    once("const reduceHeard = (voices: typeof panel.judgements) => reduceHonest({\n"
+      + "        voices, authorJudgementRef: input.authorJudgementRef, engine, panel: panelPolicy,\n"
+      + "        earnedWeight: judgementPolicy.earnedWeight, rule: honestRule\n      });");
+    once("let reduced = reduceHeard(panel.judgements);");
+    once("if (heardExtras > 0) reduced = reduceHeard(heard);");
+  });
+
+  it("the honest record rides on the reduced judgement: a panel's after `panel`, a one-maker debate's from its author", () => {
+    once("const honestRecord = reduced.honest;");
+    once("          // Engine redesign R2 (INTERFACE §6.2): after `panel`.\n          honest: honestRecord\n        }),");
+    once("disagreement: Object.freeze({ ...createUnmeasuredDisagreement(), honest: author.honest }),");
   });
 });

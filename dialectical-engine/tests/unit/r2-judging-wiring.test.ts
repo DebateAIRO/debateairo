@@ -161,3 +161,16 @@ describe("R2b: the controller's carries in the run body", () => {
     expect(body).not.toMatch(/condition_mark|served_root_rule/u);
   });
 });
+
+describe("the comparing judges' verdict reaches the serve decision", () => {
+  // The serve decision runs inside the run body; its own tests hand it a verdict. This pin sees the runner stop handing it.
+  it("hands the judges' verdict to decideMakerPositionServe, on every debate that has judges", async () => {
+    const source = await readFile(RUNNER, "utf8");
+    const call = "const makerPositionServe = decideMakerPositionServe({\n      ...serveDecisionInput,\n";
+    expect(source.split(call)).toHaveLength(2);
+    const at = source.indexOf(call);
+    const body = source.slice(at, source.indexOf("\n    });", at));
+    expect(body).toContain("...(comparingJudges === null ? {} : { judgesVerdict: comparingJudges.verdict })");
+    expect(source.split("judgesVerdict: comparingJudges.verdict")).toHaveLength(2);
+  });
+});
