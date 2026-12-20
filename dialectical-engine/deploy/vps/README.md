@@ -1696,12 +1696,14 @@ and restart both: the older runner refuses this release's seals the other way (`
 
 > Order: §5 "Side-by-side upgrades": the new checkout is the new release's folder, and this section's pin and restart lines mean that order's steps 3 and 9 to 12 (§5 "A new register version is a new release"). This section adds only what this release needs.
 
-Not before the program's switch-on release: engine 2's AI wording (the story v4 texts) awaits the owners' approval, and the
-comparing judges, investigations and answer check arrive in R2-R3. Until then publish no version with this member.
+This step waited for the program's switch-on release: engine 2's AI wording (the story v4 texts) awaited the owners'
+approval, and the comparing judges, investigations and answer check arrived in R2-R3. No version carried this member
+before it.
 
-The engine row (`engineVersionPolicy`, engine redesign spec 2026-10-15 §3) switches new debates to engine 2. The API and
-the runner refuse a version without it in force (`ENGINE_ROW_REQUIRED`; `deploy/vps/register/README.md`), and that
-version must carry the length row (`lengthGuidancePolicy`) too. Every version this release publishes already seals
+The engine row (`engineVersionPolicy`, engine redesign spec 2026-10-15 §3) switches new debates to engine 2. The API refuses
+a version without it in force, and the runner a version without it (`ENGINE_ROW_REQUIRED`; `deploy/vps/register/README.md`):
+a runner on a version whose member carries `"enabled": false` still finishes the debates admitted before. That version
+must carry the length row (`lengthGuidancePolicy`) too. Every version this release publishes already seals
 `engineContractHash`, the code's engine seal (the runner reads it only beside the engine row), so there is no separate
 step for it. In this order, with no debate running across the switch:
 
@@ -1712,7 +1714,9 @@ step for it. In this order, with no debate running across the switch:
 3. Restart the API, then the runner.
 
 Rollback: none by settings. A version whose member carries `"enabled": false`, or a version without the member, is refused
-(`ENGINE_ROW_REQUIRED`): the older grading is retired.
+(`ENGINE_ROW_REQUIRED`): the older grading is retired. The way back is the previous release, by the release guide's own
+steps (`deploy/preview-release/v1/README.md`: WB2 after a side-by-side switch, rbD-A or rbD-B on the drained path), while
+that release has not been archived; on its own settings version it grades debates the new way too.
 
 ### Upgrading to the engine redesign R2a (the engine seal and migration 0121)
 
