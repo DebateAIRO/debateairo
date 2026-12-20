@@ -12,8 +12,9 @@ import {
 import { ServeRepository } from "@debateai/serve";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, computeStructuralCeilingBasis, debateShapePolicyStartValues,
-  debateShapeStartStepStartValues, engineVersionPolicyStartValues, isShapeReceiptV2, lengthGuidancePolicyStartValues,
-  parseDebateShapePolicy, parseRegisterVersionText, registerVersionToSafeLegacyNumber
+  debateShapeStartStepStartValues, engineReceipt, engineVersionPolicyStartValues, isShapeReceiptV2, lengthGuidancePolicyStartValues,
+  lengthGuidanceReceipt, parseDebateShapePolicy, parseRegisterVersionText, registerVersionToSafeLegacyNumber, type EngineSettings,
+  type LengthGuidance
 } from "@debateai/register";
 import { createActiveSettingsVersionReader, readActiveSettingsVersionOn } from "../../apps/api/src/active-settings-version.js";
 import type { AdmissionRunMembers } from "../../apps/api/src/admission-settings.js";
@@ -25,6 +26,15 @@ import { startContentRunFixture, type ContentRunFixture } from "../support/conte
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 import { createTestAskAdmissionPoolFacades } from "../support/testDatabase.js";
+
+/**
+ * The receipt this test's admission mints: the fixture's ceiling, with the length numbers and the engine admission resolved for
+ * the panel, as every live receipt carries them (each engine call at the fixture's one panel-member attempt).
+ */
+function mintedReceipt(ceiling: ReturnType<typeof fixtureStructuralCeiling>, length: LengthGuidance | null, engine: EngineSettings) {
+  return Object.freeze({ ...ceiling, ...(length === null ? {} : { length: lengthGuidanceReceipt(length) }),
+    engine: engineReceipt(engine, ceiling.per_site_attempts.panel_member) });
+}
 
 /**
  * Side-by-side uploads spec 2026-10-21 §4, O3 — RE-ADMISSION, the database half. Plan C task C10: a waiting debate's
@@ -193,7 +203,7 @@ function applicationOf(input: Readonly<{
         probe_evidence_ref: randomUUID(), probed_at: "2026-10-22T00:00:00.000Z"
       }));
     },
-    resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+    resolveEnvelopeBasis: async ({ panelSize, length, engine }) => mintedReceipt(fixtureStructuralCeiling(12, panelSize, 1), length, engine),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
     }),
@@ -725,7 +735,7 @@ describe("V4 start step, Task 39: a waiting path debate keeps its chosen paths a
     resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }),
-        ...(engine === null ? {} : { engine }), ...(web === null ? {} : { web }) }),
+        engine, ...(web === null ? {} : { web }) }),
     startPaths: new PostgresStartPathsStore(fixture.database.pool),
     purposeLines: postgresPurposeLines(fixture.database.pool)
   });
@@ -878,7 +888,7 @@ describe("side-by-side S13: a debate waiting across an activation starts on the 
       // Every version admits on the engine row in force with its length row (the door refuses an ask without it).
       engineVersionPolicy: engineVersionPolicyStartValues(),
       lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
-      resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+      resolveEnvelopeBasis: async ({ panelSize, length, engine }) => mintedReceipt(fixtureStructuralCeiling(12, panelSize, 1), length, engine),
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
         effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
       })

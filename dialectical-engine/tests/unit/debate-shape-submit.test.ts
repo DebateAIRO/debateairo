@@ -381,7 +381,7 @@ describe("the boot reads the optional row (note 8) and the practice runner resol
     // Once into the ask application's settings (the one mapping), once into the room read's view (side-by-side spec §13,
     // S10: the ACTIVE version's row, `admissionViewOf`, through main.ts's `admissionView`); absent (or disabled) = neither key.
     expect(loader).toContain("const debateShapeInForcePolicy = debateShapeInForce(debateShapePolicy);");
-    expect(loader).toContain("debateShapePolicy: debateShapeInForcePolicy,\n    lengthGuidancePolicy,\n    engineVersionPolicy: engineInForcePolicy,");
+    expect(loader).toContain("debateShapePolicy: debateShapeInForcePolicy,\n    lengthGuidancePolicy,\n    engineVersionPolicy,");
     expect(loader).toContain("...(debateShapePolicy === null ? {} : { debateShapePolicy }),");
     expect(main).toContain("...admissionSettingsOfVersion(siteAdmission),");
     expect(loader).toContain("...(version.debateShapePolicy === null ? {} : { debateShapePolicy: version.debateShapePolicy }),");

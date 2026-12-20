@@ -21,6 +21,7 @@ import {
 import {
   canonicalRegisterJson,
   createPostgresRegisterPublicationPort,
+  engineReceipt,
   engineReceiptSchema,
   engineSettingsOfReceipt,
   lengthGuidanceReceipt,
@@ -28,6 +29,8 @@ import {
   parseRegisterVersionText,
   readCallConcurrencyPolicy,
   registerVersionToSafeLegacyNumber,
+  type EngineSettings,
+  type LengthGuidance,
   type RegisterPublicationRow
 } from "@debateai/register";
 import { STORY_CHECKER_V4_CONTRACT_ID } from "@debateai/story";
@@ -61,6 +64,15 @@ import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderP
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
+
+/**
+ * The receipt this test's admission mints: the fixture's ceiling, with the length numbers and the engine admission resolved for
+ * the panel, as every live receipt carries them (each engine call at the fixture's one panel-member attempt).
+ */
+function mintedReceipt(ceiling: ReturnType<typeof fixtureStructuralCeiling>, length: LengthGuidance | null, engine: EngineSettings) {
+  return Object.freeze({ ...ceiling, ...(length === null ? {} : { length: lengthGuidanceReceipt(length) }),
+    engine: engineReceipt(engine, ceiling.per_site_attempts.panel_member) });
+}
 
 /**
  * Side-by-side spec §13 "Testing" (plan 2026-10-21-side-by-side-S-settings Task S19, with SA11's end-to-end case 10 folded
@@ -593,7 +605,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
       registerVersion: version,
       // Every version admits on the engine row in force with its length row (the door refuses an ask without it).
       ...NEW_GRADING_RUN_SETTINGS,
-      resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+      resolveEnvelopeBasis: async ({ panelSize, length, engine }) => mintedReceipt(fixtureStructuralCeiling(12, panelSize, 1), length, engine),
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
         effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
       })
@@ -606,7 +618,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
         provider_ref: `provider:s19:${String(index + 1)}`, maker: `maker:s19:${String(index + 1)}`, model_id: modelId,
         probe_evidence_ref: randomUUID(), probed_at: "2026-10-23T00:00:00.000Z"
       })),
-      resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+      resolveEnvelopeBasis: async ({ panelSize, length, engine }) => mintedReceipt(fixtureStructuralCeiling(12, panelSize, 1), length, engine),
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
         effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
       }),
@@ -627,6 +639,11 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const stamp = (await database.pool.query<{ release_key: string; register_version: string }>(
       "SELECT release_key, register_version::text AS register_version FROM core.run WHERE run_id=$1", [accepted.run_ref])).rows[0];
     expect(stamp).toEqual({ release_key: RELEASE, register_version: String(S1) });
+    // Its receipt is the one a live admission mints: it carries the engine the version's row resolved, so a runner would run it.
+    const stored = (await database.pool.query<{ basis: Readonly<Record<string, unknown>> }>(
+      "SELECT envelope_basis AS basis FROM core.run WHERE run_id=$1", [accepted.run_ref])).rows[0]!.basis;
+    expect(engineReceiptSchema.parse(stored.engine).engine).toBe(2);
+    expect(Object.hasOwn(stored, "length")).toBe(true);
     expect(dispatched).toEqual([accepted.run_ref]);
   }, 900_000);
 

@@ -568,7 +568,7 @@ describe("V4 start step, Task 42: a start step that would never run, and the pot
   const SORTED_PLANS = ["free", "max", "plus", "premium", "pro"] as const;
   const unreachable = (reason: string, plans: readonly string[] = SORTED_PLANS) => plans.map((plan) => `START_STEP_UNREACHABLE:${plan}:${reason}`);
   const facts = (change: Partial<Parameters<typeof startStepUnreachableCodes>[0]> = {}): Parameters<typeof startStepUnreachableCodes>[0] =>
-    ({ policy: ON, engineInForce: true, scorecardInForce: false, makersOf: () => 3, ...change });
+    ({ policy: ON, scorecardInForce: false, makersOf: () => 3, ...change });
   /** A loaded version, as the guard reads it: the switch on, engine 2 in force, no VALID scorecard. */
   const loadedWith = (change: Readonly<Record<string, unknown>> = {}) => Object.freeze({ registerVersion: VERSION, debateShapePolicy: ON,
     engineVersionPolicy: engineVersionPolicyStartValues(), modelPicker: { scorecard: { state: "ABSENT" } }, ...change });
@@ -583,14 +583,14 @@ describe("V4 start step, Task 42: a start step that would never run, and the pot
     // The register's switch carries every plan's widths, so a VALID scorecard keeps it off for each of them, plus among them.
     expect(startStepUnreachableCodes(facts({ scorecardInForce: true }))).toEqual(unreachable("SCORECARD"));
     expect(startStepUnreachableCodes(facts({ scorecardInForce: true }))).toContain("START_STEP_UNREACHABLE:plus:SCORECARD");
-    expect(startStepUnreachableCodes(facts({ engineInForce: false }))).toEqual(unreachable("ENGINE_OFF"));
     expect(startStepUnreachableCodes(facts({ makersOf: (plan) => (plan === "plus" ? 1 : 2) }))).toEqual(["START_STEP_UNREACHABLE:plus:ONE_MAKER"]);
-    // Only the first reason: the scorecard, then engine 2, then the makers.
-    expect(startStepUnreachableCodes(facts({ scorecardInForce: true, engineInForce: false, makersOf: () => 1 }))).toEqual(unreachable("SCORECARD"));
-    expect(startStepUnreachableCodes(facts({ engineInForce: false, makersOf: () => 1 }))).toEqual(unreachable("ENGINE_OFF"));
+    // Only the first reason: the scorecard, then the makers. (A version without the engine row never reaches this step: the
+    // loader refuses it first, below.)
+    expect(startStepUnreachableCodes(facts({ scorecardInForce: true, makersOf: () => 1 }))).toEqual(unreachable("SCORECARD"));
+    expect(startStepUnreachableCodes(facts({ makersOf: () => 1 }))).toEqual(unreachable("ONE_MAKER"));
     expect(startStepUnreachableCodes(facts())).toEqual([]);
     for (const policy of [null, debateShapePolicyStartValues(), { ...ON, enabled: false }]) {
-      expect(startStepUnreachableCodes(facts({ policy, scorecardInForce: true, engineInForce: false, makersOf: () => 1 }))).toEqual([]);
+      expect(startStepUnreachableCodes(facts({ policy, scorecardInForce: true, makersOf: () => 1 }))).toEqual([]);
     }
   });
 
@@ -611,10 +611,11 @@ describe("V4 start step, Task 42: a start step that would never run, and the pot
     const clean = onPreview(loadedWith());
     expect(await checkApi(clean.readers, previewEnv)).toMatchObject({ verdict: "PASS", codes: [] });
     expect(clean.readers.readLineUp).toHaveBeenCalledTimes(1);
-    const noSwitch = loadedWith({ debateShapePolicy: debateShapePolicyStartValues(), engineVersionPolicy: null, modelPicker: { scorecard: { state: "VALID" } } });
+    const noSwitch = loadedWith({ debateShapePolicy: debateShapePolicyStartValues(), modelPicker: { scorecard: { state: "VALID" } } });
     expect(await checkApi(onPreview(noSwitch, lineUp()).readers, previewEnv)).toMatchObject({ verdict: "PASS", codes: [] });
-    expect(await checkApi(onPreview(loadedWith({ debateShapePolicy: null, engineVersionPolicy: null })).readers, previewEnv)).toMatchObject({ codes: [] });
-    expect(await checkApi(apiReaders({ loadVersion: async () => loadedWith({ engineVersionPolicy: null }) }).readers)).toMatchObject({ codes: [] });
+    expect(await checkApi(onPreview(loadedWith({ debateShapePolicy: null })).readers, previewEnv)).toMatchObject({ codes: [] });
+    expect(await checkApi(apiReaders({ loadVersion: async () => loadedWith({ modelPicker: { scorecard: { state: "VALID" } } }) }).readers))
+      .toMatchObject({ codes: [] });
   });
 
   it("the pot guard runs on the preview with the loaded version: its refusals are report codes, its notes go to onWarning only", async () => {

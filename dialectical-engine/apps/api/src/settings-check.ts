@@ -305,7 +305,6 @@ export function admissionSettingsCheckSteps(input: Readonly<{
         const facts = loaded as Partial<AdmissionVersionSettings>;
         return startStepUnreachableCodes({
           policy: facts.debateShapePolicy ?? null,
-          engineInForce: (facts.engineVersionPolicy ?? null) !== null,
           scorecardInForce: facts.modelPicker?.scorecard.state === "VALID",
           makersOf: (plan) => lineUpMakersOf(lineUp, plan)
         });
@@ -450,20 +449,20 @@ export const START_STEP_UNREACHABLE = "START_STEP_UNREACHABLE" as const;
 
 /**
  * For every plan whose switch is on (`debateShapeStartStepOf`), the first reason Task 34's v2 rule would be off:
- * SCORECARD (a VALID model scorecard, `startStepWidthsFor`), then ENGINE_OFF (engine 2 not in force, the same predicate),
- * then ONE_MAKER (fewer than two makers on the plan's line-up: the rule's second half, `askShapesForPanel`). As
- * `START_STEP_UNREACHABLE:<plan>:<reason>`, sorted. With the switch absent, or the row's `enabled: false`: nothing.
+ * SCORECARD (a VALID model scorecard, `startStepWidthsFor`), then ONE_MAKER (fewer than two makers on the plan's line-up:
+ * the rule's second half, `askShapesForPanel`). As `START_STEP_UNREACHABLE:<plan>:<reason>`, sorted. With the switch
+ * absent, or the row's `enabled: false`: nothing. (A version without the engine row in force never gets here: the loader
+ * step before refuses it, ENGINE_ROW_REQUIRED.)
  */
 export function startStepUnreachableCodes(input: Readonly<{
   policy: DebateShapePolicy | null;
-  engineInForce: boolean;
   scorecardInForce: boolean;
   makersOf(plan: DebateShapePlanKey): number;
 }>): readonly string[] {
   const codes: string[] = [];
   for (const plan of DEBATE_SHAPE_PLAN_KEYS) {
     if (debateShapeStartStepOf(input.policy, plan) === null) continue;
-    const reason = input.scorecardInForce ? "SCORECARD" : !input.engineInForce ? "ENGINE_OFF" : input.makersOf(plan) < 2 ? "ONE_MAKER" : null;
+    const reason = input.scorecardInForce ? "SCORECARD" : input.makersOf(plan) < 2 ? "ONE_MAKER" : null;
     if (reason !== null) codes.push(`${START_STEP_UNREACHABLE}:${plan}:${reason}`);
   }
   return Object.freeze(codes.sort());
@@ -509,8 +508,8 @@ export async function gatePotCaseNeeds(input: Readonly<{
   const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, depthParams, plan, makers,
     { paths: choice.paths, pathsSource: choice.kind === "QUESTION" ? "RUN_BUILT" : "DIG_PICKS" });
   const length = lengthGuidanceForAsk(settings.lengthGuidancePolicy ?? undefined, depthParams, plan);
-  const engine = engineForAsk({ policy: settings.engineVersionPolicy ?? undefined, length, makers, mapOpening: shape !== null });
-  const web = webSitesForAsk({ searchGate: choice.web, shape, shapeV2, engine, depth: depthParams.depth,
+  const engine = engineForAsk({ policy: settings.engineVersionPolicy, length, makers, mapOpening: shape !== null });
+  const web = webSitesForAsk({ searchGate: choice.web, shape, shapeV2, depth: depthParams.depth,
     parent: choice.kind === "DIG" ? { mode: choice.depth === 2 ? "thorough" : "quick" } : undefined });
   const basis = await settings.resolveEnvelopeBasis({
     depthParams,

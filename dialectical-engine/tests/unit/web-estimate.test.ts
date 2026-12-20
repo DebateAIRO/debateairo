@@ -274,8 +274,8 @@ describe("the owner's ruling, 31 Oct: what follows a dig in its share", () => {
 });
 
 describe("R22 · the web part reaches the receipt, so the run's attempt ceiling counts the web calls", () => {
-  const BASE = { searchGate: true, shape: { plan: "plus", answers: 4 }, shapeV2: null, engine: {}, depth: 1, parent: undefined };
-  it("a paid engine-2 debate that can search carries it: Thorough from depth 2; a dig counts its picks in its own mode", () => {
+  const BASE = { searchGate: true, shape: { plan: "plus", answers: 4 }, shapeV2: null, depth: 1, parent: undefined };
+  it("a paid debate that can search carries it: Thorough from depth 2; a dig counts its picks in its own mode", () => {
     expect(webSitesForAsk(BASE)).toMatchObject({ kind: "START", depth: "QUICK", packs: 4 });
     expect(webSitesForAsk({ ...BASE, depth: 2 })).toMatchObject({ kind: "START", depth: "THOROUGH", topCount: 5 });
     const pick = { kind: "OWN_VIEW", suggestion_id: null, place: "w", text: "x" } as const;
@@ -283,8 +283,8 @@ describe("R22 · the web part reaches the receipt, so the run's attempt ceiling 
     // A dig with no picks has no pick set on the runner: it plans as a first debate.
     expect(webSitesForAsk({ ...BASE, parent: { mode: "quick" } })).toMatchObject({ kind: "START" });
   });
-  it("none on Free, without the search gate, without engine 2 or a map: their receipts keep today's bytes", () => {
-    for (const other of [{ shape: { plan: "free", answers: 2 } }, { searchGate: false }, { engine: null }, { shape: null }]) {
+  it("none on Free, without the search gate or without a map: their receipts keep today's bytes", () => {
+    for (const other of [{ shape: { plan: "free", answers: 2 } }, { searchGate: false }, { shape: null }]) {
       expect(webSitesForAsk({ ...BASE, ...other })).toBeNull();
     }
   });

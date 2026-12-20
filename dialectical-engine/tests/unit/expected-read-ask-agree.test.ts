@@ -28,7 +28,10 @@ const POLICY = debateShapePolicyStartValues();
 const PANEL = Object.freeze(["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash"]);
 const DEPTH = Object.freeze({ depth: 1, depthMode: "adaptive" as const, scrutiny: "standard" as const, answerLength: "standard" as const });
 const ACCESS = Object.freeze({ ownerRef: OWNER, legacyAskerId: null });
-const VIEW = Object.freeze({ engineVersionPolicy: engineVersionPolicyStartValues() });
+/** This site has no search gate here, so neither the ask nor the read reads the web. */
+const VIEW = Object.freeze({});
+/** The version's engine row in force: every version a debate is admitted on has it. */
+const ENGINE = engineVersionPolicyStartValues();
 
 const pick = (index: number): DigPick => ({ kind: "OWN_VIEW", suggestion_id: null, place: "w", text: `Made-up pick ${index + 1}?` });
 const ask = (extra: Partial<AskRequest> = {}): AskRequest => ({ question_line: "Should the town build a second bridge?", risk_tier: "casual",
@@ -118,10 +121,10 @@ describe("the room read and the ask agree on what a debate or a dig will run", (
       const read = readQuestionOf(row);
       const readQuestion = expectedQuestionOf(read.question, read.shown)!;
       expect(readQuestion).toEqual(askQuestion);
-      const plan = (question: typeof askQuestion) => expectedPlanOf({ question, shapePolicy: POLICY, enginePolicy: null, panelModels: PANEL });
+      const plan = (question: typeof askQuestion) => expectedPlanOf({ question, shapePolicy: POLICY, enginePolicy: ENGINE, panelModels: PANEL });
       expect(plan(readQuestion)).toEqual(plan(askQuestion));
       const kinds: ExpectedRunKind[] = [];
-      const estimator = expectedRoomEstimatorOf({ shapePolicy: POLICY, enginePolicy: null, previewConfig: undefined,
+      const estimator = expectedRoomEstimatorOf({ shapePolicy: POLICY, enginePolicy: ENGINE, previewConfig: undefined,
         estimator: { expectedCost: async ({ kind, plan: calls }) => { kinds.push(kind); return figureOf(kind, calls?.reduce((sum, call) => sum + call.calls, 0) ?? 0); } } });
       const figures = [await estimator.expected(readQuestion), await estimator.expected(askQuestion)];
       expect(kinds[0]).toEqual(kinds[1]);

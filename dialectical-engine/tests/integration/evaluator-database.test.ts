@@ -24,6 +24,8 @@ import { ServeRepository } from "@debateai/serve";
 import { LivenessRepository } from "@debateai/liveness";
 import { BudgetRepository } from "@debateai/budget";
 import {
+  engineReceipt,
+  lengthGuidanceReceipt,
   parseRegisterVersionText,
   persistBootstrapRegister,
   loadBootstrapRegister,
@@ -1400,7 +1402,12 @@ describe("FR-0.6 AC5 persisted panel-isolation differential", () => {
         ));
         return resolvedPanel;
       },
-      resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 2),
+      // The receipt a live admission mints: the length numbers and the engine admission resolved for this panel ride on it.
+      resolveEnvelopeBasis: async ({ panelSize, length, engine }) => {
+        const ceiling = fixtureStructuralCeiling(12, panelSize, 2);
+        return { ...ceiling, ...(length === null ? {} : { length: lengthGuidanceReceipt(length) }),
+          engine: engineReceipt(engine, ceiling.per_site_attempts.panel_member) };
+      },
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
         effectiveRiskTier, tierSource, tierProvenanceRef
       }),

@@ -68,7 +68,7 @@ export type EngineVersionPolicy = Readonly<{
   kind: "ENGINE_VERSION_POLICY";
   version: 1;
   engine: 2;
-  /** Optional with NO default, so a row's bytes stay as written; `false` = no row on the ask side (`engineInForce`). */
+  /** Optional with NO default, so a row's bytes stay as written; `false`: the API's loader refuses the version (`engineRowInForce`). */
   readonly enabled?: boolean;
   scoring: EngineScoring;
   links: EngineLinks;
@@ -456,13 +456,17 @@ export function engineSettingsOfReceipt(receipt: EngineReceipt): EngineSettings 
   });
 }
 
-/** Engine 1: a run admitted without the member, today's debate byte for byte. */
+/**
+ * A stored run admitted before the engine row was required: its receipt has no `engine` member (the older grading). No
+ * debate is admitted or run that way any more; such a run is only read back (opened, listed, exported).
+ */
 export const ENGINE_ONE = Object.freeze({ engine: 1 } as const);
 export type EngineOfRun = typeof ENGINE_ONE | EngineSettings;
 
 /**
- * The ONE reader (INTERFACE §3.3): a structural parameter, so register never imports budget; pass the run's parsed
- * `CostEnvelopeBasis`. Every engine-2 branch asks `engineOfRun(basis).engine === 2`.
+ * The ONE reader of a stored run's engine (INTERFACE §3.3): a structural parameter, so register never imports budget;
+ * pass the run's parsed `CostEnvelopeBasis`. A reader of old debates asks it which grading a run had, to show the right
+ * blocks; the runner's claim refuses ENGINE_ONE (the run is set aside), so no run is computed on it.
  */
 export function engineOfRun(basis: Readonly<{ engine?: EngineSettings }>): EngineOfRun {
   return basis.engine ?? ENGINE_ONE;

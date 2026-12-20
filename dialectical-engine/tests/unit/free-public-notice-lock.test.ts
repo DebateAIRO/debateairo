@@ -11,7 +11,7 @@ import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api
 import { FREE_PUBLIC_NOTICE_REQUIRED, type AskRequest } from "@debateai/contract";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues,
-  engineVersionPolicyStartValues, type DebateShapePolicy, type PlanId
+  type DebateShapePolicy, type PlanId
 } from "@debateai/register";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
@@ -35,7 +35,7 @@ const LOCK: QuestionLanguageLock = Object.freeze({
 
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
 const viewOf = (policy: DebateShapePolicy): AdmissionView => Object.freeze({ registerVersion: 31, debateShapePolicy: policy,
-  engineVersionPolicy: engineVersionPolicyStartValues(), modelScorecardInForce: false });
+  modelScorecardInForce: false });
 const PLANS = billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.sourceRef);
 
 const baseAsk = (extra: Partial<AskRequest> = {}): AskRequest => ({ question_line: Q, risk_tier: "casual", tier_source: "ASKER",

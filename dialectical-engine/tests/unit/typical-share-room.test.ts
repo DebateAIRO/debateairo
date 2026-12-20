@@ -9,7 +9,7 @@ import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api
 import { AskRoomResponseSchema, TypicalShareSchema, ReadyMinutesSchema, StartStepRoomSchema } from "@debateai/contract";
 import type { PersonWindow, RunSettingsClass, TypicalCostEstimator, TypicalRunClass } from "@debateai/budget";
 import type { InternalGrant } from "@debateai/kernel";
-import { debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, type DebateShapePolicy } from "@debateai/register";
+import { debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
 import {
   AskRoom, sharePermille, typicalShareBody, type AskRoomAnswer, type AskRoomOptions, type AskRoomReader, type RoomQuestion
 } from "../../apps/api/src/ask-room.js";
@@ -227,8 +227,7 @@ function fixtureApplication(): AskApplication {
 async function readBody(url: string, answer: (question: RoomQuestion) => AskRoomAnswer): Promise<Record<string, unknown>> {
   const identity = testHttpIdentity("typical-share-room");
   const askRoom: AskRoomReader = { readRoom: async (question) => answer(question) };
-  const view: AdmissionView = Object.freeze({ registerVersion: 38, debateShapePolicy: POLICY_ON, engineVersionPolicy: engineVersionPolicyStartValues(),
-    modelScorecardInForce: false });
+  const view: AdmissionView = Object.freeze({ registerVersion: 38, debateShapePolicy: POLICY_ON, modelScorecardInForce: false });
   const api = buildApi({
     application: fixtureApplication(), sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, askRoom,
     admissionView: async () => view

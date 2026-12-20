@@ -965,7 +965,8 @@ export function previewCallShares(input: Readonly<{
   // receipt's comparing judges, investigations (at their cap) and answer check are taken out of the even and grading
   // shares below and charged per gate at its dearest panel member: min(g, judges) judge calls (never two judges of one
   // maker, so a gate of g members holds at most g seats), every investigation and the check in full (any member may
-  // hold those seats). Engine 1: all three are 0n and every share below is today's.
+  // hold those seats). A stored receipt without the member (a debate admitted before the engine row was required, held
+  // while unfinished): all three are 0n and every share below is as it was.
   const engineSites = previewEngineOf(input.basis)?.sites ?? null;
   const judgeSites = BigInt(engineSites?.comparingJudges ?? 0);
   const investigationSites = BigInt(engineSites?.investigations ?? 0);
@@ -2044,9 +2045,10 @@ function previewShapeV2Of(basis: Readonly<Record<string, unknown>>): Readonly<{ 
 
 /**
  * Engine redesign (R1d; R2 B10, INTERFACE §3.4): the run's engine-2 settings from its receipt, read ONLY through the one
- * shared strict reader (`admittedEngineOf`, as `previewShapeOf` reads `admittedShapeOf`); null for a receipt without the
- * member (engine 1). A malformed member, or one without the length member, is refused ("malformed engine member"),
- * never priced as engine 1.
+ * shared strict reader (`admittedEngineOf`, as `previewShapeOf` reads `admittedShapeOf`). Every receipt minted now carries
+ * the member; null for a stored receipt without it (a debate admitted before the engine row was required), which an
+ * unfinished debate's hold still prices rather than refusing every ask. A malformed member, or one without the length
+ * member, is refused ("malformed engine member"), never priced as a receipt without it.
  */
 function previewEngineOf(basis: Readonly<Record<string, unknown>>): EngineSettings | null {
   return admittedEngineOf(basis);
@@ -2055,7 +2057,7 @@ function previewEngineOf(basis: Readonly<Record<string, unknown>>): EngineSettin
 /**
  * The story rounds a debate is priced at (R1d decision 7). Engine 2: twice the register's rounds, because when the first
  * storyteller's round 1 fails for good the story runs its whole loop once more with a backup storyteller (the worst case,
- * so the ceiling never under-counts). Engine 1: the register's rounds, exactly as today.
+ * so the ceiling never under-counts). A stored receipt without the engine member: the register's rounds, as it was.
  */
 function previewStoryRoundsOf(basis: Readonly<Record<string, unknown>>, storyRounds: number): number {
   return previewEngineOf(basis) === null ? storyRounds : 2 * storyRounds;
@@ -2099,7 +2101,8 @@ export function previewOutputTokensForBasis(output: PreviewCallOutputTokens, bas
   if (length === null) return shaped;
   const mapTokens = shape === null && pathDebate === null ? [] : [mapLengthAllowanceTokens(length, shaped.debate, previewEngineOf(basis) !== null)];
   return Object.freeze({ ...shaped,
-    // R2 B10: an engine-2 receipt's judge and investigator calls ask their own steps' allowance (engine 1: none added).
+    // R2 B10: an engine-2 receipt's judge and investigator calls ask their own steps' allowance (a stored receipt without
+    // the member: none added).
     debate: Math.max(...[...PREVIEW_LENGTH_DEBATE_STEPS, ...(previewEngineOf(basis) === null ? [] : PREVIEW_ENGINE_DEBATE_STEPS)]
       .map((step) => lengthGuidanceAllowanceTokens(length, step, shaped.debate)), ...mapTokens) });
 }

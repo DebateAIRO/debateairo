@@ -49,24 +49,23 @@ export type AskStartShape = Readonly<{ paths: number; pathsSource: StartPathsSou
 
 /**
  * V4 start step, Task 34: what decides whether the start step runs for one ask: the version's shape row in force (null:
- * absent or switched off), whether its engine-2 row is in force, whether its model scorecard is VALID, and whether the
- * ask has a signed-in person (a server principal).
+ * absent or switched off), whether its model scorecard is VALID, and whether the ask has a signed-in person (a server
+ * principal). The engine row is always in force on a version a debate is admitted on (the loader refuses one without it).
  */
 export type StartStepGate = Readonly<{
   policy: DebateShapePolicy | null;
-  engineInForce: boolean;
   scorecardInForce: boolean;
   serverPrincipal: boolean;
 }>;
 
 /**
  * THE ONE V2 PREDICATE (V4 start step, Task 34): the plan's widths when the start step runs for this ask, else null. It
- * runs only with the switch on for the plan (`debateShapeStartStepOf`, Free capped at 3 paths), engine 2 in force, no
- * VALID scorecard (receipt v2 pins backup 0, and the picker's admission may seat a runner-up) and a signed-in person.
+ * runs only with the switch on for the plan (`debateShapeStartStepOf`, Free capped at 3 paths), no VALID scorecard
+ * (receipt v2 pins backup 0, and the picker's admission may seat a runner-up) and a signed-in person.
  * Admission adds the rule's second half: two makers or more on the panel (`askShapesForPanel`); with one, today's receipt.
  */
 export function startStepWidthsFor(gate: StartStepGate, plan: DebateShapePlanKey): DebateShapeWidths | null {
-  if (gate.policy === null || !gate.engineInForce || gate.scorecardInForce || !gate.serverPrincipal) return null;
+  if (gate.policy === null || gate.scorecardInForce || !gate.serverPrincipal) return null;
   return debateShapeStartStepOf(gate.policy, plan);
 }
 

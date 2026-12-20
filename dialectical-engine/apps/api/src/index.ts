@@ -2476,8 +2476,6 @@ export type AdmissionView = Readonly<{
   registerVersion: number;
   debateShapePolicy?: DebateShapePolicy;
   lengthGuidancePolicy?: LengthGuidancePolicy;
-  /** V4 start step, Task 34: the version's engine-2 row in force (absent: none), which the start step needs (`startStepWidthsFor`). */
-  engineVersionPolicy?: EngineVersionPolicy;
   modelScorecardInForce: boolean;
   previewProviderTestConfig?: PreviewProviderTestConfig;
 }>;
@@ -6137,8 +6135,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // room estimates the debate an ask without chosen paths would run (`startRunBuiltPaths`: the default width), and the
     // room is asked for the share of each path count up to the widest, with the web part the ask itself would price
     // (`webSitesForAsk`: a search gate on a paid plan, QUICK below depth 2). Null: today's read, byte for byte.
-    const stepWidths = startStepWidthsFor({ policy: view.debateShapePolicy ?? null,
-      engineInForce: view.engineVersionPolicy !== undefined, scorecardInForce: view.modelScorecardInForce,
+    const stepWidths = startStepWidthsFor({ policy: view.debateShapePolicy ?? null, scorecardInForce: view.modelScorecardInForce,
       serverPrincipal: access.ownerRef !== null }, roomPlanKey);
     const startWidths = digParent !== undefined ? null : stepWidths;
     const searchGate = view.previewProviderTestConfig !== undefined && previewGateSocket(view.previewProviderTestConfig, "perplexity") !== undefined;
@@ -6146,7 +6143,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (startWidths === null) return {};
       const maxPaths = Math.max(...startWidths.options);
       const web = webSitesForAsk({ searchGate, shape: null,
-        shapeV2: { plan: roomPlanKey, paths: maxPaths }, engine: view.engineVersionPolicy ?? null, depth: query.data.depth, parent: undefined });
+        shapeV2: { plan: roomPlanKey, paths: maxPaths }, depth: query.data.depth, parent: undefined });
       return { start: Object.freeze({ maxPaths, web: web?.depth ?? null }) };
     })();
     // V4 start step, Task 79b (owner answer Q19 of 4 Nov, "a dig's share follows a combine"; spec 2026-11-03 §4.4): a dig's read where
@@ -6161,7 +6158,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const widest = Math.max(...stepWidths.options);
       const maxPaths = roomPlanKey === "free" ? Math.min(widest, START_STEP_LIMITS.freePathsMax) : widest;
       const web = webSitesForAsk({ searchGate, shape: null, shapeV2: { plan: roomPlanKey, paths: maxPaths },
-        engine: view.engineVersionPolicy ?? null, depth: query.data.depth, parent: { mode: dig.mode } });
+        depth: query.data.depth, parent: { mode: dig.mode } });
       return { dig: Object.freeze({ ...dig, paths: Object.freeze({ maxPaths, web: web?.depth ?? null }) }) };
     })();
     const answer: AskRoomAnswer = options.askRoom === undefined || decided === null
@@ -7776,8 +7773,8 @@ export interface RunCreationSettings {
     readonly length: LengthGuidance | null;
     /** W2-2 (R22): the web part (`webSitesForAsk`), or null where the debate cannot search. */
     readonly web: WebSites | null;
-    /** Engine redesign (INTERFACE §1.4): engine 2's settings for this panel (`engineForAsk`), or null without the row in force. */
-    readonly engine: EngineSettings | null;
+    /** Engine redesign (INTERFACE §1.4): engine 2's settings for this panel (`engineForAsk`; an ask without the row is refused). */
+    readonly engine: EngineSettings;
   }) => Promise<Readonly<Record<string, unknown>>>;
   readonly resolveRisk: (askerRiskTier: RiskTier, tierSource: AskRequest["tier_source"], provenanceRef: string) => {
     readonly effectiveRiskTier: RiskTier;
@@ -7808,8 +7805,9 @@ export interface RunCreationSettings {
    */
   readonly lengthGuidancePolicy?: LengthGuidancePolicy;
   /**
-   * Engine redesign (spec 2026-10-15 §3.2): present only when the register's optional engineVersionPolicy row is in force
-   * (absent or `enabled: false` = none). Absent: no receipt carries `engine`, every debate is engine 1, byte for byte.
+   * Engine redesign (spec 2026-10-15 §3.2): the register's engineVersionPolicy row in force. Every version this API admits on
+   * has it (its loader refuses one without it, ENGINE_ROW_REQUIRED); a composition that leaves it out has every ask refused
+   * with that code (`engineForAsk`).
    */
   readonly engineVersionPolicy?: EngineVersionPolicy;
   /** Question language (spec 2026-10-13): read only with `debateShapePolicy`; the first step of submit. */
@@ -8125,7 +8123,7 @@ async function admitWithScorecard(input: Readonly<{
         // Engine redesign (R1d; INTERFACE §1.4): engine 2's settings for this panel's makers, frozen on the receipt; without
         // the row in force the ask is refused (`engineForAsk`). The answer check is a site only when the map opens the debate.
         engine,
-        web: webOfAsk(settings, ask, shape, shapeV2, engine)
+        web: webOfAsk(settings, ask, shape, shapeV2)
       });
     } catch (error) {
       return markAskRefusal(error);
@@ -8227,11 +8225,9 @@ async function admitWithScorecard(input: Readonly<{
     // has a runner-up; any other run keeps DR-184-v4 exactly (no padding, V's
     // 2026-09-05 ruling). The receipt names the formula it was minted with.
     const backupSequencesProvisioned = backupSequencesFor(outcome.assignment);
-    // Debate shape: the seated debaters' own makers size the shape, so a shaped basis is always minted for them.
-    // Engine redesign (R1d): so are the comparing judges (min(judges.count, makers)).
-    const envelopeBasis = debaters.length === plannedDebaters && backupSequencesProvisioned === 0 && settings.debateShapePolicy === undefined && settings.engineVersionPolicy === undefined
-      ? plannedBasis
-      : await resolveBasis(debaters.length, backupSequencesProvisioned, new Set(debaters.map((seat) => seat.maker)).size);
+    // The seated debaters' own makers size the receipt: the comparing judges (min(judges.count, makers)) and the shape, so the
+    // basis is always minted again for them.
+    const envelopeBasis = await resolveBasis(debaters.length, backupSequencesProvisioned, new Set(debaters.map((seat) => seat.maker)).size);
     // Carry 15 (A20.2 review m3): a required input field does not force a
     // composition to read it. One that drops the provision would mint DR-184-v4
     // for a run whose runner-ups need v5's backup allowance, and that run could
@@ -8442,7 +8438,7 @@ export async function evaluateAskAdmission(
       length,
       // Engine redesign (R1d; INTERFACE §1.4): as admitWithScorecard's resolveBasis.
       engine,
-      web: webOfAsk(settings, ask, shape, shapeV2, engine)
+      web: webOfAsk(settings, ask, shape, shapeV2)
     });
   } catch (error) {
     markAskRefusal(error);
@@ -8841,8 +8837,8 @@ export class PostgresAskApplication implements AskApplication {
     let start: AskStart | null;
     try {
       start = startOfAsk({
-        widths: startStepWidthsFor({ policy: shapePolicy, engineInForce: settings.engineVersionPolicy !== undefined,
-          scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: principal.kind === "server" }, shapePlan),
+        widths: startStepWidthsFor({ policy: shapePolicy, scorecardInForce: settings.modelPicker?.scorecard.state === "VALID",
+          serverPrincipal: principal.kind === "server" }, shapePlan),
         plan: shapePlan, registerVersion: settings.registerVersion, ask, handOver: startHandOver ?? null
       });
     } catch (error) {
@@ -9622,8 +9618,7 @@ export class PostgresAskApplication implements AskApplication {
       evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
       startPaths,
       startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
-        engineInForce: settings.engineVersionPolicy !== undefined, scorecardInForce: settings.modelPicker?.scorecard.state === "VALID",
-        serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)
+        scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
@@ -10267,12 +10262,12 @@ export class PostgresAskApplication implements AskApplication {
  * level (absent: a dig of the first debate). The room read derives the same from its `start` or `dig` member, so a read and an ask with
  * the same choices are expected alike.
  */
-export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig" | "engineVersionPolicy">,
+export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">,
   ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">, shapePlan: DebateShapePlanKey, start: Pick<AskStart, "shape">,
   digRun: boolean, digLevel?: number): NonNullable<RoomQuestion["expected"]> {
   const config = settings.previewProviderTestConfig;
   const web = webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape: null,
-    shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource }, engine: settings.engineVersionPolicy ?? null,
+    shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource },
     depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
   return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource,
     digLevel: digRun ? digLevel ?? 1 : 1 });
@@ -10286,11 +10281,10 @@ export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previe
  */
 function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">, ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">,
   shape: Readonly<{ plan: string; answers: number }> | null,
-  shapeV2: Readonly<{ plan: string; paths: number; pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS" }> | null,
-  engine: unknown): WebSites | null {
+  shapeV2: Readonly<{ plan: string; paths: number; pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS" }> | null): WebSites | null {
   const config = settings.previewProviderTestConfig;
   return webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape, shapeV2,
-    engine, depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
+    depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
 }
 
 /**
