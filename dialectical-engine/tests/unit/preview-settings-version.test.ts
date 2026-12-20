@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ENGINE_ROW_REQUIRED } from '@debateai/register';
 const settings = await import('../../deploy/' + 'preview-lifecycle/v1/settings-version.mjs');
 const common = await import('../../deploy/' + 'preview-lifecycle/v1/common.mjs');
 
@@ -593,7 +594,9 @@ describe('the gate-code fingerprint and the live check for a switch (addition D2
       'SETTINGS_GATE_PARTNER_SERVED:Qwen/Qwen3.8-Flash', 'SETTINGS_GATE_REPLACED:deepseek-ai/DeepSeek-V4.1-Flash',
       // V4 start step, Task 42: the pot guard's four codes and the start step that would never run.
       'GATE_POT_BELOW_ONE_DEBATE:anthropic:plus:question:d2:p7:web', 'GATE_POT_SPENT_TODAY:deepinfra', 'GATE_POT_UNREPORTED:anthropic',
-      'GATE_POT_UNANSWERED:perplexity', 'START_STEP_UNREACHABLE:plus:SCORECARD']) {
+      'GATE_POT_UNANSWERED:perplexity', 'START_STEP_UNREACHABLE:plus:SCORECARD',
+      // The older grading is retired: a version without the engine row in force fails both halves' loaders.
+      'ENGINE_ROW_REQUIRED']) {
       const hint = hintFor(code);
       expect(hint, code).not.toBe(CHECK_HINTS.DEFAULT);
       expect(hint, code).toMatch(/^[a-z][^\n]*[a-z)]$/u);
@@ -606,8 +609,13 @@ describe('the gate-code fingerprint and the live check for a switch (addition D2
       'a note, not a failure: that spending gate has already spent too much of today\'s pot for one more debate at the widest choice; it resets at midnight',
       'a spending gate does not report its daily pot: install this release\'s gate code there first (the release guide\'s same-helper steps), then check again',
       'a spending gate did not answer the pot question: check it runs this release\'s gate code, then check again',
-      'the start step is switched on for this plan but would not run: the owner decides whether to clear the scorecard, switch engine 2 on, or turn the step off for that plan'
+      'the start step is switched on for this plan but would not run: the owner decides whether to clear the scorecard or turn the step off for that plan'
     ]);
+    // The code the API and the runner throw, word for word, and its hint; no hint names the engine switch any more.
+    expect(CHECK_HINTS.ENGINE_ROW_REQUIRED).toBe('the version has no engine row, or its engine row is switched off, and this release runs no debate without one: choose a version whose engine row is on');
+    expect(Object.keys(CHECK_HINTS)).toContain(ENGINE_ROW_REQUIRED);
+    expect(Object.keys(CHECK_HINTS).filter(code => code.includes('ENGINE_OFF'))).toEqual([]);
+    expect(Object.values(CHECK_HINTS).filter(hint => /engine 2/u.test(String(hint)))).toEqual([]);
     expect(hintFor('SETTINGS_NEEDS_ENV_CHANGE:TARGET:claude-haiku-5-5')).toBe(CHECK_HINTS.SETTINGS_NEEDS_ENV_CHANGE);
     expect(hintFor('SETTINGS_NEEDS_ENV_CHANGE:GATE_SOCKET:anthropic')).toBe(CHECK_HINTS.SETTINGS_NEEDS_ENV_CHANGE);
   });

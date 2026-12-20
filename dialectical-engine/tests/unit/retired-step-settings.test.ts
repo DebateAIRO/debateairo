@@ -26,9 +26,11 @@ import {
   computeRegisterSnapshotSha256,
   computeStructuralCeilingBasis,
   debateShapePolicyStartValues,
+  engineVersionPolicyRow,
   engineVersionPolicyStartValues,
   INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW,
   judgeTokenCeilingFromValue,
+  lengthGuidancePolicyRow,
   lengthGuidancePolicyStartValues,
   loadBootstrapRegister,
   ORGAN_COST_BOUNDS_RETIRED_MEMBERS_UNRESOLVED,
@@ -465,9 +467,16 @@ describe("the publish kits: a base in the older form is accepted, and the new ve
   const owned = (): Row[] => [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
     .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
   const sorted = (rows: Row[]) => [...rows].sort((a, b) => a.rowKey.localeCompare(b.rowKey, "en"));
-  /** A base as the live site holds it: the kit's own rows, the organ row in the older form, the owner's two rows. */
+  /**
+   * A base as the live site holds it: the kit's own rows, the organ row in the older form, the owner's two rows, and the
+   * engine row in force with its length row (every live version from 20 to 50; the kits refuse a version without the
+   * engine row, engine-row-required).
+   */
+  const engineRows = (): Row[] => [engineVersionPolicyRow(engineVersionPolicyStartValues(), "live versions 20 to 50: the engine row in force (test fixture)"),
+    lengthGuidancePolicyRow(lengthGuidancePolicyStartValues(), "live versions 20 to 50: the length row (test fixture)")]
+    .map((row) => ({ rowKey: row.rowKey, valueJsonText: row.valueJsonText, sourceRef: row.sourceRef }));
   const olderBase = (rows: readonly Row[]) => sorted([...rows.map((row) => row.rowKey === "acceptanceOrganCostBounds"
-    ? { ...row, valueJsonText: OLD_FORM_TEXT } : row), ...owned()]);
+    ? { ...row, valueJsonText: OLD_FORM_TEXT } : row), ...owned(), ...engineRows()]);
   const organEntry = (delta: readonly { rowKey: string }[]) => delta.find((entry) => entry.rowKey === "acceptanceOrganCostBounds");
 
   it("kit v2", async () => {
