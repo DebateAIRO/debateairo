@@ -296,7 +296,13 @@ describe("R2 rescore: a debate graded the older way (engine 1)", () => {
     expect(markdown).not.toContain("changed from engine 1");
   });
 
-  it("alone: nothing rescored (NOT_PROVEN, exit 30)", () => {
+  it("beside a debate rescored: a warning (PASS_WITH_WARNINGS, exit 10); alone: nothing rescored (NOT_PROVEN, exit 30)", () => {
+    const beside = rescoreTranscripts([{ debate: "old", text: beforeTheGraph }, { debate: "d1", text: transcriptText(graph()) }], SETTINGS);
+    expect(beside.notRescored).toEqual([{ debate: "old", ...ENGINE_ONE }]);
+    expect(beside.rows).toHaveLength(8);
+    expect(beside.verdict).toBe("PASS_WITH_WARNINGS");
+    expect(beside.exitCode).toBe(10);
+    expect(beside.reasons).toEqual(["RESCORE_ENGINE_ONE:old"]);
     const result = rescoreTranscripts([{ debate: "old", text: beforeTheGraph }], SETTINGS);
     expect(result.notRescored).toEqual([{ debate: "old", ...ENGINE_ONE }]);
     expect(result.rows).toEqual([]);
