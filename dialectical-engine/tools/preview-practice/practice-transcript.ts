@@ -65,7 +65,7 @@ export type TranscriptJudgeVote = Readonly<{
   questionKind: string | null; sameAs: readonly (readonly string[])[];
 }>;
 
-/** The run's recorded votes in seat order (none on engine 1, or when no judge was seated). */
+/** The run's recorded votes in seat order (none when no judge was seated). */
 export async function readTranscriptJudgeVotes(pool: Pick<Pool, "query">, runId: string): Promise<readonly TranscriptJudgeVote[]> {
   const rows = (await pool.query<{ judge_seat: number; maker: string; provider_ref: string; model_id: string;
     chosen_letter: string | null; conditional: boolean | null; question_kind: string | null; same_as: unknown }>(
@@ -241,9 +241,9 @@ export type PracticeTranscript = Readonly<{
      */
     map?: unknown;
     /**
-     * R2 (E12, INTERFACE §15.3), both engines: every node (hidden ones too), edge, review, grader's assessment and
-     * investigation, and the served base and final strengths, for the `rescore` mode. Absent when the run served no
-     * propagation (then `unavailable` says so).
+     * R2 (E12, INTERFACE §15.3): every node (hidden ones too), edge, review, grader's assessment and investigation, and
+     * the served base and final strengths, for the `rescore` mode. Absent when the run served no propagation, or was
+     * graded the older way (then `unavailable` says so).
      */
     engineGraph?: TranscriptEngineGraph;
     /** Engine 2 only (B11b, D3): the comparing judges' recorded votes; absent when the run recorded none (today's keys). */

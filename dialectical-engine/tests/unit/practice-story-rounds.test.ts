@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { PREVIEW_PROVIDER_REF_MODELS, buildFramedRevisionPrompt } from "@debateai/providers";
-import { practiceIsRevisionPrompt, practiceReplyFormOf } from "../../tools/preview-practice/practice-lanes.js";
 import {
+  computeStructuralCeilingBasis, engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance
+} from "@debateai/register";
+import { practiceIsRevisionPrompt, practiceReplyFormOf } from "../../tools/preview-practice/practice-lanes.js";
+import { reportMarkdown, type PracticeReport } from "../../tools/preview-practice/practice-report.js";
+import {
+  collectPracticeStoryEngine,
   practiceCheckerVerdictOf,
   practicePatchBaseOf,
   practicePatchedCheckerVerdictOf,
@@ -197,10 +202,37 @@ describe("practice: backups, outcomes and the report lines (R1d)", () => {
     expect(lines).toContain("| m | 1 | MISLEADING | yes | no | no |");
     expect(lines).toContain("- a (OUT_OF_ROOM) -> b: READY");
     expect(lines).toContain("Story outcomes: READY 1, READY_WITH_RESERVATION 0, FAILED 0.");
-    const today = practiceStoryEngineLines({ engine: 1, storyRounds: [], storyBackups: [],
+    // A receipt without the engine member (graded the older way): the engine is not recorded.
+    const olderWay = practiceStoryEngineLines({ engine: null, storyRounds: [], storyBackups: [],
       storyReadyRate: { ready: 0, readyWithReservation: 0, failed: 0 } }).join("\n");
-    expect(today).toContain("Engine: 1 (today's engine; story v3).");
-    expect(today).not.toContain("Story rounds");
-    expect(today).not.toContain("Story backups");
+    expect(olderWay).toContain("Engine: not recorded.");
+    expect(olderWay).not.toMatch(/Engine: 1|story v3/u);
+    expect(olderWay).not.toContain("Story rounds");
+    expect(olderWay).not.toContain("Story backups");
+  });
+
+  it("the engine comes from the run's own receipt: 2 with its engine member, null (not recorded) without one", async () => {
+    const terms = { maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,
+      maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5,
+      reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, panelSize: 4, depth: 1 };
+    const length = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: "free", answerLength: "standard" });
+    const withEngine = computeStructuralCeilingBasis({ ...terms, length,
+      engine: engineSettingsOf(engineVersionPolicyStartValues(), { makers: 4, mapOpening: false }) });
+    const withoutEngine = computeStructuralCeilingBasis(terms);
+    const poolOf = (basis: unknown) => ({ query: async (sql: string) => sql.startsWith("SELECT envelope_basis")
+      ? { rows: [{ envelope_basis: basis }] } : { rows: [] } }) as never;
+    expect((await collectPracticeStoryEngine(poolOf(withEngine), "run-1", null))?.engine).toBe(2);
+    expect((await collectPracticeStoryEngine(poolOf(withoutEngine), "run-1", null))?.engine).toBeNull();
+  });
+
+  it("report.md, built again from a stored report, names only the new grading's engine; any other says not recorded", () => {
+    const stored = (engine: unknown) => ({ schema: "preview-practice-report-v1", mode: "debate", verdict: "PASS", exitCode: 0, reasons: [],
+      startedAt: "2026-12-20T00:00:00.000Z", finishedAt: "2026-12-20T00:00:01.000Z", ask: { questionId: "ro", depth: 1, engine: { engine } },
+      storyRounds: [], storyBackups: [], storyReadyRate: { ready: 1, readyWithReservation: 0, failed: 0 } }) as unknown as PracticeReport;
+    expect(reportMarkdown(stored(2))).toContain("Engine: 2 (the engine row; the story is told with story v4).");
+    for (const engine of [1, null]) {
+      expect(reportMarkdown(stored(engine)), String(engine)).toContain("Engine: not recorded.");
+      expect(reportMarkdown(stored(engine)), String(engine)).not.toMatch(/Engine: 1|story v3/u);
+    }
   });
 });

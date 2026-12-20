@@ -1,6 +1,7 @@
 /**
- * Preview practice, debate mode, `--transcript` (R2, E12; INTERFACE §15.3): the whole graph a debate argued, both engines,
- * so the `rescore` mode can recompute it with no AI call.
+ * Preview practice, debate mode, `--transcript` (R2, E12; INTERFACE §15.3): the whole graph a debate argued, so the
+ * `rescore` mode can recompute it with no AI call. Only the new grading's: a run graded the older way (engine 1) is refused
+ * by name (`PRACTICE_RESCORE_ENGINE_ONE`), and `rescore` lists such a debate as not rescored.
  *
  * Plain words: the site's own reader (`structure.answer`) shows only the points that stood, and only each point's chosen
  * score. The rescore needs everything the arithmetic used: every point (a hidden one too), every link with the bearing its
@@ -29,6 +30,7 @@ import {
   type PointInvestigationResult
 } from "@debateai/judgement";
 import {
+  TypedDomainError,
   replyLanguageCheckFor,
   type EdgeKind,
   type EdgeTargetKind,
@@ -49,7 +51,7 @@ import {
   type ProviderCallRequest,
   type RecordedProviderReply
 } from "@debateai/providers";
-import { engineOfRun, type EngineScoring } from "@debateai/register";
+import type { EngineScoring } from "@debateai/register";
 import { runQuestionLanguageLock } from "@debateai/runner";
 import { seatBaseCallSiteKey } from "@debateai/serve";
 import { engineNodeFactsOf, engineOwnReplyEdgeIdsOf } from "../../apps/runner/src/engine-links.js";
@@ -64,13 +66,13 @@ export type TranscriptEngineNode = Readonly<{
   /** The maker of the reply the node was saved from; "UNKNOWN" for a node with no stored reply (a folder). */
   authorMaker: string;
   kind: "ROOT" | "POINT" | "CROSS";
-  /** Judged, but left out of the served propagation (engine 1: its review said cannot-assess and nothing judged feeds it). */
+  /** Judged, but left out of the served propagation (no served final strength). */
   hidden: boolean;
   isFolder: boolean;
   /**
-   * Engine 2: the dispute factor multiplied this node's score (its review disputed it, or its investigation found it
-   * fails), by A6's rule on the recorded reviews (`honestDisputeFactor` of the status `engineNodeFactsOf` gives); always
-   * false under engine 1, which has no dispute factor (pre-flight PF-R2a2.9; spec §4.2 "What is recorded").
+   * The dispute factor multiplied this node's score (its review disputed it, or its investigation found it fails), by
+   * A6's rule on the recorded reviews (`honestDisputeFactor` of the status `engineNodeFactsOf` gives) (pre-flight
+   * PF-R2a2.9; spec §4.2 "What is recorded").
    */
   disputeFactorApplied: boolean;
 }>;
@@ -95,8 +97,9 @@ export type TranscriptEngineVoice = Readonly<{ nodeId: string; judgementRef: str
 /** `PointInvestigationResult` is A10's type (pre-flight PF-R2a9.4: declared once, plan deviation 16). */
 export type TranscriptEngineInvestigation = Readonly<{ nodeId: string; result: PointInvestigationResult }>;
 export type TranscriptEngineGraph = Readonly<{
-  engine: 1 | 2;
-  /** The receipt's `engine` member exactly as stored (`rescore` re-parses it); null for engine 1. */
+  /** The new grading (engine 2), the only one written: a run graded the older way is refused by name. */
+  engine: 2;
+  /** The receipt's `engine` member exactly as stored (`rescore` re-parses it). */
   engineReceipt: unknown;
   nodes: readonly TranscriptEngineNode[];
   /** In the order propagation reads them (materialiseSnapshot's order). */
@@ -125,11 +128,17 @@ export type TranscriptEngineGraph = Readonly<{
 /** The question line and the run's language lock, as the judge and panel steps checked their replies (pre-flight PF-R2a9.2). */
 export type EngineGraphLanguage = Readonly<{ questionLine: string; lock: QuestionLanguage | null }>;
 
+/**
+ * The code a run graded the older way (its receipt has no `engine` member) is refused with: its graph is never written,
+ * and `rescore` lists such a debate as not rescored, "engine 1".
+ */
+export const PRACTICE_RESCORE_ENGINE_ONE = "PRACTICE_RESCORE_ENGINE_ONE" as const;
+
 /** The rows the graph is built from (pure input; `readEngineGraphSource` reads them, the unit test writes them). */
 export type EngineGraphSource = Readonly<{
-  engine: 1 | 2;
+  /** The receipt's `engine` member exactly as stored; null when the receipt has none (a run graded the older way). */
   engineReceipt: unknown;
-  /** Engine 2's scoring settings off the receipt (`engineOfRun`); null for engine 1 (pre-flight PF-R2a2.9). */
+  /** The scoring settings off the receipt's `engine` member; null when the receipt has none (pre-flight PF-R2a2.9). */
   scoring: EngineScoring | null;
   /** The judge and panel steps' language check; null reads without it (pre-flight PF-R2a9.2). */
   language: EngineGraphLanguage | null;
@@ -209,9 +218,16 @@ export function practiceAcceptedJudgeReading(input: Readonly<{ callSiteKey: stri
   return content === null ? null : practiceJudgeReadingOf(input.callSiteKey, content, input.accepted.reply.finishReason);
 }
 
-/** Pure: the graph from the rows; null when the run served no propagation (nothing to rescore). */
+/**
+ * Pure: the graph from the rows; null when the run served no propagation (nothing to rescore). A run whose receipt has no
+ * `engine` member was graded the older way: refused by name (`PRACTICE_RESCORE_ENGINE_ONE`), never written.
+ */
 export function buildTranscriptEngineGraph(source: EngineGraphSource): TranscriptEngineGraph | null {
   if (source.served === null) return null;
+  const scoring = source.scoring;
+  if (scoring === null) {
+    throw new TypedDomainError(PRACTICE_RESCORE_ENGINE_ONE, "The run's receipt has no engine member: graded the older way, never rescored");
+  }
   const finals = source.served.finalStrength;
   const ordered = [...source.calls].sort((left, right) => left.sequence - right.sequence);
   const callOfReply = new Map(ordered.flatMap((call) => call.rawArtifactRef === null ? [] : [[call.rawArtifactRef, call] as const]));
@@ -273,15 +289,15 @@ export function buildTranscriptEngineGraph(source: EngineGraphSource): Transcrip
   // investigations of nodes outside the snapshot (stale) are left out, as the runner's review readers leave them out.
   const inGraph = new Set(source.snapshot.nodes.map((node) => node.nodeId));
   const counted = reviews.filter((review) => inGraph.has(review.nodeId));
-  const facts = source.engine !== 2 || source.scoring === null ? null : engineNodeFactsOf({
+  const facts = engineNodeFactsOf({
     reviewedNodeIds: counted.filter((review) => review.outcome !== "cannot-assess").map((review) => review.nodeId),
     disputedNodeIds: counted.filter((review) => review.outcome === "dispute").map((review) => review.nodeId),
     cannotAssessNodeIds: counted.filter((review) => review.outcome === "cannot-assess").map((review) => review.nodeId),
     ownReplyEdgeIds: ownReplies,
     investigated: engineInvestigatedStatuses(source.investigations.filter((row) => inGraph.has(row.nodeId)))
   });
-  const disputeFactorAppliedTo = (nodeId: string): boolean => facts !== null && source.scoring !== null
-    && honestDisputeFactor(facts.get(nodeId)?.status ?? "NONE", source.scoring) !== 1;
+  const disputeFactorAppliedTo = (nodeId: string): boolean =>
+    honestDisputeFactor(facts.get(nodeId)?.status ?? "NONE", scoring) !== 1;
   const nodes = source.snapshot.nodes.map((node): TranscriptEngineNode => {
     const key = authorKeyOf(node.nodeId);
     return Object.freeze({
@@ -329,8 +345,8 @@ export function buildTranscriptEngineGraph(source: EngineGraphSource): Transcrip
   }
   const baseStrength = Object.fromEntries(source.snapshot.nodes.flatMap((node) => node.baseStrength === null ? [] : [[node.nodeId, node.baseStrength] as const]));
   return Object.freeze({
-    engine: source.engine,
-    engineReceipt: source.engine === 2 ? source.engineReceipt : null,
+    engine: 2,
+    engineReceipt: source.engineReceipt,
     nodes: Object.freeze(nodes), edges: Object.freeze(edges), reviews: Object.freeze(reviews),
     voices: Object.freeze(voices),
     investigations: Object.freeze(source.investigations.map((row) =>
@@ -350,8 +366,6 @@ export async function readEngineGraphSource(pool: Pool, runId: string, panelRefs
        FROM core.run WHERE run_id=$1`, [runId])).rows[0];
   const basis = run?.envelope_basis ?? null;
   const receipt = parseCostEnvelopeBasis(basis);
-  // R1d's one reader of the receipt's engine member (INTERFACE §3.3).
-  const ofRun = engineOfRun(receipt);
   // Pre-flight PF-R2a9.2: the question line (decrypted as packages/db/src/index.ts:2402-2405 reads it, at 1bc8f549b) and
   // the run's lock, decided by its receipt as the runner decides it (`runQuestionLanguageLock`; columns 0072).
   const language: EngineGraphLanguage | null = run === undefined ? null : Object.freeze({
@@ -409,8 +423,8 @@ export async function readEngineGraphSource(pool: Pool, runId: string, panelRefs
   const finals = servedRow === undefined ? [] : (await pool.query<{ node_id: string; strength: number }>(
     "SELECT node_id::text, strength FROM ledger.node_strength_record WHERE propagation_run_id=$1", [servedRow.propagation_run_id])).rows;
   return Object.freeze({
-    engine: ofRun.engine, engineReceipt: (basis as { engine?: unknown } | null)?.engine ?? null,
-    scoring: ofRun.engine === 2 ? ofRun.scoring : null, language,
+    engineReceipt: (basis as { engine?: unknown } | null)?.engine ?? null,
+    scoring: receipt.engine?.scoring ?? null, language,
     snapshot: Object.freeze({
       nodes: snapshot.nodes.map((node) => Object.freeze({ nodeId: node.nodeId, baseStrength: node.baseStrength,
         parentNodeId: node.parentNodeId, provenanceRef: node.provenanceRef, isFolder: node.isFolder })),

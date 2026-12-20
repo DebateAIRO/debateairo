@@ -281,7 +281,7 @@ export type PracticeDebateResult = Readonly<{
   web?: PracticeWebBlock;
   /** W5-2: the rewrite table, per dig under the run (practice-rewrites.ts); absent without a dig (today's keys). */
   rewrites?: PracticeRewriteBlock;
-  /** Engine redesign R2: the comparing judges' votes, the label and its trigger, today's ladder, the judging time, D1's conditional winner (engine 2 only). */
+  /** Engine redesign R2: the comparing judges' votes, the label and its trigger, the judging time, D1's conditional winner (engine 2 only). */
   judges?: PracticeJudgesBlocks;
   /**
    * Pinned final writers (R1d): each pin, the model the run's own pin names, the models that served the step, whether it
@@ -924,7 +924,7 @@ export async function runPracticeDebate(input: Readonly<{
       throw new PracticeRefusal("PRACTICE_LENGTH_POLICY_NOT_PUBLISHED", "the code's next version was composed without --length-policy");
     }
     // Engine row (R1d): read RAW, as the runner reads it (INTERFACE §1.3). A flag whose row is not in the version the
-    // debate runs on would silently run engine 1: refused before any AI is asked.
+    // debate runs on would be silently ignored: refused before any AI is asked.
     const engineRow = await readEngineVersionPolicy(pool, settings.runner.REGISTER_VERSION);
     if (enginePolicy !== null && engineRow === null) {
       throw new PracticeRefusal("PRACTICE_ENGINE_POLICY_NOT_PUBLISHED", "the code's next version was composed without --engine-policy");
@@ -1216,7 +1216,7 @@ export async function runPracticeDebate(input: Readonly<{
     } catch (error) {
       progress(`rewrite table: could not be read (${codeOf(error)})`);
     }
-    // R2 B11: the comparing judges, read before the database goes. Engine 1: absent (today's report keys). A reading
+    // R2 B11: the comparing judges, read before the database goes. A receipt without the engine member: absent. A reading
     // that breaks costs only this block, never the report.
     let judges: PracticeJudgesBlocks | undefined;
     try {
