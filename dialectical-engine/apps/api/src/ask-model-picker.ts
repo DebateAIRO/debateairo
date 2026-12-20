@@ -16,7 +16,6 @@ import {
   DEBATE_SHAPE_V2_FORMULA_VERSION,
   debateShapeSiteCounts,
   debateShapeSiteCountsV2,
-  engineOfRun,
   lengthGuidanceAllowanceTokens,
   readBundledModelScorecard,
   readEngineVersion,
@@ -172,7 +171,8 @@ export function answerTokenCeilingsForBasis(
     [role, lengthGuidanceAllowanceTokens(length, ROLE_LENGTH_STEPS[role], withShape[role])])) as Record<DebateRole, number>;
   // A shaped run's map calls are made by debaters (POSITION): they ask the map's own allowance (Task 14, `guidedMapBound`).
   // Engine redesign R2 (B10): an engine-2 receipt's comparing judges are JUDGE calls and its investigations REVIEWER
-  // calls (`expectedCallsByRoleFromBasis`), each at its own step's allowance (engine 1: today's table).
+  // calls (`expectedCallsByRoleFromBasis`), each at its own step's allowance. (Every receipt the picker reads is the one
+  // just minted, which carries the member; one without it keeps the table above.)
   const engine = admittedEngineOf(basis);
   const withEngine: Record<DebateRole, number> = engine === null ? guided : { ...guided,
     JUDGE: Math.max(guided.JUDGE, lengthGuidanceAllowanceTokens(length, "comparing_judge", withShape.JUDGE)),
@@ -187,7 +187,8 @@ export function answerTokenCeilingsForBasis(
  * (`mapLargestReplyWordsCeiling`), never below `todayTokens`, as the runner's `guidedMapBound` raises each map call. Shared
  * by the picker and the preview estimate. Engine redesign R3 (`engine`): under engine 2 a map call may be the answer
  * check, whose reasons are guided by `checkReason`; the largest of every engine-2 map contract's ceiling is priced
- * (`mapEngineLargestReplyWordsCeiling`), so the estimate never under-counts (spec §10). Engine 1: as before.
+ * (`mapEngineLargestReplyWordsCeiling`), so the estimate never under-counts (spec §10). `engine` false: a stored receipt
+ * without the member (a debate admitted before the engine row was required), which the estimate still holds while unfinished.
  */
 export function mapLengthAllowanceTokens(length: LengthGuidance, todayTokens: number, engine = false): number {
   const targets = { targets: length.map, charactersPerWord: length.charactersPerWord };
@@ -582,9 +583,10 @@ function malformedEngine(reason: string): TypedDomainError {
 
 /**
  * Engine redesign R2 (INTERFACE §3.4): the run's engine-2 settings, read ONLY through the strict receipt parser
- * (`parseCostEnvelopeBasis`, as `admittedShapeOf`, PF7) and the one engine reader (`engineOfRun`). A receipt without
- * the `engine` member is engine 1 (null): today's split, byte for byte. A receipt whose member the parser refuses is
- * refused, never priced as engine 1. The ONE shared reader: the picker and the preview estimate both read through it.
+ * (`parseCostEnvelopeBasis`, as `admittedShapeOf`, PF7). Every receipt minted now carries the `engine` member. Null for a
+ * stored receipt without it (a debate admitted before the engine row was required): the preview estimate still holds an
+ * unfinished one at its own receipt (`previewHeldOf`), so such a receipt is read, never refused. A receipt whose member the
+ * parser refuses is refused. The ONE shared reader: the picker and the preview estimate both read through it.
  */
 export function admittedEngineOf(basis: Readonly<Record<string, unknown>>): EngineSettings | null {
   if (basis.engine === undefined) return null;
@@ -595,9 +597,8 @@ export function admittedEngineOf(basis: Readonly<Record<string, unknown>>): Engi
     if (error instanceof TypedDomainError && error.code === COST_ENVELOPE_UNRESOLVED) throw malformedEngine(error.message);
     throw error;
   }
-  const engine = engineOfRun(parsed);
-  if (engine.engine !== 2) throw malformedEngine("the receipt carries no engine member");
-  return engine;
+  if (parsed.engine === undefined) throw malformedEngine("the receipt carries no engine member");
+  return parsed.engine;
 }
 
 function malformedLengthGuidance(reason: string): TypedDomainError {

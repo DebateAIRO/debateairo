@@ -19,7 +19,7 @@ const priced = (input: Readonly<{ kind: "NEW" | "PRIVATE" | "PUBLIC"; source: So
   const ask = input.kind === "NEW" ? {}
     : input.kind === "PRIVATE" ? { parent: { parent_run_id: PARENT_RUN, places: ["path:b1"], mode: input.mode, ...(input.source === "DIG_PICKS" ? { picks: [PICK] } : {}) } }
       : { public_parent: { public_ref: PUBLIC_REF, places: ["path:b1"], mode: input.mode, ...(input.source === "DIG_PICKS" ? { picks: [PICK] } : {}) } };
-  return webSitesForAsk({ searchGate: true, shape: null, shapeV2: { plan: "plus", paths: input.paths, pathsSource: input.source }, engine: {},
+  return webSitesForAsk({ searchGate: true, shape: null, shapeV2: { plan: "plus", paths: input.paths, pathsSource: input.source },
     depth: input.depth, parent: digParentOfAsk(ask) })!;
 };
 

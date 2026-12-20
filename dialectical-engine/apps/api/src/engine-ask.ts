@@ -31,11 +31,12 @@ export function engineForAsk(input: Readonly<{
 /**
  * THE WEB PART ON THE RECEIPT (plan W2-2, wired for R22): what a debate may do on the web, frozen with its ceiling, so the run's
  * attempt ceiling counts the web calls (they are in `countRunModelAttempts`) and the test site's gate check sees them. Only where the
- * web step can search: an engine-2 debate whose map opens it, on a paid plan, on a site with the search gate. A dig with picks
- * counts each chosen path (its own mode); any other ask counts its answers, Thorough from depth 2 (the runner's `webModeOfDepth`).
+ * web step can search: a debate whose map opens it, on a paid plan, on a site with the search gate. A dig with picks counts each
+ * chosen path (its own mode); any other ask counts its answers, Thorough from depth 2 (the runner's `webModeOfDepth`).
  * V4 start step, Task 34 (spec 2026-11-03 §4.3, §4.4): a path debate (shape receipt v2) searches only on a paid plan, on a site
- * with the search gate, under engine 2; it has a pack per chosen path (PATHS, receipt v2), in a dig's own mode from a dig's
- * origin (any ask with a parent), else Thorough from depth 2 from a debate's start.
+ * with the search gate; it has a pack per chosen path (PATHS, receipt v2), in a dig's own mode from a dig's origin (any ask with a
+ * parent), else Thorough from depth 2 from a debate's start. Every debate is admitted with the engine row in force (the loader and
+ * `engineForAsk` refuse an ask without it), so the engine is not asked here.
  */
 export function webSitesForAsk(input: Readonly<{
   searchGate: boolean;
@@ -45,18 +46,17 @@ export function webSitesForAsk(input: Readonly<{
    * where its paths come from, which decides a public dig's origin (`webOriginOfPaths`); absent, a dig is priced as a dig.
    */
   shapeV2: Readonly<{ plan: string; paths: number; pathsSource?: "MENU" | "RUN_BUILT" | "DIG_PICKS" }> | null;
-  engine: unknown;
   depth: number;
   /** The dig's mode and picks; `public`: a dig named by a public page (`digParentOfAsk`). Undefined: a new question. */
   parent: (Pick<AskParent, "mode" | "picks"> & Readonly<{ public?: true }>) | undefined;
 }>): WebSites | null {
   if (input.shapeV2 !== null) {
-    if (!input.searchGate || input.engine === null || input.shapeV2.plan === "free") return null;
+    if (!input.searchGate || input.shapeV2.plan === "free") return null;
     const parent = input.parent;
     const depth = parent !== undefined ? (parent.mode === "thorough" ? "THOROUGH" : "QUICK") : input.depth >= 2 ? "THOROUGH" : "QUICK";
     return webSitesOf({ kind: "PATHS", depth, paths: input.shapeV2.paths, origin: pathsWebOriginOfAsk(parent, input.shapeV2.pathsSource) });
   }
-  if (!input.searchGate || input.shape === null || input.engine === null || input.shape.plan === "free") return null;
+  if (!input.searchGate || input.shape === null || input.shape.plan === "free") return null;
   const digPicks = input.parent?.picks?.length ?? 0;
   if (digPicks > 0) return webSitesOf({ kind: "DIG", depth: input.parent?.mode === "thorough" ? "THOROUGH" : "QUICK", digPicks });
   return webSitesOf({ kind: "START", depth: input.depth >= 2 ? "THOROUGH" : "QUICK", paths: input.shape.answers });
@@ -84,11 +84,11 @@ export function digParentOfAsk(ask: Pick<AskRequest, "parent" | "public_parent">
 }
 
 /**
- * The API boot's rule (INTERFACE §1.5 row 1), shared by apps/api/src/main.ts and the practice's ask composition: the
- * engine row in force needs the length row, else the boot refuses. A disabled or absent engine row needs nothing.
+ * The API loader's rule (INTERFACE §1.5 row 1), run by apps/api/src/admission-settings.ts after the engine row is found in force
+ * (`engineRowInForce`): the engine row needs the length row, else the version is refused.
  */
-export function assertEngineHasLengthPolicy(policy: EngineVersionPolicy | null, lengthPolicy: LengthGuidancePolicy | null): void {
-  if (policy !== null && lengthPolicy === null) {
+export function assertEngineHasLengthPolicy(_policy: EngineVersionPolicy, lengthPolicy: LengthGuidancePolicy | null): void {
+  if (lengthPolicy === null) {
     throw new TypedDomainError("ENGINE_REQUIRES_LENGTH_POLICY",
       "The register's engineVersionPolicy row is in force without a lengthGuidancePolicy row");
   }

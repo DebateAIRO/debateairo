@@ -7,7 +7,7 @@ import {
 import type { StartPathsStore, StoredPathViewpoint, StoredStartMenu, StoredStartPath, StoredStartPathSet } from "@debateai/db";
 import { TypedDomainError, cutOnWholeCharacters, cutPathText, joinedPathWords } from "@debateai/kernel";
 import {
-  isShapeReceiptV2, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type EngineVersionPolicy, type PlanId
+  isShapeReceiptV2, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type PlanId
 } from "@debateai/register";
 import type { Pool } from "pg";
 import { askStartShapeOf, carriedPicksOf, startStepWidthsFor, type AskStartShape } from "./debate-shape-ask.js";
@@ -466,13 +466,11 @@ export function verifyStartPathsAtAsk(input: Readonly<{ key: StartStepKey; owner
  */
 
 /** What the route reads of the active settings version (its admission view): the version's number and its rows in force. */
-export type StartStepView = Readonly<{ registerVersion?: number; debateShapePolicy?: DebateShapePolicy; engineVersionPolicy?: EngineVersionPolicy;
-  modelScorecardInForce: boolean }>;
+export type StartStepView = Readonly<{ registerVersion?: number; debateShapePolicy?: DebateShapePolicy; modelScorecardInForce: boolean }>;
 
 /** A signed-in person's widths for `plan` on the view's version (`startStepWidthsFor`, the one v2 predicate), else null. */
 export function startWidthsOfView(view: StartStepView, plan: DebateShapePlanKey): DebateShapeWidths | null {
-  return startStepWidthsFor({ policy: view.debateShapePolicy ?? null, engineInForce: view.engineVersionPolicy !== undefined,
-    scorecardInForce: view.modelScorecardInForce, serverPrincipal: true }, plan);
+  return startStepWidthsFor({ policy: view.debateShapePolicy ?? null, scorecardInForce: view.modelScorecardInForce, serverPrincipal: true }, plan);
 }
 
 /**

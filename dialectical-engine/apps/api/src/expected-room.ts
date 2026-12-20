@@ -23,7 +23,8 @@ export function expectedRoomEstimatorOf(input: Readonly<{
   /** Finding 22 (design C): how long a debate of the question's kind usually takes until its answer is ready; absent: never said. */
   ready?: ExpectedReadyEstimator | null;
   shapePolicy: DebateShapePolicy | null;
-  enginePolicy: EngineVersionPolicy | null;
+  /** The version's engine row in force (the loader refuses a version without it). */
+  enginePolicy: EngineVersionPolicy;
   /** The version's composed preview configuration (its rosters); undefined off the preview: the code's plan rosters. */
   previewConfig: PreviewProviderTestConfig | undefined;
 }>): ExpectedRoomEstimator {
@@ -70,7 +71,7 @@ export function expectedModelOfProviderRef(providerRef: string): string {
 export function expectedPlanOf(input: Readonly<{
   question: ExpectedQuestion;
   shapePolicy: DebateShapePolicy | null;
-  enginePolicy: EngineVersionPolicy | null;
+  enginePolicy: EngineVersionPolicy;
   panelModels: readonly string[];
 }>): readonly PlannedCall[] | null {
   const { question } = input;
@@ -84,13 +85,13 @@ export function expectedPlanOf(input: Readonly<{
   } catch {
     return null;
   }
-  const engine = input.enginePolicy === null ? null : engineSettingsOf(input.enginePolicy, { makers, mapOpening: false });
+  const engine = engineSettingsOf(input.enginePolicy, { makers, mapOpening: false });
   const web = question.web === null ? null : webSitesOf({ kind: "PATHS", depth: question.web, paths: question.paths, origin: question.origin });
   return plannedCallsOfPathDebate({
     shape, depth: settings.depth, panelModels: input.panelModels,
-    comparingJudges: engine?.sites.comparingJudges ?? 0,
+    comparingJudges: engine.sites.comparingJudges,
     // A paid path debate looks up at least one point a path; Free keeps the row's cap.
-    investigations: engine === null ? 0 : settings.shape.plan === "free" ? engine.sites.investigations
+    investigations: settings.shape.plan === "free" ? engine.sites.investigations
       : pathRunInvestigations(engine.sites.investigations, question.paths),
     web, origin: question.origin, digLevel: question.digLevel
   });

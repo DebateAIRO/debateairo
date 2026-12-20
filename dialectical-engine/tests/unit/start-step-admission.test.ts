@@ -1,7 +1,8 @@
 /**
  * V4 start step, Task 34 (spec 2026-11-03 §4.2, §4.3, §5): the v2 decision and admission. The ONE v2 predicate
- * (`startStepWidthsFor`) answers widths only with the switch on for the plan, engine 2 in force, no VALID scorecard (v2
- * pins backup 0) and a signed-in person; admission then mints shape receipt v2 for a panel of two makers or more (one
+ * (`startStepWidthsFor`) answers widths only with the switch on for the plan, no VALID scorecard (v2 pins backup 0) and a
+ * signed-in person (every version a debate is admitted on has the engine row in force); admission then mints shape
+ * receipt v2 for a panel of two makers or more (one
  * maker keeps today's receipt), with engine 2's answer check at 0 (the map no longer opens the debate) and a web pack per
  * path on a paid plan that can search. The picker's role split reads a v2 receipt on its own terms: each path's root is a
  * POSITION call, no cross replies, and every path's answer so far is left out of SUPPORT_ATTACK (Task 40 prices those
@@ -16,7 +17,6 @@ import {
   computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues, resolveDebateShape, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type DebateShapeV2Input
 } from "@debateai/register";
-import { admissionViewOf, type AdmissionVersionSettings } from "../../apps/api/src/admission-settings.js";
 import { admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picker.js";
 import {
   askShapesForPanel, askStartShapeOf, normaliseAskForDebateShape, startRunBuiltPaths, startStepWidthsFor, type StartStepGate
@@ -42,7 +42,7 @@ const SHAPED_DEPTH = Object.freeze({ depth: 1, depthMode: "adaptive", scrutiny: 
 const ASK: AskRequest = { question_line: "Should cities price congestion?", risk_tier: "casual", tier_source: "ASKER",
   tier_provenance_ref: "asker:test", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "start step admission test",
   as_of: "2026-11-04T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [] };
-const GATE: StartStepGate = Object.freeze({ policy: POLICY_ON, engineInForce: true, scorecardInForce: false, serverPrincipal: true });
+const GATE: StartStepGate = Object.freeze({ policy: POLICY_ON, scorecardInForce: false, serverPrincipal: true });
 const MENU_3 = Object.freeze({ paths: 3, pathsSource: "MENU" as const });
 
 type Seen = { shape: unknown; shapeV2: unknown; web: unknown };
@@ -54,7 +54,7 @@ function settings(input: Readonly<{ engine?: boolean; panel?: readonly Discovere
       input.seen?.push({ shape, shapeV2: shapeV2 ?? null, web });
       return computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }),
-        ...(engine === null ? {} : { engine }), ...(web === null ? {} : { web }) });
+        engine, ...(web === null ? {} : { web }) });
     },
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     debateShapePolicy: POLICY_ON,
@@ -63,13 +63,13 @@ function settings(input: Readonly<{ engine?: boolean; panel?: readonly Discovere
 }
 
 describe("startStepWidthsFor: the ONE v2 predicate", () => {
-  it("answers the plan's widths when the switch is on, engine 2 is in force, no scorecard is VALID and the person is signed in", () => {
+  it("answers the plan's widths when the switch is on, no scorecard is VALID and the person is signed in", () => {
     expect(startStepWidthsFor(GATE, "plus")).toEqual({ options: [3, 5, 7], default: 5 });
     expect(startStepWidthsFor(GATE, "free")).toEqual({ options: [3], default: 3 });
   });
 
-  it("answers null for engine 2 off, a VALID scorecard, a signed-out person, the row switched off, no row, or the switch absent", () => {
-    for (const change of [{ engineInForce: false }, { scorecardInForce: true }, { serverPrincipal: false },
+  it("answers null for a VALID scorecard, a signed-out person, the row switched off, no row, or the switch absent", () => {
+    for (const change of [{ scorecardInForce: true }, { serverPrincipal: false },
       { policy: { ...POLICY_ON, enabled: false } }, { policy: null }, { policy: POLICY }] as const) {
       expect(startStepWidthsFor({ ...GATE, ...change }, "plus"), JSON.stringify(Object.keys(change))).toBeNull();
     }
@@ -176,7 +176,7 @@ describe("the v2 role split and the strict reader on a paid run that builds its 
 });
 
 describe("the web part of a path debate", () => {
-  const BASE = Object.freeze({ searchGate: true, shape: null, shapeV2: Object.freeze({ plan: "plus", paths: 5 }), engine: {}, depth: 1,
+  const BASE = Object.freeze({ searchGate: true, shape: null, shapeV2: Object.freeze({ plan: "plus", paths: 5 }), depth: 1,
     parent: undefined });
   it("a pack per path: 4 searches each on a Quick look, Thorough from depth 2", () => {
     expect(webSitesForAsk(BASE)).toEqual(webSitesOf({ kind: "PATHS", depth: "QUICK", paths: 5, origin: "START" }));
@@ -210,8 +210,8 @@ describe("the web part of a path debate", () => {
       .toMatchObject({ kind: "DIG", depth: "THOROUGH", packs: 2 });
   });
 
-  it("none on Free, without the search gate or without engine 2", () => {
-    for (const other of [{ shapeV2: { plan: "free", paths: 3 } }, { searchGate: false }, { engine: null }]) {
+  it("none on Free or without the search gate", () => {
+    for (const other of [{ shapeV2: { plan: "free", paths: 3 } }, { searchGate: false }]) {
       expect(webSitesForAsk({ ...BASE, ...other })).toBeNull();
     }
   });
@@ -223,22 +223,13 @@ describe("the web part of a path debate", () => {
   });
 });
 
-describe("the pages' view of a version names its engine row", () => {
-  const version = (engineVersionPolicy: unknown) => ({ registerVersion: 7, debateShapePolicy: POLICY_ON, lengthGuidancePolicy: null,
-    engineVersionPolicy, modelPicker: { scorecard: { state: "ABSENT" } }, previewConfig: undefined }) as unknown as AdmissionVersionSettings;
-  it("carries the engine row in force, and no key without one", () => {
-    expect(admissionViewOf(version(ENGINE))).toMatchObject({ registerVersion: 7, engineVersionPolicy: ENGINE, debateShapePolicy: POLICY_ON });
-    expect("engineVersionPolicy" in admissionViewOf(version(null))).toBe(false);
-  });
-});
-
 describe("the wiring (source pins)", () => {
   const read = (relative: string) => readFileSync(new URL(`../../${relative}`, import.meta.url), "utf8");
   it("both admission paths hand shape v2 and the web part on; the scorecard path never mints v2; the composition passes shape v2", () => {
     const api = read("apps/api/src/index.ts");
-    expect(api.split("web: webOfAsk(settings, ask, shape, shapeV2, engine)")).toHaveLength(3);
+    expect(api.split("web: webOfAsk(settings, ask, shape, shapeV2)")).toHaveLength(3);
     // A public dig's receipt is a dig's: the web part reads the public parent beside the private one.
-    expect(api).toContain("engine, depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });");
+    expect(api).toContain("shape, shapeV2,\n    depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });");
     expect(api).toContain("askShapesForPanel(settings.debateShapePolicy, ask.depth_params, input.shapePlan, makers, null)");
     expect(api).toContain("askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start)");
     expect(read("apps/api/src/admission-settings.ts")).toContain("...(input.shapeV2 == null ? {} : { shapeV2: input.shapeV2 })");

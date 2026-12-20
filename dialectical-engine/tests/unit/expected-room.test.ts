@@ -206,20 +206,20 @@ describe("the room read on how long a debate usually takes (finding 22, design C
     const estimator = expectedRoomEstimatorOf({
       estimator: { expectedCost: async () => ({ typicalMicros: 1, lowMicros: 1, highMicros: 1, basis: "FIRST", measuredRuns: 0 }) },
       ready: { readyMinutes: async (kind) => { kinds.push(kind); return { lowMinutes: 3, highMinutes: 5, measuredRuns: 7 }; } },
-      shapePolicy: debateShapePolicyStartValues(), enginePolicy: null, previewConfig: undefined
+      shapePolicy: debateShapePolicyStartValues(), enginePolicy: engineVersionPolicyStartValues(), previewConfig: undefined
     });
     const question = expectedQuestionOf(READ, 3)!;
     expect(await estimator.ready!(question)).toEqual({ lowMinutes: 3, highMinutes: 5, measuredRuns: 7 });
     expect(kinds).toEqual([{ planTier: "premium", panel: "plus", depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
       web: true, origin: "START", paths: 3 }]);
     expect(expectedRoomEstimatorOf({ estimator: { expectedCost: async () => { throw new Error("not asked"); } },
-      shapePolicy: debateShapePolicyStartValues(), enginePolicy: null, previewConfig: undefined })).not.toHaveProperty("ready");
+      shapePolicy: debateShapePolicyStartValues(), enginePolicy: engineVersionPolicyStartValues(), previewConfig: undefined })).not.toHaveProperty("ready");
   });
 });
 
 describe("the read and the ask agree", () => {
   it("an ask with the same choices asks the same question, and the decision holds and hands over the figure the read showed", async () => {
-    const view = { engineVersionPolicy: engineVersionPolicyStartValues() };
+    const view = {};
     const choices = expectedChoicesOfAsk(view, { depth_params: { depth: 1 } }, "plus", { shape: { paths: 3, pathsSource: "MENU" } }, false);
     // This site has no search gate here, so neither the ask nor the read reads the web.
     expect(choices).toEqual({ origin: "START", web: null, pathsSource: "MENU", digLevel: 1 });
@@ -240,7 +240,7 @@ describe("the read and the ask agree", () => {
   });
 
   it("a dig's ask and a dig's read agree too", () => {
-    const view = { engineVersionPolicy: engineVersionPolicyStartValues() };
+    const view = {};
     const choices = expectedChoicesOfAsk(view, { depth_params: { depth: 1 }, parent: { parent_run_id: DIG_PARENT, mode: "quick", places: [] } } as never,
       "plus", { shape: { paths: 2, pathsSource: "DIG_PICKS" } }, true, 3);
     const ask: RoomQuestion = { access: ACCESS, settingsClass: { ...PLUS_CLASS, shape: { ...SHAPE, paths: 2 } }, expected: choices };
@@ -250,7 +250,7 @@ describe("the read and the ask agree", () => {
   });
 
   it("a dig with no pick: the read plans it as the ask runs it, one path of its own list, and both ask the same figure", async () => {
-    const view = { engineVersionPolicy: engineVersionPolicyStartValues() };
+    const view = {};
     // The ask: no pick, so the run builds its own list of one path (debate-shape-ask.ts askStartShapeOf, DIG_RUN_BUILT).
     const choices = expectedChoicesOfAsk(view, { depth_params: { depth: 1 }, parent: { parent_run_id: DIG_PARENT, mode: "quick", places: [] } } as never,
       "plus", { shape: { paths: 1, pathsSource: "RUN_BUILT" } }, true, 2);
@@ -263,13 +263,13 @@ describe("the read and the ask agree", () => {
     const policy = debateShapePolicyStartValues();
     const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];
     const planOf = (question: RoomQuestion) => expectedPlanOf({ question: expectedQuestionOf(question, ownPathsOf(question)!)!, shapePolicy: policy,
-      enginePolicy: null, panelModels: panel });
+      enginePolicy: engineVersionPolicyStartValues(), panelModels: panel });
     expect(planOf(ask)).toEqual(planOf(read));
     expect(planOf(ask)?.some((call) => call.kind === "MAP:merge")).toBe(true);
     expect(planOf(ask)?.find((call) => call.kind === "PATH_CLIMB:WRITER")?.calls).toBe(1);
     const kinds: unknown[] = [];
     const estimator = expectedRoomEstimatorOf({ estimator: { expectedCost: async ({ kind }) => { kinds.push(kind); return figureFor({ ...asked!, paths: 1 }); } },
-      shapePolicy: policy, enginePolicy: null, previewConfig: undefined });
+      shapePolicy: policy, enginePolicy: engineVersionPolicyStartValues(), previewConfig: undefined });
     await estimator.expected(expectedQuestionOf(ask, 1)!);
     await estimator.expected(expectedQuestionOf(read, 1)!);
     expect(kinds[0]).toEqual(kinds[1]);
@@ -354,12 +354,12 @@ describe("a version's plan for the room", () => {
   it("a path debate on a panel of two makers or more is planned; one maker or no shape row is not", () => {
     const question = expectedQuestionOf(READ, 3)!;
     const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];
-    const plan = expectedPlanOf({ question: { ...question, web: null }, shapePolicy: policy, enginePolicy: null, panelModels: panel });
+    const plan = expectedPlanOf({ question: { ...question, web: null }, shapePolicy: policy, enginePolicy: engineVersionPolicyStartValues(), panelModels: panel });
     expect(plan?.find((call) => call.kind === "JUDGE:root")).toEqual({ kind: "JUDGE:root", calls: 3, models: panel });
     expect(plan?.some((call) => call.kind.startsWith("WEB"))).toBe(false);
-    const withWeb = expectedPlanOf({ question, shapePolicy: policy, enginePolicy: null, panelModels: panel });
+    const withWeb = expectedPlanOf({ question, shapePolicy: policy, enginePolicy: engineVersionPolicyStartValues(), panelModels: panel });
     expect(withWeb?.some((call) => call.kind === "WEB_SEARCH")).toBe(true);
-    expect(expectedPlanOf({ question, shapePolicy: null, enginePolicy: null, panelModels: panel })).toBeNull();
-    expect(expectedPlanOf({ question, shapePolicy: policy, enginePolicy: null, panelModels: ["claude-haiku-5-5"] })).toBeNull();
+    expect(expectedPlanOf({ question, shapePolicy: null, enginePolicy: engineVersionPolicyStartValues(), panelModels: panel })).toBeNull();
+    expect(expectedPlanOf({ question, shapePolicy: policy, enginePolicy: engineVersionPolicyStartValues(), panelModels: ["claude-haiku-5-5"] })).toBeNull();
   });
 });

@@ -19,7 +19,7 @@ import {
   PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, encryptAttestedContentForRun, migrate, type Pool
 } from "@debateai/db";
 import {
-  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
+  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues,
   type DebateShapePolicy, type PlanId
 } from "@debateai/register";
 import { PostgresHeldCopyRunnerRepository } from "../../packages/db/src/held-copy.js";
@@ -53,8 +53,7 @@ const BRIEF = Object.freeze({
 });
 const KEY = newStartStepKey();
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
-const VIEW: AdmissionView = Object.freeze({ registerVersion: 31, debateShapePolicy: POLICY_ON, engineVersionPolicy: engineVersionPolicyStartValues(),
-  modelScorecardInForce: false });
+const VIEW: AdmissionView = Object.freeze({ registerVersion: 31, debateShapePolicy: POLICY_ON, modelScorecardInForce: false });
 
 let database: TestDatabase;
 let logins: RlsLogins | undefined;

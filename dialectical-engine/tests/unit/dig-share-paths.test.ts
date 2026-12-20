@@ -17,7 +17,7 @@ import {
 import type { InternalGrant } from "@debateai/kernel";
 import { parsePreviewProviderTestConfig, type PreviewProviderTestConfig } from "@debateai/providers";
 import {
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, webSitesOf, type DebateShapePolicy
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, webSitesOf, type DebateShapePolicy
 } from "@debateai/register";
 import { AskRoom, type AskRoomAnswer, type AskRoomReader, type RoomQuestion } from "../../apps/api/src/ask-room.js";
 import type { AskRoom as PageRoom } from "../../apps/ui/lib/billing/room.js";
@@ -203,7 +203,6 @@ describe("the room read's dig share for each number of paths", () => {
 
 const POLICY = debateShapePolicyStartValues();
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
-const ENGINE = engineVersionPolicyStartValues();
 const SHAPE_WORDS = { short: POLICY.answerLength.short.words, standard: POLICY.answerLength.standard.words, detailed: POLICY.answerLength.detailed.words };
 const PREVIEW_SEARCH = parsePreviewProviderTestConfig(JSON.stringify({
   deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
@@ -232,7 +231,7 @@ function fixtureApplication(): AskApplication {
 type RouteRead = Readonly<{ status: number; body: string; questions: RoomQuestion[] }>;
 /** The room stand-in: a dig's share of 10, and the counts 3, 4, 5, … for each path count the question asks. */
 async function readRoute(input: Readonly<{
-  url: string; noEngine?: boolean;
+  url: string;
   /** The public tree's read of a page's dig parent (absent: no public tree). */
   publicParent?: (publicationRef: string, under: string | null) => Promise<Readonly<{ root_run_id: string; parent_run_id: string; level: number; writing: boolean }> | null>;
   view?: Readonly<{ debateShapePolicy?: DebateShapePolicy; modelScorecardInForce?: boolean; previewProviderTestConfig?: PreviewProviderTestConfig }>;
@@ -247,8 +246,7 @@ async function readRoute(input: Readonly<{
         ...(paths === undefined ? {} : { digShareByPaths: Object.freeze(Array.from({ length: paths.maxPaths }, (_, index) => index + 3)) }) });
     }
   };
-  const view: AdmissionView = Object.freeze({ registerVersion: 79, debateShapePolicy: POLICY_ON,
-    ...(input.noEngine === true ? {} : { engineVersionPolicy: ENGINE }), modelScorecardInForce: false, ...input.view });
+  const view: AdmissionView = Object.freeze({ registerVersion: 79, debateShapePolicy: POLICY_ON, modelScorecardInForce: false, ...input.view });
   const api = buildApi({
     application: fixtureApplication(), sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN,
     askRoom, admissionView: async () => view,
@@ -288,9 +286,9 @@ describe("GET /v1/asks/room gives a path debate's dig its share for each number 
     expect((await readRoute({ url: digUrl("premium", "thorough", 1), view })).questions[0]!.dig?.paths).toEqual({ maxPaths: 7, web: "THOROUGH" });
   });
 
-  it("an R22 dig (the switch off, no engine 2, or a VALID scorecard): no path counts asked, today's body byte for byte", async () => {
+  it("an R22 dig (the switch off or a VALID scorecard): no path counts asked, today's body byte for byte", async () => {
     const today = JSON.stringify({ ...FITS, shape_settings: true, answer_words: SHAPE_WORDS, settings_version: 79, dig_share_percent: 10 });
-    for (const change of [{ view: { debateShapePolicy: POLICY } }, { noEngine: true }, { view: { modelScorecardInForce: true } }] as const) {
+    for (const change of [{ view: { debateShapePolicy: POLICY } }, { view: { modelScorecardInForce: true } }] as const) {
       const label = JSON.stringify(change);
       const read = await readRoute({ url: digUrl("premium"), ...change });
       expect(read.body, label).toBe(today);

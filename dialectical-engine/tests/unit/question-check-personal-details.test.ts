@@ -21,7 +21,7 @@ import {
 import type { CarryOnDue, StoredAsk, StoredStartPathSet } from "@debateai/db";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues,
-  engineVersionPolicyStartValues, type DebateShapePolicy, type PlanId
+  type DebateShapePolicy, type PlanId
 } from "@debateai/register";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
@@ -209,7 +209,7 @@ const PERSONAL = Object.freeze({ error: "QUESTION_NOT_STARTED", message: "QUESTI
 
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
 const viewOf = (policy: DebateShapePolicy): AdmissionView => Object.freeze({ registerVersion: 31, debateShapePolicy: policy,
-  engineVersionPolicy: engineVersionPolicyStartValues(), modelScorecardInForce: false });
+  modelScorecardInForce: false });
 const PLANS = billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.sourceRef);
 
 const askOf = (extra: Partial<AskRequest> = {}): AskRequest => ({ question_line: Q, risk_tier: "casual", tier_source: "ASKER",

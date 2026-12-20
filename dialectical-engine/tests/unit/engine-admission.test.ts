@@ -81,11 +81,9 @@ describe("engineForAsk (INTERFACE §1.4)", () => {
     expect(thrown).toMatchObject({ code: "ENGINE_REQUIRES_LENGTH_POLICY" });
   });
 
-  it("the boot rule: the row in force without the length row refuses; every other pair passes", () => {
+  it("the loader's rule: the row in force without the length row refuses; with it, it passes", () => {
     expect(() => assertEngineHasLengthPolicy(ENGINE, null)).toThrowError(expect.objectContaining({ code: "ENGINE_REQUIRES_LENGTH_POLICY" }));
     expect(() => assertEngineHasLengthPolicy(ENGINE, LENGTH_POLICY)).not.toThrow();
-    expect(() => assertEngineHasLengthPolicy(null, null)).not.toThrow();
-    expect(() => assertEngineHasLengthPolicy(null, LENGTH_POLICY)).not.toThrow();
   });
 });
 
@@ -140,12 +138,15 @@ describe("admission freezes the engine on the receipt (spec §3.2)", () => {
 describe("the wiring (source pins)", () => {
   const read = (relative: string) => readFileSync(new URL(`../../${relative}`, import.meta.url), "utf8");
 
-  it("both admission paths freeze the engine with the same expression, and the planned basis is reused only without the row", () => {
+  it("both admission paths freeze the engine with the same expression, and the seated panel's basis is always minted again", () => {
     const api = read("apps/api/src/index.ts");
     expect(api.split("const engine = engineForAsk({ policy: settings.engineVersionPolicy, length, makers, mapOpening: shape !== null })")).toHaveLength(3);
-    expect(api).toContain("&& settings.debateShapePolicy === undefined && settings.engineVersionPolicy === undefined");
+    // The comparing judges are sized by the seated makers, and every ask carries the engine, so the planned basis is never
+    // reused as the receipt.
+    expect(api).toContain("const envelopeBasis = await resolveBasis(debaters.length, backupSequencesProvisioned, new Set(debaters.map((seat) => seat.maker)).size);");
+    expect(api).not.toContain("? plannedBasis");
     expect(api).toContain("readonly engineVersionPolicy?: EngineVersionPolicy;");
-    expect(api).toContain("readonly engine: EngineSettings | null;");
+    expect(api).toContain("readonly engine: EngineSettings;");
     // Pre-flight PF-D3.5: the engine ceiling's refusal names receipt figures, so the caller is told the code only.
     const figures = api.slice(api.indexOf("const ASK_REFUSALS_WITH_OPERATOR_FIGURES"), api.indexOf("]);", api.indexOf("const ASK_REFUSALS_WITH_OPERATOR_FIGURES")));
     expect(figures).toContain("\"STRUCTURAL_CEILING_SHAPE_INVALID\",\n  \"STRUCTURAL_CEILING_ENGINE_INVALID\",");
@@ -162,17 +163,19 @@ describe("the wiring (source pins)", () => {
     expect(loader.indexOf(stage)).toBeGreaterThan(loader.indexOf("run(\"length-guidance-policy\""));
     expect(main).not.toContain("readEngineVersionPolicy(");
     expect(main.indexOf("const siteAdmission = await loadAdmissionSettings(")).toBeLessThan(main.indexOf("new PostgresAskApplication("));
-    expect(loader).toContain("const engineInForcePolicy = engineInForce(engineVersionPolicy);");
-    expect(loader).toContain("await run(\"engine-requires-length-policy\", () => assertEngineHasLengthPolicy(engineInForcePolicy, lengthGuidancePolicy));");
-    // The older grading is retired: the row absent or switched off refuses the version, before the length row is asked about.
-    const door = "await run(\"engine-row-required\", () => engineRowInForce(engineVersionPolicy));";
+    expect(loader).toContain("await run(\"engine-requires-length-policy\", () => assertEngineHasLengthPolicy(engineVersionPolicy, lengthGuidancePolicy));");
+    // The older grading is retired: the row absent or switched off refuses the version, before the length row is asked about;
+    // the row that passes is the one handed on.
+    const door = "const engineVersionPolicy = await run(\"engine-row-required\", () => engineRowInForce(engineVersionRow));";
     expect(loader.split(door)).toHaveLength(2);
     expect(loader.indexOf(door)).toBeGreaterThan(loader.indexOf(stage));
     expect(loader.indexOf(door)).toBeLessThan(loader.indexOf("await run(\"engine-requires-length-policy\""));
-    expect(loader).toContain("engineVersionPolicy: engineInForcePolicy,");
-    expect(loader.split("...(engineVersionPolicy === null ? {} : { engineVersionPolicy }),")).toHaveLength(2);
+    expect(loader).not.toContain("engineInForce(");
+    // Every version's members carry the row and every receipt the engine: no branch without them.
+    expect(loader).not.toContain("engineVersionPolicy === null");
+    expect(loader).not.toContain("input.engine === null");
     expect(main).toContain("...admissionSettingsOfVersion(siteAdmission),");
-    expect(loader).toContain("...(input.engine === null ? {} : { engine: input.engine })");
+    expect(loader).toContain("      engine: input.engine,");
   });
 
   it("the practice's ask composition reads and checks the row as main.ts does", () => {

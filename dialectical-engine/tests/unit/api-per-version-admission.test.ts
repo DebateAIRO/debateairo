@@ -645,9 +645,10 @@ describe("(5, composition) main.ts answers the pages from the active version: cr
     const load = vi.fn(async (version: number) => loaded(version, version === ACTIVE ? "VALID" : "ABSENT", version === ACTIVE));
     const view = createAdmissionView({ activeSettingsVersion: async () => answers.shift()!, admissionSettingsFor: load,
       fallback: loaded(SITE, "ABSENT", false), log: () => undefined });
-    expect(await view()).toEqual({ registerVersion: ACTIVE, ...NEW_GRADING_RUN_SETTINGS, debateShapePolicy: debateShapePolicyStartValues(), modelScorecardInForce: true });
+    // The view names the shape and length rows; the engine row is in every loaded version, and nothing on a page reads it.
+    expect(await view()).toEqual({ registerVersion: ACTIVE, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, debateShapePolicy: debateShapePolicyStartValues(), modelScorecardInForce: true });
     await view();
-    expect(await view()).toEqual({ registerVersion: 19, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: 19, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: false });
     expect(load.mock.calls).toEqual([[ACTIVE], [19]]);
   });
 
@@ -657,14 +658,14 @@ describe("(5, composition) main.ts answers the pages from the active version: cr
     let refusal: unknown = new TypedDomainError("PREVIEW_LINE_UP_REQUIRED", "PREVIEW_LINE_UP_REQUIRED");
     const view = createAdmissionView({ activeSettingsVersion: async () => ACTIVE,
       admissionSettingsFor: async () => { throw refusal; }, fallback: loaded(SITE, "ABSENT", false), log: (line) => lines.push(line) });
-    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
-    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: false });
     expect(lines).toEqual([JSON.stringify({
       kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_SETTINGS_UNSUPPORTED", version: ACTIVE, cause: "PREVIEW_LINE_UP_REQUIRED"
     })]);
     // Final fix wave F1: a database failure is answered too (no good view yet: the site version's), with its own one line.
     refusal = failure;
-    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: false });
     expect(lines.slice(1)).toEqual([JSON.stringify({
       kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_VIEW_FALLBACK", version: ACTIVE, cause: "UNTYPED"
     })]);
@@ -711,13 +712,13 @@ describe("(F1) GET /v1/session and the room read never fail because a new active
     });
     const view = createAdmissionView({ activeSettingsVersion: async () => active, admissionSettingsFor: load,
       fallback: loaded(SITE, "ABSENT"), log: (line) => lines.push(line) });
-    expect(await view()).toEqual({ registerVersion: ACTIVE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: true });
     active = 19;
-    expect(await view()).toEqual({ registerVersion: ACTIVE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: true });
-    expect(await view()).toEqual({ registerVersion: ACTIVE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: true });
+    expect(await view()).toEqual({ registerVersion: ACTIVE, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: true });
     expect(lines).toEqual([JSON.stringify({ kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_VIEW_FALLBACK", version: 19, cause: "UNTYPED" })]);
     down = false;
-    expect(await view()).toEqual({ registerVersion: 19, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: 19, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: false });
     expect(load.mock.calls).toEqual([[ACTIVE], [19], [19], [19]]);
   });
 
@@ -725,8 +726,8 @@ describe("(F1) GET /v1/session and the room read never fail because a new active
     const lines: string[] = [];
     const view = createAdmissionView({ activeSettingsVersion: async () => { throw new Error("pointer down"); },
       admissionSettingsFor: async () => loaded(ACTIVE, "VALID"), fallback: loaded(SITE, "ABSENT"), log: (line) => lines.push(line) });
-    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
-    expect(await view()).toEqual({ registerVersion: SITE, ...NEW_GRADING_RUN_SETTINGS, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: false });
+    expect(await view()).toEqual({ registerVersion: SITE, lengthGuidancePolicy: NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, modelScorecardInForce: false });
     expect(lines).toEqual([JSON.stringify({ kind: "DEBATEAI_ADMISSION_SETTINGS", code: "ADMISSION_VIEW_FALLBACK", version: null, cause: "UNTYPED" })]);
   });
 
