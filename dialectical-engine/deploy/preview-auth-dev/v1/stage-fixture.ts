@@ -8,7 +8,7 @@ import { authPolicyFromRegisterRows,AUTH_POLICY_DEPLOYMENT_REGISTER_ROWS,MFA_POL
 import { cbor,key as independentKey } from '../../../tests/support/staffWebAuthnFixtures.js';
 import type { Pool } from 'pg';
 import { migrate } from '@debateai/db';
-import { loadBootstrapRegister,createPostgresRegisterPublicationPort,parseRegisterVersionText,canonicalRegisterJson,computeRegisterSnapshotSha256 } from '@debateai/register';
+import { loadBootstrapRegister,createPostgresRegisterPublicationPort,parseRegisterVersionText,canonicalRegisterJson,computeRegisterSnapshotSha256,lengthGuidancePolicyStartValues,engineVersionPolicyStartValues } from '@debateai/register';
 import type { RuntimeObservation } from './publish-register.js';
 // The current local preview kit (v2): it seals every row the API needs to boot (abuseLimits, the role rotation, the engine's
 // contract rows), which kit v1 never published once R22 made abuseLimits required (decision 18).
@@ -43,7 +43,9 @@ export async function createSyntheticSourceFixture(input:Readonly<{admin:Pool;pr
  }
  await migrate(admin);
  }
- const source=[...await buildPreviewSourceRowsV2(await loadBootstrapRegister(),input.runtimeObservation)];
+ // The API and the runner refuse a settings version without the engine row (ENGINE_ROW_REQUIRED), and the engine row
+ // needs the length row. The synthetic stage seals both from the code's own start values, as local mode does.
+ const source=[...await buildPreviewSourceRowsV2(await loadBootstrapRegister(),input.runtimeObservation,undefined,'on',null,null,null,lengthGuidancePolicyStartValues(),engineVersionPolicyStartValues())];
  // Rows the base register (version 4) never carried; the preview publication adds them.
  const addedByPublication=['consumerRecoveryPolicy','outboundMailPolicy','publicationCheckPolicy','questionCheckPolicy','taxAuthorities','answerRoleRotationPolicy'];
  const base=[...source.filter(row=>!addedByPublication.includes(row.rowKey)),...[STAFF_ACCESS_POLICY_REGISTER_ROW,INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row=>({rowKey:row.rowKey,valueJsonText:canonicalRegisterJson(row.valueAst),sourceRef:row.sourceRef}))];
