@@ -2528,11 +2528,6 @@ export function createPostgresReviewCatchUpDependencies(input: {
   readonly propagationContractHash: string;
   readonly propagationNumberKind: string;
   readonly propagationProducer: string;
-  /**
-   * Not read: the catch-up records the run's own judgement-selection rule, read from its previous propagation version
-   * (`engineCatchUpSelectionRule`). Kept in the type while a caller still hands it over (the acceptance catch-up).
-   */
-  readonly judgementSelectionRule?: Readonly<Record<string, unknown>>;
   readonly compositionBudget: CompositionBudgetResolution;
 }): ReviewCatchUpDependencies {
   const judgements = new JudgementRepository(input.pool);
@@ -3080,12 +3075,12 @@ export interface WalkingSkeletonSettings {
    */
   readonly debateShape?: DebateShapeRunnerSettings | null;
   /**
-   * Engine redesign (spec 2026-10-15 §3.3; INTERFACE §2.3): set at boot when the register seals an engineVersionPolicy row
-   * (enabled or not) with the length row and the code's engineContractHash. A run whose receipt carries `engine` needs it
-   * (ENGINE_RUNNER_UNCONFIGURED otherwise); a receipt without the member is set aside before it is read. The hosted and
-   * local loaders always set it (a version without the row is refused); absent only on a runner built by hand.
+   * Engine redesign (spec 2026-10-15 §3.3; INTERFACE §2.3): the seal every run's engine calls carry, read at boot when the
+   * register seals an engineVersionPolicy row (enabled or not) with the length row and the code's engineContractHash. The
+   * hosted and local loaders always set it (a version without the row is refused at boot), and a runner built by hand
+   * hands it over too; a receipt without the engine member is set aside before it is read.
    */
-  readonly engine?: EngineRunnerSettings | null;
+  readonly engine: EngineRunnerSettings;
   /**
    * Perplexity plan 2026-10-30, task W3-1: the web step's settings (run-settings.ts `runnerWebSearchSettings`), a process
    * member. Set, every shaped run whose map argues its own answers runs the web step after the map's answer check (Free
@@ -6509,7 +6504,8 @@ export class WalkingSkeletonRunner {
     const lengthGuidance = envelopeBasis.length ?? null;
     /**
      * Ruling "PF-C5 root-0 bound" (a): root 0's map material bound, the runaway limits with the receipt's `length` (L19,
-     * no trims), today's limits without. Root 0's kept room and every root's framing read this one value (Task 14 review 6).
+     * no trims), today's limits without. Root 0's kept room reads this one value (Task 14 review 6); every root's framing
+     * reads the engine's bound below.
      */
     const rootMaterialChars = rootZeroMapMaterialCharsFor(mapLimitsFor(lengthGuidance !== null));
     /**
@@ -6518,19 +6514,13 @@ export class WalkingSkeletonRunner {
      * way, which this release no longer runs: it is set aside before any call, as a version this release cannot run is
      * (ENGINE_ONE_RETIRED, below), before any other claim-time refusal of its receipt (a shape this runner has no
      * settings for included), so such a debate is always set aside. From here on `engine` is the receipt's engine
-     * settings. A run needs the runner's engine settings (the seal its calls carry), else it is refused before any call:
-     * the loaders always hand them over; only a runner built without them (the acceptance ceremony's settings, some
-     * tests) meets this refusal.
+     * settings. The seal its calls carry is the runner's own engine settings, which every runner holds.
      */
     const engine = engineOfRun(envelopeBasis);
     if (engine.engine !== 2) throw new TypedDomainError("ENGINE_ONE_RETIRED", "This run's receipt has no engine member");
     if (envelopeBasis.shape !== undefined && envelopeBasis.shape !== null && (settings.debateShape == null || callScheduler === undefined)) {
       throw new TypedDomainError("DEBATE_SHAPE_RUNNER_UNCONFIGURED",
         "This run was admitted with the debate shape, and this runner has no sealed map contracts or no call scheduler");
-    }
-    if (settings.engine == null) {
-      throw new TypedDomainError("ENGINE_RUNNER_UNCONFIGURED",
-        "This run was admitted with engine 2, and this runner has no sealed engine contracts");
     }
     /** The one engine seal of this run's calls (the map's, the web step's, the roots', the investigations', the judges'). */
     const engineSeal = settings.engine.engineContractHash;
@@ -6545,7 +6535,7 @@ export class WalkingSkeletonRunner {
     }
     /**
      * Engine redesign R3 (Ruling PF-R35.4 (a), pre-flight PF-R35.5): the root-0 material bound, computed ONCE, as
-     * LG-C's `rootMaterialChars` is: root 0's kept room and the engine branch of `rootLegOf` read this one value. Null
+     * LG-C's `rootMaterialChars` is: root 0's kept room and every root's framing in `rootLegOf` read this one value. Null
      * without the shape (LG-C's value stands).
      */
     const rootEngineMaterialChars = shapeShape !== null

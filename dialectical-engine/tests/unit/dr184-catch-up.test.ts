@@ -374,7 +374,6 @@ describe("final review m5 · review catch-up on an assigned run uses the pinned 
       propagationContractHash: "contract:propagation",
       propagationNumberKind: "propagated-probability",
       propagationProducer: "propagation:test",
-      judgementSelectionRule: { kind: "MAXIMIZE_WEIGHTED_TAU" },
       compositionBudget: { tier: "low", bound: 1, registerRowKey: "compositionBundleBudget", registerVersion: 1, sourceRef: "test:m5" }
     });
   }

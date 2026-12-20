@@ -311,8 +311,8 @@ describe("R2a W2 — the runner's investigation step against a real database", (
         WHERE run_id=$1 ORDER BY at_seq`, [runId])).rows;
     const before = await rules();
     const runRule = before.at(-1)!;
-    // (f) The catch-up's own dependencies, built with today's boot rule (MAXIMIZE_WEIGHTED_TAU) on purpose: engine 2 keeps
-    // the run's own rule, read from its previous propagation version, never the boot rule.
+    // (f) The catch-up is handed no selection rule: engine 2 keeps the run's own rule, read from its previous propagation
+    // version, which is not the runner's boot rule (MAXIMIZE_WEIGHTED_TAU).
     const fixture = harness.fixtureSettings();
     const bootRule = { ...fixture.judgementPolicy!.selectionRule };
     expect(runRule.rule).not.toEqual(bootRule);
@@ -320,7 +320,7 @@ describe("R2a W2 — the runner's investigation step against a real database", (
       pool: database.pool, reviewers: [],
       scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" },
       propagationContractHash: fixture.propagationContractHash, propagationNumberKind: fixture.propagationNumberKind,
-      propagationProducer: fixture.propagationProducer, judgementSelectionRule: bootRule,
+      propagationProducer: fixture.propagationProducer,
       compositionBudget: fixture.servePolicy!.compositionBudgets.high
     });
     const candidate = await dependencies.prepareVersion({ runId, answerId: run.result.answerId, fromVersion: 1 });

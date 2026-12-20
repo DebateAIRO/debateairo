@@ -7326,7 +7326,6 @@ describe("Engine money rule M5 review — a catch-up version re-derives the floo
       propagationContractHash: settings.propagationContractHash,
       propagationNumberKind: settings.propagationNumberKind,
       propagationProducer: settings.propagationProducer,
-      judgementSelectionRule: { ...settings.judgementPolicy!.selectionRule },
       compositionBudget: settings.servePolicy!.compositionBudgets.low
     });
   }
