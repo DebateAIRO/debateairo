@@ -1,13 +1,14 @@
 // tests/unit/r2-transcript-engine-graph.test.ts
-// R2 (E12; INTERFACE §15.3): the transcript keeps the whole graph both engines argued, so `rescore` can recompute it with
+// R2 (E12; INTERFACE §15.3): the transcript keeps the whole graph the new grading argued, so `rescore` can recompute it with
 // no AI call: hidden nodes, every edge with its measured bearing, every review, every grader's own assessment (found by
 // the panel's call-site keys, read as the gateway accepted it), the investigations and the served base and final strengths.
+// A run graded the older way (no engine member on its receipt) is refused by name.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { PromptPacket } from "@debateai/providers";
 import { engineVersionPolicyStartValues } from "@debateai/register";
-import { buildTranscriptEngineGraph, panelKeyPrefixOf, rootIndexOfAuthorKey, type EngineGraphLanguage, type EngineGraphSource }
-  from "../../tools/preview-practice/practice-engine-graph.js";
+import { PRACTICE_RESCORE_ENGINE_ONE, buildTranscriptEngineGraph, panelKeyPrefixOf, rootIndexOfAuthorKey, type EngineGraphLanguage,
+  type EngineGraphSource } from "../../tools/preview-practice/practice-engine-graph.js";
 import { practiceJudgeReadingOf } from "../../tools/preview-practice/practice-lanes.js";
 import { buildPracticeTranscript, type TranscriptRunFacts } from "../../tools/preview-practice/practice-transcript.js";
 // R2a final wave A7 (Ruling (A15 Minors) 1).
@@ -52,9 +53,9 @@ const artifact = (maker: string, content: string | null) => ({ maker, recorded: 
 
 function source(overrides: Partial<EngineGraphSource> = {}): EngineGraphSource {
   return {
-    engine: 1, engineReceipt: null,
-    // Pre-flight PF-R2a2.9: engine 1 has no dispute factor; PF-R2a9.2: the step's language check, no lock (today's check).
-    scoring: null, language: { questionLine: QUESTION, lock: null },
+    engineReceipt: { version: 1, engine: 2 },
+    // Pre-flight PF-R2a2.9: the receipt's scoring; PF-R2a9.2: the step's language check, no lock (today's check).
+    scoring: START_SCORING, language: { questionLine: QUESTION, lock: null },
     snapshot: {
       nodes: [
         { nodeId: A, baseStrength: 0.8, parentNodeId: null, provenanceRef: art(1), isFolder: false },
@@ -118,13 +119,13 @@ describe("R2 transcript: the engine graph (INTERFACE §15.3)", () => {
 
   it("keeps every node, the hidden one included, with its root, kind and author", () => {
     const graph = buildTranscriptEngineGraph(source())!;
-    // Pre-flight PF-R2a2.9: engine 1 never applies the dispute factor (X's review disputed it).
+    // Pre-flight PF-R2a2.9: X's review disputed it, so the dispute factor applied to it.
     expect(graph.nodes).toEqual([
       { nodeId: A, parentNodeId: null, rootIndex: 0, authorMaker: "m1", kind: "ROOT", hidden: false, isFolder: false, disputeFactorApplied: false },
       { nodeId: B, parentNodeId: null, rootIndex: 1, authorMaker: "m2", kind: "ROOT", hidden: false, isFolder: false, disputeFactorApplied: false },
       { nodeId: P1, parentNodeId: B, rootIndex: 1, authorMaker: "m1", kind: "POINT", hidden: false, isFolder: false, disputeFactorApplied: false },
       { nodeId: P2, parentNodeId: A, rootIndex: 0, authorMaker: "m2", kind: "POINT", hidden: true, isFolder: false, disputeFactorApplied: false },
-      { nodeId: X, parentNodeId: A, rootIndex: 0, authorMaker: "m1", kind: "CROSS", hidden: false, isFolder: false, disputeFactorApplied: false }
+      { nodeId: X, parentNodeId: A, rootIndex: 0, authorMaker: "m1", kind: "CROSS", hidden: false, isFolder: false, disputeFactorApplied: true }
     ]);
   });
 
@@ -200,15 +201,12 @@ describe("R2 transcript: the engine graph (INTERFACE §15.3)", () => {
 
   it("keeps the reviews, the investigations, the engine and the served numbers", () => {
     const graph = buildTranscriptEngineGraph(source())!;
-    expect(graph.engine).toBe(1);
-    expect(graph.engineReceipt).toBeNull();
+    expect(graph.engine).toBe(2);
+    expect(graph.engineReceipt).toEqual({ version: 1, engine: 2 });
     expect(graph.reviews).toEqual(source().reviews);
     expect(graph.investigations).toEqual([{ nodeId: P2, result: "DEAD_END" }]);
     expect(graph.served).toEqual({ baseStrength: { [A]: 0.8, [B]: 0.7, [P1]: 0.6, [P2]: 0.9, [X]: 0.55 },
       finalStrength: { [A]: 0.7, [B]: 0.5, [P1]: 0.6, [X]: 0.55 }, servedRootNodeId: A });
-    const engineTwo = buildTranscriptEngineGraph(source({ engine: 2, engineReceipt: { version: 1, engine: 2 }, scoring: START_SCORING }))!;
-    expect(engineTwo.engine).toBe(2);
-    expect(engineTwo.engineReceipt).toEqual({ version: 1, engine: 2 });
     // R2b B12 (ruling R2b-B12.1): the receipt's served-root rule rides with the served root; none recorded, none kept.
     const ruled = buildTranscriptEngineGraph(source({ served: { ...source().served!, servedRootRule: "comparing-judges-votes-honest-strength-tiebreak" } }))!;
     expect(ruled.served.servedRootRule).toBe("comparing-judges-votes-honest-strength-tiebreak");
@@ -217,22 +215,32 @@ describe("R2 transcript: the engine graph (INTERFACE §15.3)", () => {
 
   // Pre-flight PF-R2a2.9 (spec §4.2 "What is recorded": the dispute factor when applied), by A6's rule on the recorded reviews.
   it("records on each node whether engine 2's dispute factor applied: a disputed review, or an investigation that found it fails", () => {
-    const applied = (overrides: Partial<EngineGraphSource>) => Object.fromEntries(buildTranscriptEngineGraph(source({ engine: 2,
-      engineReceipt: { version: 1, engine: 2 }, scoring: START_SCORING, ...overrides }))!.nodes.map((node) => [node.nodeId, node.disputeFactorApplied] as const));
+    const applied = (overrides: Partial<EngineGraphSource>) => Object.fromEntries(buildTranscriptEngineGraph(source(overrides))!
+      .nodes.map((node) => [node.nodeId, node.disputeFactorApplied] as const));
     // P2's investigation was a dead end: it stays cannot-assess (factor 1); X's review disputed it (factor 0.7).
     expect(applied({})).toEqual({ [A]: false, [B]: false, [P1]: false, [P2]: false, [X]: true });
     expect(applied({ investigations: [{ nodeId: P2, result: "FAILS" }] })).toEqual({ [A]: false, [B]: false, [P1]: false, [P2]: true, [X]: true });
     expect(applied({ investigations: [{ nodeId: P2, result: "HOLDS" }] })).toEqual({ [A]: false, [B]: false, [P1]: false, [P2]: false, [X]: true });
-    // Engine 1 has no dispute factor, whatever the reviews say.
-    expect(buildTranscriptEngineGraph(source({ investigations: [{ nodeId: P2, result: "FAILS" }] }))!.nodes
-      .some((node) => node.disputeFactorApplied)).toBe(false);
-    // R2a final wave B11 (Ruling (A15 Minors) 2): not even with engine 2's scoring at hand: the engine decides, not the scoring.
-    expect(buildTranscriptEngineGraph(source({ engine: 1, scoring: START_SCORING, investigations: [{ nodeId: P2, result: "FAILS" }] }))!.nodes
-      .some((node) => node.disputeFactorApplied)).toBe(false);
+    // The dispute factor's weight is the receipt's own: a factor of 1 multiplies nothing, so nothing is marked.
+    expect(applied({ scoring: { ...START_SCORING, disputedWeight: 1 }, investigations: [{ nodeId: P2, result: "FAILS" }] }))
+      .toEqual({ [A]: false, [B]: false, [P1]: false, [P2]: false, [X]: false });
   });
 
   it("is absent for a run that served no propagation", () => {
     expect(buildTranscriptEngineGraph(source({ served: null }))).toBeNull();
+    // A run set aside before it ran (graded the older way) served nothing either.
+    expect(buildTranscriptEngineGraph(source({ served: null, engineReceipt: null, scoring: null }))).toBeNull();
+  });
+
+  it("refuses by name a run graded the older way (its receipt has no engine member): no graph is written", () => {
+    expect(() => buildTranscriptEngineGraph(source({ engineReceipt: null, scoring: null })))
+      .toThrow(expect.objectContaining({ code: PRACTICE_RESCORE_ENGINE_ONE }));
+    // The transcript's line then names it by that code, which `rescore` reads as a debate graded the older way.
+    let line = "";
+    try { buildTranscriptEngineGraph(source({ engineReceipt: null, scoring: null })); } catch (error) {
+      line = `structure.engineGraph: ${practiceUnavailableName(error)}`;
+    }
+    expect(line).toBe("structure.engineGraph: PRACTICE_RESCORE_ENGINE_ONE");
   });
 
   it("joins structure.engineGraph only when there is one (today's keys otherwise)", () => {
