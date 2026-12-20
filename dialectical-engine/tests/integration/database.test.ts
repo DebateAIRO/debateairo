@@ -7364,6 +7364,37 @@ describe("Engine money rule M5 review — a catch-up version re-derives the floo
     });
     expect(candidate).toMatchObject({ floorBefore: null, floorAfter: null });
   });
+
+  /**
+   * A debate graded the older way (its receipt has no engine member) is never re-graded: the catch-up refuses it, typed
+   * (ENGINE_ONE_RETIRED), before it links the graph or writes a propagation version; the same debate with the member is
+   * prepared as above.
+   */
+  it("refuses a run whose receipt has no engine member, typed, and writes nothing", async () => {
+    const primaryDebate = fullDebate("Primary catch-up older receipt");
+    const secondaryDebate = fullDebate("Secondary catch-up older receipt");
+    const scenario = await executeResil01Scenario({
+      label: "catch-up-older-receipt",
+      primary: [...primaryDebate.judgements, ...primaryDebate.reviews, resil01Composition, evaluatorSatisfied()],
+      secondary: [...secondaryDebate.judgements, ...secondaryDebate.reviews]
+    });
+    expect(SERVED_TERMINALS).toContain(scenario.answer?.terminal);
+    const versions = async () => Number((await database.pool.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM ledger.propagation_run WHERE run_id=$1", [scenario.runId])).rows[0]!.n);
+    const before = await versions();
+    expect(before).toBeGreaterThan(0);
+    // The receipt as the debates graded the older way have it, written past core.run's insert-only rule.
+    const client = await database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query("UPDATE core.run SET envelope_basis = envelope_basis - 'engine' WHERE run_id = $1", [scenario.runId]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+    await expect(catchUpDependencies().prepareVersion({ runId: scenario.runId, answerId: answerIdOf(scenario), fromVersion: 1 }))
+      .rejects.toMatchObject({ code: "ENGINE_ONE_RETIRED" });
+    expect(await versions()).toBe(before);
+  });
 });
 
 /**
