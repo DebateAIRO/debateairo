@@ -1,6 +1,6 @@
 // The new grading for a test, written once from the code's own start values: the settings rows an API admits on, the
-// receipt members a debate admitted on them carries, and the runner's engine seal. A debate admitted without the engine
-// member is graded the older way; a test that is about that grading asks for it with OLDER_GRADING.
+// receipt members a debate admitted on them carries, and the runner's engine seal. The older grading is retired: no
+// settings version admits a debate without the engine row, and a runner sets aside a receipt without the engine member.
 import type { AnswerLength } from "@debateai/contract";
 import {
   engineReceipt,
@@ -19,12 +19,12 @@ import type { EngineRunnerSettings } from "../../apps/runner/src/engine-boot.js"
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 
 /**
- * The grading a test admits its debates on unless it is about the older grading itself: the engine row in force, with
- * the length row it needs beside it, at the code's own start values (what the local seeder seals).
+ * The grading a test admits its debates on: the engine row in force, with the length row it needs beside it, at the
+ * code's own start values (what the local seeder seals).
  *
  * Spread into a hand-built `RunCreationSettings` (or a version's members of it), so an ask is admitted the way every
  * version with the engine row admits it: engine and length numbers are resolved for the admitted panel and handed to the
- * receipt. A test about a version without these rows leaves them out on purpose and says so.
+ * receipt. A test about a version without these rows leaves them out on purpose and says so: such an ask is refused.
  */
 export const NEW_GRADING_RUN_SETTINGS: Readonly<{
   engineVersionPolicy: EngineVersionPolicy;
@@ -33,13 +33,6 @@ export const NEW_GRADING_RUN_SETTINGS: Readonly<{
   engineVersionPolicy: engineVersionPolicyStartValues(),
   lengthGuidancePolicy: lengthGuidancePolicyStartValues()
 });
-
-/**
- * Asks a harness for the older grading: a receipt with no engine member (and no length member unless one is given), on
- * a runner with no engine settings. Only the tests about that grading, or about settings without the engine row, use it.
- */
-export const OLDER_GRADING = null;
-export type OlderGrading = typeof OLDER_GRADING;
 
 /**
  * The receipt members of a debate on the new grading, resolved from NEW_GRADING_RUN_SETTINGS as the API resolves them.

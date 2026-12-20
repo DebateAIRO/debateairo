@@ -62,6 +62,7 @@ import {
 } from "../../apps/runner/src/index.js";
 import { createInitialBatteryRows, WorkItemRepository } from "../../packages/battery/src/index.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
+import { NEW_GRADING_RUNNER, newGradingReceiptMembers } from "../support/newGradingSettings.js";
 import { observeProviderTarget } from "../../packages/providers/src/index.js";
 import { runnerPoolOrSuperuser } from "../support/rls-logins.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -706,7 +707,8 @@ describe("DEV-05 complete development deployment register", () => {
       effectiveRiskTier: "casual", tierSource: "ASKER",
       tierProvenanceRef: `asker-declaration:${questionLine}`, compositionBudgetTier: "low",
       depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(2), strangerSampleRate: 1,
-      envelopeBasis: fixtureStructuralCeiling(10, 2, 1),
+      // The new grading's receipt (a receipt without the engine member is set aside at the claim, before these gates).
+      envelopeBasis: { ...fixtureStructuralCeiling(10, 2, 1), ...newGradingReceiptMembers({ makers: 2, panelMemberAttempts: 1 }) },
       registerVersion: registerVersionToSafeLegacyNumber(seeded.registerVersion), batteryVersion: "s00",
       batteryRows: createInitialBatteryRows({ settlementWatchHandle: `settlement-watch:${questionLine}` })
     });
@@ -719,6 +721,7 @@ describe("DEV-05 complete development deployment register", () => {
       endpoint: "http://127.0.0.1:9", model, maker: model
     });
     const runner = new WalkingSkeletonRunner(runnerPool, unreachable("maker:primary"), {
+      engine: NEW_GRADING_RUNNER,
       // The claim must cover the dev policy's own call deadlines and cooldown
       // holds, or CLAIM_BOUND_MISMATCH fires BEFORE the panel gate and this test
       // would pass while proving nothing (it did, on the first attempt).
@@ -836,7 +839,8 @@ describe("DEV-05 complete development deployment register", () => {
       effectiveRiskTier: "casual", tierSource: "ASKER",
       tierProvenanceRef: `asker-declaration:${questionLine}`, compositionBudgetTier: "low",
       depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(2), strangerSampleRate: 1,
-      envelopeBasis: fixtureStructuralCeiling(10, 2, 1),
+      // The new grading's receipt (a receipt without the engine member is set aside at the claim, before these gates).
+      envelopeBasis: { ...fixtureStructuralCeiling(10, 2, 1), ...newGradingReceiptMembers({ makers: 2, panelMemberAttempts: 1 }) },
       registerVersion: registerVersionToSafeLegacyNumber(seeded.registerVersion), batteryVersion: "s00",
       batteryRows: createInitialBatteryRows({ settlementWatchHandle: `settlement-watch:${questionLine}` })
     });
@@ -854,6 +858,7 @@ describe("DEV-05 complete development deployment register", () => {
       endpoint: "http://127.0.0.1:9", model, maker: model
     });
     const runner = new WalkingSkeletonRunner(runnerPool, gateway("maker:1"), {
+      engine: NEW_GRADING_RUNNER,
       workerId: "runner:t3c-f34", claimMs: 2_000_000, claimMarginMs: 1_000,
       judgeBound: policy.bounds.JUDGE,
       // The refs MATCH the discovered panel, so the probe decides.

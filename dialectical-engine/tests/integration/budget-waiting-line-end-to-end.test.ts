@@ -37,7 +37,7 @@ import { AskRoom } from "../../apps/api/src/ask-room.js";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
-import { NEW_GRADING_RUNNER, newGradingReceiptMembers } from "../support/newGradingSettings.js";
+import { NEW_GRADING_RUNNER, NEW_GRADING_RUN_SETTINGS, newGradingReceiptMembers } from "../support/newGradingSettings.js";
 import { comparingJudgeLettersShown, stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
 import { COMPARING_JUDGE_CONTRACT_ID, POINT_INVESTIGATION_CONTRACT_ID } from "@debateai/judgement";
 import {
@@ -475,7 +475,9 @@ function hostedApplication(input: Readonly<{ billing: boolean; dispatcher: Dispa
     }),
     room,
     waitingLine: room,
-    ...(billing === undefined ? {} : { billing })
+    ...(billing === undefined ? {} : { billing }),
+    // The settings rows those receipts are admitted on: the engine row in force and the length row beside it.
+    ...NEW_GRADING_RUN_SETTINGS
   };
   return new PostgresAskApplication(
     pools.runtime, input.dispatcher, settings, undefined, pools.contentProvision, askAdmissionPools(pools)

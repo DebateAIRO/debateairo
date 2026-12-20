@@ -283,6 +283,24 @@ describe("check-version over a real database (side-by-side §13, S14)", () => {
       codes: ["ENGINE_CONTRACT_HASH_UNSEALED", "SETTINGS_HASH_UNDECLARED:engineContractHash"] });
   });
 
+  it("(m) the older grading is retired: no engine row FAILs both halves ENGINE_ROW_REQUIRED; a switched-off row FAILs the API half only", async () => {
+    // As the sealed versions from before the new grading: neither the engine row nor the length row.
+    const absent = await publishFromSite({ drop: ["engineVersionPolicy", "lengthGuidancePolicy"] });
+    const without = await checkBoth(absent, "local");
+    expect(without.api).toMatchObject({ verdict: "FAIL", codes: ["ENGINE_ROW_REQUIRED"] });
+    expect(without.runner).toMatchObject({ verdict: "FAIL", codes: ["ENGINE_ROW_REQUIRED"] });
+    // Switched off: no debate is admitted on it, while a runner on it still finishes the debates admitted before the switch.
+    const engine = await siteRowValue("engineVersionPolicy") as Record<string, unknown>;
+    const off = await publishFromSite({ replace: { engineVersionPolicy: { ...engine, enabled: false } } });
+    const switchedOff = await checkBoth(off, "local");
+    expect(switchedOff.api).toMatchObject({ verdict: "FAIL", codes: ["ENGINE_ROW_REQUIRED"] });
+    expect(switchedOff.runner).toMatchObject({ verdict: "PASS", codes: [] });
+    // Control: written with enabled: true, it is in force and both halves pass.
+    const on = await publishFromSite({ replace: { engineVersionPolicy: { ...engine, enabled: true } } });
+    const switchedOn = await checkBoth(on, "local");
+    expect([switchedOn.api.codes, switchedOn.runner.codes]).toEqual([[], []]);
+  });
+
   it("(g) a synthesizer role ref this release does not declare: SETTINGS_NEEDS_ENV_CHANGE:ROLE_REF:<ref>, beside the loader's own refusal", async () => {
     const ref = "development:never-declared-cli";
     const current = await siteRowValue("synthesizerRoleRef") as Record<string, unknown>;

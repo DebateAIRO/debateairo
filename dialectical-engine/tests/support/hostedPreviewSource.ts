@@ -3,6 +3,8 @@ import type { Pool } from "pg";
 import {
   canonicalRegisterJson,
   createPostgresRegisterPublicationPort,
+  engineVersionPolicyStartValues,
+  lengthGuidancePolicyStartValues,
   loadBootstrapRegister,
   parseRegisterVersionText,
   registerVersionToSafeLegacyNumber,
@@ -48,7 +50,8 @@ export async function hostedPreviewSourceRows(
 /**
  * On a migrated test database: the live site's local shape imported as historical version 4 (kit v2's local rows and
  * the two base-owned staff rows; synthetic fixture setup only), then ONE hosted version published over it by kit v3,
- * exactly as the integration test of kit v3 does. Returns both version numbers.
+ * exactly as the integration test of kit v3 does. Like every live version since the new grading, version 4 carries the
+ * engine row and the length row it needs (the start values), which kit v3 carries over. Returns both version numbers.
  */
 export async function publishHostedPreviewVersion(
   pool: Pool,
@@ -59,7 +62,8 @@ export async function publishHostedPreviewVersion(
     .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
   await createPostgresRegisterPublicationPort(pool).importHistorical({
     registerVersion: parseRegisterVersionText("4"),
-    rows: [...await buildPreviewSourceRowsV2(bootstrap, TEST_PUBLISH_OBSERVATION), ...owned]
+    rows: [...await buildPreviewSourceRowsV2(bootstrap, TEST_PUBLISH_OBSERVATION, undefined, "on", null, null, null,
+      lengthGuidancePolicyStartValues(), engineVersionPolicyStartValues()), ...owned]
   });
   const base = await readSealedSnapshot(pool, "4");
   const snapshot = composePreviewSnapshotV3({

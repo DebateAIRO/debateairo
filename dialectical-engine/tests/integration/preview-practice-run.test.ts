@@ -17,6 +17,8 @@ import {
   canonicalRegisterJson,
   createPostgresRegisterPublicationPort,
   debateShapeStartStepStartValues,
+  engineVersionPolicyStartValues,
+  lengthGuidancePolicyStartValues,
   loadBootstrapRegister,
   parseDebateShapePolicy,
   parseRegisterVersionText
@@ -32,7 +34,7 @@ import type { TranscriptEngineGraph } from "../../tools/preview-practice/practic
 import { reproduceServedPropagation } from "../../tools/preview-practice/practice-rescore.js";
 import { PRACTICE_LANGUAGE_DRY_REWRITES, practiceLanguageDryReading } from "../../tools/preview-practice/practice-language.js";
 import { PRACTICE_LANGUAGE_CASES, PRACTICE_QUESTIONS } from "../../tools/preview-practice/practice-questions.js";
-import { startPreviewGateStubs, stubChatBody, stubMapContent, type GateOverride, type GateRecord, type GateRequest } from "../support/preview-gate-stubs.js";
+import { startPreviewGateStubs, stubChatBody, stubMapContent, stubPanelAssessment, stubReplyLanguage, type GateOverride, type GateRecord, type GateRequest } from "../support/preview-gate-stubs.js";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
@@ -45,6 +47,12 @@ const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const HAIKU = "claude-haiku-5-5";
 /** A formats progress line for one finished job: `<model> <lane> #<n>: <status> <ms>ms`. */
+/**
+ * What a gate has left today for a shaped premium debate on the new grading: its estimate (the map, the comparing judges, the
+ * investigations, the answer check) is above the stand-ins' default 9.5 (about 10.6 here), so these cases give the gate a
+ * roomier made-up day.
+ */
+const SHAPED_DAY = Object.freeze({ usd: "19.000000000", calls: 3800 });
 const FINISHED_JOB = /^\S+ [A-Z_]+ #\d+: [A-Z_]+ \d+ms$/u;
 const FIVE = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", MIMO, "Qwen/Qwen3.8-Flash", "claude-haiku-5-5"];
 const PACK = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
@@ -89,18 +97,21 @@ function mimoFirstPanelSlips(options: Readonly<{ patch: "PATCH" | "WHOLE" | "WHO
 
 let folder: string;
 let registerExportPath: string;
+/** The same register without the engine and length rows (as the sealed versions before the new grading): a debate is refused on it. */
+let rowlessExportPath: string;
 const closers: (() => Promise<void>)[] = [];
 
 /**
  * A register built the way the live preview's was (history v4, then the publish kit v2 on top), exported by the README's
- * SQL. `lineUp` (addition D23): the kit's plan `lineUp`, so version 5 carries the previewLineUpPolicy row.
+ * SQL. `lineUp` (addition D23): the kit's plan `lineUp`, so version 5 carries the previewLineUpPolicy row. As every live
+ * version does, version 5 carries the engine row and the length row it needs (the start values), unless `rowless`.
  */
-async function exportedRegister(lineUp: PreviewLineUp | null = null): Promise<string> {
+async function exportedRegister(lineUp: PreviewLineUp | null = null, rowless = false): Promise<string> {
   const scratch = await startTestDatabase();
   try {
     await migrate(scratch.pool);
-    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null, null, null,
-      lineUp)];
+    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null,
+      rowless ? null : lengthGuidancePolicyStartValues(), rowless ? null : engineVersionPolicyStartValues(), lineUp)];
     const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
       .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
     const base = [...source.filter((row) => !["consumerRecoveryPolicy", "publicationCheckPolicy", "taxAuthorities", "answerRoleRotationPolicy"]
@@ -143,9 +154,10 @@ function settingsText(options: Readonly<{ socketsOnly?: boolean }> = {}): string
   ].join("\n");
 }
 
-async function scenario(override?: (request: GateRequest) => GateOverride | null, delayMs?: (request: GateRequest) => number) {
+async function scenario(override?: (request: GateRequest) => GateOverride | null, delayMs?: (request: GateRequest) => number,
+  remainingToday?: Readonly<{ usd: string; calls: number }>) {
   const stubs = await startPreviewGateStubs({ storyDefaultShape: PACK.defaultShape, ...(override === undefined ? {} : { override }),
-    ...(delayMs === undefined ? {} : { delayMs }) });
+    ...(delayMs === undefined ? {} : { delayMs }), ...(remainingToday === undefined ? {} : { remainingToday }) });
   closers.push(stubs.close);
   const env = { PRACTICE_ACK: "spends-real-money", PRACTICE_DEEPINFRA_SOCKET: stubs.sockets.deepinfra,
     PRACTICE_ANTHROPIC_SOCKET: stubs.sockets.anthropic };
@@ -168,6 +180,8 @@ beforeAll(async () => {
   await writeFile(join(folder, "status.json"), JSON.stringify({ state: "active", unsent_streak: 0, today_unbilled_releases: 2, halts: 0 }));
   registerExportPath = join(folder, "register-export.json");
   await writeFile(registerExportPath, await exportedRegister());
+  rowlessExportPath = join(folder, "register-export-rowless.json");
+  await writeFile(rowlessExportPath, await exportedRegister(null, true));
 }, 600_000);
 afterEach(async () => { await Promise.all(closers.splice(0).map((close) => close())); });
 afterAll(async () => { if (folder !== undefined) await rm(folder, { recursive: true, force: true }); });
@@ -661,7 +675,18 @@ describe("preview practice: formats mode, models at once", () => {
 
 describe("preview practice: debate mode", () => {
   it("a clean script: all five admitted, a served answer, a READY story, no format failure: PASS (exit 0)", async () => {
-    const { stubs, env, common, quiet, out } = await scenario();
+    // On the new grading the panel's honest median sets each point's strength, and the stand-ins' default panel grade (every
+    // measure at its worst) would leave every point hidden as a low score, so no path would have a point to suggest from. Here
+    // each panel member grades as the point's author does (the stand-ins' judgement), so the points stand and the calls after
+    // the story (the chart and one suggestion per path) are really made.
+    const authorLikePanel = (request: GateRequest): GateOverride | null => {
+      if (request.kind !== "PANEL") return null;
+      const assessment = JSON.parse(stubPanelAssessment(stubReplyLanguage(stubChatBody(request.provider, request.body)))) as Record<string, Record<string, unknown>>;
+      return { content: JSON.stringify({ ...assessment, steelman: { ...assessment.steelman, fidelity: 0.72 },
+        critic: { ...assessment.critic, counterargumentStrength: 0.28 }, evidence: { quality: 0.72, relevance: 0.72 },
+        context: { ...assessment.context, fit: 0.72 }, fallacy: { ...assessment.fallacy, severity: 0.28 } }) };
+    };
+    const { stubs, env, common, quiet, out } = await scenario(authorLikePanel);
     const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--depth", "1"], env, quiet);
     const report = outcome.report as unknown as {
       verdict: string; reasons: string[]; admission: { admitted: boolean; panel: { modelId: string }[]; satOut: unknown[]; rotation: unknown };
@@ -800,7 +825,7 @@ describe("preview practice: debate mode", () => {
     expect(text).not.toContain("REDACTED");
     // R2 (E12): the whole graph, read from the throwaway database before it went.
     const graph = transcript.structure.engineGraph!;
-    expect(graph.engine).toBe(1);
+    expect(graph.engine).toBe(2);
     const served = new Set(Object.keys(graph.served.finalStrength));
     for (const node of transcript.structure.answer!.nodes!) expect(served.has(node.node_id)).toBe(true);
     expect(graph.nodes.length).toBeGreaterThanOrEqual(served.size);
@@ -885,7 +910,8 @@ describe("preview practice: debate mode", () => {
 
   it("debate shape (P2d Task 2): the command hands the ask settings to the debate, which refuses them on a register without a debate-shape row before any AI is asked (HARNESS_ERROR, exit 40)", async () => {
     const { stubs, env, common, quiet } = await scenario();
-    const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--answer-length", "short"], env, quiet);
+    // Neither the shape row nor the length row (which keeps the answer length on its own): the settings are refused.
+    const outcome = await runPractice(["debate", ...common, "--register-export", rowlessExportPath, "--answer-length", "short"], env, quiet);
     expect(outcome.exitCode).toBe(40);
     expect(outcome.report.reasons).toEqual(["HARNESS_ERROR:PRACTICE_SHAPE_SETTINGS_WITHOUT_ROW"]);
     expect(stubs.requests).toEqual([]);
@@ -979,7 +1005,7 @@ describe("preview practice: debate mode, the new debate shape (spec 2026-10-12 Â
 
   it("--shape-policy (the owners' start values): the map, the chosen answers argued, a served answer and a READY story handed what was also raised: PASS (exit 0)", async () => {
     const before = exportDigest();
-    const { stubs, env, common, quiet, out } = await scenario();
+    const { stubs, env, common, quiet, out } = await scenario(undefined, undefined, SHAPED_DAY);
     const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--depth", "1",
       "--shape-policy", SHAPE_POLICY_START, "--transcript"], env, quiet);
     const report = outcome.report as unknown as ShapeReport;
@@ -1030,7 +1056,7 @@ describe("preview practice: debate mode, the new debate shape (spec 2026-10-12 Â
     // version is the live one plus the debate-shape row the kit's own source build adds (controller ruling D-REGNEXT).
     const before = exportDigest();
     const logs: string[] = [];
-    const { stubs, env, common, quiet, out } = await scenario();
+    const { stubs, env, common, quiet, out } = await scenario(undefined, undefined, SHAPED_DAY);
     const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--register-next", "--depth", "1",
       "--shape-policy", SHAPE_POLICY_START, "--transcript"], env, { ...quiet, log: (line: string) => { logs.push(line); } });
     const report = outcome.report as unknown as ShapeReport;
@@ -1064,7 +1090,7 @@ describe("preview practice: debate mode, the new debate shape (spec 2026-10-12 Â
     // --debate-shape), and both hosted compositions read the row, its map hash and the question-language decider as the
     // two main.ts files do.
     const before = exportDigest();
-    const { stubs, env, common, quiet } = await scenario();
+    const { stubs, env, common, quiet } = await scenario(undefined, undefined, SHAPED_DAY);
     const hostedSettings = join(folder, `hosted-settings-${randomUUID()}.env`);
     await writeFile(hostedSettings, settingsText().replace("DEBATEAI_DEPLOYMENT_MODE=local", "DEBATEAI_DEPLOYMENT_MODE=hosted"));
     const args = common.map((arg) => arg.endsWith("settings.env") ? hostedSettings : arg);
@@ -1099,7 +1125,7 @@ describe("preview practice: debate mode, the new debate shape (spec 2026-10-12 Â
   const mixScript = (request: GateRequest): GateOverride | null =>
     request.kind === "QUESTION_LANGUAGE" ? { content: practiceLanguageDryReading(questionLineOf(request) ?? "") } : null;
   const offerDebate = async (choice: readonly string[]) => {
-    const { stubs, env, common, quiet, out } = await scenario(mixScript);
+    const { stubs, env, common, quiet, out } = await scenario(mixScript, undefined, SHAPED_DAY);
     const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--register-next", "--depth", "1",
       "--question", "lang-ro-en-mix", ...choice, "--shape-policy", SHAPE_POLICY_START, "--transcript"], env, quiet);
     const transcript = JSON.parse(readFileSync(join(out, "transcript.json"), "utf8")) as { run: { question: { id: string; text: string } } };
@@ -1130,15 +1156,16 @@ describe("preview practice: debate mode, the new debate shape (spec 2026-10-12 Â
     expect([...mapQuestions]).toEqual([MIX_CASE.questionLine]);
   }, 900_000);
 
-  it("no --shape-policy and a register without the row: today's shape, nothing new in the report, no map call", async () => {
+  it("no --shape-policy and a register without the shape row: today's shape, nothing new in the report, no map call", async () => {
     const { stubs, env, common, quiet, out } = await scenario();
     const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--depth", "1", "--transcript"], env, quiet);
     const report = outcome.report as unknown as ShapeReport;
     expect({ verdict: report.verdict, reasons: report.reasons }).toEqual({ verdict: "PASS", reasons: [] });
     expect("shape" in report).toBe(false);
     expect("language" in report).toBe(false);
-    // R1d (Task 22, PF-D8.11): every admitted debate's ask names the engine from its own receipt; no engine row: engine 1.
-    expect(report.ask).toEqual({ questionId: "ro", depth: 1, planTier: "premium", engine: { engine: 1 } });
+    // R1d (Task 22, PF-D8.11): every admitted debate's ask names the engine from its own receipt: the export carries the
+    // engine row, as every live version does, so engine 2.
+    expect(report.ask).toEqual({ questionId: "ro", depth: 1, planTier: "premium", engine: { engine: 2 } });
     expect(report.byModelAndSite.some((row) => row.site === "MAP")).toBe(false);
     expect(stubs.requests.some((request) => request.kind === "MAP")).toBe(false);
     // Without the row the ask builds, calls and reads nothing new (P2L): no fast language check either.
@@ -1146,8 +1173,8 @@ describe("preview practice: debate mode, the new debate shape (spec 2026-10-12 Â
     expect(storytellerAlsoRaised(stubs.requests)).toBe(0);
     const transcript = JSON.parse(readFileSync(join(out, "transcript.json"), "utf8")) as { run: { registerVersion: string }; structure: object };
     expect(transcript.run.registerVersion).toBe("5");
-    // R2 (E12): a served run always carries the engine graph.
-    expect(Object.keys(transcript.structure)).toEqual(["answer", "inspection", "story", "engineGraph"]);
+    // R2 (E12): a served run always carries the engine graph; on the new grading the comparing judges' votes too.
+    expect(Object.keys(transcript.structure)).toEqual(["answer", "inspection", "story", "engineGraph", "judgeVotes"]);
   }, 600_000);
 
   it("refuses a malformed --shape-policy before anything starts: HARNESS_ERROR (exit 40), no gate touched", async () => {
@@ -1188,7 +1215,8 @@ describe("preview practice: debate mode, the new debate shape (spec 2026-10-12 Â
     expect(exportDigest()).toBe(before);
     expect(report.register).toMatchObject({ registerVersion: "6", importedRegisterVersion: "5" });
     expect(report.shape).toBeUndefined();
-    expect(report.length).toMatchObject({ source: "FLAG", registerVersion: "6", row: "ADDED",
+    // The export carries the length row already (as every live version), so the flag's row replaces it.
+    expect(report.length).toMatchObject({ source: "FLAG", registerVersion: "6", row: "REPLACED",
       frozen: { plan: "premium", answerLength: "standard", steps: { answer_writer: 350, pros_cons: 250 } } });
     const writerRows = (report.lengthByModelAndStep ?? []).filter((row) => row.step === "answer_writer");
     expect(writerRows.length).toBeGreaterThan(0);
@@ -1218,7 +1246,8 @@ describe("preview practice: debate mode, the new debate shape (spec 2026-10-12 Â
     const report = outcome.report as unknown as LengthReport;
     expect(report.length?.frozen).toMatchObject({ answerLength: "detailed", steps: { answer_writer: 1000 } });
     const refused = await scenario();
-    const without = await runPractice(["debate", ...refused.common, "--register-export", registerExportPath, "--depth", "1",
+    // Neither row: the settings of the sealed versions before the new grading.
+    const without = await runPractice(["debate", ...refused.common, "--register-export", rowlessExportPath, "--depth", "1",
       "--answer-length", "detailed"], refused.env, refused.quiet);
     expect(without.report.reasons).toEqual(["HARNESS_ERROR:PRACTICE_SHAPE_SETTINGS_WITHOUT_ROW"]);
     expect(refused.stubs.requests).toEqual([]);
@@ -1372,7 +1401,7 @@ describe("engine 2's story (R1d)", () => {
   it("--engine-policy without any length row: PRACTICE_ENGINE_REQUIRES_LENGTH_POLICY before the database starts (HARNESS_ERROR, exit 40)", async () => {
     const { stubs, env, common, quiet } = await scenario();
     const lines: string[] = [];
-    const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--depth", "1",
+    const outcome = await runPractice(["debate", ...common, "--register-export", rowlessExportPath, "--depth", "1",
       "--engine-policy", ENGINE_POLICY_START], env, { ...quiet, log: (line: string) => { lines.push(line); } });
     expect(outcome.exitCode).toBe(40);
     expect(outcome.report.reasons).toEqual(["HARNESS_ERROR:PRACTICE_ENGINE_REQUIRES_LENGTH_POLICY"]);
@@ -1384,7 +1413,8 @@ describe("engine 2's story (R1d)", () => {
   it("R1d-1 --register-next --length-policy --engine-policy: storyteller v4 and checker v4 with their targets, no shape asked, the pack default stored, ask.engine 2: PASS (exit 0)", async () => {
     const { stubs, env, common, quiet, out } = await scenario();
     const lines: string[] = [];
-    const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--register-next", "--depth", "1",
+    // On a base without the two rows (the sealed versions before the new grading), so the code's next version adds them.
+    const outcome = await runPractice(["debate", ...common, "--register-export", rowlessExportPath, "--register-next", "--depth", "1",
       "--length-policy", LENGTH_POLICY_START, "--engine-policy", ENGINE_POLICY_START, "--transcript"], env,
     { ...quiet, log: (line: string) => { lines.push(line); } });
     const report = outcome.report as unknown as EngineReport;
@@ -1425,49 +1455,27 @@ describe("engine 2's story (R1d)", () => {
     expect(report.storyLengthByField!.find((row) => row.field === "long")?.guidedWords).toBeNull();
     expect(stubs.requests.filter((request) => request.kind === "UNKNOWN")).toEqual([]);
     // R2 B11 carry (B12): a real engine-2 practice debate's report carries the comparing judges' block, read from the
-    // throwaway database (its reader swallows a failure into a progress line and leaves the block out), with today's
-    // ladder from the receipt's engine1Ladder record. The stand-in judges answered, in the question's language.
+    // throwaway database (its reader swallows a failure into a progress line and leaves the block out). The older
+    // ladder is no longer worked out beside the judges' label, so the receipt has no engine1Ladder record and the report
+    // says "not recorded" for it. The stand-in judges answered, in the question's language.
     expect(stubs.requests.filter((request) => request.kind === "VERDICT_JUDGE").length).toBeGreaterThan(0);
     expect(stubs.requests.filter((request) => request.kind === "VERDICT_JUDGE").every((request) => request.answer === "OK")).toBe(true);
     expect(lines.filter((line) => line.includes("could not be read"))).toEqual([]);
     expect(report.judgeVotes?.length).toBeGreaterThan(0);
     expect(report.judgeVotes!.every((vote) => vote.letter === "A")).toBe(true);
-    expect(report.labels).toMatchObject({ trigger: expect.stringMatching(/^JUDGES_/u),
-      engine1LadderLabel: expect.stringMatching(/^(SUPPORTED|CONTESTED|UNSUPPORTED)$/u) });
+    expect(report.labels).toMatchObject({ trigger: expect.stringMatching(/^JUDGES_/u), engine1LadderLabel: null });
     expect(readFileSync(join(out, "report.md"), "utf8")).toContain("Comparing judges (engine 2: the label comes from their votes;");
   }, 900_000);
 
-  it("R1d-2 --length-policy alone: the story stays v3 with no length field, the other calls are told their lengths, ask.engine 1: PASS (exit 0)", async () => {
-    const { stubs, env, common, quiet, out } = await scenario();
-    const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--depth", "1",
-      "--length-policy", LENGTH_POLICY_START], env, quiet);
-    const report = outcome.report as unknown as EngineReport;
-    expect({ verdict: report.verdict, reasons: report.reasons }).toEqual({ verdict: "PASS", reasons: [] });
-    expect(outcome.exitCode).toBe(0);
-    expect(report.ask.engine).toEqual({ engine: 1 });
-    expectStoryV3(stubs.requests);
-    // LG-C's own calls are lengthed with the length row (decision 1 changes only the story).
-    const others = stubs.requests.filter((request) => request.answer === "OK"
-      && !["PROBE", "STORYTELLER", "STORY_CHECKER", "UNKNOWN"].includes(request.kind));
-    expect(others.some((request) => framedOf(request).fields.some((field) => field.name === "length" || field.name === "answer_length"))).toBe(true);
-    // The story was told without targets: the table shows its words with none.
-    expect(report.storyLengthByField!.length).toBeGreaterThan(0);
-    expect(report.storyLengthByField!.every((row) => row.guidedWords === null)).toBe(true);
-    expect(report.storyRounds!.every((row) => row.misleading === null)).toBe(true);
-    expectStoryBlocks(report, out, 1);
-    expect(report.storyBackups).toEqual([]);
-    expect(report.storyReadyRate).toEqual({ ready: 1, readyWithReservation: 0, failed: 0 });
-  }, 900_000);
-
-  it("R1d-3 neither row, the answer writer and the storyteller pinned: today's v3 story, ask.engine 1, both pins held: PASS (exit 0)", async () => {
+  it("R1d-3 the export's own rows, the answer writer and the storyteller pinned: both pins held: PASS (exit 0)", async () => {
     const { stubs, env, common, quiet, out } = await scenario();
     const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--depth", "1",
       "--answer-writer-model", HAIKU, "--storyteller-model", MIMO], env, quiet);
     const report = outcome.report as unknown as EngineReport;
     expect({ verdict: report.verdict, reasons: report.reasons }).toEqual({ verdict: "PASS", reasons: [] });
     expect(outcome.exitCode).toBe(0);
-    expect(report.ask.engine).toEqual({ engine: 1 });
-    expectStoryV3(stubs.requests);
+    // The export carries the engine row, as every live version does: engine 2 (its story is v4, R1d-1's subject).
+    expect(report.ask.engine).toEqual({ engine: 2 });
     expect(report.writerPins).toEqual({
       // Ruling A1 (Task 21 review): held = the pinned model SERVED the step (the answered final-writer calls; the stored story).
       answerWriter: { pinnedModel: HAIKU, wroteModel: HAIKU, servedBy: [HAIKU], held: true },
@@ -1478,9 +1486,8 @@ describe("engine 2's story (R1d)", () => {
       .toEqual(new Set([HAIKU]));
     expect(report.storyBackups).toEqual([]);
     expect(report.storyReadyRate).toEqual({ ready: 1, readyWithReservation: 0, failed: 0 });
-    expectStoryBlocks(report, out, 1, [MIMO]);
-    expect(report.storyRounds!.every((row) => row.model === MIMO && row.misleading === null)).toBe(true);
-    expect(report.storyLengthByField!.every((row) => row.guidedWords === null)).toBe(true);
+    expectStoryBlocks(report, out, 2, [MIMO]);
+    expect(report.storyRounds!.every((row) => row.model === MIMO)).toBe(true);
     expect(readFileSync(join(out, "report.md"), "utf8")).toContain(`- storyteller: pinned ${MIMO}, wrote ${MIMO}, served by ${MIMO}, held: yes`);
   }, 900_000);
 

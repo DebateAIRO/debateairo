@@ -121,8 +121,9 @@ describe("admission mints shape receipt v2", () => {
     expect(v2.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", shape: { plan: "free", paths: 3, paths_source: "MENU",
       graders: 1, gap_rounds: 0, nodes: 12, path_outcome_sites: 6 }, engine: { sites: { answer_check: 0 } } });
     expect("web" in v2.envelopeBasis).toBe(false);
-    const plain = await evaluateAskAdmission(settings({}), normaliseAskForDebateShape(ASK, POLICY_ON, "free"), null, undefined, "free", MENU_3);
-    expect(plain.envelopeBasis.max_model_attempts).toBe(174);
+    // The same ask on a version without the engine row is refused: the older grading is retired, so no receipt is minted.
+    await expect(evaluateAskAdmission(settings({}), normaliseAskForDebateShape(ASK, POLICY_ON, "free"), null, undefined, "free", MENU_3))
+      .rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
   });
 
   it("the shared reader and the role split read the v2 receipt on its own terms", async () => {
@@ -140,12 +141,13 @@ describe("admission mints shape receipt v2", () => {
 
   it("no start (the switch absent or off): today's receipt, even with the switch on; one maker with a start: today's too", async () => {
     const seen: Seen[] = [];
-    const today = await evaluateAskAdmission(settings({ seen }), normaliseAskForDebateShape(ASK, POLICY_ON, "free"), null, undefined, "free");
+    const today = await evaluateAskAdmission(settings({ engine: true, seen }), freeAsk, null, undefined, "free");
     expect(seen).toEqual([{ shape: expect.objectContaining({ plan: "free", answers: 2 }), shapeV2: null, web: null }]);
-    expect(today.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v1", max_model_attempts: 160 });
+    // Today's shape receipt (v1), on the new grading: its map opens the debate, so the engine's answer check is a site.
+    expect(today.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v1", engine: { sites: { answer_check: 1 } } });
     expect(admittedShapeV2Of(today.envelopeBasis)).toBeNull();
     expect(admittedShapeOf(today.envelopeBasis)).toMatchObject({ shape: { answers: 2 } });
-    const oneMaker = await evaluateAskAdmission(settings({ panel: ONE_MAKER }), normaliseAskForDebateShape(ASK, POLICY_ON, "free"),
+    const oneMaker = await evaluateAskAdmission(settings({ engine: true, panel: ONE_MAKER }), freeAsk,
       null, undefined, "free", MENU_3);
     expect(oneMaker.envelopeBasis.formula_version).toBe("DR-184-v4");
     expect(admittedShapeV2Of(oneMaker.envelopeBasis)).toBeNull();

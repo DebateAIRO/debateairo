@@ -15,7 +15,7 @@ import {
   OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, type AdmittedRun, type PreviewGates, type PreviewRunnerMoney,
   type previewDebateHarness
 } from "./preview-debate-harness.js";
-import { NEW_GRADING_RUNNER, OLDER_GRADING, newGradingReceipt, type OlderGrading } from "./newGradingSettings.js";
+import { NEW_GRADING_RUNNER, newGradingReceipt } from "./newGradingSettings.js";
 import { stubChatBody, type GateOverride, type GateRecord, type GateRequest } from "./preview-gate-stubs.js";
 import { scriptedAnswers } from "./scripted-answers.js";
 
@@ -197,12 +197,11 @@ export function scriptedShapeAnswers(question: string, options: ShapeScriptOptio
       // run in six, so the root-0 cases depended on the random question.)
       const node = digestOf(JSON.stringify(readFramedMaterial(wirePacket(chat)).fields));
       if (!spreadLow.has(node)) spreadLow.set(node, request.model);
-      // Every measure of the grade is set, not the fidelity alone. The older grading's test composition reads only the
-      // fidelity; the new grading's grade is the mean of seven measures (the fidelity one of them, and capped at 0.5 below
-      // a fidelity of 0.5), and the stand-in's other measures come from a digest of the request, so with the fidelity alone
-      // a node's spread fell between about 0.10 and 0.31 and only sometimes reached the 0.25 that opens the extension.
-      // Here the low grade is about 0.16 and the high one about 0.99, so every node with two graders is a close call on
-      // either grading.
+      // Every measure of the grade is set, not the fidelity alone. The grade is the mean of seven measures (the fidelity one
+      // of them, and capped at 0.5 below a fidelity of 0.5), and the stand-in's other measures come from a digest of the
+      // request, so with the fidelity alone a node's spread fell between about 0.10 and 0.31 and only sometimes reached the
+      // 0.25 that opens the extension. Here the low grade is about 0.16 and the high one about 0.99, so every node with two
+      // graders is a close call.
       const low = spreadLow.get(node) === request.model;
       const parsed = JSON.parse(answer.content) as Record<string, Record<string, unknown>>;
       return { content: JSON.stringify({ ...parsed,
@@ -230,17 +229,8 @@ export type ShapeDebateOptions = Readonly<{
   before?: (request: GateRequest, chat: string) => GateOverride | null;
   /** Plan Task 15 (T12-R0): a hosted runner's money seam and prices. */
   money?: PreviewRunnerMoney;
-  /**
-   * The length row's numbers frozen on the receipt. Absent: on the new grading, the start values at the run's plan and
-   * answer length; on the older grading, no length member.
-   */
+  /** The length row's numbers frozen on the receipt. Absent: the start values at the run's plan and answer length. */
   length?: LengthGuidance;
-  /**
-   * The grading. Absent or true: the new grading (with the length row it needs), the runner booted with the engine seal.
-   * OLDER_GRADING: the older grading, a receipt with no engine member on a runner without engine settings, for the tests
-   * that are about that grading.
-   */
-  engine?: true | OlderGrading;
 }>;
 /** One captured framed packet: its system message and its fenced material fields (P2L Task 17). */
 export type ShapePrompt = Readonly<{ system: string; fields: readonly FramedMaterialField[] }>;
@@ -293,25 +283,21 @@ export function framedPromptsOf(requests: readonly GateRecord[]): readonly Shape
  * One shaped debate, end to end: admitted with the sizes P2a would freeze on its receipt (`shapeForTest`, the four-member
  * panel), argued against the scripted gates (`scriptedShapeAnswers`) by a runner booted with the shape settings (the
  * map hash of this code), to a completed answer. Defaults: label "shape", plan "free", the standard settings, depth 1,
- * the owner's concurrency row (`concurrency: false` is the one-call-at-a-time lane), the new grading (`engine: OLDER_GRADING`
- * is the older one).
+ * the owner's concurrency row (`concurrency: false` is the one-call-at-a-time lane), on the new grading (the receipt's engine
+ * member, with the length row it needs) with the runner booted with the engine seal.
  */
 export async function runShapeDebate(harness: ShapeDebateHarness, options: ShapeDebateOptions = {}): Promise<ShapeDebateRun> {
   const settings: DebateShapeSettings = options.settings ?? { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" };
   const depth = options.depth ?? 1;
   const shape = shapeForTest({ plan: options.plan ?? "free", makers: PANEL_REFS.length, settings });
   // The new grading needs the length row; a given `length` wins.
-  const newGrading = options.engine !== OLDER_GRADING;
-  const start = newGrading
-    ? newGradingReceipt({ makers: PANEL_REFS.length, mapOpening: true, plan: options.plan ?? "free", answerLength: settings.answerLength }) : null;
-  const length = options.length ?? start?.length;
-  const engine = start?.engine ?? OLDER_GRADING;
+  const start = newGradingReceipt({ makers: PANEL_REFS.length, mapOpening: true, plan: options.plan ?? "free", answerLength: settings.answerLength });
   const debate = await harness.admittedRun(options.label ?? "shape", {
     panelRefs: PANEL_REFS, depth, shape, settings,
     ...(options.language === undefined ? {} : { language: options.language }),
     ...(options.question === undefined ? {} : { question: options.question }),
-    ...(length === undefined ? {} : { length }),
-    engine
+    length: options.length ?? start.length,
+    engine: start.engine
   });
   const scripted = scriptedShapeAnswers(debate.question, options.script ?? {});
   const before = options.before;
@@ -323,7 +309,7 @@ export async function runShapeDebate(harness: ShapeDebateHarness, options: Shape
     ...(options.stoppingPolicy === undefined ? {} : { stoppingPolicy: options.stoppingPolicy }),
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.money === undefined ? {} : { money: options.money }),
-    engine: newGrading ? NEW_GRADING_RUNNER : OLDER_GRADING
+    engine: NEW_GRADING_RUNNER
   });
   const result = await harness.completedRun(composed, debate, gates);
   return { debate, gates, shape, result, calls: await harness.modelCalls(debate.runId), prompts: framedPromptsOf(gates.requests) };

@@ -34,6 +34,9 @@ import {
 } from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
 import { normaliseAskForDebateShape } from "../../apps/api/src/debate-shape-ask.js";
+import { engineForAsk } from "../../apps/api/src/engine-ask.js";
+import { lengthGuidanceForAsk } from "../../apps/api/src/length-guidance-ask.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 import { readDebateShapeRunnerSettings } from "../../apps/runner/src/debate-shape-boot.js";
 import { wirePacket } from "../support/framed-packet.js";
 import {
@@ -249,13 +252,16 @@ describe("a run admitted without a shape is today's run (spec §3.1, plan Task 1
       const settings: RunCreationSettings = {
         strangerSampleRate: 0, releaseKey: testReleaseKey(version), registerVersion: version, batteryVersion: "task-16", settlementWatchHandle: "task-16",
         resolveDiscoveredPanel: async () => panel,
-        resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape }) => computeStructuralCeilingBasis({
-          ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned, ...(shape === null ? {} : { shape })
+        resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, length, engine }) => computeStructuralCeilingBasis({
+          ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned, ...(shape === null ? {} : { shape }),
+          ...(length === null ? {} : { length }), ...(engine === null ? {} : { engine })
         }),
         resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
+        // Every version admits on the engine row in force with its length row; only the shape row differs between them.
+        ...NEW_GRADING_RUN_SETTINGS,
         ...(inForce === null ? {} : { debateShapePolicy: inForce })
       };
-      const normalised = normaliseAskForDebateShape(ask, inForce, "premium");
+      const normalised = normaliseAskForDebateShape(ask, inForce, "premium", NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy);
       const admission = await evaluateAskAdmission(settings, normalised);
       return { inForce, depthParams: JSON.stringify(normalised.depth_params), basis: JSON.stringify(admission.envelopeBasis) };
     };
@@ -266,11 +272,15 @@ describe("a run admitted without a shape is today's run (spec §3.1, plan Task 1
 
     expect(absent.inForce).toBeNull();
     expect(disabled.inForce).toBeNull();
-    expect(absent.depthParams).toBe('{"depth":2}');
+    // The length row keeps the answer length; the shape settings are dropped without the shape row in force.
+    expect(absent.depthParams).toBe('{"depth":2,"answerLength":"short"}');
     expect(shapeKeys(JSON.parse(absent.basis))).toEqual([]);
-    // Today's receipt, byte for byte: the same structural formula with no shape, for the same panel.
+    // The receipt without a shape, byte for byte: the same structural formula with the length and engine members the API
+    // resolves for this panel, and no shape.
+    const length = lengthGuidanceForAsk(NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, JSON.parse(absent.depthParams) as never, "premium");
     expect(absent.basis).toBe(JSON.stringify(computeStructuralCeilingBasis({
-      ...CEILING_TERMS, panelSize: panel.length, depth: 2, backupSequencesProvisioned: 0
+      ...CEILING_TERMS, panelSize: panel.length, depth: 2, backupSequencesProvisioned: 0, length: length!,
+      engine: engineForAsk({ policy: NEW_GRADING_RUN_SETTINGS.engineVersionPolicy, length, makers: panel.length, mapOpening: false })
     })));
     expect(JSON.parse(absent.basis)).toMatchObject({ formula_version: "DR-184-v4" });
     expect(disabled).toEqual(absent);

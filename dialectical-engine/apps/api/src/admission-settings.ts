@@ -11,6 +11,7 @@ import {
   costEnvelopeCeilings,
   debateShapeInForce,
   engineInForce,
+  engineRowInForce,
   lengthGuidedFirstCallCeiling,
   readAnswerRoleRotationPolicy,
   readCallTokenCeilings,
@@ -436,10 +437,13 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
   const debateShapeInForcePolicy = debateShapeInForce(debateShapePolicy);
   // Length guidance (spec 2026-10-15 §3.1): the optional row; absent = today's asks byte for byte, malformed = refused.
   const lengthGuidancePolicy = await run("length-guidance-policy", () => readers.readLengthGuidancePolicy(pool, version));
-  // Engine redesign (R1d): the optional engine row; absent or `enabled: false` = engine 1; malformed = refused; in force
-  // without the length row = refused (ENGINE_REQUIRES_LENGTH_POLICY).
+  // Engine redesign (R1d): the engine row; malformed = refused; absent or `enabled: false` = refused too
+  // (ENGINE_ROW_REQUIRED): the older grading is retired, so no debate is admitted on such a version. As the site version
+  // that refuses the API's start; as another version it is UNSUPPORTED. In force without the length row = refused
+  // (ENGINE_REQUIRES_LENGTH_POLICY).
   const engineVersionPolicy = await run("engine-version-policy", () => readers.readEngineVersionPolicy(pool, version));
   const engineInForcePolicy = engineInForce(engineVersionPolicy);
+  await run("engine-row-required", () => engineRowInForce(engineVersionPolicy));
   await run("engine-requires-length-policy", () => assertEngineHasLengthPolicy(engineInForcePolicy, lengthGuidancePolicy));
   // Question language (spec 2026-10-13): only with the debate shape row in force (row absent, or `enabled: false`: no
   // row read, no eld load). A malformed row, an owner text carrying a frame token, or an unreviewed model refuses.

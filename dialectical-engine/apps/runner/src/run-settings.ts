@@ -467,9 +467,9 @@ export async function loadRunnerVersionSettings(pool: Pool, version: number, sit
    */
   const debateShape = await readDebateShapeRunnerSettings(pool, version);
   /**
-   * Engine redesign (spec 2026-10-15 §3.3; INTERFACE §1.5, §2.3): the optional engineVersionPolicy row (absent = engine 1,
-   * today's runner byte for byte, and neither the length row nor the seal is read; malformed = boot refused,
-   * ENGINE_VERSION_POLICY_INVALID) and, only with it (enabled or not), the length row's presence and the sealed
+   * Engine redesign (spec 2026-10-15 §3.3; INTERFACE §1.5, §2.3): the engineVersionPolicy row (absent = refused,
+   * ENGINE_ROW_REQUIRED: the site version's refusal refuses the boot, another version's makes it unsupported; malformed =
+   * refused, ENGINE_VERSION_POLICY_INVALID) and, with it (enabled or not), the length row's presence and the sealed
    * engineContractHash (ENGINE_REQUIRES_LENGTH_POLICY / ENGINE_CONTRACT_HASH_UNSEALED / ENGINE_CONTRACT_HASH_MISMATCH).
    * A run's engine is read from its own receipt, never from this row.
    */

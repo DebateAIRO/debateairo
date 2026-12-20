@@ -209,6 +209,7 @@ describe("POST /v1/runs/{id}/continue on a FAILED debate (Task 57f)", () => {
       failedRunContinue: {
         store: {
           readContinue: async (ownerRef: string, runId: string) => ownerRef === OWNER.authenticated.ownerRef && runId === FAILED_RUN ? current : null,
+          readGradedOlderWay: async () => false,
           reopen
         },
         room: { continueHasRoom: async () => options.room ?? true }

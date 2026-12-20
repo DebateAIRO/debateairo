@@ -2601,7 +2601,7 @@ export function askRefusalPublicMessage(code: string, message: string): string {
  * (the serve reserve, the serve leg's attempts, a size against the panel). They describe the engine's receipt, not
  * the ask the caller sent, so the caller is told the code and the operator's log keeps the message. Engine redesign R1d
  * (Task 6 review 2): the engine row in force without the length row names engine words (owner rule: no internals in
- * user-facing text), so it is told by its code too.
+ * user-facing text), so it is told by its code too, and so is an ask with no engine row in force (ENGINE_ROW_REQUIRED).
  */
 const ASK_REFUSALS_WITH_OPERATOR_FIGURES: ReadonlySet<string> = new Set([
   "DAILY_COST_ENVELOPE_REACHED",
@@ -2609,6 +2609,7 @@ const ASK_REFUSALS_WITH_OPERATOR_FIGURES: ReadonlySet<string> = new Set([
   "STRUCTURAL_CEILING_SHAPE_INVALID",
   "STRUCTURAL_CEILING_ENGINE_INVALID",
   "ENGINE_REQUIRES_LENGTH_POLICY",
+  "ENGINE_ROW_REQUIRED",
   ASK_MODEL_ASSIGNMENT_INVALID
 ]);
 
@@ -8121,8 +8122,8 @@ async function admitWithScorecard(input: Readonly<{
         shape,
         shapeV2,
         length,
-        // Engine redesign (R1d; INTERFACE §1.4): engine 2's settings for this panel's makers, frozen on the receipt; null
-        // without the row in force (engine 1, today's receipt). The answer check is a site only when the map opens the debate.
+        // Engine redesign (R1d; INTERFACE §1.4): engine 2's settings for this panel's makers, frozen on the receipt; without
+        // the row in force the ask is refused (`engineForAsk`). The answer check is a site only when the map opens the debate.
         engine,
         web: webOfAsk(settings, ask, shape, shapeV2, engine)
       });

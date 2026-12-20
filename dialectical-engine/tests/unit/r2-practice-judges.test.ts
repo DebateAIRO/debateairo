@@ -9,7 +9,6 @@ import {
   computeStructuralCeilingBasis, engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues,
   resolveLengthGuidance
 } from "@debateai/register";
-import { engine1LadderOf } from "../../apps/runner/src/index.js";
 import {
   PRACTICE_JUDGE_ROOTS_SQL, PRACTICE_JUDGE_VOTES_SQL, PRACTICE_JUDGE_WINDOW_SQL, PRACTICE_JUDGES_RECEIPT_SQL,
   practiceConditionalWinner, practiceJudgesBlocks, practiceJudgesLines, readPracticeJudges, type PracticeJudgesFacts
@@ -26,7 +25,6 @@ const LENGTH = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues()
 const ENGINE_BASIS = computeStructuralCeilingBasis({ ...TERMS, panelSize: 4, depth: 1, length: LENGTH,
   engine: engineSettingsOf(engineVersionPolicyStartValues(), { makers: 4, mapOpening: false }) });
 const TODAY_BASIS = computeStructuralCeilingBasis({ ...TERMS, panelSize: 4, depth: 1 });
-const CONTROLS = Object.freeze({ gamma: 0.05, highCut: 0.7, lowCut: 0.35, disagreementThreshold: 0.25 });
 /** The served answer's root (letter B, the plan's second place). */
 const SERVED = "00000000-0000-4000-8000-000000000001";
 const OTHER = "00000000-0000-4000-8000-000000000002";
@@ -250,23 +248,5 @@ describe("R2 B11: the investigator's and the judges' refused replies re-check wi
     const refused = recheckReply(pointInvestigationCallSiteKey(2), JSON.stringify({ ...investigatorReply, outcome: "maybe" }));
     expect(refused.issues.length).toBeGreaterThan(0);
     expect(refused.issues).not.toContain("UNMAPPED");
-  });
-});
-
-describe("R2 B11: today's ladder over the same final strengths (runner, record only)", () => {
-  const root = (nodeId: string, panelDispersion: number | null) => Object.freeze({ nodeId, panelDispersion });
-  it("labels the strength leader exactly as engine 1 would", () => {
-    // Leader 0.8, runner-up 0.5, a low dispersion: rung 3.
-    expect(engine1LadderOf([root("a", 0.1), root("b", 0.1)], [{ nodeId: "a", strength: 0.8 }, { nodeId: "b", strength: 0.5 }], CONTROLS))
-      .toEqual({ label: "SUPPORTED", rung: 3, trigger: "AT_OR_ABOVE_HIGH_CUT" });
-    // A tie: margin 0 is within gamma (rung 2).
-    expect(engine1LadderOf([root("a", 0.1), root("b", 0.1)], [{ nodeId: "a", strength: 0.6 }, { nodeId: "b", strength: 0.6 }], CONTROLS))
-      .toEqual({ label: "CONTESTED", rung: 2, trigger: "MARGIN_WITHIN_GAMMA" });
-    // One root: no margin (rung 0); the leader's missing dispersion is ABSENT, never a number.
-    expect(engine1LadderOf([root("a", null)], [{ nodeId: "a", strength: 0.9 }], CONTROLS))
-      .toEqual({ label: "CONTESTED", rung: 0, trigger: "BASIS_INCOMPLETE" });
-    // Below the low cut.
-    expect(engine1LadderOf([root("a", 0.1), root("b", 0.1)], [{ nodeId: "a", strength: 0.3 }, { nodeId: "b", strength: 0.1 }], CONTROLS))
-      .toEqual({ label: "UNSUPPORTED", rung: 1, trigger: "BELOW_LOW_CUT" });
   });
 });
