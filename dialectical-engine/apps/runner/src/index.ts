@@ -44,22 +44,18 @@ import {
   NodeReviewContentRefusedError,
   insertPreparedNodeReview,
   translateNodeReviewFailure,
-  applyCorrelatedErrorDiscount,
   applyDeclaredDisagreement,
   bindWayOfKnowingDowngrade,
   createUnmeasuredDisagreement,
-  measureDispersion,
   parseStructuredArtifact,
   reduceAssessment,
   parsedStructuredRepairs,
   runJudgePanel,
-  selectReducedJudgement,
   judgeLegLengthStep,
   JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
   type ClaimType,
   type CompositionMapRegisterRow,
   type JudgeAssessment,
-  type JudgeFamily,
   type JudgeLeg,
   type JudgementSelectionRule,
   type HonestSelectionRule,
@@ -2526,7 +2522,11 @@ export function createPostgresReviewCatchUpDependencies(input: {
   readonly propagationContractHash: string;
   readonly propagationNumberKind: string;
   readonly propagationProducer: string;
-  readonly judgementSelectionRule: Readonly<Record<string, unknown>>;
+  /**
+   * Not read: the catch-up records the run's own judgement-selection rule, read from its previous propagation version
+   * (`engineCatchUpSelectionRule`). Kept in the type while a caller still hands it over (the acceptance catch-up).
+   */
+  readonly judgementSelectionRule?: Readonly<Record<string, unknown>>;
   readonly compositionBudget: CompositionBudgetResolution;
 }): ReviewCatchUpDependencies {
   const judgements = new JudgementRepository(input.pool);
@@ -2603,9 +2603,11 @@ export function createPostgresReviewCatchUpDependencies(input: {
       const reviewedNodeIds = await judgements.readReviewedNodeIds(runId);
       // Engine 2 (spec §4.2a; INTERFACE §7.2): the catch-up scores the graph with the link rules, as the run did; the
       // own-reply links are read from the graph (the save sites' record died with the run), and the investigations
-      // from their record (A14).
+      // from their record (A14). A run whose receipt has no engine member was graded the older way, which this release
+      // no longer computes: it is refused, typed, before anything is read or written.
       const engine = engineOfRun(await budget.readPinnedBasis(runId));
-      const linked = engine.engine !== 2 ? null : engineLinkedGraph({
+      if (engine.engine !== 2) throw new TypedDomainError("ENGINE_ONE_RETIRED", "This run's receipt has no engine member");
+      const linked = engineLinkedGraph({
         engine, snapshot: fullSnapshot, reviewedNodeIds,
         disputedNodeIds: await judgements.readDisputedNodeIds(runId),
         cannotAssessNodeIds: await judgements.readCannotAssessNodeIds(runId),
@@ -2615,14 +2617,12 @@ export function createPostgresReviewCatchUpDependencies(input: {
         investigated: new Map((await new PointInvestigationRepository(input.pool).readPointInvestigationResultsForRun(runId))
           .flatMap(investigatedStatusEntry))
       });
-      const standing = projectJudgedStanding(linked === null ? fullSnapshot : linked.snapshot,
-        linked === null ? reviewedNodeIds : linked.reviewedNodeIds);
+      const standing = projectJudgedStanding(linked.snapshot, linked.reviewedNodeIds);
       const propagation = evaluate(standing.snapshot);
       // Engine 2 (OVERVIEW §4 item 1): this version keeps the run's own judgement-selection rule, read from the previous
-      // propagation version before this one is written; engine 1 records the boot rule, byte for byte, and reads nothing.
+      // propagation version before this one is written.
       const catchUpSelectionRule = engineCatchUpSelectionRule({
-        engine, bootRule: input.judgementSelectionRule,
-        previousRule: engine.engine === 2 ? await ledger.readLatestJudgementSelectionRule(runId) : null
+        previousRule: await ledger.readLatestJudgementSelectionRule(runId)
       });
       const lineage = await judgements.readJudgementLineage(runId);
       const propagationRunId = await ledger.recordPropagation({
@@ -2662,7 +2662,7 @@ export function createPostgresReviewCatchUpDependencies(input: {
       const preservedRecords: PreservedConditionMarkRecord[] = source.answer.condition_mark_records
         .filter((record) => record.mark !== "HIDDEN-UNJUDGEABLE" && record.mark !== "DERIVED-STANDING-UNREVIEWED"
           // Engine 2: the reduced-weight records are rebuilt below from this propagation's own reading.
-          && (linked === null || record.mark !== "UNASSESSED-AT-REDUCED-WEIGHT"))
+          && record.mark !== "UNASSESSED-AT-REDUCED-WEIGHT")
         .map((record) => ({
           mark: record.mark as ConditionMarkRecord["mark"], scope: record.scope,
           subjectRef: record.subject_ref, reason: record.reason, liftPath: record.lift_path,
@@ -2725,16 +2725,16 @@ export function createPostgresReviewCatchUpDependencies(input: {
           excludedFromServedNumber: false, judgedBasisCount: standing.judgedBasisCounts[nodeId]!
         })),
         // Engine 2: one record per cannot-assess point no investigation settled.
-        ...(linked === null ? [] : engineUnassessedRecords(linked))
+        ...engineUnassessedRecords(linked)
       ];
       const records = Object.freeze([...preservedRecords, ...reviewRecords]);
       const conditionMarks = Object.freeze([...new Set([
         ...source.answer.condition_marks.filter((mark) =>
           mark !== "HIDDEN-UNJUDGEABLE" && mark !== "DERIVED-STANDING-UNREVIEWED"
-          && (linked === null || mark !== "UNASSESSED-AT-REDUCED-WEIGHT")),
+          && mark !== "UNASSESSED-AT-REDUCED-WEIGHT"),
         ...(standing.hiddenNodeIds.length === 0 ? [] : ["HIDDEN-UNJUDGEABLE"]),
         ...(standing.derivedStandingNodeIds.length === 0 ? [] : ["DERIVED-STANDING-UNREVIEWED"]),
-        ...(linked === null || linked.unassessedNodeIds.length === 0 ? [] : ["UNASSESSED-AT-REDUCED-WEIGHT"])
+        ...(linked.unassessedNodeIds.length === 0 ? [] : ["UNASSESSED-AT-REDUCED-WEIGHT"])
       ])]);
       const currentNumber = source.servedNumber;
       const nextStrength = currentNumber === null ? null
@@ -3076,7 +3076,8 @@ export interface WalkingSkeletonSettings {
   /**
    * Engine redesign (spec 2026-10-15 §3.3; INTERFACE §2.3): set at boot when the register seals an engineVersionPolicy row
    * (enabled or not) with the length row and the code's engineContractHash. A run whose receipt carries `engine` needs it
-   * (ENGINE_RUNNER_UNCONFIGURED otherwise); a run without the member never reads it. Absent: engine 1, today's runner.
+   * (ENGINE_RUNNER_UNCONFIGURED otherwise); a receipt without the member is set aside before it is read. The hosted and
+   * local loaders always set it (a version without the row is refused); absent only on a runner built by hand.
    */
   readonly engine?: EngineRunnerSettings | null;
   /**
@@ -6513,8 +6514,9 @@ export class WalkingSkeletonRunner {
      * Engine redesign (R1d; INTERFACE §1.5, §3.3): the engine this run was admitted with, read ONLY from its receipt
      * (`envelope_basis.engine`), never from the register row. A receipt without the member is a debate graded the older
      * way, which this release no longer runs: it is set aside before any call, as a version this release cannot run is
-     * (ENGINE_ONE_RETIRED, below). An engine-2 run needs the runner's engine settings (the seal its engine-2 calls carry),
-     * else it is refused before any call.
+     * (ENGINE_ONE_RETIRED, below). From here on `engine` is the receipt's engine settings. A run needs the runner's engine
+     * settings (the seal its calls carry), else it is refused before any call: the loaders always hand them over; only a
+     * runner built without them (the acceptance ceremony's settings, some tests) meets this refusal.
      */
     const engine = engineOfRun(envelopeBasis);
     if (engine.engine !== 2) throw new TypedDomainError("ENGINE_ONE_RETIRED", "This run's receipt has no engine member");
@@ -6522,22 +6524,23 @@ export class WalkingSkeletonRunner {
       throw new TypedDomainError("ENGINE_RUNNER_UNCONFIGURED",
         "This run was admitted with engine 2, and this runner has no sealed engine contracts");
     }
+    /** The one engine seal of this run's calls (the map's, the web step's, the roots', the investigations', the judges'). */
+    const engineSeal = settings.engine.engineContractHash;
     /**
      * V4 start step, Task 53: a path debate needs the shape settings (the sealed map hash its start steps and gap round carry), a call
-     * scheduler, engine 2 on its receipt with the runner's engine seal (its web step, its roots), and the stores of its paths and their
-     * roots; without any of them it is refused before any call.
+     * scheduler and the stores of its paths and their roots; without any of them it is refused before any call.
      */
-    if (shapeV2 !== null && (settings.debateShape == null || callScheduler === undefined || engine.engine !== 2 || settings.engine == null
+    if (shapeV2 !== null && (settings.debateShape == null || callScheduler === undefined
       || settings.startPaths === undefined || settings.pathResults === undefined)) {
       throw new TypedDomainError(PATHS_RUN_CODES.unconfigured,
         "This run was admitted as a path debate, and this runner lacks its shape settings, a call scheduler, engine 2 or its path stores");
     }
     /**
-     * Engine redesign R3 (Ruling PF-R35.4 (a), pre-flight PF-R35.5): engine 2's root-0 material bound, computed ONCE, as
-     * LG-C's `rootMaterialChars` is: root 0's kept room and the engine branch of `rootLegOf` read this one value. Null on
-     * engine 1 or without the shape (LG-C's value stands).
+     * Engine redesign R3 (Ruling PF-R35.4 (a), pre-flight PF-R35.5): the root-0 material bound, computed ONCE, as
+     * LG-C's `rootMaterialChars` is: root 0's kept room and the engine branch of `rootLegOf` read this one value. Null
+     * without the shape (LG-C's value stands).
      */
-    const rootEngineMaterialChars = engine.engine === 2 && shapeShape !== null
+    const rootEngineMaterialChars = shapeShape !== null
       ? rootZeroEngineMaterialCharsFor(mapLimitsFor(lengthGuidance !== null)) : null;
     const shapeSettings = shapeShape === null ? null : debateShapeSettingsOf(run.depthParams);
     const expansionDepth = resolveExpansionDepth(run.depthParams);
@@ -7164,12 +7167,12 @@ export class WalkingSkeletonRunner {
      */
     const pathsShape: DebateShapeV2Input | null = shapeV2 !== null && shapeRun !== null ? shapeV2 : null;
     /**
-     * Engine redesign R3 (spec 2026-10-15 §5): engine 2's map answer step — new shape only. The receipt's engine (never
-     * the row) decides; the receipt counted ONE answer check (R1d `sites.answerCheck`). A receipt that did not count it
-     * never sends it: the run stops before the map (deviation 10). V4 start step, Task 53: a path debate has no map (its paths were
-     * chosen before Start), so no answer check and none counted.
+     * Engine redesign R3 (spec 2026-10-15 §5): the map and its answer step — new shape only. The receipt counted ONE
+     * answer check (R1d `sites.answerCheck`). A receipt that did not count it never sends it: the run stops before the map
+     * (deviation 10). V4 start step, Task 53: a path debate has no map (its paths were chosen before Start), so no answer
+     * check and none counted.
      */
-    const engineMap = engine.engine === 2 && shapeRun !== null && pathsShape === null;
+    const engineMap = shapeRun !== null && pathsShape === null;
     if (pathsShape === null) {
       if (engineMapCheckUnbudgeted(engine, shapeRun !== null)) {
         throw new TypedDomainError("ENGINE_MAP_CHECK_UNBUDGETED", "The run's receipt does not count the map's answer check");
@@ -7529,7 +7532,6 @@ export class WalkingSkeletonRunner {
       readonly authorProviderRef: string;
       readonly authorJudgementRef: string;
       readonly authorAssessment: JudgeAssessment;
-      readonly authorTau: number;
       readonly claimType: ClaimType;
       readonly statement: string;
       /** Decision 10: the graded point's way of knowing and locator, so the panel reads the extract it cites. */
@@ -7551,7 +7553,7 @@ export class WalkingSkeletonRunner {
       readonly selectedJudgementRef: string;
       readonly tau: number;
       readonly selectionScore: number;
-      readonly rule: JudgementSelectionRule | HonestSelectionRule;
+      readonly rule: HonestSelectionRule;
       readonly dispersion: number | null;
       readonly panelContractHashes: readonly string[];
       readonly disagreement: Readonly<Record<string, unknown>>;
@@ -7572,61 +7574,28 @@ export class WalkingSkeletonRunner {
       readonly closeCallAdded: number;
     }> => {
       const judgeContractHash = settings.judgeContractHash;
-      // Engine redesign R2 (INTERFACE §6.2): engine 2's selection rule names the engine row, on the register version and
-      // source today's rule was read from (the receipt carries no register version). Null on engine 1. Built in
-      // engine-reduce.ts so this file never names the engine row (runner-engine-wiring.test.ts, R1d).
-      const honestRule = engine.engine === 2 ? engineHonestSelectionRule(judgementPolicy.selectionRule) : null;
-      const authorOnlySelection = (): {
-        readonly selectedJudgementRef: string;
-        readonly tau: number;
-        readonly selectionScore: number;
-        readonly rule: JudgementSelectionRule;
-      } => {
-        const selected = selectReducedJudgement([{
-          judgementRef: input.authorJudgementRef,
-          tau: input.authorTau,
-          effectiveWeight: judgementPolicy.earnedWeight
-        }], judgementPolicy.selectionRule);
-        if (selected.kind !== "SELECTED") {
-          throw new TypedDomainError("NO_USABLE_JUDGEMENTS", "The panel produced no selectable judgement");
-        }
-        return {
-          selectedJudgementRef: selected.selectedJudgementRef,
-          tau: selected.tau,
-          selectionScore: selected.selectionScore,
-          rule: selected.rule
-        };
-      };
+      // Engine redesign R2 (INTERFACE §6.2): the selection rule names the engine row, on the register version and
+      // source today's rule was read from (the receipt carries no register version). Built in engine-reduce.ts so this
+      // file never names the engine row (runner-engine-wiring.test.ts, R1d).
+      const honestRule = engineHonestSelectionRule(judgementPolicy.selectionRule);
 
       // S2-2: the walking-skeleton literal is reachable at M=1 ONLY.
       if (effectiveMakerCount <= 1) {
         // Engine redesign R2 (spec §4.2 item 5): a one-maker debate rests on its author's honest grade, the last resort,
-        // disclosed as today's one-maker debate is (the single-lineage band cap), never as a degraded panel: there is no
+        // disclosed as a one-maker debate is (the single-lineage band cap), never as a degraded panel: there is no
         // panel here, and no panel rows to step a band down with.
-        if (honestRule !== null && engine.engine === 2) {
-          const author = honestAuthorOnly({
-            authorJudgementRef: input.authorJudgementRef, authorMaker: input.authorMaker,
-            authorAssessment: input.authorAssessment, engine, rule: honestRule
-          });
-          return Object.freeze({
-            selectedJudgementRef: author.selectedJudgementRef,
-            tau: author.tau,
-            selectionScore: author.selectionScore,
-            rule: author.rule,
-            dispersion: null,
-            panelContractHashes: Object.freeze([judgeContractHash]),
-            disagreement: Object.freeze({ ...createUnmeasuredDisagreement(), honest: author.honest }),
-            marks: Object.freeze([]),
-            panelFailureReason: null,
-            spendStop: null,
-            closeCallAdded: 0
-          });
-        }
+        const author = honestAuthorOnly({
+          authorJudgementRef: input.authorJudgementRef, authorMaker: input.authorMaker,
+          authorAssessment: input.authorAssessment, engine, rule: honestRule
+        });
         return Object.freeze({
-          ...authorOnlySelection(),
+          selectedJudgementRef: author.selectedJudgementRef,
+          tau: author.tau,
+          selectionScore: author.selectionScore,
+          rule: author.rule,
           dispersion: null,
           panelContractHashes: Object.freeze([judgeContractHash]),
-          disagreement: createUnmeasuredDisagreement(),
+          disagreement: Object.freeze({ ...createUnmeasuredDisagreement(), honest: author.honest }),
           marks: Object.freeze([]),
           panelFailureReason: null,
           spendStop: null,
@@ -7813,9 +7782,9 @@ export class WalkingSkeletonRunner {
        *  · one or more member voices heard -> selection over the author and
        *    those voices, PANEL-PARTIAL, exactly as a member failure degrades
        *    the panel (no single-voice step-down);
-       *  · none heard -> the author alone; with one candidate the selection is
-       *    exactly `authorOnlySelection()` (same judgement, tau and earned
-       *    weight), with the single-voice disclosure and its step-down.
+       *  · none heard -> the author alone (the honest median falls back to
+       *    the author's own grade), with the single-voice disclosure and its
+       *    step-down.
        *
        * Either way the stop is handed back for the caller to record.
        */
@@ -7824,80 +7793,13 @@ export class WalkingSkeletonRunner {
         : null;
       if (Object.hasOwn(panel, "stoppedBy") && spendStop === null) throw panel.stoppedBy;
 
-      // Task 11: today's reduction, statement for statement, as one local function — the close-call extension
-      // re-reduces every voice heard through it.
-      const reduceHeard = (voices: typeof panel.judgements) => {
-        // Engine redesign R2 (spec §4.2, INTERFACE §6.2): engine 2 reduces the same voices by the honest median
-        // (engine-reduce.ts); the close-call extension below re-reduces through here, so its extras enter the median too.
-        if (honestRule !== null && engine.engine === 2) {
-          return reduceHonest({
-            voices, authorJudgementRef: input.authorJudgementRef, engine, panel: panelPolicy,
-            earnedWeight: judgementPolicy.earnedWeight, rule: honestRule
-          });
-        }
-        // Each member's assessment is reduced through the SAME ratified
-        // composition as the author's, so the taus are commensurable.
-        const reducedMembers = voices.flatMap((entry) => {
-          const reducedMember = reduceAssessment({
-            claimType: input.claimType,
-            assessment: entry.assessment,
-            compositionRow,
-            reducerVersion: judgementPolicy.reducerVersion
-          });
-          return reducedMember.kind === "REDUCED"
-            ? [{ ...entry, tau: reducedMember.tau }]
-            : [];
-        });
-        if (reducedMembers.length === 0) {
-          throw new TypedDomainError("NO_USABLE_JUDGEMENTS", "The panel produced no reducible judgement");
-        }
-
-        const dispersion = measureDispersion(
-          reducedMembers.map((entry) => ({ judgementRef: entry.judgementRef, tau: entry.tau })),
-          {
-            scale: panelPolicy.dispersionScale,
-            rowKey: "dispersionScale",
-            registerVersion: panelPolicy.registerVersion,
-            sourceRef: panelPolicy.sourceRefs.dispersionScale ?? panelPolicy.unmappedReason
-          }
-        );
-
-        // A15 (R5; controller carry 7 — lands with E8): the discount keys on the
-        // ROUTE THAT ANSWERED — `actorRef` on each panel entry — never on a maker
-        // name looked up in a list, which could not tell two seats of one maker,
-        // or a backup from another family, apart.
-        const familyOf = (actorRef: string): JudgeFamily => {
-          const entry = panelPolicy.providerFamilies.find((family) => family.providerRefs.includes(actorRef));
-          return entry === undefined
-            ? { kind: "UNKNOWN", reason: panelPolicy.unmappedReason }
-            : { kind: "KNOWN", familyRef: entry.familyRef };
-        };
-        const weighted = applyCorrelatedErrorDiscount(
-          reducedMembers.map((entry) => ({
-            memberRole: entry.memberRole,
-            earnedWeight: judgementPolicy.earnedWeight,
-            family: familyOf(entry.actorRef)
-          })),
-          {
-            repeatedFamilyMultiplier: panelPolicy.repeatedFamilyMultiplier,
-            rowKey: "repeatedFamilyMultiplier",
-            registerVersion: panelPolicy.registerVersion,
-            sourceRef: panelPolicy.sourceRefs.repeatedFamilyMultiplier ?? panelPolicy.unmappedReason
-          }
-        );
-        const selection = selectReducedJudgement(
-          reducedMembers.map((entry, index) => ({
-            judgementRef: entry.judgementRef,
-            tau: entry.tau,
-            effectiveWeight: weighted[index]!.effectiveWeight
-          })),
-          judgementPolicy.selectionRule
-        );
-        if (selection.kind !== "SELECTED") {
-          throw new TypedDomainError("NO_USABLE_JUDGEMENTS", "The panel produced no selectable judgement");
-        }
-        return { reducedMembers, dispersion, weighted, selection };
-      };
+      // Engine redesign R2 (spec §4.2, INTERFACE §6.2): the voices heard are reduced by the honest median (engine-reduce.ts),
+      // as one local function: the close-call extension below re-reduces every voice heard through it, so its extras enter
+      // the median too.
+      const reduceHeard = (voices: typeof panel.judgements) => reduceHonest({
+        voices, authorJudgementRef: input.authorJudgementRef, engine, panel: panelPolicy,
+        earnedWeight: judgementPolicy.earnedWeight, rule: honestRule
+      });
       let reduced = reduceHeard(panel.judgements);
       /** The base panel's own reduction (J graders), before any close-call extra: what its degradation marks read. */
       const baseReduced = reduced;
@@ -7959,8 +7861,8 @@ export class WalkingSkeletonRunner {
       // Pre-flight PF-B32: the stop that cut this panel short — the base panel's, else its extension's.
       const panelStop = spendStop ?? closeCallStop;
       const { reducedMembers, dispersion, weighted, selection } = reduced;
-      /** Engine 2's honest grades, median and source (INTERFACE §6.2); null on engine 1. */
-      const honestRecord = "honest" in reduced ? reduced.honest : null;
+      /** The honest grades, median and source (INTERFACE §6.2). */
+      const honestRecord = reduced.honest;
 
       // confirm-item 5. The author is always judgement[0]; every other entry is
       // a non-author voice that actually parsed.
@@ -8022,8 +7924,8 @@ export class WalkingSkeletonRunner {
             // Task M2: present only on a panel a spend stop cut short.
             ...(panelStop === null ? {} : { spendStop: ENVELOPE_STOP_REASONS[panelStop] })
           }),
-          // Engine redesign R2 (INTERFACE §6.2): present only on engine 2, after `panel`; engine 1's record keeps its bytes.
-          ...(honestRecord === null ? {} : { honest: honestRecord })
+          // Engine redesign R2 (INTERFACE §6.2): after `panel`.
+          honest: honestRecord
         }),
         spendStop: panelStop,
         closeCallAdded
@@ -8369,9 +8271,8 @@ export class WalkingSkeletonRunner {
           roomKept: (error) => error instanceof TypedDomainError && error.code === RUN_COST_ENVELOPE_ROOM_KEPT,
           // Length guidance (spec 2026-10-15 §3.3): the receipt's numbers size each map call's allowance.
           lengthGuidance,
-          // Engine redesign R3: an engine-2 map call records the engine seal (R1d's per-run refusal above guarantees the
-          // engine settings for an engine receipt).
-          ...(engineMap ? { engineContractHash: settings.engine!.engineContractHash } : {})
+          // Engine redesign R3: a map call under an engine contract records the engine seal.
+          engineContractHash: engineSeal
         });
         // Spec §2.3 (O6), the map's own guard: once the map has stopped, no queued map call starts.
         callLane?.guardStarts(() => !mapCaller.stopped());
@@ -8384,7 +8285,7 @@ export class WalkingSkeletonRunner {
             ...(lengthGuidance === null ? {} : { length: Object.freeze({ targets: lengthGuidance.map,
               charactersPerWord: lengthGuidance.charactersPerWord }) }),
             // Engine redesign R3 (spec §5): the v2 contracts, no code-sided points, and ONE answer check after choose.
-            ...(engineMap && engine.engine === 2 ? { engine: { answerCheckCandidates: engine.answerCheck.candidates } } : {})
+            engine: { answerCheckCandidates: engine.answerCheck.candidates }
           } });
           return Object.freeze({ result, spendStop: mapCaller.spendStop() });
         } catch (error) {
@@ -8405,8 +8306,8 @@ export class WalkingSkeletonRunner {
         // Ruling T-P5: never more than the map stores either (`shapePositionCount` holds MAP_LIMITS.chooseAnswersMax).
         answerCount: () => shapePositionCount(shapeRun.shape.answers, shapeDistinctMakers(rootSeats, seatSitsOut)),
         spendStopOfCode: (code) => expansionPhaseStop(new TypedDomainError(code, code)),
-        // Engine redesign R3 (spec §5.2 item 8): the stored also-raised list lists unchosen answers under engine 2.
-        unchosenAnswers: engineMap
+        // Engine redesign R3 (spec §5.2 item 8): the stored also-raised list lists unchosen answers.
+        unchosenAnswers: true
       });
       shapeMapResult = resolved.result;
       mapSpendStop = resolved.spendStop;
@@ -8473,7 +8374,7 @@ export class WalkingSkeletonRunner {
       : shapePositionCount(shapeRun.shape.answers, shapeDistinctMakers(rootSeats, seatSitsOut));
     const shapeMapPositions = shapeRun === null || debateShapeMap === null || debateShapeMap.choice === null ? null
       : shapePositionsFromMap({ choice: debateShapeMap.choice, keyPoints: debateShapeMap.keyPoints,
-        answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer, ring: engine.engine === 2, engineMap });
+        answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer });
     /** Ruling C-TWO: the map's own answers are argued (two or more); the story and the debate page share this rule. */
     const shapeMapArgued = shapeMapPositions !== null && mapAnswersArgued(shapeMapPositions.length);
     /**
@@ -8509,7 +8410,7 @@ export class WalkingSkeletonRunner {
      */
     const webLocatorInput = (): Readonly<{ debateExtractIds?: ReadonlySet<string>; sharedSourcesFence?: (size: number) => Buffer }> =>
       webPacks === null ? {} : { debateExtractIds: webPacks.extractIds, ...(webPacks.sharedByLegs ? { sharedSourcesFence } : {}) };
-    if (settings.webSearch !== undefined && settings.engine != null && engine.engine === 2 && shapeMapArgued
+    if (settings.webSearch !== undefined && shapeMapArgued
       && shapeMapPositions !== null && debateShapeMap !== null && debateShapeMap.choice !== null) {
       const claimOf = new Map(debateShapeMap.keyPoints.map((keyPoint) => [keyPoint.keyPointId, keyPoint] as const));
       const pointsOf = (ids: readonly string[]) => ids.flatMap((id) => { const keyPoint = claimOf.get(id);
@@ -8526,7 +8427,7 @@ export class WalkingSkeletonRunner {
           answer: answer.statement, forPoints: pointsOf(answer.forKeyPointIds), againstPoints: pointsOf(answer.againstKeyPointIds) })),
         members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,
           providerRef: maker.providerRef, maker: maker.maker, model: callSubjects?.subjectOf(maker.providerRef).model ?? maker.providerRef })),
-        contractHash: settings.engine.engineContractHash, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,
+        contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,
         keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES), abandon: keepAliveStop, stopsHere: (error) => expansionPhaseStop(error) !== null,
         // Task 91k: reader 1's reserve is the run's own receipt's (a debate started before the rise keeps its 7 a pack).
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,
@@ -8570,7 +8471,6 @@ export class WalkingSkeletonRunner {
     if (pathsShape !== null && shapeRun !== null) {
       const startPaths = settings.startPaths!;
       const pathResults = settings.pathResults!;
-      const engineSeal = settings.engine!.engineContractHash;
       /** A refusal no other copy could get past: the work item fails terminally with the code, before any root. */
       const refusedForGood = async (error: TypedDomainError): Promise<TypedDomainError> => {
         await this.#work.recordTerminalFailure({ runId: run.runId, workItemId: claimed.workItemId, reason: error.code });
@@ -8737,7 +8637,7 @@ export class WalkingSkeletonRunner {
     const shapePositions: readonly ShapePositionPlan[] | null = shapeRun === null ? null
       : pathsRunPaths !== null && pathsShape !== null ? shapePositionsFromPaths(pathsRunPaths, pathsShape.pointsPerPath)
         : shapeMapArgued ? shapeMapPositions
-          : shapePositionsForTodaysOpening({ answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer, ring: engine.engine === 2 });
+          : shapePositionsForTodaysOpening({ answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer });
     const shapePlan: ShapePlan | null = shapeRun === null || shapePositions === null ? null : buildShapePlan({
       positions: shapePositions, depth: expansionDepth,
       scrutiny: { roundsPerPoint: shapeRun.shape.scrutinyRoundsPerPoint, pointsPerDebate: shapeRun.shape.scrutinyPointsPerDebate },
@@ -9195,7 +9095,7 @@ export class WalkingSkeletonRunner {
      * Engine redesign R3 (spec §5.2 items 2, 6; cross-plan ruling PF-R41.7): the map's words, assumptions and bases for
      * every reader (investigations, judges, the writer's verdict material, the story), from the nodes saved so far
      * (`authoredNodes`, synchronous: never a chain's pending slot, pre-flight PF-R35.10). Read after the arguing, when every
-     * position and point is saved. Null on engine 1, today's opening or a map fallback.
+     * position and point is saved. Null on a path debate, today's opening or a map fallback.
      */
     const engineMapFactsNow = (): EngineMapFacts | null => engineMap && shapeMapArgued && shapePositions !== null && shapePlan !== null
       && debateShapeMap !== null
@@ -9226,7 +9126,7 @@ export class WalkingSkeletonRunner {
     /**
      * Engine 2 (spec §4.2a rule 2; INTERFACE §7.2): each cross-reply's support link to its own answer, recorded where
      * the cross-reply is saved (`argueShapeCross`, `crossChain`, the serial cross-exchange). It stays in the graph and
-     * on record; the link rules give it no weight. Empty on engine 1.
+     * on record; the link rules give it no weight.
      */
     const ownReplyEdgeIds = new Map<string, readonly string[]>();
     /**
@@ -9235,18 +9135,16 @@ export class WalkingSkeletonRunner {
      */
     const engineInvestigated = new Map<string, EngineReviewStatus>();
     const noteOwnReplyEdges = (saved: AuthoredDebateNode): void => {
-      if (engine.engine !== 2) return;
       ownReplyEdgeIds.set(saved.nodeId, Object.freeze(
         saved.sourcedEdges.filter((edge) => edge.polarity === "support").map((edge) => edge.edgeId)));
     };
     /**
      * Engine 2: the link rules on a materialised graph, read from the reviews recorded so far (a disputed point counts
      * for less, an own reply is not support, a cannot-assess point keeps its links at the reduced weight and its
-     * standing). Null on engine 1: the caller keeps today's graph and seed.
+     * standing).
      */
     const engineLinkedGraphNow = async (graph: EvaluationSnapshot, reviewedNodeIds: readonly string[]):
-      Promise<EngineLinkedGraph | null> => {
-      if (engine.engine !== 2) return null;
+      Promise<EngineLinkedGraph> => {
       const [disputedNodeIds, cannotAssessNodeIds] = effectiveMakerCount <= 1
         ? [[], []] as const
         : await Promise.all([this.#judgements.readDisputedNodeIds(run.runId), this.#judgements.readCannotAssessNodeIds(run.runId)]);
@@ -9431,7 +9329,6 @@ export class WalkingSkeletonRunner {
         authorProviderRef: author.providerRef,
         authorJudgementRef: childJudged.provenanceRef,
         authorAssessment: childJudged.assessment,
-        authorTau: childReduced.tau,
         claimType: childJudged.normalizedClaim.claimType,
         statement: childJudged.statement,
         cites: { wayOfKnowing: childJudged.wayOfKnowing, locator: childJudged.locator },
@@ -9525,7 +9422,7 @@ export class WalkingSkeletonRunner {
         scoreCaps: childReduced.caps,
         holes: childReduced.holes,
         branchIdentifier: childReduced.branch,
-        reducerVersion: engine.engine === 2 ? ENGINE2_REDUCER_VERSION : childReduced.reducerVersion,
+        reducerVersion: ENGINE2_REDUCER_VERSION,
         judgeWeightVersion: judgementPolicy.judgeWeightVersion,
         selectedJudgementRef: childSelection.selectedJudgementRef,
         dispersion: childSelection.dispersion,
@@ -10328,7 +10225,6 @@ export class WalkingSkeletonRunner {
         authorProviderRef: rootAuthor.providerRef,
         authorJudgementRef: judged.provenanceRef,
         authorAssessment: judged.assessment,
-        authorTau: reduced.tau,
         claimType: judged.normalizedClaim.claimType,
         statement: judged.statement,
         cites: { wayOfKnowing: judged.wayOfKnowing, locator: judged.locator },
@@ -10567,12 +10463,9 @@ export class WalkingSkeletonRunner {
       }
       const { snapshot: roundSnapshot } = await this.#resolveOperatorResolvedSnapshot(run.runId, settings.scoringOperator);
       const roundReviewedNodeIds = await this.#judgements.readReviewedNodeIds(run.runId);
-      // Engine 2: the round's stopping reads the same link-weighted graph the answer is served from (null on engine 1).
+      // Engine 2: the round's stopping reads the same link-weighted graph the answer is served from.
       const roundLinked = await engineLinkedGraphNow(roundSnapshot, roundReviewedNodeIds);
-      const roundStanding = projectJudgedStanding(
-        roundLinked === null ? roundSnapshot : roundLinked.snapshot,
-        roundLinked === null ? roundReviewedNodeIds : roundLinked.reviewedNodeIds
-      );
+      const roundStanding = projectJudgedStanding(roundLinked.snapshot, roundLinked.reviewedNodeIds);
       const scoredNodeIds = new Set(roundStanding.snapshot.nodes.map((node) => node.nodeId));
       // codex B1 / J15 ADDENDUM-2: the AUTHORITATIVE maker-root scope, NEVER
       // narrowed to the roots that happen to have standing. A root whose review
@@ -10710,8 +10603,7 @@ export class WalkingSkeletonRunner {
       // (apps/runner/src/panel-path-batch.ts), under engine 2's seal, which holds the grouped prompts. A path debate's chains always
       // run side by side (`chainsRun`), so a node waiting for its round holds no call slot and never waits on a later node, even
       // when the lane takes one call at a time.
-      if (settings.panelScoring === "PER_PATH" && pathsRunPaths !== null && shapePlan !== null && settings.engine != null) {
-        const engineSeal = settings.engine.engineContractHash;
+      if (settings.panelScoring === "PER_PATH" && pathsRunPaths !== null && shapePlan !== null) {
         const batch = createPanelPathBatcher<SeatMember>({
           isStop: (error) => [error, (error as { cause?: unknown } | null)?.cause].some((one) =>
             isRunLevelSpendStop(one) || callHeldBack(one) || keepAliveStop(one)
@@ -11305,10 +11197,6 @@ export class WalkingSkeletonRunner {
       if (lengthGuidance === null) {
         throw new TypedDomainError("ENGINE_REQUIRES_LENGTH_POLICY", "Engine 2 runs only with the length row frozen on its receipt");
       }
-      const engineSeal = settings.engine?.engineContractHash;
-      if (engineSeal === undefined) {
-        throw new TypedDomainError("ENGINE_RUNNER_UNCONFIGURED", "Engine 2's calls carry the engine seal this runner was not given");
-      }
       // Before the final propagation the points' honest scores (their base strengths) stand in for final strengths:
       // they order the candidates; the investigator's material carries no number.
       const honestScores = new Map(materialisedSnapshot.nodes.map((node) => [node.nodeId, node.baseStrength ?? 0] as const));
@@ -11584,7 +11472,7 @@ export class WalkingSkeletonRunner {
      * on a paid path debate every path holds at least one, as its receipt priced (`pathRunInvestigationsOf`); Free keeps the cap.
      */
     const pathShares = pathsRunPaths === null ? []
-      : pathInvestigationShares(engine.engine === 2 ? pathRunInvestigationsOf(engine, pathsRunPaths.length) : 0, pathsRunPaths.length);
+      : pathInvestigationShares(pathRunInvestigationsOf(engine, pathsRunPaths.length), pathsRunPaths.length);
     const pathChains = pathsRunPaths === null || pathsSetStored === null ? null : runPathChains(pathsRunPaths.map((path) => path.pathId), (pathId) => {
       const rootIndex = pathRootIndexOf(pathId);
       const path = pathsRunPaths!.find((candidate) => candidate.pathId === pathId)!;
@@ -11595,7 +11483,7 @@ export class WalkingSkeletonRunner {
         },
         stored: async () => (await settings.pathResults!.readPathOutcomes(run.runId)).get(pathId) ?? null,
         investigate: async () => {
-          if (engine.engine !== 2 || effectiveMakerCount <= 1 || rootIndex < 0) return;
+          if (effectiveMakerCount <= 1 || rootIndex < 0) return;
           const root = await savedNodes[rootIndex]!.promise;
           if (root === null) return;
           // Every root is saved or dropped before any path's checks end: the debate's arguing makers, whichever path ends first.
@@ -11995,7 +11883,7 @@ export class WalkingSkeletonRunner {
       facts: ReadonlyMap<string, EngineNodeFacts>;
       rows: readonly PointInvestigationRow[];
     }> | null = null;
-    if (engine.engine === 2 && effectiveMakerCount > 1) {
+    if (effectiveMakerCount > 1) {
       const investigationFacts = engineNodeFactsOf({
         reviewedNodeIds: await this.#judgements.readReviewedNodeIds(run.runId),
         disputedNodeIds: await this.#judgements.readDisputedNodeIds(run.runId),
@@ -12023,25 +11911,20 @@ export class WalkingSkeletonRunner {
       for (const [nodeId, status] of engineInvestigation.statuses) engineInvestigated.set(nodeId, status);
     }
     /**
-     * Engine 2 (spec §4.2a; INTERFACE §7.2): the link rules on the graph the answer is served from. Null on engine 1:
-     * the decision below reads today's graph and seed, value for value. R2a interim (practice registers only): the
-     * served root is `selectServedRootByStrength` over these honest final strengths and the label today's ladder; B5
-     * replaces both with the comparing judges.
+     * Engine 2 (spec §4.2a; INTERFACE §7.2): the link rules on the graph the answer is served from: the decision below
+     * reads this link-weighted graph and its seed.
      */
-    const engineServeLinked = engine.engine === 2
-      ? await engineLinkedGraphNow(snapshot, effectiveMakerCount <= 1 ? [] : await this.#judgements.readReviewedNodeIds(run.runId))
-      : null;
+    const engineServeLinked = await engineLinkedGraphNow(snapshot,
+      effectiveMakerCount <= 1 ? [] : await this.#judgements.readReviewedNodeIds(run.runId));
     const serveDecisionInput = Object.freeze({
       // It counts the servable roots: the shape's P (always at least two, never the mono-maker footing) or today's M. V4 start step,
       // Task 53: a path debate may argue one path, cross-reviewed by its makers: its footing is its makers', never the mono-maker one.
       effectiveMakerCount: pathsRunPaths === null ? rootCount : effectiveMakerCount,
       runBodyBudgetStop,
       authoredMakerPositions,
-      snapshot: engineServeLinked === null ? snapshot : engineServeLinked.snapshot,
+      snapshot: engineServeLinked.snapshot,
       materialisedNodeIds: materialised.nodes.map((node) => node.nodeId),
-      reviewedNodeIds: engineServeLinked !== null ? engineServeLinked.reviewedNodeIds : effectiveMakerCount <= 1
-        ? []
-        : await this.#judgements.readReviewedNodeIds(run.runId),
+      reviewedNodeIds: engineServeLinked.reviewedNodeIds,
       unjudgedReviewNodeIds: [
         ...hiddenReviewRecords.map(({ nodeId }) => nodeId),
         ...unassessedReviewRecords.map(({ nodeId }) => nodeId)
@@ -12059,19 +11942,15 @@ export class WalkingSkeletonRunner {
      * strengths of this same decision (taken once by strength: pure, no call); the decision below is then taken again
      * with their verdict, from the same inputs, so the projection and the propagation are identical and only the served
      * root and its disclosure follow the judges. Nothing here fails the debate but a code defect or a stop that ends this
-     * copy (`runComparingJudges`). Engine 1: null, and the decision is today's, taken once.
+     * copy (`runComparingJudges`). A path debate: null, and the decision is taken once.
      */
-    const engineTwo = engine.engine === 2 ? engine : null;
     // V4 start step, Task 53 (spec 2026-11-03 §4.3): a path debate's paths are not rivals, so no comparing judge picks one of them.
-    const comparingJudges = engineTwo === null || pathsRunPaths !== null ? null : await (async () => {
+    const comparingJudges = pathsRunPaths !== null ? null : await (async () => {
       const strengthDecision = decideMakerPositionServe(serveDecisionInput);
       const strengthOf = new Map(strengthDecision.propagation.strengths.map((row) => [row.nodeId, row.strength] as const));
       const servable = new Set(strengthDecision.servableMakerPositions.map((root) => root.nodeId));
-      // Engine 2 always links its serve graph (A8: `engineLinkedGraphNow` is null on engine 1 only). With an empty facts
-      // map a cross-reply could be filed as a support of its own answer (pre-flight PF-R2a7.6, PF-R2b3.7).
-      if (engineServeLinked === null) {
-        throw new TypedDomainError("ENGINE_FACTS_INVALID", "Engine 2's judges read the link-weighted serve graph and its facts");
-      }
+      // The judges read the link-weighted serve graph and its facts (`engineServeLinked`): with an empty facts map a
+      // cross-reply could be filed as a support of its own answer (pre-flight PF-R2a7.6, PF-R2b3.7).
       // The texts: the graph this decision served from is in memory (A12's `engineMaterialGraphOf`, over A8's
       // link-weighted snapshot and facts). Only the review reasons are read (A12's `readEngineReviews`, inside the
       // disclosure content lease this run body holds, plan deviation 18). The investigations are THIS copy's own
@@ -12111,12 +11990,8 @@ export class WalkingSkeletonRunner {
         // Unreachable: a receipt with `engine` and no `length` is refused when it is parsed (INTERFACE §1.5).
         throw new TypedDomainError("ENGINE_REQUIRES_LENGTH_POLICY", "Engine 2's judges read their words from the length row");
       }
-      // The one engine seal of the run body (A14's source; pre-flight PF-R2b3.15): R1d's boot refuses a runner whose
-      // register seal differs from `engineContractHash()`, and its per-run guard refuses an engine-2 run without it.
-      const engineSeal = settings.engine?.engineContractHash;
-      if (engineSeal === undefined) {
-        throw new TypedDomainError("ENGINE_RUNNER_UNCONFIGURED", "Engine 2's calls carry the engine seal this runner was not given");
-      }
+      // The judges' calls carry the run's one engine seal (`engineSeal`, read at the claim): R1d's boot refuses a runner
+      // whose register seal differs from `engineContractHash()`.
       const judgeBound = guidedCallBound(settings.judgeBound, "comparing_judge", lengthGuidance);
       const planKey = comparingJudgeCallSiteKey(1);
       const judgeSeats = seatBook.judge.filter((seat) => !seatSitsOut(seat)).flatMap((seat) => {
@@ -12145,7 +12020,7 @@ export class WalkingSkeletonRunner {
       const readRecordedVotes = async (): Promise<readonly RecordedComparingJudgeVote[]> =>
         (await verdictVotes.readVerdictVotesForRun(run.runId)).map(recordedVoteOf);
       const judged = await runComparingJudges({
-        engine: engineTwo,
+        engine,
         material,
         arguedByMaker: new Map(authoredMakerPositions.map((root) => [root.nodeId, root.maker] as const)),
         honestFinalStrength: new Map([...strengthOf].filter(([nodeId]) => servable.has(nodeId))),
@@ -12229,7 +12104,7 @@ export class WalkingSkeletonRunner {
     })();
     const makerPositionServe = decideMakerPositionServe({
       ...serveDecisionInput,
-      // Engine 2 (R2b): the comparing judges' verdict picks the served root; engine 1: today's decision.
+      // Engine 2 (R2b): the comparing judges' verdict picks the served root; a path debate: the decision by strength.
       ...(comparingJudges === null ? {} : { judgesVerdict: comparingJudges.verdict })
     });
     /**
@@ -12240,7 +12115,7 @@ export class WalkingSkeletonRunner {
      * rows as recorded (a row another write stored first stands in for this copy's own) then decide every later reading:
      * the investigation's facts, its statuses and `engineInvestigated`.
      */
-    if (engine.engine === 2 && engineInvestigation !== null && engineInvestigation.rows.length > 0) {
+    if (engineInvestigation !== null && engineInvestigation.rows.length > 0) {
       const investigation = engineInvestigation;
       const servedGraph = projectJudgedStanding(operatorResolvedSnapshot, makerPositionServe.judgedStandingSeed).snapshot;
       const servableRootIds = makerPositionServe.servableMakerPositions.map((root) => root.nodeId);
@@ -12345,10 +12220,15 @@ export class WalkingSkeletonRunner {
     // words hold, in the person's path order (`mainAnswerTrustWordOf`); no judge and no ladder chose it. It rides the receipt below.
     const pathsMainTrust = pathOutcomes === null || pathsRunPaths === null ? null
       : mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null));
-    // Engine 2 (spec 2026-10-15 §4.4; R2b): the comparing judges' label, rung 5. T11's sealed ladder is derived only where it is
-    // the label, with no path outcome and no comparing judges; it is no longer worked out beside the judges' label.
+    // Engine 2 (spec 2026-10-15 §4.4; R2b): a path debate's label is its paths' (above); every other debate's is the comparing
+    // judges', rung 5. One of the two is always here: a path debate's chains always end with their outcomes, and every other
+    // debate has its judges. Neither is a code defect, refused typed: no label is ever derived from T11's ladder here.
+    if (pathOutcomes === null && comparingJudges === null) {
+      throw new TypedDomainError("VERDICT_LABEL_BASIS_UNRESOLVED",
+        "The answer's label comes from its paths' outcomes or from the comparing judges, and this debate has neither");
+    }
     const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust)
-      : comparingJudges === null ? deriveVerdictLabel(verdictLabelBasis) : verdictDerivationOfJudges(comparingJudges.verdict);
+      : verdictDerivationOfJudges(comparingJudges!.verdict);
     // J23: the citable set follows the DIGEST — same source, same membership,
     // so "every load-bearing claim traces to a digest node" is satisfiable by
     // construction rather than by the synthesizer guessing. Exactly one node is
@@ -12492,7 +12372,7 @@ export class WalkingSkeletonRunner {
       return Object.freeze([...affected].filter((nodeId) => classHNodeIds.has(nodeId)));
     };
     /** Engine 2: every cannot-assess point no investigation settled, disclosed at its reduced weight (never hidden). */
-    const engineLinkRecords: readonly ConditionMarkRecord[] = engineServeLinked === null ? [] : engineUnassessedRecords(engineServeLinked);
+    const engineLinkRecords: readonly ConditionMarkRecord[] = engineUnassessedRecords(engineServeLinked);
     const hiddenConditionMarks = Object.freeze([
       ...(absentAtClaim.length > 0 || panelRevisedDuringRun !== null ? ["CRITIQUE-UNAVAILABLE" as const] : []),
       ...(classHReviewRecords.length > 0 ? ["HIDDEN-UNJUDGEABLE" as const] : []),
@@ -12509,7 +12389,7 @@ export class WalkingSkeletonRunner {
       ...new Set(panelDegradations.map((record) => record.mark)),
       // Debate shape: the map's fallbacks and fills, and the two extensions — each mark with its record (below).
       ...new Set(shapeRecords.map((record) => record.mark)),
-      // Engine 2: the reduced-weight mark with its records (below); none on engine 1.
+      // Engine 2: the reduced-weight mark with its records (below).
       ...new Set(engineLinkRecords.map((record) => record.mark)),
       // Engine 2 (R2b): a missing, unavailable or ignored judge is disclosed on the answer, each mark with its record.
       ...new Set((comparingJudges?.records ?? []).map((record) => record.mark))
@@ -12640,9 +12520,9 @@ export class WalkingSkeletonRunner {
       ...branchFrozenRecords,
       // Debate shape: one record per shape mark (map, close call, scrutiny); none on today's run.
       ...shapeRecords,
-      // Engine 2: one UNASSESSED-AT-REDUCED-WEIGHT record per unsettled cannot-assess point; none on engine 1.
+      // Engine 2: one UNASSESSED-AT-REDUCED-WEIGHT record per unsettled cannot-assess point.
       ...engineLinkRecords,
-      // Engine 2 (R2b): the comparing judges' records (none on engine 1).
+      // Engine 2 (R2b): the comparing judges' records (none on a path debate).
       ...(comparingJudges?.records ?? []),
       // Run resilience (fix (d), R-b): the members that sat out during the arguing join the claim-time revision in
       // the ONE record; with none, the reason is today's to the byte.
@@ -13896,16 +13776,9 @@ export class WalkingSkeletonRunner {
         replayHandle,
         propagationRunId
       } : null,
-      // T11: the propagated numbers the label is derived from. serve re-derives
-      // from these — the derivation is pure, so the runner's disclosure decision
-      // above and the persisted label cannot disagree, and serve stops loudly if
-      // they ever do.
-      verdictLabelBasis: answerCarriesLabel && comparingJudges === null ? verdictLabelBasis : null,
-      // Engine 2 (R2b): the judges' label record instead of a ladder basis (serve takes at most one of the two; an answer
-      // that carries no label passes neither).
-      ...(answerCarriesLabel && comparingJudges !== null ? { judgesDerivation: verdictLabel } : {}),
-      // V4 start step, Task 54: a path debate's label record (its main trust word's) rides the same way, with no ladder basis.
-      ...(pathOutcomes === null ? {} : { verdictLabelBasis: null, ...(answerCarriesLabel ? { judgesDerivation: verdictLabel } : {}) })
+      // Engine 2 (R2b): the label record, the comparing judges' or (V4 start step, Task 54) a path debate's main trust word's;
+      // an answer that carries no label passes none.
+      ...(answerCarriesLabel ? { judgesDerivation: verdictLabel } : {})
       // The final answer is never left out; a save that fails stops the debate, its row naming the real cause and place.
     }));
     // Task M3 (spec §14.4.5): the owner-side disclosure row, once, after the
@@ -14060,30 +13933,26 @@ export class WalkingSkeletonRunner {
               // V4 reading level (owner N6): the story is written for the person's level; null, today's story.
               readingLevel,
               ...(lengthGuidance === null ? {} : { lengthGuidance }),
-              // Engine redesign R1d (spec 2026-10-15 §7; INTERFACE §5.1): the receipt's engine, never the row, so an
-              // engine-2 debate's story is told v4 (with the length table above); engine 1: null, today's story. The
-              // backup storytellers are this run's claim-eligible members in the stored panel's order (spec §7.2 item 11),
-              // without those the preview's sit-out book has benched: a backup never goes to an AI that sits out the rest
-              // of the run (G7 + the sit-out rule; its call would be refused before sending and the cost fallback could
-              // move it to the first storyteller's or the checker's maker). Off the preview `sitOut` is null: no filter.
-              // Ruling W1 (whole-branch review Minor 1): the maker rule reads every claim-eligible member's maker
-              // BEFORE that filter (`backupMakers`, out-of-panel register refs included), so a benched first storyteller
-              // or an out-of-panel checker still excludes its maker: the maker exclusion first, the sit-out filter after.
-              engine: engine.engine === 2 ? engine : null,
-              // R2 (spec §7.2 item 2): the comparing judges' question kinds pick the story's one shape (engine 2 only).
-              ...(engine.engine === 2 && comparingJudges !== null ? { questionKinds: comparingJudges.verdict.questionKinds } : {}),
-              ...(engine.engine === 2
-                ? {
-                  backupCandidates: storyBackupCandidatesFrom({
-                    panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
-                    claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true)
-                  }),
-                  backupMakers: storyBackupMakersFrom(synthesisMakers)
-                }
-                : {}),
+              // Engine redesign R1d (spec 2026-10-15 §7; INTERFACE §5.1): the receipt's engine, never the row, so the story is
+              // told v4 (with the length table above). The backup storytellers are this run's claim-eligible members in the
+              // stored panel's order (spec §7.2 item 11), without those the preview's sit-out book has benched: a backup never
+              // goes to an AI that sits out the rest of the run (G7 + the sit-out rule; its call would be refused before
+              // sending and the cost fallback could move it to the first storyteller's or the checker's maker). Off the
+              // preview `sitOut` is null: no filter. Ruling W1 (whole-branch review Minor 1): the maker rule reads every
+              // claim-eligible member's maker BEFORE that filter (`backupMakers`, out-of-panel register refs included), so a
+              // benched first storyteller or an out-of-panel checker still excludes its maker: the maker exclusion first, the
+              // sit-out filter after.
+              engine,
+              // R2 (spec §7.2 item 2): the comparing judges' question kinds pick the story's one shape.
+              ...(comparingJudges !== null ? { questionKinds: comparingJudges.verdict.questionKinds } : {}),
+              backupCandidates: storyBackupCandidatesFrom({
+                panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
+                claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true)
+              }),
+              backupMakers: storyBackupMakersFrom(synthesisMakers),
               // Beside the backups: the refs whose vendor counts a packet itself, so a checker the 100K line kept from the draft can be
               // followed by one that counts it.
-              ...(engine.engine === 2 && settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),
+              ...(settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),
               compositionBudgetTier: run.compositionBudgetTier,
               verdict: { label: verdictLabel.label, rung: verdictLabel.rung, trigger: verdictLabel.trigger },
               servedRootNodeId: servedRoot.nodeId,

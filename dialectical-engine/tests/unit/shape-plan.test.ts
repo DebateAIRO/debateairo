@@ -53,11 +53,14 @@ describe("round-1 points (spec §3.3 step 3)", () => {
 });
 
 describe("positions", () => {
-  it("from the map: P answers, considerations as claims, the rival by id or the next position", () => {
+  it("from the map: P answers, considerations as claims, labelled map points, the rival from the ring", () => {
     const positions = shapePositionsFromMap({ choice: CHOICE, keyPoints: KEY_POINTS, answers: 3, pointsPerAnswer: 3 });
     expect(positions.map((position) => [position.answerId, position.rivalIndex])).toEqual([["a1", 1], ["a2", 2], ["a3", 0]]);
     expect(positions[0]!.points.map((point) => point.consideration)).toEqual(["Claim k3.", "Claim k4.", "Claim k1."]);
-    expect(JSON.parse(positions[0]!.mapPoints!)).toEqual({ for: ["Claim k1.", "Claim k2."], against: ["Claim k3.", "Claim k4."] });
+    // Each map point carries its basis (`rests_on`; none known here).
+    const labelled = (text: string) => ({ text, rests_on: null });
+    expect(JSON.parse(positions[0]!.mapPoints!)).toEqual({ for: [labelled("Claim k1."), labelled("Claim k2.")],
+      against: [labelled("Claim k3."), labelled("Claim k4.")] });
     expect(shapePositionsFromMap({ choice: CHOICE, keyPoints: KEY_POINTS, answers: 2, pointsPerAnswer: 3 })).toHaveLength(2);
   });
 

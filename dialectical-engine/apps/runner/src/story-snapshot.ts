@@ -190,9 +190,9 @@ export interface StorySnapshotSource {
   /** Length guidance (spec 2026-10-15 §3.1): the run's frozen numbers, only when the receipt carries them. */
   readonly lengthGuidance?: LengthGuidance | undefined;
   /**
-   * Engine redesign R1d (spec 2026-10-15 §7; INTERFACE §3.3, §5.1): the run's receipt `engine` member
-   * (`engineOfRun(envelopeBasis)` when it is engine 2). With the length table above, the story is told v4. Null or
-   * absent: an engine-1 debate, whose story keeps today's bytes.
+   * Engine redesign R1d (spec 2026-10-15 §7; INTERFACE §3.3, §5.1): the run's receipt `engine` member, which the runner
+   * always hands over. With the length table above, the story is told v4. Absent or null only for material built outside
+   * the runner (the practice tool's v3 material), whose story keeps the v3 bytes.
    */
   readonly engine?: EngineSettings | null;
   /** R2 (INTERFACE §9.9): the comparing judges' question kinds, handed on to the story; the runner sets it under engine 2 only. */
