@@ -6506,20 +6506,22 @@ export class WalkingSkeletonRunner {
      * no trims), today's limits without. Root 0's kept room and every root's framing read this one value (Task 14 review 6).
      */
     const rootMaterialChars = rootZeroMapMaterialCharsFor(mapLimitsFor(lengthGuidance !== null));
-    if (envelopeBasis.shape !== undefined && envelopeBasis.shape !== null && (settings.debateShape == null || callScheduler === undefined)) {
-      throw new TypedDomainError("DEBATE_SHAPE_RUNNER_UNCONFIGURED",
-        "This run was admitted with the debate shape, and this runner has no sealed map contracts or no call scheduler");
-    }
     /**
      * Engine redesign (R1d; INTERFACE §1.5, §3.3): the engine this run was admitted with, read ONLY from its receipt
      * (`envelope_basis.engine`), never from the register row. A receipt without the member is a debate graded the older
      * way, which this release no longer runs: it is set aside before any call, as a version this release cannot run is
-     * (ENGINE_ONE_RETIRED, below). From here on `engine` is the receipt's engine settings. A run needs the runner's engine
-     * settings (the seal its calls carry), else it is refused before any call: the loaders always hand them over; only a
-     * runner built without them (the acceptance ceremony's settings, some tests) meets this refusal.
+     * (ENGINE_ONE_RETIRED, below), before any other claim-time refusal of its receipt (a shape this runner has no
+     * settings for included), so such a debate is always set aside. From here on `engine` is the receipt's engine
+     * settings. A run needs the runner's engine settings (the seal its calls carry), else it is refused before any call:
+     * the loaders always hand them over; only a runner built without them (the acceptance ceremony's settings, some
+     * tests) meets this refusal.
      */
     const engine = engineOfRun(envelopeBasis);
     if (engine.engine !== 2) throw new TypedDomainError("ENGINE_ONE_RETIRED", "This run's receipt has no engine member");
+    if (envelopeBasis.shape !== undefined && envelopeBasis.shape !== null && (settings.debateShape == null || callScheduler === undefined)) {
+      throw new TypedDomainError("DEBATE_SHAPE_RUNNER_UNCONFIGURED",
+        "This run was admitted with the debate shape, and this runner has no sealed map contracts or no call scheduler");
+    }
     if (settings.engine == null) {
       throw new TypedDomainError("ENGINE_RUNNER_UNCONFIGURED",
         "This run was admitted with engine 2, and this runner has no sealed engine contracts");

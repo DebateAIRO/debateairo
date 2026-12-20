@@ -20,6 +20,7 @@ import { OWNER_CALL_CONCURRENCY, PANEL_REFS, previewDebateHarness } from "../sup
 import { newGradingReceiptMembers } from "../support/newGradingSettings.js";
 import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { scriptedAnswers } from "../support/scripted-answers.js";
+import { shapeForTest } from "../support/debate-shape-harness.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -30,6 +31,8 @@ let logins: RlsLogins | undefined;
 let personal: Pool;
 const stubClosers: (() => Promise<void>)[] = [];
 const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
+/** A shape's settings, as the debate-shape suites admit a shaped debate. */
+const STANDARD_SHAPE = { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" } as const;
 
 beforeAll(async () => {
   database = await startTestDatabase();
@@ -87,6 +90,37 @@ describe("the claim: a receipt without the engine member is set aside before any
     expect(await harness.modelCalls(debate.runId)).toEqual([]);
     // The page reads it as an update's set-aside: the same plain sentence, none of the person's quota used.
     expect(runFailureKind(item!.terminal_reason)).toBe("SET_ASIDE");
+  }, 900_000);
+
+  /**
+   * A receipt graded the older way that also carries a shape, claimed by a runner without the shape settings: set aside
+   * like every other one (the engine is read before the shape's own refusal), never FAILED for the shape and retried. The
+   * same shaped debate WITH its engine member on that runner still meets the shape's refusal: the order changed for the
+   * older receipts only.
+   */
+  it("a shaped receipt without the engine member is set aside on a runner without shape settings; with it, the shape's refusal", async () => {
+    const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD_SHAPE });
+    const outcomeOf = async (label: string, older: boolean) => {
+      const debate = await harness.admittedRun(label, { panelRefs: PANEL_REFS, depth: 1, shape, settings: STANDARD_SHAPE });
+      expect(await database.pool.query<{ has: boolean }>("SELECT envelope_basis ? 'shape' AS has FROM core.run WHERE run_id=$1",
+        [debate.runId]).then((read) => read.rows[0]!.has)).toBe(true);
+      if (older) await withoutEngine(debate.runId);
+      const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
+      // No `debateShape`: this runner has no shape settings.
+      const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY });
+      const code = await composed.runner.executeWorkItem(debate.workItemId)
+        .then(() => null, (error: unknown) => String((error as { code?: unknown }).code));
+      const item = (await database.pool.query<{ state: string; terminal_reason: string | null }>(
+        "SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1", [debate.workItemId])).rows[0];
+      return { code, item, requests: gates.requests.length, calls: (await harness.modelCalls(debate.runId)).length };
+    };
+    const older = await outcomeOf("door-shaped-older", true);
+    expect(older).toEqual({ code: "SETTINGS_VERSION_UNSUPPORTED",
+      item: { state: "FAILED", terminal_reason: "RUN_SET_ASIDE:ENGINE_ONE_RETIRED" }, requests: 0, calls: 0 });
+    const newer = await outcomeOf("door-shaped-newer", false);
+    expect(newer.code).toBe("DEBATE_SHAPE_RUNNER_UNCONFIGURED");
+    expect(newer.item?.terminal_reason).not.toBe("RUN_SET_ASIDE:ENGINE_ONE_RETIRED");
+    expect([newer.requests, newer.calls]).toEqual([0, 0]);
   }, 900_000);
 
   it("control: the same debate with its engine member runs to its answer", async () => {
