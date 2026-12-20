@@ -297,7 +297,8 @@ describe("the run body's engine-2 wiring (pinned in the source; A0-3: the run bo
     expect(map).toContain("engineContractHash: engineSeal");
     expect(map).toContain("engine: { answerCheckCandidates: engine.answerCheck.candidates }");
     expect(map).toContain("unchosenAnswers: true");
-    expect(RUNNER).toContain("answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer });");
+    expect(RUNNER).toContain("shapePositionsFromMap({ choice: debateShapeMap.choice, keyPoints: debateShapeMap.keyPoints,\n"
+      + "        answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer });");
   });
 
   it("rootLegOf's engine branch frames the fixed words with the ONE engine bound; the story passes both failed lists (A9-1)", () => {

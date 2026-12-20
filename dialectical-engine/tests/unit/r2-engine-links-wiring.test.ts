@@ -144,8 +144,14 @@ describe("engine 2: the runner's wiring (source pins; no pool-free harness for e
     const helper = RUNNER.indexOf("const engineLinkedGraphNow = async (");
     expect(RUNNER.slice(helper, helper + 400)).toContain("Promise<EngineLinkedGraph> => {");
     expect(RUNNER).toMatch(/const engineServeLinked = await engineLinkedGraphNow\(snapshot,/u);
-    expect(RUNNER).toContain("snapshot: engineServeLinked.snapshot,");
-    expect(RUNNER).toContain("reviewedNodeIds: engineServeLinked.reviewedNodeIds,");
+    // The serve decision's own input reads the link-weighted graph and its seed (the judges' block reads the same graph
+    // too, so the pin is taken inside `serveDecisionInput` alone).
+    const serveInputAt = RUNNER.indexOf("const serveDecisionInput = Object.freeze({");
+    expect(serveInputAt).toBeGreaterThan(0);
+    const serveInput = RUNNER.slice(serveInputAt, RUNNER.indexOf("\n    });", serveInputAt));
+    expect(serveInput).toContain("snapshot: engineServeLinked.snapshot,\n");
+    expect(serveInput).toContain("reviewedNodeIds: engineServeLinked.reviewedNodeIds,");
+    expect(serveInput).not.toMatch(/snapshot: snapshot,|reviewedNodeIds: effectiveMakerCount/u);
     expect(RUNNER).toContain("const roundStanding = projectJudgedStanding(roundLinked.snapshot, roundLinked.reviewedNodeIds);");
     expect(RUNNER).toMatch(/const roundLinked = await engineLinkedGraphNow\(roundSnapshot, roundReviewedNodeIds\);/u);
   });

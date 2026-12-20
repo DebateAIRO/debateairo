@@ -57,8 +57,13 @@ describe("the runner reads the engine from the receipt only", () => {
 
   it("W3-1: the web step runs from one call site, under the engine seal the boot settings carry", () => {
     expect(RUNNER.split("await runRunnerWebStep(")).toHaveLength(2);
-    expect(RUNNER).toContain("if (settings.webSearch !== undefined && shapeMapArgued");
-    expect(RUNNER).toContain("contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,");
+    // The seal line is taken inside this web step's own call: a path debate's web step (later) has the same line.
+    const stepAt = RUNNER.indexOf("if (settings.webSearch !== undefined && shapeMapArgued");
+    expect(stepAt).toBeGreaterThan(0);
+    const pathsStepAt = RUNNER.indexOf("const webStep = webSearch === undefined ? Promise.resolve(null) : runRunnerWebStep({", stepAt);
+    expect(pathsStepAt).toBeGreaterThan(stepAt);
+    expect(RUNNER.slice(stepAt, pathsStepAt)).toContain(
+      "contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,");
     const step = read("apps/runner/src/web-step.ts");
     for (const name of ["readEngineVersionPolicy", "ENGINE_VERSION_POLICY_ROW_KEY", "readEngineRunnerSettings"]) {
       expect(step).not.toContain(name);
