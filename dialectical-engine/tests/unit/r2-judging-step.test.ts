@@ -726,7 +726,7 @@ describe("serve's persist stores the judges' label", () => {
     const { pool, answerInsert } = insertCapturingPool();
     const judgesDerivation = verdictDerivationOfJudges({ winnerRootNodeId: ROOT.A, label: "SPLIT", trigger: "JUDGES_NO_MAJORITY",
       judgesSeated: 3, judgesAnswered: 3, counted: [], groups: [], winnerVotes: 1, questionKinds: [], marks: [] });
-    await expect(new ServeRepository(pool).persist(servedInput({ verdictLabelBasis: null, judgesDerivation })))
+    await expect(new ServeRepository(pool).persist(servedInput({ judgesDerivation })))
       .rejects.toBe(STOP);
     const params = answerInsert();
     expect(params).not.toBeNull();
