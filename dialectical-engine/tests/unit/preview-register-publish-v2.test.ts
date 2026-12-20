@@ -800,6 +800,15 @@ describe('publish kit v2: the rule engine-row-required', () => {
     const onSource = await build(length, { ...JSON.parse(JSON.stringify(engine)), enabled: true });
     expect(() => composeAsIs(onSource, f.v9)).not.toThrow();
   });
+  it('the native operator prints the refusal by its code, so the owner reads the rule; anything more stays opaque', async () => {
+    const f = await fixture();
+    const op = await import('../../deploy/' + 'preview-auth-dev/v1/native-operator.mjs');
+    let thrown: unknown;
+    try { composeAsIs(f.source, f.v9); } catch (error) { thrown = error; }
+    expect(op.operatorRefusalLine(thrown)).toBe(`${REFUSED}\n`);
+    for (const other of [new TypeError(`${REFUSED}: more`), new TypeError(`${REFUSED}\nsecond line`), new TypeError('PREVIEW_REGISTER_SNAPSHOT_REFUSED: engine-row'), REFUSED])
+      expect(op.operatorRefusalLine(other)).toBe('PREVIEW_NATIVE_OPERATION_REFUSED\n');
+  });
   it('is asked of the composed rows by the shared boot read, before the length row and the seal', async () => {
     const f = await fixture();
     const rows = [...composeAsIs(await build(length, engine), f.v9).rows] as Row[];

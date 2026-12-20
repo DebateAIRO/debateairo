@@ -520,6 +520,11 @@ describe('publish kit v3: the rule engine-row-required', () => {
       undefined, undefined, null, null, null, length, { ...JSON.parse(JSON.stringify(engine)), enabled: false })] as Row[];
     expect(() => composeAsIs(offSource, f.v12)).toThrow(REFUSED);
     expect(() => compose(source, f.v12)).not.toThrow();
+    // On the server the operator prints this refusal by its code (the line the owner reads).
+    const operator = await import('../../deploy/' + 'preview-auth-dev/v1/native-operator.mjs');
+    let thrown: unknown;
+    try { composeAsIs(source, f.v12); } catch (error) { thrown = error; }
+    expect(operator.operatorRefusalLine(thrown)).toBe(`${REFUSED}\n`);
   });
 
   it('over a base shaped like the live version 50, a plan that does not name the engine composes exactly the rows it composed before the rule', async () => {

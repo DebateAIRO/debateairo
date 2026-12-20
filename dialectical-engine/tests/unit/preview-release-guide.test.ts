@@ -2779,8 +2779,8 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
     for (const text of ['The old release\'s `runner-<OLD>.env` keeps them. Its runner requires all six, and every way back starts it from that file.',
       'It refuses with `PREVIEW_ENVIRONMENT_REFUSED`, which its journal shows as a bare `PREVIEW_RUNNER_STARTUP_REFUSED`',
       'in `acceptanceOrganCostBounds` the retired steps\' two entries leave and the judge\'s entry stays, with the same numbers',
-      'The older grading (the first version of the debate engine) is removed from the code in a later upload, not in this one.',
-      'It only reads, so it runs the same on this upload and on that one.',
+      'The older grading (the first version of the debate engine) is removed from the code in the upload after the one that removed the retired steps\' settings.',
+      'It only reads, so it runs the same on both uploads.',
       'DR6AGAIN (it stops the new units and clears their count of starts; it changes no env file), then RETIRED_ENV (it refuses while the new runner runs or still tries to start), then REMOVALSCHECK, which must end `REMOVALSCHECK_DONE`, then DR6.'])
       expect(flat, text).toContain(text);
     // The key list the check uses is the launcher's own: what narrowEnvironment refuses by, from the release's own runner folder.
