@@ -362,4 +362,43 @@ describe("a version's plan for the room", () => {
     expect(expectedPlanOf({ question, shapePolicy: null, enginePolicy: engineVersionPolicyStartValues(), panelModels: panel })).toBeNull();
     expect(expectedPlanOf({ question, shapePolicy: policy, enginePolicy: engineVersionPolicyStartValues(), panelModels: ["claude-haiku-5-5"] })).toBeNull();
   });
+
+  // The engine row's comparing judges and look-ups, planned as admission mints them on the receipt: the judges are the row's count
+  // capped by the panel's makers (engineSettingsOf), the look-ups the row's cap on Free and max(cap, paths) on a paid plan
+  // (pathRunInvestigations; investigationSitesOf on the receipt), none with a cap of 0.
+  const ENGINE = engineVersionPolicyStartValues();
+  const callsOf = (plan: ReturnType<typeof expectedPlanOf>, kind: string) => plan?.find((call) => call.kind === kind)?.calls ?? 0;
+  const questionAt = (plan: "free" | "plus", paths: number) => {
+    const question = expectedQuestionOf(READ, 3)!;
+    return { ...question, paths, web: null,
+      settingsClass: { ...question.settingsClass, shape: { ...question.settingsClass.shape, plan, paths } } };
+  };
+  /** Distinct made-up models: one not on the reviewed rows counts as its own maker. */
+  const makers = (count: number) => Array.from({ length: count }, (_, index) => `made-up-model-${String(index + 1)}`);
+
+  it("plans the row's comparing judges, never more than the panel's makers", () => {
+    expect(ENGINE.judges.count).toBe(3);
+    for (const [count, judges] of [[2, 2], [3, 3], [4, 3]] as const) {
+      const plan = expectedPlanOf({ question: questionAt("plus", 3), shapePolicy: policy, enginePolicy: ENGINE, panelModels: makers(count) });
+      expect(plan?.find((call) => call.kind === "VERDICT:judge"), String(count)).toEqual({ kind: "VERDICT:judge", calls: judges,
+        models: makers(count) });
+    }
+  });
+
+  it("plans the row's look-ups: its cap on Free, at least one a path on a paid plan, none with a cap of 0", () => {
+    expect(ENGINE.investigate.maxPerDebate).toBe(2);
+    const plan = (question: ReturnType<typeof questionAt>, engine = ENGINE) =>
+      expectedPlanOf({ question, shapePolicy: policy, enginePolicy: engine, panelModels: makers(3) });
+    // Free keeps the row's cap, whatever its paths.
+    expect(callsOf(plan(questionAt("free", 3)), "VERDICT:investigate")).toBe(2);
+    expect(callsOf(plan(questionAt("free", 1)), "VERDICT:investigate")).toBe(2);
+    // A paid plan: max(cap, paths).
+    expect(callsOf(plan(questionAt("plus", 3)), "VERDICT:investigate")).toBe(3);
+    expect(callsOf(plan(questionAt("plus", 5)), "VERDICT:investigate")).toBe(5);
+    expect(callsOf(plan(questionAt("plus", 1)), "VERDICT:investigate")).toBe(2);
+    // A row with no look-ups plans none on either plan.
+    const noLookUps = { ...ENGINE, investigate: { maxPerDebate: 0 } };
+    expect(plan(questionAt("plus", 5), noLookUps)?.some((call) => call.kind === "VERDICT:investigate")).toBe(false);
+    expect(plan(questionAt("free", 3), noLookUps)?.some((call) => call.kind === "VERDICT:investigate")).toBe(false);
+  });
 });
