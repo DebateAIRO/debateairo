@@ -173,10 +173,10 @@ export async function readEngineVersionPolicy(pool: Pick<Pool, "query">, registe
 
 /**
  * The row as the ASK side must read it (INTERFACE §1.3): absent, or written with `enabled: false`, is no row in force,
- * and the API's loader refuses such a version (`engineRowInForce`). The runner reads the row raw, so a disabled row still
- * needs its seal and the debates admitted under engine 2 before the switch still finish.
+ * and the API's loader refuses such a version (`engineRowInForce`, its only reader). The runner reads the row raw, so a
+ * disabled row still needs its seal and the debates admitted under engine 2 before the switch still finish.
  */
-export function engineInForce(policy: EngineVersionPolicy | null): EngineVersionPolicy | null {
+function engineInForce(policy: EngineVersionPolicy | null): EngineVersionPolicy | null {
   return policy === null || policy.enabled === false ? null : policy;
 }
 

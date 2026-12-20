@@ -7,7 +7,9 @@ import {
   resolveDebateShape, resolveLengthGuidance, type EngineSettings, type LengthGuidance
 } from "@debateai/register";
 import { previewOutputTokensForBasis, type PreviewCallOutputTokens } from "../../apps/api/src/preview-budget-estimate.js";
-import { answerTokenCeilingsForBasis, expectedCallsByRoleFromBasis, mapLengthAllowanceTokens } from "../../apps/api/src/ask-model-picker.js";
+import {
+  ASK_MODEL_ASSIGNMENT_INVALID, answerTokenCeilingsForBasis, expectedCallsByRoleFromBasis, mapLengthAllowanceTokens
+} from "../../apps/api/src/ask-model-picker.js";
 
 // As tests/unit/debate-shape-preview-estimate.test.ts builds its shaped basis, with LG-C's length and R1d's engine.
 const OUTPUT: PreviewCallOutputTokens = Object.freeze({ debate: 8192, storyteller: 32_768, storytellerRetry: 65_536, storyChecker: 8192 });
@@ -60,10 +62,12 @@ describe("engine 2: the start-of-debate estimate counts the map's answer check",
       length: raised, ...(engineSettings === undefined ? {} : { engine: engineSettings }) });
     const ceilings = Object.freeze(Object.fromEntries(Object.keys(expectedCallsByRoleFromBasis(lowBasis())).map((role) => [role, OUTPUT.debate]))) as
       Parameters<typeof answerTokenCeilingsForBasis>[0];
-    const pickedToday = answerTokenCeilingsForBasis(ceilings, lowBasis()).POSITION;
+    // The picker reads only the receipt just minted, which always carries the engine: one without it is refused, never
+    // priced at the older map allowance (`today`).
+    expect(() => answerTokenCeilingsForBasis(ceilings, lowBasis()))
+      .toThrowError(expect.objectContaining({ name: "TypedDomainError", code: ASK_MODEL_ASSIGNMENT_INVALID }));
     const pickedEngine = answerTokenCeilingsForBasis(ceilings, lowBasis(engine(true))).POSITION;
-    expect(pickedToday).toBe(Math.max(OUTPUT.debate, today));
     expect(pickedEngine).toBe(mapLengthAllowanceTokens(raised, OUTPUT.debate, true));
-    expect(pickedEngine).toBeGreaterThan(pickedToday);
+    expect(pickedEngine).toBeGreaterThan(Math.max(OUTPUT.debate, today));
   });
 });

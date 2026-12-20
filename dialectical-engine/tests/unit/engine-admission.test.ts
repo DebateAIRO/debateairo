@@ -82,8 +82,8 @@ describe("engineForAsk (INTERFACE §1.4)", () => {
   });
 
   it("the loader's rule: the row in force without the length row refuses; with it, it passes", () => {
-    expect(() => assertEngineHasLengthPolicy(ENGINE, null)).toThrowError(expect.objectContaining({ code: "ENGINE_REQUIRES_LENGTH_POLICY" }));
-    expect(() => assertEngineHasLengthPolicy(ENGINE, LENGTH_POLICY)).not.toThrow();
+    expect(() => assertEngineHasLengthPolicy(null)).toThrowError(expect.objectContaining({ code: "ENGINE_REQUIRES_LENGTH_POLICY" }));
+    expect(() => assertEngineHasLengthPolicy(LENGTH_POLICY)).not.toThrow();
   });
 });
 
@@ -163,7 +163,7 @@ describe("the wiring (source pins)", () => {
     expect(loader.indexOf(stage)).toBeGreaterThan(loader.indexOf("run(\"length-guidance-policy\""));
     expect(main).not.toContain("readEngineVersionPolicy(");
     expect(main.indexOf("const siteAdmission = await loadAdmissionSettings(")).toBeLessThan(main.indexOf("new PostgresAskApplication("));
-    expect(loader).toContain("await run(\"engine-requires-length-policy\", () => assertEngineHasLengthPolicy(engineVersionPolicy, lengthGuidancePolicy));");
+    expect(loader).toContain("await run(\"engine-requires-length-policy\", () => assertEngineHasLengthPolicy(lengthGuidancePolicy));");
     // The older grading is retired: the row absent or switched off refuses the version, before the length row is asked about;
     // the row that passes is the one handed on.
     const door = "const engineVersionPolicy = await run(\"engine-row-required\", () => engineRowInForce(engineVersionRow));";

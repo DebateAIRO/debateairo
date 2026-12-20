@@ -313,7 +313,7 @@ import {
 } from "./shape-select.js";
 import {
   createRunnerMapCaller, engineMapCheckUnbudgeted, mapConditionRecords, mapStageSeats, resolveShapeMap, rootZeroEngineMaterialCharsFor, rootZeroKeepRoomMicros,
-  rootZeroMapMaterialCharsFor, rootZeroRoomAttempts, rootZeroRoomRefs, runMapStage, shapeEngineRootMaterial, shapeRootMaterial
+  rootZeroMapMaterialCharsFor, rootZeroRoomAttempts, rootZeroRoomRefs, runMapStage, shapeEngineRootMaterial
 } from "./map-stage.js";
 import {
   buildScrutinyLegs, buildShapePlan, shapeLegCanRun, shapePositionCount, shapePositionsForTodaysOpening, shapePositionsFromMap,
@@ -8843,7 +8843,7 @@ export class WalkingSkeletonRunner {
     };
     /**
      * Spec §3.3 step 2: root i argues answer i (assigned-root); without a map, today's legs. Binding note 2 (Task 13):
-     * the material is held within root 0's limits (`shapeRootMaterial`), so the room the map kept for root 0 is a
+     * the material is held within root 0's limits (`shapeEngineRootMaterial`), so the room the map kept for root 0 is a
      * ceiling; every root is framed by the same rule.
      */
     const rootLegOf = (rootIndex: number): JudgeLeg => {
@@ -8858,19 +8858,22 @@ export class WalkingSkeletonRunner {
       if (position === undefined || position.statement === null || position.mapPoints === null) {
         return rootIndex === 0 ? { kind: "primary-root" } : { kind: "independent-root" };
       }
-      if (engineMap) {
-        // P2.6 (spec §5.2 item 6): the map's chosen words, whole; the writer writes only the case (judge.assigned-root.*.v2).
-        // The ONE engine-2 bound computed above (pre-flight PF-R35.5); non-null whenever engineMap.
-        const material = shapeEngineRootMaterial({ assignedAnswer: position.statement, mapPoints: position.mapPoints,
-          pointsRaised: JSON.stringify((position.pointsRaised ?? []).map((point) => ({ text: point.text, rests_on: point.restsOn }))),
-          assumptions: JSON.stringify(position.assumptions ?? []) }, rootEngineMaterialChars!);
-        const engineLeg: JudgeLeg = { kind: "assigned-root", assignedAnswer: material.assignedAnswer, mapPoints: material.mapPoints,
-          engine: { pointsRaised: material.pointsRaised, assumptions: material.assumptions } };
-        // W4-1: the case writer reads its path's pack (the sources variant); a path with none, the v2 leg to the byte.
-        return legWithWebSources(engineLeg, webPacks, { own: webPathOfRoot(rootIndex) });
+      // A position with the map's words comes only from the map's own answers (`shapeMapPositions`), and the map runs only
+      // where `engineMap` holds (a path's positions carry no map points and took the path's leg above; today's opening
+      // carries none either). So a position with words on a debate whose map did not run is a code defect, refused typed:
+      // no position is ever framed with the older grading's assigned-root leg.
+      if (!engineMap) {
+        throw new TypedDomainError("ENGINE_FACTS_INVALID", "A position with the map's words is argued only on a debate whose map ran");
       }
-      const material = shapeRootMaterial({ assignedAnswer: position.statement, mapPoints: position.mapPoints }, rootMaterialChars);
-      return { kind: "assigned-root", assignedAnswer: material.assignedAnswer, mapPoints: material.mapPoints };
+      // P2.6 (spec §5.2 item 6): the map's chosen words, whole; the writer writes only the case (judge.assigned-root.*.v2).
+      // The ONE engine-2 bound computed above (pre-flight PF-R35.5); non-null whenever engineMap.
+      const material = shapeEngineRootMaterial({ assignedAnswer: position.statement, mapPoints: position.mapPoints,
+        pointsRaised: JSON.stringify((position.pointsRaised ?? []).map((point) => ({ text: point.text, rests_on: point.restsOn }))),
+        assumptions: JSON.stringify(position.assumptions ?? []) }, rootEngineMaterialChars!);
+      const engineLeg: JudgeLeg = { kind: "assigned-root", assignedAnswer: material.assignedAnswer, mapPoints: material.mapPoints,
+        engine: { pointsRaised: material.pointsRaised, assumptions: material.assumptions } };
+      // W4-1: the case writer reads its path's pack (the sources variant); a path with none, the v2 leg to the byte.
+      return legWithWebSources(engineLeg, webPacks, { own: webPathOfRoot(rootIndex) });
     };
     const openFirstPosition = async (primarySeat: RunSeat, leg: JudgeLeg = { kind: "primary-root" }) => {
       const primaryPlan = seatCallPlan(primarySeat, "JUDGE", positionRule(primarySeat));

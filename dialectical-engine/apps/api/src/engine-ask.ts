@@ -87,7 +87,7 @@ export function digParentOfAsk(ask: Pick<AskRequest, "parent" | "public_parent">
  * The API loader's rule (INTERFACE §1.5 row 1), run by apps/api/src/admission-settings.ts after the engine row is found in force
  * (`engineRowInForce`): the engine row needs the length row, else the version is refused.
  */
-export function assertEngineHasLengthPolicy(_policy: EngineVersionPolicy, lengthPolicy: LengthGuidancePolicy | null): void {
+export function assertEngineHasLengthPolicy(lengthPolicy: LengthGuidancePolicy | null): void {
   if (lengthPolicy === null) {
     throw new TypedDomainError("ENGINE_REQUIRES_LENGTH_POLICY",
       "The register's engineVersionPolicy row is in force without a lengthGuidancePolicy row");

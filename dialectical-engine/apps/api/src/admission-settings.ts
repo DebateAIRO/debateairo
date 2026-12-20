@@ -443,7 +443,7 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
   // (ENGINE_REQUIRES_LENGTH_POLICY).
   const engineVersionRow = await run("engine-version-policy", () => readers.readEngineVersionPolicy(pool, version));
   const engineVersionPolicy = await run("engine-row-required", () => engineRowInForce(engineVersionRow));
-  await run("engine-requires-length-policy", () => assertEngineHasLengthPolicy(engineVersionPolicy, lengthGuidancePolicy));
+  await run("engine-requires-length-policy", () => assertEngineHasLengthPolicy(lengthGuidancePolicy));
   // Question language (spec 2026-10-13): only with the debate shape row in force (row absent, or `enabled: false`: no
   // row read, no eld load). A malformed row, an owner text carrying a frame token, or an unreviewed model refuses.
   const questionLanguage = debateShapeInForcePolicy === null ? undefined : await run("question-language", async () => {
