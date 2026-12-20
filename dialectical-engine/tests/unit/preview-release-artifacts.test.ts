@@ -1082,10 +1082,10 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
   });
 
   it.each([
-    ['text that is neither off nor JSON', 'plan', ['--engine-version', 'OFF']],
+    ['text that is not JSON', 'plan', ['--engine-version', 'OFF']],
     ['a JSON array', 'plan', ['--engine-version', '[1]']],
     ['JSON null', 'plan', ['--engine-version', 'null']],
-    ['a JSON string other than off', 'plan', ['--engine-version', '"on"']],
+    ['a JSON string', 'plan', ['--engine-version', '"on"']],
     ['the option on verify', 'verify', ['--engine-version', 'off']],
     ['the option on apply-and-plan', 'apply-and-plan', ['--engine-version', 'off']]
   ])('refuses --engine-version with %s and writes nothing', async (_name, operation, extra) => {
