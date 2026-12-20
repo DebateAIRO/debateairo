@@ -512,7 +512,7 @@ describe("S05 AC-86..AC-90 — refusal, sanitize, reconcile, read expiry, honest
       deadline: new Date("2026-08-08T00:00:00.000Z"),
       readAt: new Date("2026-08-08T00:00:01.000Z")
     })).toEqual({ state: "FAILED", reason: "DEADLINE_EXPIRED" });
-    expect(deriveHonestVerdict({ usableBasis: false, reasonRef: "condition:test", labelBasis: null })).toEqual({
+    expect(deriveHonestVerdict({ usableBasis: false, reasonRef: "condition:test" })).toEqual({
       verdictState: null,
       confidenceBand: null,
       unavailable: { reasonRef: "condition:test" },

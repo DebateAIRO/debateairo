@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { selectReducedJudgement } from "@debateai/judgement";
 import {
   deriveScorecardCell,
   deriveDisagreementRateMonitor,
@@ -144,18 +143,3 @@ describe("S12 / FX-LG-09 / FX-ORPH-05 — eight guarded routing strategies", () 
   });
 });
 
-describe("S12 / FX-PT-D5 — constant-1.0 MUST-DIFFER", () => {
-  it("changes the served selection when ledger-earned weights replace constant weights", () => {
-    const rule = { kind: "MAXIMIZE_WEIGHTED_TAU" as const, rowKey: "test-layer:selection", registerVersion: 404_012, sourceRef: "test-layer:FX-PT-D5" };
-    const constant = selectReducedJudgement([
-      { judgementRef: "judge:a", tau: 0.9, effectiveWeight: 1 },
-      { judgementRef: "judge:b", tau: 0.7, effectiveWeight: 1 }
-    ], rule);
-    const learned = selectReducedJudgement([
-      { judgementRef: "judge:a", tau: 0.9, effectiveWeight: 0.1 },
-      { judgementRef: "judge:b", tau: 0.7, effectiveWeight: 1 }
-    ], rule);
-    expect(constant).toMatchObject({ kind: "SELECTED", selectedJudgementRef: "judge:a", tau: 0.9 });
-    expect(learned).toMatchObject({ kind: "SELECTED", selectedJudgementRef: "judge:b", tau: 0.7 });
-  });
-});

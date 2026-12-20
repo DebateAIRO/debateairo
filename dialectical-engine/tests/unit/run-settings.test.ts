@@ -150,7 +150,8 @@ function readers(expected: number, change: Partial<RunnerVersionReaders> = {}) {
     readStoryPolicyFromRegister: at("readStoryPolicyFromRegister", () => null),
     readPreviewLineUpPolicy: at("readPreviewLineUpPolicy", () => null),
     readDebateShapeRunnerSettings: at("readDebateShapeRunnerSettings", () => null),
-    readEngineRunnerSettings: at("readEngineRunnerSettings", () => null),
+    // The engine row is required (the loader refuses a version without it), so the injected reader answers its seal.
+    readEngineRunnerSettings: at("readEngineRunnerSettings", () => Object.freeze({ engineContractHash: engineContractHash() })),
     readModelScorecard: async (_pool, version) => {
       calls.push(["readModelScorecard", version]);
       if (version !== expected) throw new Error(`READER_GOT_${version}_NOT_${expected}`);

@@ -17,7 +17,7 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(engineOfRun(today)).toBe(ENGINE_ONE);
   });
 
-  it("per run: engineOfRun over the parsed receipt, after the shape's per-run check; a receipt without the member is set aside, and an engine-2 run on an unconfigured runner is refused", () => {
+  it("per run: engineOfRun over the parsed receipt, before the shape's per-run check; a receipt without the member is set aside, and an engine-2 run on an unconfigured runner is refused", () => {
     // V4 start step, Task 53: a path debate's v2 sizes are read as a shape (`shapeViewOfV2`); every other run as before.
     const shapeAt = RUNNER.indexOf("const shapeShape = envelopeBasis.shape ?? (shapeV2 === null ? null : shapeViewOfV2(shapeV2));");
     const engineAt = RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);");
@@ -26,11 +26,23 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(engineAt).toBeLessThan(RUNNER.indexOf("const shapeSettings = shapeShape === null ? null : debateShapeSettingsOf(run.depthParams);"));
     // The older grading is retired: a receipt without the engine member is refused at once, before any call, and the task's
     // catch sets it aside (RUN_SET_ASIDE:ENGINE_ONE_RETIRED with the SETTINGS_VERSION_UNSUPPORTED waiver).
-    const retiredAt = RUNNER.indexOf("if (engine.engine !== 2) throw new TypedDomainError(\"ENGINE_ONE_RETIRED\", \"This run's receipt has no engine member\");");
+    const retiredAt = RUNNER.indexOf("if (engine.engine !== 2) throw new TypedDomainError(\"ENGINE_ONE_RETIRED\", \"This run's receipt has no engine member\");",
+      engineAt);
     expect(retiredAt).toBe(engineAt + "const engine = engineOfRun(envelopeBasis);\n    ".length);
+    // Before the receipt's other claim-time refusals: a debate graded the older way with a shape, claimed by a runner without
+    // the shape settings, is set aside too, never failed for the shape.
+    expect(retiredAt).toBeLessThan(RUNNER.indexOf("throw new TypedDomainError(\"DEBATE_SHAPE_RUNNER_UNCONFIGURED\","));
     expect(RUNNER).toContain("reason: \"SETTINGS_VERSION_UNSUPPORTED\", cause: \"ENGINE_ONE_RETIRED\", readyOnly: false });");
-    expect(RUNNER).toContain("if (settings.engine == null) {");
-    expect(RUNNER).toContain("throw new TypedDomainError(\"ENGINE_RUNNER_UNCONFIGURED\",");
+    // A runner built without the engine settings refuses the run before any call; past it, the run's one engine seal is
+    // read once, and no later step reads the settings' seal itself.
+    const unconfiguredAt = RUNNER.indexOf("if (settings.engine == null) {", retiredAt);
+    expect(unconfiguredAt).toBeGreaterThan(retiredAt);
+    expect(RUNNER.indexOf("throw new TypedDomainError(\"ENGINE_RUNNER_UNCONFIGURED\",", unconfiguredAt)).toBeGreaterThan(unconfiguredAt);
+    expect(RUNNER.split("throw new TypedDomainError(\"ENGINE_RUNNER_UNCONFIGURED\"")).toHaveLength(2);
+    const sealAt = RUNNER.indexOf("const engineSeal = settings.engine.engineContractHash;");
+    expect(sealAt).toBeGreaterThan(unconfiguredAt);
+    expect(RUNNER.split("settings.engine.engineContractHash")).toHaveLength(2);
+    expect(RUNNER).not.toMatch(/settings\.engine[!?]\./u);
   });
 
   it("no runner source reads the engine row except the boot read", () => {
@@ -43,10 +55,15 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(RUNNER).not.toContain("readEngineRunnerSettings");
   });
 
-  it("W3-1: the web step runs from one call site, only on an engine-2 run, under the engine seal the boot settings carry", () => {
+  it("W3-1: the web step runs from one call site, under the engine seal the boot settings carry", () => {
     expect(RUNNER.split("await runRunnerWebStep(")).toHaveLength(2);
-    expect(RUNNER).toContain("if (settings.webSearch !== undefined && settings.engine != null && engine.engine === 2 && shapeMapArgued");
-    expect(RUNNER).toContain("contractHash: settings.engine.engineContractHash, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,");
+    // The seal line is taken inside this web step's own call: a path debate's web step (later) has the same line.
+    const stepAt = RUNNER.indexOf("if (settings.webSearch !== undefined && shapeMapArgued");
+    expect(stepAt).toBeGreaterThan(0);
+    const pathsStepAt = RUNNER.indexOf("const webStep = webSearch === undefined ? Promise.resolve(null) : runRunnerWebStep({", stepAt);
+    expect(pathsStepAt).toBeGreaterThan(stepAt);
+    expect(RUNNER.slice(stepAt, pathsStepAt)).toContain(
+      "contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,");
     const step = read("apps/runner/src/web-step.ts");
     for (const name of ["readEngineVersionPolicy", "ENGINE_VERSION_POLICY_ROW_KEY", "readEngineRunnerSettings"]) {
       expect(step).not.toContain(name);

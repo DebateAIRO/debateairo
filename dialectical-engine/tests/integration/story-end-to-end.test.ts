@@ -23,7 +23,9 @@ import {
   StoryRepository,
   StoryWriter,
   loadStoryPack,
-  resolveStoryPackDir
+  resolveStoryPackDir,
+  toPublicStoryShort,
+  type StoryWriteInput
 } from "@debateai/story";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { NEW_GRADING_RUNNER, newGradingReceiptMembers } from "../support/newGradingSettings.js";
@@ -640,6 +642,51 @@ describe("verdict story — end to end, after the debate is settled", () => {
         "SELECT state FROM core.work_item WHERE work_item_id = $1", [debate.workItemId]
       );
       expect(workItem.rows[0]?.state).toBe("DONE");
+    } finally {
+      await provider.stop();
+    }
+  });
+
+  /**
+   * The runner tells every new debate's story v4 (its receipt always carries the engine member). A debate graded the older
+   * way was told v3, and that stored story must still open: its owner reads it back and its public short is built from it.
+   * The story is written here by the writer's v3 path from the material the runner handed over, without the members only
+   * the new grading carries, exactly as it was written for those debates; then read through the owner's read.
+   */
+  it("a story stored by the older (v3) writer still reads: the owner reads it back, and its public short is built", async () => {
+    const debate = await createStoryDebate("story-e2e-stored-v3");
+    const provider = await startStoryDebateProvider({ storyteller: "valid" });
+    const handed: StoryWriteInput[] = [];
+    try {
+      const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
+        endpoint: provider.endpoint, model: "test-layer/model", maker: "test-layer"
+      }), { ...runnerSettings(), story: { writeAfterSettle: async (input) => { handed.push(input); }, reportSnapshotFailure: () => undefined } });
+      const result = await runner.executeWorkItem(debate.workItemId);
+      if (result.kind !== "COMPLETED") throw new Error(`STORY_E2E_EXPECTED_COMPLETION:${result.kind}`);
+      expect(handed).toHaveLength(1);
+      // The runner handed the new grading's members over: the story it writes is v4.
+      expect(handed[0]?.engine).toBeDefined();
+      const read = () => new StoryRepository(database.pool).readForAnswer({
+        answerId: result.answerId, answerVersion: null, ownership: { legacyAskerId: debate.askerId }
+      });
+      expect(await read()).toBeNull();
+      const { engine: _engine, lengthGuidance: _length, questionKinds: _kinds, backupCandidates: _candidates,
+        backupMakers: _makers, countedRefs: _counted, ...older } = handed[0]!;
+      await storyWriter(LOCAL_STORY_POLICY).writeAfterSettle({ ...older, policy: LOCAL_STORY_POLICY });
+      // Written v3: the v3 storyteller and checker contracts, with no length field.
+      expect(provider.storyCalls()).toBe(2);
+      expect(provider.storyFields().map((field) => field.name)).not.toContain("length");
+      const stored = await read();
+      expect(stored).toMatchObject({
+        outcome: "READY", failureCode: null, shapeId: PACK.defaultShape,
+        packVersion: PACK.version, packFingerprint: PACK.fingerprint, rounds: 1
+      });
+      expect(StoryBodySchema.parse(stored?.body)).toEqual(stored?.body);
+      expect(stored?.body?.shape_id).toBe(PACK.defaultShape);
+      expect(stored?.body?.short.headline).toBe("The one position held up under review.");
+      const short = toPublicStoryShort(stored!);
+      expect(short).not.toBeNull();
+      expect(short?.headline).toBe("The one position held up under review.");
     } finally {
       await provider.stop();
     }

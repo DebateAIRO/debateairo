@@ -10,7 +10,7 @@ import {
   type MapSeat, type MapStep
 } from "@debateai/map";
 import { lengthRetryTokenCeiling, type CallBound, type ProviderGateway } from "@debateai/providers";
-import type { DebateShapeOpening, EngineOfRun, LengthGuidance } from "@debateai/register";
+import type { DebateShapeOpening, EngineSettings, LengthGuidance } from "@debateai/register";
 import type { ConditionMarkRecord } from "@debateai/serve";
 import type { EnvelopeStopKind } from "./index.js";
 import { shapeSeatOrder } from "./shape-seats.js";
@@ -99,12 +99,12 @@ export function memberRefOfSeat(aiRef: string): string {
 }
 
 /**
- * Engine redesign R3 (spec 2026-10-15 §5, deviation 10): engine 2's map sends one answer check, so a shaped engine-2 run
- * whose receipt did not count it (R1d `sites.answerCheck`) must never reach the map: the runner stops it first
- * (ENGINE_MAP_CHECK_UNBUDGETED). Engine 1 and an unshaped run send no check. Pure; the runner's one guard reads it.
+ * Engine redesign R3 (spec 2026-10-15 §5, deviation 10): the map sends one answer check, so a shaped run whose receipt
+ * did not count it (R1d `sites.answerCheck`) must never reach the map: the runner stops it first
+ * (ENGINE_MAP_CHECK_UNBUDGETED). An unshaped run sends no check. Pure; the runner's one guard reads it.
  */
-export function engineMapCheckUnbudgeted(engine: EngineOfRun, shaped: boolean): boolean {
-  return engine.engine === 2 && shaped && engine.sites.answerCheck !== 1;
+export function engineMapCheckUnbudgeted(engine: EngineSettings, shaped: boolean): boolean {
+  return shaped && engine.sites.answerCheck !== 1;
 }
 
 export function createRunnerMapCaller(deps: MapStageDeps): RunnerMapCaller {
@@ -137,8 +137,9 @@ export function createRunnerMapCaller(deps: MapStageDeps): RunnerMapCaller {
     const aiRef = memberRefOfSeat(request.seat.aiRef);
     const member = deps.memberOf(aiRef);
     if (member === null || deps.sitsOut(aiRef)) return { kind: "BUSY", code: MAKER_SAT_OUT };
-    // Engine 2: the seal that covers the call's contract. Unreachable without the engine settings (R1d refuses such a run
-    // first, ENGINE_RUNNER_UNCONFIGURED); a wiring defect would otherwise record the wrong seal, so it stops here.
+    // Engine 2: the seal that covers the call's contract. The runner always hands it over (its claim refuses a run without
+    // the engine settings first, ENGINE_RUNNER_UNCONFIGURED); a caller built without it would otherwise record the wrong
+    // seal, so it stops here.
     const contractHash = request.spec.engine === true ? deps.engineContractHash : deps.mapContractHash;
     if (contractHash === undefined) throw new TypedDomainError("ENGINE_RUNNER_UNCONFIGURED", "An engine-2 map call needs the engine seal");
     try {

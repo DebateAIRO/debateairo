@@ -41,22 +41,17 @@ describe("T11 · the three-state label ladder", () => {
    * is 0.02 behind, inside gamma. The served label is CONTESTED. On the
    * baseline the binary derivation prints SUPPORTED.
    */
-  it("prints CONTESTED for a constructed near-tie, through the production verdict derivation", async () => {
-    const { deriveHonestVerdict } = await serve();
+  it("prints CONTESTED for a constructed near-tie, through the sealed ladder", async () => {
+    const { deriveVerdictLabel } = await serve();
 
-    const verdict = deriveHonestVerdict({
-      usableBasis: true,
-      reasonRef: "serve-gate:SERVED",
-      labelBasis: {
-        winner: 0.9,
-        margin: measured(0.02),
-        disagreement: measured(0.01),
-        controls
-      }
+    const derivation = deriveVerdictLabel({
+      winner: 0.9,
+      margin: measured(0.02),
+      disagreement: measured(0.01),
+      controls
     });
 
-    expect(verdict.verdictState).toBe("CONTESTED");
-    expect(verdict.unavailable).toBeNull();
+    expect(derivation.label).toBe("CONTESTED");
   });
 
   it("keeps the unavailable projection when the basis is not usable at all", async () => {
@@ -64,8 +59,7 @@ describe("T11 · the three-state label ladder", () => {
 
     const verdict = deriveHonestVerdict({
       usableBasis: false,
-      reasonRef: "condition:test",
-      labelBasis: null
+      reasonRef: "condition:test"
     });
 
     expect(verdict).toEqual({
@@ -76,13 +70,12 @@ describe("T11 · the three-state label ladder", () => {
     });
   });
 
-  it("refuses to invent a label when the basis is usable but was never supplied", async () => {
+  it("refuses to invent a label when the basis is usable but no label was supplied", async () => {
     const { deriveHonestVerdict } = await serve();
 
     expect(() => deriveHonestVerdict({
       usableBasis: true,
-      reasonRef: "serve-gate:SERVED",
-      labelBasis: null
+      reasonRef: "serve-gate:SERVED"
     })).toThrowError(expect.objectContaining({ code: "VERDICT_LABEL_BASIS_UNRESOLVED" }));
   });
 

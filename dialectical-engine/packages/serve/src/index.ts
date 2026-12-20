@@ -1498,17 +1498,16 @@ export function deriveVerdictLabel(input: VerdictLabelBasis): VerdictLabelDeriva
 /**
  * The served answer's verdict projection: exactly one of a label or an
  * unavailability reason (the contract refuses both and neither). The label
- * itself is T11's ladder above — never a constant this function chose.
+ * is the one the runner derived before synthesis — never a constant this
+ * function chose.
  */
 export function deriveHonestVerdict(input: {
   readonly usableBasis: boolean;
   readonly reasonRef: string;
-  readonly labelBasis: VerdictLabelBasis | null;
   /**
-   * Engine 2 (spec 2026-10-15 §4.4; R2b): the label the comparing judges' votes gave (`verdictDerivationOfJudges`),
-   * derived before synthesis exactly as the ladder's is. Exactly one of this and `labelBasis` names a servable answer's
-   * label (an answer that carries no label has neither: the unusable-basis return above comes first); absent on every
-   * engine-1 answer.
+   * Engine 2 (spec 2026-10-15 §4.4; R2b): the label the comparing judges' votes gave (`verdictDerivationOfJudges`), or a
+   * path debate's main trust word's (`verdictDerivationOfPaths`), derived before synthesis. A servable answer's label
+   * comes from it alone (an answer that carries no label has none: the unusable-basis return comes first).
    */
   readonly judgesDerivation?: VerdictLabelDerivation | null;
 }):
@@ -1528,23 +1527,13 @@ export function deriveHonestVerdict(input: {
     return { verdictState: null, confidenceBand: null, unavailable: { reasonRef: input.reasonRef }, derivation: null };
   }
   const judgesDerivation = input.judgesDerivation ?? null;
-  if (judgesDerivation !== null) {
-    if (input.labelBasis !== null) {
-      throw new TypedDomainError(
-        "VERDICT_LABEL_BASIS_AMBIGUOUS",
-        "A servable answer's label comes from the ladder basis or from the comparing judges, never from both"
-      );
-    }
-    return { verdictState: judgesDerivation.label, confidenceBand: null, unavailable: null, derivation: judgesDerivation };
-  }
-  if (input.labelBasis === null) {
+  if (judgesDerivation === null) {
     throw new TypedDomainError(
       "VERDICT_LABEL_BASIS_UNRESOLVED",
-      "A servable answer must carry the propagated label basis (winner, margin, disagreement, sealed controls); no label is invented here"
+      "A servable answer must carry the label the runner derived (the comparing judges' or its paths'); no label is invented here"
     );
   }
-  const derivation = deriveVerdictLabel(input.labelBasis);
-  return { verdictState: derivation.label, confidenceBand: null, unavailable: null, derivation };
+  return { verdictState: judgesDerivation.label, confidenceBand: null, unavailable: null, derivation: judgesDerivation };
 }
 
 export function projectProvenance(input: {
@@ -1667,13 +1656,10 @@ export interface PersistServeInput {
     readonly propagationRunId: string;
   } | null;
   /**
-   * T11: the propagated numbers this answer's three-state label is derived
-   * from, computed BEFORE synthesis. Required whenever the answer will carry a
-   * label (a served number on a SERVED/DOWNGRADED terminal); omitted on the
-   * DR-184 superseding path, which preserves the prior answer's projection.
+   * Engine 2 (R2b): the label record the runner derived BEFORE synthesis (the comparing judges', or a path debate's main
+   * trust word's). Required whenever the answer will carry a label (a served number on a SERVED/DOWNGRADED terminal);
+   * omitted on the DR-184 superseding path, which preserves the prior answer's projection.
    */
-  readonly verdictLabelBasis?: VerdictLabelBasis | null;
-  /** Engine 2 (R2b): the comparing judges' label record instead of a ladder basis; absent on every engine-1 answer. */
   readonly judgesDerivation?: VerdictLabelDerivation | null;
   /** DR-184: append a new immutable version of an already-served answer. */
   readonly supersedes?: { readonly answerId: string };
@@ -2273,7 +2259,6 @@ export class ServeRepository {
         && input.servedNumber !== null
         && (input.result.terminal === "SERVED" || input.result.terminal === "DOWNGRADED"),
       reasonRef: `serve-gate:${input.result.gateTrace.at(-1) ?? input.result.terminal}`,
-      labelBasis: input.verdictLabelBasis ?? null,
       judgesDerivation: input.judgesDerivation ?? null
     });
     // The mark and the label are ONE decision. A derivation that says the basis

@@ -11,25 +11,25 @@ const SERVE_DISCLOSURE = new URL("../../packages/db/src/serve-disclosure.ts", im
 
 const judgesBlock = (source: string): string => {
   // V4 start step, Task 53: a path debate's paths are not rivals, so no comparing judge runs on one.
-  const start = source.indexOf("const comparingJudges = engineTwo === null || pathsRunPaths !== null ? null : await (async () => {");
+  const start = source.indexOf("const comparingJudges = pathsRunPaths !== null ? null : await (async () => {");
   return source.slice(start, source.indexOf("const makerPositionServe = decideMakerPositionServe({", start));
 };
 
 describe("R2b: the comparing judges in the run body", () => {
-  it("run after the final propagation and before the label, guarded by engine 2", async () => {
+  it("run after the final propagation and before the label, on every debate that argues no paths", async () => {
     const source = await readFile(RUNNER, "utf8");
     const anchors = [
       "const serveDecisionInput = Object.freeze({",
-      "const engineTwo = engine.engine === 2 ? engine : null;",
-      "const comparingJudges = engineTwo === null || pathsRunPaths !== null ? null : await (async () => {",
+      "const comparingJudges = pathsRunPaths !== null ? null : await (async () => {",
       "const strengthDecision = decideMakerPositionServe(serveDecisionInput);",
       "const makerPositionServe = decideMakerPositionServe({",
       // A14's investigation rows are written only after the serve decision (Ruling PF-R2a8.10), so the judges read
       // this copy's outcomes from memory (pre-flight PF-R2b3.6).
       "await recordPointInvestigationRows({",
-      // V4 start step, Task 54: a path debate's label is its main trust word's (it has no comparing judge); a run with comparing
-      // judges has theirs; the sealed ladder is derived only where neither decides (never worked out beside the judges' label).
-      "const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust)\n      : comparingJudges === null ? deriveVerdictLabel(verdictLabelBasis) : verdictDerivationOfJudges(comparingJudges.verdict);"
+      // V4 start step, Task 54: a path debate's label is its main trust word's (it has no comparing judge); every other run has
+      // its judges'. Neither is a code defect, refused typed: the sealed ladder never labels a new debate.
+      "if (pathOutcomes === null && comparingJudges === null) {\n      throw new TypedDomainError(\"VERDICT_LABEL_BASIS_UNRESOLVED\",",
+      "const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust)\n      : verdictDerivationOfJudges(comparingJudges!.verdict);"
     ].map((anchor) => [anchor, source.indexOf(anchor)] as const);
     for (const [anchor, index] of anchors) expect([anchor, index >= 0]).toEqual([anchor, true]);
     const indices = anchors.map(([, index]) => index);
@@ -44,8 +44,6 @@ describe("R2b: the comparing judges in the run body", () => {
       "askComparingJudge(member.provider, {",
       "callSiteKey: comparingJudgeCallSiteKey(judge.seat)",
       "contractHash: engineSeal",
-      // pre-flight PF-R2b3.15: the run body's one engine seal, A14's (equal to `engineContractHash()` on any runner R1d boots).
-      "const engineSeal = settings.engine?.engineContractHash;",
       "guidedCallBound(settings.judgeBound, \"comparing_judge\", lengthGuidance)",
       "moneyStopped: runBodyBudgetStop !== null",
       "readVerdictVotesForRun(run.runId)",
@@ -60,6 +58,10 @@ describe("R2b: the comparing judges in the run body", () => {
     ]) expect([needle, body.includes(needle)]).toEqual([needle, true]);
     expect(body.includes("readEngineMaterialSource(")).toBe(false);
     expect(body.includes("new Map()")).toBe(false);
+    // pre-flight PF-R2b3.15: the run body's one engine seal, read once at the claim (equal to `engineContractHash()` on any
+    // runner R1d boots); the judges never read the settings' seal themselves.
+    expect(source).toContain("const engineSeal = settings.engine.engineContractHash;");
+    expect(body.includes("settings.engine")).toBe(false);
     // Never the arguing-phase judge, whose gateway may move a call to a cheaper maker (B9 cost fallback).
     expect(body.includes("member.judge")).toBe(false);
     // Through the debate's call lane (pre-flight PF-R2a5.6, PF-R2b3.12): the members' gateways are lane-wrapped where they
@@ -89,10 +91,9 @@ describe("R2b: the comparing judges in the run body", () => {
     const source = await readFile(RUNNER, "utf8");
     expect(source).toContain("...new Set((comparingJudges?.records ?? []).map((record) => record.mark))");
     expect(source).toContain("...(comparingJudges?.records ?? []),");
-    // Controller carry 12 (B5): with the judges' derivation the ladder basis is null, or serve stops with
-    // VERDICT_LABEL_BASIS_AMBIGUOUS.
-    expect(source).toContain("verdictLabelBasis: answerCarriesLabel && comparingJudges === null ? verdictLabelBasis : null,");
-    expect(source).toContain("...(answerCarriesLabel && comparingJudges !== null ? { judgesDerivation: verdictLabel } : {})");
+    // Controller carry 12 (B5): serve is handed the label record alone (the judges' or a path debate's), never a ladder basis.
+    expect(source).toContain("...(answerCarriesLabel ? { judgesDerivation: verdictLabel } : {})");
+    expect(source).not.toContain("verdictLabelBasis: answerCarriesLabel");
   });
 
   // Ruling PF-R2b7.2 option (a): the judges' floor stands as stored and reads no ladder controls (pre-flight PF-R2b7.2).

@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { EvaluationSnapshot, SnapshotArrow } from "@debateai/propagation";
-import { ENGINE_ONE, engineSettingsOf, engineVersionPolicyStartValues } from "@debateai/register";
+import { engineSettingsOf, engineVersionPolicyStartValues } from "@debateai/register";
 import { assertRequiredConditionMarkRecords } from "@debateai/serve";
 import {
   engineCatchUpSelectionRule, engineLinkedGraph, engineNodeFactsOf, engineOwnReplyEdgeIdsOf, engineUnassessedRecords
@@ -75,10 +75,6 @@ describe("engine 2: the facts the link rules read (A8)", () => {
 });
 
 describe("engine 2: the linked graph (A8)", () => {
-  it("engine 1 pin: nothing is linked on engine 1", () => {
-    expect(engineLinkedGraph({ ...REVIEWS, engine: ENGINE_ONE, snapshot: SNAPSHOT })).toBeNull();
-  });
-
   it("weights the graph, keeps the cannot-assess point standing and names it for disclosure", () => {
     const linked = engineLinkedGraph({ ...REVIEWS, engine: ENGINE, snapshot: SNAPSHOT })!;
     expect(linked.reviewedNodeIds).toEqual(["root-a", "root-b", "cross-a", "point-s", "reply-t", "point-t"]);
@@ -119,15 +115,17 @@ describe("engine 2: the linked graph (A8)", () => {
 });
 
 describe("engine 2: the runner's wiring (source pins; no pool-free harness for execute exists, as v28's pins say)", () => {
-  it("builds the ring for engine 2 only, at both position builders", () => {
-    expect(RUNNER).toMatch(/shapePositionsFromMap\(\{[^)]*?ring: engine\.engine === 2[^)]*?\}\)/u);
-    expect(RUNNER).toMatch(/shapePositionsForTodaysOpening\(\{[^)]*?ring: engine\.engine === 2[^)]*?\}\)/u);
+  it("builds the ring at both position builders, with no older rule left to choose", () => {
+    // The ring itself lives in the builders (r2-rival-ring.test.ts); the runner hands them no switch.
+    expect(RUNNER).toMatch(/shapePositionsFromMap\(\{ choice: debateShapeMap\.choice,[^)]*?\}\)/u);
+    expect(RUNNER).toMatch(/shapePositionsForTodaysOpening\(\{ answers: shapeAnswerCount,[^)]*?\}\)/u);
+    expect(RUNNER).not.toContain("ring: engine");
   });
 
-  it("notes the own-reply links at the three cross-reply save sites, and only on engine 2", () => {
+  it("notes the own-reply links at the three cross-reply save sites", () => {
     expect(RUNNER.split("noteOwnReplyEdges(").length - 1).toBe(3);
     const note = RUNNER.indexOf("const noteOwnReplyEdges = (");
-    expect(RUNNER.slice(note, note + 300)).toContain("if (engine.engine !== 2) return;");
+    expect(RUNNER.slice(note, note + 300)).toContain("ownReplyEdgeIds.set(saved.nodeId, Object.freeze(");
     // R2a final wave B6 (Ruling (A8 Minors) 2): WHERE each of the three sits, not only how many there are: inside the
     // shape's cross leg and the cross chain, right after a saved node, and at the serial exchange's save.
     const sliceOf = (start: string, end: string): string => {
@@ -141,12 +139,20 @@ describe("engine 2: the runner's wiring (source pins; no pool-free harness for e
     expect(RUNNER).toContain("if (authored.kind === \"HALTED\") haltedExpansionRecords.push(authored.record);\n        else noteOwnReplyEdges(authored.value);");
   });
 
-  it("links the graph at the round boundary and at the serve decision, and returns nothing on engine 1", () => {
+  it("links the graph at the round boundary and at the serve decision, always", () => {
     expect(RUNNER.split("engineLinkedGraphNow(").length - 1).toBe(2);
     const helper = RUNNER.indexOf("const engineLinkedGraphNow = async (");
-    expect(RUNNER.slice(helper, helper + 400)).toContain("if (engine.engine !== 2) return null;");
-    expect(RUNNER).toMatch(/const engineServeLinked = engine\.engine === 2\s*\? await engineLinkedGraphNow\(/u);
-    expect(RUNNER).toContain("snapshot: engineServeLinked === null ? snapshot : engineServeLinked.snapshot,");
+    expect(RUNNER.slice(helper, helper + 400)).toContain("Promise<EngineLinkedGraph> => {");
+    expect(RUNNER).toMatch(/const engineServeLinked = await engineLinkedGraphNow\(snapshot,/u);
+    // The serve decision's own input reads the link-weighted graph and its seed (the judges' block reads the same graph
+    // too, so the pin is taken inside `serveDecisionInput` alone).
+    const serveInputAt = RUNNER.indexOf("const serveDecisionInput = Object.freeze({");
+    expect(serveInputAt).toBeGreaterThan(0);
+    const serveInput = RUNNER.slice(serveInputAt, RUNNER.indexOf("\n    });", serveInputAt));
+    expect(serveInput).toContain("snapshot: engineServeLinked.snapshot,\n");
+    expect(serveInput).toContain("reviewedNodeIds: engineServeLinked.reviewedNodeIds,");
+    expect(serveInput).not.toMatch(/snapshot: snapshot,|reviewedNodeIds: effectiveMakerCount/u);
+    expect(RUNNER).toContain("const roundStanding = projectJudgedStanding(roundLinked.snapshot, roundLinked.reviewedNodeIds);");
     expect(RUNNER).toMatch(/const roundLinked = await engineLinkedGraphNow\(roundSnapshot, roundReviewedNodeIds\);/u);
   });
 
@@ -155,14 +161,18 @@ describe("engine 2: the runner's wiring (source pins; no pool-free harness for e
     expect(RUNNER).toMatch(/\.\.\.shapeRecords,\s*\/\/ Engine 2[^\n]*\n\s*\.\.\.engineLinkRecords,/u);
   });
 
-  it("the review catch-up links an engine-2 run's graph the same way, and keeps engine 1's path", () => {
+  it("the review catch-up links the run's graph the same way, and refuses a run graded the older way", () => {
     const catchUp = bodyOf("createPostgresReviewCatchUpDependencies");
     expect(catchUp).toContain("engineOfRun(await budget.readPinnedBasis(runId))");
+    // A receipt without the engine member is refused, typed, before the graph is linked or anything is written.
+    const refused = catchUp.indexOf("if (engine.engine !== 2) throw new TypedDomainError(\"ENGINE_ONE_RETIRED\"");
+    expect(refused).toBeGreaterThan(-1);
+    expect(refused).toBeLessThan(catchUp.indexOf("const linked = engineLinkedGraph({"));
     expect(catchUp).toContain("engineOwnReplyEdgeIdsOf(fullSnapshot)");
     expect(catchUp).toContain("engineUnassessedRecords(linked)");
-    expect(catchUp).toContain("projectJudgedStanding(linked === null ? fullSnapshot : linked.snapshot,");
+    expect(catchUp).toContain("projectJudgedStanding(linked.snapshot, linked.reviewedNodeIds);");
     // Pre-flight PF-R2a2.3: the version records the rule engineCatchUpSelectionRule picks, read before it is written.
-    expect(catchUp).toContain("previousRule: engine.engine === 2 ? await ledger.readLatestJudgementSelectionRule(runId) : null");
+    expect(catchUp).toContain("previousRule: await ledger.readLatestJudgementSelectionRule(runId)");
     expect(catchUp).toContain("judgementSelectionRule: catchUpSelectionRule,");
     expect(catchUp).not.toContain("judgementSelectionRule: input.judgementSelectionRule,");
     const picked = catchUp.indexOf("const catchUpSelectionRule = engineCatchUpSelectionRule({");
@@ -177,17 +187,11 @@ describe("engine 2: the runner's wiring (source pins; no pool-free harness for e
 
 // Pre-flight PF-R2a2.3 (ruling option (a); OVERVIEW §4 item 1: the review catch-up keeps the receipt's engine).
 describe("engine 2: the review catch-up keeps the run's judgement-selection rule (A8)", () => {
-  const BOOT = Object.freeze({ kind: "MAXIMIZE_WEIGHTED_TAU", rowKey: "claimTypeCompositionMap", registerVersion: 1, sourceRef: "register:1" });
   const PREVIOUS = Object.freeze({ kind: "ENGINE2_HONEST_MEDIAN", rowKey: "engineVersionPolicy", registerVersion: 2, sourceRef: "register:2" });
 
-  it("engine 1 pin: the catch-up records its boot rule, the very same object, whatever the previous version held", () => {
-    expect(engineCatchUpSelectionRule({ engine: ENGINE_ONE, bootRule: BOOT, previousRule: PREVIOUS })).toBe(BOOT);
-    expect(engineCatchUpSelectionRule({ engine: ENGINE_ONE, bootRule: BOOT, previousRule: null })).toBe(BOOT);
-  });
-
-  it("engine 2: the catch-up records the previous propagation version's rule, and refuses when there is none", () => {
-    expect(engineCatchUpSelectionRule({ engine: ENGINE, bootRule: BOOT, previousRule: PREVIOUS })).toEqual(PREVIOUS);
-    expect(() => engineCatchUpSelectionRule({ engine: ENGINE, bootRule: BOOT, previousRule: null }))
+  it("the catch-up records the previous propagation version's rule, and refuses when there is none", () => {
+    expect(engineCatchUpSelectionRule({ previousRule: PREVIOUS })).toEqual(PREVIOUS);
+    expect(() => engineCatchUpSelectionRule({ previousRule: null }))
       .toThrowError(code("ENGINE_CATCH_UP_RULE_MISSING"));
   });
 });

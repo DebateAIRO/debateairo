@@ -16,7 +16,7 @@
 import { TypedDomainError } from "@debateai/kernel";
 import { honestDisputeFactor, type EngineReviewStatus } from "@debateai/judgement";
 import { evaluate, type EvaluationSnapshot, type SnapshotArrow, type SnapshotNode } from "@debateai/propagation";
-import type { EngineOfRun, EngineSettings } from "@debateai/register";
+import type { EngineSettings } from "@debateai/register";
 import type { ConditionMarkRecord } from "@debateai/serve";
 
 export type EngineNodeFacts = Readonly<{
@@ -193,11 +193,10 @@ export type EngineLinkedGraph = Readonly<{
   cannotAssessWeight: number;
 }>;
 
-/** Engine 2's link rules on one materialised graph; null on engine 1 (nothing changes there). Pure. */
-export function engineLinkedGraph(input: EngineReviewFacts & Readonly<{ engine: EngineOfRun; snapshot: EvaluationSnapshot }>):
-  EngineLinkedGraph | null {
+/** Engine 2's link rules on one materialised graph. Pure. */
+export function engineLinkedGraph(input: EngineReviewFacts & Readonly<{ engine: EngineSettings; snapshot: EvaluationSnapshot }>):
+  EngineLinkedGraph {
   const engine = input.engine;
-  if (engine.engine !== 2) return null;
   // An own reply is one of that cross-reply's OWN links (its source is the cross-reply); an id naming another node's
   // link is a code defect. An id naming no link in this graph is skipped, as `engineSnapshotOf` skips it.
   const sourceOf = new Map(input.snapshot.arrows.map((item) => [item.arrowId, item.sourceNodeId] as const));
@@ -254,14 +253,11 @@ export function engineUnassessedRecords(linked: EngineLinkedGraph): readonly Con
 
 /**
  * The judgement-selection rule a review-catch-up version records (OVERVIEW §4 item 1: the catch-up keeps the receipt's
- * engine). Engine 1: the boot rule the catch-up was built with, the very same object, so its record keeps its bytes.
- * Engine 2: the rule the run's previous propagation version recorded (the run's own honest-median rule), never the boot
- * rule; no previous version on engine 2 is a broken record and stops loudly. Pure.
+ * engine): the rule the run's previous propagation version recorded (the run's own honest-median rule), never a rule the
+ * catch-up was built with; no previous version is a broken record and stops loudly. Pure.
  */
-export function engineCatchUpSelectionRule(input: Readonly<{ engine: EngineOfRun;
-  bootRule: Readonly<Record<string, unknown>>; previousRule: Readonly<Record<string, unknown>> | null }>):
+export function engineCatchUpSelectionRule(input: Readonly<{ previousRule: Readonly<Record<string, unknown>> | null }>):
   Readonly<Record<string, unknown>> {
-  if (input.engine.engine !== 2) return input.bootRule;
   if (input.previousRule === null) {
     throw new TypedDomainError("ENGINE_CATCH_UP_RULE_MISSING", "An engine-2 review catch-up found no previous propagation version");
   }

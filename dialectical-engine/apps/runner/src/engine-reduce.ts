@@ -1,12 +1,12 @@
 // apps/runner/src/engine-reduce.ts
 /**
  * ENGINE REDESIGN R2 (spec docs/superpowers/specs/2026-10-15-engine-redesign-design.md §4.2; INTERFACE §6.2): engine 2's
- * reduction of the voices a node's panel heard, the branch `reduceHeard` takes when the run's receipt says engine 2.
+ * reduction of the voices a node's panel heard: the runner's panel reduction (`reduceHeard`) is this one.
  *
  * Plain words: every grader's assessment becomes an honest grade; the point's score is the median of the OTHER makers'
  * grades, and the author's own grade counts only when no other maker graded the point. The spread between the grades, the
- * family record and the degradation marks are read exactly as engine 1 reads them, over the honest grades, so the
- * close-call extension and the single-voice disclosure work unchanged. Pure: no database, no call, no register read.
+ * family record and the degradation marks are read over the honest grades, so the close-call extension and the
+ * single-voice disclosure work as they always have. Pure: no database, no call, no register read.
  */
 import {
   applyCorrelatedErrorDiscount, honestDisagreementRecord, honestGrade, honestPointScore, honestSelectionRule, measureDispersion,
@@ -48,8 +48,8 @@ function pointScoreOf(voices: readonly HonestVoice[], scoring: EngineScoring) {
 }
 
 /**
- * The voices heard → the same shape engine 1's reduction returns (`reducedMembers` with each voice's `tau`, the spread,
- * the family-weighted record, the selection), plus the `honest` record. Every voice stays on record, the author first;
+ * The voices heard → what the panel's reduction reads (`reducedMembers` with each voice's `tau`, the spread, the
+ * family-weighted record, the selection), plus the `honest` record. Every voice stays on record, the author first;
  * only the median leaves the author out (and any other voice of the author's maker: spec §4.2's producer law, applied by
  * `honestPointScore` over each voice's `memberRole`, the maker that answered).
  */
@@ -70,8 +70,9 @@ export function reduceHonest<V extends HonestHeardVoice>(input: Readonly<{
     isAuthor: entry.judgementRef === input.authorJudgementRef, grade: entry.honest
   })), input.engine.scoring);
   if (score === null) throw new TypedDomainError("NO_USABLE_JUDGEMENTS", "The panel produced no reducible judgement");
-  // Mirrors engine 1's spread and family block in apps/runner/src/index.ts's panel reduction (`const dispersion =
-  // measureDispersion(` through `applyCorrelatedErrorDiscount(`), value for value; one shared helper after R2 (A4 ruling).
+  // The spread and the family record, read over the honest grades: the spread feeds the close-call extension and the
+  // disagreement record; the family discount is recorded on each panel member's effective weight (the median does not
+  // read it).
   const dispersion = measureDispersion(
     reducedMembers.map((entry) => ({ judgementRef: entry.judgementRef, tau: entry.tau })),
     {

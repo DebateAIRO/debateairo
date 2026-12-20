@@ -327,7 +327,7 @@ export type RunnerVersionSettings = Readonly<{
   /** Addition D16: the version's own preview configuration (its line-up over the env's gate part); undefined off the preview. */
   previewConfig: PreviewProviderTestConfig | undefined;
   debateShape: DebateShapeRunnerSettings | null;
-  engine: EngineRunnerSettings | null;
+  engine: EngineRunnerSettings;
   callLaneLimits: Readonly<{ perDebate: number; perModelPerDebate: number }>;
   /** How the panel scores a path debate's arguments, from the version's panelScoringPolicy row (absent: PER_ARGUMENT). */
   panelScoring: "PER_ARGUMENT" | "PER_PATH";
@@ -346,7 +346,7 @@ export type RunnerVersionReaders = Readonly<{
   readStoryPolicyFromRegister: (pool: Pool, version: number) => Promise<StoryPolicy | null>;
   readPreviewLineUpPolicy: (pool: Pool, version: number) => Promise<PreviewLineUp | null>;
   readDebateShapeRunnerSettings: (pool: Pool, version: number) => Promise<DebateShapeRunnerSettings | null>;
-  readEngineRunnerSettings: (pool: Pool, version: number) => Promise<EngineRunnerSettings | null>;
+  readEngineRunnerSettings: (pool: Pool, version: number) => Promise<EngineRunnerSettings>;
   readModelScorecard: (pool: Pool, version: number, engineVersion: string) => Promise<ModelScorecardReadResult>;
   readEngineVersion: () => Promise<string>;
   readCostEnvelopePolicy: (pool: Pool, version: number) => Promise<CostEnvelopePolicy>;

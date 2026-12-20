@@ -429,7 +429,7 @@ describe("Task 54e (the owner's answer of 5 Nov, \"One per path\"): every path o
 
   it("the runner's chains share them so", async () => {
     const source = await readFile(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
-    expect(source).toContain("pathInvestigationShares(engine.engine === 2 ? pathRunInvestigationsOf(engine, pathsRunPaths.length) : 0, pathsRunPaths.length)");
+    expect(source).toContain("pathInvestigationShares(pathRunInvestigationsOf(engine, pathsRunPaths.length), pathsRunPaths.length)");
   });
 });
 
