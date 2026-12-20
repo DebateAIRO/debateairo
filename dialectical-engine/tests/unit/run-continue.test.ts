@@ -20,9 +20,9 @@ import { buildFramedPrompt, type PromptContract, type ProviderCallRequest, type 
 import { runFailureRetriesOnce, runnerTerminalFailureReason } from "@debateai/runner";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
-  continueFailedRun, continueRoomOf, failedRunContinuable, failedRunKeepsFailing, readFailedRunMark, RUN_SETUP_CODES, RUN_SETUP_FAULTS, runSetupKindOf,
-  stopIsOurs, stopIsSetAside, stopToldToSupport, type FailedRunContinuePort, type RunContinueFacts,
-  type RunReopenOutcome
+  continueFailedRun, continueRoomOf, failedRunContinuable, failedRunContinueStoreOf, failedRunKeepsFailing, readFailedRunMark, RUN_SETUP_CODES,
+  RUN_SETUP_FAULTS, runSetupKindOf, stopIsOurs, stopIsSetAside, stopToldToSupport, type FailedRunContinuePort, type FailedRunContinueReads,
+  type RunContinueFacts, type RunReopenOutcome
 } from "../../apps/api/src/run-continue.js";
 import { PATHS_RUN_CODES } from "../../apps/runner/src/paths-run.js";
 import { callCreditsOf, createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
@@ -386,6 +386,53 @@ describe("the older grading is retired: a debate graded the older way is never c
     expect(await mark(STOPPED, { ended: true, account_closing: false })).toBe("ENDED");
     // Control: the same facts on the new grading.
     expect(await readFailedRunMark({ ownerRef: OWNER.authenticated.ownerRef, runId: RUN }, { store: storeOver(STOPPED).store })).toBe("CONTINUABLE");
+  });
+});
+
+describe("the Continue store as main.ts wires it (failedRunContinueStoreOf over the database's reads)", () => {
+  const now = new Date("2026-11-07T08:00:00.000Z");
+  const input = { ownerRef: OWNER.authenticated.ownerRef, runId: RUN, now };
+  /** The repository's reads over one FAILED debate of the owner's, whose receipt read answers `older`. */
+  const readsOver = (older: boolean | null) => {
+    const reopened: unknown[] = [];
+    const reads: FailedRunContinueReads = {
+      readRunContinue: async (ownerRef, runId) => ownerRef === OWNER.authenticated.ownerRef && runId === RUN ? STOPPED : null,
+      readRunGradedOlderWay: async () => older,
+      readRunEnd: async () => ({ ended: false, account_closing: false }),
+      continueFailedRun: async (ownerRef, runId, toReleaseKey, toRegisterVersion) => {
+        reopened.push([ownerRef, runId, toReleaseKey, toRegisterVersion]);
+        return "RECORDED";
+      }
+    };
+    return { reads, reopened };
+  };
+
+  it("a receipt without the engine member refuses Continue; one with it, or a run the read cannot see, continues", async () => {
+    const older = readsOver(true);
+    expect(await failedRunContinueStoreOf(older.reads).readGradedOlderWay(RUN)).toBe(true);
+    await expect(continueFailedRun(input, { store: failedRunContinueStoreOf(older.reads) })).resolves.toEqual({ kind: "NOT_CONTINUABLE" });
+    expect(older.reopened).toEqual([]);
+    for (const answer of [false, null]) {
+      const newer = readsOver(answer);
+      expect(await failedRunContinueStoreOf(newer.reads).readGradedOlderWay(RUN), String(answer)).toBe(false);
+      await expect(continueFailedRun(input, { store: failedRunContinueStoreOf(newer.reads) })).resolves.toEqual({ kind: "CONTINUING" });
+      expect(newer.reopened).toEqual([[OWNER.authenticated.ownerRef, RUN, null, null]]);
+    }
+  });
+
+  it("a read that throws is not caught: the press rejects, nothing is re-opened", async () => {
+    const failing = readsOver(true);
+    const reads: FailedRunContinueReads = { ...failing.reads, readRunGradedOlderWay: async () => { throw new Error("DATABASE_DOWN"); } };
+    await expect(continueFailedRun(input, { store: failedRunContinueStoreOf(reads) })).rejects.toThrow("DATABASE_DOWN");
+    expect(failing.reopened).toEqual([]);
+  });
+
+  it("main.ts hands its Continue the builder over the repository, and the repository's read asks for the engine member by name", () => {
+    const main = readFileSync(new URL("../../apps/api/src/main.ts", import.meta.url), "utf8");
+    expect(main).toContain("store: failedRunContinueStoreOf(new PostgresDigModelRepository(pool)),");
+    expect(main).not.toContain("readGradedOlderWay");
+    const repository = readFileSync(new URL("../../packages/db/src/dig-model.ts", import.meta.url), "utf8");
+    expect(repository).toContain("\"SELECT NOT (envelope_basis ? 'engine') AS older FROM core.run WHERE run_id = $1\", [runId]");
   });
 });
 

@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PostgresDigModelRepository, createPool, migrate, type Pool } from "@debateai/db";
 import { ServeRepository } from "@debateai/serve";
 import { StoryRepository } from "@debateai/story";
-import { continueFailedRun, readFailedRunMark, type FailedRunContinuePort } from "../../apps/api/src/run-continue.js";
+import { continueFailedRun, failedRunContinueStoreOf, readFailedRunMark, type FailedRunContinuePort } from "../../apps/api/src/run-continue.js";
 import { runFailureKind } from "../../apps/ui/lib/v3/runFailure.js";
 import { OWNER_CALL_CONCURRENCY, PANEL_REFS, previewDebateHarness } from "../support/preview-debate-harness.js";
 import { newGradingReceiptMembers } from "../support/newGradingSettings.js";
@@ -112,16 +112,8 @@ describe("Continue: a failed debate graded the older way is never continued", ()
       return Object.freeze({ runId, workItemId });
     } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
   }
-  /** The API's port as main.ts wires it, on the person's own request. */
-  const store = (): FailedRunContinuePort => {
-    const repository = new PostgresDigModelRepository(personal);
-    return {
-      readContinue: (ownerRef, runId) => repository.readRunContinue(ownerRef, runId),
-      readGradedOlderWay: async (runId) => (await repository.readRunGradedOlderWay(runId)) === true,
-      readEnd: (ownerRef, runId) => repository.readRunEnd(ownerRef, runId),
-      reopen: (ownerRef, runId, destination) => repository.continueFailedRun(ownerRef, runId, destination?.releaseKey ?? null, destination?.registerVersion ?? null)
-    };
-  };
+  /** The API's port exactly as main.ts builds it, on the person's own request. */
+  const store = (): FailedRunContinuePort => failedRunContinueStoreOf(new PostgresDigModelRepository(personal));
   const itemOf = async (workItemId: string) => (await database.pool.query<{ state: string; terminal_reason: string | null }>(
     "SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1", [workItemId])).rows[0];
 

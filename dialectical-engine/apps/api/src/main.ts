@@ -61,7 +61,7 @@ import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as wit
 import { createStartTransport } from "./start-step/transport.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
-import { continueRoomOf } from "./run-continue.js";
+import { continueRoomOf, failedRunContinueStoreOf } from "./run-continue.js";
 import { PostgresOutboundMailStore } from "../../../packages/db/src/outbound-mail.js";
 import { PostgresUnfinishedSignupExpiryRepository } from "../../../packages/db/src/unfinished-signup-expiry.js";
 import { ConsumerWebAuthnService } from "./consumer-webauthn.js";
@@ -2545,16 +2545,8 @@ const api = buildApi({
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
     wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
   failedRunContinue: {
-    store: {
-      readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),
-      // Inside the person's own request, after the read above found the debate theirs. A run this read cannot see reads as not
-      // graded the older way, so Continue is never lost to a failed read; the runner's claim sets such a debate aside anyway.
-      readGradedOlderWay: async (runId) => (await new PostgresDigModelRepository(pool).readRunGradedOlderWay(runId)) === true,
-      // 0261: whether the team ended it, and whether the person's account is closing, inside the person's own request.
-      readEnd: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunEnd(ownerRef, runId),
-      reopen: (ownerRef, runId, destination) => new PostgresDigModelRepository(pool)
-        .continueFailedRun(ownerRef, runId, destination?.releaseKey ?? null, destination?.registerVersion ?? null)
-    },
+    // Every read inside the person's own request (./run-continue.ts `failedRunContinueStoreOf`, which says what an unseen run reads as).
+    store: failedRunContinueStoreOf(new PostgresDigModelRepository(pool)),
     ...(askRoom === undefined || askRoomComposition === undefined || askRoomReadiness === undefined ? {} : { room: continueRoomOf({
       personPool: (ownerRef, now) => askRoom.readPersonPool(ownerRef, now),
       daySpentMicros: (day) => askRoomComposition.spend.readDaySpentMicros(day),

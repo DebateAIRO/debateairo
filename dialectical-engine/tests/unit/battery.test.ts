@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { BATTERY_EXECUTION_CONTRACTS, createInitialBatteryRows, resolveActivationState } from "@debateai/battery";
+import type { Pool, PoolClient } from "pg";
+import {
+  BATTERY_EXECUTION_CONTRACTS, RUN_SET_ASIDE_CAUSES, WorkItemRepository, createInitialBatteryRows, resolveActivationState, runSetAsideReason,
+  setAsideOfCause
+} from "@debateai/battery";
+
+import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+
+const RUN = "00000000-0000-4000-8000-0000000000a1";
+const ITEM = "00000000-0000-4000-8000-0000000000b2";
 
 describe("P18 / DR-115 — run-creation battery evidence", () => {
   it("materialises row-specific inputs and a real Q61 settlement-watch handle", () => {
@@ -39,5 +48,45 @@ describe("P18 / DR-115 — run-creation battery evidence", () => {
     for (const batteryRowId of ["Q14", "Q40", "R6"] as const) {
       expect(resolveActivationState({ batteryRowId, predicate: "FALSE", cacheHit: false })).toBe("POLICY_BLOCKED");
     }
+  });
+});
+
+// The older grading is retired: a claimed run graded the older way is set aside with its own cause. The waiver's reasons are a
+// closed list in the database, so the FAILED row names the cause and the waiver the reason the cause stands for.
+describe("a set-aside with its own cause (RUN_SET_ASIDE_CAUSES)", () => {
+  it("the rule: no cause is today's set-aside; ENGINE_ONE_RETIRED names the cause and keeps its waiver reason; a mismatch is refused", () => {
+    expect(setAsideOfCause(undefined, "SETTINGS_VERSION_UNSUPPORTED"))
+      .toEqual({ terminalReason: "RUN_SET_ASIDE:SETTINGS_VERSION_UNSUPPORTED", waiver: "SETTINGS_VERSION_UNSUPPORTED" });
+    expect(setAsideOfCause(undefined, "BACKSTOP")).toEqual({ terminalReason: runSetAsideReason("BACKSTOP"), waiver: "BACKSTOP" });
+    expect(RUN_SET_ASIDE_CAUSES).toEqual({ ENGINE_ONE_RETIRED: "SETTINGS_VERSION_UNSUPPORTED" });
+    expect(setAsideOfCause("ENGINE_ONE_RETIRED", "SETTINGS_VERSION_UNSUPPORTED"))
+      .toEqual({ terminalReason: "RUN_SET_ASIDE:ENGINE_ONE_RETIRED", waiver: "SETTINGS_VERSION_UNSUPPORTED" });
+    expect(() => setAsideOfCause("ENGINE_ONE_RETIRED", "BACKSTOP")).toThrow("SET_ASIDE_REASON_INVALID");
+    expect(() => setAsideOfCause("NOT_A_CAUSE" as never, "SETTINGS_VERSION_UNSUPPORTED")).toThrow("SET_ASIDE_REASON_INVALID");
+  });
+
+  it("the write: the FAILED row and its failure row say the cause, the waiver says the reason, on the caller's transaction", async () => {
+    const calls: { sql: string; values: readonly unknown[] }[] = [];
+    const client = { query: async (sql: string, values: readonly unknown[] = []) => {
+      calls.push({ sql, values });
+      return { rowCount: 1, rows: [] };
+    } } as unknown as PoolClient;
+    const work = new WorkItemRepository({} as Pool, { releaseKey: TEST_RELEASE_KEY, workerId: "runner:door" });
+    const written = await work.setAsideWorkItemOn(client, { runId: RUN, workItemId: ITEM, reason: "SETTINGS_VERSION_UNSUPPORTED",
+      cause: "ENGINE_ONE_RETIRED", readyOnly: false });
+    expect(written).toBe(true);
+    const update = calls.find((call) => call.sql.includes("UPDATE core.work_item"))!;
+    expect(update.values[2]).toBe("RUN_SET_ASIDE:ENGINE_ONE_RETIRED");
+    const waiver = calls.find((call) => call.sql.includes("ledger.model_spend_waiver"))!;
+    expect(waiver.values).toEqual([RUN, "SETTINGS_VERSION_UNSUPPORTED"]);
+    const failure = calls.find((call) => call.sql.includes("core.run_failure") || call.values.includes("RUN_SET_ASIDE:ENGINE_ONE_RETIRED")
+      && call !== update)!;
+    expect(failure.values).toContain("RUN_SET_ASIDE:ENGINE_ONE_RETIRED");
+    // Control: without a cause the row and the waiver carry the same word, as before.
+    calls.length = 0;
+    await work.setAsideWorkItemOn(client, { runId: RUN, workItemId: ITEM, reason: "SETTINGS_VERSION_UNSUPPORTED", readyOnly: false });
+    expect(calls.find((call) => call.sql.includes("UPDATE core.work_item"))!.values[2]).toBe("RUN_SET_ASIDE:SETTINGS_VERSION_UNSUPPORTED");
+    await expect(work.setAsideWorkItemOn(client, { runId: RUN, workItemId: ITEM, reason: "BACKSTOP", cause: "ENGINE_ONE_RETIRED",
+      readyOnly: false })).rejects.toThrow("SET_ASIDE_REASON_INVALID");
   });
 });

@@ -398,7 +398,9 @@ export const RUN_SET_ASIDE = "RUN_SET_ASIDE";
 
 /**
  * Why a run was set aside — the reasons a spend waiver may carry, one list (plan A's `SPEND_WAIVER_REASONS`, the
- * `ledger.model_spend_waiver` CHECK; INTERFACE "Database"), so the waiver carries the word the FAILED row records.
+ * `ledger.model_spend_waiver` CHECK; INTERFACE "Database"), so the waiver carries the word the FAILED row records, except
+ * for a set-aside with its own cause (RUN_SET_ASIDE_CAUSES), whose FAILED row names the cause and whose waiver names the
+ * reason the cause stands for.
  */
 export type SetAsideReason = SpendWaiverReason;
 
@@ -433,8 +435,11 @@ export const RUN_SET_ASIDE_CAUSES = Object.freeze({
 } as const satisfies Readonly<Record<string, SetAsideReason>>);
 export type RunSetAsideCause = keyof typeof RUN_SET_ASIDE_CAUSES;
 
-/** The FAILED row's terminal reason (`RUN_SET_ASIDE:<cause>`) and the waiver reason of a set-aside with its own cause. */
-function setAsideOfCause(cause: RunSetAsideCause | undefined, reason: SetAsideReason): Readonly<{ terminalReason: string; waiver: SetAsideReason }> {
+/**
+ * The FAILED row's terminal reason and the waiver reason of one set-aside: without a cause `RUN_SET_ASIDE:<reason>` and the
+ * reason itself; with one `RUN_SET_ASIDE:<cause>` and the reason, which must be the one the cause stands for.
+ */
+export function setAsideOfCause(cause: RunSetAsideCause | undefined, reason: SetAsideReason): Readonly<{ terminalReason: string; waiver: SetAsideReason }> {
   if (cause === undefined) return Object.freeze({ terminalReason: runSetAsideReason(reason), waiver: reason });
   if (!Object.hasOwn(RUN_SET_ASIDE_CAUSES, cause) || RUN_SET_ASIDE_CAUSES[cause] !== reason) throw new TypeError("SET_ASIDE_REASON_INVALID");
   return Object.freeze({ terminalReason: `RUN_SET_ASIDE:${cause}`, waiver: reason });

@@ -227,6 +227,31 @@ export interface FailedRunContinuePort {
   reopen(ownerRef: string, runId: string, destination: Readonly<{ releaseKey: string; registerVersion: number }> | null): Promise<RunReopenOutcome>;
 }
 
+/** The database reads the Continue store is made of (packages/db PostgresDigModelRepository has them all), on the API's own pool. */
+export type FailedRunContinueReads = Readonly<{
+  readRunContinue(ownerRef: string, runId: string): Promise<RunContinueFacts | null>;
+  readRunGradedOlderWay(runId: string): Promise<boolean | null>;
+  readRunEnd(ownerRef: string, runId: string): Promise<RunEndFacts | null>;
+  continueFailedRun(ownerRef: string, runId: string, toReleaseKey: string | null, toRegisterVersion: number | null): Promise<RunReopenOutcome>;
+}>;
+
+/**
+ * THE CONTINUE STORE AS main.ts WIRES IT: every read inside the person's own request. `readGradedOlderWay` is asked only after
+ * `readContinue` found the debate theirs: a run that read cannot see (null) reads as not graded the older way, so Continue is never
+ * lost to a row the read cannot see, and the runner's claim sets such a debate aside anyway. A read that throws is not caught: the
+ * press answers an error, and the page shows its existing line for a press that did not go through.
+ */
+export function failedRunContinueStoreOf(reads: FailedRunContinueReads): FailedRunContinuePort {
+  return Object.freeze({
+    readContinue: (ownerRef: string, runId: string) => reads.readRunContinue(ownerRef, runId),
+    readGradedOlderWay: async (runId: string) => (await reads.readRunGradedOlderWay(runId)) === true,
+    // 0261: whether the team ended it, and whether the person's account is closing, inside the person's own request.
+    readEnd: (ownerRef: string, runId: string) => reads.readRunEnd(ownerRef, runId),
+    reopen: (ownerRef: string, runId: string, destination: Readonly<{ releaseKey: string; registerVersion: number }> | null) =>
+      reads.continueFailedRun(ownerRef, runId, destination?.releaseKey ?? null, destination?.registerVersion ?? null)
+  });
+}
+
 /** Whether there is room for the rest of a continued debate: the person's quota and the site's day. */
 export interface ContinueRoomReader {
   continueHasRoom(ownerRef: string, now: Date): Promise<boolean>;
