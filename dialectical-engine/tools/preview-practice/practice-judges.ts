@@ -4,10 +4,10 @@
  *
  * Plain words: under engine 2, three AIs compare the answers and vote; the code counts the votes and sets the label.
  * This block lists each vote (which AI, which answer letter, conditional or not, counted or why not, the kind of
- * question it named), the label and what triggered it, what today's label ladder would have said over the same final
- * strengths (the runner's record, `engine1Ladder`), how long the judging step took, and whether a conditional answer
+ * question it named), the label and what triggered it, how long the judging step took, and whether a conditional answer
  * won (D1: a majority of the counted judges who chose the winning answer called it conditional). Counts and codes only:
- * no judge's reasons, ever (they stay encrypted in the throwaway database). Engine 1: no block, today's report keys.
+ * no judge's reasons, ever (they stay encrypted in the throwaway database). A run whose receipt has no `engine` member
+ * (graded the older way): no block.
  *
  * Which votes count is COUNTED AGAIN here, by the code that decided the served answer (`recountJudgesVotes`, the
  * honesty panel's own recount over `deriveJudgesVerdict`, each answer lettered by its plan place), from the stored
@@ -16,7 +16,6 @@
  */
 import type { Pool } from "pg";
 import { parseCostEnvelopeBasis } from "@debateai/budget";
-import { engineOfRun } from "@debateai/register";
 import { recountJudgesVotes, rootIndexOfCallSite, type ComparisonVote, type JudgesRecount, type RootCallSite } from "@debateai/serve";
 
 export type PracticeJudgeVoteRow = Readonly<{
@@ -32,8 +31,6 @@ export type PracticeJudgeVoteRow = Readonly<{
 export type PracticeLabelBlock = Readonly<{
   label: string;
   trigger: string;
-  /** Today's ladder over the same final strengths (report only); null when the receipt does not record it. */
-  engine1LadderLabel: "SUPPORTED" | "CONTESTED" | "UNSUPPORTED" | null;
 }>;
 export type PracticeJudgesBlocks = Readonly<{
   judgeVotes: readonly PracticeJudgeVoteRow[];
@@ -77,7 +74,7 @@ export const PRACTICE_JUDGE_ROOTS_SQL = `SELECT root.node_id::text AS node_id, a
    AND entry.action_kind = 'MODEL_CALL'
  WHERE root.run_id=$1 AND root.parent_node_id IS NULL AND root.generation_status IS DISTINCT FROM 'stale'
  ORDER BY root.created_at_seq, entry.sequence`;
-/** The run's served-root receipt (the label, its trigger, the engine-1 ladder's record and the judges' groups). */
+/** The run's served-root receipt (the label, its trigger and the judges' groups). */
 export const PRACTICE_JUDGES_RECEIPT_SQL = `SELECT served_root_selection FROM ledger.propagation_run
   WHERE run_id=$1 AND served_root_selection IS NOT NULL ORDER BY at_seq DESC LIMIT 1`;
 /**
@@ -90,10 +87,10 @@ export const PRACTICE_JUDGE_WINDOW_SQL = `SELECT min(started_at) AS first_starte
 
 const RUN_BASIS_SQL = "SELECT envelope_basis FROM core.run WHERE run_id=$1";
 
-/** Null for an engine-1 run (its receipt has no `engine` member) or a run the database does not hold. */
+/** Null for a run whose receipt has no `engine` member (graded the older way: no judges) or a run the database does not hold. */
 export async function readPracticeJudges(pool: Pick<Pool, "query">, runId: string): Promise<PracticeJudgesFacts | null> {
   const run = (await pool.query<{ envelope_basis: unknown }>(RUN_BASIS_SQL, [runId])).rows[0];
-  if (run === undefined || engineOfRun(parseCostEnvelopeBasis(run.envelope_basis)).engine !== 2) return null;
+  if (run === undefined || parseCostEnvelopeBasis(run.envelope_basis).engine === undefined) return null;
   const votes = (await pool.query<PracticeJudgesFacts["votes"][number]>(PRACTICE_JUDGE_VOTES_SQL, [runId])).rows;
   const roots = (await pool.query<PracticeJudgesFacts["roots"][number]>(PRACTICE_JUDGE_ROOTS_SQL, [runId])).rows;
   const receipt = (await pool.query<{ served_root_selection: Readonly<Record<string, unknown>> | null }>(
@@ -109,7 +106,6 @@ export async function readPracticeJudges(pool: Pick<Pool, "query">, runId: strin
   });
 }
 
-const LADDER_LABELS: readonly string[] = Object.freeze(["SUPPORTED", "CONTESTED", "UNSUPPORTED"]);
 const MILLISECONDS = Object.freeze({ perTenthOfASecond: 100, tenthsPerSecond: 10 });
 const textOf = (value: unknown): string | null => typeof value === "string" ? value : null;
 const recordOf = (value: unknown): Readonly<Record<string, unknown>> | null =>
@@ -170,11 +166,7 @@ export function practiceJudgesBlocks(facts: PracticeJudgesFacts): PracticeJudges
   const verdictLabel = recordOf(facts.servedRootSelection?.verdictLabel);
   const label = textOf(verdictLabel?.label);
   const trigger = textOf(verdictLabel?.trigger);
-  const ladder = textOf(recordOf(facts.servedRootSelection?.engine1Ladder)?.label);
-  const labels: PracticeLabelBlock | null = label === null || trigger === null ? null : Object.freeze({
-    label, trigger,
-    engine1LadderLabel: ladder !== null && LADDER_LABELS.includes(ladder) ? ladder as PracticeLabelBlock["engine1LadderLabel"] : null
-  });
+  const labels: PracticeLabelBlock | null = label === null || trigger === null ? null : Object.freeze({ label, trigger });
   const judgesSeconds = facts.judgeWindow === null ? null
     : Math.round((facts.judgeWindow.lastFinished.getTime() - facts.judgeWindow.firstStarted.getTime())
       / MILLISECONDS.perTenthOfASecond) / MILLISECONDS.tenthsPerSecond;
@@ -184,9 +176,7 @@ export function practiceJudgesBlocks(facts: PracticeJudgesFacts): PracticeJudges
 /** report.md's lines for the block (counts and codes, no reply text). Pure. */
 export function practiceJudgesLines(blocks: PracticeJudgesBlocks): readonly string[] {
   const lines = ["Comparing judges (engine 2: the label comes from their votes; counts and codes only):", ""];
-  lines.push(blocks.labels === null ? "- label: not recorded"
-    : `- label: ${blocks.labels.label} (${blocks.labels.trigger}); today's ladder over the same final strengths would say: `
-      + (blocks.labels.engine1LadderLabel ?? "not recorded"));
+  lines.push(blocks.labels === null ? "- label: not recorded" : `- label: ${blocks.labels.label} (${blocks.labels.trigger})`);
   lines.push(blocks.judgesSeconds === null ? "- judging took no time: no judge was called"
     : `- judging took ${blocks.judgesSeconds.toFixed(1)} s`);
   lines.push(`- conditional winner: ${blocks.conditionalWinner === null ? "not recorded"

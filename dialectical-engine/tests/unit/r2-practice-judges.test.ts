@@ -1,8 +1,8 @@
 // tests/unit/r2-practice-judges.test.ts
 // Engine redesign R2, Task B11 (INTERFACE §15.4; owner D1): the practice report's comparing-judges block — each vote,
-// the label with its trigger, what today's ladder would say over the same final strengths, the judging step's wall
-// time, and whether a conditional answer won (D1). Counts and codes only; engine 1 keeps today's report keys. Which votes
-// count is recounted from the stored rows (controller ruling R2b-B5.1), never read from the stored `counted` hint.
+// the label with its trigger, the judging step's wall time, and whether a conditional answer won (D1). Counts and codes
+// only; a run whose receipt has no engine member (graded the older way) has no block. Which votes count is recounted
+// from the stored rows (controller ruling R2b-B5.1), never read from the stored `counted` hint.
 import { describe, expect, it } from "vitest";
 import { comparingJudgeCallSiteKey, pointInvestigationCallSiteKey } from "@debateai/kernel";
 import {
@@ -48,7 +48,6 @@ const FACTS: PracticeJudgesFacts = Object.freeze({
   servedRootSelection: Object.freeze({
     rule: "comparing-judges-votes-honest-strength-tiebreak", servedNodeId: SERVED,
     verdictLabel: { label: "CONTESTED", rung: 5, trigger: "JUDGES_MAJORITY", basisAbsence: [] },
-    engine1Ladder: { label: "SUPPORTED", rung: 3, trigger: "AT_OR_ABOVE_HIGH_CUT" },
     judgesGroups: []
   }),
   judgeWindow: Object.freeze({ firstStarted: new Date("2026-10-16T10:00:00.000Z"), lastFinished: new Date("2026-10-16T10:01:14.240Z") })
@@ -75,12 +74,12 @@ function poolOf(basis: unknown) {
 }
 
 describe("R2 B11: the comparing judges' block of the practice report", () => {
-  it("reads an engine-2 run's votes, answers, receipt and judging window; an engine-1 run reads nothing more", async () => {
+  it("reads an engine-2 run's votes, answers, receipt and judging window; a receipt without the engine member reads nothing more", async () => {
     const engine2 = poolOf(ENGINE_BASIS);
     expect(await readPracticeJudges(engine2.pool, "run-1")).toEqual(FACTS);
-    const engine1 = poolOf(TODAY_BASIS);
-    expect(await readPracticeJudges(engine1.pool, "run-1")).toBeNull();
-    expect(engine1.asked).toEqual(["SELECT envelope_basis FROM core.run WHERE run_id=$1"]);
+    const olderWay = poolOf(TODAY_BASIS);
+    expect(await readPracticeJudges(olderWay.pool, "run-1")).toBeNull();
+    expect(olderWay.asked).toEqual(["SELECT envelope_basis FROM core.run WHERE run_id=$1"]);
   });
 
   it("never selects the stored counted hint or the reasons; skips a set-aside copy's answers", () => {
@@ -92,7 +91,7 @@ describe("R2 B11: the comparing judges' block of the practice report", () => {
     expect(PRACTICE_JUDGE_ROOTS_SQL).toContain("root.parent_node_id IS NULL");
   });
 
-  it("each vote, the label with its trigger, today's ladder's label, the judging time to a tenth of a second, D1's count", () => {
+  it("each vote, the label with its trigger, the judging time to a tenth of a second, D1's count", () => {
     expect(practiceJudgesBlocks(FACTS)).toEqual({
       judgeVotes: [
         { model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "deepseek", letter: "B", conditional: false, counted: true,
@@ -102,17 +101,23 @@ describe("R2 B11: the comparing judges' block of the practice report", () => {
         { model: "claude-haiku-5-5", maker: "anthropic", letter: null, conditional: null, counted: false,
           notCountedReason: "JUDGE_FAILED", questionKind: null }
       ],
-      labels: { label: "CONTESTED", trigger: "JUDGES_MAJORITY", engine1LadderLabel: "SUPPORTED" },
+      labels: { label: "CONTESTED", trigger: "JUDGES_MAJORITY" },
       judgesSeconds: 74.2,
       // D1: 1 of the 2 counted voters for B (the winning group, no grouping) said conditional: no majority.
       conditionalWinner: false
     });
     // No judge called (one maker, or every judge refused before the vendor): no window, no time.
     expect(practiceJudgesBlocks({ ...FACTS, judgeWindow: null }).judgesSeconds).toBeNull();
-    // A receipt without the ladder's record (or no receipt) says so, never guesses.
     expect(practiceJudgesBlocks({ ...FACTS, servedRootSelection: { verdictLabel: { label: "SPLIT", trigger: "JUDGES_NO_MAJORITY" } } }).labels)
-      .toEqual({ label: "SPLIT", trigger: "JUDGES_NO_MAJORITY", engine1LadderLabel: null });
+      .toEqual({ label: "SPLIT", trigger: "JUDGES_NO_MAJORITY" });
+    // A receipt that still holds the older ladder's record (written before that ladder was retired): never shown.
+    const withOlderLadder = { ...FACTS, servedRootSelection: { ...FACTS.servedRootSelection,
+      engine1Ladder: { label: "SUPPORTED", rung: 3, trigger: "AT_OR_ABOVE_HIGH_CUT" } } };
+    expect(practiceJudgesBlocks(withOlderLadder).labels).toEqual({ label: "CONTESTED", trigger: "JUDGES_MAJORITY" });
+    expect(practiceJudgesLines(practiceJudgesBlocks(withOlderLadder)).join("\n")).not.toMatch(/SUPPORTED|ladder/u);
+    // No receipt: not recorded.
     expect(practiceJudgesBlocks({ ...FACTS, servedRootSelection: null }).labels).toBeNull();
+    expect(practiceJudgesLines(practiceJudgesBlocks({ ...FACTS, servedRootSelection: null }))).toContain("- label: not recorded");
   });
 
   // Pre-flight PF-R2b6.10 (owner D1), counted by the recount (controller ruling R2b-B5.1).
@@ -194,14 +199,15 @@ describe("R2 B11: the comparing judges' block of the practice report", () => {
 
   it("report.md says it in counts and codes, never a judge's reasons", () => {
     const text = practiceJudgesLines(practiceJudgesBlocks(FACTS)).join("\n");
-    expect(text).toContain("- label: CONTESTED (JUDGES_MAJORITY); today's ladder over the same final strengths would say: SUPPORTED");
+    expect(practiceJudgesLines(practiceJudgesBlocks(FACTS))).toContain("- label: CONTESTED (JUDGES_MAJORITY)");
+    expect(text).not.toContain("ladder");
     expect(text).toContain("- judging took 74.2 s");
     expect(text).toContain("- conditional winner: no (a majority of the counted judges who chose the winning answer called it conditional)");
     expect(text).toContain("| XiaomiMiMo/MiMo-V2.6-Pro | xiaomi | B | yes | yes | factual |");
     expect(text).toContain("| claude-haiku-5-5 | anthropic | - | - | no (JUDGE_FAILED) | - |");
   });
 
-  it("the debate report carries the four members for engine 2 only; engine 1 keeps today's keys", () => {
+  it("the debate report carries the four members for engine 2 only; without them, none of their keys", () => {
     const none = { before: null, after: null };
     const base = {
       register: null, questionId: "en-nuclear", depth: 1,
@@ -218,8 +224,8 @@ describe("R2 B11: the comparing judges' block of the practice report", () => {
     for (const key of ["judgeVotes", "labels", "judgesSeconds", "conditionalWinner"]) expect(Object.hasOwn(today, key), key).toBe(false);
     expect(reportMarkdown(today)).not.toContain("Comparing judges");
     const engine2 = reportOf({ ...base, judges: practiceJudgesBlocks(FACTS) });
-    expect(engine2).toMatchObject({ labels: { label: "CONTESTED", trigger: "JUDGES_MAJORITY", engine1LadderLabel: "SUPPORTED" },
-      judgesSeconds: 74.2, conditionalWinner: false });
+    expect(engine2).toMatchObject({ labels: { label: "CONTESTED", trigger: "JUDGES_MAJORITY" }, judgesSeconds: 74.2, conditionalWinner: false });
+    expect(engine2.labels).toEqual({ label: "CONTESTED", trigger: "JUDGES_MAJORITY" });
     expect(engine2.judgeVotes).toHaveLength(3);
     expect(reportMarkdown(engine2)).toContain("Comparing judges (engine 2: the label comes from their votes; counts and codes only):");
     expect(reportMarkdown(engine2)).toContain("- conditional winner: no");
