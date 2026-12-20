@@ -300,8 +300,13 @@ export async function exportMoment(source: MomentSource, input: MomentExportInpu
   });
 }
 
-/** A call that cannot be a moment and is skipped by `--all`; anything else is loud. */
-const SKIPPABLE_EXPORT_CODES: ReadonlySet<string> = new Set(["MOMENT_INPUTS_NOT_RECORDED", "MOMENT_ROLE_UNRESOLVED"]);
+/**
+ * A call that cannot be a moment and is skipped by `--all`; anything else is loud. `MOMENT_FAMILY_UNSUPPORTED`: one of the
+ * new grading's own calls (the comparing judges, the point investigations), whose prompts no moment family builds.
+ */
+const SKIPPABLE_EXPORT_CODES: ReadonlySet<string> = new Set([
+  "MOMENT_INPUTS_NOT_RECORDED", "MOMENT_ROLE_UNRESOLVED", "MOMENT_FAMILY_UNSUPPORTED"
+]);
 
 export async function exportRunMoments(
   source: MomentSource,
@@ -442,7 +447,11 @@ async function writeExport(
     emit(`MOMENT ${moment.role} ${moment.momentId} ${moment.source.callSiteKey}`);
   }
   for (const skip of exported.skipped) emit(`MOMENT SKIPPED ${skip.callSiteKey} ${skip.code}`);
-  emit(`MOMENTS WRITTEN ${String(exported.moments.length)} ${outputPath}`);
+  // The last line says what was passed over too, so a run with skips never reads as "everything exported" (every
+  // new-grading debate skips its comparing judges). With nothing skipped it is the line it always was.
+  emit(exported.skipped.length === 0
+    ? `MOMENTS WRITTEN ${String(exported.moments.length)} ${outputPath}`
+    : `MOMENTS WRITTEN ${String(exported.moments.length)} SKIPPED ${String(exported.skipped.length)} ${outputPath}`);
 }
 
 /** Test seams, refused outside NODE_ENV=test: the command line never passes them. */
