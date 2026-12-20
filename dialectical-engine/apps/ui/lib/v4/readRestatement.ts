@@ -62,6 +62,8 @@ export function readParts(reply: AiReply, goal: V4Goal): readonly ReadPart[] {
       parts.push({ kind: "TEXT", text: part.text });
       continue;
     }
+    // Intent first (Task 1): the contract lets a part stand for the outcome question; the page does not read that part yet (left out).
+    if (part.about === "outcome") continue;
     const question = questionOf(reply, part.about);
     const assumedAnswer = question?.answers[part.assumed];
     const assumedWords = part.phrases[part.assumed];

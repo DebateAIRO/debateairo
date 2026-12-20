@@ -433,13 +433,16 @@ describe("V4 mock API: the clarifying questions (Task 80)", () => {
   });
 
   it("every AI reply says the question back in one sentence that fits its own questions (Design Document v2, 16b); #noread leaves it out", () => {
-    type Part = Readonly<{ text: string }> | Readonly<{ about: number | "purpose" | "cares"; phrases: readonly string[]; assumed: number }>;
+    // Intent first (Task 1): a part may also stand for the outcome question.
+    type About = number | "purpose" | "cares" | "outcome";
+    type Part = Readonly<{ text: string }> | Readonly<{ about: About; phrases: readonly string[]; assumed: number }>;
     const read = (line: string) => {
       const reply = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: line }).body);
       if (reply.source !== "AI") throw new Error("an AI reply");
       const parts: readonly Part[] = reply.restatement?.parts ?? [];
       const slots = parts.flatMap((part) => ("about" in part ? [part] : []));
-      const questionOf = (about: number | "purpose" | "cares") => about === "purpose" ? reply.purpose! : about === "cares" ? reply.cares! : reply.questions[about]!;
+      const questionOf = (about: About) => about === "purpose" ? reply.purpose! : about === "cares" ? reply.cares!
+        : about === "outcome" ? reply.outcome! : reply.questions[about]!;
       // The sentence as the page first shows it: each answer part by its assumed answer's words.
       const sentence = parts.map((part) => ("about" in part ? part.phrases[part.assumed] : part.text)).join("");
       return { reply, slots, questionOf, sentence };

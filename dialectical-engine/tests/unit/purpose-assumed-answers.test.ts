@@ -38,7 +38,8 @@ describe("the contract: an answer marked as assumed", () => {
   });
 
   it("the room for answers is the same: as many as the page can ask questions", () => {
-    const many = Array.from({ length: WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 3 }, (_, at) => ({ question: `Q${at}?`, answer: "A", assumed: true as const }));
+    // Intent first (Task 1): the room grew by one, for the outcome question's answer (clarifyAnswersGivenMax = clarifyQuestionsMax + 3).
+    const many = Array.from({ length: WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax + 1 }, (_, at) => ({ question: `Q${at}?`, answer: "A", assumed: true as const }));
     expect(PurposeLinesSchema.safeParse({ answers: many.slice(0, -1) }).success).toBe(true);
     expect(PurposeLinesSchema.safeParse({ answers: many }).success).toBe(false);
   });

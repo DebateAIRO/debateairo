@@ -241,7 +241,8 @@ export const StartMergeRequestSchema = z.object({
   lists: z.array(SignedStartListSchema).min(1).max(L.listsMax),
   clarify: z.object({
     // Task 76d (owner answer Q4): the same room as PurposeLinesSchema.answers, the care question's answer included (a widening only).
-    answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2).optional(),
+    // Intent first (plan 2026-12-21, Task 1): and the outcome question's answer (clarifyAnswersGivenMax, a widening only).
+    answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax).optional(),
     matters: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.purposeLineMaxChars).optional()
   }).strict().optional(),
   prior_menu: SignedStartMenuSchema.optional()
