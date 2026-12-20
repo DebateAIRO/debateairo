@@ -840,7 +840,9 @@ describe("preview practice: debate mode", () => {
     }
     expect(graph.unreadVoices).toEqual([]);
     expect(graph.reviews.length).toBeGreaterThan(0);
-    // Pre-flight PF-R2a2.9: engine 1 never applies the dispute factor.
+    // Pre-flight PF-R2a2.9: the stand-ins' reviews dispute no point and no investigation finds one to fail, so the
+    // dispute factor applied to none.
+    expect(graph.reviews.some((review) => review.outcome === "dispute")).toBe(false);
     expect(graph.nodes.some((node) => node.disputeFactorApplied)).toBe(false);
     // R2 (E12): the rescore gives back exactly what this run served (the engine's own arithmetic over its recorded inputs).
     expect(reproduceServedPropagation(graph)).toMatchObject({ ok: true });
@@ -1314,8 +1316,8 @@ describe("preview practice: language mode, the question language (P2L)", () => {
 /**
  * Engine row + story v4 (spec 2026-10-15 engine redesign §7, §14; plan R1d Task 24): a whole practice debate against the
  * scripted gates. With the length row AND the engine row the story is engine 2's (storyteller v4 and checker v4, each
- * told its targets, no shape asked, the pack default stored); with the length row alone, or with neither, it is
- * today's v3. A checker that finds round 1 misleading starts round 2, which revises its own draft.
+ * told its targets, no shape asked, the pack default stored); a settings version without the engine row is refused
+ * before any call. A checker that finds round 1 misleading starts round 2, which revises its own draft.
  */
 describe("engine 2's story (R1d)", () => {
   const LENGTH_POLICY_START = fileURLToPath(new URL("../../tools/preview-practice/length-policy-start.json", import.meta.url));
@@ -1336,7 +1338,7 @@ describe("engine 2's story (R1d)", () => {
     web?: { search: string; paths: { plan: string | null; searches: number }[]; totals: { searches: number; searchFeeMicros: number } };
     /** R2 B11: the comparing judges' block (engine 2 only). */
     judgeVotes?: { model: string; maker: string; letter: string | null; counted: boolean | null }[];
-    labels?: { label: string; trigger: string; engine1LadderLabel: string | null } | null;
+    labels?: { label: string; trigger: string } | null;
     admission: { panel: { providerRef: string; modelId: string }[];
       rotation: { answerWriter: string; answerChecker: string; storyteller: string; storyChecker: string } | null };
   };
@@ -1345,8 +1347,8 @@ describe("engine 2's story (R1d)", () => {
    * (collectPracticeStoryLength, collectPracticeStoryEngine) swallow a failure into a progress line and leave the block
    * out, so a reader that broke on the real database would otherwise go unseen.
    */
-  const expectStoryBlocks = (report: EngineReport, out: string, engine: 1 | 2, storytellers?: readonly string[]) => {
-    expect(report.ask.engine).toEqual({ engine });
+  const expectStoryBlocks = (report: EngineReport, out: string, storytellers?: readonly string[]) => {
+    expect(report.ask.engine).toEqual({ engine: 2 });
     expect(report.storyRounds?.length).toBeGreaterThan(0);
     expect(report.storyBackups).toBeDefined();
     expect(report.storyReadyRate).toBeDefined();
@@ -1356,14 +1358,12 @@ describe("engine 2's story (R1d)", () => {
     expect(report.storyJsonBreaks!.every((row) => row.replies > 0 && row.parseFailed === 0)).toBe(true);
     if (storytellers !== undefined) expect(report.storyJsonBreaks!.map((row) => row.model).sort()).toEqual([...storytellers].sort());
     const markdown = readFileSync(join(out, "report.md"), "utf8");
-    expect(markdown).toContain(engine === 2 ? "Engine: 2 (the engine row; the story is told with story v4)." : "Engine: 1 (today's engine; story v3).");
+    expect(markdown).toContain("Engine: 2 (the engine row; the story is told with story v4).");
     expect(markdown).toContain("Story rounds (codes only;");
     expect(markdown).toContain(`Story outcomes: READY ${String(report.storyReadyRate!.ready)}, `);
     expect(markdown).toContain("Story length per AI and field");
-    // R2 (A17): the investigations block's reader swallows a failure the same way, so it is checked present here too;
-    // engine 1 runs no investigation.
+    // R2 (A17): the investigations block's reader swallows a failure the same way, so it is checked present here too.
     expect(report.investigations).toBeDefined();
-    if (engine === 1) expect(report.investigations).toMatchObject({ run: 0, capped: 0, skipped: 0, unavailable: 0 });
     expect(markdown).toContain("| cannot-assess reviews | asked |");
     // W5-2: billing is kept off in the practice, so its run has no paid plan: a web step that ran planned no search for
     // any path, sent none and paid none, and its table says so.
@@ -1379,6 +1379,22 @@ describe("engine 2's story (R1d)", () => {
     requests.filter((request) => request.kind === kind && request.answer === "OK");
   const ownTurnOf = (request: GateRecord) => wirePacket(stubChatBody(request.provider, request.body)).messages
     .find((message) => message.role === "assistant")?.content;
+  /**
+   * The story on the new grading: every answered storyteller and checker call is v4, told its targets (its `length`
+   * field); every round's checker said whether the draft misleads (v4's member); the table shows the targets.
+   */
+  const expectStoryV4 = (report: EngineReport, requests: readonly GateRecord[]) => {
+    const calls = [...answered(requests, "STORYTELLER"), ...answered(requests, "STORY_CHECKER")];
+    expect(answered(requests, "STORYTELLER").length).toBeGreaterThan(0);
+    expect(answered(requests, "STORY_CHECKER").length).toBeGreaterThan(0);
+    for (const call of calls) {
+      const framed = framedOf(call);
+      expect(["story.storyteller.v4", "story.checker.v4"]).toContain(framed.contractId);
+      expect(framed.fields.find((field) => field.name === "length")?.content).toMatch(/\S/u);
+    }
+    expect(report.storyRounds!.every((row) => typeof row.misleading === "boolean")).toBe(true);
+    expect(report.storyLengthByField!.find((row) => row.field === "headline")?.guidedWords).toBe(15);
+  };
   /** The story's own calls carry no `length` field and keep today's v3 contracts. */
   const expectStoryV3 = (requests: readonly GateRecord[]) => {
     const calls = [...answered(requests, "STORYTELLER"), ...answered(requests, "STORY_CHECKER")];
@@ -1446,7 +1462,7 @@ describe("engine 2's story (R1d)", () => {
     expect(PACK.defaultShape).toBe("general");
     expect(transcript.structure.story?.shapeId).toBe("general");
     expect(transcript.structure.story?.body?.shape_id).toBe("general");
-    expectStoryBlocks(report, out, 2);
+    expectStoryBlocks(report, out);
     expect(report.storyRounds).toHaveLength(1);
     expect(report.storyRounds?.[0]).toMatchObject({ round: 1, outcome: "SATISFIED", misleading: false, revisedOwnDraft: false });
     expect(report.storyBackups).toEqual([]);
@@ -1456,15 +1472,18 @@ describe("engine 2's story (R1d)", () => {
     expect(stubs.requests.filter((request) => request.kind === "UNKNOWN")).toEqual([]);
     // R2 B11 carry (B12): a real engine-2 practice debate's report carries the comparing judges' block, read from the
     // throwaway database (its reader swallows a failure into a progress line and leaves the block out). The older
-    // ladder is no longer worked out beside the judges' label, so the receipt has no engine1Ladder record and the report
-    // says "not recorded" for it. The stand-in judges answered, in the question's language.
+    // ladder is no longer worked out beside the judges' label, and the report's label line names only the judges' label
+    // and its trigger. The stand-in judges answered, in the question's language.
     expect(stubs.requests.filter((request) => request.kind === "VERDICT_JUDGE").length).toBeGreaterThan(0);
     expect(stubs.requests.filter((request) => request.kind === "VERDICT_JUDGE").every((request) => request.answer === "OK")).toBe(true);
     expect(lines.filter((line) => line.includes("could not be read"))).toEqual([]);
     expect(report.judgeVotes?.length).toBeGreaterThan(0);
     expect(report.judgeVotes!.every((vote) => vote.letter === "A")).toBe(true);
-    expect(report.labels).toMatchObject({ trigger: expect.stringMatching(/^JUDGES_/u), engine1LadderLabel: null });
-    expect(readFileSync(join(out, "report.md"), "utf8")).toContain("Comparing judges (engine 2: the label comes from their votes;");
+    expect(report.labels).toEqual({ label: expect.any(String), trigger: expect.stringMatching(/^JUDGES_/u) });
+    const judgesMarkdown = readFileSync(join(out, "report.md"), "utf8");
+    expect(judgesMarkdown).toContain("Comparing judges (engine 2: the label comes from their votes;");
+    expect(judgesMarkdown).toContain(`- label: ${report.labels!.label} (${report.labels!.trigger})\n`);
+    expect(judgesMarkdown).not.toContain("ladder");
   }, 900_000);
 
   it("R1d-3 the export's own rows, the answer writer and the storyteller pinned: both pins held: PASS (exit 0)", async () => {
@@ -1474,8 +1493,10 @@ describe("engine 2's story (R1d)", () => {
     const report = outcome.report as unknown as EngineReport;
     expect({ verdict: report.verdict, reasons: report.reasons }).toEqual({ verdict: "PASS", reasons: [] });
     expect(outcome.exitCode).toBe(0);
-    // The export carries the engine row, as every live version does: engine 2 (its story is v4, R1d-1's subject).
+    // The export carries the engine row, as every live version does: engine 2, so the pinned storyteller tells story v4
+    // with its targets (the checks this case made on the older story, put back on the new one).
     expect(report.ask.engine).toEqual({ engine: 2 });
+    expectStoryV4(report, stubs.requests);
     expect(report.writerPins).toEqual({
       // Ruling A1 (Task 21 review): held = the pinned model SERVED the step (the answered final-writer calls; the stored story).
       answerWriter: { pinnedModel: HAIKU, wroteModel: HAIKU, servedBy: [HAIKU], held: true },
@@ -1486,7 +1507,7 @@ describe("engine 2's story (R1d)", () => {
       .toEqual(new Set([HAIKU]));
     expect(report.storyBackups).toEqual([]);
     expect(report.storyReadyRate).toEqual({ ready: 1, readyWithReservation: 0, failed: 0 });
-    expectStoryBlocks(report, out, 2, [MIMO]);
+    expectStoryBlocks(report, out, [MIMO]);
     expect(report.storyRounds!.every((row) => row.model === MIMO)).toBe(true);
     expect(readFileSync(join(out, "report.md"), "utf8")).toContain(`- storyteller: pinned ${MIMO}, wrote ${MIMO}, served by ${MIMO}, held: yes`);
   }, 900_000);
@@ -1523,7 +1544,7 @@ describe("engine 2's story (R1d)", () => {
     ]);
     expect(report.run.story.outcome).toBe("READY");
     // Carried: the blocks are present; the draft's own maker revised it; the table shows engine 2's targets.
-    expectStoryBlocks(report, out, 2, [tellers[0]!.model]);
+    expectStoryBlocks(report, out, [tellers[0]!.model]);
     expect(tellers[1]!.model).toBe(tellers[0]!.model);
     expect(report.storyRounds![1]!.model).toBe(report.storyRounds![0]!.model);
     expect(report.storyBackups).toEqual([]);
