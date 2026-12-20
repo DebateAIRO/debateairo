@@ -143,8 +143,12 @@ describe("admission mints shape receipt v2", () => {
     const seen: Seen[] = [];
     const today = await evaluateAskAdmission(settings({ engine: true, seen }), freeAsk, null, undefined, "free");
     expect(seen).toEqual([{ shape: expect.objectContaining({ plan: "free", answers: 2 }), shapeV2: null, web: null }]);
-    // Today's shape receipt (v1), on the new grading: its map opens the debate, so the engine's answer check is a site.
-    expect(today.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v1", engine: { sites: { answer_check: 1 } } });
+    // Today's shape receipt (v1), on the new grading: its map opens the debate, so the engine's answer check is a site. Its
+    // attempts: the shape's 160, plus the engine's 2 comparing judges (two makers), 2 investigations and the answer check,
+    // each at the panel member's 3 attempts (15).
+    expect(today.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v1", max_model_attempts: 175,
+      per_site_attempts: { panel_member: 3 },
+      engine: { sites: { comparing_judges: 2, investigations: 2, answer_check: 1, added_model_attempts: 15 } } });
     expect(admittedShapeV2Of(today.envelopeBasis)).toBeNull();
     expect(admittedShapeOf(today.envelopeBasis)).toMatchObject({ shape: { answers: 2 } });
     const oneMaker = await evaluateAskAdmission(settings({ engine: true, panel: ONE_MAKER }), freeAsk,
