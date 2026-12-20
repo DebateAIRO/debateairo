@@ -591,6 +591,8 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const reader = createActiveSettingsVersionReader({ pool: database.pool, siteVersion: S });
     const members = (version: number): AdmissionRunMembers => Object.freeze({
       registerVersion: version,
+      // Every version admits on the engine row in force with its length row (the door refuses an ask without it).
+      ...NEW_GRADING_RUN_SETTINGS,
       resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
         effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef

@@ -199,6 +199,9 @@ function applicationOf(input: Readonly<{
     }),
     room: input.room,
     waitingLine: input.room,
+    // Every version admits on the engine row in force with its length row (the door refuses an ask without it).
+    engineVersionPolicy: engineVersionPolicyStartValues(),
+    lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
     ...input.extra
   };
   return new PostgresAskApplication(
@@ -872,6 +875,9 @@ describe("side-by-side S13: a debate waiting across an activation starts on the 
     const reader = createActiveSettingsVersionReader({ pool: fixture.database.pool, siteVersion: SITE });
     const members = (version: number): AdmissionRunMembers => Object.freeze({
       registerVersion: version,
+      // Every version admits on the engine row in force with its length row (the door refuses an ask without it).
+      engineVersionPolicy: engineVersionPolicyStartValues(),
+      lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
       resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
         effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
