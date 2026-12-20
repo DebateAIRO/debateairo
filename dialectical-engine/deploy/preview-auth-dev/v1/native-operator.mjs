@@ -76,12 +76,13 @@ export function validateLengthGuidanceChoice(value) {
 }
 /**
  * The operator's optional engine row (engine redesign R1d; owner E5, 2026-10-29: engine 2 goes on with R22): kit v2's ninth
- * argument and kit v3's tenth. The word off (the row published disabled: the rollback) or one plain JSON object (the policy,
- * with its kind). Shape only: the register's own parser and the runner's own boot refusals check it before any row is built
- * (the row needs the length row and this code's engine seal beside it). Like the checker choice, only plan and publish carry it.
+ * argument and kit v3's tenth. One plain JSON object (the policy, with its kind). The word off, which once published the row
+ * switched off, is refused: the older grading is retired, so every version must hold the engine row in force (the kits'
+ * rule engine-row-required). Shape only: the register's own parser and the runner's own boot refusals check it before any
+ * row is built (the row needs the length row and this code's engine seal beside it). Like the checker choice, only plan and
+ * publish carry it.
  */
 export function validateEngineVersionChoice(value) {
- if(value===DEBATE_SHAPE_OFF)return value;
  if(value===null||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  return value;
 }

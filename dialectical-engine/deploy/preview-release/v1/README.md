@@ -4848,8 +4848,8 @@ In the order the upload meets them:
 and a line-up row whose Free list and paid list each hold two models or more, with Luna in neither and in no answer
 seat. SHAPEON reads all of it again and stops on any of these, with nothing written:
 - the debate shape row is absent or off: switching the debate shape itself on is a bigger change: ask;
-- no engine row in force: the step would be off without a word (`START_STEP_UNREACHABLE:<plan>:ENGINE_OFF`); switching
-  engine 2 on is a decision and a practice of its own: ask;
+- no engine row in force: this release runs no debate on such a version, and the settings check fails it
+  (`ENGINE_ROW_REQUIRED`); every version from 20 to 50 has the row in force: ask;
 - a list with one model: the step would be off for that plan (`...:ONE_MAKER`); a line-up activation on an earlier day
   fixes it: ask;
 - a scorecard row, or Luna seated: ask.
@@ -4883,7 +4883,7 @@ echo "rows of version $AV: debateShapePolicy $(has "$BASE"), engineVersionPolicy
 NOT=''
 [ -n "$BASE" ] && jq -e '(has("enabled") | not) or .enabled == true' <<<"$BASE" > /dev/null || NOT="$NOT the debate shape row is absent or off;"
 [ -z "$BASE" ] || jq -e 'has("startStep") | not' <<<"$BASE" > /dev/null || NOT="$NOT the debate shape row carries startStep already;"
-[ -n "$ENG" ] && jq -e '.enabled != false' <<<"$ENG" > /dev/null || NOT="$NOT no engine row in force (ENGINE_OFF);"
+[ -n "$ENG" ] && jq -e '.enabled != false' <<<"$ENG" > /dev/null || NOT="$NOT no engine row in force (ENGINE_ROW_REQUIRED);"
 [ -n "$LEN" ] || NOT="$NOT no length row;"
 [ -z "$CARD" ] || NOT="$NOT a scorecard row;"
 [ -n "$LU" ] && jq -e '[.free_model_ids, .premium_model_ids] | all(type == "array" and (unique | length) >= 2)' <<<"$LU" > /dev/null || NOT="$NOT a list with fewer than two models, or no line-up row (ONE_MAKER);"
