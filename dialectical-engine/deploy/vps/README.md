@@ -1700,10 +1700,10 @@ Not before the program's switch-on release: engine 2's AI wording (the story v4 
 comparing judges, investigations and answer check arrive in R2-R3. Until then publish no version with this member.
 
 The engine row (`engineVersionPolicy`, engine redesign spec 2026-10-15 §3) switches new debates to engine 2. The API and
-the runner refuse a version without it in force (`ENGINE_ROW_REQUIRED`; `deploy/vps/register/README.md`), and that version
-must carry the length row (`lengthGuidancePolicy`) too. Every version this release publishes already seals `engineContractHash`, the code's engine
-seal (the runner reads it only beside the engine row), so there is no separate step for it. In this order, with no debate
-running across the switch:
+the runner refuse a version without it in force (`ENGINE_ROW_REQUIRED`; `deploy/vps/register/README.md`), and that
+version must carry the length row (`lengthGuidancePolicy`) too. Every version this release publishes already seals
+`engineContractHash`, the code's engine seal (the runner reads it only beside the engine row), so there is no separate
+step for it. In this order, with no debate running across the switch:
 
 1. Let running debates finish and admit none.
 2. Publish the new version from this release (`pnpm register:publish-hosted` (removed, see the notice at the top)) with BOTH members, `lengthGuidancePolicy` and
