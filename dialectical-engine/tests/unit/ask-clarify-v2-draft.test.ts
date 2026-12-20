@@ -91,7 +91,7 @@ describe("the version 2 draft (r2-7, Q4, Q5, read-f1)", () => {
   it("was never sealed by itself: alone on the drafts' list, never in the sealed list or the engine's seal (version 3 holds its words)", () => {
     // Design Document v2 (16b): version 3, sealed 17 Nov, is version 2 and one sentence more (tests/unit/ask-clarify-v3.test.ts).
     expect(ASK_CLARIFY_DRAFT_CONTRACTS).toEqual([ASK_CLARIFY_V2_DRAFT_CONTRACT]);
-    expect(ASK_CLARIFY_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual([ASK_CLARIFY_CONTRACT_ID, "ask.clarify.v3", "ask.clarify.v4"]);
+    expect(ASK_CLARIFY_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual([ASK_CLARIFY_CONTRACT_ID, "ask.clarify.v3", "ask.clarify.v4", "ask.clarify.v5"]);
     expect(engineSealedContracts().map((contract) => contract.contractId)).not.toContain(ASK_CLARIFY_V2_CONTRACT_ID);
     expect(engineSealedContracts()).not.toContain(ASK_CLARIFY_V2_DRAFT_CONTRACT);
   });

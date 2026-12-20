@@ -2,7 +2,9 @@
 // by the owner as written on 2026-10-30. Each approved sentence is pinned here as an exact string, typed from the design
 // (never derived from the code), so any edit fails here first. The engine-1 judge seal and the answer writer's composer
 // seal do not move: every new contract is sealed by engineContractHash only.
-import { ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT, PATH_ROOT_V2_SEALED_CONTRACTS } from "@debateai/judgement";
+import {
+  ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT, ASK_CLARIFY_V5_PROMPT_CONTRACT, PATH_ROOT_V2_SEALED_CONTRACTS
+} from "@debateai/judgement";
 import { PATH_GAP_SEALED_CONTRACTS, START_STEP_SEALED_CONTRACTS } from "@debateai/map";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -372,8 +374,8 @@ describe("the seals", () => {
       ...WEB_R22_SEALED_CONTRACTS, ...PATH_REWRITE_V2_SEALED_CONTRACTS,
       // R22 clarify lane (decision 29): dynamic step 2's small call; then its version 3 (Design Document v2 16b, sealed 17 Nov), which
       // sits beside it in the call's own sealed list, so the ids before these two moved one place from the end; then its version 4 (the
-      // form of address), the same way.
-      ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT,
+      // form of address), the same way; then its version 5 (intent first: the outcome question), the same way.
+      ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT, ASK_CLARIFY_V5_PROMPT_CONTRACT,
       // R22 report 2 (decision 26).
       ...REPORT_DEEPER_SEALED_CONTRACTS,
       ...REPORT_WRITER_V4_SEALED_CONTRACTS,
@@ -433,7 +435,7 @@ describe("the seals", () => {
       "web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3",
       // R22 report lane (decision 4).
       "report.answer.v2", "report.answer.later.v2", "report.answer-check.v2",
-      "web.read-all.v2", "judge.panel.length.sources.v1", "path-rewrite.writer.v2", "path-rewrite.checker.v2", "ask.clarify.v1", "ask.clarify.v3", "ask.clarify.v4",
+      "web.read-all.v2", "judge.panel.length.sources.v1", "path-rewrite.writer.v2", "path-rewrite.checker.v2", "ask.clarify.v1", "ask.clarify.v3", "ask.clarify.v4", "ask.clarify.v5",
       "report.answer.v3", "report.answer.later.v3", "report.answer-check.v3", "report.answer.v4", "report.answer.later.v4",
       "report.answer.v5", "report.answer.later.v5", "report.answer-check.v4",
       "public.contribution-check.v1", "public.report-check.v1",
