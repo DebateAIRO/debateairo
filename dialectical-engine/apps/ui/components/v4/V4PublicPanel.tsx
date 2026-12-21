@@ -50,8 +50,10 @@ export function shadesOf(counts: TrustCounts): Parameters<typeof Mix>[0] {
 }
 
 /** "How sure: …" over the large bar (kit.howSure): the sentence in words, never a count (map-f8, map-f28). */
-export function PublicHowSure({ counts, unchecked, catalog }: Readonly<{ counts: TrustCounts; unchecked: number; catalog: MessageCatalog }>) {
-  return <HowSure label={t(catalog, "v4.panel.confidence")} sentence={howSureSentence(counts, catalog, unchecked)} shares={shadesOf(counts)} />;
+export function PublicHowSure({ counts, unchecked, catalog, oneCompany = false }: Readonly<{ counts: TrustCounts; unchecked: number; catalog: MessageCatalog;
+  /** Only AIs from one company took part: nothing checked is said without "yet". */
+  oneCompany?: boolean }>) {
+  return <HowSure label={t(catalog, "v4.panel.confidence")} sentence={howSureSentence(counts, catalog, unchecked, oneCompany)} shares={shadesOf(counts)} />;
 }
 
 /** The page's date, as written on it (a calendar day, read in UTC so it never moves a day), in the long form with the year. */
@@ -177,7 +179,7 @@ export function PathHowSure({ path, view, words, catalog, publicCatalog }: Reado
 }>) {
   const sure = pathSureOf(path, view);
   if (sure === null) return null;
-  if (sure.kind === "counts") return <PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} />;
+  if (sure.kind === "counts") return <PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} oneCompany={path.oneCompany === true} />;
   if (sure.kind === "result") {
     // What the newest dig that rewrote or added it gave back, in place of the story's fate word ("Set aside" never shows beside it).
     return (

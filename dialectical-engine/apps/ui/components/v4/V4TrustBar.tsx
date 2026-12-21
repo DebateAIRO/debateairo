@@ -28,9 +28,12 @@ export function trustCountWords(counts: TrustCounts, catalog: MessageCatalog): r
   return words.length > 0 ? words : [t(catalog, "v4.trustCount.none")];
 }
 
-/** map-f8: the "How sure" sentence for these counts (no numbers), with the unchecked line when some were not checked. */
-export function howSureSentence(counts: TrustCounts, catalog: MessageCatalog, unchecked = 0): string {
-  return howSureKeys(counts, unchecked).map((key) => t(catalog, key)).join(" ");
+/**
+ * map-f8: the "How sure" sentence for these counts (no numbers), with the unchecked line when some were not checked. `oneCompany`: only AIs
+ * from one company took part, so nothing checked is said without "yet" (it never will be).
+ */
+export function howSureSentence(counts: TrustCounts, catalog: MessageCatalog, unchecked = 0, oneCompany = false): string {
+  return howSureKeys(counts, unchecked, oneCompany).map((key) => t(catalog, key)).join(" ");
 }
 
 export function V4TrustBar(props: Readonly<{
@@ -47,13 +50,15 @@ export function V4TrustBar(props: Readonly<{
    * points, so the answer card never says "Mostly sure" over an answer that is still argued.
    */
   answerWord?: TrustWord | null;
+  /** Only AIs from one company took part in this debate (the map's or the path's `oneCompany`). Absent: as always. */
+  oneCompany?: boolean;
 }>) {
   const { counts, catalog } = props;
   const unchecked = props.unchecked ?? 0;
   const size = props.size ?? "small";
   const total = TRUST_WORDS.reduce((sum, word) => sum + counts[word], 0);
   const answerWord = props.answerWord ?? null;
-  const sentence = answerWord === null ? howSureSentence(counts, catalog, unchecked) : t(catalog, answerSureKey(answerWord));
+  const sentence = answerWord === null ? howSureSentence(counts, catalog, unchecked, props.oneCompany === true) : t(catalog, answerSureKey(answerWord));
   const word = props.word ?? null;
   const said = t(catalog, "v4.bar.label", { counts: sentence });
   const label = word === null ? said : `${said} ${t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${word}`) })}`;
