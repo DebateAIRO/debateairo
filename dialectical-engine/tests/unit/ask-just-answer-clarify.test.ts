@@ -5,6 +5,8 @@
 // them, and its harm mark become the ask's purpose lines: stored, checked with the question and handed to `submit`. A call that fails,
 // times out or answers nothing leaves the ask exactly as it is today; an ask that carries purpose lines, a dig, an ask with the start
 // step's check, or a person whose pool is empty makes no call. Data is made up.
+import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import type { AskClarifyChargeEntry } from "@debateai/budget";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
@@ -49,7 +51,8 @@ const baseAsk = (extra: Partial<AskRequest> = {}): AskRequest => ({ question_lin
   tier_provenance_ref: "asker:just-answer", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "just answer it",
   as_of: "2026-12-21T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [], ...extra });
 
-type Scripted = string | Error | "HANG";
+/** A reply, a failure, a wait the deadline cuts, or a reply the test lets out when it chooses. */
+type Scripted = string | Error | "HANG" | (() => Promise<string>);
 /** The clarifying port over a scripted vendor: each call answers the next reply, throws, or waits until the deadline cuts it. */
 function clarifyOver(replies: readonly Scripted[], options: Readonly<{ deadlineMs?: number; perHour?: number; sealed?: readonly PromptContract[] }> = {}) {
   const packets: PromptPacket[] = [];
@@ -63,8 +66,9 @@ function clarifyOver(replies: readonly Scripted[], options: Readonly<{ deadlineM
       if (next === undefined) throw new Error("no scripted reply");
       if (next === "HANG") return await new Promise<string>((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
       if (next instanceof Error) throw next;
+      const text = typeof next === "function" ? await next() : next;
       await onUsage({ inputTokens: 1_200, outputTokens: 400, projected: false });
-      return next;
+      return text;
     },
     reserve: async (entry) => { reserved.push(entry.ownerRef); },
     record: async (entry) => { charged.push(entry); },
@@ -82,7 +86,7 @@ const LOCK: QuestionLanguageLock = Object.freeze({
   originalQuestionLine: null, trace: Object.freeze({ eld: null, fast: null, contractHash: null }), recordCode: "ELD_SITE", localReason: null
 });
 
-function apiOver(input: Readonly<{ askClarify?: AskClarifyPort; poolEmpty?: boolean; startStep?: boolean }> = {}) {
+function apiOver(input: Readonly<{ askClarify?: AskClarifyPort; poolEmpty?: boolean; startStep?: boolean; keyOnly?: boolean; checkRefuses?: boolean }> = {}) {
   const checked: string[] = [];
   const stored: unknown[] = [];
   const submitted: unknown[][] = [];
@@ -92,17 +96,23 @@ function apiOver(input: Readonly<{ askClarify?: AskClarifyPort; poolEmpty?: bool
   } as unknown as AskApplication;
   const api = buildApi({
     application, sessions: testSessionApplication([IDENTITY]), allowedOrigin: TEST_APP_ORIGIN,
-    questionCheck: { check: async (text: string) => { checked.push(text); return { outcome: "PASS" as const }; } },
+    questionCheck: { check: async (text: string) => {
+      checked.push(text);
+      return input.checkRefuses === true ? { outcome: "REFUSE" as const, kind: "made-up-subject", screen: "REFUSE" as const, emergencyNumber: false }
+        : { outcome: "PASS" as const };
+    } },
     purposeLines: { record: async (ownerRef: string, runId: string, lines: PurposeLines) => { stored.push([ownerRef, runId, lines]); return "RECORDED"; } },
     ...(input.askClarify === undefined ? {} : { askClarify: input.askClarify }),
     ...(input.poolEmpty === undefined ? {} : { askRoom: { readPersonPool: async (ownerRef: string) => {
       pools.push(ownerRef);
       return { empty: input.poolEmpty === true, funding: null };
     } } }),
+    ...(input.keyOnly === true ? { startStepKey: KEY } : {}),
     ...(input.startStep === true ? { startStepKey: KEY, admissionView: async (): Promise<AdmissionView> => Object.freeze({ registerVersion: 31,
       debateShapePolicy: POLICY_ON, modelScorecardInForce: false }) } : {})
   } as never);
-  const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
+  const post = (payload: AskRequest, headers: Readonly<Record<string, string>> = HEADERS) =>
+    api.inject({ method: "POST", url: "/v1/asks", headers, payload });
   return { api, post, checked, stored, submitted, pools };
 }
 
@@ -199,6 +209,66 @@ describe("POST /v1/asks: \"Just answer it\" gets the assumed answers", () => {
   });
 });
 
+/** Waits until `ready()` holds, at most `ms`. */
+async function until(ready: () => boolean, ms = 3_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!ready() && Date.now() < end) await new Promise((done) => setTimeout(done, 10));
+}
+
+describe("POST /v1/asks: \"Just answer it\" whatever becomes of the page", () => {
+  it("the page's connection closes while the call runs: the Start still waits, keeps the assumed answers, one charge", async () => {
+    let release!: () => void;
+    const released = new Promise<void>((done) => { release = done; });
+    let reached!: () => void;
+    const sent = new Promise<void>((done) => { reached = done; });
+    const clarify = clarifyOver([async () => {
+      reached();
+      await released;
+      return JSON.stringify(AI_REPLY);
+    }]);
+    const h = apiOver({ askClarify: clarify.port });
+    await h.api.listen({ port: 0, host: "127.0.0.1" });
+    try {
+      const { port } = h.api.server.address() as AddressInfo;
+      const body = JSON.stringify(baseAsk());
+      const request = httpRequest({ host: "127.0.0.1", port, method: "POST", path: "/v1/asks",
+        headers: { ...HEADERS, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) } });
+      request.on("error", () => undefined);
+      request.end(body);
+      await sent;
+      // The page goes away mid-wait; the vendor answers a moment later.
+      request.destroy();
+      await new Promise((done) => setTimeout(done, 50));
+      release();
+      await until(() => h.submitted.length > 0 && h.stored.length > 0);
+      expect((h.submitted[0]![0] as AskRequest).purpose_lines).toEqual(ASSUMED);
+      expect(h.stored).toEqual([[OWNER, RUN_ID, ASSUMED]]);
+      expect(clarify.packets).toHaveLength(1);
+      expect(clarify.charged).toHaveLength(1);
+    } finally {
+      await h.api.close();
+    }
+  });
+
+  it("the call succeeds and is charged, then the question check refuses the whole line: refused as today, one charge, nothing stored", async () => {
+    const today = apiOver({ checkRefuses: true });
+    const before = await today.post(baseAsk());
+    const clarify = clarifyOver([JSON.stringify(AI_REPLY)]);
+    const h = apiOver({ askClarify: clarify.port, checkRefuses: true });
+    const response = await h.post(baseAsk());
+    expect(response.statusCode).toBe(before.statusCode);
+    expect(response.statusCode).not.toBe(202);
+    expect(response.body).toBe(before.body);
+    // The check read the line with the assumed answers; nothing was submitted or stored for a run.
+    expect(h.checked).toEqual([`${Q}\n\n${OUTCOME.text} A complete recipe.\n${WHERE.text} A home oven.\n${PURPOSE.text} To bake it this weekend.`]);
+    expect(clarify.charged.map((entry) => entry.ownerRef)).toEqual([OWNER]);
+    expect(h.submitted).toEqual([]);
+    expect(h.stored).toEqual([]);
+    await today.api.close();
+    await h.api.close();
+  });
+});
+
 describe("POST /v1/asks: the asks that never make the call", () => {
   it("an ask that carries purpose lines: no call, its lines as sent", async () => {
     const clarify = clarifyOver([JSON.stringify(AI_REPLY)]);
@@ -228,6 +298,29 @@ describe("POST /v1/asks: the asks that never make the call", () => {
     const checkRef = signStartCheck(KEY, { ownerScope: `owner:${OWNER}`, questionLine: Q, planKey: "free", settingsVersion: 31, lock: LOCK,
       originalQuestionLine: null });
     const response = await h.post(baseAsk({ start_check: { ref: checkRef }, free_public_notice: true }));
+    expect(response.statusCode).toBe(202);
+    expect(clarify.packets).toEqual([]);
+    expect((h.submitted[0]![0] as AskRequest).purpose_lines).toBeUndefined();
+    await h.api.close();
+  });
+
+  it("a signed-out ask: no call", async () => {
+    const clarify = clarifyOver([JSON.stringify(AI_REPLY)]);
+    const h = apiOver({ askClarify: clarify.port });
+    const response = await h.post(baseAsk(), { origin: TEST_APP_ORIGIN });
+    expect(response.statusCode).toBe(401);
+    expect(clarify.packets).toEqual([]);
+    expect(clarify.reserved).toEqual([]);
+    expect(h.submitted).toEqual([]);
+    await h.api.close();
+  });
+
+  it("an ask carrying chosen paths alone (no check), which Start takes as today's ask where the step is off: no call", async () => {
+    const clarify = clarifyOver([JSON.stringify(AI_REPLY)]);
+    const h = apiOver({ askClarify: clarify.port, keyOnly: true });
+    const paths = { source: "DIG_PICKS" as const, width: 1, chosen_by: "PERSON" as const,
+      paths: [{ title: "Home oven", question: "How is it baked in a home oven?", members: [{ own_text: "In my home oven" }] }] };
+    const response = await h.post(baseAsk({ start_paths: paths }));
     expect(response.statusCode).toBe(202);
     expect(clarify.packets).toEqual([]);
     expect((h.submitted[0]![0] as AskRequest).purpose_lines).toBeUndefined();

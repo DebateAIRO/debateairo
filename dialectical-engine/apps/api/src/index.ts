@@ -5069,8 +5069,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // V4 start step, Task 56: everything after the body's checks is the person's own question and dig step (askAsOwner, below,
     // shared with the carry-on); the route sends what it answers.
     const answered = await askAsOwner(asker, ask, { ...(savedQuestionId === undefined ? {} : { savedQuestionId }),
-      ...(digBriefRef === undefined ? {} : { digBriefRef }), ...(readsTypedTexts === true ? { readsTypedTexts: true } : {}),
-      signal: startClientGoneOf(reply) });
+      ...(digBriefRef === undefined ? {} : { digBriefRef }), ...(readsTypedTexts === true ? { readsTypedTexts: true } : {}) });
     // EU AI Act Art. 50(2): a refusal that offers the AI judge's wording instead of the person's text carries AI-written words: marked.
     if (answered.kind === "REFUSED" && (typeof answered.body.alternative === "string" || (Array.isArray(answered.body.typed_texts)
       && (answered.body.typed_texts as readonly QuestionCheckTypedText[]).some((typed) => typed.rewrite !== undefined)))) markAiGenerated(reply);
@@ -5103,7 +5102,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * A give-back that fails is logged with its code (the reservation then holds the Delete back for an hour at most). Once the run is made
    * the reservation is the join's, and is never given back.
    */
-  const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true; signal?: AbortSignal;
+  const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }> = {}): Promise<AskAsOwnerOutcome> => {
     const reservation: AskReservation = { held: null };
     try {
@@ -5126,7 +5125,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
     }
   };
-  const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true; signal?: AbortSignal;
+  const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }>, reservation: AskReservation): Promise<AskAsOwnerOutcome> => {
     const owner = asker.owner;
     const request: AskerOfRequest = owner === null ? Object.freeze({ session: asker.session }) : Object.freeze({ session: asker.session, authenticatedSession: owner });
@@ -5373,8 +5372,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
           : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
         if (pool.empty) return null;
+        // Task 10 follow-up: a page that goes away never cuts this wait short, since the Start goes on without it: the debate takes the
+        // answers it is charged for. The call's own deadline (8 s, retries included) is the only bound; the vendor call is never cancelled.
         const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
-          signal: extras.signal ?? new AbortController().signal, port: reader });
+          signal: new AbortController().signal, port: reader });
         if (answer === null || answer.source !== "AI") return null;
         const lines = PurposeLinesSchema.safeParse({ answers: assumedPurposeAnswersOf(answer), ...(answer.harm === true ? { harm: true } : {}) });
         return lines.success ? lines.data : null;

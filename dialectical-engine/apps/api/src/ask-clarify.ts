@@ -558,8 +558,9 @@ export function createAskClarify(deps: Readonly<{
  * question with no answers). The same read as POST /v1/asks/clarify's for a page that shows the outcome question: the port's call with
  * version 5 (when sealed), its charge reservation on the request's connection, the person's limits and the 10-minute cache. Its caller
  * has made the route's checks first (crisis, consent, the preview's team, the country, the pool, whose `funding` it passes in `owner`).
- * Null on any refusal, timeout or failure (the port's NONE), and when `signal` ends the wait first (the person's page gone): a Start
- * never waits past the call's own deadline and never fails because of it.
+ * Null on any refusal, timeout or failure (the port's NONE), and when the caller's `signal` ends the wait first (the read itself, and
+ * its vendor call, run on to their own deadline). POST /v1/asks passes a signal that never ends: a Start goes on whatever becomes of
+ * the page, so it waits for the answers it is charged for, never past the call's own deadline, and never fails because of it.
  */
 export async function clarifyForAsk(input: Readonly<{
   owner: Readonly<{ ownerRef: string; funding: FundingBasis | null }>; questionLine: string; signal: AbortSignal; port: AskClarifyPort
