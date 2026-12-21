@@ -100,6 +100,9 @@ describe("the result block: where it stands and what it says", () => {
     ]);
     for (const element of siteWords) {
       expect(element.hasAttribute("data-ai-generated"), element.textContent!).toBe(false);
+      // Task 1 fix: a site label is in the interface's language, so it carries no language of its own.
+      expect(element.hasAttribute("lang"), element.textContent!).toBe(false);
+      expect(element.querySelector("[lang]"), element.textContent!).toBeNull();
       expect(element.querySelector("[data-ai-generated]"), element.textContent!).toBeNull();
     }
   });
@@ -116,12 +119,26 @@ describe("the result block: direction and wrapping", () => {
     expect(first!.textContent).toBe("500 g קמח");
     expect(first!.getAttribute("dir")).toBe("rtl");
     expect(first!.getAttribute("lang")).toBe("he");
+    // Task 1 fix (decision 2 kept: the line stays a plain line): its leading amount is one left-to-right piece, so it never reads "g 500".
+    const lead = first!.querySelectorAll("bdi");
+    expect(lead.length).toBe(1);
+    expect(lead[0]!.getAttribute("dir")).toBe("ltr");
+    expect(lead[0]!.textContent).toBe("500 g");
+    expect(first!.querySelector(".m4ResultName")).toBeNull();
     expect(butter!.getAttribute("dir")).toBe("rtl");
     const amount = butter!.querySelector(".m4ResultAmount")!;
     expect(amount.tagName).toBe("BDI");
     expect(amount.getAttribute("dir")).toBe("ltr");
     expect(amount.textContent).toBe("180 g");
     expect(host.querySelector("h3")!.getAttribute("dir")).toBe("rtl");
+  });
+
+  it("Task 1 fix: an English line that starts with an amount shows the same words as before, its amount one piece", () => {
+    const host = draw(model({ parts: [{ heading: null, lines: ["250 g strong flour", "Fold in the candied peel"] }] }));
+    const [flour, peel] = lineEls(host);
+    expect(flour!.textContent).toBe("250 g strong flour");
+    expect(flour!.querySelector("bdi[dir=ltr]")!.textContent).toBe("250 g");
+    expect(peel!.querySelector("bdi")).toBeNull();
   });
 
   it("an English result is left to right; a result of unknown language takes its direction from its own words", () => {
@@ -144,6 +161,16 @@ describe("the result block: direction and wrapping", () => {
     expect(row!.querySelector(".m4ResultAmount")!.classList.contains("m4ResultWrap")).toBe(true);
     expect(row!.querySelector(".m4ResultName")!.classList.contains("m4ResultWrap")).toBe(true);
     expect(CSS).toMatch(/\.m4ResultWrap\{[^}]*overflow-wrap:anywhere[^}]*\}/u);
+  });
+
+  it("Task 1 fix: the amount track is capped, so a long amount cannot squeeze the name, and the mark's track has one width on every row", () => {
+    const row = /\.m4ResultRow\{([^}]*)\}/u.exec(CSS)![1]!;
+    const columns = /grid-template-columns:([^;}]*)/u.exec(row)![1]!.trim().split(/\s+(?![^(]*\))/u);
+    expect(columns).toHaveLength(3);
+    expect(columns[0]).toBe("minmax(0,1fr)");
+    expect(columns[1]).toMatch(/^fit-content\(\d+%\)$/u);
+    // A fixed width, never auto: a row with the '*' and a row without end their amounts at the same place.
+    expect(columns[2]).toMatch(/^\d+(?:\.\d+)?(?:ch|em|rem|px)$/u);
   });
 });
 

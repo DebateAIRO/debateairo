@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DebateResultSchema, type DebateResult } from "../../packages/contract/src/index.js";
-import { resultRowOf, v4ResultOf } from "../../apps/ui/lib/v4/resultModel.js";
+import { resultLeadOf, resultRowOf, v4ResultOf } from "../../apps/ui/lib/v4/resultModel.js";
 
 /*
  * Intent first, part 3b, Task 1 (plan decisions 2 and 5): the view-model of a debate's result. Code, never the AI's dots, makes the
@@ -40,6 +40,29 @@ describe("resultRowOf: which lines are a name and an amount", () => {
     expect(resultRowOf("........ 500 g")).toBeNull();
     expect(resultRowOf("Strong flour ........")).toBeNull();
   });
+
+  it("Task 1 fix: a leader row needs a digit on the amount side, and a dot before a digit stays in the amount", () => {
+    expect(resultRowOf("Mix well… then rest")).toBeNull();
+    expect(resultRowOf("Knead ........ until smooth")).toBeNull();
+    expect(resultRowOf("Yeast ..... .5 g")).toEqual({ name: "Yeast", amount: ".5 g" });
+    expect(resultRowOf("Yeast ..... 0.5 g")).toEqual({ name: "Yeast", amount: "0.5 g" });
+  });
+});
+
+describe("resultLeadOf: the amount a plain line starts with (Task 1 fix)", () => {
+  it("digits, their marks and one short Latin unit, before a space or the end", () => {
+    expect(resultLeadOf("500 g קמח")).toEqual({ amount: "500 g", rest: " קמח" });
+    expect(resultLeadOf("1,5 kg flour")).toEqual({ amount: "1,5 kg", rest: " flour" });
+    expect(resultLeadOf("180 °C for 45 minutes")).toEqual({ amount: "180 °C", rest: " for 45 minutes" });
+    expect(resultLeadOf("3 eggs, beaten")).toEqual({ amount: "3", rest: " eggs, beaten" });
+    expect(resultLeadOf("250 g")).toEqual({ amount: "250 g", rest: "" });
+  });
+
+  it("never takes a word of the line's own language as a unit, and a line that starts with no digit has none", () => {
+    expect(resultLeadOf("500 קמח לבן")).toEqual({ amount: "500", rest: " קמח לבן" });
+    expect(resultLeadOf("Bake at 180 °C")).toBeNull();
+    expect(resultLeadOf("18:00 the second dough")).toBeNull();
+  });
 });
 
 describe("v4ResultOf: the result as the page draws it", () => {
@@ -51,11 +74,14 @@ describe("v4ResultOf: the result as the page draws it", () => {
     const model = v4ResultOf(result(), "en")!;
     expect(model.parts.map((part) => part.heading)).toEqual(["First dough", null]);
     expect(model.parts[0]!.lines).toEqual([
-      { text: "Strong flour ........ 500 g", row: { name: "Strong flour", amount: "500 g" }, unargued: false },
-      { text: "Butter: 180 g", row: { name: "Butter", amount: "180 g" }, unargued: false },
-      { text: "Starter\t120 g", row: { name: "Starter", amount: "120 g" }, unargued: false }
+      { text: "Strong flour ........ 500 g", row: { name: "Strong flour", amount: "500 g" }, lead: null, unargued: false },
+      { text: "Butter: 180 g", row: { name: "Butter", amount: "180 g" }, lead: null, unargued: false },
+      { text: "Starter\t120 g", row: { name: "Starter", amount: "120 g" }, lead: null, unargued: false }
     ]);
-    expect(model.parts[1]!.lines).toEqual([{ text: "Bake at 180 °C for 45 minutes", row: null, unargued: false }]);
+    expect(model.parts[1]!.lines).toEqual([{ text: "Bake at 180 °C for 45 minutes", row: null, lead: null, unargued: false }]);
+    // A plain line that starts with an amount keeps it as one piece (the rest of the line as it is).
+    expect(v4ResultOf(result({ parts: [{ heading: null, lines: ["500 g קמח"] }] }), "he")!.parts[0]!.lines)
+      .toEqual([{ text: "500 g קמח", row: null, lead: { amount: "500 g", rest: " קמח" }, unargued: false }]);
     expect(model.stillArgued).toEqual(["The yolk level; the lower figure is used."]);
     expect(model.notArgued).toEqual(["The salt and the vanilla."]);
     expect(model.testingChanged).toBeNull();

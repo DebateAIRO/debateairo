@@ -64,7 +64,12 @@ function Line(props: Readonly<{ line: V4ResultLine; marks: Marks; noteId: string
   const mark = line.unargued ? <span className="m4ResultMark" aria-hidden="true">*</span> : null;
   const tie = line.unargued ? { "aria-describedby": props.noteId } : {};
   if (line.row === null) {
-    return <li className="m4ResultLine m4ResultWrap" {...props.marks} {...tie}>{line.text}{mark}</li>;
+    // A leading amount is one left-to-right piece ("500 g" in a Hebrew line); the rest of the line is drawn as it is.
+    return (
+      <li className="m4ResultLine m4ResultWrap" {...props.marks} {...tie}>
+        {line.lead === null ? line.text : <><bdi dir="ltr">{line.lead.amount}</bdi>{line.lead.rest}</>}{mark}
+      </li>
+    );
   }
   return (
     <li className="m4ResultLine m4ResultRow m4ResultWrap" {...props.marks} {...tie}>
