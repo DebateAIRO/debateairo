@@ -691,6 +691,8 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // Intent first (plan 2026-12-21, Task 4): Free answers every question, so its one line names only the paths (it replaces
   // v4.read.freeJoined).
   "v4.read.freePaths",
+  // Intent first (plan 2026-12-21, Task 7; spec §5 and list P): the button at the bottom of step 2's questions that asks for the paths.
+  "v4.read.showPaths",
   "v4.ask.editMyQuestion",
   "v4.ask.useMyWords",
   // V4 start step, Task 76b (answers Q11 and Q13; 4 Nov night read-f3: the record's example words and the coordinator's):
@@ -702,8 +704,9 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.ask.checkingPlan",
   "v4.ask.planUnknown",
   // V4 start step, Task 76c (read-f2, choose-f2, choose-f21; the spec's words for answers Q2 and Q3): step 1's line after Back,
-  // the logo's question, and a started question's line with its map, shown at the click-test.
-  "v4.ask.pathsKept",
+  // the logo's question, and a started question's line with its map, shown at the click-test. Intent first (plan 2026-12-21,
+  // Task 7): step 1's line after Back now names the button that asks for the paths (it replaces v4.ask.pathsKept).
+  "v4.ask.pathsKeptShow",
   "v4.ask.leavePaths",
   "v4.ask.started",
   "v4.ask.openItsMap",

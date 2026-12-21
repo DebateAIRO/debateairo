@@ -519,7 +519,8 @@ export function V4StartCard(props: V4StartCardProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  if (phase === "OFF" || phase === "IDLE") return null;
+  // Intent first (Task 7): CHECKED, no list asked yet ("Show me the paths" on the questions asks them): nothing is being written.
+  if (phase === "OFF" || phase === "IDLE" || phase === "CHECKED") return null;
   const waiting = WAITING.has(phase);
   const missing = missingLine(start, catalog, props.quotaLine);
   const undoCount = plan?.undo.length ?? 0;

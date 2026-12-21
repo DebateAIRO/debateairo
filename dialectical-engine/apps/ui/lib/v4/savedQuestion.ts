@@ -53,7 +53,10 @@ export function savedDocOf(input: Readonly<{ kept: V4StartKept; reading: V4Start
     sent_goal: { answers: kept.sentGoal.answers.map((answer) => ({ ...answer })), matters: kept.sentGoal.matters },
     width: kept.width,
     mode: kept.mode,
-    carry_on: kept.carryOn
+    carry_on: kept.carryOn,
+    // Intent first (Task 7): whether the lists were asked ("Show me the paths"), and the material they were asked for.
+    ...(kept.listsAsked === undefined ? {} : { lists_asked: kept.listsAsked }),
+    ...(kept.listsFor === undefined || kept.listsFor === null ? {} : { lists_for: { line: kept.listsFor.line, answers: kept.listsFor.answers.map((answer) => ({ ...answer })) } })
   };
   const plan = withUndoTrimmed(kept.plan, SAVED_QUESTION_LIMITS.pageMaxBytes, rest) ?? { ...kept.plan, undo: [] };
   const combined = writtenThatFits(kept.written ?? [], SAVED_QUESTION_LIMITS.pageMaxBytes, { ...rest, plan });
@@ -106,7 +109,8 @@ function recordOf(value: unknown): Readonly<Record<string, unknown>> | null {
 /**
  * The kept step 2 a saved document holds, for the page's restore (Task 76e's); null for a document the page cannot read
  * (another `v`, a missing half or member: the page then shows step 1 with its title). The lists the menu does not hold come
- * back as the late lists, which go with Start unmerged. Task 76m: the AI's combined words come back as `written`.
+ * back as the late lists, which go with Start unmerged. Task 76m: the AI's combined words come back as `written`. Intent first
+ * (Task 7): `lists_asked` and `lists_for` come back as `listsAsked` and `listsFor` (absent: a step 2 kept before the button).
  */
 export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
   const held = recordOf(doc);
@@ -136,7 +140,9 @@ export function keptOfSaved(doc: SavedQuestionDoc): V4StartKept | null {
     width: page.width,
     mode: page.mode,
     carryOn: page.carry_on,
-    ...(written === undefined ? {} : { written })
+    ...(written === undefined ? {} : { written }),
+    ...(page.lists_asked === undefined ? {} : { listsAsked: page.lists_asked }),
+    ...(page.lists_for === undefined ? {} : { listsFor: page.lists_for })
   });
 }
 

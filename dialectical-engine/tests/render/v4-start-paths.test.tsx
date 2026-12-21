@@ -6,8 +6,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ContractHttpError, QUESTION_NOT_STARTED, warmCrisisCheck, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
-  type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
+  ContractHttpError, QUESTION_NOT_STARTED, warmCrisisCheck, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest,
+  type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
 /*
@@ -18,7 +18,10 @@ import {
  * and sends exactly what the box says with the check of Next, and the refusal and language screens lead back with "Edit my
  * question". The page, its hooks, the card, the bar, the pop-ups and the room notice are the real ones; only the session,
  * the consent and the server are stood in. Every figure and text is made up.
+ * Intent first (plan 2026-12-21, Task 7): Next posts only the check (its language offer, refusal or none come on it); the lists
+ * are posted by "Show me the paths", with the box as it stands then and its answers.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -29,6 +32,7 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   asked: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -70,6 +74,10 @@ vi.mock("@/lib/api", () => ({
       server.asked.push(input.question_line);
       return server.clarifyAnswer(input.question_line);
     },
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent });
+    }),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       abortable(signal, reject);
       server.lists.push({ input, onEvent });
@@ -127,8 +135,10 @@ const FREE_ROOM = room({ plan_id: "FREE", start_step: { lists: "ON", widths: { o
 const down = (): Promise<unknown> => Promise.reject(new Error("SERVER_FAILURE"));
 const never = (): Promise<unknown> => new Promise(() => undefined);
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
-const checkOf = (ref: string): StartListsEvent => ({ event: "check", data: { check_ref: ref, language: { code: "en", name: "English" }, seats: 4 } });
+/** The check's signed check (the check call, at Next); the lists stream begins by echoing it with its own seats. */
+const checkOf = (ref: string): StartCheckEvent => ({ event: "check", data: { check_ref: ref, language: { code: "en", name: "English" }, seats: 4 } });
+const echoOf = (ref: string): StartListsEvent => ({ event: "check", data: { check_ref: ref, language: { code: "en", name: "English" }, seats: 4 } });
+const CHECK_DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 const OFFER = { check_ref: "offer.sig", main_language: { code: "en", name: "English" },
@@ -142,6 +152,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.asked = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -210,6 +221,22 @@ async function toStepTwo(locale = "en"): Promise<HTMLDivElement> {
   return page;
 }
 
+/** Events of the check call (posted at Next, or after the language choice). */
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
+
+const showPathsButton = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4ReadShowPaths .a4ReadShowPathsBtn");
+
+/** The check passes (CHECKED), then "Show me the paths" asks for the lists. */
+async function toLists(ref = "chk.sig"): Promise<void> {
+  await emitCheck(checkOf(ref), CHECK_DONE);
+  expect(showPathsButton()).not.toBeNull();
+  await click(showPathsButton()!);
+}
+
+/** Events of the lists call (posted by "Show me the paths"). */
 async function emit(...events: StartListsEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.lists.at(-1)!.onEvent(event); });
   await settle();
@@ -220,8 +247,9 @@ async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
   await settle();
 }
 
-async function toReady(check: StartListsEvent = CHECK): Promise<void> {
-  await emit(check, list(1), list(2), cut(2));
+async function toReady(ref = "chk.sig"): Promise<void> {
+  await toLists(ref);
+  await emit(echoOf(ref), list(1), list(2), cut(2));
   await answerMerge();
 }
 
@@ -293,6 +321,7 @@ describe("the answers live in the question box (read-d3, chat-one-place-for-answ
     await toReady();
     await type(box(), `${Q}\n\nAlso the cost to households.`);
     expect(server.asked).toEqual([Q]);
+    expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(1);
     expect(rows()).toHaveLength(5);
     expect(startButton().disabled).toBe(false);
@@ -433,14 +462,23 @@ describe("the questions' lines (r2-6, read-f5, read-f6, read-f8, choose-f15)", (
 });
 
 describe("Start waits for the paths (chat-start-waits-for-paths, answers Q9 and Q10, read-f24, choose-d5)", () => {
-  it("'Paths coming…' and greyed until READY; 'Just answer it' greyed too and sends nothing; then 'Start investigating'", async () => {
+  it("'Paths coming…' and greyed until READY; 'Just answer it' greyed too while a call is out and sends nothing; then 'Start investigating'", async () => {
     await toStepTwo();
     expect(startButton().textContent).toBe("Paths coming…");
     expect(startButton().disabled).toBe(true);
     expect(justLink()!.getAttribute("aria-disabled")).toBe("true");
     await click(justLink()!);
     expect(server.createDebate).not.toHaveBeenCalled();
-    await toReady();
+    // Task 7: checked, no list asked yet: Start still waits ("Just answer it" asks for the lists then: v4-show-paths.test.tsx).
+    await toLists();
+    expect(startButton().textContent).toBe("Paths coming…");
+    expect(startButton().disabled).toBe(true);
+    expect(justLink()!.getAttribute("aria-disabled")).toBe("true");
+    await click(justLink()!);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(server.lists).toHaveLength(1);
+    await emit(echoOf("chk.sig"), list(1), list(2), cut(2));
+    await answerMerge();
     expect(startButton().textContent).toBe("Start investigating");
     expect(startButton().disabled).toBe(false);
     expect(justLink()!.getAttribute("aria-disabled")).toBeNull();
@@ -448,7 +486,8 @@ describe("Start waits for the paths (chat-start-waits-for-paths, answers Q9 and 
 
   it("no list (NONE): Start works at once and sends the check alone", async () => {
     await toStepTwo();
-    await emit(CHECK, { event: "none", data: { reason: "NO_LISTS" } }, { event: "end", data: { reason: "NONE" } });
+    await toLists();
+    await emit(echoOf("chk.sig"), { event: "none", data: { reason: "NO_LISTS" } }, { event: "end", data: { reason: "NONE" } });
     expect(startButton().disabled).toBe(false);
     await press(startButton());
     expect(lane()).toEqual({ startCheck: { ref: "chk.sig" } });
@@ -486,15 +525,16 @@ describe("Start waits for the paths (chat-start-waits-for-paths, answers Q9 and 
 describe("the check's screens lead back with 'Edit my question' (ask-f7)", () => {
   it("a language rewrite: one pop-up whose way back reads 'Edit my question'; Use puts the rewrite in the box and Start sends the original line", async () => {
     await toStepTwo();
-    await emit({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+    await emitCheck({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
     const dialogs = document.querySelectorAll('[data-dialog="question-language"]');
     expect(dialogs).toHaveLength(1);
     expect(dialogs[0]!.querySelector('[data-part="edit"]')?.textContent).toBe("Edit my question");
     await click(buttonNamed(NEW_DEBATE["newDebate.languageCheck.use"]!)!);
     expect(document.querySelector('[data-dialog="question-language"]')).toBeNull();
     expect(box().value).toBe(REWRITE);
-    expect(server.lists[1]!.input.question_language_choice).toEqual({ check_ref: "offer.sig", choice: "USE_REWRITE", original_question_line: Q });
-    await toReady(checkOf("chk2.sig"));
+    expect(server.checks[1]!.input.question_language_choice).toEqual({ check_ref: "offer.sig", choice: "USE_REWRITE", original_question_line: Q });
+    expect(server.lists).toHaveLength(0);
+    await toReady("chk2.sig");
     await press(startButton());
     expect(server.createDebate.mock.calls[0]![0]).toBe(REWRITE);
     expect(lane()!.startCheck).toEqual({ ref: "chk2.sig", original_question_line: Q });
@@ -504,7 +544,7 @@ describe("the check's screens lead back with 'Edit my question' (ask-f7)", () =>
   // from step 2's reading, so the page draws step 1 behind the pop-up and step 2 comes back with Use (or Keep).
   it("the pop-up stands over step 1 (the words as typed, Next); Use brings step 2 back, focus on its heading", async () => {
     await toStepTwo();
-    await emit({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+    await emitCheck({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
     expect(document.querySelector('[data-dialog="question-language"]')).not.toBeNull();
     expect(onStepTwo()).toBe(false);
     expect(host!.querySelector<HTMLTextAreaElement>("textarea.ak-ta")!.value).toBe(Q);
@@ -519,16 +559,17 @@ describe("the check's screens lead back with 'Edit my question' (ask-f7)", () =>
 
   it("its 'Edit my question' leads to step 1 with the words untouched", async () => {
     await toStepTwo();
-    await emit({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+    await emitCheck({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
     await click(buttonNamed("Edit my question")!);
     expect(onStepTwo()).toBe(false);
     expect(host!.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe(Q);
-    expect(server.lists).toHaveLength(1);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toHaveLength(0);
   });
 
-  it("a refusal from the lists stream: the check's screen, whose 'Edit my question' leads to step 1 with the words untouched", async () => {
+  it("a refusal from the check of Next: the check's screen, whose 'Edit my question' leads to step 1 with the words untouched", async () => {
     await toStepTwo();
-    await emit({ event: "refused", data: { status: 422, body: { error: QUESTION_NOT_STARTED, message: QUESTION_NOT_STARTED, kind: "WEAPONS",
+    await emitCheck({ event: "refused", data: { status: 422, body: { error: QUESTION_NOT_STARTED, message: QUESTION_NOT_STARTED, kind: "WEAPONS",
       screen: "REFUSE", emergency_number: false } } }, { event: "end", data: { reason: "REFUSED" } });
     const dialog = document.querySelector('[data-dialog="question-refusal"]')!;
     expect(dialog).not.toBeNull();
@@ -538,6 +579,7 @@ describe("the check's screens lead back with 'Edit my question' (ask-f7)", () =>
     expect(onStepTwo()).toBe(false);
     expect(host!.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe(Q);
     expect(server.createDebate).not.toHaveBeenCalled();
+    expect(server.lists).toHaveLength(0);
   });
 
   it("ask-f3: crisis words typed while the paths are coming keep Start pressable; the press opens the help screen, which keeps 'Back to my question', and sends nothing", async () => {
@@ -556,7 +598,7 @@ describe("the check's screens lead back with 'Edit my question' (ask-f7)", () =>
 describe("\"Use my words instead\" (ask-f13)", () => {
   it("after an accepted rewrite and a picked answer: the own words come back, read fresh with KEEP_MINE, and Start sends them with the new check", async () => {
     await toStepTwo();
-    await emit({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+    await emitCheck({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
     await click(buttonNamed(NEW_DEBATE["newDebate.languageCheck.use"]!)!);
     await tap("The north.");
     expect(box().value).toBe(`${REWRITE}\n\nWhich region? The north.`);
@@ -565,15 +607,16 @@ describe("\"Use my words instead\" (ask-f13)", () => {
     expect(box().compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await click(link);
     expect(box().value).toBe(Q);
-    expect(server.lists.filter((call) => call.input.question_language_choice?.choice === "KEEP_MINE")).toHaveLength(1);
-    expect(server.lists.at(-1)!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain",
+    expect(server.checks.filter((call) => call.input.question_language_choice?.choice === "KEEP_MINE")).toHaveLength(1);
+    expect(server.lists).toHaveLength(0);
+    expect(server.checks.at(-1)!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain",
       question_language_choice: { check_ref: "offer.sig", choice: "KEEP_MINE" } });
     expect(server.asked.filter((line) => line === Q)).toHaveLength(1);
     expect(host!.querySelector(".a4StartBand")).not.toBeNull();
     expect(document.querySelector('[data-dialog="question-language"]')).toBeNull();
     expect(buttonNamed("Use my words instead", host!)).toBeUndefined();
     expect(buttonNamed("The north.", host!)!.getAttribute("aria-pressed")).toBe("false");
-    await toReady(checkOf("chk3.sig"));
+    await toReady("chk3.sig");
     await press(startButton());
     expect(server.createDebate.mock.calls[0]![0]).toBe(Q);
     expect(lane()!.startCheck).toEqual({ ref: "chk3.sig" });
@@ -644,7 +687,9 @@ describe("the switch, the language, the plan and the carry-on box", () => {
     server.roomAnswer = () => Promise.resolve(room({ start_step: undefined }));
     const page = await toStepTwo();
     expect(page.querySelector(".a4StartCard")).toBeNull();
+    expect(server.checks).toHaveLength(0);
     expect(server.lists).toHaveLength(0);
+    expect(showPathsButton()).toBeNull();
     await tap("The north.");
     expect(startButton().disabled).toBe(false);
     await press(startButton());
@@ -653,8 +698,10 @@ describe("the switch, the language, the plan and the carry-on box", () => {
     expect(lane()).toBeUndefined();
   });
 
-  it("the lists post carries the site's language", async () => {
+  it("the check post and the lists post carry the site's language", async () => {
     await toStepTwo("ro");
+    expect(server.checks[0]!.input.site_language).toBe("ro");
+    await toLists();
     expect(server.lists[0]!.input.site_language).toBe("ro");
   });
 

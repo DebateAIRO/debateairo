@@ -179,6 +179,28 @@ describe("step 2 asks first what the answer should give you", () => {
     expect(PurposeLinesSchema.safeParse(lines).success).toBe(true);
   });
 
+  // Review of Task 4 (carried into Task 7): with the sentence on screen, its stretch for the outcome question is not sent a second time.
+  it("the restated sentence shows and the outcome question is unanswered: ONE outcome entry, first, with its marks, then the other assumptions", async () => {
+    plan.free = false;
+    clarify.answer = async () => ({ ...V5, restatement: { parts: [
+      { text: "You want " },
+      { about: "outcome", phrases: ["a complete recipe", "a published recipe to start from", "a better version of your recipe"], assumed: 0 },
+      { text: " for " },
+      { about: 0, phrases: ["the town fair", "the national contest"], assumed: 1 },
+      { text: "." }
+    ] } });
+    const page = await atStepTwo();
+    expect(page.querySelector(".a4ReadSentence")).not.toBeNull();
+    await pressStart();
+    const lines = sentLines() as { answers: Array<{ question: string }> };
+    expect(lines.answers.filter((answer) => answer.question === OUTCOME_TEXT)).toHaveLength(1);
+    expect(lines).toEqual({ answers: [
+      { question: OUTCOME_TEXT, answer: RECIPE, assumed: true, result: true, brief: RECIPE_BRIEF },
+      { question: "Which contest?", answer: "The national one", assumed: true }
+    ] });
+    expect(PurposeLinesSchema.safeParse(lines).success).toBe(true);
+  });
+
   it("the assumed outcome answer goes after the person's own answers, and the reply's `harm` mark rides the lines", async () => {
     plan.free = false;
     clarify.answer = async () => ({ ...V5, harm: true });

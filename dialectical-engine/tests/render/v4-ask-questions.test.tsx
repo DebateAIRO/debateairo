@@ -20,6 +20,7 @@ const server = vi.hoisted(() => ({
   roomAnswer: (_read: number): Promise<unknown> => Promise.resolve(null),
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   asked: [] as string[],
+  checks: 0,
   lists: 0,
   merges: 0
 }));
@@ -48,6 +49,11 @@ vi.mock("@/lib/api", () => ({
     clarifyAsk: async (input: { question_line: string }) => {
       server.asked.push(input.question_line);
       return server.clarifyAnswer(input.question_line);
+    },
+    // Intent first (Task 7): Next posts the question check only; the lists wait for "Show me the paths".
+    startPathCheck: () => {
+      server.checks += 1;
+      return new Promise<void>(() => undefined);
     },
     startPathLists: () => {
       server.lists += 1;
@@ -112,6 +118,7 @@ beforeEach(() => {
   server.roomAnswer = () => Promise.resolve(PLUS_ROOM);
   server.clarifyAnswer = held;
   server.asked = [];
+  server.checks = 0;
   server.lists = 0;
   server.merges = 0;
   wait.usualTop = null;
@@ -216,13 +223,15 @@ describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d
     expect(status.textContent).toBe(STILL);
   });
 
-  it("past the measured usual time: the longer line and 'Try again' after it, which asks once more for the same line, posts no list and keeps the focus", async () => {
+  it("past the measured usual time: the longer line and 'Try again' after it, which asks once more for the same line, posts no check and no list and keeps the focus", async () => {
     vi.useFakeTimers();
     wait.usualTop = 7_000;
     await toStepTwo();
     const status = region();
     expect(server.asked).toEqual([Q]);
-    expect(server.lists).toBe(1);
+    // Intent first (Task 7): Next posts the check once and no list.
+    expect(server.checks).toBe(1);
+    expect(server.lists).toBe(0);
     await advance(7_000);
     expect(status.textContent).toBe(STILL);
     expect(buttonNamed("Try again")).toBeUndefined();
@@ -235,7 +244,8 @@ describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d
     again.focus();
     await click(again);
     expect(server.asked).toEqual([Q, Q]);
-    expect(server.lists).toBe(1);
+    expect(server.checks).toBe(1);
+    expect(server.lists).toBe(0);
     expect(server.merges).toBe(0);
     expect(document.activeElement).toBe(again);
     expect(region()).toBe(status);

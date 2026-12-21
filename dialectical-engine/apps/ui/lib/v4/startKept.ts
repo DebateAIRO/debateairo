@@ -1,6 +1,7 @@
 import {
   START_STEP_NONE_REASONS,
   type AskClarifyResponse,
+  type PurposeAnswer,
   type SignedStartList,
   type SignedStartMenu,
   type StartCheck,
@@ -28,11 +29,20 @@ export type V4StartEnd = "READY" | "NONE" | "LEFT_EARLY";
 export type V4StartWritten = Readonly<{ members: string; title: string; question: string; combineRef: string }>;
 
 /**
+ * Intent first (plan 2026-12-21, Task 7): the box material the lists were asked for when the person pressed "Show me the paths":
+ * the question box's line as it stood and every answer sent with it (the ticked ones and the assumed ones), as posted.
+ */
+export type V4StartListsFor = Readonly<{ line: string; answers: readonly PurposeAnswer[] }>;
+
+/**
  * Step 2 as kept. `readLine` is the line the check read at Next: the person's words, or after an accepted language rewrite the
  * rewrite, whose words before it are then `check.original_question_line` (as Start sends the check). `clarify`: step 2's
  * questions as shown, so they come back without a call (null: none had come). `lists`: only the signed lists the menu does not
  * hold; `lateLists`: the late lists not merged yet. `plan` holds its Undo steps; a reading with no list keeps an empty one.
  * Task 76m: `written`, the AI's combined words of the reading, oldest first, also those of a combine undone since (absent: none).
+ * Intent first (Task 7): `listsAsked`, whether "Show me the paths" had been pressed (false: the check passed and no list was asked,
+ * so step 2 opens with the button and posts nothing; absent, a step 2 kept before the button: true), and `listsFor`, the material
+ * the lists were asked for (absent or null: none known).
  */
 export type V4StartKept = Readonly<{
   v: 1;
@@ -51,6 +61,8 @@ export type V4StartKept = Readonly<{
   mode: DigMode;
   carryOn: boolean;
   written?: readonly V4StartWritten[];
+  listsAsked?: boolean;
+  listsFor?: V4StartListsFor | null;
 }>;
 
 /** The question's language as the lists stream's check event names it. */
@@ -60,7 +72,8 @@ export type V4StartLanguage = Extract<StartListsEvent, { event: "check" }>["data
  * The reading the server signed, as useStartPaths holds it once the check passed (Task 76f saves it beside the page's own
  * state): the check, the menu, every signed list the menu does not hold, how it ended (with the missing list's reason), the
  * line the check read, the level the lists were read at, and the check event's language and seats (null when the reading came
- * back from a kept step 2, which holds neither).
+ * back from a kept step 2, which holds neither). Intent first (Task 7): whether the lists were asked ("Show me the paths"), and the
+ * material they were asked for (null: not asked, or not known).
  */
 export type V4StartReading = Readonly<{
   check: StartCheck;
@@ -72,6 +85,8 @@ export type V4StartReading = Readonly<{
   readingLevel: ReadingLevel;
   language: V4StartLanguage | null;
   seats: number | null;
+  listsAsked: boolean;
+  listsFor: V4StartListsFor | null;
 }>;
 
 /** The person's words a kept step 2 was read for: its check's own words before an accepted rewrite, else the line read. */
@@ -119,7 +134,15 @@ export function startKeptOf(value: unknown): V4StartKept | null {
   if (typeof kept.width !== "number" || !Number.isSafeInteger(kept.width) || kept.width < 1) return null;
   if (!MODES.has(kept.mode) || typeof kept.carryOn !== "boolean") return null;
   if (kept.written !== undefined && (!Array.isArray(kept.written) || !kept.written.every(writtenWords))) return null;
+  if (kept.listsAsked !== undefined && typeof kept.listsAsked !== "boolean") return null;
+  if (kept.listsFor !== undefined && kept.listsFor !== null && !listsForWords(kept.listsFor)) return null;
   return value as V4StartKept;
+}
+
+/** Intent first (Task 7): the material the lists were asked for, its line words and its answers a list. */
+function listsForWords(value: unknown): boolean {
+  const held = recordOf(value);
+  return held !== null && words(held.line) && Array.isArray(held.answers);
 }
 
 /** Task 76m: one entry of the AI's combined words, every member a text. */

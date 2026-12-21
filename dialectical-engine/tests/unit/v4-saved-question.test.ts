@@ -55,7 +55,7 @@ function keptOf(plan: PathPlan = shapedPlan(), over: Partial<V4StartKept> = {}):
 function readingOf(over: Partial<V4StartReading> = {}): V4StartReading {
   return {
     check: { ref: "chk.sig" }, menu: signedMenu(NUCLEAR_MENU), lateLists: [signedList(3)], end: "READY", checkedLine: Q,
-    readingLevel: "background", language: { code: "en", name: "English" }, seats: 4, ...over
+    readingLevel: "background", language: { code: "en", name: "English" }, seats: 4, listsAsked: true, listsFor: null, ...over
   };
 }
 

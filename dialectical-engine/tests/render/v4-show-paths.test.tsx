@@ -1,0 +1,335 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ContractHttpError, StartListsRequestSchema, StartMergeRequestSchema, warmCrisisCheck, type StartCheckEvent, type StartCheckRequest,
+  type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
+} from "@debateai/contract";
+
+/*
+ * Intent first (plan 2026-12-21, Task 7; spec §5, step 2's two moments; owner: "the paths are not waiting for the clarifying
+ * questions"): Next asks only the question check (and the clarifying questions); no path is written yet, and a button at the bottom
+ * of the questions, "Show me the paths", asks for the lists, posted with the question box as it stands and every answer (the ticked
+ * ones and the assumed outcome answer). Until then Start waits with "Paths coming…". The language choice of Next asks the check
+ * again, never the lists. A kept step 2 opens as it was: with the button and nothing posted when no list had been asked, with its
+ * menu and no button when one had. The page, its hooks, the card and the bar are the real ones; only the session, the consent and
+ * the server are stood in. Every text is made up.
+ */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void; done: () => void };
+type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void; fail: (error: unknown) => void };
+type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
+
+const server = vi.hoisted(() => ({
+  clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
+  checks: [] as CheckCall[],
+  lists: [] as ListsCall[],
+  merges: [] as MergeCall[],
+  createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "11111111-1111-4111-8111-111111111111" }))
+}));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => void): void => {
+  signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
+};
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
+vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
+vi.mock("@/components/SensitiveDataConsent", () => ({
+  isSensitiveDataConsentRefusal: () => false,
+  useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
+}));
+vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
+}));
+vi.mock("@/lib/api", () => ({
+  COOKIE_SESSION_MARKER: "cookie",
+  createDebate: (...args: unknown[]) => server.createDebate(...args),
+  contractClient: {
+    readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
+    readDigLinks: async () => ({ parent: null, children: [] }),
+    readReadingLevel: async () => ({ reading_level: "plain" }),
+    saveReadingLevel: async () => ({ reading_level: "plain" }),
+    getAskRoom: async () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS",
+      start_step: { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [4, 6, 8, 10, 12, 14, 16] } }),
+    clarifyAsk: async (input: { question_line: string }) => server.clarifyAnswer(input.question_line),
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((done, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent, done });
+    }),
+    startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_done, reject) => {
+      abortable(signal, reject);
+      server.lists.push({ input, onEvent, fail: reject });
+    }),
+    startPathMerge: (input: StartMergeRequest, signal?: AbortSignal) => new Promise<StartMergeResponse>((answer, reject) => {
+      abortable(signal, reject);
+      server.merges.push({ input, answer });
+    })
+  }
+}));
+
+import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { pathPlanFromMenu, pathPlanFromPicks } from "../../apps/ui/lib/v4/pathPlan.js";
+import { boxOf } from "../../apps/ui/lib/v4/questionBox.js";
+import { keptOfSaved, savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
+import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
+import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+warmCrisisCheck();
+
+const messages = (name: string) =>
+  JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
+const CATALOG = messages("v4");
+const NEW_DEBATE = messages("newDebate");
+
+const Q = START_FIXTURE_QUESTION;
+const REWRITE = "Should Romania build new nuclear power plants?";
+const SHOW = "Show me the paths";
+const OUTCOME_TEXT = "What should the answer give you?";
+const PLAN_ANSWER = "A plan Romania could follow";
+const PLAN_BRIEF = "Every step of the plan, with its year and its cost.";
+const OUTCOME = {
+  text: OUTCOME_TEXT,
+  answers: [PLAN_ANSWER, "A clear verdict with the reasons"],
+  sentences: ["What I want to get is: a plan Romania could follow.", "What I want to get is: a clear verdict with the reasons."],
+  briefs: [PLAN_BRIEF, null],
+  assumed: 1
+};
+const WHERE = { text: "Which region?", answers: ["The north.", "The south."] };
+const AI = { source: "AI", outcome: OUTCOME, questions: [WHERE] };
+const NORTH = { question: "Which region?", answer: "The north." };
+const ASSUMED_PLAN = { question: OUTCOME_TEXT, answer: PLAN_ANSWER, assumed: true, result: true, brief: PLAN_BRIEF };
+const OFFER = { check_ref: "offer.sig", main_language: { code: "en", name: "English" },
+  languages_seen: [{ code: "en", name: "English" }, { code: "ro", name: "Romanian" }], proposed_question: REWRITE };
+
+const checkOf = (ref: string): StartCheckEvent => ({ event: "check", data: { check_ref: ref, language: { code: "en", name: "English" }, seats: 4 } });
+const CHECK = checkOf("chk.sig");
+const DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
+const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
+const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+
+beforeEach(() => {
+  server.clarifyAnswer = () => Promise.resolve(AI);
+  server.checks = [];
+  server.lists = [];
+  server.merges = [];
+  server.createDebate.mockReset();
+  server.createDebate.mockImplementation(async () => ({ id: "11111111-1111-4111-8111-111111111111" }));
+  router.push.mockReset();
+  window.history.replaceState(null, "", "/debates");
+});
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+});
+
+async function settle(): Promise<void> {
+  for (let round = 0; round < 4; round += 1) {
+    await act(async () => { for (let tick = 0; tick < 10; tick += 1) await Promise.resolve(); });
+  }
+}
+
+async function mount(kept?: V4StartKept): Promise<HTMLDivElement> {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(
+    <V4AskClient catalog={CATALOG} homeCatalog={messages("home")} newDebateCatalog={NEW_DEBATE} billingCatalog={messages("billing")} locale="en"
+      crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" {...(kept === undefined ? {} : { kept })} />
+  ));
+  await settle();
+  return host;
+}
+
+async function click(target: Element): Promise<void> {
+  await act(async () => { (target as HTMLElement).click(); });
+  await settle();
+}
+
+const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonElement | undefined =>
+  [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
+const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
+const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+const justLink = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
+const showButton = (): HTMLButtonElement | undefined => buttonNamed(SHOW, host!);
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
+
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
+
+async function emitLists(...events: StartListsEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.lists.at(-1)!.onEvent(event); });
+  await settle();
+}
+
+async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
+  await act(async () => { server.merges.at(-1)!.answer({ source: "AI", menu: signedMenu(menu) }); });
+  await settle();
+}
+
+/** Step 2 with the check passed: no list asked yet. */
+async function checked(): Promise<HTMLDivElement> {
+  const page = await mount();
+  await click(nextButton());
+  await emitCheck(CHECK, DONE);
+  return page;
+}
+
+describe("Next asks the check only; the paths wait for \"Show me the paths\"", () => {
+  it("after Next: the check is asked once and no list; the button sits at the bottom of the questions; Start waits with 'Paths coming…'", async () => {
+    const page = await mount();
+    await click(nextButton());
+    expect(server.checks).toHaveLength(1);
+    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain" });
+    await emitCheck(CHECK, DONE);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toHaveLength(0);
+    const button = showButton();
+    expect(button).toBeDefined();
+    const questions = page.querySelector(".a4AskCard")!;
+    expect(questions.contains(button!)).toBe(true);
+    const lastBlock = [...questions.querySelectorAll('.a4AskBlock[role="group"]')].at(-1)!;
+    expect(lastBlock.compareDocumentPosition(button!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(startButton().textContent).toBe("Paths coming…");
+    expect(startButton().disabled).toBe(true);
+    // No path is being written yet: the card "What we'll look into" shows nothing.
+    expect(page.querySelector(".a4StartCard")).toBeNull();
+  });
+
+  it("tick one answer, press the button: the lists are asked once with the box and the answers (the assumed outcome one too); the menu lands", async () => {
+    await checked();
+    await click(buttonNamed("The north.", host!)!);
+    await click(showButton()!);
+    expect(server.lists).toHaveLength(1);
+    const input = server.lists[0]!.input;
+    expect(StartListsRequestSchema.safeParse(input).success).toBe(true);
+    expect(input).toEqual({ question_line: Q, check: "chk.sig", site_language: "en", reading_level: "plain",
+      box_line: `${Q}\n\nWhich region? The north.`, said: { answers: [NORTH, ASSUMED_PLAN] } });
+    expect(input.box_line).toContain("Which region? The north.");
+    expect(showButton()).toBeUndefined();
+    expect(startButton().disabled).toBe(true);
+    await emitLists({ event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } }, list(1), list(2), cut(2));
+    expect(server.merges).toHaveLength(1);
+    expect(StartMergeRequestSchema.safeParse(server.merges[0]!.input).success).toBe(true);
+    expect(server.merges[0]!.input.clarify).toEqual({ answers: [NORTH, ASSUMED_PLAN] });
+    await answerMerge();
+    expect(rows()).toHaveLength(5);
+    expect(startButton().disabled).toBe(false);
+    expect(server.checks).toHaveLength(1);
+  });
+
+  it("an answer changed after the press: nothing is asked again, and the merge reads the answers the lists were asked for", async () => {
+    await checked();
+    await click(showButton()!);
+    expect(server.lists[0]!.input.said).toEqual({ answers: [ASSUMED_PLAN] });
+    expect(server.lists[0]!.input.box_line).toBe(Q);
+    await click(buttonNamed("The north.", host!)!);
+    expect(server.lists).toHaveLength(1);
+    expect(server.checks).toHaveLength(1);
+    await emitLists(list(1), cut(1));
+    expect(server.merges[0]!.input.clarify).toEqual({ answers: [ASSUMED_PLAN] });
+  });
+
+  it("a language offer at Next, then Use: the check is asked again with the choice, never the lists; the button follows its check", async () => {
+    await mount();
+    await click(nextButton());
+    await emitCheck({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+    await click(buttonNamed(NEW_DEBATE["newDebate.languageCheck.use"]!)!);
+    expect(server.checks).toHaveLength(2);
+    expect(server.checks[1]!.input).toEqual({ question_line: REWRITE, site_language: "en", reading_level: "plain",
+      question_language_choice: { check_ref: "offer.sig", choice: "USE_REWRITE", original_question_line: Q } });
+    expect(server.lists).toHaveLength(0);
+    expect(showButton()).toBeUndefined();
+    await emitCheck(checkOf("chk2.sig"), DONE);
+    expect(server.lists).toHaveLength(0);
+    await click(showButton()!);
+    expect(server.lists).toHaveLength(1);
+    expect(server.lists[0]!.input).toMatchObject({ question_line: REWRITE, check: "chk2.sig", box_line: REWRITE,
+      question_language_choice: { check_ref: "offer.sig", choice: "USE_REWRITE", original_question_line: Q } });
+  });
+
+  it("a lists call refused START_PATHS_STALE: the check is asked again silently and the lists once more with its new check", async () => {
+    await checked();
+    await click(showButton()!);
+    await act(async () => { server.lists[0]!.fail(new ContractHttpError("SERVER_FAILURE", 409, "START_PATHS_STALE", "START_PATHS_STALE")); });
+    await settle();
+    expect(server.checks).toHaveLength(2);
+    expect(server.checks[1]!.input).toEqual(server.checks[0]!.input);
+    expect(startButton().textContent).toBe("Paths coming…");
+    await emitCheck(checkOf("chk2.sig"), DONE);
+    expect(server.lists).toHaveLength(2);
+    expect(server.lists[1]!.input).toEqual({ ...server.lists[0]!.input, check: "chk2.sig" });
+    // A second refusal is not retried: the reading is stale.
+    await act(async () => { server.lists[1]!.fail(new ContractHttpError("SERVER_FAILURE", 409, "START_PATHS_STALE", "START_PATHS_STALE")); });
+    await settle();
+    expect(server.checks).toHaveLength(2);
+    expect(host!.textContent).toContain("We need to read your question again. Press Back, then Next.");
+  });
+
+  it("'Just answer it' before any list: it asks for the lists itself, then goes when the menu lands, the paths chosen by the AIs", async () => {
+    await checked();
+    expect(justLink().getAttribute("aria-disabled")).toBeNull();
+    await click(justLink());
+    expect(server.lists).toHaveLength(1);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await emitLists(list(1), list(2), cut(2));
+    await answerMerge();
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const lane = server.createDebate.mock.calls[0]![8] as { startPaths: { chosen_by: string } };
+    expect(lane.startPaths.chosen_by).toBe("AIS");
+  });
+});
+
+describe("a kept step 2 remembers whether the lists were asked", () => {
+  const reading = (listsAsked: boolean): V4StartReading => ({
+    check: { ref: "chk.sig" }, menu: listsAsked ? signedMenu(NUCLEAR_MENU) : null, lateLists: [], end: listsAsked ? "READY" : "LEFT_EARLY",
+    checkedLine: Q, readingLevel: "plain", language: null, seats: null, listsAsked,
+    listsFor: listsAsked ? { line: Q, answers: [ASSUMED_PLAN] } : null
+  });
+  const keptOf = (listsAsked: boolean): V4StartKept => {
+    const plan = listsAsked ? pathPlanFromMenu(NUCLEAR_MENU, 5, false) : { ...pathPlanFromPicks([], false), width: 5 };
+    const kept: V4StartKept = {
+      v: 1, readLine: Q, box: boxOf(Q), sentGoal: { answers: [], matters: "" }, clarify: AI as V4StartKept["clarify"], check: { ref: "chk.sig" },
+      menu: listsAsked ? signedMenu(NUCLEAR_MENU) : null, lists: [], lateLists: [], end: listsAsked ? "READY" : "LEFT_EARLY", plan, width: 5,
+      mode: "thorough", carryOn: false, listsAsked, listsFor: reading(listsAsked).listsFor
+    };
+    // Through the account's document, as Pick up and a reload read it.
+    const doc = savedDocOf({ kept, reading: reading(listsAsked) });
+    expect(doc.page.lists_asked).toBe(listsAsked);
+    return keptOfSaved(doc)!;
+  };
+
+  it("lists_asked false: the button shows and nothing is posted; its press asks the lists with the kept check", async () => {
+    await mount(keptOf(false));
+    expect(host!.querySelector(".a4AskReadTitle")).not.toBeNull();
+    expect(server.checks).toHaveLength(0);
+    expect(server.lists).toHaveLength(0);
+    expect(showButton()).toBeDefined();
+    expect(startButton().disabled).toBe(true);
+    await click(showButton()!);
+    expect(server.checks).toHaveLength(0);
+    expect(server.lists).toHaveLength(1);
+    expect(server.lists[0]!.input).toMatchObject({ question_line: Q, check: "chk.sig", box_line: Q, said: { answers: [ASSUMED_PLAN] } });
+  });
+
+  it("lists_asked true: the kept menu shows, with no button, and nothing is posted", async () => {
+    await mount(keptOf(true));
+    expect(rows()).toHaveLength(5);
+    expect(showButton()).toBeUndefined();
+    expect(server.checks).toHaveLength(0);
+    expect(server.lists).toHaveLength(0);
+    expect(server.merges).toHaveLength(0);
+  });
+});
