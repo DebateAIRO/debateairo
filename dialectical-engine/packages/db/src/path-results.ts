@@ -16,9 +16,22 @@ import { decryptLeasedContentForRun, encryptAttestedContentForRun, prepareLeased
  * writers refuse with PATH_RESULTS_NOT_SEALED and call nothing. An erased debate answers RUN_ERASED to every write and reads as nothing.
  * What 0160's readers read is not parsed here: callers parse it against the contract. The result is parsed here, against
  * DebateResultSchema: a stored value that does not parse reads as none (`readPathResult`) or as UNPARSED (`readPathResultRow`).
+ *
+ * THE WAY BACK (0275's `core.path_result_part`, bound to its part): the release before reads 0160's answer so far and 0136's report
+ * strictly, so nothing it does not know is ever written there. What a result debate's path settles (`PathOutcome.settled`) is kept in
+ * its own part ("settled:b1"), written in the SAME statement as the path's 0160 row, which holds the answer so far without it; every
+ * read here puts it back (`readPathOutcomes`), so the code of this release reads the outcome as it was written. The result a private
+ * report's answer was told of is kept as the part "report:<report id>" (`recordReportResult`, `readReportResults`), never in the report.
  */
 export const PATH_RESULT_CARRIERS = Object.freeze({ outcome: "core.path_outcome", gapRound: "core.path_gap_round",
-  result: "core.path_result" } as const);
+  result: "core.path_result", part: "core.path_result_part" } as const);
+
+/** The part that keeps what path `pathId` settles for the result. */
+export const settledPartOf = (pathId: PathId): string => `settled:${pathId}`;
+/** The part that keeps the result report `reportId` was told of. */
+export const reportResultPartOf = (reportId: string): string => `report:${reportId.toLowerCase()}`;
+const SETTLED_PART = /^settled:(b[1-8])$/u;
+const REPORT_PART = /^report:([0-9a-f-]{36})$/u;
 
 export type PathResultWrite = "INSERTED" | "ALREADY_PRESENT" | "REPOINTED" | "RUN_ERASED";
 /**
@@ -49,6 +62,10 @@ type RootRow = Readonly<{ path_id: PathId; root_index: number; root_node_id: str
 type OutcomeRow = Readonly<{ path_id: PathId; state: PathOutcome["state"]; content: CryptoEnvelope }>;
 type GapRoundRow = Readonly<{ round_count: number; content: CryptoEnvelope }>;
 type ResultRow = Readonly<{ content: CryptoEnvelope }>;
+type PartRow = Readonly<{ part: string; content: CryptoEnvelope }>;
+/** A path's 0160 row and its settled part, in one statement: the part is written only when the row is (RECORDED), so both or neither. */
+const OUTCOME_WITH_SETTLED_SQL = "WITH written AS MATERIALIZED (SELECT core.record_path_outcome($1,$2,$3,$4::jsonb,$5) AS outcome) "
+  + "SELECT written.outcome, CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($1,$6,$7::jsonb,$8) END AS part FROM written";
 
 const notSealed = (): TypedDomainError =>
   new TypedDomainError("PATH_RESULTS_NOT_SEALED", "A debate without content encryption keeps no path outcome or gap round");
@@ -85,23 +102,53 @@ export class PostgresPathResultsRepository implements PathResultsStore {
   }
 
   async recordPathOutcome(input: Readonly<{ runId: string; pathId: PathId; outcome: PathOutcome }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
+    const { settled, ...withoutSettled } = input.outcome;
+    if (settled !== undefined) return this.#recordOutcomeWithSettled(input.runId, input.pathId, withoutSettled, settled);
     return this.#sealed(input.runId, PATH_RESULT_CARRIERS.outcome, input.pathId, input.outcome, (content, attestation) =>
       this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>("SELECT core.record_path_outcome($1,$2,$3,$4::jsonb,$5) AS outcome",
         [input.runId, input.pathId, input.outcome.state, JSON.stringify(content), attestation]));
   }
 
-  /** Every path's answer so far, opened under the debate's key; empty when it keeps none or is erased. */
+  /** The 0160 row without `settled`, and the path's settled part, both sealed, written in one statement (both or neither). */
+  async #recordOutcomeWithSettled(runId: string, pathId: PathId, outcome: Omit<PathOutcome, "settled">, settled: string)
+    : Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
+    try {
+      return await withRunContentLease(this.pool, [runId], async () => {
+        const row = await encryptAttestedContentForRun(this.pool, runId, PATH_RESULT_CARRIERS.outcome, pathId, outcome);
+        const part = await encryptAttestedContentForRun(this.pool, runId, PATH_RESULT_CARRIERS.part, settledPartOf(pathId), { settled });
+        if (row === null || part === null) throw notSealed();
+        return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>(OUTCOME_WITH_SETTLED_SQL, [runId, pathId, outcome.state,
+          JSON.stringify(row.envelope), row.attestation, settledPartOf(pathId), JSON.stringify(part.envelope), part.attestation])).rows[0]!.outcome;
+      });
+    } catch (error) {
+      if (isErased(error)) return "RUN_ERASED";
+      throw error;
+    }
+  }
+
+  /**
+   * Every path's answer so far, opened under the debate's key, each with what it settles put back from its part (a part that does not
+   * read as one is left out); empty when it keeps none or is erased.
+   */
   async readPathOutcomes(runId: string): Promise<ReadonlyMap<PathId, PathOutcome>> {
-    const rows = (await this.pool.query<{ outcomes: OutcomeRow[] | null }>("SELECT core.read_path_outcomes($1) AS outcomes", [runId]))
-      .rows[0]?.outcomes ?? null;
+    const read = (await this.pool.query<{ outcomes: OutcomeRow[] | null; parts?: PartRow[] | null }>(
+      "SELECT core.read_path_outcomes($1) AS outcomes, core.read_path_result_parts($1) AS parts", [runId])).rows[0];
+    const rows = read?.outcomes ?? null;
     if (rows === null || rows.length === 0) return new Map();
+    const settledRows = new Map((read?.parts ?? []).flatMap((part) => {
+      const pathId = SETTLED_PART.exec(part.part)?.[1];
+      return pathId === undefined ? [] : [[pathId, part] as const];
+    }));
     const leased = await prepareLeasedContentEncryptionForRun(this.pool, runId);
     try {
       const outcomes = new Map<PathId, PathOutcome>();
       for (const row of rows) {
         const opened = decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.outcome, row.path_id, row.content, null);
         if (!isObject(opened) || opened.state !== row.state) throw new TypeError("PATH_OUTCOME_CONTENT_INVALID");
-        outcomes.set(row.path_id, opened as PathOutcome);
+        const part = settledRows.get(row.path_id);
+        const kept = part === undefined ? null : decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.part, part.part, part.content, null);
+        const settled = isObject(kept) && typeof kept.settled === "string" && kept.settled !== "" ? kept.settled : null;
+        outcomes.set(row.path_id, (settled === null || row.state === "FAILED" ? opened : { ...opened, settled }) as PathOutcome);
       }
       await leased.assertLive();
       return outcomes;
@@ -152,6 +199,37 @@ export class PostgresPathResultsRepository implements PathResultsStore {
       await leased.assertLive();
       const parsed = DebateResultSchema.safeParse(opened);
       return parsed.success ? Object.freeze({ kind: "RESULT" as const, result: parsed.data }) : Object.freeze({ kind: "UNPARSED" as const });
+    } finally {
+      await leased.close();
+    }
+  }
+
+  /** The result report `reportId` was told of, once (its part): RECORDED, ALREADY (the first stays) or RUN_ERASED. */
+  async recordReportResult(input: Readonly<{ runId: string; reportId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
+    const part = reportResultPartOf(input.reportId);
+    return this.#sealed(input.runId, PATH_RESULT_CARRIERS.part, part, { result: input.result }, (content, attestation) =>
+      this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
+        [input.runId, part, JSON.stringify(content), attestation]));
+  }
+
+  /**
+   * The results the debate's reports were told of, by report id (lower-case), opened under the debate's key and parsed; one that does
+   * not parse is left out. Empty when there is none or the debate is erased.
+   */
+  async readReportResults(runId: string): Promise<ReadonlyMap<string, DebateResult>> {
+    const parts = ((await this.pool.query<{ parts: PartRow[] | null }>("SELECT core.read_path_result_parts($1) AS parts", [runId])).rows[0]?.parts ?? [])
+      .filter((part) => REPORT_PART.test(part.part));
+    if (parts.length === 0) return new Map();
+    const leased = await prepareLeasedContentEncryptionForRun(this.pool, runId);
+    try {
+      const results = new Map<string, DebateResult>();
+      for (const part of parts) {
+        const opened = decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.part, part.part, part.content, null);
+        const parsed = DebateResultSchema.safeParse(isObject(opened) ? opened.result : undefined);
+        if (parsed.success) results.set(REPORT_PART.exec(part.part)![1]!, parsed.data);
+      }
+      await leased.assertLive();
+      return results;
     } finally {
       await leased.close();
     }

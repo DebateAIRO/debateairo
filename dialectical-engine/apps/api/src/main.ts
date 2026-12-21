@@ -37,7 +37,7 @@ import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
-import { PostgresDigCheckRunnerRepository } from "@debateai/db";
+import { PostgresDigCheckRunnerRepository, PostgresPathResultsRepository } from "@debateai/db";
 import { expireHelpChats, PostgresHelpChatReadRepository, PostgresHelpChatRepository } from "@debateai/db";
 import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
 import { PostgresFailedTasksStaffRepository, PostgresFinishedMailSweepRepository, PostgresFinishedMailWishRepository, PostgresRunFailureMailRepository,
@@ -2444,6 +2444,8 @@ const api = buildApi({
     investigations,
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
     openRootContent: investigationReportContentOpener(pool),
+    // Intent first, part 3a: the result each version was told of, beside the report under the ROOT's key (0275's part).
+    readReportResults: (rootRunId) => new PostgresPathResultsRepository(pool).readReportResults(rootRunId),
     // 0242: a version being tried again, or handed to the team after a day of tries, reads so on the person's page.
     readLate: (ownerRef, rootRunId) => lateWorkOwner.readOwn(ownerRef, rootRunId)
   },

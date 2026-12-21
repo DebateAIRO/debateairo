@@ -122,12 +122,6 @@ export type InvestigationReportContent = Readonly<{
    */
   state?: "READY" | "READY_WITH_RESERVATION";
   web_checked?: boolean;
-  /**
-   * Intent first, part 3a, Task 8 (decision 10): the result the report's answer was written over, as it was then, frozen in the version (a
-   * later dig's result never changes it). `fittedReportContent` never drops it. The page's copy of a public report never holds it
-   * (apps/api `publicReportCopyOf` picks its members). Absent: the debate had no result.
-   */
-  result?: DebateResult;
 }>;
 
 /**
@@ -194,6 +188,13 @@ export type InvestigationCloseSettings = Readonly<{
   sources: InvestigationCloseSources;
   /** Seals the content under the ROOT run's key (carrier identity.investigation_report, primary key the report id). */
   seal: (rootRunId: string, reportId: string, content: InvestigationReportContent) => Promise<WebSealed>;
+  /**
+   * Intent first, part 3a, Task 8 (decision 10) and the way back (final review C-I1): the result a private report's answer was told of,
+   * as it was then, frozen with the version (a later dig's result never changes it). It is never part of the report's content, which the
+   * release before reads strictly: it is kept beside it, under the ROOT's key, once per report (0275's part "report:<report id>",
+   * `PostgresPathResultsRepository.recordReportResult`), right after the report is stored. Absent: none is kept.
+   */
+  recordReportResult?: (rootRunId: string, reportId: string, result: DebateResult) => Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;
   /** The members the closing may call: the runner's configured ones. */
   roles: PathRewriteRoles;
   writerRoleRef: string;
@@ -351,6 +352,7 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
         Object.freeze({ dossier: null, failureCode: null }), await spentOf(settings, closing.rootRunId, log), null), payer: null }
       : await composeRecord(settings, closing, log, retry);
     const { record, payer } = composed;
+    const told = composed.result ?? null;
     // Who pays (late-work.ts `lateSiteShareOf`): every try's calls at a step an earlier try already paid for are the site's, handed over
     // before anything is stored or charged and marked done; one that fails stays owed and the late sweep makes it.
     if (retry || storeNow) {
@@ -376,6 +378,18 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
     log("INVESTIGATION_REPORT_STORED", { investigationId: closing.investigationId, reportVersion: closing.reportVersion,
       outcome: record.outcome, storyOutcome: record.storyOutcome, failureCode: record.failureCode, ladderStep: record.ladderStep,
       spentMicros: record.spentMicros, stored });
+    // The result the stored version's answer was told of, kept beside it (a failure costs the version its result line, never the report).
+    // Final review, completion round: on a run again (ALREADY) too, so a copy that stored the report and stopped before its result is
+    // made whole by the next; the part is written once (its writer answers ALREADY to a second write, which changes nothing).
+    if ((stored === "RECORDED" || stored === "ALREADY") && told !== null && record.outcome !== "FAILED" && settings.publicReport === undefined
+      && settings.recordReportResult !== undefined) {
+      try {
+        const kept = await settings.recordReportResult(closing.rootRunId, record.reportId, told);
+        if (kept === "RUN_ERASED" || (kept === "ALREADY" && stored === "RECORDED")) log("INVESTIGATION_REPORT_RESULT_NOT_KEPT", { investigationId: closing.investigationId, reportVersion: closing.reportVersion, outcome: kept });
+      } catch (error) {
+        log("INVESTIGATION_REPORT_RESULT_NOT_KEPT", { investigationId: closing.investigationId, reportVersion: closing.reportVersion, code: codeOf(error) });
+      }
+    }
     // The stored version is the truth; the item's own row follows it. A given-up version stays listed as with the team (its row stays
     // GIVEN_UP) until its person writes it again or 30 days pass.
     if (late?.outcome === "END_FAILED") await settings.lateWork?.repository.end(kind, reportId, "ENDED", "FAILED_STORED");
@@ -454,7 +468,8 @@ async function spentOf(settings: InvestigationCloseSettings, rootRunId: string, 
   }
 }
 
-type Composed = Readonly<{ record: InvestigationReportRecord; payer: InvestigationReportPayer | null }>;
+/** `result`: the result the written answer was told of (kept beside the version once it is stored); absent or null: none. */
+type Composed = Readonly<{ record: InvestigationReportRecord; payer: InvestigationReportPayer | null; result?: DebateResult | null }>;
 
 async function composeRecord(settings: InvestigationCloseSettings, closing: UnreportedClosing, log: Log, retry = false): Promise<Composed> {
   const reportId = reportIdOf(settings, closing);
@@ -647,14 +662,13 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     }),
     shortened: dossier.ladderStep > 1,
     ...(graphics.drawn.length === 0 ? {} : { graphics: graphics.drawn }),
-    ...(settings.publicReport === undefined ? {} : { state: answer.outcome, web_checked: dossier.sources.length > 0 }),
-    ...(told === null ? {} : { result: Object.freeze({ ...told }) })
+    ...(settings.publicReport === undefined ? {} : { state: answer.outcome, web_checked: dossier.sources.length > 0 })
   }));
   const sealed = await settings.seal(root, reportId, content);
   const servedAnswer = written.answer.rounds.find((round) => round.round === answer.servedRound)!;
   const rounds = [...written.answer.rounds, ...(written.story?.rounds ?? [])];
   const askRefs = written.answer.askArtifactRef === null ? [] : [written.answer.askArtifactRef];
-  return { payer, record: Object.freeze({
+  return { payer, result: told === null ? null : Object.freeze({ ...told }), record: Object.freeze({
     investigationId: closing.investigationId, reportVersion: closing.reportVersion, reportId,
     outcome: answer.outcome as InvestigationReportOutcome,
     storyOutcome: storyOutcome === null ? "FAILED" : storyOutcome.outcome,

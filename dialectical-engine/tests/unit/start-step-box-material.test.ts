@@ -19,7 +19,7 @@ import {
   PREVIEW_REVIEWED_PROVIDER_REFS, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
   type PromptContract, type ProviderDiscoveryTarget
 } from "@debateai/providers";
-import { debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
+import { RESULT_TESTERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import type { QuestionLanguageLock, QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
@@ -60,7 +60,11 @@ const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({
   budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock", anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock",
   free_model_ids: [GLM, HAIKU], premium_model_ids: [HAIKU, GLM, QWEN, DEEPSEEK, MIMO]
 }))!;
-const POLICY_ON: DebateShapePolicy = Object.freeze({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() });
+/** Final review B-I1: this release's version (the switch on and the result policy: only such a version builds results). */
+const POLICY_ON: DebateShapePolicy = Object.freeze({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues(),
+  resultTesters: RESULT_TESTERS_START });
+/** A version before this release: the switch on, no result policy. */
+const POLICY_BEFORE: DebateShapePolicy = Object.freeze({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() });
 
 const Q = "What should I cook for dinner tonight?";
 /** The brief's own example: the box holds the question and the sentence of the answer the person ticked. */
@@ -96,7 +100,8 @@ const lateReply = (material: Material): string => JSON.stringify({ repeats: [], 
   paths: (fieldOf(material, "new_suggestions") as { id: string }[]).map((one) => ({ ids: [one.id], title: null, question: null })) });
 
 /** The real step over a transport that records every AI call with its material, and charges it through the real seam. */
-function harness(options: Readonly<{ callMs?: number; checkMs?: number; outcome?: (line: string) => QuestionCheckOutcome }> = {}) {
+function harness(options: Readonly<{ callMs?: number; checkMs?: number; outcome?: (line: string) => QuestionCheckOutcome;
+  policy?: DebateShapePolicy }> = {}) {
   const key = newStartStepKey();
   const requests: { callSiteKey: string; material: Material; contract: PromptContract }[] = [];
   const entries: PreStartChargeEntry[] = [];
@@ -132,7 +137,7 @@ function harness(options: Readonly<{ callMs?: number; checkMs?: number; outcome?
       return options.outcome?.(line) ?? { outcome: "PASS" };
     }
   });
-  const settings: StartStepSettings = Object.freeze({ debateShapePolicy: POLICY_ON, previewConfig: CONFIG, questionLanguage });
+  const settings: StartStepSettings = Object.freeze({ debateShapePolicy: options.policy ?? POLICY_ON, previewConfig: CONFIG, questionLanguage });
   const step = createStartStep({ route: "PREVIEW", key, settingsFor: async () => settings, questionCheck, transport, charges, report: () => undefined });
   const of = (callSite: string) => requests.filter((request) => request.callSiteKey.startsWith(callSite));
   return { step, key, requests, entries, checks, of };
@@ -487,6 +492,16 @@ describe("the lists of a result question are asked with the result wording", () 
     const h = harness();
     await listsToEnd(h, listsOf(await checkedRef(h), { said: { answers: [JUDGED, ASSUMED] } }));
     expect(createHash("sha256").update(JSON.stringify(packetsOf(h))).digest("hex")).toBe(TODAY_PACKETS_SHA256);
+  });
+
+  // Final review B-I1: under a version that builds no result the debate is no result debate, so its lists are today's, packet for packet.
+  it("a thing asked under a version without the result policy: every list writer is asked with start.list.v1, as without it", async () => {
+    const before = harness({ policy: POLICY_BEFORE });
+    await listsToEnd(before, listsOf(await checkedRef(before), { said: { answers: [TICKED, ASSUMED] } }));
+    expect(before.of("START:list:").map((writer) => writer.contract.contractId)).toEqual(["start.list.v1", "start.list.v1", "start.list.v1", "start.list.v1"]);
+    const plain = harness({ policy: POLICY_BEFORE });
+    await listsToEnd(plain, listsOf(await checkedRef(plain), { said: { answers: [JUDGED, ASSUMED] } }));
+    expect(packetsOf(before).map((one) => one.contract)).toEqual(packetsOf(plain).map((one) => one.contract));
   });
 
   it("switching the outcome answer is another reading: lists kept under the other wording are never served", async () => {

@@ -242,7 +242,7 @@ describe("startOfAsk: the hand-over, the binding and the carry-on box", () => {
   const PAID = Object.freeze({ options: Object.freeze([3, 5, 7]), default: 5 });
   const FREE = Object.freeze({ options: Object.freeze([3]), default: 3 });
   const of = (input: Partial<Parameters<typeof startOfAsk>[0]> = {}) =>
-    startOfAsk({ widths: FREE, plan: "free", registerVersion: 1, ask: ask(), handOver: handOver(VERIFIED_MENU), ...input });
+    startOfAsk({ widths: FREE, plan: "free", registerVersion: 1, ask: ask(), handOver: handOver(VERIFIED_MENU), policy: null, ...input });
 
   it("verified paths keep their count and source; an old page's ask builds its own list at the default width", () => {
     expect(of()).toEqual({ shape: { paths: 3, pathsSource: "MENU" }, verified: VERIFIED_MENU, purposeLines: null, carryOnToReport: false,

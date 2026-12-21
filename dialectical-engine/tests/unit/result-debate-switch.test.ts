@@ -127,43 +127,43 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
   });
 
   it("a dig that names no pick (RUN_BUILT) whose copied lines ask for a result: today's wording", () => {
-    expect(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES, receiptResult: true })).toBe(false);
     // Through the sites the flag reaches: no leg is marked, as today.
-    expect(resultLegMark(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES }), true, "POINT")).toBeUndefined();
+    expect(resultLegMark(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES, receiptResult: true }), true, "POINT")).toBeUndefined();
   });
 
   it("a dig of picks (DIG_PICKS): today's wording, with or without its mark", () => {
-    expect(resultDebateOf({ pathsSource: "DIG_PICKS", askContract: DIG_ASK, lines: RESULT_LINES })).toBe(false);
-    expect(resultDebateOf({ pathsSource: "DIG_PICKS", askContract: START_ASK, lines: RESULT_LINES })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "DIG_PICKS", askContract: DIG_ASK, lines: RESULT_LINES, receiptResult: true })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "DIG_PICKS", askContract: START_ASK, lines: RESULT_LINES, receiptResult: true })).toBe(false);
   });
 
   it("a start-step path debate whose lines ask for a result takes the result wording; without such lines, or without a stored ask, it does not", () => {
-    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: RESULT_LINES })).toBe(true);
-    expect(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: START_ASK, lines: RESULT_LINES })).toBe(true);
-    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: PLAIN_LINES })).toBe(false);
-    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: null })).toBe(false);
-    expect(resultDebateOf({ pathsSource: "MENU", askContract: null, lines: RESULT_LINES })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: RESULT_LINES, receiptResult: true })).toBe(true);
+    expect(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: START_ASK, lines: RESULT_LINES, receiptResult: true })).toBe(true);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: PLAIN_LINES, receiptResult: true })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: null, receiptResult: true })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: null, lines: RESULT_LINES, receiptResult: true })).toBe(false);
   });
 
   it("a run of a dig's picks never reads its stored ask: a read that would throw does not stop it, and the flag is false", async () => {
     let reads = 0;
     const throwing = async (): Promise<never> => { reads += 1; throw new Error("test: the stored ask cannot be read"); };
-    expect(await resultDebateOfRun({ pathsSource: "DIG_PICKS", readAskContract: throwing, lines: RESULT_LINES })).toBe(false);
+    expect(await resultDebateOfRun({ pathsSource: "DIG_PICKS", readAskContract: throwing, lines: RESULT_LINES, receiptResult: true })).toBe(false);
     expect(reads).toBe(0);
     // Any other run reads it once, and takes what it says; a read that answers nothing is no ask.
     const reading = async () => { reads += 1; return START_ASK; };
-    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: reading, lines: RESULT_LINES })).toBe(true);
-    expect(await resultDebateOfRun({ pathsSource: "RUN_BUILT", readAskContract: async () => { reads += 1; return DIG_ASK; }, lines: RESULT_LINES })).toBe(false);
-    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: async () => { reads += 1; return null; }, lines: RESULT_LINES })).toBe(false);
+    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: reading, lines: RESULT_LINES, receiptResult: true })).toBe(true);
+    expect(await resultDebateOfRun({ pathsSource: "RUN_BUILT", readAskContract: async () => { reads += 1; return DIG_ASK; }, lines: RESULT_LINES, receiptResult: true })).toBe(false);
+    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: async () => { reads += 1; return null; }, lines: RESULT_LINES, receiptResult: true })).toBe(false);
     expect(reads).toBe(3);
     // Such a read failing on a run that is not a dig's picks is that run's own failure, as before.
-    await expect(resultDebateOfRun({ pathsSource: "MENU", readAskContract: throwing, lines: RESULT_LINES })).rejects.toThrow("test: the stored ask");
+    await expect(resultDebateOfRun({ pathsSource: "MENU", readAskContract: throwing, lines: RESULT_LINES, receiptResult: true })).rejects.toThrow("test: the stored ask");
   });
 
   it("a copy that resumes reads the same stored ask and lines, so it gets the same value", () => {
     for (const [pathsSource, askContract] of [["RUN_BUILT", DIG_ASK], ["DIG_PICKS", DIG_ASK], ["MENU", START_ASK], ["RUN_BUILT", START_ASK]] as const) {
-      const first = resultDebateOf({ pathsSource, askContract, lines: RESULT_LINES });
-      const resumed = resultDebateOf({ pathsSource, askContract: structuredClone(askContract), lines: structuredClone(RESULT_LINES) });
+      const first = resultDebateOf({ pathsSource, askContract, lines: RESULT_LINES, receiptResult: true });
+      const resumed = resultDebateOf({ pathsSource, askContract: structuredClone(askContract), lines: structuredClone(RESULT_LINES), receiptResult: true });
       expect(resumed, `${pathsSource} ${String(askContract === DIG_ASK)}`).toBe(first);
     }
   });

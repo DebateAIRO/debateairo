@@ -98,9 +98,16 @@ export type PathsMainAnswerInput = Readonly<{
    * (`resultObjection`). Absent: today's main answer, byte for byte.
    */
   result?: DebateResult;
+  /**
+   * Final review B-M4 (completion round): the answer's words when the result is left out of the dossier (the receipt's, not shortened
+   * by the result's on Free: an answer not told of the result gets today's length). Absent: `answerWords`.
+   */
+  answerWordsWithoutResult?: number;
 }>;
 
 export const PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE = "PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE" as const;
+/** Final review B-M4: the dossier could not hold the result's text, so the answer is written as for a debate with none (the result still shows). */
+export const PATHS_MAIN_ANSWER_RESULT_LEFT_OUT = "PATHS_MAIN_ANSWER_RESULT_LEFT_OUT" as const;
 /**
  * The subject every call of a path run's main answer names (its attempts' key, beside the run and the call site): the same in every
  * copy of the run, so each AI's allowance at a site holds across copies, and a resumed copy's replay book for it (`readReplayBook`)
@@ -240,9 +247,19 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
       // A failing log sink never costs the run its answer.
     }
   };
-  const dossierInput = pathsDossierInput({ runId: input.runId, question: input.question, paths: input.paths, answerWords: input.answerWords,
-    ...(input.result === undefined ? {} : { result: input.result }) });
-  const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, log);
+  const inputOf = (result: DebateResult | undefined): DossierInput => pathsDossierInput({ runId: input.runId, question: input.question,
+    paths: input.paths, answerWords: result === undefined ? input.answerWordsWithoutResult ?? input.answerWords : input.answerWords,
+    ...(result === undefined ? {} : { result }) });
+  const fitWith = async (result: DebateResult | undefined) => await fitDossierToTokenLine(inputOf(result), input.tokenCount, log);
+  // Final review B-M4, as a main-answer update does (path-climb.ts): a dossier that cannot hold the result's text is fitted once more
+  // without it, and the answer is written and checked as for a debate with none (today's contracts); the result is still shown above it.
+  let result = input.result;
+  let built = await fitWith(result);
+  if (built.kind === "TOO_LARGE" && result !== undefined) {
+    log(PATHS_MAIN_ANSWER_RESULT_LEFT_OUT, { bodyBytes: built.bodyBytes });
+    result = undefined;
+    built = await fitWith(undefined);
+  }
   if (built.kind === "TOO_LARGE") {
     log(PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE, { bodyBytes: built.bodyBytes });
     return Object.freeze({ written: tooLarge(), segments: Object.freeze([]), resultObjection: null });
@@ -266,7 +283,7 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups, checkerBackupLimit: ANSWER_BACKUPS_PER_SITE }),
     material: built.material,
     // Part 3a: the writer and its check are told of the result above the answer (wordings L and N).
-    ...(input.result === undefined ? {} : { result: true as const }),
+    ...(result === undefined ? {} : { result: true as const }),
     // The first debate's answer calls are the writer and the checker on the served lane: the answer's own money, never walled.
     send: (maker, request) => maker.provider.call(Object.freeze({ ...request, lane: "served" as const })),
     guard: investigationReportGuard,
@@ -282,6 +299,6 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     return Object.freeze({ written, segments: Object.freeze([]), resultObjection: written.resultObjection });
   }
   if (written.resultObjection !== null) log("PATHS_MAIN_ANSWER_RESULT_OBJECTED", { rounds: written.rounds.length });
-  return Object.freeze({ written, segments: pathsComposedSegments(outcome.body, refToNodeOf(dossierInput, input.paths)),
+  return Object.freeze({ written, segments: pathsComposedSegments(outcome.body, refToNodeOf(inputOf(result), input.paths)),
     resultObjection: written.resultObjection });
 }

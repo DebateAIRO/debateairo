@@ -221,11 +221,13 @@ export const projectedMicrosOf = (request: ProviderCallRequest): number => proje
 export type ReportStore = {
   records: InvestigationReportRecord[];
   contents: Map<string, unknown>;
+  /** The way back (final review C-I1): the result each stored version was told of, kept beside it by report id (`recordReportResult`). */
+  results: Map<string, DebateResult>;
   waiting: string[];
   /** What each sent call was charged: its projection at the engine's own counting (the worst case). */
   charged: number;
 };
-export const memoryReports = (): ReportStore => ({ records: [], contents: new Map(), waiting: [], charged: 0 });
+export const memoryReports = (): ReportStore => ({ records: [], contents: new Map(), results: new Map(), waiting: [], charged: 0 });
 
 export const closingOf = (version = 1, closedAt = "2026-10-31T13:00:00.000Z"): UnreportedClosing =>
   Object.freeze({ investigationId: INVESTIGATION, reportVersion: version, rootRunId: ROOT, closedAt });
@@ -296,6 +298,11 @@ export function settingsOver(input: Readonly<{
     seal: async (rootRunId: string, reportId: string, content: unknown) => {
       store.contents.set(reportId, content);
       return { envelope: { sealedFor: rootRunId, key: reportId } as never, attestation: Buffer.from("a") };
+    },
+    recordReportResult: async (_rootRunId: string, reportId: string, result: DebateResult) => {
+      if (store.results.has(reportId)) return "ALREADY" as const;
+      store.results.set(reportId, result);
+      return "RECORDED" as const;
     },
     roles: input.rolesOf?.(members, targets) ?? {
       resolveProvider: (roleRef: string) => members.find((member) => member.providerRef === roleRef) ?? null,

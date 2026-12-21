@@ -5,7 +5,7 @@ import { START_STEP_HAIKU_MODEL } from "@debateai/map";
 import { PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_V2_FINAL_SEATS, parsePreviewLineUp, previewModelRow } from "@debateai/providers";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeSiteCounts, debateShapeSiteCountsV2,
-  engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, normaliseDepthParamsForShape, parseDebateShapePolicy,
+  engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, normaliseDepthParamsForShape, RESULT_TESTERS_START, parseDebateShapePolicy,
   resolveDebateShape, resolveDebateShapeV2, resolveLengthGuidance, settingsRowKind, type DebateShapePolicy
 } from "@debateai/register";
 import { ASK_CLARIFY_MODEL_SETTINGS } from "../../apps/api/src/ask-clarify.js";
@@ -218,7 +218,9 @@ describe("the owner's leaner Free (R22 item 11): what four Free debates a month 
  * SUPPORT_ATTACK = the author sites less those and the path outcome sites), so every count here is the engine's own.
  */
 function freePathDebate(paths: number, pathsSource: "MENU" | "DIG_PICKS", result = false) {
-  const lean = parseDebateShapePolicy(JSON.parse(LEAN_FREE_SHAPE_SV1));
+  // Final review B-I1: a thing asked builds a result only under a version with the result policy (this release's row adds it).
+  const row = parseDebateShapePolicy(JSON.parse(LEAN_FREE_SHAPE_SV1));
+  const lean = result ? parseDebateShapePolicy({ ...row, resultTesters: RESULT_TESTERS_START }) : row;
   const makers = LEAN_FREE_MODEL_IDS.length;
   const settings = normaliseDepthParamsForShape({ depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" }, lean, "free");
   const shapeV2 = resolveDebateShapeV2(lean, "free",

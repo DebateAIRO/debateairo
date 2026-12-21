@@ -14,7 +14,7 @@ import { evaluateAskAdmission, evaluationOrRefusal, type RunCreationSettings } f
 import type { AskRequest } from "@debateai/contract";
 import type { DiscoveredPanelMember } from "@debateai/db";
 import {
-  computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
+  RESULT_TESTERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues, resolveDebateShape, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type DebateShapeV2Input
 } from "@debateai/register";
 import { admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picker.js";
@@ -39,6 +39,8 @@ const ONE_MAKER = Object.freeze([member("development:codex-cli", "OpenAI", "gpt-
 const POLICY = debateShapePolicyStartValues();
 /** The switch on (Task 11): the same row with the start step's widths. */
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+/** Final review B-I1: this release's version, the switch on and the result policy (only such a version builds results). */
+const POLICY_RESULT: DebateShapePolicy = { ...POLICY_ON, resultTesters: RESULT_TESTERS_START };
 const ENGINE = engineVersionPolicyStartValues();
 const LENGTH_POLICY = lengthGuidancePolicyStartValues();
 const SHAPED_DEPTH = Object.freeze({ depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" } as const);
@@ -49,7 +51,7 @@ const GATE: StartStepGate = Object.freeze({ policy: POLICY_ON, scorecardInForce:
 const MENU_3 = Object.freeze({ paths: 3, pathsSource: "MENU" as const });
 
 type Seen = { shape: unknown; shapeV2: unknown; web: unknown };
-function settings(input: Readonly<{ engine?: boolean; panel?: readonly DiscoveredPanelMember[]; seen?: Seen[] }>): RunCreationSettings {
+function settings(input: Readonly<{ engine?: boolean; panel?: readonly DiscoveredPanelMember[]; seen?: Seen[]; policy?: DebateShapePolicy }>): RunCreationSettings {
   return {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:start", settlementWatchHandle: "watch:start",
     resolveDiscoveredPanel: async () => input.panel ?? PANEL,
@@ -60,7 +62,7 @@ function settings(input: Readonly<{ engine?: boolean; panel?: readonly Discovere
         engine, ...(web === null ? {} : { web }) });
     },
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
-    debateShapePolicy: POLICY_ON,
+    debateShapePolicy: input.policy ?? POLICY_ON,
     ...(input.engine === true ? { lengthGuidancePolicy: LENGTH_POLICY, engineVersionPolicy: ENGINE } : {})
   };
 }
@@ -172,7 +174,7 @@ describe("a result ask is admitted with the result's calls on its receipt", () =
   const JUDGEMENT = Object.freeze({ answers: [Object.freeze({ question: "What is it for?", answer: "To decide" })] });
   const FREE_WIDTHS = Object.freeze({ options: Object.freeze([3]), default: 3 });
   const startOf = (extra: Partial<AskRequest>) => startOfAsk({ widths: FREE_WIDTHS, plan: "free", registerVersion: 1, ask: { ...ASK, ...extra },
-    handOver: null });
+    handOver: null, policy: POLICY_RESULT });
 
   it("the ask's start marks a result from the final lines; never a dig's, never lines that ask for no thing", () => {
     expect(startOf({ purpose_lines: RECIPE })!.shape).toEqual({ paths: 3, pathsSource: "RUN_BUILT", result: true });
@@ -185,15 +187,15 @@ describe("a result ask is admitted with the result's calls on its receipt", () =
   });
 
   it("Free, three chosen paths, a result asked: the result formula, no tester, two result sites, the role split unchanged", async () => {
-    const freeAsk = normaliseAskForDebateShape(ASK, POLICY_ON, "free", LENGTH_POLICY);
-    const result = await evaluateAskAdmission(settings({ engine: true }), freeAsk, null, undefined, "free", { ...MENU_3, result: true });
+    const freeAsk = normaliseAskForDebateShape(ASK, POLICY_RESULT, "free", LENGTH_POLICY);
+    const result = await evaluateAskAdmission(settings({ engine: true, policy: POLICY_RESULT }), freeAsk, null, undefined, "free", { ...MENU_3, result: true });
     expect(result.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result",
       shape: { plan: "free", paths: 3, path_outcome_sites: 6, result_testers: 0, result_sites: 2 } });
-    const plain = await evaluateAskAdmission(settings({ engine: true }), freeAsk, null, undefined, "free", MENU_3);
+    const plain = await evaluateAskAdmission(settings({ engine: true, policy: POLICY_RESULT }), freeAsk, null, undefined, "free", MENU_3);
     expect(plain.envelopeBasis.formula_version).toBe("DR-185-shape-v2");
     expect(expectedCallsByRoleFromBasis(result.envelopeBasis)).toEqual(expectedCallsByRoleFromBasis(plain.envelopeBasis));
     expect((result.envelopeBasis.call_sites as { author: number }).author).toBe((plain.envelopeBasis.call_sites as { author: number }).author + 2);
-    expect(askShapesForPanel(POLICY_ON, SHAPED_DEPTH, "plus", 4, { paths: 5, pathsSource: "MENU", result: true }).shapeV2)
+    expect(askShapesForPanel(POLICY_RESULT, SHAPED_DEPTH, "plus", 4, { paths: 5, pathsSource: "MENU", result: true }).shapeV2)
       .toMatchObject({ resultTesters: 2 });
   });
 
@@ -203,7 +205,7 @@ describe("a result ask is admitted with the result's calls on its receipt", () =
     const room = (result: boolean) => expectedQuestionOf({ access: { ownerRef: "o", legacyAskerId: null }, settingsClass,
       expected: { origin: "START", web: null, pathsSource: "MENU", digLevel: 1, ...(result ? { result: true as const } : {}) } }, 3)!;
     const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"];
-    const kinds = (result: boolean) => Object.fromEntries(expectedPlanOf({ question: room(result), shapePolicy: POLICY_ON, enginePolicy: ENGINE,
+    const kinds = (result: boolean) => Object.fromEntries(expectedPlanOf({ question: room(result), shapePolicy: POLICY_RESULT, enginePolicy: ENGINE,
       panelModels: panel })!.map((call) => [call.kind, call.calls]));
     expect(kinds(true)).toMatchObject({ "RESULT:BUILD": 1, "RESULT:TEST": 3, "RESULT:REPAIR": 1 });
     expect(Object.keys(kinds(false)).filter((kind) => kind.startsWith("RESULT"))).toEqual([]);

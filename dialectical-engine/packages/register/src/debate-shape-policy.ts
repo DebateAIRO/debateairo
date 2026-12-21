@@ -2,7 +2,8 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { exhaustive, LENGTH_GUIDANCE_START, START_STEP_LIMITS } from "@debateai/kernel";
 import {
-  debateShapeSettingsOf, readingLevelOf, type AnswerLength, type DebateShapeSettings, type DepthMode, type DepthParams, type PlanTier, type Scrutiny
+  debateShapeSettingsOf, purposeLinesAskForResult, readingLevelOf, type AnswerLength, type DebateShapeSettings, type DepthMode, type DepthParams,
+  type PlanTier, type PurposeLines, type Scrutiny, type StartPathsSource
 } from "@debateai/contract";
 import type { PlanId } from "./billing-plans.js";
 import type { LengthGuidancePolicy } from "./length-guidance-policy.js";
@@ -79,6 +80,38 @@ export const RESULT_TESTERS_START: Readonly<Record<DebateShapePlanKey, number>> 
 /** The testers of a result on `plan`: the row's own count, else the start value. */
 export function resultTestersOf(policy: DebateShapePolicy, plan: DebateShapePlanKey): number {
   return policy.resultTesters?.[plan] ?? RESULT_TESTERS_START[plan];
+}
+
+/**
+ * Final review B-I1: whether a settings version builds results at all. Only a version whose shape row carries the result policy
+ * (`resultTesters`, which only the settings written for this release have) does; under every version before it, a debate whose person
+ * asked for a thing is minted, priced and run as today, its receipt byte for byte what the release before mints (so a way back after the
+ * upload, or a run admitted under an older version, never meets a result debate).
+ */
+export function policyBuildsResults(policy: DebateShapePolicy | null | undefined): boolean {
+  return policy?.resultTesters !== undefined;
+}
+
+/**
+ * Final review B-I1, completion round: THE RESULT POLICY A NEW SETTINGS VERSION IS PUBLISHED WITH. Reading a stored version never
+ * supplies it (`policyBuildsResults`: a stored row without `resultTesters` builds no result), but every settings version this code
+ * publishes carries it: a row in force that names no testers gains the start values (RESULT_TESTERS_START, plan decision 3), so a
+ * version made after the upload builds results without a hand-written member. A row that names its own testers, and a row switched
+ * off (`enabled: false`, no shape in force, so no result debate either way), are returned as they are.
+ */
+export function withResultPolicy(policy: DebateShapePolicy): DebateShapePolicy {
+  if (policyBuildsResults(policy) || debateShapeInForce(policy) === null) return policy;
+  return Object.freeze({ ...policy, resultTesters: RESULT_TESTERS_START });
+}
+
+/**
+ * Final review B-I1: THE ONE DEFINITION OF A RESULT DEBATE at its admission, which the ask (apps/api `startOfAsk`), a readmission
+ * (`planReadmission`) and the shape (`resolveDebateShapeV2`) all follow, and the runner reads back from the receipt it was minted with:
+ * a start-step path debate that is no dig, whose final step-2 lines ask for a thing, under a settings version that builds results.
+ */
+export function askBuildsResult(input: Readonly<{ policy: DebateShapePolicy | null | undefined; dig: boolean; pathsSource: StartPathsSource;
+  lines: PurposeLines | null | undefined }>): boolean {
+  return policyBuildsResults(input.policy) && !input.dig && input.pathsSource !== "DIG_PICKS" && purposeLinesAskForResult(input.lines);
 }
 
 /**

@@ -8502,9 +8502,11 @@ export class WalkingSkeletonRunner {
       };
       const terminalCodes: readonly string[] = [PATHS_RUN_CODES.noSet, PATHS_RUN_CODES.menuInvalid];
       pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);
-      // A dig of picks is never a result debate (`resultDebateOfRun` refuses its source first): its stored ask is not read.
+      // A dig of picks is never a result debate (`resultDebateOfRun` refuses its source first): its stored ask is not read. Nor is a run
+      // whose receipt was minted without the result's testers (final review B-I1: a settings version that builds no result).
       resultDebate = await resultDebateOfRun({ pathsSource: pathsShape.pathsSource,
-        readAskContract: async () => (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null, lines: pathsPurposeLines });
+        readAskContract: async () => (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null, lines: pathsPurposeLines,
+        receiptResult: pathsShape.resultTesters !== undefined });
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */
@@ -13110,8 +13112,10 @@ export class WalkingSkeletonRunner {
               // Decision 8: on Free, beside a result, the answer is shorter by the result's words (never under 60).
               answerWords: answerWordsWithResult({ free: pathsFree, answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
                 result: pathsResult, ...(lengthGuidance === null ? {} : { charactersPerWord: lengthGuidance.charactersPerWord }) }),
-              // Part 3a: the writer and its check are told of the result shown above the answer.
-              ...(pathsResult === null ? {} : { result: pathsResult }),
+              // Part 3a: the writer and its check are told of the result shown above the answer. Final review B-M4 (completion round):
+              // a dossier that cannot hold it writes the answer as for a debate with none, at today's full length.
+              ...(pathsResult === null ? {} : { result: pathsResult,
+                answerWordsWithoutResult: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords }),
               // Task 50's note: the main answer reads the language lock and the reading level from its question.
               question: pathsQuestion, paths, seats: pathsFinalSeats, gateway: mainAnswerGateway, checkerBackups: mainAnswerCheckerBackups,
               // A writer of another company when Haiku's draft cannot be had: the same members.

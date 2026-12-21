@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
 import { parsePreviewEnvironmentConfig, type PreviewGateRemaining, type PreviewGateSettings } from "@debateai/providers";
 import {
-  computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
+  computeStructuralCeilingBasis, RESULT_TESTERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues, normaliseDepthParamsForShape, type DebateShapePolicy
 } from "@debateai/register";
 import type { AdmissionSiteContext, AdmissionVersionSettings } from "../../apps/api/src/admission-settings.js";
@@ -305,7 +305,9 @@ describe("Task 42: each case priced as the checked version would admit it", () =
       estimatePreviewGateNeeds({ ...GATE_TERMS, basis, panel: panelOf(roster), pricer: (_row, type) => { types.add(type); return 1n; } });
       return types;
     };
-    const plus = loadedVersion();
+    // Final review B-I1: only a version with the result policy builds results, so only such a version's worst case holds one.
+    const buildsResults = { debateShapePolicy: Object.freeze({ ...ON, resultTesters: RESULT_TESTERS_START }) };
+    const plus = loadedVersion(buildsResults);
     const choice: GatePotCase = Object.freeze({ plan: "plus", kind: "QUESTION", depth: 2, paths: 7, web: true });
     const found = await gatePotCaseNeeds({ settings: plus.settings, site: SITE, lineUp: LINE_UP, choice });
     // Plus seats 2 testers (three makers on its roster: at most 2 of other companies than the writer's).
@@ -314,19 +316,24 @@ describe("Task 42: each case priced as the checked version would admit it", () =
     for (const type of ["RESULT_BUILD", "RESULT_TEST", "RESULT_REPAIR"]) expect(callTypesOf(plus.minted[0]!, PREMIUM_ROSTER), type).toContain(type);
     expect(found.needs).toEqual(estimatePreviewGateNeeds({ ...GATE_TERMS, basis: plus.minted[0]!, panel: panelOf(PREMIUM_ROSTER) }));
     // Free: the build and the check's repair, no tester.
-    const free = loadedVersion();
+    const free = loadedVersion(buildsResults);
     await gatePotCaseNeeds({ settings: free.settings, site: SITE, lineUp: LINE_UP,
       choice: Object.freeze({ plan: "free", kind: "QUESTION", depth: 1, paths: 3, web: false }) });
     expect(admittedShapeV2Of(free.minted[0]!)!.shape.resultTesters).toBe(0);
     const freeTypes = callTypesOf(free.minted[0]!, FREE_ROSTER);
     expect([freeTypes.has("RESULT_BUILD"), freeTypes.has("RESULT_REPAIR"), freeTypes.has("RESULT_TEST")]).toEqual([true, true, false]);
     // A dig: the mint is asked exactly as before (no result member), and its basis has no result share.
-    const dig = loadedVersion();
+    const dig = loadedVersion(buildsResults);
     await gatePotCaseNeeds({ settings: dig.settings, site: SITE, lineUp: LINE_UP,
       choice: Object.freeze({ plan: "plus", kind: "DIG", depth: 2, paths: 7, web: true }) });
     expect(dig.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).not.toHaveProperty("resultTesters");
     expect(admittedShapeV2Of(dig.minted[0]!)!.counts.resultSites).toBe(0);
     expect([...callTypesOf(dig.minted[0]!, PREMIUM_ROSTER)].filter((type) => type.startsWith("RESULT_"))).toEqual([]);
+    // A version without the result policy builds none, so its question's worst case has no result share.
+    const before = loadedVersion();
+    await gatePotCaseNeeds({ settings: before.settings, site: SITE, lineUp: LINE_UP, choice });
+    expect(before.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).not.toHaveProperty("resultTesters");
+    expect(admittedShapeV2Of(before.minted[0]!)!.counts.resultSites).toBe(0);
   });
 });
 

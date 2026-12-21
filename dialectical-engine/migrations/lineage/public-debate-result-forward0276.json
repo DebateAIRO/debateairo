@@ -3,7 +3,7 @@
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0275_path_result.sql",
-    "manifestSha256": "1ca697feb8cfbbb470929e50ca00290a0a6e5618b3a2c650ed4cbbb29b650bf3",
+    "manifestSha256": "13c7bc9635bae81ed6ee8b80286b2092a8a663140825d5fcf977747cb576fda3",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {

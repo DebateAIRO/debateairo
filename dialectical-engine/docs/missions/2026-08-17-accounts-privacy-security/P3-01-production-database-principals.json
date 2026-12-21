@@ -4662,7 +4662,9 @@
       "source": "migrations/0275_path_result.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea)",
-        "EXECUTE ON FUNCTION core.read_path_result(uuid)"
+        "EXECUTE ON FUNCTION core.read_path_result(uuid)",
+        "EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION core.read_path_result_parts(uuid)"
       ]
     },
     {

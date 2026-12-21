@@ -413,7 +413,7 @@ import {
 import {
   digAskContractMember, sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
   // V4 start step, Task 36: POST /v1/asks at Start.
-  freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type StartDig,
+  freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type StartDig,
   type StartHandOverAtAsk
 } from "./start-paths-at-ask.js";
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
@@ -5390,7 +5390,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
         if (pool.empty) return null;
         // Task 10 follow-up: a page that goes away never cuts this wait short, since the Start goes on without it: the debate takes the
-        // answers it is charged for. The call's own deadline (8 s, retries included) is the only bound; the vendor call is never cancelled.
+        // answers it is charged for. The read's own deadline (8 s, retries included) bounds the call, and aborts the vendor call when it
+        // passes (the Start then goes on with the ask as sent); the person's pool, read just above, has no timer of its own.
         const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
           signal: new AbortController().signal, port: reader });
         if (answer === null || answer.source !== "AI") return null;
@@ -5473,7 +5474,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const judgedTyped = held === null ? typed : null;
     // Nothing typed at all (a brief kept as it was, suggestions picked as they were): nothing of the person's to judge, so no call.
     const checkedText = judgedTyped !== null ? (judgedTyped.forJudge.typed.length === 0 ? null : wholeLine)
-      : start === null ? wholeLine
+      // Final review A1 (completion round): with no hand-over, a brief that says more than its answer is checked with the whole line.
+      : start === null ? wholeQuestionCheckText(ask.question_line, ask.purpose_lines)
       : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
         startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
     const outcome = checkedText === null ? null
@@ -8955,7 +8957,7 @@ export class PostgresAskApplication implements AskApplication {
       start = startOfAsk({
         widths: startStepWidthsFor({ policy: shapePolicy, scorecardInForce: settings.modelPicker?.scorecard.state === "VALID",
           serverPrincipal: principal.kind === "server" }, shapePlan),
-        plan: shapePlan, registerVersion: settings.registerVersion, ask, handOver: startHandOver ?? null
+        plan: shapePlan, registerVersion: settings.registerVersion, ask, handOver: startHandOver ?? null, policy: shapePolicy
       });
     } catch (error) {
       markAskRefusal(error);

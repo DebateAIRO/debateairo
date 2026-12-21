@@ -133,7 +133,8 @@ describe("POST /v1/asks: \"Just answer it\" gets the assumed answers", () => {
     expect(sent.purpose_lines).toEqual(ASSUMED);
     expect(sent.purpose_lines!.answers![0]).toEqual(expect.objectContaining({ assumed: true, result: true }));
     expect(h.stored).toEqual([[OWNER, RUN_ID, ASSUMED]]);
-    expect(h.checked).toEqual([`${Q}\n\n${OUTCOME.text} A complete recipe.\n${WHERE.text} A home oven.\n${PURPOSE.text} To bake it this weekend.`]);
+    // Final review A1 (completion round): the assumed answer's brief says more than its answer, so it is checked after the whole line.
+    expect(h.checked).toEqual([`${Q}\n\n${OUTCOME.text} A complete recipe.\n${WHERE.text} A home oven.\n${PURPOSE.text} To bake it this weekend.\n\n${OUTCOME.briefs[0]}`]);
     await h.api.close();
   });
 
@@ -260,7 +261,8 @@ describe("POST /v1/asks: \"Just answer it\" whatever becomes of the page", () =>
     expect(response.statusCode).not.toBe(202);
     expect(response.body).toBe(before.body);
     // The check read the line with the assumed answers; nothing was submitted or stored for a run.
-    expect(h.checked).toEqual([`${Q}\n\n${OUTCOME.text} A complete recipe.\n${WHERE.text} A home oven.\n${PURPOSE.text} To bake it this weekend.`]);
+    // Final review A1 (completion round): the assumed answer's brief says more than its answer, so it is checked after the whole line.
+    expect(h.checked).toEqual([`${Q}\n\n${OUTCOME.text} A complete recipe.\n${WHERE.text} A home oven.\n${PURPOSE.text} To bake it this weekend.\n\n${OUTCOME.briefs[0]}`]);
     expect(clarify.charged.map((entry) => entry.ownerRef)).toEqual([OWNER]);
     expect(h.submitted).toEqual([]);
     expect(h.stored).toEqual([]);

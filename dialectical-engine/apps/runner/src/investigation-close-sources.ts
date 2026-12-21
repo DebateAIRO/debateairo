@@ -737,6 +737,8 @@ export function composeInvestigationClose(input: Readonly<{
         if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report is kept only under its root's run key");
         return sealed;
       }),
+    // The way back (final review C-I1): the result a report was told of, beside the report (0275's part), never in its content.
+    recordReportResult: (rootRunId, reportId, result) => new PostgresPathResultsRepository(pool).recordReportResult({ runId: rootRunId, reportId, result }),
     roles: configuredStepRoles({ members: input.members, targets: input.targets,
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,

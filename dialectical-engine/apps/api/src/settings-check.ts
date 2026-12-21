@@ -11,9 +11,11 @@ import {
   assertHostedCostEnvelopesSealed,
   assertHostedSupportAdmissionSealed,
   compareSiteSettings,
+  debateShapeInForce,
   debateShapeStartStepOf,
   isSettingsCheckCode,
   normaliseDepthParamsForShape,
+  policyBuildsResults,
   readAdmissionPolicy,
   readBillingPlans,
   readBillingPolicy,
@@ -322,6 +324,17 @@ export function admissionSettingsCheckSteps(input: Readonly<{
         for (const code of findings.warnings) input.onWarning?.(code);
         return findings.refusals;
       }
+    },
+    {
+      // Final review B-I1 (completion round): a version that builds no result (its debate shape row, in force, names no result
+      // testers, or there is no shape in force) is said plainly: a note, never a report code, since such a version is lawful.
+      name: "result-policy",
+      run: async () => {
+        if (loaded === undefined) return [];
+        const facts = loaded as Partial<AdmissionVersionSettings>;
+        if (!policyBuildsResults(debateShapeInForce(facts.debateShapePolicy ?? null))) input.onWarning?.(RESULTS_OFF_UNDER_THIS_VERSION);
+        return [];
+      }
     }
   ]);
 }
@@ -446,6 +459,12 @@ export function settingsWarningLine(half: "api", code: string): string {
  * plan whose start step is switched on while Task 34's v2 rule would keep it off for a signed-in person on the preview.
  */
 export const START_STEP_UNREACHABLE = "START_STEP_UNREACHABLE" as const;
+
+/**
+ * Final review B-I1 (completion round): the note that results are off under the checked version: no debate admitted under it builds
+ * the thing a person asked for (its debate shape row has no `resultTesters`, which every version this code publishes carries).
+ */
+export const RESULTS_OFF_UNDER_THIS_VERSION = "RESULTS_OFF_UNDER_THIS_VERSION" as const;
 
 /**
  * For every plan whose switch is on (`debateShapeStartStepOf`), the first reason Task 34's v2 rule would be off:
