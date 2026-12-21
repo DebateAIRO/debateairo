@@ -425,7 +425,7 @@ describe("review of Task 7", () => {
 
   it("pressing the button puts focus on step 2's heading, not on the page's body", async () => {
     await checked();
-    showButton()!.focus();
+    await act(async () => { showButton()!.focus(); });
     await click(showButton()!);
     expect(showButton()).toBeUndefined();
     expect(document.activeElement).toBe(host!.querySelector(".a4ReadAskedTitle"));

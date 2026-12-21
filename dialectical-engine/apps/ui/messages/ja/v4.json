@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "自分の言葉を使う",
   "v4.read.showReading": "読み取り方を表示",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "回答を左右しうるいくつかの点",
   "v4.read.optionalNote": "· 任意",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

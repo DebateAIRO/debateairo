@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Dùng lời của tôi",
   "v4.read.showReading": "Hiện cách chúng tôi đọc",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Một vài điều sẽ thay đổi câu trả lời",
   "v4.read.optionalNote": "· không bắt buộc",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

@@ -1556,3 +1556,67 @@ describe("Task 71: shaped, for the page's leave rule (Task 76c)", () => {
     expect(listen.mock.calls.some(([type]) => type === "beforeunload")).toBe(false);
   });
 });
+
+describe("intent first, Task 8: writing the paths again", () => {
+  const MENU_B: StartMenu = { ...NUCLEAR_MENU, menu_id: "n".repeat(22) };
+
+  it("answersChanged compares the box and the answers with the material the list was written for, as the server's box hash does", async () => {
+    await toReady({ box: { line: Q, answers: [NORTH] } });
+    expect(card!.answersChanged).toBe(false);
+    // Spaces around the line and the care mark are not part of the material.
+    await rerender({ box: { line: `  ${Q} `, answers: [{ ...NORTH, cares: true }] } });
+    expect(card!.answersChanged).toBe(false);
+    await rerender({ box: { line: Q, answers: [NORTH, BY_2050] } });
+    expect(card!.answersChanged).toBe(true);
+    await rerender({ box: { line: Q, answers: [{ ...NORTH, assumed: true }] } });
+    expect(card!.answersChanged).toBe(true);
+    await rerender({ box: { line: `${Q} Today.`, answers: [NORTH] } });
+    expect(card!.answersChanged).toBe(true);
+  });
+
+  it("writeAgain does nothing when nothing changed, or before a list landed", async () => {
+    await toReading({ box: { line: Q, answers: [NORTH] } });
+    await rerender({ box: { line: Q, answers: [BY_2050] } });
+    await act(async () => { card!.writeAgain(); });
+    expect(server.lists).toHaveLength(1);
+    await emit(CHECK, list(1), cut(1));
+    await answerMerge();
+    await rerender({ box: { line: Q, answers: [NORTH] } });
+    await act(async () => { card!.writeAgain(); });
+    expect(server.lists).toHaveLength(1);
+  });
+
+  it("while a Start is pressed (holdMenu), the new list waits; it replaces the old one once the hold ends", async () => {
+    await toReady({ box: { line: Q, answers: [NORTH] } });
+    await rerender({ box: { line: Q, answers: [BY_2050] } });
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    expect(card!.writingAgain).toBe(true);
+    await rerender({ holdMenu: true });
+    await emit(CHECK, list(1), cut(1));
+    await answerMerge(MENU_B);
+    expect(card!.menu!.menu.menu_id).toBe(NUCLEAR_MENU.menu_id);
+    const held = await handOver("PERSON");
+    expect(held.startPaths?.menu?.menu.menu_id).toBe(NUCLEAR_MENU.menu_id);
+    await rerender({ holdMenu: false });
+    expect(card!.menu!.menu.menu_id).toBe(MENU_B.menu_id);
+    expect(card!.listsFor).toEqual({ line: Q, answers: [BY_2050] });
+    expect(card!.writingAgain).toBe(false);
+    expect(card!.answersChanged).toBe(false);
+  });
+
+  it("a late list of the new reading merges into the new menu with the new answers; the old reading's lists are never sent with it", async () => {
+    await toReady({ box: { line: Q, answers: [NORTH] } });
+    await rerender({ box: { line: Q, answers: [BY_2050] } });
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    await emit(CHECK, list(1), cut(1));
+    await answerMerge(MENU_B);
+    expect(card!.menu!.menu.menu_id).toBe(MENU_B.menu_id);
+    await emit(lateList(3));
+    const late = server.merges.at(-1)!.input;
+    expect(late.prior_menu?.menu.menu_id).toBe(MENU_B.menu_id);
+    expect(late.clarify).toEqual({ answers: [BY_2050] });
+    expect(late.lists.map((one) => one.list.list_no)).toEqual([3]);
+  });
+});

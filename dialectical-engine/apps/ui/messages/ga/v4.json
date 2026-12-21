@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Úsáid mo chuid focal féin ina ionad",
   "v4.read.showReading": "Taispeáin conas a léamar í",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Cúpla rud a d’athródh an freagra",
   "v4.read.optionalNote": "· roghnach",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

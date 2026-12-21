@@ -56,7 +56,7 @@ import { isPicking, PATH_PLAN_LIMITS, pathPlanFromMenu, pathPlanFromPicks, pathP
 import {
   boxChanged, boxDropped, boxLine, boxOf, boxOwnWords, boxPlace, boxRekey, boxRemove, boxTyped, type QuestionBox
 } from "@/lib/v4/questionBox";
-import { assumedAnswersOf, outcomeAssumedAnswerOf, readParts, withAssumedAnswers, type ReadAbout } from "@/lib/v4/readRestatement";
+import { assumedAnswersLeft, readParts, withAssumedAnswers, type ReadAbout } from "@/lib/v4/readRestatement";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "@/lib/v4/personalDetailsRefusal";
 import { keptOfSaved, savedDocOf, withoutPickUp } from "@/lib/v4/savedQuestion";
 import { readyLineOf, shareMeterOf } from "@/lib/v4/shareMeter";
@@ -946,6 +946,9 @@ function V4AskForm({
     box: { line: boxWords, answers: startPurposeLines()?.answers ?? NO_ANSWERS },
     room: startRoom,
     freePlan,
+    // Intent first (Task 8): while a Start is pressed (its Undo window, its send), a list written again waits, so the debate starts
+    // with the list the person saw.
+    holdMenu: pending !== null,
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
     ...(restored === null ? {} : { kept: restored })
   });
@@ -1613,14 +1616,13 @@ function V4AskForm({
    * its marks), then the assumptions (Design Document v2, 16b: each one the sentence still shows, while it is on screen). Intent
    * first (plan 2026-12-21, Task 4): the outcome question's own assumed answer goes first among them whenever that question is
    * unanswered, whether or not the sentence shows (outcomeAssumedAnswerOf; the sentence's stretch for it is then not sent again),
-   * and the reply's `harm` mark rides lines that have something to carry it.
+   * and the reply's `harm` mark rides lines that have something to carry it. Intent first (Task 8): the assumptions are the server's
+   * own reading of the reply (assumedAnswersLeft over assumedPurposeAnswersOf), so a person who changes nothing sends exactly the
+   * answers the server assumes for them.
    */
   function startPurposeLines(): PurposeLines | undefined {
     const reply = clarifyReplyShown !== null && shown.seen?.reply === clarifyReplyShown ? clarifyReplyShown : null;
-    const outcome = outcomeAssumedAnswerOf(reply, goal);
-    const fromSentence = boxStands ? [] : assumedAnswersOf(readSentence);
-    const assumed = outcome === null ? fromSentence : [outcome, ...fromSentence.filter((answer) => answer.question !== outcome.question)];
-    const lines = withAssumedAnswers(purposeLinesOfGoal(goal, caresAsked), assumed);
+    const lines = withAssumedAnswers(purposeLinesOfGoal(goal, caresAsked), assumedAnswersLeft(reply, goal, !boxStands));
     return lines !== undefined && reply?.source === "AI" && reply.harm === true ? { ...lines, harm: true } : lines;
   }
 
@@ -1777,13 +1779,17 @@ function V4AskForm({
     linesFor: personalDetailsLinesFor(catalog),
     alternativeFor: (refusal, dig) => !isPersonalDetailsRefusal(refusal) ? null
       : { ...personalDetailsAlternativeWords(catalog, dig), use: (text) => { setQuestion(text); focusAfterScreen(questionField); } } });
-  const streamRefusal = step === "read" && start.phase === "REFUSED" ? start.refusal : null;
+  // Intent first (Task 8): the lists call's own refusal of the question with its answers (at CHECKED after the first press, at READY
+  // after "write again") opens the same screen, and closing it leaves the person on step 2 with everything kept, to change an
+  // answer and ask again.
+  const streamRefusal = step === "read" && start.refusal !== null
+    && (start.phase === "REFUSED" || start.phase === "CHECKED" || start.phase === "READY") ? start.refusal : null;
   const refusalShown = useRef<unknown>(null);
   const refusalFromStream = useRef(false);
   useEffect(() => {
     if (streamRefusal === null || refusalShown.current === streamRefusal) return;
     refusalShown.current = streamRefusal;
-    if (refusalAtNext.offer(streamRefusal)) refusalFromStream.current = true;
+    if (refusalAtNext.offer(streamRefusal) && start.phase === "REFUSED") refusalFromStream.current = true;
   }, [streamRefusal]);
   const refusalAtNextOpen = refusalAtNext.dialog !== null;
   useEffect(() => {
@@ -2632,7 +2638,8 @@ function V4AskForm({
               />
               {/* Intent first (plan 2026-12-21, Task 7; spec §5 step 2): no path is written yet. At the bottom of the questions, once
                   the check passed and they are on screen, "Show me the paths" asks for them from the question and the answers. */}
-              {start.phase === "CHECKED" && !clarify.waiting ? (
+              {(start.phase === "CHECKED" || (start.phase === "NONE" && start.noneReason === "CHECK_UNAVAILABLE" && start.listsFor !== null))
+                && !clarify.waiting ? (
                 <p className="a4ReadShowPaths">
                   <button type="button" className="btn out a4ReadShowPathsBtn" disabled={!showPathsReady} onClick={() => void showPaths()}
                     {...(showPathsReady || stepTwoWhy === undefined ? {} : { "aria-describedby": stepTwoWhy })}>

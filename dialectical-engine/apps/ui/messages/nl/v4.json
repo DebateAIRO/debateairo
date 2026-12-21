@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Gebruik in plaats daarvan mijn eigen woorden",
   "v4.read.showReading": "Toon hoe we het hebben gelezen",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Een paar dingen die het antwoord zouden veranderen",
   "v4.read.optionalNote": "· optioneel",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

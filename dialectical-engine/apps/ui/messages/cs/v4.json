@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Použít místo toho mé vlastní znění",
   "v4.read.showReading": "Ukázat, jak jsme ji pochopili",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Pár věcí, které by odpověď změnily",
   "v4.read.optionalNote": "· nepovinné",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

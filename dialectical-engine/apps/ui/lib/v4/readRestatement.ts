@@ -1,4 +1,4 @@
-import { WEB_CONTRACT_LIMITS, type AskClarifyResponse, type ClarifyQuestion, type ClarifyRestatement, type PurposeAnswer, type PurposeLines } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, assumedPurposeAnswersOf, type AskClarifyResponse, type ClarifyQuestion, type ClarifyRestatement, type PurposeAnswer, type PurposeLines } from "@debateai/contract";
 import { answerCounts } from "./askText.js";
 import type { V4Goal } from "./types.js";
 
@@ -119,6 +119,22 @@ export function outcomeAssumedAnswerOf(reply: AskClarifyResponse | null, goal: V
   if (question.length === 0 || answer.length === 0) return null;
   const brief = line(outcome.briefs[outcome.assumed - 1] ?? "");
   return Object.freeze({ question, answer, assumed: true as const, ...(brief.length === 0 ? {} : { result: true as const, brief }) });
+}
+
+/**
+ * Intent first (plan 2026-12-21, Task 8; one source for what the person said): the assumptions Start sends now, read from the
+ * server's own list of what a reply assumes (`assumedPurposeAnswersOf`: the outcome question's assumed answer first, then the
+ * sentence's, each once), so a person who changes nothing sends exactly what the server assumes for them. Left out: each one whose
+ * question the person gave an answer that says something, and, while the box stands where the sentence was (`sentenceShown`
+ * false), every one but the outcome question's (it binds the run whether or not the sentence shows). None with no AI reply.
+ */
+export function assumedAnswersLeft(reply: AskClarifyResponse | null, goal: V4Goal, sentenceShown: boolean): readonly PurposeAnswer[] {
+  if (reply === null || reply.source !== "AI") return Object.freeze([]);
+  const line = (text: string): string => oneLine(text).slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars).trim();
+  const answered = new Set(goal.answers.filter((given) => answerCounts(given)).map((given) => line(given.question)));
+  const outcome = reply.outcome === undefined ? null : line(reply.outcome.text);
+  return Object.freeze(assumedPurposeAnswersOf(reply)
+    .filter((answer) => !answered.has(answer.question) && (sentenceShown || answer.question === outcome)));
 }
 
 /**

@@ -693,6 +693,8 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.read.freePaths",
   // Intent first (plan 2026-12-21, Task 7; spec §5 and list P): the button at the bottom of step 2's questions that asks for the paths.
   "v4.read.showPaths",
+  // Intent first (plan 2026-12-21, Task 8; spec §6 part 2 and list P): the line that writes the paths again after an answer changed.
+  "v4.read.pathsAgain",
   "v4.ask.editMyQuestion",
   "v4.ask.useMyWords",
   // V4 start step, Task 76b (answers Q11 and Q13; 4 Nov night read-f3: the record's example words and the coordinator's):

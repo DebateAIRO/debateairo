@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Използвайте думите ми вместо това",
   "v4.read.showReading": "Покажете как го разбрахме",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Няколко неща, които биха променили отговора",
   "v4.read.optionalNote": "· по желание",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

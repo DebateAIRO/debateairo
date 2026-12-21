@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Kasutage hoopis minu sõnu",
   "v4.read.showReading": "Näidake, kuidas te seda mõistsite",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Mõned asjad, mis muudaksid vastust",
   "v4.read.optionalNote": "· valikuline",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

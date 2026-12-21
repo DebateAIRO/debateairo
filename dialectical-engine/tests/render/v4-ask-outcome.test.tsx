@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AskClarifyRequestSchema, PurposeLinesSchema } from "@debateai/contract";
+import { AskClarifyRequestSchema, PurposeLinesSchema, assumedPurposeAnswersOf, type AskClarifyResponse } from "@debateai/contract";
 
 /*
  * Intent first (plan 2026-12-21, Task 4; spec §5, step 2's first moment): step 2 asks first "What should the answer give you?",
@@ -259,4 +259,38 @@ describe("on Free the person may answer every question shown", () => {
     expect(lines.answers.at(-1)).toEqual({ question: "What do you care about most?", answer: "Taste", cares: true });
     expect(PurposeLinesSchema.safeParse(lines).success).toBe(true);
   });
+});
+
+// Intent first (Task 8, one source for what the person said): for a person who changes nothing on step 2, Start's lines are exactly
+// the answers the server assumes for them ("Just answer it" on step 1 uses those), with the reply's harm mark.
+describe("a person who changes nothing sends the server's assumed answers", () => {
+  const SENTENCE = { parts: [
+    { text: "You want " },
+    { about: "outcome", phrases: ["a complete recipe", "a published recipe to start from", "a better version of your recipe"], assumed: 0 },
+    { text: " for " },
+    { about: 0, phrases: ["the town fair", "the national contest"], assumed: 1 },
+    { text: ", " },
+    { about: "cares", phrases: ["taste first", "looks first"], assumed: 0 },
+    { text: "." }
+  ] };
+  const { assumed: _none, ...OUTCOME_NOT_ASSUMED } = OUTCOME;
+  const replies: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+    ["the outcome question, no sentence", V5],
+    ["the outcome question and the sentence", { ...V5, restatement: SENTENCE }],
+    ["the outcome question, the sentence and the harm mark", { ...V5, restatement: SENTENCE, harm: true }],
+    ["the harm mark with no sentence", { ...V5, harm: true }],
+    ["an outcome question with no assumed answer, the sentence standing for it", { ...V5, outcome: OUTCOME_NOT_ASSUMED, restatement: SENTENCE }],
+    ["a version 4 reply with the sentence", { ...V4, restatement: { parts: SENTENCE.parts.filter((part) => !("about" in part) || part.about !== "outcome") } }]
+  ];
+  for (const [name, reply] of replies) {
+    it(`${name}: Start's lines equal { answers: assumedPurposeAnswersOf(reply), harm }`, async () => {
+      plan.free = false;
+      clarify.answer = async () => reply;
+      await atStepTwo();
+      await pressStart();
+      const answers = assumedPurposeAnswersOf(reply as AskClarifyResponse);
+      expect(answers.length).toBeGreaterThan(0);
+      expect(sentLines()).toEqual({ answers, ...(reply.harm === true ? { harm: true } : {}) });
+    });
+  }
 });

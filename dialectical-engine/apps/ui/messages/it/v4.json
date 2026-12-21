@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Usa invece le mie parole",
   "v4.read.showReading": "Mostra come l’abbiamo letta",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Alcune cose che cambierebbero la risposta",
   "v4.read.optionalNote": "· facoltativo",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

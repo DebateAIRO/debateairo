@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "इसके बजाय मेरे शब्द इस्तेमाल करें",
   "v4.read.showReading": "दिखाएँ कि हमने इसे कैसे समझा",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "कुछ बातें जो उत्तर बदल सकती हैं",
   "v4.read.optionalNote": "· वैकल्पिक",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

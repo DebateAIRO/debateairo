@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Uża l-kliem tiegħi minflok",
   "v4.read.showReading": "Uri kif qrajnieha",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Ftit affarijiet li jistgħu jibdlu t-tweġiba",
   "v4.read.optionalNote": "· mhux obbligatorju",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

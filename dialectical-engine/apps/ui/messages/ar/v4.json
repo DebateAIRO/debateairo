@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "استخدم كلماتي بدلًا من ذلك",
   "v4.read.showReading": "اعرض كيف فهمناه",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "أمور قليلة قد تغيّر الإجابة",
   "v4.read.optionalNote": "· اختياري",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

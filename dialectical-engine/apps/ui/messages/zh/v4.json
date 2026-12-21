@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "改用我自己的表述",
   "v4.read.showReading": "显示我们如何理解它",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "几个可能改变答案的因素",
   "v4.read.optionalNote": "· 可选",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

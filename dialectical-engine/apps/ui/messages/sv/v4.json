@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Använd mina ord i stället",
   "v4.read.showReading": "Visa hur vi läste den",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Några saker som skulle ändra svaret",
   "v4.read.optionalNote": "· valfritt",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

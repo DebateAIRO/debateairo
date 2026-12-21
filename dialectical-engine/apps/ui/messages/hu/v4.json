@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Inkább a saját szavaimat használom",
   "v4.read.showReading": "Mutassa, hogyan értettük",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Néhány dolog, amely megváltoztathatja a választ",
   "v4.read.optionalNote": "· nem kötelező",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

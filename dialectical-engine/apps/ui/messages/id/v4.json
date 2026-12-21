@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Pakai kata-kata saya saja",
   "v4.read.showReading": "Tampilkan cara kami membacanya",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Beberapa hal yang dapat mengubah jawabannya",
   "v4.read.optionalNote": "· opsional",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

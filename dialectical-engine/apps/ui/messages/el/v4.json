@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Χρήση των δικών μου λέξεων",
   "v4.read.showReading": "Δείτε πώς τη διαβάσαμε",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Μερικά πράγματα που θα άλλαζαν την απάντηση",
   "v4.read.optionalNote": "· προαιρετικό",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",

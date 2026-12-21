@@ -124,6 +124,7 @@
   "v4.read.useOwnWords": "Labāk izmantot manus vārdus",
   "v4.read.showReading": "Parādīt, kā mēs to sapratām",
   "v4.read.showPaths": "Show me the paths",
+  "v4.read.pathsAgain": "Write the paths again for your new answers",
   "v4.read.optionalTitle": "Dažas lietas, kas mainītu atbildi",
   "v4.read.optionalNote": "· nav obligāti",
   "v4.read.freePaths": "On Free you can pick up to {paths} paths.",
