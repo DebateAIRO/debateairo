@@ -23,7 +23,7 @@ import {
  */
 type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void; done: () => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void; fail: (error: unknown) => void };
-type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
+type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void; fail: (error: unknown) => void };
 
 const server = vi.hoisted(() => ({
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
@@ -67,7 +67,7 @@ vi.mock("@/lib/api", () => ({
     }),
     startPathMerge: (input: StartMergeRequest, signal?: AbortSignal) => new Promise<StartMergeResponse>((answer, reject) => {
       abortable(signal, reject);
-      server.merges.push({ input, answer });
+      server.merges.push({ input, answer, fail: reject });
     })
   }
 }));
@@ -171,6 +171,8 @@ const againButton = (): HTMLButtonElement | undefined => buttonNamed(AGAIN, host
 const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const north = (): HTMLButtonElement => buttonNamed("The north.", host!)!;
 const refusalScreen = (): Element | null => document.querySelector('[data-dialog="question-refusal"]');
+const justLink = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
+const againWhy = (): string | null => host!.querySelector(".a4StartAgainWhy")?.textContent ?? null;
 
 async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
@@ -398,5 +400,104 @@ describe("one source for what the person said", () => {
     await pressStart();
     expect(sentPurposeLines()).toEqual({ answers: assumed, harm: true });
     expect((sentPurposeLines() as { answers: unknown[] }).answers).toEqual(server.lists[0]!.input.said.answers);
+  });
+});
+
+describe("review of Task 8", () => {
+  /** The old list stands with Start, and the line is there to press again. */
+  function oldListStands(): void {
+    expect(rows()).toHaveLength(5);
+    expect(startButton().disabled).toBe(false);
+    expect(againButton()).toBeDefined();
+    expect(host!.textContent).not.toContain(CATALOG["v4.start.readAgainNeeded"]!);
+  }
+  const drain = async (): Promise<void> => {
+    for (let round = 0; round < 3; round += 1) {
+      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      await settle();
+    }
+  };
+
+  it("'Just answer it' with the lists refused: the lists are asked exactly once, and the refusal screen shows", async () => {
+    await checked();
+    await click(justLink());
+    expect(server.lists).toHaveLength(1);
+    await emitLists(...REFUSED);
+    await drain();
+    expect(server.lists).toHaveLength(1);
+    expect(refusalScreen()).not.toBeNull();
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await closeRefusalScreen();
+    await drain();
+    expect(server.lists).toHaveLength(1);
+    expect(showButton()).toBeDefined();
+  });
+
+  it("'Just answer it' with the lists' check unavailable: asked once, and the debate starts with the AIs choosing its paths", async () => {
+    await checked();
+    await click(justLink());
+    await emitLists(...UNAVAILABLE);
+    await drain();
+    expect(server.lists).toHaveLength(1);
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    // No list came, so none goes: the debate chooses its own paths, as after any lists call that ends with none.
+    const lane = server.createDebate.mock.calls[0]![8] as { startPaths?: { menu?: unknown } } | undefined;
+    expect(lane?.startPaths?.menu).toBeUndefined();
+  });
+
+  it("a second 409 on write again keeps the old list, Start and the line", async () => {
+    await writingAgain();
+    await failLists(STALE_409());
+    await emitCheck(checkOf("chk2.sig"), DONE);
+    expect(server.lists).toHaveLength(3);
+    await failLists(STALE_409());
+    oldListStands();
+    await pressStart();
+    expect(sentLane().startPaths.menu).toEqual(signedMenu(NUCLEAR_MENU));
+  });
+
+  it("a language offer on the silent check of write again keeps the old list, Start and the line", async () => {
+    await writingAgain();
+    await failLists(STALE_409());
+    await emitCheck({ event: "language_offer", data: { offer: { check_ref: "offer.sig", main_language: { code: "en", name: "English" },
+      languages_seen: [{ code: "en", name: "English" }, { code: "ro", name: "Romanian" }], proposed_question: "Another question?" } } },
+      { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+    oldListStands();
+  });
+
+  it("a stale merge on write again keeps the old list, Start and the line", async () => {
+    await writingAgain();
+    await emitLists(list(1), cut(1));
+    await act(async () => { server.merges.at(-1)!.fail(STALE_409()); });
+    await settle();
+    oldListStands();
+  });
+
+  it("signed out on write again: the old list stays and the signed-out line says why", async () => {
+    await writingAgain();
+    await failLists(new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED"));
+    oldListStands();
+    expect(againWhy()).toBe(CATALOG["v4.start.none.SIGNED_OUT"]);
+  });
+
+  it("the network gone on write again: the offline line", async () => {
+    await writingAgain();
+    await failLists(new TypeError("Failed to fetch"));
+    oldListStands();
+    expect(againWhy()).toBe(CATALOG["v4.start.none.OFFLINE"]);
+  });
+
+  it("the quota used up on write again: the quota line", async () => {
+    await writingAgain();
+    await emitLists({ event: "none", data: { reason: "POOL_EMPTY" } });
+    oldListStands();
+    expect(againWhy()).toBe(CATALOG["v4.start.none.QUOTA"]);
+  });
+
+  it("nothing to offer on write again: no new line, the line stays to press", async () => {
+    await writingAgain();
+    await emitLists({ event: "none", data: { reason: "NO_LISTS" } });
+    oldListStands();
+    expect(againWhy()).toBeNull();
   });
 });

@@ -617,12 +617,21 @@ export function V4StartCard(props: V4StartCardProps) {
               {start.writingAgain ? (
                 <p className="sm mut a4StartAgainWriting" role="status" tabIndex={-1}>{t(catalog, "v4.start.phase.READING")}</p>
               ) : (
-                <p className="row g8 a4StartAgainLine">
-                  <button type="button" className="btn out sm a4StartAgainBtn" onClick={() => { start.writeAgain(); }}>
-                    {t(catalog, "v4.read.pathsAgain")}
-                  </button>
-                  <span className="sm mut a4StartAgainQuota">{t(catalog, "v4.ask.readingUsesQuota")}</span>
-                </p>
+                <>
+                  <p className="row g8 a4StartAgainLine">
+                    <button type="button" className="btn out sm a4StartAgainBtn" onClick={() => { start.writeAgain(); }}>
+                      {t(catalog, "v4.read.pathsAgain")}
+                    </button>
+                    <span className="sm mut a4StartAgainQuota">{t(catalog, "v4.ask.readingUsesQuota")}</span>
+                  </p>
+                  {/* Task 8 review: why the last write-again brought nothing, when an existing line says it truly (the old list stands). */}
+                  {start.againLine === null ? null : (
+                    <p className="sm a4StartAgainWhy" role="status">
+                      {start.againLine === "QUOTA" && props.quotaLine !== null
+                        ? t(catalog, props.quotaLine.key, props.quotaLine.values) : t(catalog, startNoneLineKey(start.againLine))}
+                    </p>
+                  )}
+                </>
               )}
             </div>
           ) : null}

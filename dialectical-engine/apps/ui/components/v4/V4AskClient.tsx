@@ -1702,30 +1702,37 @@ function V4AskForm({
   // menu landed, or none came and Start works without it); a refusal, a stale reading, Back or any other end lets the press go.
   // Task 7 review: while the clarifying questions are still coming, the press waits for them (their assumed answers go with the
   // lists); a clarifying call that fails or runs out of time ends the wait too, and the lists then go with no answers.
-  const [justAfterLists, setJustAfterLists] = useState(false);
+  // Task 8 review: the press is WAITING (for the clarifying questions) or ASKED (the lists were asked once, for this press). A
+  // lists call is only ever asked by a press, once: a refusal or any end that brings the reading back to CHECKED lets the press go,
+  // so nothing asks the lists again by itself.
+  const [justAfterLists, setJustAfterLists] = useState<"WAITING" | "ASKED" | null>(null);
   const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
   const justAsksLists = justWaitsOnLists && !clarify.waiting;
   function pressJustAnswer(): void {
     if (justWaitsOnLists) {
-      setJustAfterLists(true);
       if (justAsksLists) start.requestLists();
+      setJustAfterLists(justAsksLists ? "ASKED" : "WAITING");
       return;
     }
     void pressStart("AIS");
   }
   useEffect(() => {
-    if (!justAfterLists) return;
+    if (justAfterLists === null) return;
     if (step === "read" && barState === "READY") {
-      setJustAfterLists(false);
+      setJustAfterLists(null);
       void pressStart("AIS");
       return;
     }
-    if (justWaitsOnLists) {
-      if (justAsksLists) start.requestLists();
+    if (justAfterLists === "WAITING" && justWaitsOnLists) {
+      if (justAsksLists) {
+        start.requestLists();
+        setJustAfterLists("ASKED");
+      }
       return;
     }
-    if (step !== "read" || (start.phase !== "READING" && start.phase !== "MERGING")) setJustAfterLists(false);
-  }, [justAfterLists, barState, start.phase, step, justWaitsOnLists, justAsksLists]);
+    if (justAfterLists === "ASKED" && step === "read" && start.refusal === null && (start.phase === "READING" || start.phase === "MERGING")) return;
+    setJustAfterLists(null);
+  }, [justAfterLists, barState, start.phase, start.refusal, step, justWaitsOnLists, justAsksLists]);
 
   // Answer Q8: once the paths fit the site's new widest again, the narrowed refusal has nothing more to say.
   const wasNarrowed = useRef(false);

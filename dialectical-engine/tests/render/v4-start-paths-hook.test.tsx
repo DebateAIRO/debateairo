@@ -68,7 +68,8 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { START_PAGE_WAITS, useStartPaths, type V4StartCardState } from "../../apps/ui/lib/v4/useStartPaths.js";
-import { pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths } from "../../apps/ui/lib/v4/pathPlan.js";
+import { pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, pathPlanWithOwnFrom } from "../../apps/ui/lib/v4/pathPlan.js";
+import type { V4StartKept } from "../../apps/ui/lib/v4/startKept.js";
 import type { V4StartHandOver } from "../../apps/ui/lib/v4/types.js";
 import { NUCLEAR_MENU, NUCLEAR_MENU_REV2, START_FIXTURE_QUESTION, TWO_PATH_MENU, signedList, signedMenu } from "../support/v4-start-menu.js";
 
@@ -1618,5 +1619,174 @@ describe("intent first, Task 8: writing the paths again", () => {
     expect(late.prior_menu?.menu.menu_id).toBe(MENU_B.menu_id);
     expect(late.clarify).toEqual({ answers: [BY_2050] });
     expect(late.lists.map((one) => one.list.list_no)).toEqual([3]);
+  });
+});
+
+describe("intent first, Task 8 review: a write-again that brings no new list", () => {
+  const MENU_B: StartMenu = { ...NUCLEAR_MENU, menu_id: "n".repeat(22) };
+  /** The list landed for NORTH, BY_2050 ticked since, and "write again" pressed: its lists call is the latest. */
+  async function writing(over: Partial<Input> = {}): Promise<void> {
+    await toReady({ box: { line: Q, answers: [NORTH] }, ...over });
+    await rerender({ box: { line: Q, answers: [BY_2050] } });
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    expect(card!.writingAgain).toBe(true);
+    expect(server.lists).toHaveLength(2);
+  }
+  /** The old list stands, Start works with it, and the line can be pressed again. */
+  function oldListStands(): void {
+    expect(card!.phase).toBe("READY");
+    expect(card!.menu!.menu.menu_id).toBe(NUCLEAR_MENU.menu_id);
+    expect(card!.startReady).toBe(true);
+    expect(card!.writingAgain).toBe(false);
+    expect(card!.answersChanged).toBe(true);
+  }
+
+  it("a second 409 START_PATHS_STALE (after the silent check) ends only the write-again", async () => {
+    await writing();
+    await act(async () => { lastLists().fail(STALE_409()); });
+    await flush();
+    expect(server.checks).toHaveLength(2);
+    await emitCheck(checkOf("chk2.sig"), end("DONE"));
+    expect(server.lists).toHaveLength(3);
+    await act(async () => { lastLists().fail(STALE_409()); });
+    await flush();
+    oldListStands();
+    expect(card!.againLine).toBeNull();
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    expect(server.lists).toHaveLength(4);
+  });
+
+  it("a language offer on the silent check ends only the write-again", async () => {
+    await writing();
+    await act(async () => { lastLists().fail(STALE_409()); });
+    await flush();
+    await emitCheck({ event: "language_offer", data: { offer: OFFER } }, end("LANGUAGE_CHOICE"));
+    oldListStands();
+    expect(card!.languageOffer).toBeNull();
+    expect(server.lists).toHaveLength(2);
+  });
+
+  it("a stale merge ends only the write-again", async () => {
+    await writing();
+    await emit(CHECK, list(1), cut(1));
+    await act(async () => { server.merges.at(-1)!.fail(STALE_409()); });
+    await flush();
+    oldListStands();
+  });
+
+  it("a 409 on a reopened question read under an accepted rewrite (no silent check to ask) ends only the write-again", async () => {
+    const kept = {
+      v: 1, readLine: REWRITE, box: { text: REWRITE, placed: [] }, sentGoal: { answers: [], matters: "" }, clarify: null,
+      check: { ref: "chk.sig", original_question_line: Q }, menu: signedMenu(NUCLEAR_MENU), lists: [], lateLists: [], end: "READY",
+      plan: pathPlanFromMenu(NUCLEAR_MENU, 5, false), width: 5, mode: "NORMAL", carryOn: false, listsAsked: true,
+      listsFor: { line: REWRITE, answers: [NORTH] }
+    } as unknown as V4StartKept;
+    await mount({ kept, box: { line: REWRITE, answers: [NORTH] } });
+    expect(card!.phase).toBe("READY");
+    expect(server.checks).toHaveLength(0);
+    await rerender({ box: { line: REWRITE, answers: [BY_2050] } });
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    expect(server.lists).toHaveLength(1);
+    await act(async () => { lastLists().fail(STALE_409()); });
+    await flush();
+    expect(server.checks).toHaveLength(0);
+    oldListStands();
+  });
+
+  it("the reasons an existing line says truly beside the old list: signed out, offline, the quota used up", async () => {
+    await writing();
+    await act(async () => { lastLists().fail(new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED")); });
+    await flush();
+    oldListStands();
+    expect(card!.againLine).toBe("SIGNED_OUT");
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    expect(card!.againLine).toBeNull();
+    await act(async () => { lastLists().fail(new TypeError("Failed to fetch")); });
+    await flush();
+    expect(card!.againLine).toBe("OFFLINE");
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    await emit(none("POOL_EMPTY") as unknown as StartListsEvent);
+    oldListStands();
+    expect(card!.againLine).toBe("QUOTA");
+  });
+
+  it("no line for the other ends (the debate would not choose its own paths: the old list stands), nor with a refusal", async () => {
+    await writing();
+    await emit(none("NO_LISTS") as unknown as StartListsEvent);
+    oldListStands();
+    expect(card!.againLine).toBeNull();
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    await emit({ event: "none", data: { reason: "CHECK_UNAVAILABLE" } });
+    expect(card!.againLine).toBeNull();
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    await emit({ event: "refused", data: { status: 422, body: { error: QUESTION_NOT_STARTED, message: QUESTION_NOT_STARTED, kind: "WEAPONS",
+      screen: "REFUSE", emergency_number: false } } }, { event: "end", data: { reason: "REFUSED" } });
+    oldListStands();
+    expect(card!.refusal).not.toBeNull();
+    expect(card!.againLine).toBeNull();
+  });
+
+  it("offline, the press posts nothing and says so; back online the line goes", async () => {
+    await toReady({ box: { line: Q, answers: [NORTH] } });
+    await rerender({ box: { line: Q, answers: [BY_2050] } });
+    const onLine = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
+    Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+    try {
+      await act(async () => { card!.writeAgain(); });
+      await flush();
+      expect(server.lists).toHaveLength(1);
+      oldListStands();
+      expect(card!.againLine).toBe("OFFLINE");
+    } finally {
+      delete (navigator as { onLine?: boolean }).onLine;
+      if (onLine !== undefined) Object.defineProperty(Navigator.prototype, "onLine", onLine);
+    }
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await flush();
+    expect(card!.againLine).toBeNull();
+  });
+
+  it("what the person typed comes with the new list: their own path and their words in a path of the AI's, sent at Start", async () => {
+    await toReady({ box: { line: Q, answers: [NORTH] } });
+    const last = card!.plan!.paths[4]!.key;
+    const first = card!.plan!.paths[0]!.key;
+    await dispatch({ type: "ADD_OWN", text: "What about the workers in Cernavoda?", intoPathKey: null, swapWithKey: last },
+      { type: "ADD_OWN", text: "And the river water in summer?", intoPathKey: first });
+    await rerender({ box: { line: Q, answers: [BY_2050] } });
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    await emit(CHECK, list(1), cut(1));
+    await answerMerge(MENU_B);
+    expect(card!.menu!.menu.menu_id).toBe(MENU_B.menu_id);
+    const paths = card!.plan!.paths;
+    expect(paths).toHaveLength(5);
+    expect(paths.slice(0, 2).map((path) => path.question)).toEqual(["And the river water in summer?", "What about the workers in Cernavoda?"]);
+    expect(paths.slice(2).every((path) => path.wording === "AI")).toBe(true);
+    const sent = (await handOver("PERSON")).startPaths!;
+    expect(sent.menu!.menu.menu_id).toBe(MENU_B.menu_id);
+    expect(sent.paths.slice(0, 2).map((path) => path.members)).toEqual([[{ own_text: "And the river water in summer?" }],
+      [{ own_text: "What about the workers in Cernavoda?" }]]);
+    // The keys are new: none of the old plan's own keys meets a key of the new one twice.
+    const keys = [...card!.plan!.paths, ...card!.plan!.more].map((path) => path.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("pathPlanWithOwnFrom: an own path in \"+ N more\" stays there; with nothing typed the new plan is as written", () => {
+    const fresh = pathPlanFromMenu(MENU_B, 5, false);
+    const old = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
+    expect(pathPlanWithOwnFrom(fresh, old)).toBe(fresh);
+    const added = pathPlanReduce(old, { type: "ADD_OWN", text: "My own path", intoPathKey: null, swapWithKey: old.paths[0]!.key }).plan;
+    const narrowed = { ...added, paths: added.paths.slice(1), more: [added.paths[0]!, ...added.more] };
+    const carried = pathPlanWithOwnFrom(fresh, narrowed);
+    expect(carried.paths).toEqual(fresh.paths);
+    expect(carried.more[0]!.question).toBe("My own path");
+    expect(carried.more.length).toBe(fresh.more.length + 1);
   });
 });
