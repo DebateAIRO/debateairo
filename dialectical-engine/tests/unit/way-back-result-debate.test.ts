@@ -1,7 +1,7 @@
 // tests/unit/way-back-result-debate.test.ts (final review C1, C-I1, B-I1).
 // THE WAY BACK for the intent-first release: after its upload the owner must still be able to switch the site back to the release before
-// (18864f597), and that release then reads, strictly, what a result debate stored here. Its shapes are in
-// tests/fixtures/way-back-18864f597/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
+// (835a6d892), and that release then reads, strictly, what a result debate stored here. Its shapes are in
+// tests/fixtures/way-back-835a6d892/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
 // release (computed there from its own contract), so a later change to one fails here. What this release stores for a result debate runs
 // through them: the private report's content (the result is kept beside it), what the owner's Answer and the run read take a path's
 // answer so far from (0160's row, without what the path settles: tests/integration/path-results-repository.test.ts reads the row itself).
@@ -19,14 +19,17 @@ import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
-import * as wayBack from "../fixtures/way-back-18864f597/strict-shapes.js";
+import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
 
 /** A shape's structure, as zod describes it (as tests/unit/way-back-release-reads-public-copies.test.ts digests it). */
 const digestOf = (schema: z.ZodType): string =>
   createHash("sha256").update(JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any", io: "input" }))).digest("hex").slice(0, 16);
 const valueDigestOf = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
 
-/** Each digest computed at fca75cd4f from its own contract source; the same at 18864f597, whose files of these shapes are the same. */
+/**
+ * Each digest computed at fca75cd4f from its own contract source; the same at 18864f597 and at 835a6d892, whose files of these shapes are
+ * the same.
+ */
 const SHARED_SHAPES = {
   InvestigationReportAnswerSchema: [InvestigationReportAnswerSchema, "97ead50dc2f6b23f"],
   InvestigationReportStorySchema: [InvestigationReportStorySchema, "590176a756242afc"],

@@ -1,11 +1,14 @@
-// tests/fixtures/way-back-18864f597/strict-shapes.ts
+// tests/fixtures/way-back-835a6d892/strict-shapes.ts
 // THE WAY BACK for the intent-first release (final review C1, C-I1, B-I1): the strict shapes of the release it replaces, dev at
-// 18864f597, for every row a result debate writes that this release must leave readable to it. Each shape is copied with
-// `git show 18864f597:./<path>` from the file named above it, its body unchanged; only its imports point at the packages, for the shapes
+// 835a6d892, for every row a result debate writes that this release must leave readable to it. Each shape is copied with
+// `git show 835a6d892:./<path>` from the file named above it, its body unchanged; only its imports point at the packages, for the shapes
 // it shares with this release unchanged, each of which tests/unit/way-back-result-debate.test.ts pins to its digest. Made-up data only.
 // Update this file, and the pins, when the release that must stay a way back changes. Completion round: the release being replaced is
 // dev at 18864f597 (origin/dev), not fca75cd4f; every file copied here is the same at both (`git diff fca75cd4f 18864f597` touches none
-// of them, and none of the pinned shapes), so only the name changed.
+// of them, and none of the pinned shapes), so only the name changed. Integration step 3 (the one-company work joined): the release being
+// replaced is dev at 835a6d892. Of the files copied here only packages/register/src/debate-shape-v2.ts changed since 18864f597, and in the
+// copied part only the receipt's `graders`, which now takes 0 (a one-company debate's, whose whole receipt says `one_company`); the
+// receipt's formula, its other members and `isShapeReceiptV2` are as before, so a result receipt is still no shape receipt there.
 import { z } from "zod";
 import {
   AnswerLengthSchema, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
@@ -16,7 +19,7 @@ import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP
 import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
 import { DIG_MODEL_LIMITS } from "@debateai/contract";
 
-export const WAY_BACK_RELEASE = "18864f597";
+export const WAY_BACK_RELEASE = "835a6d892";
 
 /* ---------------------------------------------------------------- packages/contract/src/path-outcome.ts */
 
@@ -132,7 +135,7 @@ export const debateShapeReceiptV2Schema = z.object({
   paths: z.number().int().min(1).max(8),
   paths_source: z.enum(START_PATHS_SOURCES),
   run_list_writers: z.number().int().min(0).max(9),
-  graders: z.number().int().min(1),
+  graders: z.number().int().min(0),
   points_per_path: z.number().int().min(1),
   deeper_top_points: z.number().int().min(1),
   gap_rounds: z.number().int().min(0),
@@ -156,7 +159,8 @@ export function isShapeReceiptV2(basis: Readonly<Record<string, unknown>>): bool
 }
 
 /* ---------------------------------------------------------------- packages/contract/src/web.ts (a debate's purpose lines, completion round) */
-// Its limits are its own numbers: purposeLineMaxChars 500, clarifyQuestionsMax 3, anglesMax 5 (WEB_CONTRACT_LIMITS at 18864f597).
+// Its limits are its own numbers: purposeLineMaxChars 500, clarifyQuestionsMax 3, anglesMax 5 (WEB_CONTRACT_LIMITS at 18864f597 and at
+// 835a6d892).
 
 const PurposeLineSchema = z.string().trim().min(1).max(500);
 export const PurposeAnswerSchema = z.object({ question: PurposeLineSchema, answer: PurposeLineSchema, cares: z.literal(true).optional(),

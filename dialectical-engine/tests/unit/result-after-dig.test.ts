@@ -21,7 +21,7 @@ import {
   publicReportCallSiteKey
 } from "@debateai/story";
 import { readInvestigationReports, type InvestigationReportPorts } from "../../apps/api/src/investigation-report.js";
-import * as wayBack from "../fixtures/way-back-18864f597/strict-shapes.js";
+import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
 import { publicReportCopyOf } from "../../apps/api/src/public-tree.js";
 import {
   closeInvestigation, fittedReportContent, type InvestigationCloseInput, type InvestigationReportContent
@@ -378,7 +378,7 @@ describe("Task 8: the final report of a result debate", () => {
     expect([...store.results.values()]).toEqual([earlierResult()]);
   });
 
-  // Final review C-I1: the release before (18864f597) reads a report's content strictly, so the result is never in it.
+  // Final review C-I1: the release before (835a6d892) reads a report's content strictly, so the result is never in it.
   it("the version keeps that result beside its content, which the release before reads; the page's copy of a public report never holds it", async () => {
     const store = memoryReports();
     await closeInvestigation(settingsOver({ store, vendors: team(), result: earlierResult() }), closingOf());

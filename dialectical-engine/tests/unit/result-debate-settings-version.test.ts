@@ -3,7 +3,7 @@
 // (`resultTesters`, written only for this release) builds results. Under any other, an ask whose person asked for a thing is admitted as
 // today: the ask's start (`startOfAsk`), a readmission (`planReadmission`), the shape and its estimate (`resolveDebateShapeV2`,
 // `expectedPlanOf`), the list writers' wording, and the runner (`resultDebateOfRun`, read back from the receipt) all agree, and the receipt
-// is byte for byte the one the release before (18864f597) mints, parsing under its own strict schema. Made-up data only.
+// is byte for byte the one the release before (835a6d892) mints, parsing under its own strict schema. Made-up data only.
 import { describe, expect, it } from "vitest";
 import { evaluateAskAdmission, type PlannedAskAdmission, type RunCreationSettings } from "@debateai/api";
 import type { AskRequest, PurposeLines } from "@debateai/contract";
@@ -20,7 +20,7 @@ import { expectedQuestionOf } from "../../apps/api/src/ask-room.js";
 import { planReadmission } from "../../apps/api/src/readmission.js";
 import { startOfAsk } from "../../apps/api/src/start-paths-at-ask.js";
 import { resultDebateOfRun } from "../../apps/runner/src/result-debate.js";
-import * as wayBack from "../fixtures/way-back-18864f597/strict-shapes.js";
+import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
