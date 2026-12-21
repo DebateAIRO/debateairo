@@ -33,6 +33,11 @@ export type MailReportPdfInput = Readonly<{
    * them as they stood when it was made. Absent or null (an older sweep, a read that failed): the file has no totals line.
    */
   totals?: RunTotals | null;
+  /**
+   * Only AIs from one company took part in the debate (the first debate's run read's `one_company`), so the file's meta lines say so.
+   * Absent or false: no line, as before.
+   */
+  oneCompany?: boolean;
 }>;
 
 export type MailReportPdf =
@@ -54,6 +59,7 @@ export async function makeMailReportPdf(input: MailReportPdfInput, load: ReportC
   const totals = input.totals ?? null;
   const loaded = await loadReportCatalogs({ questionTag: input.questionTag, interfaceLocale, load });
   const catalogs = totals === null ? loaded : await withTotalsWords(loaded, load);
-  const bytes = await renderInvestigationReportPdf({ question, version: input.version, catalogs, free: input.free, totals });
+  const bytes = await renderInvestigationReportPdf({ question, version: input.version, catalogs, free: input.free, totals,
+    ...(input.oneCompany === true ? { oneCompany: true } : {}) });
   return Object.freeze({ kind: "PDF", filename: reportFilename(question, input.now), bytes });
 }

@@ -117,6 +117,14 @@ describe("loadV4", () => {
       .toEqual({ kind: "SERVED", runId: RUN_ID, answer: ANSWER, story });
   });
 
+  it("carries the run read's one_company to the served debate, and nothing when the read does not say it", async () => {
+    const story = storyFixture("READY");
+    const oneCompany: RunProjection = { ...run("SETTLED"), one_company: true };
+    expect(await loadV4(RUN_ID, fakeClient({ run: oneCompany, runAnswer: ANSWER, story })))
+      .toEqual({ kind: "SERVED", runId: RUN_ID, answer: ANSWER, story, oneCompany: true });
+    expect(await loadV4(RUN_ID, fakeClient({ run: run("SETTLED"), runAnswer: ANSWER, story }))).not.toHaveProperty("oneCompany");
+  });
+
   it("report-f14: carries the question's language from the run, and leaves out an unsure \"und\"", async () => {
     const story = storyFixture("READY");
     const tagged = (tag: string): RunProjection => ({ ...run("SETTLED"), argument_language: { tag, name: "Arabic" } });

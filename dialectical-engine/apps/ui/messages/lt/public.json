@@ -167,6 +167,7 @@
   "public.report.investigation.sources": "Šaltiniai",
   "public.report.investigation.shortened": "Tyrimas buvo labai didelis, todėl ataskaita parašyta pagal sutrumpintą jo versiją.",
   "public.report.investigation.notOnWeb": "Nepatikrinta internete.",
+  "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate, so no AI from another company checked it.",
   "public.report.investigation.followUp": "Tęstinė diskusija",
   "public.report.investigation.ownView": "Klausiančiojo paties nuomonė",
   "public.report.investigation.viewHelped": "Padėjo.",

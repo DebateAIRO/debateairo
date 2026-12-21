@@ -154,11 +154,15 @@ export function useDigQueue(input: Readonly<{
       // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
       const briefRef = dig.brief?.wordsRef;
       // A dig of a public debate says the page reads a refusal named text by text; a private debate's dig goes as before.
-      outcome = await (paths === undefined && briefRef === undefined && digsGoPublic !== true
-        ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target))
-        : ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), { questionLine: question,
-          ...(paths === undefined ? {} : { startPaths: paths }), ownWords: [], ...(briefRef === undefined ? {} : { digBriefRef: briefRef }),
-          ...(digsGoPublic === true ? { digOnPublic: true as const } : {}) }));
+      // A dig held for the one-company notice and started anyway goes again as it was sent, with the notice's sign.
+      const handOver = paths === undefined && briefRef === undefined && digsGoPublic !== true ? undefined : { questionLine: question,
+        ...(paths === undefined ? {} : { startPaths: paths }), ownWords: [], ...(briefRef === undefined ? {} : { digBriefRef: briefRef }),
+        ...(digsGoPublic === true ? { digOnPublic: true as const } : {}) };
+      outcome = await (dig.oneCompany !== undefined
+        ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver, { oneCompany: dig.oneCompany })
+        : handOver === undefined
+          ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target))
+          : ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver));
     } catch {
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     }
@@ -205,6 +209,8 @@ export function useDigQueue(input: Readonly<{
       return started;
     }
     if (outcome.kind === "REFUSED") return { kind: "REFUSED", message: outcome.message };
+    // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
+    if (outcome.oneCompany !== undefined) return { kind: "REFUSED", message: t(catalog, "v4.oneCompany.dig.body"), oneCompany: outcome.oneCompany };
     // A pop-up took over: on this page it is on screen, so the note goes quietly. With the page gone nobody saw it, so
     // the note says the dig did not start and how to start it again (never a silent loss).
     return mounted.current ? STOPPED : { kind: "REFUSED", message: t(catalog, "v4.dig.notStartedAway") };

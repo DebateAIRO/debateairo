@@ -167,6 +167,7 @@
   "public.report.investigation.sources": "Sumber",
   "public.report.investigation.shortened": "Penyelidikan ini sangat besar, jadi laporan ditulis dari versi yang dipersingkat.",
   "public.report.investigation.notOnWeb": "Tidak diperiksa di web.",
+  "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate, so no AI from another company checked it.",
   "public.report.investigation.followUp": "Debat lanjutan",
   "public.report.investigation.ownView": "Pandangan pribadi penanya",
   "public.report.investigation.viewHelped": "Membantu.",

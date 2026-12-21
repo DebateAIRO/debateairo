@@ -119,6 +119,7 @@
   "mail.reportReady.noPdfLanguage": "Das PDF ist in dieser Sprache noch nicht verfügbar, daher enthält diese E-Mail nur den Link zu Ihrem Bericht.",
   "mail.reportReady.noPdfSize": "Das PDF ist zu groß für den Versand per E-Mail, daher enthält diese E-Mail nur den Link zu Ihrem Bericht.",
   "mail.reportReady.noPdf": "Diesmal konnten wir das PDF nicht erstellen, daher enthält diese E-Mail nur den Link zu Ihrem Bericht.",
+  "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
   "mail.reportReady.aiWritten": "Dieser Bericht wurde von KI-Modellen aus den Argumenten der Debatte geschrieben und kann ungenau sein.",
   "mail.reportReady.notAdvice": "Er ist keine medizinische, psychologische, rechtliche, finanzielle oder sonstige Fachberatung.",
   "mail.reportReady.why": "Sie erhalten diese E-Mail, weil Sie beim Anfordern Ihres Berichts das Kästchen angekreuzt haben, um ihn per E-Mail zu erhalten.",

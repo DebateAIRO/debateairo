@@ -125,7 +125,7 @@ const seed = createSeed(F);
  */
 const ROOM_MODES = ["FITS", "CLOSE", "FULL", "ALREADY_WAITING", "BLOCKED", "WAIT_RESET"] as const;
 type RoomMode = (typeof ROOM_MODES)[number];
-const ASK_MODES = ["AUTO", "ACCEPT", "WAITING", "ALREADY_WAITING", "LANGUAGE_CHOICE"] as const;
+const ASK_MODES = ["AUTO", "ACCEPT", "WAITING", "ALREADY_WAITING", "LANGUAGE_CHOICE", "ONE_COMPANY"] as const;
 type AskMode = (typeof ASK_MODES)[number];
 /** The person's plan: Plus (paid, the web step runs) or Free (never searches). */
 const PLAN_MODES = ["PLUS", "FREE"] as const;
@@ -2026,6 +2026,13 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   if (wantsLanguageChoice && ask.question_language_choice === undefined) {
     log("LANGUAGE_CHOICE_NEEDED", null);
     sendJson(req, res, 409, languageOffer(question), C.QuestionLanguageChoiceNeededSchema);
+    return;
+  }
+  // `ask=ONE_COMPANY`: only one company's AIs can be reached, so an ask (a new question or a dig) without the person's sign that they saw
+  // the notice is held with 409 ASK_ONE_COMPANY_NOTICE_REQUIRED, nothing started; the same ask with `one_company_notice: true` goes on.
+  if (mode === "ONE_COMPANY" && ask.one_company_notice !== true) {
+    log("REFUSED_ASK_ONE_COMPANY_NOTICE_REQUIRED", null);
+    sendJson(req, res, 409, { error: "ASK_ONE_COMPANY_NOTICE_REQUIRED", message: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
     return;
   }
   if (mode === "ALREADY_WAITING") {

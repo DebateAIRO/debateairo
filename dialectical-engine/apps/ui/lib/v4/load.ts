@@ -42,6 +42,11 @@ export type V4Load =
      * shows it whatever the address says. Absent when it was asked without one (or an answer id was opened directly).
      */
     level?: ReadingLevel;
+    /**
+     * Only AIs from one company took part, as its run read says (`one_company`): the page and its report say so. Absent: several
+     * companies, as on every debate so far, or an answer id opened directly (no run read).
+     */
+    oneCompany?: true;
   }>;
 
 type StoryClient = Pick<ContractClient, "readAnswerStory">;
@@ -137,7 +142,7 @@ export async function loadV4(
   }
   const language = argumentLanguage(run);
   return { kind: "SERVED", runId: id, answer, story: await storyFor(answer, client), ...(language === null ? {} : { language }),
-    ...(run.reading_level === undefined ? {} : { level: run.reading_level }) };
+    ...(run.reading_level === undefined ? {} : { level: run.reading_level }), ...(run.one_company === true ? { oneCompany: true as const } : {}) };
 }
 
 /** The run's question language as a usable tag: "und" (detection not confident) and a missing tag are unknown. */

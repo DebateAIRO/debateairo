@@ -123,6 +123,8 @@ type ReportLoad =
   | Readonly<{
     kind: "SERVED"; runId: string; answer: Answer; story: AnswerStory | null; readFailures: number; language: string | null;
     level: ReadingLevel | null;
+    /** Only AIs from one company took part, as the debate's run read says (lib/v4/load.ts): the cover and "How this was checked" say so. */
+    oneCompany: boolean;
   }>;
 
 /** A dig as the report lists it; `view` is undefined while it loads and null when it could not be read just now. */
@@ -419,7 +421,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
             story: result.story,
             readFailures: storyReadFailed(result.story) ? 1 : 0,
             language: usableTag(result.language) ?? usableTag(result.story?.language),
-            level: loadedLevelOf(result)
+            level: loadedLevelOf(result),
+            oneCompany: result.oneCompany === true
           });
         } else {
           setLoad({ kind: "NOT_READY", failed: result.run.state === "FAILED" });
@@ -794,6 +797,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       first={first}
       firstFolded={firstFolded}
       firstToc={firstFolded ? [] : firstAnswerToc(map, level, digs, catalog)}
+      oneCompany={load.oneCompany}
     />
   );
 }
@@ -1126,15 +1130,18 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
 /**
  * "How this was checked": what the four words mean, each under its own shade of the bar. report-f18: no counts, in words
  * only. report-f15: on Free only the words that can appear there (Free never looks anything up, so its best word is "Sure,
- * for the case named").
+ * for the case named"). `oneCompany`: only AIs from one company took part, so its lead says that no AI from another company checked
+ * the points, in place of "A second AI checked each point."; absent or false, as before.
  */
-export function CheckedSection({ free, catalog }: Readonly<{ free: boolean; catalog: MessageCatalog }>) {
+export function CheckedSection({ free, oneCompany = false, catalog }: Readonly<{ free: boolean; oneCompany?: boolean; catalog: MessageCatalog }>) {
   const words = free ? TRUST_WORDS.filter((word) => word !== "SURE") : TRUST_WORDS;
   return (
     <section className="rp-part" id="rp-checked" aria-labelledby="rp-checked-h">
       <div className="rp-row rp-ch rp-lead">
         <h2 className="q big" id="rp-checked-h">{t(catalog, "v4.report.checkedHeading")}</h2>
-        <p className="rp-text">{t(catalog, "v4.report.checkedSecondAi")}</p>
+        <p className="rp-text" {...(oneCompany ? { "data-report-one-company": "" } : {})}>
+          {t(catalog, oneCompany ? "v4.report.checkedOneCompany" : "v4.report.checkedSecondAi")}
+        </p>
       </div>
       <div className="tray rp-wordsTray">
         <div className="trayTop"><p className="b">{t(catalog, free ? "v4.report.checkedWordsIntroFree" : "v4.report.checkedWordsIntro")}</p></div>
@@ -1293,7 +1300,7 @@ function twoParts(text: string): readonly [string, string] {
  * to. No report yet: the cover says so, with "Write my report".
  */
 function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPublic, free, pdfRefused, mapHref, locale, language, catalog,
-  back, actsRow, take, pdfComing, steps, question, lead, first, firstFolded, firstToc }: Readonly<{
+  back, actsRow, take, pdfComing, steps, question, lead, first, firstFolded, firstToc, oneCompany }: Readonly<{
   runId: string;
   investigation: Investigation;
   runningDig: string | null;
@@ -1323,6 +1330,8 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   first: ReactNode;
   firstFolded: boolean;
   firstToc: readonly TocItem[];
+  /** Only AIs from one company took part: the cover and "How this was checked" say so. */
+  oneCompany: boolean;
 }>) {
   const phone = useReportPhone();
   const [chosen, setChosen] = useState<number | null>(null);
@@ -1464,7 +1473,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   const publicLine = publicToo
     ? <p className="sm rp-noPrint" data-report-public="">{t(catalog, "v4.report.publicToo")}</p>
     : null;
-  const checked = <CheckedSection free={free} catalog={catalog} />;
+  const checked = <CheckedSection free={free} oneCompany={oneCompany} catalog={catalog} />;
   const firstFold = firstFolded ? (
     <div className="rp-first" data-report-first="">
       <Fold head={<span className="row nowrap"><Tile icon="tick" size="sm" /><span>{t(catalog, "v4.investigation.firstAnswer")}</span></span>}>
@@ -1650,7 +1659,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
         {statusPart}
         {finished !== null ? (
           <ReportVersion key={finished.report_version} version={finished} isCurrent={finished.report_version === current} webNote={webNote}
-            question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog}
+            question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog} oneCompany={oneCompany}
             versions={phone ? versions : null}
             actions={actsRow(take !== null && finished.report_version === current)}
             // The totals are those of now, so only the current version carries them: an earlier one was written with fewer digs.
@@ -1968,7 +1977,7 @@ function versionCounts(version: FinishedReportVersion): Readonly<{ counts: Trust
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
  */
 export function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null, totals = null, byline = null,
-  publicWords }: Readonly<{
+  publicWords, oneCompany = false }: Readonly<{
   version: FinishedReportVersion;
   /** Under the version line: who wrote it (a public report names its writer only as a reference). */
   byline?: ReactNode;
@@ -1992,6 +2001,8 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
   versions?: ReactNode;
   /** What follows the sources (the PDF line, Keep digging). */
   after: ReactNode;
+  /** Only AIs from one company took part in the debate: the cover says so, with the web line and the shortened line. Absent: no line. */
+  oneCompany?: boolean;
 }>) {
   const { story } = version;
   const ai = aiProps(language);
@@ -1999,7 +2010,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
   // The answer's own word, as this version kept it, is the cover's sentence, as on the map's answer card: the count of the points can
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
   const answerWord = versionAnswerWord(version.paths);
-  const footed = sure !== null || webNote === "FREE" || version.shortened;
+  const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany;
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
       <div className="rp-open rise">
@@ -2028,6 +2039,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
               <div className="rp-covFoot">
                 {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
+                {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, "v4.oneCompany.head.done")}</p> : null}
                 {sure === null ? null : (
                   <>
                     <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}

@@ -245,6 +245,7 @@ export function InvestigationReportDocument({ model }: { model: InvestigationRep
         <Words look={look} style={styles.meta} text={model.versionLine} />
         <Words look={look} style={styles.meta} text={model.disclosure} />
         {model.webNote === null ? null : <Words look={look} style={styles.meta} text={model.webNote} />}
+        {model.oneCompany === undefined ? null : <Words look={look} style={styles.meta} text={model.oneCompany} />}
         {model.shortened === null ? null : <Words look={look} style={styles.meta} text={model.shortened} />}
 
         <Heading look={look} title={model.pointsTo.title} />

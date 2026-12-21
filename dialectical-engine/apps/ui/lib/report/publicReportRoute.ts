@@ -151,8 +151,10 @@ export async function handlePublicReportRequest(input: PublicReportRequestInput)
   const cache = input.cache ?? publicPdfCache;
   // The report's state is in the key: the same version reads with its reservation line once the API says it (migration 0206), and with
   // its "could not check" lines once the API says its story or its answer was served not checked (migrations 0259 and 0260).
+  // Only AIs from one company took part (the public read's `one_company`): its own document, with its line; every other key as it was.
+  const oneCompany = debate.one_company === true;
   const key = JSON.stringify([input.publicRef.toLowerCase(), report.report_version, report.state ?? "READY", prepared.locale, input.interfaceLocale, totals,
-    report.story_not_checked === true, report.answer_not_checked === true]);
+    report.story_not_checked === true, report.answer_not_checked === true, ...(oneCompany ? ["ONE_COMPANY"] : [])]);
   const pdfResponse = (pdf: Buffer): Response =>
     new Response(new Uint8Array(pdf.buffer as ArrayBuffer, pdf.byteOffset, pdf.byteLength), { status: 200, headers: pdfHeaders(debate.question, input.now) });
   const kept = cache.get(key);
@@ -173,7 +175,8 @@ export async function handlePublicReportRequest(input: PublicReportRequestInput)
     const render = input.render ?? renderInvestigationReportPdf;
     // "Not checked on the web." when the debate rests on no page looked up (the copy says it, or the page's own counts do).
     const free = !publicReportWebChecked(debate, report);
-    return pdfResponse(await cache.draw(key, () => render({ question: debate.question, version: asFinishedReport(report), catalogs, free, totals })));
+    return pdfResponse(await cache.draw(key, () => render({ question: debate.question, version: asFinishedReport(report), catalogs, free, totals,
+      ...(oneCompany ? { oneCompany: true } : {}) })));
   } catch {
     console.error("[PUBLIC_REPORT_RENDER_FAILED]");
     return textResponse(500, tryAgain(catalogs.publicCatalog));
