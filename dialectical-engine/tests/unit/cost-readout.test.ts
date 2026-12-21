@@ -70,6 +70,11 @@ const SITES: readonly { readonly key: string; readonly family: string }[] = [
   { key: "WEB_RESEARCHED:read-top:3", family: "WEB_RESEARCHED:read-top" },
   { key: "PATH_OUTCOME:WRITER:1:1", family: "PATH_OUTCOME:WRITER" },
   { key: "PATH_OUTCOME:CHECKER:8:2", family: "PATH_OUTCOME:CHECKER" },
+  // Intent first, part 3a: the result a person asked for, built, tested and repaired in the paths' serve step.
+  { key: "RESULT:BUILD", family: "RESULT:BUILD" },
+  { key: "RESULT:TEST:3", family: "RESULT:TEST" },
+  { key: "RESULT:REPAIR:1", family: "RESULT:REPAIR" },
+  { key: "RESULT:REPAIR:2", family: "RESULT:REPAIR" },
   { key: "COMPOSER:SYNTHESIZER:INITIAL:1", family: "COMPOSER:SYNTHESIZER" },
   { key: "COMPOSER:SYNTHESIZER:RETRY:2:seat:runnerUp", family: "COMPOSER:SYNTHESIZER" },
   { key: "POST_COMPOSE_R9:EVALUATOR:1", family: "POST_COMPOSE_R9:EVALUATOR" },
@@ -141,7 +146,7 @@ describe("the cost read-out names a step from what the ledger records about a ca
 
   it("gives every step it has words for a short name, \"Area: thing\", on one line of a narrow column and with no model in it", () => {
     expect(Object.keys(COST_STEP_NAMES).sort()).toEqual(Object.keys(COST_STEP_WORDS).sort());
-    const areas = "Debate|Panel|Review|Verdict|Map|Web|Story|Path|Dig|Report|Public report|Main answer|Repair|Check|Help";
+    const areas = "Debate|Panel|Review|Verdict|Map|Web|Story|Path|Dig|Report|Public report|Main answer|Result|Repair|Check|Help";
     for (const [code, name] of Object.entries(COST_STEP_NAMES)) {
       expect(name, code).toMatch(new RegExp(`^(${areas}): \\S`, "u"));
       expect(name.length, code).toBeLessThanOrEqual(27);

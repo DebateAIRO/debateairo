@@ -51,7 +51,7 @@ import {
   questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
-import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
+import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
@@ -9714,7 +9714,10 @@ export class PostgresAskApplication implements AskApplication {
       evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
       startPaths,
       startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
-        scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)
+        scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan),
+      // Intent first, part 3a, Task 7: the waiting run's lines (the ones the new run is given), so a result asked for is priced again.
+      ...(stored.contentEncrypted && run.ownerRef !== null && settings.purposeLines !== undefined
+        ? { readPurposeLines: () => readPurposeLinesOf(this.pool, run.ownerRef!, run.runId) } : {})
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
@@ -10366,7 +10369,9 @@ export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previe
     shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource },
     depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
   return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource,
-    digLevel: digRun ? digLevel ?? 1 : 1 });
+    digLevel: digRun ? digLevel ?? 1 : 1,
+    // Intent first, part 3a, Task 7: an ask that asked for a thing is expected with the result's calls (never a dig: `startOfAsk`).
+    ...(start.shape.result === true && !digRun ? { result: true as const } : {}) });
 }
 
 /**

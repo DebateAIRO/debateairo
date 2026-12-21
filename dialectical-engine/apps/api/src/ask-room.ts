@@ -97,7 +97,9 @@ export type RoomQuestion = Readonly<{
    * The ask's own choices for its expected figure (`expectedQuestionOf`), set by the ask, where the room read derives them from
    * `start` or `dig`: a debate's start or a dig, the web depth its receipt reads at (null: none), and where its paths come from.
    */
-  expected?: Readonly<{ origin: "START" | "DIG"; web: "QUICK" | "THOROUGH" | null; pathsSource: ExpectedPathsSource; digLevel: number }>;
+  expected?: Readonly<{ origin: "START" | "DIG"; web: "QUICK" | "THOROUGH" | null; pathsSource: ExpectedPathsSource; digLevel: number;
+    /** Intent first, part 3a, Task 7: the ask asked for a thing (its start shape's `result`), so its figure plans the result's calls. */
+    result?: true }>;
 }>;
 
 /** Where a path debate's paths come from: the person's menu, the run's own list, or a dig's picks. */
@@ -115,6 +117,11 @@ export type ExpectedQuestion = Readonly<{
   pathsSource: ExpectedPathsSource;
   /** A dig's level (1 for a dig of the first debate; 1 for a start): the paths above it its climb rewrites. */
   digLevel: number;
+  /**
+   * Intent first, part 3a, Task 7: the ask asked for a thing (true only, from the ask's own `expected`). A room read never knows it
+   * (the page sends no purpose lines to the room), so it plans no result.
+   */
+  result?: true;
 }>;
 
 /** A settings version's expected figure (apps/api/src/expected-room.ts); null when it cannot plan the question (no path debate). */
@@ -148,7 +155,7 @@ export function expectedQuestionOf(question: RoomQuestion, paths: number): Expec
   const digLevel = Math.max(1, asked?.digLevel ?? dig?.level ?? 1);
   return Object.freeze({
     settingsClass: Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths: run.paths }) }),
-    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel
+    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel, ...(asked?.result === true ? { result: true as const } : {})
   });
 }
 
