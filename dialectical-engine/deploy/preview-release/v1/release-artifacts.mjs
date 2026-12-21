@@ -24,7 +24,7 @@
 //       --source-manifest <candidate api source manifest> [--proposal <plan output> --approved-delta-sha256 <owner's yes>]
 //       [--publication <publish output>] [--checker glm|deepseek --deepseek-enabled-on-gate yes] --out <file>
 //       [--role-rotation on|off] [--call-concurrency '<JSON object>'] [--debate-shape off|'<JSON object>'] [--question-language '<JSON object>']
-//       [--length-guidance '<JSON object>'] [--engine-version off|'<JSON object>'] [--line-up <line-up file>] [--answer-seats '<JSON object>']
+//       [--length-guidance '<JSON object>'] [--engine-version '<JSON object>'] [--line-up <line-up file>] [--answer-seats '<JSON object>']
 //       [--hosted-billing '<JSON object>'] [--panel-scoring per-path|per-argument]
 //       (--checker, --role-rotation, --call-concurrency and --hosted-billing only with --operation plan; publish carries the plan's choices;
 //        defaults glm, on and the base's call-concurrency row kept as it is (or none); --role-rotation off publishes the rotation row disabled: the preview's rollback;
@@ -41,8 +41,8 @@
 //       (--panel-scoring only with --operation plan; publish carries the plan's choice; default: the base's panelScoringPolicy row
 //        kept as it is, or none, which is one panel call per argument and model; per-path scores a path debate's round in one call
 //        per grading model; per-argument publishes the row back to one call per argument: the way back, no code change)
-//       (--engine-version only with --operation plan; publish carries the plan's choice; default: the base's engine row kept as it is,
-//        or none (engine 1); --engine-version off publishes the row disabled, the rollback. The row needs the length row beside it)
+//       (--engine-version only with --operation plan; publish carries the plan's choice; default: the base's engine row kept as it is;
+//        no off word: the kit refuses a version without the engine row in force (engine-row-required). The row needs the length row beside it)
 //       (--line-up and --answer-seats only with --operation plan; publish carries the plan's choices (side-by-side spec §13
 //        addition D23): --line-up names a root-owned 0644 JSON file in the artifacts folder holding the plan member that
 //        check-thinking-levels.ts --print-line-up prints ({"lineUp":{…}}) or the bare line-up; default: the base's
@@ -563,7 +563,7 @@ async function nativePlanCommand(options, { layout, deps }) {
   if (lengthText !== undefined && operation !== 'plan') refuse('ARGUMENTS_REFUSED', ['--length-guidance']);
   let lengthValue;
   if (lengthText !== undefined) try { lengthValue = strictJson(Buffer.from(lengthText, 'utf8')); } catch { refuse('ARGUMENTS_REFUSED', ['--length-guidance']); }
-  // The engine row (owner E5: engine 2 goes on with R22): for a new `plan` only, the word off or one JSON object (validateEngineVersionChoice below).
+  // The engine row (owner E5: engine 2 goes on with R22): for a new `plan` only, one JSON object (validateEngineVersionChoice below refuses the word off).
   const engineText = options['--engine-version'];
   if (engineText !== undefined && operation !== 'plan') refuse('ARGUMENTS_REFUSED', ['--engine-version']);
   let engineValue;
@@ -692,7 +692,7 @@ async function nativePlanCommand(options, { layout, deps }) {
   const questionLanguage = operation === 'plan' ? languageChoice : operation === 'publish' ? from.value.questionLanguage : undefined;
   // The same for the length-guidance policy (LG-C): the policy object the plan's operator gave.
   const lengthGuidance = operation === 'plan' ? lengthChoice : operation === 'publish' ? from.value.lengthGuidance : undefined;
-  // The same for the engine row (owner E5): the word off or the policy object the plan's operator gave.
+  // The same for the engine row (owner E5): the policy object the plan's operator gave.
   const engineVersion = operation === 'plan' ? engineChoice : operation === 'publish' ? from.value.engineVersion : undefined;
   // The same for the line-up and the answer seats (addition D23): the values the plan's operator gave.
   const lineUp = operation === 'plan' ? lineUpChoice : operation === 'publish' ? from.value.lineUp : undefined;
