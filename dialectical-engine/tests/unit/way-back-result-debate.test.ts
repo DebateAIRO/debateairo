@@ -1,7 +1,7 @@
 // tests/unit/way-back-result-debate.test.ts (final review C1, C-I1, B-I1).
 // THE WAY BACK for the intent-first release: after its upload the owner must still be able to switch the site back to the release before
-// (fca75cd4f), and that release then reads, strictly, what a result debate stored here. Its shapes are in
-// tests/fixtures/way-back-fca75cd4f/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
+// (18864f597), and that release then reads, strictly, what a result debate stored here. Its shapes are in
+// tests/fixtures/way-back-18864f597/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
 // release (computed there from its own contract), so a later change to one fails here. What this release stores for a result debate runs
 // through them: the private report's content (the result is kept beside it), what the owner's Answer and the run read take a path's
 // answer so far from (0160's row, without what the path settles: tests/integration/path-results-repository.test.ts reads the row itself).
@@ -12,21 +12,21 @@ import { z } from "zod";
 import {
   AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
   InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathTextSchema, PointOfViewVerdictSchema,
-  ScrutinySchema, TrustWordSchema, type DebateResult
+  PurposeLinesSchema, ScrutinySchema, TrustWordSchema, type DebateResult
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
 import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
-import * as wayBack from "../fixtures/way-back-fca75cd4f/strict-shapes.js";
+import * as wayBack from "../fixtures/way-back-18864f597/strict-shapes.js";
 
 /** A shape's structure, as zod describes it (as tests/unit/way-back-release-reads-public-copies.test.ts digests it). */
 const digestOf = (schema: z.ZodType): string =>
   createHash("sha256").update(JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any", io: "input" }))).digest("hex").slice(0, 16);
 const valueDigestOf = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
 
-/** Each digest computed at fca75cd4f from its own contract source. */
+/** Each digest computed at fca75cd4f from its own contract source; the same at 18864f597, whose files of these shapes are the same. */
 const SHARED_SHAPES = {
   InvestigationReportAnswerSchema: [InvestigationReportAnswerSchema, "97ead50dc2f6b23f"],
   InvestigationReportStorySchema: [InvestigationReportStorySchema, "590176a756242afc"],
@@ -86,5 +86,20 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stor
     const branches = branchesFixture([branchFixture(1, { outcome: row as never }), branchFixture(2)]);
     expect(wayBack.AnswerBranchesSchema.safeParse(branches).success).toBe(true);
     expect(wayBack.AnswerBranchesSchema.safeParse(branchesFixture([branchFixture(1, { outcome: settled })])).success).toBe(false);
+  });
+});
+
+// Completion round, item 3: dev's four readers of a debate's purpose lines (apps/api/src/purpose-lines.ts readPurposeLinesOf, apps/runner/src/
+// path-rewrite-sources.ts and investigation-close-sources.ts purposeLinesOf, packages/serve/src/index.ts's answer read) each safeParse and,
+// refused, go on with none. Lines holding `result`, `brief` or `harm` are refused there whole (its schema is strict): dropped, never a fault.
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: a debate's purpose lines`, () => {
+  it("lines without the new members are read as they are; with result, brief or harm, the release before refuses them whole", () => {
+    const plain = { answers: [{ question: "What is it for?", answer: "A Sunday bake" }], matters: "Taste" };
+    expect(wayBack.PurposeLinesSchema.safeParse(PurposeLinesSchema.parse(plain)).success).toBe(true);
+    const thing = { answers: [{ question: "What do you want to get?", answer: "A recipe", result: true, brief: "A full panettone recipe" }] };
+    expect(PurposeLinesSchema.safeParse(thing).success).toBe(true);
+    expect(wayBack.PurposeLinesSchema.safeParse(thing).success).toBe(false);
+    expect(wayBack.PurposeLinesSchema.safeParse({ ...plain, harm: true }).success).toBe(false);
+    expect(PurposeLinesSchema.safeParse({ ...plain, harm: true }).success).toBe(true);
   });
 });

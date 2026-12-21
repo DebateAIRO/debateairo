@@ -14,7 +14,7 @@ import {
   PATH_RESULT_CARRIERS, PostgresPathResultsRepository, configureContentEncryption, contentCipherFor, createPool, decryptLeasedContentForRun,
   encryptAttestedContentForRun, migrate, prepareLeasedContentEncryptionForRun, reportResultPartOf, settledPartOf, withRunContentLease, type Pool
 } from "@debateai/db";
-import * as wayBack from "../fixtures/way-back-fca75cd4f/strict-shapes.js";
+import * as wayBack from "../fixtures/way-back-18864f597/strict-shapes.js";
 import { provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import {
   createEncryptedStoryRun, createLegacyStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner
@@ -388,7 +388,7 @@ describe("the result a debate hands over, sealed once per run (0275)", () => {
 
 /*
  * Final review C1 (the way back): what a result debate's path settles, and the result a private report was told of, are kept in 0275's
- * parts, never in 0160's answer so far (which the release before, fca75cd4f, reads with its strict schema). This release reads them back.
+ * parts, never in 0160's answer so far (which the release before, 18864f597, reads with its strict schema). This release reads them back.
  */
 describe("the way back: a result debate's parts (0275's core.path_result_part)", () => {
   const SETTLED = "Flour: 500 g\nHarbour butter: 180 g";

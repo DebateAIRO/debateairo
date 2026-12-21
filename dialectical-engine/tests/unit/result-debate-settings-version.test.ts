@@ -3,7 +3,7 @@
 // (`resultTesters`, written only for this release) builds results. Under any other, an ask whose person asked for a thing is admitted as
 // today: the ask's start (`startOfAsk`), a readmission (`planReadmission`), the shape and its estimate (`resolveDebateShapeV2`,
 // `expectedPlanOf`), the list writers' wording, and the runner (`resultDebateOfRun`, read back from the receipt) all agree, and the receipt
-// is byte for byte the one the release before (fca75cd4f) mints, parsing under its own strict schema. Made-up data only.
+// is byte for byte the one the release before (18864f597) mints, parsing under its own strict schema. Made-up data only.
 import { describe, expect, it } from "vitest";
 import { evaluateAskAdmission, type PlannedAskAdmission, type RunCreationSettings } from "@debateai/api";
 import type { AskRequest, PurposeLines } from "@debateai/contract";
@@ -20,7 +20,7 @@ import { expectedQuestionOf } from "../../apps/api/src/ask-room.js";
 import { planReadmission } from "../../apps/api/src/readmission.js";
 import { startOfAsk } from "../../apps/api/src/start-paths-at-ask.js";
 import { resultDebateOfRun } from "../../apps/runner/src/result-debate.js";
-import * as wayBack from "../fixtures/way-back-fca75cd4f/strict-shapes.js";
+import * as wayBack from "../fixtures/way-back-18864f597/strict-shapes.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
@@ -111,6 +111,10 @@ describe("final review B-I1: a result debate only under a settings version that 
     // Free: the build and the check's repair, no tester.
     expect(fresh.basis.shape).toMatchObject({ result_testers: 0, result_sites: 2 });
     expect(await runnerOf(fresh.basis, THING)).toBe(true);
+    // Completion round, item 3 (a), written down, not changed: the release before does not take this receipt for a path debate's (its
+    // formula and its two members), so after a way back its run read shows a finished result debate without its paths and carry-on. Its
+    // strict parser also refuses it: its author sites hold the result's, which that release's rule (map + nodes + path outcomes) has not.
+    expect(wayBack.isShapeReceiptV2(fresh.basis)).toBe(false);
     // No thing asked under this version: today's receipt, and no result debate.
     const plain = await admitted(NEW_VERSION, undefined);
     expect(plain.basis.formula_version).toBe(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);

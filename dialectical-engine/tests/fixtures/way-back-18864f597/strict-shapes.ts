@@ -1,9 +1,11 @@
-// tests/fixtures/way-back-fca75cd4f/strict-shapes.ts
+// tests/fixtures/way-back-18864f597/strict-shapes.ts
 // THE WAY BACK for the intent-first release (final review C1, C-I1, B-I1): the strict shapes of the release it replaces, dev at
-// fca75cd4f, for every row a result debate writes that this release must leave readable to it. Each shape is copied with
-// `git show fca75cd4f:./<path>` from the file named above it, its body unchanged; only its imports point at the packages, for the shapes
+// 18864f597, for every row a result debate writes that this release must leave readable to it. Each shape is copied with
+// `git show 18864f597:./<path>` from the file named above it, its body unchanged; only its imports point at the packages, for the shapes
 // it shares with this release unchanged, each of which tests/unit/way-back-result-debate.test.ts pins to its digest. Made-up data only.
-// Update this file, and the pins, when the release that must stay a way back changes.
+// Update this file, and the pins, when the release that must stay a way back changes. Completion round: the release being replaced is
+// dev at 18864f597 (origin/dev), not fca75cd4f; every file copied here is the same at both (`git diff fca75cd4f 18864f597` touches none
+// of them, and none of the pinned shapes), so only the name changed.
 import { z } from "zod";
 import {
   AnswerLengthSchema, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
@@ -14,7 +16,7 @@ import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP
 import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
 import { DIG_MODEL_LIMITS } from "@debateai/contract";
 
-export const WAY_BACK_RELEASE = "fca75cd4f";
+export const WAY_BACK_RELEASE = "18864f597";
 
 /* ---------------------------------------------------------------- packages/contract/src/path-outcome.ts */
 
@@ -152,3 +154,21 @@ export const debateShapeReceiptV2Schema = z.object({
 export function isShapeReceiptV2(basis: Readonly<Record<string, unknown>>): boolean {
   return basis.formula_version === DEBATE_SHAPE_V2_FORMULA_VERSION && debateShapeReceiptV2Schema.safeParse(basis.shape).success;
 }
+
+/* ---------------------------------------------------------------- packages/contract/src/web.ts (a debate's purpose lines, completion round) */
+// Its limits are its own numbers: purposeLineMaxChars 500, clarifyQuestionsMax 3, anglesMax 5 (WEB_CONTRACT_LIMITS at 18864f597).
+
+const PurposeLineSchema = z.string().trim().min(1).max(500);
+export const PurposeAnswerSchema = z.object({ question: PurposeLineSchema, answer: PurposeLineSchema, cares: z.literal(true).optional(),
+  assumed: z.literal(true).optional() }).strict()
+  .refine((answer) => answer.assumed !== true || answer.cares !== true, { message: "an assumed answer is not a stated goal", path: ["cares"] });
+export const PurposeLinesSchema = z.object({
+  place: PurposeLineSchema.optional(),
+  time: PurposeLineSchema.optional(),
+  purpose: PurposeLineSchema.optional(),
+  answers: z.array(PurposeAnswerSchema).min(1).max(3 + 2).optional(),
+  matters: PurposeLineSchema.optional(),
+  angles: z.array(PurposeLineSchema).min(1).max(5).optional()
+}).strict().refine((lines) => lines.place !== undefined || lines.time !== undefined || lines.purpose !== undefined
+  || lines.answers !== undefined || lines.matters !== undefined || lines.angles !== undefined,
+{ message: "at least one line" });
