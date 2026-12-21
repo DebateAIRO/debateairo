@@ -21,7 +21,7 @@ import { PostgresStartPathsStore } from "@debateai/db";
 import { PREVIEW_UNFINISHED_RUNS_SQL, assertPreviewBudgetAdmits, previewUnfinishedRunFrom, type PreviewBudgetGateSettings } from
   "../../apps/api/src/preview-budget-estimate.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
-import { readRunTotals } from "@debateai/serve";
+import { readRunTotals, readRunTotalsRows } from "@debateai/serve";
 import {
   computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues
@@ -200,6 +200,90 @@ describe("the one-company door, on the database", () => {
     const gate: PreviewBudgetGateSettings = Object.freeze({ remaining: { deepinfra: async () => up, anthropic: async () => up }, ...terms,
       askProbeModelIds: [], readUnfinishedRuns: async () => held, termsForVersion: async () => terms });
     await expect(assertPreviewBudgetAdmits(gate, { basis: await receiptOf(severalRun), panel: preview([DS17, GLM]) })).resolves.toBeUndefined();
+  });
+});
+
+// The owner's rule for later digs ("drop the notes"), on the owner's own reads: a first debate on one company is shown as one company
+// until a dig of several companies in its tree (any depth) has served an answer; a dig's own read keeps its own receipt's fact. The tree
+// (identity.investigation, as the asks route's join writes it) and a served answer (serve.answer, as the runner seals it) are seeded.
+describe("later digs: the first debate's one-company fact drops once a several-company dig has served", () => {
+  const who = () => owner();
+  const asSuperuser = (sql: string, values: readonly unknown[]) => fixture.database.pool.query(sql, [...values]);
+  const digOf = (parentRunId: string, extra: Partial<AskRequest> = {}) =>
+    ask({ parent: { parent_run_id: parentRunId, places: ["w"], mode: "quick" }, ...extra } as Partial<AskRequest>);
+  async function treeOf(root: string, digs: readonly (readonly [string, string])[]): Promise<void> {
+    const investigation = randomUUID();
+    await asSuperuser("INSERT INTO identity.investigation (investigation_id, owner_ref, root_run_id, state) VALUES ($1, $2, $3, 'open')",
+      [investigation, fixture.ownerRef, root]);
+    await asSuperuser("INSERT INTO identity.investigation_member (run_id, investigation_id, owner_ref, parent_run_id, places, mode) VALUES ($1, $2, $3, NULL, '{}', NULL)",
+      [root, investigation, fixture.ownerRef]);
+    for (const [run, parent] of digs) {
+      await asSuperuser("INSERT INTO identity.investigation_member (run_id, investigation_id, owner_ref, parent_run_id, places, mode) VALUES ($1, $2, $3, $4, '{}', 'quick')",
+        [run, investigation, fixture.ownerRef, parent]);
+    }
+  }
+  /** An answer served for `runId`, sealed under its key, as the runner's own sealing writes one (the shape tests/integration/delete-takes-the-digs-0247 seeds). */
+  async function served(runId: string): Promise<void> {
+    const answerId = randomUUID(), workId = randomUUID(), bundleId = randomUUID();
+    const cipher = await fixture.cipher.prepareRun(runId);
+    try {
+      await asSuperuser(`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq)
+        VALUES ($1,$2,'seed','[]'::jsonb,$3,'READY',ledger.allocate_sequence())`, [workId, runId, randomUUID()]);
+      const bundle = cipher.encrypt("serve.fact_bundle", bundleId, { facts: [], residual_objections: [] });
+      await asSuperuser(`INSERT INTO serve.fact_bundle (fact_bundle_id,run_id,facts,residual_objections,content_hash,version,content_ciphertext,content_attestation)
+        VALUES ($1,$2,'[]'::jsonb,'[]'::jsonb,'seed',1,$3::jsonb,$4)`,
+        [bundleId, runId, JSON.stringify(bundle), cipher.attestEnvelope("serve.fact_bundle", bundleId, "content_ciphertext", bundle)]);
+      const sealed = cipher.encrypt("serve.answer", `${answerId}:1`, { answer_form: {}, condition_marks: [] });
+      await asSuperuser(`INSERT INTO serve.answer (answer_id,answer_version,run_id,work_item_id,terminal,serve_state,
+        verdict_state,answer_form,condition_marks,fact_bundle_id,sealed_at_seq,content_ciphertext,content_attestation)
+        VALUES ($1,1,$2,$3,'SERVED','COMPOSED','CONTESTED','{"ciphertext":true,"v":1}'::jsonb,'[]'::jsonb,$4,ledger.allocate_sequence(),$5::jsonb,$6)`,
+        [answerId, runId, workId, bundleId, JSON.stringify(sealed), cipher.attestEnvelope("serve.answer", `${answerId}:1`, "content_ciphertext", sealed)]);
+    } finally {
+      cipher.close();
+    }
+  }
+  const shown = async (runId: string) => (await applicationWith(SEVERAL).readRun(runId, who().session, who().ownership))?.one_company === true;
+  const totalsSay = async (runId: string) => (await readRunTotalsRows(fixture.database.pool, runId)).oneCompany === true;
+
+  it("a one-company dig served, a several-company dig running: still one company; once the several-company dig serves: not, and never again", async () => {
+    const { session, principal } = who();
+    const root = (await applicationWith(ONE_COMPANY).submit(ask({ one_company_notice: true }), session, principal)).run_ref;
+    const sameCompany = (await applicationWith(ONE_COMPANY).submit(digOf(root, { one_company_notice: true }), session, principal)).run_ref;
+    const otherCompanies = (await applicationWith(SEVERAL).submit(digOf(root), session, principal)).run_ref;
+    expect(await shown(root)).toBe(true);
+    await treeOf(root, [[sameCompany, root], [otherCompanies, root]]);
+    await served(sameCompany);
+    expect(await shown(root)).toBe(true);
+    expect(await totalsSay(root)).toBe(true);
+    await served(otherCompanies);
+    expect(await shown(root)).toBe(false);
+    expect(await totalsSay(root)).toBe(false);
+    // Each dig's own read keeps its own receipt's fact.
+    expect(await shown(sameCompany)).toBe(true);
+    expect(await shown(otherCompanies)).toBe(false);
+  });
+
+  it("nested: a several-company dig served two levels down drops the first debate's fact; the one-company dig above it keeps its own", async () => {
+    const { session, principal } = who();
+    const root = (await applicationWith(ONE_COMPANY).submit(ask({ one_company_notice: true }), session, principal)).run_ref;
+    const middle = (await applicationWith(ONE_COMPANY).submit(digOf(root, { one_company_notice: true }), session, principal)).run_ref;
+    const deep = (await applicationWith(SEVERAL).submit(digOf(middle), session, principal)).run_ref;
+    await treeOf(root, [[middle, root], [deep, middle]]);
+    await served(middle);
+    expect(await shown(root)).toBe(true);
+    await served(deep);
+    expect(await shown(root)).toBe(false);
+    expect(await shown(middle)).toBe(true);
+  });
+
+  it("a several-company first debate is never shown as one company, whatever its digs", async () => {
+    const { session, principal } = who();
+    const root = (await applicationWith(SEVERAL).submit(ask(), session, principal)).run_ref;
+    const sameCompany = (await applicationWith(ONE_COMPANY).submit(digOf(root, { one_company_notice: true }), session, principal)).run_ref;
+    await treeOf(root, [[sameCompany, root]]);
+    await served(sameCompany);
+    expect(await shown(root)).toBe(false);
+    expect(await shown(sameCompany)).toBe(true);
   });
 });
 

@@ -1,3 +1,4 @@
+import { readRunReceiptOneCompany } from "./web-researched.js";
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
@@ -71,9 +72,19 @@ export type PublicPathCopy = Readonly<{
    * before. Absent: checked, or a copy written before the mark.
    */
   not_checked?: true;
+  /**
+   * The dig this copy came from ran on the AIs of one company (its own receipt's `one_company` member, read when the copy is written). The
+   * page reads a copy member by member, so a release that does not know it reads the copy as before. Absent: a dig of several companies,
+   * or a copy written before the mark (no one-company debate existed then).
+   */
+  one_company?: true;
 }>;
-/** A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). */
-export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string }>;
+/**
+ * A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before);
+ * `one_company`, the dig that wrote it ran on one company (as on a path's copy).
+ */
+export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string;
+  one_company?: true }>;
 
 /** 0250: a copy's marks of the texts its owner's version changed, each kept only when it reads as the contract's. */
 function editedOfCopy(value: Readonly<Record<string, unknown>>): Readonly<{ edited?: readonly PublicDigTextEdit[] }> {
@@ -176,7 +187,11 @@ export function publicDebateOfStoredCopy(stored: unknown, author: string | null)
 export type AddedPageUpdate = Readonly<{ update: Omit<PublicPageUpdateRead, "content">; value: unknown }>;
 
 /** The page as it reads now: the first snapshot, then each copy in order, each with its corrections. A copy that does not open is left out, whatever it was. */
-export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<{
+export function mergedPublicDebate(firstSnapshot: PublicDebate, input: MergedPublicPageInput): PublicDebate {
+  return mergedPublicPage(firstSnapshot, input).debate;
+}
+
+type MergedPublicPageInput = Readonly<{
   updates: readonly PublicPageUpdateRead[]; reports: readonly PublicReportCopyRead[]; overlay?: PublicReviewOverlay; open: (envelope: CryptoEnvelope) => unknown;
   /** Rows read after the page's own copies, as they are (no correction names them). Absent: the page alone, as every public read is. */
   added?: readonly AddedPageUpdate[];
@@ -188,7 +203,15 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
    * (`story_not_checked`, `answer_not_checked`), which the page and its PDF then say; a row without them says nothing of them.
    */
   reportOutcomes?: readonly PublicReportOutcomeRead[];
-}>): PublicDebate {
+}>;
+
+/**
+ * The page as it reads now (`mergedPublicDebate`), and whether it shows a copy of a dig that ran on several companies
+ * (`severalCompanyDigShown`: a shown copy without the `one_company` mark). A first debate on one company is shown as one company only
+ * while it shows none (the owner's rule for later digs, "drop the notes": ./publications.ts).
+ */
+export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPublicPageInput): Readonly<{ debate: PublicDebate; severalCompanyDigShown: boolean }> {
+  let severalCompanyDigShown = false;
   const opened = (input.overlay?.corrections ?? []).map((correction) => {
     const text = input.open(correction.content);
     if (!isRecord(text) || typeof text.text !== "string") throw new Error("PUBLIC_REVIEW_CORRECTION_UNREAD");
@@ -217,9 +240,11 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     if (update.kind === "MAIN_ANSWER") {
       const moved = movedOf(opened);
       const parsed = PublicDebateSchema.shape.main_answer_update.safeParse({ updated_at: new Date(update.recorded_at).toISOString(),
-        segments: Array.isArray(opened.segments) ? opened.segments.map((text) => ({ text })) : [], ...(moved === undefined ? {} : { moved }) });
+        segments: Array.isArray(opened.segments) ? opened.segments.map((text) => ({ text })) : [], ...(moved === undefined ? {} : { moved }),
+        ...(opened.one_company === true ? { one_company: true } : {}) });
       if (parsed.success && parsed.data !== undefined) {
         main = parsed.data;
+        if (opened.one_company !== true) severalCompanyDigShown = true;
         mainCounts = { seq: update.update_seq, counts: pageCountsIn(opened) };
         shownAt.push(Date.parse(update.recorded_at));
       }
@@ -239,9 +264,12 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
       // 0250: which of its texts are not the AIs' word for word.
       ...(opened.own_rewrite === true ? editedOfCopy(opened) : {}),
       // 0260: a dig's own rewrite served with no check, as its copy says.
-      ...(opened.own_rewrite === true && opened.not_checked === true ? { not_checked: true } : {}) });
+      ...(opened.own_rewrite === true && opened.not_checked === true ? { not_checked: true } : {}),
+      // The dig ran on one company, as its copy says.
+      ...(opened.one_company === true ? { one_company: true } : {}) });
     if (parsed.success) {
       contributions.push(parsed.data);
+      if (opened.one_company !== true) severalCompanyDigShown = true;
       contributionCounts.push({ seq: update.update_seq, counts: pageCountsIn(opened) });
       shownAt.push(Date.parse(update.recorded_at));
       if (adds) addedRefs.add(update.position_ref);
@@ -281,7 +309,7 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   const reportAsked = newestReport === null ? Number.NaN : Date.parse(newestReport.requested_at);
   const reportOlder = shownAt.some((at) => at > reportAsked);
   const results = publicDigResultsOf(snapshot, contributions);
-  return PublicDebateSchema.parse({ ...snapshot,
+  return { severalCompanyDigShown, debate: PublicDebateSchema.parse({ ...snapshot,
     ...(input.overlay?.changed === true ? { changed_after_review: true } : {}),
     ...results,
     // The author's name is the account's, never a correction's: a copy stored with a name in it may carry a correction on that name.
@@ -290,7 +318,7 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     ...(main === null ? {} : { main_answer_update: main }),
     ...(reports.length === 0 ? {} : { reports }),
     ...(calls === undefined ? {} : { calls }),
-    ...(reportOlder ? { report_older: true } : {}) });
+    ...(reportOlder ? { report_older: true } : {}) }) };
 }
 
 /**
@@ -1076,7 +1104,17 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
           if (!tooOld(owed.recorded_at, giveUp)) continue;
         }
       }
-      const copy = counts === null ? content : { ...content, ...pageCountsCopyOf(counts) };
+      // Whether the dig this copy comes from ran on one company, from its own receipt, kept with the copy: the page's later-dig rule
+      // reads it (a first debate's one-company notes drop once a several-company dig is on it). A read that fails waits for the next pass.
+      let oneCompany: boolean;
+      try {
+        oneCompany = await readRunReceiptOneCompany(deps.pool, owed.dig_run_id);
+      } catch (error) {
+        log("PUBLIC_PAGE_ONE_COMPANY_UNREAD", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
+        continue;
+      }
+      const counted = counts === null ? content : { ...content, ...pageCountsCopyOf(counts) };
+      const copy = oneCompany ? { ...counted, one_company: true as const } : counted;
       const sealed = await deps.withPublicationKey(owed.publication_ref, (cipher) => cipher.encrypt(copy));
       if (sealed === null) continue;
       const stored = await deps.contributions.recordPageUpdate({ updateId: owed.source_id, publicationRef: owed.publication_ref, kind: owed.kind, positionRef: owed.position_ref, digRunId: owed.dig_run_id, content: sealed });

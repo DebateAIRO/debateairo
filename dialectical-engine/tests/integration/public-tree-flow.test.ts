@@ -36,6 +36,7 @@ import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
+import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
 import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
 import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
@@ -345,7 +346,9 @@ const versionsOf = async (sql: string, params: readonly unknown[]): Promise<numb
   (await database.pool.query<{ settings_version: string | null }>(sql, [...params])).rows.map((row) => Number(row.settings_version));
 function application(): PostgresPublicationApplication {
   const hasher = { hash: () => "sha256:0" } as never;
-  return new PostgresPublicationApplication(new PostgresPublicationRepository(api, hasher), publicationCipher, undefined, undefined, undefined, undefined, null, {
+  // The published run's one-company fact, read as main.ts wires it (the API's receipt read; this login stands for it here).
+  const releases = { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: (runId: string) => readRunReceiptOneCompany(api, runId) };
+  return new PostgresPublicationApplication(new PostgresPublicationRepository(api, hasher), publicationCipher, undefined, undefined, undefined, undefined, releases, {
     readUpdates: (ref) => new PostgresPublicDebateRunnerRepository(api).readPageUpdates(ref),
     readReports: (ref) => new PostgresPublicPageRepository(api).readReports(ref),
     readReportOutcomes: (ref) => new PostgresPublicPageRepository(api).readReportOutcomes(ref),
@@ -601,6 +604,23 @@ describe("a stranger's dig on a public debate", () => {
     expect(levels.every((version) => version === PIECE_VERSION)).toBe(true);
     expect(await versionsOf("SELECT settings_version FROM identity.main_answer_update WHERE trigger_run_id=$1", [run])).toEqual([PIECE_VERSION]);
     expect(JSON.stringify(shown)).not.toContain("settings_version");
+  });
+
+  // The owner's rule for later digs ("drop the notes"), end to end on the page: a first debate whose own receipt says one company is shown as
+  // one company until a dig of several companies is on its page; then the fact drops, and the dig's contribution carries no fact of its own.
+  it("a one-company debate's page says so until a several-company dig lands on it; then it does not, and never says it of that dig", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    await seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [debate.root]]]);
+    expect(await page(debate.ref)).toMatchObject({ one_company: true });
+    const world = vendors();
+    await dig(dan, debate, world);
+    await settleAll(world);
+    const shown = await page(debate.ref);
+    expect(shown.contributions).toHaveLength(1);
+    expect(shown).not.toHaveProperty("one_company");
+    expect(shown.contributions![0]).not.toHaveProperty("one_company");
+    expect(shown.main_answer_update).not.toHaveProperty("one_company");
   });
 
   it("0260: a dig's own rewrite whose checker could never be asked is served marked; the one check still reads it, and the page shows it with the line", async () => {

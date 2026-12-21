@@ -1212,7 +1212,12 @@ export const MainAnswerVersionSchema = z.object({
    * gave back, and the card it took (`place`, "w", "o:<n>" or a left-out path's id; null when not read).
    */
   dig_result: z.object({ place: z.string().trim().min(1).max(160).nullable(), result: DigResultSchema, basis: DigResultFields.basis,
-    settled: DigResultFields.settled, still_open: DigResultFields.still_open }).strict().optional()
+    settled: DigResultFields.settled, still_open: DigResultFields.still_open }).strict().optional(),
+  /**
+   * This version was written and checked by the AIs of one company: the dig whose change made it ran on one company (its own receipt's
+   * `one_company` member, read at each read). Last and optional: absent on every other version, and on an answer read before it.
+   */
+  one_company: z.literal(true).optional()
 }).strict();
 export type MainAnswerVersion = z.infer<typeof MainAnswerVersionSchema>;
 
@@ -1637,7 +1642,10 @@ export const PublicContributionSchema = z.object({
   // What the dig gave back, on a dig's own rewrite whose copy carries them (./dig-result.ts): the result word code decided, what it
   // settled and the narrower point it left open, an open point under this path that can be dug in turn. Absent: a copy written before
   // them, or a climb's row.
-  ...DigResultFields
+  ...DigResultFields,
+  // The dig this came from ran on the AIs of one company (its own receipt's `one_company` member, kept with its copy), so its texts were
+  // written and checked within that company. Absent: a dig of several companies, or a copy written before it.
+  one_company: z.literal(true).optional()
 }).strict();
 export type PublicContribution = z.infer<typeof PublicContributionSchema>;
 
@@ -1693,7 +1701,12 @@ export const PublicMainAnswerSchema = z.object({
   updated_at: z.iso.datetime(),
   segments: z.array(MainAnswerSegmentSchema).min(1).max(2),
   /** What moved in the answer because of the dig that wrote this version (answer-update v1); absent on a version written before it. */
-  moved: z.string().trim().min(1).max(DIG_RESULT_LIMITS.movedMaxChars).optional()
+  moved: z.string().trim().min(1).max(DIG_RESULT_LIMITS.movedMaxChars).optional(),
+  /**
+   * This version was written and checked by the AIs of one company: the dig whose change made it ran on one company (its own receipt's
+   * `one_company` member, kept with its copy). Last and optional: absent on every other version, and on a page read before it.
+   */
+  one_company: z.literal(true).optional()
 }).strict();
 export type PublicMainAnswer = z.infer<typeof PublicMainAnswerSchema>;
 

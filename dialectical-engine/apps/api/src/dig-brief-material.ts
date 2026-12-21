@@ -194,12 +194,12 @@ export function briefSourceOfAnswer(answer: Answer, body: StoryBody | null, oneC
 }
 
 /**
- * A person's own debate, read with its one-company fact from its own receipt (`readRunOneCompany`; absent or false: several
- * companies), so a point of a one-company debate is never read as "Sure" in its brief.
+ * A person's own debate, read with its one-company fact as its page shows it (`readRunOneCompanyShown`: a first debate's notes drop once
+ * a several-company dig served; a dig's own receipt; absent or false: several companies), so the brief and the page word its points alike.
  */
-export async function ownBriefSourceOf(reads: Readonly<{ readRunOneCompany?(runId: string): Promise<boolean> }>, runId: string,
+export async function ownBriefSourceOf(reads: Readonly<{ readRunOneCompanyShown?(runId: string): Promise<boolean> }>, runId: string,
   answer: Answer, body: StoryBody | null): Promise<DigBriefSource> {
-  return briefSourceOfAnswer(answer, body, await reads.readRunOneCompany?.(runId) ?? false);
+  return briefSourceOfAnswer(answer, body, await reads.readRunOneCompanyShown?.(runId) ?? false);
 }
 
 /**

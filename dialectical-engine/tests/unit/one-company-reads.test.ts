@@ -72,7 +72,7 @@ describe("the dig brief reads a point by the one-company trust rule", () => {
 
   it("the owner's brief reads the fact from the debate's own receipt (the application's read), by the debate's id", async () => {
     const asked: string[] = [];
-    const reads = (oneCompany: boolean) => ({ readRunOneCompany: async (runId: string) => { asked.push(runId); return oneCompany; } });
+    const reads = (oneCompany: boolean) => ({ readRunOneCompanyShown: async (runId: string) => { asked.push(runId); return oneCompany; } });
     expect((await ownBriefSourceOf(reads(true), RUN, answer, null)).loosePoints).toEqual([{ id: "n1", text: "An agreed point.", stillArgued: true }]);
     expect((await ownBriefSourceOf(reads(false), RUN, answer, null)).loosePoints).toEqual([]);
     expect((await ownBriefSourceOf({}, RUN, answer, null)).loosePoints).toEqual([]);

@@ -20,6 +20,9 @@ import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.j
 import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
+/** The copy's own digs' receipt read (their one-company fact, apps/api private-copy.ts): no receipt here, so each reads as several companies. */
+const NO_RECEIPT_POOL = { query: async () => ({ rows: [] }) } as never;
+
 // Sealing and opening under a run's key are stand-ins: what is sealed is kept as it is, so the copy's own rows reach the page's reader.
 vi.mock("@debateai/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@debateai/db")>();
@@ -122,7 +125,7 @@ function apiOver(setup: Setup = {}) {
     publication_ref: PUBLIC_REF, dig_level: dig.dig_level, state: copy!.state, deleted: false, hidden_by_review: dig.hidden_by_review === true }]));
   const watch = <F extends (...args: never[]) => unknown>(name: string, use: F): F => ((...args: Parameters<F>) => { touched.push(name); return use(...args); }) as F;
   const ports: PrivateCopyPorts = {
-    offered: setup.offered ?? true, pool: {} as never,
+    offered: setup.offered ?? true, pool: NO_RECEIPT_POOL,
     digOfRun: watch("digOfRun", async (runId: string) => digs[runId.toLowerCase()] ?? null),
     copies: {
       reserveDig: watch("reserveDig", async () => ({ outcome: "RESERVED" as const, reservationId: RESERVATION, digLevel: 1 })),

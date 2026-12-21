@@ -116,13 +116,30 @@ export function runTotalsOf(rows: RunTotalsRows): RunTotals {
   });
 }
 
-/** Whether these runs' receipts say one company (their `one_company` member), by run id in lower case; runs not read are not in it. */
-async function readRunsOneCompany(executor: Executor, runIds: readonly string[]): Promise<ReadonlySet<string>> {
-  if (runIds.length === 0) return new Set();
-  const rows = (await executor.query<{ run_id: string }>(
-    "SELECT run_id::text AS run_id FROM core.run WHERE run_id = ANY($1::uuid[]) AND envelope_basis->'one_company' = 'true'::jsonb",
-    [[...runIds]])).rows;
-  return new Set(rows.map((row) => row.run_id.toLowerCase()));
+/**
+ * Of these runs, by run id in lower case: those whose receipts say one company (their `one_company` member), and those admitted on several
+ * companies (no member) that served an answer, which drop a first debate's one-company notes (the owner's rule for later digs); runs not
+ * read are in neither.
+ */
+async function readRunsOneCompany(executor: Executor, runIds: readonly string[]): Promise<Readonly<{
+  member: ReadonlySet<string>; severalServed: ReadonlySet<string> }>> {
+  if (runIds.length === 0) return { member: new Set(), severalServed: new Set() };
+  const rows = (await executor.query<{ run_id: string; member: boolean; served: boolean }>(
+    `SELECT run.run_id::text AS run_id, COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS member,
+            EXISTS (SELECT 1 FROM serve.answer AS answer WHERE answer.run_id = run.run_id) AS served
+       FROM core.run AS run WHERE run.run_id = ANY($1::uuid[])`, [[...runIds]])).rows;
+  return { member: new Set(rows.filter((row) => row.member).map((row) => row.run_id.toLowerCase())),
+    severalServed: new Set(rows.filter((row) => !row.member && row.served).map((row) => row.run_id.toLowerCase())) };
+}
+
+/**
+ * Whether the run counted first is shown as one company (apps/api one-company-tree.ts, the same rule): its own member, and, for a first
+ * debate, no several-company dig counted below it that served.
+ */
+function shownOneCompany(runIds: readonly string[], read: Awaited<ReturnType<typeof readRunsOneCompany>>, firstIsDig: boolean): boolean {
+  const ids = runIds.map((id) => id.toLowerCase());
+  if (ids.length === 0 || !read.member.has(ids[0]!)) return false;
+  return firstIsDig || !ids.slice(1).some((id) => read.severalServed.has(id));
 }
 
 /** The rows of the run asked and the digs below it. The caller has checked that the run is the reader's. */
@@ -131,7 +148,7 @@ export async function readRunTotalsRows(executor: Executor, runId: string): Prom
   const members = investigation?.members ?? [];
   const rows = await readRowsOfRuns(executor, runAndDigsBelow(runId, members));
   const isDig = members.some((member) => member.run_id.toLowerCase() === runId.toLowerCase() && member.parent_run_id !== null);
-  const oneCompany = (await readRunsOneCompany(executor, [runId])).has(runId.toLowerCase());
+  const oneCompany = shownOneCompany(rows.runIds, await readRunsOneCompany(executor, rows.runIds), isDig);
   return Object.freeze({ ...rows, ...(isDig ? { firstIsDig: true } : {}), ...(oneCompany ? { oneCompany: true } : {}) });
 }
 
@@ -265,12 +282,14 @@ export async function readOwnRunListFacts(executor: Executor, ownerRef: string, 
     actorRef: one.actor_ref, maker: one.maker, count: one.count, firstAttempt: one.first_attempt.toLowerCase() })), answer?.taken);
   // Which of the counted runs are one company's debates (their own receipts): only their lines count models. A read that fails counts
   // none, so the list is never lost over it.
-  const oneCompany = await readRunsOneCompany(executor, [...counted.keys()]).catch((): ReadonlySet<string> => new Set());
+  const oneCompany = await readRunsOneCompany(executor, [...new Set([...counted.values()].flat())])
+    .catch(() => ({ member: new Set<string>(), severalServed: new Set<string>() }));
   return new Map(read.runs.map((run): [string, OwnRunListFacts] => {
     const id = run.run_id.toLowerCase();
     const tree = counted.get(id);
     return [id, Object.freeze({
-      ...(tree === undefined ? {} : { totals: runTotalsOf({ ...rowsOfRuns(tree, tries, web, false), ...(oneCompany.has(id) ? { oneCompany: true } : {}) }) }),
+      ...(tree === undefined ? {} : { totals: runTotalsOf({ ...rowsOfRuns(tree, tries, web, false),
+        ...(shownOneCompany(tree, oneCompany, false) ? { oneCompany: true } : {}) }) }),
       dugFrom: run.member ? run.parent_run_id?.toLowerCase() ?? null : undefined,
       pathFirst: run.dig ? run.path_first : null,
       digRoot: run.root_run_id?.toLowerCase() ?? null,

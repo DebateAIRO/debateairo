@@ -45,7 +45,7 @@ import { NO_MAP_VIEWS, answerNodeIds, type MapViewReader } from "./map-views.js"
 import { TypedDomainError } from "@debateai/kernel";
 import type { AuthenticatedSession } from "./sessions.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
-import { mergedPublicDebate, publicDebateOfStoredCopy, storedPublicCopyOf, type AddedPageUpdate, type PublicReviewOverlay } from "./public-tree.js";
+import { mergedPublicPage, publicDebateOfStoredCopy, storedPublicCopyOf, type AddedPageUpdate, type PublicReviewOverlay } from "./public-tree.js";
 import { questionWithPurposeLines } from "./purpose-lines.js";
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import type { SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
@@ -948,10 +948,15 @@ export class PostgresPublicationApplication implements PublicationApplication {
     return snapshot === null ? null : Object.freeze({ runId: snapshot.runId, publishedAt: snapshot.createdAt });
   }
 
-  /** The first snapshot with what contributions and reports added since. A failure to read them serves the snapshot alone. */
+  /**
+   * The first snapshot with what contributions and reports added since, and whether it shows a copy of a several-company dig
+   * (`mergedPublicPage`). A failure to read them serves the snapshot alone (which shows no dig).
+   */
   async #withPage(snapshot: PublicDebate, publicationRef: string, runId: string,
-    view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null = null): Promise<PublicDebate | null> {
-    if (this.publicPage === null) return view === null ? snapshot : null;
+    view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null = null)
+    : Promise<Readonly<{ debate: PublicDebate; severalCompanyDigShown: boolean }> | null> {
+    const alone = { debate: snapshot, severalCompanyDigShown: false };
+    if (this.publicPage === null) return view === null ? alone : null;
     // Decision 33, failing shut: a page whose review cannot be read is not served, because its first snapshot may hold what was corrected.
     let overlay: PublicReviewOverlay | null = { changed: false, corrections: [] };
     try {
@@ -976,15 +981,15 @@ export class PostgresPublicationApplication implements PublicationApplication {
       if (view !== null) {
         // The page as it was at the moment: its changes up to then and the reports recorded by then, with the rows given on top.
         const at = Date.parse(view.asOf.at);
-        return mergedPublicDebate(snapshot, { updates: updates.filter((update) => update.update_seq <= view.asOf.seq),
+        return mergedPublicPage(snapshot, { updates: updates.filter((update) => update.update_seq <= view.asOf.seq),
           reports: reports.filter((report) => Date.parse(report.recorded_at) <= at), overlay, reportOutcomes, added: view.added,
           open: (envelope) => opener.decrypt(envelope) });
       }
-      return mergedPublicDebate(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope) });
+      return mergedPublicPage(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope) });
     } catch (error) {
       console.error(JSON.stringify({ event: "api.publication.page_copies_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
       if (reviewed || view !== null) return null;
-      return snapshot;
+      return alone;
     } finally {
       prepared?.close();
     }
@@ -1351,8 +1356,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
       const publicDebate = publicDebateOfStoredCopy(decrypted, snapshot.authorPseudonym);
       if (publicDebate.success) {
         const page = await this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view);
-        // Only AIs from one company took part: read from the published run's own receipt at each read, never sealed in a copy.
-        return page === null || !(await this.#runOneCompany(snapshot.runId)) ? page : PublicDebateSchema.parse({ ...page, one_company: true });
+        if (page === null) return null;
+        // Only AIs from one company took part, as the page shows it (the owner's rule for later digs, "drop the notes"): the published
+        // run's own receipt, read at each read and never sealed in a copy, while the page shows no copy of a several-company dig.
+        return page.severalCompanyDigShown || !(await this.#runOneCompany(snapshot.runId)) ? page.debate
+          : PublicDebateSchema.parse({ ...page.debate, one_company: true });
       }
       const releaseKey = await this.#runReleaseKey(snapshot.runId);
       if (releaseKey !== null && this.releases !== null && madeByNewerRelease(releaseKey, this.releases.ownReleaseKey)) {

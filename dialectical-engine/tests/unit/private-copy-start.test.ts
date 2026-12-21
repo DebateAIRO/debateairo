@@ -17,6 +17,9 @@ import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/con
 import { PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyPageOf, privateCopyPortsOf, privateCopyRetry, privateCopyRowsOf, type PrivateCopyDig, type PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
+/** The copy's own digs' receipt read (their one-company fact, apps/api private-copy.ts): no receipt here, so each reads as several companies. */
+const NO_RECEIPT_POOL = { query: async () => ({ rows: [] }) } as never;
+
 // Sealing and opening under a run's key are stand-ins: what is sealed is kept as it is, so what each store is handed can be read.
 vi.mock("@debateai/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@debateai/db")>();
@@ -120,7 +123,7 @@ function apiOver(setup: Setup = {}) {
         reopenDig: watch("reopenDig", ports.copies.reopenDig), listOwnCopies: watch("listOwnCopies", ports.copies.listOwnCopies) } };
   };
   const ports: PrivateCopyPorts = {
-    offered: setup.offered ?? true, pool: {} as never,
+    offered: setup.offered ?? true, pool: NO_RECEIPT_POOL,
     digOfRun: async (runId: string) => {
       stored.push(["digOfRun", runId]);
       if (setup.digOfRunFails === true) throw new Error("DOWN");
@@ -622,7 +625,7 @@ describe("a dig under a place the person's own private dig found: private whatev
 
 describe("the join after Start: \"nothing typed\" is never kept for a dig that holds private text", () => {
   const ports = (recordPicks: PrivateCopyPorts["copies"]["recordPicks"], join: Readonly<{ digOrder: number; holdsPrivateText: boolean }>): PrivateCopyPorts => ({
-    offered: true, pool: {} as never, digOfRun: async () => null, isUnderReview: async () => false,
+    offered: true, pool: NO_RECEIPT_POOL, digOfRun: async () => null, isUnderReview: async () => false,
     readPublicDebate: async () => pageWith(), readPublicDebateAsOf: async () => pageWith(),
     copies: { reserveDig: async () => ({ outcome: "RESERVED", reservationId: RESERVATION, digLevel: 1 }),
       joinReserved: async () => ({ outcome: "JOINED", copyId: COPY_ID, digOrder: join.digOrder, digLevel: 1, holdsPrivateText: join.holdsPrivateText }),
@@ -679,7 +682,7 @@ describe("the copy's rows as the page's own copies read", () => {
     answers: [{ update_id: "b0000000-0000-4000-8000-000000000001", run_id: HELD_RUN, answer_seq: 1, based_on_update_id: null, trigger_kind: "PATH_UPDATE",
       trigger_id: "a0000000-0000-4000-8000-000000000002", outcome: "READY", failure_code: null, copy_version: 1, recorded_at: "2026-12-10T12:00:00.000Z",
       content: { sealed: { runId: HELD_RUN, carrier: "held_copy.answer", id: "b0000000-0000-4000-8000-000000000001", content: { segments: ["The copy's answer."] } } } as never }] });
-    const rows = await privateCopyRowsOf({} as never, copy);
+    const rows = await privateCopyRowsOf(NO_RECEIPT_POOL, copy);
     expect(rows.map((row) => [row.update.update_seq, row.update.kind, row.update.update_id])).toEqual([[2, "PATH", "a0000000-0000-4000-8000-000000000002"],
       [3, "MAIN_ANSWER", "b0000000-0000-4000-8000-000000000001"]]);
     expect(rows[0]!.value).toMatchObject({ line: "Climbed line.", own_rewrite: false });
@@ -695,7 +698,7 @@ describe("the copy's rows as the page's own copies read", () => {
     answers: [{ update_id: "b0000000-0000-4000-8000-000000000001", run_id: HELD_RUN, answer_seq: 1, based_on_update_id: null, trigger_kind: "PATH_UPDATE",
       trigger_id: updateId, outcome: "READY", failure_code: null, copy_version: 1, recorded_at: "2026-12-10T12:00:00.000Z",
       content: { sealed: { runId: HELD_RUN, carrier: "held_copy.answer", id: "b0000000-0000-4000-8000-000000000001", content: { segments: ["A."] } } } as never }] });
-    const ports = { pool: {} as never, copies: { readOwnCopy: async () => copy }, readPublicDebateAsOf: async () => pageWith() } as unknown as PrivateCopyPorts;
+    const ports = { pool: NO_RECEIPT_POOL, copies: { readOwnCopy: async () => copy }, readPublicDebateAsOf: async () => pageWith() } as unknown as PrivateCopyPorts;
     const read = await privateCopyDebateOf(ports, OWNER, PUBLIC_REF);
     expect(read).toMatchObject({ kind: "DEBATE", ownRefs: [updateId] });
   });

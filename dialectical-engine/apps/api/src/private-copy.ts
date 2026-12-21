@@ -1,3 +1,4 @@
+import { readRunReceiptOneCompany } from "./web-researched.js";
 import {
   DIG_LEVEL_MAX, OwnPrivateCopySchema, publicAddedPathPlaceOf, PrivateCopyDeleteAnswerSchema, PrivateCopyListSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   PrivateCopyStartRefusedSchema, type DigPick, type OwnPrivateCopy, type PrivateCopyDeleteAnswer, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer,
@@ -339,8 +340,10 @@ export async function privateCopyRowsOf(pool: Pool, copy: OwnHeldCopy): Promise<
     if (own && dig !== undefined && dig.parent_kind === "PUBLIC" && dig.parent_update_id !== null && dig.parent_public_ref === null) continue;
     const onRef = !own || dig === undefined ? null : dig.parent_kind === "PUBLIC" ? dig.parent_public_ref : ownRow.get(dig.parent_run_id) ?? null;
     const at = new Date(entry.recorded_at!).toISOString();
-    const value = pathCopyOf(opened, { ownRewrite: own, writtenAt: at, onRef, positionRef: entry.position_ref });
-    if (value === null) continue;
+    const copied = pathCopyOf(opened, { ownRewrite: own, writtenAt: at, onRef, positionRef: entry.position_ref });
+    if (copied === null) continue;
+    // The person's own dig's fact, from its own receipt, as the page's copies carry it (the later-dig rule reads it).
+    const value = await readRunReceiptOneCompany(pool, entry.run_id) ? { ...copied, one_company: true as const } : copied;
     seq += 1;
     added.push(Object.freeze({ update: Object.freeze({ update_seq: seq, update_id: entry.update_id, kind: "PATH" as const, position_ref: entry.position_ref,
       recorded_at: at, contributed_at: at, contributor: null }), value }));
@@ -349,7 +352,8 @@ export async function privateCopyRowsOf(pool: Pool, copy: OwnHeldCopy): Promise<
   if (answer !== undefined) {
     try {
       const at = new Date(answer.recorded_at).toISOString();
-      const value = publicAnswerCopyOf(await openUnder(pool, answer.run_id, HELD_COPY_ANSWER_CARRIER, answer.update_id, answer.content!), at);
+      const copied = publicAnswerCopyOf(await openUnder(pool, answer.run_id, HELD_COPY_ANSWER_CARRIER, answer.update_id, answer.content!), at);
+      const value = copied !== null && await readRunReceiptOneCompany(pool, answer.run_id) ? { ...copied, one_company: true as const } : copied;
       if (value !== null) {
         added.push(Object.freeze({ update: Object.freeze({ update_seq: seq + 1, update_id: answer.update_id, kind: "MAIN_ANSWER" as const, position_ref: null,
           recorded_at: at, contributed_at: null, contributor: null }), value }));
