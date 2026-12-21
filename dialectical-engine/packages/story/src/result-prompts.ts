@@ -180,7 +180,14 @@ const resultReplyShape = {
 };
 export const ResultBuildReplySchema = z.object(resultReplyShape).strict();
 export type ResultBuildReply = z.infer<typeof ResultBuildReplySchema>;
-export const ResultRepairReplySchema = z.object({ ...resultReplyShape, testing_changed: replyText }).strict();
+/**
+ * The most a repair's reply may say of what testing changed: when two repairs changed the result, the stored text is the first's then
+ * the second's with one space between (decision 11), so two of the longest still fit `testingChangedMaxChars` (2 x 590 + 1 <= 1200).
+ * A schema limit, not wording: the form still says "non-empty string".
+ */
+export const RESULT_REPAIR_TESTING_CHANGED_MAX_CHARS = 590 as const;
+export const ResultRepairReplySchema = z.object({ ...resultReplyShape,
+  testing_changed: z.string().trim().min(1).max(RESULT_REPAIR_TESTING_CHANGED_MAX_CHARS) }).strict();
 export type ResultRepairReply = z.infer<typeof ResultRepairReplySchema>;
 /** A tester's reply: its three texts, each within the size of what testing changed. */
 export const ResultTestReplySchema = z.object({ found: replyText, why: replyText, fix: replyText }).strict();

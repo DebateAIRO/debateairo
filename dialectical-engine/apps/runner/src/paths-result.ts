@@ -1,19 +1,23 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
-import { DEBATE_RESULT_LIMITS, DebateResultSchema, DebateResultSourceSchema, WEB_CONTRACT_LIMITS, type DebateResult, type DebateResultSource } from "@debateai/contract";
+import {
+  DEBATE_RESULT_LIMITS, DebateResultSchema, DebateResultSourceSchema, WEB_CONTRACT_LIMITS, debateResultText, type DebateResult, type DebateResultSource
+} from "@debateai/contract";
 import {
   PostgresWebEvidenceRepository, WEB_EVIDENCE_CARRIERS, decryptLeasedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease,
   type PathResultsStore, type Pool, type WebEvidenceRead
 } from "@debateai/db";
-import { TypedDomainError, cutOnWholeCharacters, replyLanguageCheckFor } from "@debateai/kernel";
+import {
+  QUESTION_LANGUAGE_FIELD, READER_FIELD, TypedDomainError, cutOnWholeCharacters, proseWordCount, replyLanguageCheckFor, type CharactersPerWord
+} from "@debateai/kernel";
 import {
   ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, buildFramedRepairPrompt, decodeModelJson, decodedRepairsOf, parsedWithRepairs, rememberingAcceptedReply,
-  schemaFailureLocator, type ContentClassification, type FramedMaterialField, type ModelReplyFacts, type PromptPacket, type ProviderCallRequest,
-  type ProviderGateway, type RejectedProviderContent, type SentPacketCount, type TokenCounter
+  schemaFailureLocator, type ContentClassification, type FramedMaterialField, type ModelReplyFacts, type PromptContract, type PromptPacket,
+  type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type SentPacketCount, type TokenCounter
 } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
-  RESULT_BUILD_PROMPT_CONTRACT, RESULT_PROSE, ResultBuildReplySchema, reportOrdinaryRefWordsOf, resultCallSiteKey, resultCallSiteRole, resultReplyIssues,
-  type ReportIndex, type ResultBuildReply
+  RESULT_BUILD_PROMPT_CONTRACT, RESULT_PROSE, RESULT_REPAIR_PROMPT_CONTRACT, ResultBuildReplySchema, ResultRepairReplySchema, reportOrdinaryRefWordsOf,
+  resultCallSiteKey, resultCallSiteRole, resultReplyIssues, type ReportIndex, type ResultBuildReply, type ResultRepairReply, type StoryRoleMaker
 } from "@debateai/story";
 import { endsThisCopy } from "./engine-judging.js";
 import { engineContractHash } from "./engine-contracts.js";
@@ -123,6 +127,8 @@ export type ResultMaterial = Readonly<{
   sources: ReadonlyMap<string, ResultSourceRef>;
   /** Decision 7: the texts the amounts check looks a result's amounts up in (`amountSourcesOf`), whatever cut the material is at. */
   amountSources: readonly string[];
+  /** The question's language check over the result's texts a person reads (RESULT_PROSE): the build's, and its repairs'. */
+  languageCheck: (value: unknown) => readonly unknown[];
 }>;
 
 const field = (name: string, content: string): FramedMaterialField => Object.freeze({ name, content });
@@ -232,14 +238,15 @@ export async function pathsResultMaterial(input: Omit<PathsResultInput, "seats" 
     const fields = dossierFieldsWith(dossierInput, built, extra);
     const packet = buildFramedPrompt({ contract: RESULT_BUILD_PROMPT_CONTRACT, material: fields }).packet;
     if (!pathRewriteBodyFits(pathRewriteBodyBytes(packet) + INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES)) continue;
-    return materialOf(built, fields, refs.sources.map((entry) => entry.source), pages?.refs ?? new Map(), extra, pages !== null, cut, amountSources);
+    return materialOf(built, fields, refs.sources.map((entry) => entry.source), pages?.refs ?? new Map(), extra, pages !== null, cut, amountSources,
+      replyLanguageCheckFor(input.question.line, input.question.language, RESULT_PROSE));
   }
   return null;
 }
 
 function materialOf(built: Dossier, fields: readonly FramedMaterialField[], dossierSources: readonly Readonly<{ title: string | null; site: string;
   link: string | null }>[], pageRefs: ReadonlyMap<string, ResultSourceRef>, extra: readonly FramedMaterialField[], pages: boolean, cut: number,
-  amountSources: readonly string[]): ResultMaterial {
+  amountSources: readonly string[], languageCheck: ResultMaterial["languageCheck"]): ResultMaterial {
   const sources = new Map<string, ResultSourceRef>();
   dossierSources.forEach((source, at) => sources.set(`W${String(at + 1)}`, Object.freeze({ title: source.title, site: source.site, link: source.link })));
   for (const [ref, page] of pageRefs) sources.set(ref, page);
@@ -249,17 +256,18 @@ function materialOf(built: Dossier, fields: readonly FramedMaterialField[], doss
     fields,
     index: Object.freeze({ ...index, refs: new Set([...index.refs, ...pageRefs.keys()]), ordinaryRefWords: ordinary }),
     sharedFieldCount: built.material.sharedFieldCount ?? fields.length,
-    pages, cut, sources, amountSources
+    pages, cut, sources, amountSources, languageCheck
   });
 }
 
 /* ----------------------------------------------------------------- the call */
 
-type Decided = Readonly<{ classification: ContentClassification; value: ResultBuildReply | null }>;
+type Decided<R> = Readonly<{ classification: ContentClassification; value: R | null }>;
+type ReplySchema<R> = Readonly<{ safeParse: (value: unknown) => { success: true; data: R } | { success: false; error: { message: string } } }>;
 
-function decide(content: string, reply: ModelReplyFacts | undefined, index: ReportIndex,
-  language: (value: unknown) => readonly unknown[]): Decided {
-  const read = (value: unknown) => ResultBuildReplySchema.safeParse(value);
+function decide<R extends ResultBuildReply | ResultRepairReply = ResultBuildReply>(content: string, reply: ModelReplyFacts | undefined, index: ReportIndex,
+  language: (value: unknown) => readonly unknown[], schema: ReplySchema<R> = ResultBuildReplySchema as unknown as ReplySchema<R>): Decided<R> {
+  const read = (value: unknown) => schema.safeParse(value);
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
     const candidate = read(value);
     return candidate.success && resultReplyIssues(candidate.data, index).length === 0;
@@ -276,21 +284,29 @@ function decide(content: string, reply: ModelReplyFacts | undefined, index: Repo
 /** The one build request, framed under `randomBytes` (a fresh fence when the material holds the seeded one, as the report's calls). */
 export function pathsResultRequest(input: Readonly<{ runId: string; providerRef: string; material: ResultMaterial;
   randomBytes: (size: number) => Buffer; classifyContent: (content: string, reply?: ModelReplyFacts) => ContentClassification }>): ProviderCallRequest {
+  return resultRequest({ ...input, contract: RESULT_BUILD_PROMPT_CONTRACT, fields: input.material.fields, callSiteKey: resultCallSiteKey("BUILD") });
+}
+
+/** One result call's request (the build's or a repair's): its contract over `fields`, at `callSiteKey`, by `providerRef`. */
+function resultRequest(input: Readonly<{ runId: string; providerRef: string; material: ResultMaterial; contract: PromptContract;
+  fields: readonly FramedMaterialField[]; callSiteKey: string; randomBytes: (size: number) => Buffer;
+  classifyContent: (content: string, reply?: ModelReplyFacts) => ContentClassification }>): ProviderCallRequest {
   const framed = (() => {
     try {
-      return buildFramedPrompt({ contract: RESULT_BUILD_PROMPT_CONTRACT, material: input.material.fields, randomBytes: input.randomBytes });
+      return buildFramedPrompt({ contract: input.contract, material: input.fields, randomBytes: input.randomBytes });
     } catch (error) {
       if (!(error instanceof TypedDomainError) || (error.code !== "PROMPT_FENCE_UNAVAILABLE" && error.code !== "PROMPT_CANARY_UNAVAILABLE")) throw error;
-      return buildFramedPrompt({ contract: RESULT_BUILD_PROMPT_CONTRACT, material: input.material.fields });
+      return buildFramedPrompt({ contract: input.contract, material: input.fields });
     }
   })();
-  const callSiteKey = resultCallSiteKey("BUILD");
+  const callSiteKey = input.callSiteKey;
   const bound = INVESTIGATION_REPORT_POLICY.answerBound;
   return Object.freeze({
     runId: input.runId,
     subjectItemId: PATHS_RESULT_SUBJECT,
     callSiteKey,
-    role: resultCallSiteRole(callSiteKey)!,
+    // A repair at a key that is not the result's own (after a dig, part 3a's Task 6) writes the result too.
+    role: resultCallSiteRole(callSiteKey) ?? "SYNTHESIZER",
     lane: "served" as const,
     preferredResponseFormat: "json_object" as const,
     bound: { maxAttempts: bound.maxAttempts, tokenCeiling: bound.tokenCeiling, deadlineMs: bound.deadlineMs },
@@ -390,7 +406,7 @@ export async function runPathsResult(input: PathsResultInput): Promise<Readonly<
       log(PATHS_RESULT_TOO_LARGE, { paths: input.paths.length });
       return null;
     }
-    const language = replyLanguageCheckFor(input.question.line, input.question.language, RESULT_PROSE);
+    const language = material.languageCheck;
     const reading = rememberingAcceptedReply((content, reply) => decide(content, reply, material.index, language).classification);
     const request = pathsResultRequest({ runId: input.runId, providerRef: input.seats.writer.providerRef, material,
       randomBytes: closingRandomBytes(cryptoRandomBytes(32)), classifyContent: reading.classifyContent });
@@ -419,6 +435,114 @@ export async function runPathsResult(input: PathsResultInput): Promise<Readonly<
   } catch (error) {
     if (endsCopy(error)) throw error;
     log(PATHS_RESULT_FAILED, { reason: error instanceof TypedDomainError ? error.code : "CALL_FAILED" });
+    return null;
+  }
+}
+
+/* ----------------------------------------------------------------- Free's words, what testing changed, the repair (Task 5) */
+
+/** Decision 8: the fewest words Free's main answer is asked for beside a result. */
+export const RESULT_FREE_ANSWER_WORDS_FLOOR = 60 as const;
+
+/**
+ * Decision 8: on Free, the main answer beside a result is asked for the receipt's words less the result's own (the person reads both),
+ * never fewer than RESULT_FREE_ANSWER_WORDS_FLOOR. A paid plan, or no result: the words as given.
+ */
+export function answerWordsWithResult(input: Readonly<{ free: boolean; answerWords: number; result: DebateResult | null;
+  charactersPerWord?: CharactersPerWord }>): number {
+  if (!input.free || input.result === null) return input.answerWords;
+  const text = debateResultText(input.result);
+  const words = input.charactersPerWord === undefined ? proseWordCount(text) : proseWordCount(text, input.charactersPerWord);
+  return Math.max(RESULT_FREE_ANSWER_WORDS_FLOOR, input.answerWords - words);
+}
+
+/**
+ * Decision 11: what testing changed, as stored: a repair's sentence; after an earlier repair that changed the result too, the earlier's
+ * then this one's, one space between (each reply holds at most RESULT_REPAIR_TESTING_CHANGED_MAX_CHARS, so the two fit the result's limit).
+ */
+export function joinTestingChanged(earlier: string | null, added: string): string {
+  return earlier === null ? added : `${earlier} ${added}`;
+}
+
+/** One objection a repair answers: what was found, why and the fix (a check's objection gives the first alone). */
+export type ResultFinding = Readonly<{ found: string; why: string | null; fix: string | null }>;
+
+export const PATHS_RESULT_REPAIRED = "PATHS_RESULT_REPAIRED" as const;
+export const PATHS_RESULT_REPAIR_FAILED = "PATHS_RESULT_REPAIR_FAILED" as const;
+
+/** The fields every step's material ends with (the reader's, then the locked language's): a repair's own fields go before them. */
+const CLOSING_FIELDS: ReadonlySet<string> = new Set([READER_FIELD, QUESTION_LANGUAGE_FIELD]);
+
+/** The build's material, then the result as the build's reply wrote it (its parts and its two lists) and the findings, then the closing fields. */
+function repairFieldsOf(fields: readonly FramedMaterialField[], result: DebateResult, findings: readonly ResultFinding[]): readonly FramedMaterialField[] {
+  let at = fields.length;
+  while (at > 0 && CLOSING_FIELDS.has(fields[at - 1]!.name)) at -= 1;
+  return Object.freeze([...fields.slice(0, at),
+    field("result", JSON.stringify({ parts: result.parts, not_argued: result.not_argued, still_argued: result.still_argued })),
+    field("findings", JSON.stringify(findings.map((finding) => ({ found: finding.found, why: finding.why, fix: finding.fix })))),
+    ...fields.slice(at)]);
+}
+
+/**
+ * Plan decisions 4 and 11: THE RESULT IS REPAIRED, by one call: the builder (`builder`, called through `send`) at `callSiteKey`, contract
+ * result.repair.v1 (wording K), over the build's own material, then `result` (the result as the build's reply wrote it) and `findings`.
+ * Its reply is read as the build's is (ResultRepairReplySchema, resultReplyIssues, the question's language), and the repaired result keeps
+ * the earlier one's pages (`builds_on`) and harm; what testing changed is joined after the earlier's (`joinTestingChanged`); the amounts'
+ * list is left to the store point, which computes it last. Null on any failure (a refusal, a provider failure, a result its row would
+ * refuse): the result stays as it was. A stop that ends this copy leaves as it came (`endsCopy`; absent: the engine's and the month wall's).
+ */
+export async function repairPathsResult(input: Readonly<{
+  runId: string;
+  callSiteKey: string;
+  send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
+  material: ResultMaterial;
+  result: DebateResult;
+  findings: readonly ResultFinding[];
+  builder: StoryRoleMaker;
+  log: PathsResultInput["log"];
+  endsCopy?: (error: unknown) => boolean;
+}>): Promise<DebateResult | null> {
+  const log: PathsResultInput["log"] = (event, detail) => {
+    try {
+      input.log(event, { runId: input.runId, callSiteKey: input.callSiteKey, ...detail });
+    } catch {
+      // A failing log sink never costs the run its result.
+    }
+  };
+  const endsCopy = input.endsCopy ?? ((error: unknown) => endsThisCopy(error) || isMonthPausedStop(error));
+  try {
+    const { material } = input;
+    const read = (content: string, reply: ModelReplyFacts | undefined) =>
+      decide(content, reply, material.index, material.languageCheck, ResultRepairReplySchema as unknown as ReplySchema<ResultRepairReply>);
+    const reading = rememberingAcceptedReply((content, reply) => read(content, reply).classification);
+    const request = resultRequest({ runId: input.runId, providerRef: input.builder.providerRef, material, contract: RESULT_REPAIR_PROMPT_CONTRACT,
+      fields: repairFieldsOf(material.fields, input.result, input.findings), callSiteKey: input.callSiteKey,
+      randomBytes: closingRandomBytes(cryptoRandomBytes(32)), classifyContent: reading.classifyContent });
+    const answered = await input.send(input.builder, request);
+    const decided = read(answered.content, reading.acceptedAs(answered.content).reply);
+    if (decided.value === null) {
+      log(PATHS_RESULT_REPAIR_FAILED, { reason: decided.classification.parseStatus });
+      return null;
+    }
+    const parsed = DebateResultSchema.safeParse({
+      parts: decided.value.parts, still_argued: decided.value.still_argued, not_argued: decided.value.not_argued,
+      testing_changed: joinTestingChanged(input.result.testing_changed, decided.value.testing_changed), unargued_amount_lines: [],
+      builds_on: input.result.builds_on, harm: input.result.harm
+    });
+    if (!parsed.success) {
+      log(PATHS_RESULT_REPAIR_FAILED, { reason: "RESULT_INVALID" });
+      return null;
+    }
+    // A repaired result its row would refuse once sealed never replaces the one that fits.
+    if (!pathResultFitsRow(parsed.data)) {
+      log(PATHS_RESULT_TOO_LARGE, { parts: parsed.data.parts.length });
+      return null;
+    }
+    log(PATHS_RESULT_REPAIRED, { parts: parsed.data.parts.length });
+    return Object.freeze(parsed.data);
+  } catch (error) {
+    if (endsCopy(error)) throw error;
+    log(PATHS_RESULT_REPAIR_FAILED, { reason: error instanceof TypedDomainError ? error.code : "CALL_FAILED" });
     return null;
   }
 }

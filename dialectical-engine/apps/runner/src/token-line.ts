@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND, ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, createAnthropicTokenCounter, type PromptContract, type PromptPacket, type TokenCounter } from "@debateai/providers";
 import {
-  REPORT_STORY_V4_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS, STORY_PATHS_V7_PROMPT_CONTRACT, storyPathsBodyBytes,
-  storyPathsMaterial, type ReportAnswerDraft, type ReportCallMaterial
+  ANSWER_RESULT_FIELD, REPORT_STORY_V4_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS, STORY_PATHS_RESULT_PROMPT_CONTRACT,
+  STORY_PATHS_V7_PROMPT_CONTRACT, storyPathsBodyBytes, storyPathsMaterial, type ReportAnswerDraft, type ReportCallMaterial
 } from "@debateai/story";
 import {
   INVESTIGATION_REPORT_ASK_ROOM_BYTES, INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES, buildInvestigationDossier, type DossierBuilt, type DossierInput
@@ -61,9 +61,15 @@ function countedPacket(contract: PromptContract, material: Parameters<typeof bui
 type Log = (event: string, detail: Record<string, unknown>) => void;
 const PLACEHOLDER: ReportAnswerDraft = Object.freeze({ segments: [Object.freeze({ text: "-", rests_on: [] })] });
 
-/** Whether this material's largest call, with `room` bytes more to come, is over the line by the real count; a failed count: no. */
+/**
+ * Whether this material's largest call, with `room` bytes more to come, is over the line by the real count; a failed count: no. Part 3a:
+ * the result the answer's writer and its check read is counted with it, as the byte fit measures it (`storyFirstBytes`).
+ */
 async function reportOver(material: ReportCallMaterial, room: number, tokenCount: TokenCounter): Promise<boolean> {
-  const packet = countedPacket(REPORT_STORY_V4_PROMPT_CONTRACT, material.storyWriterOf(PLACEHOLDER));
+  const result = material.answerWriter.filter((entry) => entry.name === ANSWER_RESULT_FIELD);
+  const story = material.storyWriterOf(PLACEHOLDER);
+  const shared = material.sharedFieldCount ?? 0;
+  const packet = countedPacket(REPORT_STORY_V4_PROMPT_CONTRACT, result.length === 0 ? story : [...story.slice(0, shared), ...result, ...story.slice(shared)]);
   if (packet === null || !looksClose(pathRewriteBodyBytes(packet) + room)) return false;
   const real = await tokenCount({ packet, ...(material.sharedFieldCount === undefined ? {} : { sharedFirstFieldCount: material.sharedFieldCount }) });
   return real !== null && real + roomTokens(room) >= ANTHROPIC_TOKEN_COUNT.line;
@@ -112,8 +118,10 @@ export async function fitStoryPathsToTokenLine(input: Parameters<typeof storyPat
   let built = storyPathsMaterial(input);
   if (tokenCount === undefined) return built;
   const room = STORY_PATHS_LIMITS.roundTwoRoomBytes;
+  // Part 3a: a story told of the result asks its own variant (story.paths.result.v1), so its packet is the one counted.
+  const contract = input.result === undefined ? STORY_PATHS_V7_PROMPT_CONTRACT : STORY_PATHS_RESULT_PROMPT_CONTRACT;
   while (built.ladderStep < STORY_PATHS_LADDER.length) {
-    const packet = countedPacket(STORY_PATHS_V7_PROMPT_CONTRACT, built.fields);
+    const packet = countedPacket(contract, built.fields);
     if (packet === null || !looksClose(storyPathsBodyBytes(packet) + room)) return built;
     const real = await tokenCount({ packet, sharedFirstFieldCount: built.sharedFieldCount });
     if (real === null || real + roomTokens(room) < ANTHROPIC_TOKEN_COUNT.line) return built;

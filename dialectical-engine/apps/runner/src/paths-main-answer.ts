@@ -1,5 +1,5 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
-import type { PathOutcome, PurposeLines } from "@debateai/contract";
+import { debateResultText, type DebateResult, type PathOutcome, type PurposeLines } from "@debateai/contract";
 import { TypedDomainError, replyLanguageCheckFor, type PathId } from "@debateai/kernel";
 import type { ProviderGateway, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
@@ -92,6 +92,12 @@ export type PathsMainAnswerInput = Readonly<{
    */
   writerBackups?: StoryCheckerBackups;
   log: (event: string, detail: Record<string, unknown>) => void;
+  /**
+   * Intent first, part 3a (plan decisions 4 and 9): the result the person asked for, shown above the answer. The writer and its check
+   * read its text (`debateResultText`) and ask the variants told of it; a check that names the part "result" hands its problem back
+   * (`resultObjection`). Absent: today's main answer, byte for byte.
+   */
+  result?: DebateResult;
 }>;
 
 export const PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE = "PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE" as const;
@@ -130,15 +136,19 @@ function dossierPathOf(path: PathsDossierPath): DossierPath {
   });
 }
 
-/** A path run's dossier input: the paths as the first debate's, in the person's order; no first-debate answer, no digs, no earlier report. */
+/**
+ * A path run's dossier input: the paths as the first debate's, in the person's order; no first-debate answer, no digs, no earlier report.
+ * Part 3a: with a result, its text (`debateResultText`), which the answer's writer and its check read; absent: none.
+ */
 export function pathsDossierInput(input: Readonly<{ runId: string; question: PathRewriteQuestion; paths: readonly PathsDossierPath[];
-  answerWords: number }>): DossierInput {
+  answerWords: number; result?: DebateResult }>): DossierInput {
   return Object.freeze({
     question: input.question,
     first: Object.freeze({ runId: input.runId, answer: null, paths: Object.freeze(input.paths.map(dossierPathOf)) }),
     digs: Object.freeze([]),
     earlier: null,
-    answerWords: input.answerWords
+    answerWords: input.answerWords,
+    ...(input.result === undefined ? {} : { result: debateResultText(input.result) })
   });
 }
 
@@ -214,12 +224,15 @@ const NO_MATERIAL: ReportCallMaterial = Object.freeze({
 function tooLarge(): OverallAnswerWritten {
   const outcome = Object.freeze({ outcome: "FAILED" as const, failureCode: PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE,
     cause: PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE, rounds: Object.freeze([]) });
-  return Object.freeze({ outcome, rounds: outcome.rounds, backup: null, material: NO_MATERIAL, askArtifactRef: null });
+  return Object.freeze({ outcome, rounds: outcome.rounds, backup: null, material: NO_MATERIAL, askArtifactRef: null, resultObjection: null });
 }
 
-/** The main answer: its material, the writer's and the checker's rounds, and its segments (none when it FAILED). */
+/**
+ * The main answer: its material, the writer's and the checker's rounds, its segments (none when it FAILED), and the problem of a check
+ * that named the part "result" (null when none did, and always with no result).
+ */
 export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<Readonly<{ written: OverallAnswerWritten;
-  segments: readonly ComposedSegment[] }>> {
+  segments: readonly ComposedSegment[]; resultObjection: string | null }>> {
   const log: PathsMainAnswerInput["log"] = (event, detail) => {
     try {
       input.log(event, { runId: input.runId, ...detail });
@@ -227,11 +240,12 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
       // A failing log sink never costs the run its answer.
     }
   };
-  const dossierInput = pathsDossierInput({ runId: input.runId, question: input.question, paths: input.paths, answerWords: input.answerWords });
+  const dossierInput = pathsDossierInput({ runId: input.runId, question: input.question, paths: input.paths, answerWords: input.answerWords,
+    ...(input.result === undefined ? {} : { result: input.result }) });
   const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, log);
   if (built.kind === "TOO_LARGE") {
     log(PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE, { bodyBytes: built.bodyBytes });
-    return Object.freeze({ written: tooLarge(), segments: Object.freeze([]) });
+    return Object.freeze({ written: tooLarge(), segments: Object.freeze([]), resultObjection: null });
   }
   const writer: StoryRoleMaker = Object.freeze({ provider: input.gateway, providerRef: input.seats.writer.providerRef });
   const checker: StoryRoleMaker = Object.freeze({ provider: input.gateway, providerRef: input.seats.checker.providerRef });
@@ -251,6 +265,8 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     // answer's other backups: the price shown before Start counts them.
     ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups, checkerBackupLimit: ANSWER_BACKUPS_PER_SITE }),
     material: built.material,
+    // Part 3a: the writer and its check are told of the result above the answer (wordings L and N).
+    ...(input.result === undefined ? {} : { result: true as const }),
     // The first debate's answer calls are the writer and the checker on the served lane: the answer's own money, never walled.
     send: (maker, request) => maker.provider.call(Object.freeze({ ...request, lane: "served" as const })),
     guard: investigationReportGuard,
@@ -263,7 +279,9 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
   const outcome = written.outcome;
   if (outcome.outcome === "FAILED") {
     log("PATHS_MAIN_ANSWER_FAILED", { failureCode: outcome.failureCode, cause: outcome.cause, rounds: written.rounds.length });
-    return Object.freeze({ written, segments: Object.freeze([]) });
+    return Object.freeze({ written, segments: Object.freeze([]), resultObjection: written.resultObjection });
   }
-  return Object.freeze({ written, segments: pathsComposedSegments(outcome.body, refToNodeOf(dossierInput, input.paths)) });
+  if (written.resultObjection !== null) log("PATHS_MAIN_ANSWER_RESULT_OBJECTED", { rounds: written.rounds.length });
+  return Object.freeze({ written, segments: pathsComposedSegments(outcome.body, refToNodeOf(dossierInput, input.paths)),
+    resultObjection: written.resultObjection });
 }
