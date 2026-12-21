@@ -228,6 +228,7 @@ import {
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 // Intent first, part 3a: a result debate's result, built once from what the paths settled and stored once.
 import { PATHS_RESULT_SUBJECT, pageLinkReaderOf, runPathsResult } from "./paths-result.js";
+import { unarguedAmountLines } from "./result-amounts.js";
 import { purposeLinesHarm, resultBriefOf, type DebateResult } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
@@ -12987,6 +12988,8 @@ export class WalkingSkeletonRunner {
          */
         let pathsResult: DebateResult | null = null;
         let pathsResultBuilt: DebateResult | null = null;
+        /** Decision 7: what the amounts check looks the built result's amounts up in (the build's material's `amountSources`). */
+        let pathsResultSources: readonly string[] = [];
         const resultBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
         if (pathsFinalSeats !== null && resultBrief !== null) {
           try {
@@ -12999,16 +13002,21 @@ export class WalkingSkeletonRunner {
               const built = await runPathsResult({ runId: run.runId, question: pathsQuestion, paths,
                 answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords, brief: resultBrief,
                 harm: purposeLinesHarm(pathsPurposeLines), packs: webPacks, pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
-                seats: pathsFinalSeats, gateway: resultGateway, tokenCount: pathsTokenCount, log: pathsLog, endsCopy });
+                seats: pathsFinalSeats, gateway: resultGateway, tokenCount: pathsTokenCount, log: pathsLog, endsCopy,
+                // Decision 7: the roots' own answers, a source of the amounts check (the material does not carry them).
+                rootStatements: paths.flatMap((path) => { const statement = pathJobPaths.get(path.pathId)?.statement;
+                  return statement === undefined ? [] : [statement]; }) });
               pathsStops.throwIfStopped();
               pathsResult = built?.result ?? null;
               pathsResultBuilt = pathsResult;
+              pathsResultSources = built?.material.amountSources ?? [];
             }
           } catch (error) {
             if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
             pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
             pathsResult = null;
             pathsResultBuilt = null;
+            pathsResultSources = [];
           }
         }
         if (pathsFinalSeats !== null) {
@@ -13045,10 +13053,14 @@ export class WalkingSkeletonRunner {
           }
         }
         // Intent first, part 3a: the end of the result's work. A result this copy built is stored once, through the paths' store (refused
-        // after a stop this copy kept, and when its arguing failed); the first stored stays.
+        // after a stop this copy kept, and when its arguing failed); the first stored stays. Decision 7: the lines whose amounts nobody
+        // argued are listed last, here, on the result as it is stored (so a repair that replaced `pathsResultBuilt` is checked as
+        // repaired); a result read back from its row is never checked again.
         if (pathsResultBuilt !== null) {
           try {
-            const recorded = await pathsStops.store.recordPathResult({ runId: run.runId, result: pathsResultBuilt });
+            const pathsResultStored: DebateResult = Object.freeze({ ...pathsResultBuilt,
+              unargued_amount_lines: unarguedAmountLines(pathsResultBuilt, pathsResultSources) });
+            const recorded = await pathsStops.store.recordPathResult({ runId: run.runId, result: pathsResultStored });
             if (recorded !== "RECORDED") pathsLog("PATHS_RESULT_NOT_RECORDED", { runId: run.runId, outcome: recorded });
           } catch (error) {
             if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;

@@ -48,7 +48,8 @@ import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack } from
  * a text the person reads, no process talk; then the question's language over RESULT_PROSE); a reply that fails is sent back with the
  * follow-up sentence its issue names, the gateway's repair. The result is its parts and its two lists; `builds_on` is null when no page
  * was given (own knowledge), else each page the reply rests on, named as the page names it (no repeats, at most twelve); `harm` is the
- * purpose lines'; `testing_changed` null and `unargued_amount_lines` empty (later steps fill them).
+ * purpose lines'; `testing_changed` null and `unargued_amount_lines` empty (later steps fill them; the amounts' list is computed at the
+ * store point, on the result as it is stored, from the material's `amountSources`: result-amounts.ts).
  *
  * Never throws for a provider, a refusal or a reply that does not parse: no result (null). A stop that ends this copy leaves as it
  * came (`endsCopy`). Logs codes, ids and counts only.
@@ -81,6 +82,8 @@ export type PathsResultInput = Readonly<{
   log: (event: string, detail: Record<string, unknown>) => void;
   /** A stop that ends this copy (rethrown, never read as no result); absent: the engine's and the month wall's. */
   endsCopy?: (error: unknown) => boolean;
+  /** Decision 7: each path's root statement, as the root argued it; a source of the amounts check only (the material does not carry it). */
+  rootStatements?: readonly string[];
 }>;
 
 /** One ref the build may rest on that names a page: a page of a pack (by its id) or a source of the dossier (its link known). */
@@ -97,6 +100,8 @@ export type ResultMaterial = Readonly<{
   cut: number;
   /** Every W-ref the material gives, to what it names. */
   sources: ReadonlyMap<string, ResultSourceRef>;
+  /** Decision 7: the texts the amounts check looks a result's amounts up in (`amountSourcesOf`), whatever cut the material is at. */
+  amountSources: readonly string[];
 }>;
 
 const field = (name: string, content: string): FramedMaterialField => Object.freeze({ name, content });
@@ -110,9 +115,9 @@ function keptPoints(points: readonly PathRewritePoint[], cap: number): readonly 
   return points.filter((point) => chosen.has(lower(point.id)));
 }
 
-/** The pages field and the refs it gives, each page numbered from `firstRef`; null when no path kept a pack. */
+/** The pages field, the refs it gives (each page numbered from `firstRef`) and the extracts it holds; null when no path kept a pack. */
 function pagesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks, pathRefOf: ReadonlyMap<string, string>, firstRef: number)
-  : Readonly<{ json: string; refs: ReadonlyMap<string, ResultSourceRef> }> | null {
+  : Readonly<{ json: string; refs: ReadonlyMap<string, ResultSourceRef>; extracts: readonly string[] }> | null {
   const kept = paths.flatMap((path): Array<readonly [PathsDossierPath, WebPack]> => {
     const pack = packs.packOf(path.pathId);
     return pack === undefined ? [] : [[path, pack] as const];
@@ -121,6 +126,7 @@ function pagesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks, path
   const each = webDigPackBytes(kept.length);
   const refOfPage = new Map<string, string>();
   const refs = new Map<string, ResultSourceRef>();
+  const given: string[] = [];
   const entries = kept.map(([path, pack]) => {
     const shown = webPackShown(pack, each);
     const pageIdOfRank = new Map(pack.pages.map((page) => [page.rank, page.pageId] as const));
@@ -134,11 +140,34 @@ function pagesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks, path
         refs.set(ref, Object.freeze({ pageId, title: page.title, site: page.site, link: null }));
       }
       const extracts = shown.extracts.filter((extract) => extract.page === page.page).map((extract) => extract.quote);
+      given.push(...extracts);
       return [{ ref, title: page.title, site: page.site, date: page.date, ...(extracts.length === 0 ? {} : { extracts }) }];
     });
     return { path: pathRefOf.get(path.pathId) ?? path.pathId, pages };
   });
-  return Object.freeze({ json: JSON.stringify(entries), refs });
+  return Object.freeze({ json: JSON.stringify(entries), refs, extracts: Object.freeze(given) });
+}
+
+/**
+ * Decision 7: what the amounts check looks the result's amounts up in, from the same values the material is built of: the question line
+ * and the person's answers (place, time, purpose, the brief, their own words on a path), every path's settled, line and summary (a path
+ * with no answer so far: its question, as the dossier names it), the root statements, every point, the points' quoted extracts and the
+ * page extracts given to the build. Taken BEFORE the size cuts: whether anyone argued an amount does not depend on what fitted in the
+ * packet, so a point or a page the cut left out still counts.
+ */
+function amountSourcesOf(input: Omit<PathsResultInput, "seats" | "gateway" | "pageLinkOf">): readonly string[] {
+  const question = input.question;
+  const said = (text: string | null | undefined): string[] => (text === null || text === undefined ? [] : [text]);
+  const pages = input.packs === null ? null : pagesOf(input.paths, input.packs, new Map(), 1);
+  return Object.freeze([
+    question.line, ...said(question.place), ...said(question.time), ...said(question.purpose), input.brief,
+    ...input.paths.flatMap((path) => [
+      ...path.ownWords, ...said(path.outcome?.settled), path.outcome?.text?.line ?? path.question, ...said(path.outcome?.text?.summary),
+      ...path.points.map((entry) => entry.text), ...path.sources.map((source) => source.quote)
+    ]),
+    ...(input.rootStatements ?? []),
+    ...(pages?.extracts ?? [])
+  ]);
 }
 
 /** The cuts in order: the paths' points (all, six, none), then whether the pages go. */
@@ -153,6 +182,7 @@ const fieldBytes = (fields: readonly FramedMaterialField[]): number =>
 /** The build's material, at the first cut whose packet fits the line with round two's room; null when none does. */
 export async function pathsResultMaterial(input: Omit<PathsResultInput, "seats" | "gateway" | "pageLinkOf">)
   : Promise<ResultMaterial | null> {
+  const amountSources = amountSourcesOf(input);
   for (let cut = 0; cut < CUTS.length; cut += 1) {
     const { pointCap, pages: withPages } = CUTS[cut]!;
     if (!withPages && input.packs === null) break;
@@ -173,13 +203,14 @@ export async function pathsResultMaterial(input: Omit<PathsResultInput, "seats" 
     const fields = dossierFieldsWith(dossierInput, built, extra);
     const packet = buildFramedPrompt({ contract: RESULT_BUILD_PROMPT_CONTRACT, material: fields }).packet;
     if (!pathRewriteBodyFits(pathRewriteBodyBytes(packet) + INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES)) continue;
-    return materialOf(built, fields, refs.sources.map((entry) => entry.source), pages?.refs ?? new Map(), extra, pages !== null, cut);
+    return materialOf(built, fields, refs.sources.map((entry) => entry.source), pages?.refs ?? new Map(), extra, pages !== null, cut, amountSources);
   }
   return null;
 }
 
 function materialOf(built: Dossier, fields: readonly FramedMaterialField[], dossierSources: readonly Readonly<{ title: string | null; site: string;
-  link: string | null }>[], pageRefs: ReadonlyMap<string, ResultSourceRef>, extra: readonly FramedMaterialField[], pages: boolean, cut: number): ResultMaterial {
+  link: string | null }>[], pageRefs: ReadonlyMap<string, ResultSourceRef>, extra: readonly FramedMaterialField[], pages: boolean, cut: number,
+  amountSources: readonly string[]): ResultMaterial {
   const sources = new Map<string, ResultSourceRef>();
   dossierSources.forEach((source, at) => sources.set(`W${String(at + 1)}`, Object.freeze({ title: source.title, site: source.site, link: source.link })));
   for (const [ref, page] of pageRefs) sources.set(ref, page);
@@ -189,7 +220,7 @@ function materialOf(built: Dossier, fields: readonly FramedMaterialField[], doss
     fields,
     index: Object.freeze({ ...index, refs: new Set([...index.refs, ...pageRefs.keys()]), ordinaryRefWords: ordinary }),
     sharedFieldCount: built.material.sharedFieldCount ?? fields.length,
-    pages, cut, sources
+    pages, cut, sources, amountSources
   });
 }
 
