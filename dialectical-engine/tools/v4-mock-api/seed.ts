@@ -451,6 +451,30 @@ export const RESULT_SCENES = Object.freeze([
 export type ResultScene = (typeof RESULT_SCENES)[number];
 
 /**
+ * Final review A9: the made-up result a NEW question's debate builds on the mock when Start's answers ask for a thing (an answer marked
+ * `result`, as the clarifying call's `#thing` scene assumes one), so "change nothing, get a result" can be seen in the click test. The
+ * same plain plan for every question; Free's written from the AIs' own knowledge, a paid one's from one page (no link). It passes
+ * DebateResultSchema (tests/unit/v4-mock-api.test.ts). Null when no answer asks for a thing: that debate builds none, as on the API.
+ */
+export function askedResultOf(lines: Readonly<{ answers?: readonly Readonly<{ result?: boolean }>[]; harm?: boolean }> | undefined, web: WebCase) {
+  if (!(lines?.answers ?? []).some((answer) => answer.result === true)) return null;
+  return {
+    parts: [{ heading: "Step by step", lines: [
+      "First: say in one sentence what you want to change",
+      "Then: ask the people it touches most what they think",
+      "Next: try the smallest version of it for two weeks",
+      "After that: keep what worked and drop what did not"
+    ] }],
+    still_argued: ["How fast to go after the first try."],
+    not_argued: ["What it would cost."],
+    testing_changed: null,
+    unargued_amount_lines: [] as string[],
+    builds_on: web === "FREE" ? null : [{ title: "Small steps first", site: "plans.example", link: null }],
+    harm: lines?.harm === true
+  };
+}
+
+/**
  * How a result scene's investigation opens (server.ts; Task 3): with its report written at `reportAt`, one finished closing over its answer,
  * CLOSED; with none, OPEN and no closing.
  */

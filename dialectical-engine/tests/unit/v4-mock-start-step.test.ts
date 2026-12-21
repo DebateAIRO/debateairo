@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  AskClarifyResponseSchema, AskRequestSchema, askQuestionMaxBytes, FREE_PUBLIC_NOTICE_REQUIRED, PurposeAnswerSchema, SignedStartMenuSchema, START_PATHS_INVALID,
+  AskClarifyResponseSchema, AskRequestSchema, assumedPurposeAnswersOf, askQuestionMaxBytes, FREE_PUBLIC_NOTICE_REQUIRED, PurposeAnswerSchema, SignedStartMenuSchema, START_PATHS_INVALID,
   START_PATHS_NARROWED, START_PATHS_STALE, StartCheckEventSchema, StartCheckRequestSchema, StartCombineResponseSchema, StartFitResponseSchema,
   StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartStepRoomSchema,
   type AskRequest, type SignedStartList, type SignedStartMenu, type StartCheckEvent, type StartListsEvent, type StartListsRequest
@@ -812,5 +812,37 @@ describe("V4 mock API: server.ts serves the step (Task 80)", () => {
     // The API admits the dig first: a parent it cannot find (404 RUN_NOT_FOUND) and one too deep (409 DIG_TOO_DEEP) answer before it.
     expect(ask.indexOf("RUN_NOT_FOUND")).toBeLessThan(ask.indexOf("startAskPersonalRefusal("));
     expect(ask.indexOf("DIG_TOO_DEEP")).toBeLessThan(ask.indexOf("startAskPersonalRefusal("));
+  });
+});
+
+describe("final review A9: the mock shows what the click test needs to see", () => {
+  it("#thing: the AI assumes the outcome answer that asks for a thing, so changing nothing sends it marked `result` with its brief", () => {
+    const reply = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: `${QUESTION} #thing`, with_outcome: true }).body);
+    if (reply.source !== "AI" || reply.outcome === undefined) throw new Error("an AI reply with the outcome question");
+    const at = reply.outcome.assumed! - 1;
+    expect(reply.outcome.briefs[at]).not.toBeNull();
+    // As the API's assumed answers read (the page sends exactly these when the person changes nothing).
+    expect(assumedPurposeAnswersOf(reply).find((one) => one.question === reply.outcome!.text))
+      .toEqual({ question: reply.outcome.text, answer: reply.outcome.answers[at], assumed: true, result: true, brief: reply.outcome.briefs[at] });
+    // The sentence's part assumes the same answer.
+    expect((reply.restatement?.parts ?? []).find((part) => "about" in part && part.about === "outcome")).toMatchObject({ assumed: at });
+    // Without the scene the AI assumes the judgement answer, as before (no result).
+    const plain = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: QUESTION, with_outcome: true }).body);
+    if (plain.source !== "AI" || plain.outcome === undefined) throw new Error("an AI reply with the outcome question");
+    expect(plain.outcome.briefs[plain.outcome.assumed! - 1]).toBeNull();
+    expect(assumedPurposeAnswersOf(plain).some((one) => one.result === true)).toBe(false);
+  });
+
+  it("#checkdown: the first lists post finds the check unavailable, with no check first and nothing counted; the next press reads the lists", async () => {
+    const line = `${QUESTION} #checkdown`;
+    const body = listsBody(line, await checkOf(line));
+    const first = listEventsOf(await post(LISTS, body, 2_000));
+    expect(first).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
+    expect(mock.startStepCounters().lists).toBe(0);
+    const again = listEventsOf(await post(LISTS, body, 13_000));
+    expect(again[0]!.event).toBe("check");
+    expect(again.some((one) => one.event === "list")).toBe(true);
+    expect(again.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(mock.startStepCounters().lists).toBe(1);
   });
 });

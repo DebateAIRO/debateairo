@@ -8,7 +8,7 @@ import {
   InvestigationReportsSchema, MonthPauseSchema, NodeSchema, PathRewriteSchema, RunProjectionSchema, UsageBorrowSchema, WebOtherPageSchema, WebPathSchema,
   WebSourceSchema
 } from "../../packages/contract/src/index.js";
-import { createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS } from "../../tools/v4-mock-api/seed.js";
+import { askedResultOf, createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS } from "../../tools/v4-mock-api/seed.js";
 import { resultRowOf } from "../../apps/ui/lib/v4/resultModel.js";
 import {
   answerDraftProblems, contractOrDraft, cutQuote, DraftAnswerWebSchema, DraftAskParentSchema, DraftDigSuggestionSchema,
@@ -1200,7 +1200,8 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     const check = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/check.ts"), "utf8");
     const readme = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/README.md"), "utf8");
-    expect(server).toContain("import { createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from \"./seed.js\";");
+    // Final review A9: the import also names askedResultOf (a new question's made-up result).
+    expect(server).toContain("import { askedResultOf, createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from \"./seed.js\";");
     expect(server).toContain("run.answer.result = structuredClone(scene.result);");
     expect(server).toContain("if (scene.language !== null) run.language = Object.freeze({ ...scene.language });");
     expect(server).toContain("for (const scene of RESULT_SCENES) {\n  const opened = resultSceneInvestigation(scene);");
@@ -1242,5 +1243,33 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
       expect(servedReportVersion({ report_version: 2, closed_at: "2026-10-28T09:00:00.000Z", report }, { free: false, arabic: false, result: scene("RECIPE").result }), report)
         .not.toHaveProperty("result");
     }
+  });
+});
+
+describe("final review A9: a new question whose answers ask for a thing builds the mock's made-up result", () => {
+  const RESULT_ANSWER = { question: "What should the answer give you?", answer: "A plan I can follow", assumed: true, result: true,
+    brief: "Every step in order, with who does it and by when." };
+
+  it("the result passes the contract; Free's is written from the AIs' own knowledge; the harm mark rides it; none without a result answer", () => {
+    const paid = askedResultOf({ answers: [RESULT_ANSWER] }, "PAID")!;
+    expect(DebateResultSchema.safeParse(paid).success).toBe(true);
+    expect(paid.builds_on).toHaveLength(1);
+    expect(paid.harm).toBe(false);
+    const free = askedResultOf({ answers: [RESULT_ANSWER], harm: true }, "FREE")!;
+    expect(DebateResultSchema.safeParse(free).success).toBe(true);
+    expect(free.builds_on).toBeNull();
+    expect(free.harm).toBe(true);
+    expect(askedResultOf({ answers: [{ question: "Which region?", answer: "The north." }] }, "PAID")).toBeNull();
+    expect(askedResultOf(undefined, "PAID")).toBeNull();
+    // An answer with the result is what the mock's AI assumes under #thing (start-step.ts), so changing nothing gives a result.
+    const answer = AnswerSchema.parse({ ...seed.answer({ answerId: "aaaab500-0000-4000-8000-0000000000ff", runRef: "b5000000-0000-4000-8000-0000000000ff",
+      question: "Q?", askedAt: "2026-12-21T10:00:00.000Z", servedAt: "2026-12-21T10:10:00.000Z", web: "PAID" }), result: paid });
+    expect(answer.result).toEqual(paid);
+  });
+
+  it("server.ts gives it to a new question only (never a dig), from the answers sent at Start", () => {
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("const askedResult = parent === null && publicParent === undefined ? askedResultOf(ask.purpose_lines, web) : null;");
+    expect(server).toContain("if (askedResult !== null) run.answer.result = askedResult;");
   });
 });
