@@ -79,7 +79,7 @@ import {
 import { WEB_CALL_ALLOWANCES, type WebSearchCostSeam } from "@debateai/budget";
 import { WEB_SITES_LIMITS, webOriginOfPaths, webSearchCapForPaths, webSitesOf, type PlanId, type WebOrigin } from "@debateai/register";
 import { laneSearchPort } from "./call-lane-gateway.js";
-import { askedFirstThenCheapest } from "./cheapest-first.js";
+import { askedFirstThenCheapest, cheapestFirst } from "./cheapest-first.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
 import { isMonthPausedStop } from "./month-pause.js";
@@ -167,6 +167,34 @@ export function webTopReaderCandidates<T extends Readonly<{ model: string; provi
     const member = resumed ?? members.find((candidate) => candidate.model === model);
     return member === undefined ? [] : [member];
   }));
+}
+/**
+ * WHO PLANS AND READS IN ONE RUN'S WEB STEP. A run of several companies: today's three pickers over every member the runner
+ * configures (`webPlannerSeats`, `webReaderOneLadder`, `webTopReaderCandidates`), unchanged. A run admitted on the AIs of ONE company
+ * (`oneCompany`: its own panel members that passed the claim's probe, in panel order; null for every other run): only that company
+ * plans and reads. Its models, one member each, cheapest first (the rule every rescue follows, `cheapestFirst`; Haiku is the cheapest
+ * row, so an Anthropic debate reads with Haiku as today): the first plans and reads as reader 1 (the reading, the pick and the page
+ * choice); the other model, where the panel holds one, is the backup of both, and a backup an earlier copy already asked and got
+ * answered keeps its place (`askedFirstThenCheapest`, as reader 1's backup today). Readers 2 and 3 get no seat and are never asked
+ * (`runWebTopReaders`' "not asked, no seat"): the database allows one reading per company on a page, so another model of the company
+ * could not read a page again, and no AI of another company is asked anything.
+ */
+export function webStepSeatsOf<T extends Readonly<{ model: string; maker: string; providerRef: string }>>(input: Readonly<{
+  members: readonly T[];
+  oneCompany: readonly T[] | null;
+  readerOneAnswered?: readonly string[];
+  topReadersAnswered?: readonly string[];
+}>): Readonly<{ planners: readonly T[]; readersOne: readonly T[]; topReaders: readonly T[] }> {
+  if (input.oneCompany === null) {
+    return Object.freeze({ planners: webPlannerSeats(input.members), readersOne: webReaderOneLadder(input.members, input.readerOneAnswered ?? []),
+      topReaders: webTopReaderCandidates(input.members, input.topReadersAnswered ?? []) });
+  }
+  const company = input.oneCompany.filter((member, index, all) => all.findIndex((other) => other.model === member.model) === index);
+  return Object.freeze({
+    planners: Object.freeze(cheapestFirst(company, (member) => member.model).slice(0, 2)),
+    readersOne: Object.freeze(askedFirstThenCheapest(company, (member) => member.providerRef, (member) => member.model, input.readerOneAnswered ?? []).slice(0, 2)),
+    topReaders: Object.freeze([])
+  });
 }
 /** The most extracts one pack names (0132's `extract_labels` limit). */
 export const WEB_PACK_EXTRACTS_MAX = 64 as const;
@@ -279,6 +307,11 @@ export type WebStepInput = Readonly<{
   siteLanguage: Readonly<{ code: string; name: string }>;
   paths: readonly WebStepPath[];
   members: readonly WebStepMember[];
+  /**
+   * A run admitted on the AIs of one company: its own panel members that passed the claim's probe, in panel order; only they plan and
+   * read (`webStepSeatsOf`). Absent or null: every other run, today's seats over `members`.
+   */
+  oneCompanyMembers?: readonly WebStepMember[] | null;
   /** `engineContractHash()`, the seal that covers the web contracts. */
   contractHash: string;
   /** Decision 12: names a step's members to the run's replay book before they are asked (run-replay.ts). */
@@ -537,6 +570,11 @@ type StepPlan = Readonly<{
 const stopperOf = (input: WebStepInput) => (error: unknown): boolean => isMonthPausedStop(error) || input.abandon?.(error) === true;
 
 /** The step's paths, in order: a path debate's chosen paths (Task 48), else the map's. */
+/** One run's web seats, from its input (`webStepSeatsOf`). */
+const seatsOfStep = (input: WebStepInput) => webStepSeatsOf({ members: input.members, oneCompany: input.oneCompanyMembers ?? null,
+  ...(input.readerOneAnswered === undefined ? {} : { readerOneAnswered: input.readerOneAnswered }),
+  ...(input.topReadersAnswered === undefined ? {} : { topReadersAnswered: input.topReadersAnswered }) });
+
 const stepPathRefsOf = (input: Readonly<{ paths: readonly WebStepPath[]; pathsMode?: WebStepPathsMode | null }>): readonly string[] =>
   input.pathsMode === undefined || input.pathsMode === null ? input.paths.map((path) => path.pathRef)
     : input.pathsMode.paths.map((path) => path.pathRef);
@@ -549,7 +587,7 @@ async function planFirstDebate(input: WebStepInput, keepRoom: Readonly<{ keepRoo
     subjectItemId: input.subjectItemId, question: input.question, questionLanguage: input.questionLanguage,
     placeCountry: input.placeCountry, asOf: input.asOf,
     paths: input.paths.map((path) => ({ pathId: path.pathRef, answer: path.answer, forPoints: path.forPoints, againstPoints: path.againstPoints })),
-    seats: webPlannerSeats(input.members), contractHash: input.contractHash, bound: input.bound, ...keepRoom,
+    seats: seatsOfStep(input).planners, contractHash: input.contractHash, bound: input.bound, ...keepRoom,
     abandon: stopperOf(input), ...(input.stopsHere === undefined ? {} : { stopsHere: input.stopsHere })
   });
   const statuses = webPlanPathStatuses(plan, pathRefs);
@@ -580,7 +618,7 @@ async function planDig(input: WebStepInput, dig: WebStepDig, keepRoom: Readonly<
     planId: input.planId ?? "FREE", webSwitchedOn: input.webSwitchedOn, mode: input.mode, runId: input.runId,
     subjectItemId: input.subjectItemId, question: input.question, questionLanguage: input.questionLanguage,
     placeCountry: input.placeCountry, asOf: input.asOf, picks: dig.picks, alreadyInvestigated: dig.alreadyInvestigated,
-    seats: webPlannerSeats(input.members), contractHash: input.contractHash, bound: input.bound,
+    seats: seatsOfStep(input).planners, contractHash: input.contractHash, bound: input.bound,
     ...keepRoom, abandon: stopperOf(input), ...(input.stopsHere === undefined ? {} : { stopsHere: input.stopsHere })
   });
   if (plan.kind !== "PLANNED") {
@@ -618,7 +656,7 @@ async function planPaths(input: WebStepInput, paths: WebStepPathsMode, keepRoom:
     planId: input.planId ?? "FREE", webSwitchedOn: input.webSwitchedOn, mode: input.mode, runId: input.runId,
     subjectItemId: input.subjectItemId, question: questionWithPurposeLines(input.question, paths.purposeLines, { answersSaid: true }),
     questionLanguage: input.questionLanguage, placeCountry: input.placeCountry, asOf: input.asOf, paths: paths.paths,
-    alreadyInvestigated: paths.alreadyInvestigated, cap: paths.cap, seats: webPlannerSeats(input.members), contractHash: input.contractHash,
+    alreadyInvestigated: paths.alreadyInvestigated, cap: paths.cap, seats: seatsOfStep(input).planners, contractHash: input.contractHash,
     bound: input.bound, ...keepRoom, abandon: stopperOf(input), ...(input.stopsHere === undefined ? {} : { stopsHere: input.stopsHere })
   });
   if (plan.kind !== "PLANNED") {
@@ -734,8 +772,7 @@ export async function runWebStep(input: WebStepInput): Promise<WebStepResult> {
     }
     if (stored === null) return unsearched("WEB_EVIDENCE_NOT_LIVE");
     const evidence = stored;
-    const readersOne = webReaderOneLadder(input.members, input.readerOneAnswered ?? []);
-    const topMembers = webTopReaderCandidates(input.members, input.topReadersAnswered ?? []);
+    const { readersOne, topReaders: topMembers } = seatsOfStep(input);
     // The same words from two picks are one search: the first to ask sends it, the other is handed its answer (R22).
     const oneSearch = new Map<string, Promise<OneSearchAnswer>>();
     const settled = await Promise.allSettled(plan.groups.map((group) =>

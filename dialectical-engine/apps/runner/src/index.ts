@@ -7158,6 +7158,13 @@ export class WalkingSkeletonRunner {
      * work item gets the same order; a pin written in panel order (before the opener rotated) changes nothing.
      */
     const panelModelIds = new Map(run.discoveredPanel.map((member) => [member.provider_ref, member.model_id] as const));
+    /**
+     * A one-company debate's web members: its panel members that passed the claim's probe, in panel order (each through this debate's
+     * lane and sit-out book, as `configuredMakers` holds them), with their models. Null on every other run: today's web seats.
+     */
+    const webOneCompanyMembers = !oneCompany ? null : configuredMakers.map((maker) => Object.freeze({ provider: maker.provider,
+      providerRef: maker.providerRef, maker: maker.maker,
+      model: callSubjects?.subjectOf(maker.providerRef).model ?? panelModelIds.get(maker.providerRef) ?? maker.providerRef }));
     const seatBook: RunSeatBook = assignedSeats?.book ?? buildLegacyRunSeatBook(rotationPin === null
       ? configuredMakers
       : pinnedPositionOrder(configuredMakers, (maker) => panelModelIds.get(maker.providerRef), rotationPin.eligibleModelIds));
@@ -8490,6 +8497,8 @@ export class WalkingSkeletonRunner {
           answer: answer.statement, forPoints: pointsOf(answer.forKeyPointIds), againstPoints: pointsOf(answer.againstKeyPointIds) })),
         members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,
           providerRef: maker.providerRef, maker: maker.maker, model: callSubjects?.subjectOf(maker.providerRef).model ?? maker.providerRef })),
+        // A one-company debate's web part is planned and read by its own panel's members only (web-step.ts `webStepSeatsOf`).
+        oneCompanyMembers: webOneCompanyMembers,
         contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,
         keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES), abandon: keepAliveStop, stopsHere: (error) => expansionPhaseStop(error) !== null,
         // Task 91k: reader 1's reserve is the run's own receipt's (a debate started before the rise keeps its 7 a pack).
@@ -8639,6 +8648,8 @@ export class WalkingSkeletonRunner {
         }),
         members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,
           providerRef: maker.providerRef, maker: maker.maker, model: callSubjects?.subjectOf(maker.providerRef).model ?? maker.providerRef })),
+        // A one-company debate's web part is planned and read by its own panel's members only (web-step.ts `webStepSeatsOf`).
+        oneCompanyMembers: webOneCompanyMembers,
         contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,
         keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES), abandon: keepAliveStop,
         stopsHere: (error) => expansionPhaseStop(error) !== null,
