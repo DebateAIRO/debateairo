@@ -73,7 +73,10 @@ import {
   readSynthesisRoleControls, webReceiptAnySchema, webSitesOfReceipt, type DebateShapeCeilingInput, type DebateShapeV2Input,
   type DebateShapeV2SiteCounts, type EngineSettings, type WebSites
 } from "@debateai/register";
-import { WEB_CALL_ALLOWANCES, WEB_SEARCH_REQUEST_MICROS, receiptRefusesStructureRepair, webCallTokens, type ProviderTargetPrice, type WebRolePrices } from "@debateai/budget";
+import {
+  WEB_CALL_ALLOWANCES, WEB_SEARCH_REQUEST_MICROS, receiptIsOneCompany, receiptRefusesStructureRepair, webCallTokens, type ProviderTargetPrice,
+  type WebRolePrices
+} from "@debateai/budget";
 import type { Pool, PoolClient } from "pg";
 import {
   admittedEngineOf, admittedLengthOf, admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis, mapLengthAllowanceTokens
@@ -738,10 +741,19 @@ function debateSitesByRole(basis: Readonly<Record<string, unknown>>): Readonly<{
  * N·min(g, J+E) grading calls, a share of min(1, g/(J+E)); seat rotation by a per-site hash can put them on every node,
  * so this is the true worst case for every row value the parser allows (graders 1..5, extras 0..4, so J+E ≥ 1).
  * It assumes each route holds at most one judge seat per node.
+ * A one-company debate (`oneCompany`, read from its receipt's member) has no grader and no close-call extra at all, since no
+ * company grades its own AI's work: its share is 0 (and its receipt bills no grading site). Without the member, 0 seats is
+ * refused as before; with it, any grader seat is refused too, since the receipt parser never lets the two go together.
  */
-export function previewShapedGradingShare(input: Readonly<{ gateMembers: number; graders: number; closeCallExtraGraders: number }>):
-  Readonly<{ numerator: bigint; denominator: bigint }> {
+export function previewShapedGradingShare(input: Readonly<{ gateMembers: number; graders: number; closeCallExtraGraders: number;
+  oneCompany?: boolean }>): Readonly<{ numerator: bigint; denominator: bigint }> {
   const seats = input.graders + input.closeCallExtraGraders;
+  if (input.oneCompany === true) {
+    if (!Number.isSafeInteger(input.gateMembers) || input.gateMembers < 1 || input.graders !== 0 || input.closeCallExtraGraders !== 0) {
+      throw new TypeError("PREVIEW_SHAPED_GRADING_SHARE_INVALID");
+    }
+    return Object.freeze({ numerator: 0n, denominator: 1n });
+  }
   if (!Number.isSafeInteger(input.gateMembers) || input.gateMembers < 1 || !Number.isSafeInteger(seats) || seats < 1) {
     throw new TypeError("PREVIEW_SHAPED_GRADING_SHARE_INVALID");
   }
@@ -931,6 +943,11 @@ function addPathOutcomeBackups(input: Readonly<{
  * The answer's backups on every receipt (`addAnswerBackups`): per answer call site at most two AIs of neither the writer's nor the
  * checker's company, on every gate at its dearest eligible member for that call. A path debate's answers so far, their one backup
  * writer each (`addPathOutcomeBackups`), likewise.
+ * A one-company path debate (its receipt's `one_company` member, `previewOneCompanyOf`): no grading share (it has no grader), and
+ * its final calls (the main answer, every path's answer so far, the story) are made by the panel's own members, never by the fixed
+ * final seats, which belong to other companies. The estimate does not know which member writes and which checks, so they are
+ * priced as a rotated debate's: on every gate at its dearest member for each kind. Its reviews are priced as the receipt bills them,
+ * like every other path debate's. Every other receipt is priced exactly as before.
  * Fractions are kept exact: every numerator is over the one `denominator`.
  */
 export function previewCallShares(input: Readonly<{
@@ -960,6 +977,8 @@ export function previewCallShares(input: Readonly<{
   const shapeV1 = previewShapeOf(input.basis);
   // V4 start step, Task 40: a path debate (shape receipt v2) is shaped too, on its own terms (see above).
   const pathDebate = previewShapeV2Of(input.basis);
+  // A one-company debate: only ever a path debate, whose receipt the strict reader above has already accepted.
+  const oneCompany = pathDebate !== null && receiptIsOneCompany(input.basis);
   const shaped = shapeV1 !== null || pathDebate !== null;
   // Engine redesign R2 (INTERFACE §3.4; spec §10: the estimate stays a ceiling that never under-counts): an engine-2
   // receipt's comparing judges, investigations (at their cap) and answer check are taken out of the even and grading
@@ -995,8 +1014,8 @@ export function previewCallShares(input: Readonly<{
   }
   const perGate = (role: PreviewRotatedRoleKind): readonly string[] =>
     [...panelGates.values()].map((models) => input.dearestFor!(models, role));
-  // A path debate's final calls sit on the fixed seats only when they are held (`previewFinalSeatsHeld`).
-  const finalSeatsHeld = previewFinalSeatsHeld(panelModels, rotated);
+  // A path debate's final calls sit on the fixed seats only when they are held (`previewFinalSeatsHeld`); never in a one-company one.
+  const finalSeatsHeld = previewFinalSeatsHeld(panelModels, rotated, oneCompany);
   const shares: PreviewCallShare[] = [];
   const add = (model: string, type: PreviewCallType, numerator: bigint): void => {
     if (numerator > 0n) shares.push(Object.freeze({ model, type, numerator }));
@@ -1026,7 +1045,8 @@ export function previewCallShares(input: Readonly<{
         const shape = shapeV1 ?? pathDebate!.shape;
         for (const { model, gateMembers } of dearestPanelMemberPerGate(panelModels)) {
           addDebate(model, (BigInt(sites.authored) - mapLongSites - checkSites) * debate * members);
-          const grading = previewShapedGradingShare({ gateMembers, graders: shape.graders, closeCallExtraGraders: shape.closeCallExtraGraders });
+          const grading = previewShapedGradingShare({ gateMembers, graders: shape.graders, closeCallExtraGraders: shape.closeCallExtraGraders,
+            ...(oneCompany ? { oneCompany: true } : {}) });
           addDebate(model, ((BigInt(sites.judge) - judgeSites) * debate * members * grading.numerator + grading.denominator - 1n) / grading.denominator);
         }
       } else {
@@ -1064,11 +1084,12 @@ export function previewCallShares(input: Readonly<{
         const outcomesPerSeat = BigInt(sites.pathOutcomes / 2);
         addDebate(writer, outcomesPerSeat * debate * members, "PATH_OUTCOME_WRITER");
         addDebate(checker, outcomesPerSeat * debate * members, "PATH_OUTCOME_CHECKER");
-      } else if (rotated) {
+      } else if (rotated || oneCompany) {
         // The careful side: every gate carries the writer's and checker's sites at its dearest member (spec Part 5); the
         // writer's member at the writer's own price (PF5), the checker's at the checker's (both final writers, LG-B).
         // A path debate whose panel does not hold both fixed final seats has its answers so far written and checked by
-        // the same pair, so each gate carries those too, at its dearest member for each kind.
+        // the same pair, so each gate carries those too, at its dearest member for each kind. A one-company debate the
+        // same: its writer and checker are members of its own panel.
         const outcomesPerSeat = pathDebate === null ? 0n : BigInt(sites.pathOutcomes / 2);
         for (const models of panelGates.values()) {
           addDebate(input.dearestFor!(models, "ANSWER_WRITER"), BigInt(sites.answerWriter) * debate * members, writerType);
@@ -1092,7 +1113,7 @@ export function previewCallShares(input: Readonly<{
         checkerSeat: seatsHeld ? PREVIEW_V2_FINAL_SEATS.checker : null, perCall: debate * members, addDebate, dearestOf });
       // A path's answer so far: its backup writer (see `addPathOutcomeBackups`), when the paths are answered by the fixed seats or by
       // the rotation's pair; never of either one's company.
-      if (pathDebate !== null && (finalSeatsHeld || rotated)) {
+      if (pathDebate !== null && (finalSeatsHeld || rotated || oneCompany)) {
         addPathOutcomeBackups({ outcomesPerSeat: BigInt(sites.pathOutcomes / 2), panelGates, roleMakers: seatsHeld ? roleMakers : null,
           perCall: debate * members, dearestOf, addDebate });
       }
@@ -1214,9 +1235,20 @@ export type PreviewEstimateSettings = Readonly<{
  * the runner seats them only when the panel holds both models; otherwise the main answer, every path's answer so far
  * and the story's first loop go to the rotation's own writer and checker, panel members of two makers (a model that sat
  * out at Start, or one the line-up never had, is never asked). A debate with no rotation keeps the fixed seats.
+ * A one-company debate never: its final calls are made by its own panel's members, as a rotated debate's are.
  */
-function previewFinalSeatsHeld(panelModels: readonly string[], rotated: boolean): boolean {
+function previewFinalSeatsHeld(panelModels: readonly string[], rotated: boolean, oneCompany: boolean): boolean {
+  if (oneCompany) return false;
   return !rotated || (panelModels.includes(PREVIEW_V2_FINAL_SEATS.writer) && panelModels.includes(PREVIEW_V2_FINAL_SEATS.checker));
+}
+
+/**
+ * Whether a receipt is a one-company path debate's: the `one_company` member on a receipt the strict path reader accepts (the
+ * parser takes the member only with no grader and no close-call extra). The raw member is read first, so a receipt without it is
+ * never parsed here.
+ */
+function previewOneCompanyOf(basis: Readonly<Record<string, unknown>>): boolean {
+  return receiptIsOneCompany(basis) && previewShapeV2Of(basis) !== null;
 }
 
 /**
@@ -1226,8 +1258,19 @@ function previewFinalSeatsHeld(panelModels: readonly string[], rotated: boolean)
  * model lists.
  */
 function previewFinalSeatsOf(basis: Readonly<Record<string, unknown>>, panelModels: readonly string[], rotated: boolean): readonly string[] {
-  return previewShapeV2Of(basis) === null || !previewFinalSeatsHeld(panelModels, rotated) ? []
+  return previewShapeV2Of(basis) === null || !previewFinalSeatsHeld(panelModels, rotated, previewOneCompanyOf(basis)) ? []
     : [PREVIEW_V2_FINAL_SEATS.writer, PREVIEW_V2_FINAL_SEATS.checker];
+}
+
+/**
+ * The models a debate's gates must serve, in this order: its panel; the register's roles, unless those roles are panel members
+ * (a rotated debate, or a one-company one, whose final calls its own members make); a path debate's fixed final seats when its
+ * calls go to them (`previewFinalSeatsOf`). The estimate's gate lists and the structure-repair check read the same list.
+ */
+function previewSeatModels(basis: Readonly<Record<string, unknown>>, panelModels: readonly string[], roleModels: PreviewRoleModels,
+  rotated: boolean): readonly string[] {
+  return [...panelModels, ...(rotated || previewOneCompanyOf(basis) ? [] : roleModelList(roleModels)),
+    ...previewFinalSeatsOf(basis, panelModels, rotated)];
 }
 
 /**
@@ -1235,7 +1278,8 @@ function previewFinalSeatsOf(basis: Readonly<Record<string, unknown>>, panelMode
  * mode, with no measured usage). Throws for a model the preview does not review. `rotated` (spec
  * 2026-10-11, Part 5): the roles are panel members, priced on each gate at its dearest member, and the
  * register's role models are not on any gate's model list. Task 40: a path debate's final seats are, whenever its
- * calls go to them (`previewFinalSeatsHeld`).
+ * calls go to them (`previewFinalSeatsHeld`). A one-company debate: neither the register's roles nor the fixed final seats,
+ * so it needs only its own panel's gates (and the structure-repair model's, as every debate whose receipt allows repairs).
  */
 export function estimatePreviewGateNeeds(input: PreviewEstimateSettings & Readonly<{
   basis: Readonly<Record<string, unknown>>;
@@ -1252,8 +1296,7 @@ export function estimatePreviewGateNeeds(input: PreviewEstimateSettings & Readon
   };
   const rotated = input.rotated === true;
   const byGate = new Map<PreviewGateKey, string[]>();
-  for (const model of new Set([...input.panel.map((member) => member.model_id), ...(rotated ? [] : roleModelList(input.roleModels)),
-    ...previewFinalSeatsOf(input.basis, input.panel.map((member) => member.model_id), rotated)])) {
+  for (const model of new Set(previewSeatModels(input.basis, input.panel.map((member) => member.model_id), input.roleModels, rotated))) {
     const gate = previewGateKeyOf(reviewedRow(model).model)!;
     byGate.set(gate, [...(byGate.get(gate) ?? []), model]);
   }
@@ -1280,9 +1323,8 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
   // Spec 2026-10-11 Part 5: a rotated debate is held with the rotated pricing (its roles are panel members).
   const rotated = run.rotated === true;
   const byGate = new Map<PreviewGateKey, string[]>();
-  // Task 40: a path debate is held on its final seats' gates too, when its calls go to them.
-  for (const model of new Set([...run.panel.map((member) => member.model_id), ...(rotated ? [] : roleModelList(settings.roleModels)),
-    ...previewFinalSeatsOf(run.basis, run.panel.map((member) => member.model_id), rotated)])) {
+  // Task 40: a path debate is held on its final seats' gates too, when its calls go to them (never a one-company one).
+  for (const model of new Set(previewSeatModels(run.basis, run.panel.map((member) => member.model_id), settings.roleModels, rotated))) {
     const gate = previewGateKeyOf(rowOf(model).model) ?? "deepinfra";
     byGate.set(gate, [...(byGate.get(gate) ?? []), model]);
   }
@@ -1680,7 +1722,8 @@ export function createPreviewAdmissionLock(pool: Pick<Pool, "connect">,
 /**
  * Whether a new debate is admitted with no structure repair (`NO_STRUCTURE_REPAIR_RECEIPT_MEMBER` on its receipt): the
  * settings name a repair model, none of the debate's seats is on that model's gate (the same models the estimate puts on
- * the gates' lists: the panel, the register's roles when there is no rotation, a path debate's final seats when they are
+ * the gates' lists, `previewSeatModels`: the panel, the register's roles when there is no rotation and the debate is not a
+ * one-company one, a path debate's final seats when they are
  * used), and that gate is shut right now: not wired here, unreachable, not active, or its window closed. Such a gate would
  * be asked only for repair copies, and a copy it cannot give ends the call as an unusable reply for the caller's own
  * backups anyway (the same AI having been asked again first), so it neither refuses the debate nor is reserved; the run then
@@ -1692,9 +1735,7 @@ export async function previewStructureRepairShut(gate: PreviewBudgetGateSettings
   const repairModel = gate?.structureRepairModel ?? null;
   const repairGate = repairModel === null ? undefined : previewGateKeyOf(repairModel);
   if (gate === undefined || repairGate === undefined) return false;
-  const panelModels = input.panel.map((member) => member.model_id);
-  const seats = [...panelModels, ...(input.rotated ? [] : roleModelList(gate.roleModels)),
-    ...previewFinalSeatsOf(input.basis, panelModels, input.rotated)];
+  const seats = previewSeatModels(input.basis, input.panel.map((member) => member.model_id), gate.roleModels, input.rotated);
   if (seats.some((model) => previewGateKeyOf(model) === repairGate)) return false;
   const port = gate.remaining[repairGate];
   if (port === undefined) return true;
