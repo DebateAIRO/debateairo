@@ -98,6 +98,11 @@ export type PathsMainAnswerInput = Readonly<{
    * (`resultObjection`). Absent: today's main answer, byte for byte.
    */
   result?: DebateResult;
+  /**
+   * Final review B-M4 (completion round): the answer's words when the result is left out of the dossier (the receipt's, not shortened
+   * by the result's on Free: an answer not told of the result gets today's length). Absent: `answerWords`.
+   */
+  answerWordsWithoutResult?: number;
 }>;
 
 export const PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE = "PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE" as const;
@@ -243,7 +248,8 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     }
   };
   const inputOf = (result: DebateResult | undefined): DossierInput => pathsDossierInput({ runId: input.runId, question: input.question,
-    paths: input.paths, answerWords: input.answerWords, ...(result === undefined ? {} : { result }) });
+    paths: input.paths, answerWords: result === undefined ? input.answerWordsWithoutResult ?? input.answerWords : input.answerWords,
+    ...(result === undefined ? {} : { result }) });
   const fitWith = async (result: DebateResult | undefined) => await fitDossierToTokenLine(inputOf(result), input.tokenCount, log);
   // Final review B-M4, as a main-answer update does (path-climb.ts): a dossier that cannot hold the result's text is fitted once more
   // without it, and the answer is written and checked as for a debate with none (today's contracts); the result is still shown above it.

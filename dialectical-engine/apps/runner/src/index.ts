@@ -13112,8 +13112,10 @@ export class WalkingSkeletonRunner {
               // Decision 8: on Free, beside a result, the answer is shorter by the result's words (never under 60).
               answerWords: answerWordsWithResult({ free: pathsFree, answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
                 result: pathsResult, ...(lengthGuidance === null ? {} : { charactersPerWord: lengthGuidance.charactersPerWord }) }),
-              // Part 3a: the writer and its check are told of the result shown above the answer.
-              ...(pathsResult === null ? {} : { result: pathsResult }),
+              // Part 3a: the writer and its check are told of the result shown above the answer. Final review B-M4 (completion round):
+              // a dossier that cannot hold it writes the answer as for a debate with none, at today's full length.
+              ...(pathsResult === null ? {} : { result: pathsResult,
+                answerWordsWithoutResult: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords }),
               // Task 50's note: the main answer reads the language lock and the reading level from its question.
               question: pathsQuestion, paths, seats: pathsFinalSeats, gateway: mainAnswerGateway, checkerBackups: mainAnswerCheckerBackups,
               // A writer of another company when Haiku's draft cannot be had: the same members.

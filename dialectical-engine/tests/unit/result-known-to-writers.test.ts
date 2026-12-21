@@ -258,6 +258,23 @@ describe("runPathsMainAnswer with a result", () => {
     expect(main.segments).toHaveLength(1);
     expect(main.resultObjection).toBeNull();
   });
+
+  // Final review B-M4 (completion round): the answer fitted again without the result is not told of it, so it gets today's full length,
+  // not the figure shortened by the result's words; kept, the result's answer keeps the shortened one.
+  it("on Free, the answer fitted again without the result gets today's full length; one told of the result keeps the shorter", async () => {
+    const huge = DebateResultSchema.parse({ ...RESULT, parts: Array.from({ length: DEBATE_RESULT_LIMITS.partsMax }, (_, part) => ({ heading: null,
+      lines: Array.from({ length: DEBATE_RESULT_LIMITS.linesPerPartMax }, (_, line) => `${String(part)}-${String(line)} ${"x".repeat(DEBATE_RESULT_LIMITS.lineMaxChars - 12)}`) })) });
+    const left = team(() => SATISFIED);
+    await runPathsMainAnswer({ runId: RUN, free: true, answerWords: answerWordsWithResult({ free: true, answerWords: 200, result: huge }),
+      answerWordsWithoutResult: 200, question: QUESTION, paths: PATHS, seats: { writer: HAIKU, checker: GLM }, gateway: left.gateway,
+      tokenCount: undefined, log: () => undefined, result: huge });
+    expect(answerWordsWithResult({ free: true, answerWords: 200, result: huge })).toBe(60);
+    expect(fieldOf(left.requests[0]!, "answer_length")).toBe("about 200 words");
+    const kept = team(() => SATISFIED);
+    await runPathsMainAnswer({ runId: RUN, free: true, answerWords: 170, answerWordsWithoutResult: 200, question: QUESTION, paths: PATHS,
+      seats: { writer: HAIKU, checker: GLM }, gateway: kept.gateway, tokenCount: undefined, log: () => undefined, result: RESULT });
+    expect(fieldOf(kept.requests[0]!, "answer_length")).toBe("about 170 words");
+  });
 });
 
 /* ----------------------------------------------------------------- Free's words (decision 8) */
