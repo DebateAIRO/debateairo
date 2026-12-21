@@ -14,10 +14,12 @@ import type { ProviderCallRequest } from "@debateai/providers";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
+import { configuredStepRoles, finalStepSeatsOf } from "../../apps/runner/src/final-step-backups.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
+import { publicReportRoles } from "../../apps/runner/src/public-contribution.js";
 import { scriptedShapeAnswers } from "../support/debate-shape-harness.js";
 import { CLOSING_RESERVES, contractOf, fittingAnswer, fittingStory, fittingUpdate, satisfiedCheck, type Script } from "../support/investigation-close-world.js";
-import { DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
+import { DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PANEL_REFS, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
 import { PATHS_SETTINGS, pathsShapeOf, runPathsDebate, storedPathsOf } from "../support/paths-run-harness.js";
 import { newGradingReceipt } from "../support/newGradingSettings.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -149,5 +151,42 @@ describe("a one-company dig's rewrite and the main-answer update it climbs to", 
     expect(updates).toEqual([{ trigger_kind: "PATH_REWRITE", outcome: "READY" }]);
     // No AI of another company asked anything in the dig, its own arguing included.
     expect(gates.requests.filter((request) => request.kind !== "PROBE" && (request.model === HAIKU || request.model === GLM))).toEqual([]);
+  }, 1_800_000);
+});
+
+/**
+ * A public debate's public report is written on a carrier run, whose receipt is no debate's. It reads the fact of the public debate it is
+ * about: the carrier's report row names the publication, the publication its root run (serve.publication_snapshot), and the root's
+ * receipt decides. A one-company root: the company's seats; a root of several companies: today's writer and checker. (The closing that
+ * then writes with those seats is the one "Write my report" above runs.)
+ */
+describe("a public report takes its seats from the public debate it is about", () => {
+  it("a one-company public debate: the company's two models; a public debate of several companies: the fixed writer and checker", async () => {
+    const parent = await parentDebate();
+    const several = await harness.admittedRun("several-public", { panelRefs: PANEL_REFS, owner: owner!, depth: 1 });
+    const publish = async (runId: string): Promise<string> => {
+      const ref = (await database.pool.query<{ ref: string }>("SELECT gen_random_uuid()::text AS ref")).rows[0]!.ref;
+      await database.pool.query(`INSERT INTO serve.publication_snapshot (publication_ref, run_id, format_version, content_ciphertext, created_at)
+        VALUES ($1::uuid, $2, 1, jsonb_build_object('v', '1', 'keyId', 'publication-snapshot:' || $1::text || ':v1', 'nonce', 'n', 'ct', 'c', 'tag', 't'), now())`,
+      [ref, runId]);
+      return ref;
+    };
+    const [oneRef, severalRef] = [await publish(parent.rootId), await publish(several.runId)];
+    // Two carrier runs (made up: only their report rows name them), each with the report row the list reads.
+    const [oneCarrier, severalCarrier] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+    const row = (report: string, carrier: string, publication: string) => [report, Object.freeze({ report_id: report, publication_ref: publication,
+      report_version: 1, carrier_run_id: carrier, writer_ref: null, free: true, requested_at: new Date().toISOString() })] as const;
+    const rows = new Map([row("33333333-3333-4333-8333-333333333333", oneCarrier, oneRef), row("44444444-4444-4444-8444-444444444444", severalCarrier, severalRef)]);
+    const gateway = { call: async () => { throw new Error("unused"); } };
+    const members = [{ provider: gateway, providerRef: "ref-haiku", maker: "Anthropic" }, { provider: gateway, providerRef: "ref-glm", maker: "Z.AI" },
+      { provider: gateway, providerRef: DS, maker: "DeepSeek" }, { provider: gateway, providerRef: DS_OLDER, maker: "DeepSeek" }];
+    const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL },
+      { providerRef: DS, model: DEEPSEEK }, { providerRef: DS_OLDER, model: DS_OLDER_MODEL }];
+    const roles = publicReportRoles(configuredStepRoles({ members, targets, pool: database.pool }), database.pool, rows);
+    const one = await finalStepSeatsOf(roles, oneCarrier, true, "ref-haiku", "ref-glm");
+    expect([one.writer?.providerRef, one.checker?.providerRef]).toEqual([DS, DS_OLDER]);
+    expect(one.oneCompany).toEqual({ backupSameCompany: true, checkerBackups: { candidates: [] } });
+    const kept = await finalStepSeatsOf(roles, severalCarrier, true, "ref-haiku", "ref-glm");
+    expect([kept.writer?.providerRef, kept.checker?.providerRef, kept.oneCompany]).toEqual(["ref-haiku", "ref-glm", {}]);
   }, 1_800_000);
 });

@@ -768,6 +768,8 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     }
     const roleRefs = rolesOf(settings, attempt);
     // A level written for a dig run on the AIs of one company (its own receipt) is written and checked within that company.
+    // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
+    // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
     const seats = await finalStepSeatsOf(settings.roles, runId, level.dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
     const { writer, checker } = seats;
     if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
@@ -996,6 +998,8 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     }
     const roleRefs = rolesOf(settings, attempt);
     // An update a dig run on the AIs of one company triggers (its own receipt) is written and checked within that company.
+    // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
+    // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
     const seats = await finalStepSeatsOf(settings.roles, runId, update.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
     const { writer, checker } = seats;
     if (writer === null || checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);

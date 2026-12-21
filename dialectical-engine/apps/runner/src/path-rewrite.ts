@@ -747,6 +747,8 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   }
   const roleRefs = rewriteRolesOf(settings, job.roles, compose.attempt);
   // A dig run on the AIs of one company (its own receipt) is rewritten within that company; any other dig as before.
+  // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
+  // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
   const seats = await finalStepSeatsOf(job.roles, digRunId, dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
   const { writer, checker } = seats;
   if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
