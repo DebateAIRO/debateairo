@@ -1473,12 +1473,14 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("Task 6 fix round 1: seat 1 refused, seat 2 answered, the copy lost before the row: the next copy asks only seat 1's AI at RESULT:TEST:1 and replays seat 2", async () => {
-    // Seat 1 of the first copy: the cheapest member of another company than the builder's (Haiku writes; each model is its own company).
-    const order = cheapestFirst(PANEL_REFS.filter((ref) => PREVIEW_PROVIDER_REF_MODELS[ref] !== HAIKU), (ref) => PREVIEW_PROVIDER_REF_MODELS[ref]);
+    // Seat 1 of the first copy: the cheapest member of another company than the builder's (each model is its own company). The builder is
+    // the run's answer writer, so the roles are pinned (Qwen writes): unpinned, admission picks them from the question, and seat 1 would be
+    // a different AI in some runs.
+    const order = cheapestFirst(PANEL_REFS.filter((ref) => ref !== HAIKU_TELLS.answerWriter.providerRef), (ref) => PREVIEW_PROVIDER_REF_MODELS[ref]);
     const seatOne = order[0]!;
     const seatOneModel = PREVIEW_PROVIDER_REF_MODELS[seatOne]!;
     let copy = 1;
-    const options: PathsDebateOptions = { label: "paths-result-tester-seats", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+    const options: PathsDebateOptions = { label: "paths-result-tester-seats", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2, pin: HAIKU_TELLS,
       before: (request) => {
         if (request.kind === "RESULT_REPAIR") return repairedReply();
         if (request.kind !== "RESULT_TEST") return null;
