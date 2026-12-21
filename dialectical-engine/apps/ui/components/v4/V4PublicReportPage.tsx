@@ -11,6 +11,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { contributorName, reportsNewestFirst } from "@/lib/v4/publicPage";
 import { asFinishedReport, newestPublicReport, publicReportHref, publicReportOf, publicReportPdfHref, publicReportWebChecked } from "@/lib/v4/publicReport";
 import { publicPageHref } from "@/lib/v4/publicState";
+import { oneCompanyReportPaths, wordsOfReportPaths } from "@/lib/v4/trust";
 
 /*
  * The full report of a public debate, for everyone, signed in or not: the same document the owner's report page shows (the answer, what
@@ -156,7 +157,9 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
           after={pdfOffered ? pdf ? <ReportTake acts={acts} catalog={catalog} line={t(catalog, "v4.investigation.versionWrittenLine", {
             n: shown.report_version, date: formatDate(locale, shown.written_at, LONG_DATE)
           })} /> : null : <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>} />
-        <CheckedSection free={!webChecked} oneCompany={debate.one_company === true} catalog={catalog} />
+        {/* A one-company debate explains only the words this report shows (its words capped, lib/v4/trust.ts). */}
+        <CheckedSection free={!webChecked} oneCompany={debate.one_company === true} catalog={catalog}
+          {...(debate.one_company === true ? { shown: wordsOfReportPaths(oneCompanyReportPaths(asFinishedReport(shown).paths)) } : {})} />
       </article>
     </ReportFrame>
   );

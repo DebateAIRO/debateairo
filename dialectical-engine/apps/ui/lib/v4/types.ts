@@ -176,6 +176,8 @@ export type V4Path = Readonly<{
   positionRef?: string;
   /** W4-6: what digs did to this path (Answer.path_rewrites); absent when no dig rewrote it or changed anything below it. */
   rewrites?: V4PathRewrites;
+  /** Only AIs from one company took part in this path's debate: its words are capped (lib/v4/trust.ts), and its lines say so plainly. */
+  oneCompany?: true;
   /**
    * Owner r2-20 A (3 Nov): the path's one trust word, shown with its bar in place of the outcome tags ("Held up",
    * "Partly held", "Set aside"): the word of the point the path stands for (its position), as the server worked it out
@@ -313,6 +315,12 @@ export type V4Map = Readonly<{
    * dig when the read names it. Absent: no such dig gave back a result.
    */
   cardResults?: readonly V4CardResult[];
+  /**
+   * Only AIs from one company took part (the run read's or the public read's `one_company`): no word on this map is "Sure" or "Sure, for
+   * the case named" (lib/v4/trust.ts oneCompanyMap), and its lines that would say a second AI may still check it say it plainly. Absent:
+   * several companies, as on every other debate.
+   */
+  oneCompany?: true;
 }>;
 
 /** Row D / sieve 2026-10-26: the reading level is chosen once; ids follow the D1 prototype's three choices. */

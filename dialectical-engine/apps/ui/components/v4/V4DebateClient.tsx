@@ -657,7 +657,8 @@ function V4Debate({
   const publicChanges = served !== null && publicRead !== null && publicRead.runId === served.runId ? publicRead.changes : null;
   // TIME-6/FIT-5: once the page stops waiting, the map says the summary is unavailable, not "still being written".
   const map = useMemo<V4Map | null>(
-    () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges })),
+    () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges,
+      ...(served.oneCompany === true ? { oneCompany: true } : {}) })),
     [served, story, storyGaveUp, publicChanges]
   );
   const servedRunId = served?.runId ?? null;
@@ -2829,7 +2830,8 @@ function V4Debate({
                 }}
                 digStartingAtTop={layout === "phone"}
                 // W4-4: not on Free (owner: paid plans read added pages), and not while new starts wait for a reset.
-                {...(planTier === "free" || startsWait !== null ? {} : { onAddResearched: pressResearched })}
+                // A one-company debate offers no "Add to researched": its company has read each page already, so the API refuses it.
+                {...(planTier === "free" || startsWait !== null || oneCompany ? {} : { onAddResearched: pressResearched })}
                 researchedPresses={researchedPresses}
                 roomNotice={roomNotice}
                 money={money}
