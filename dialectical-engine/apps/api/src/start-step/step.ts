@@ -606,6 +606,12 @@ export function createStartStep(deps: Readonly<{
         return;
       }
     }
+    // Follow-up (re-review of fix round 1): everyone gone while the check ran (Calls item 8): nothing new starts, not even the planner.
+    // The reading ends none, so it is not kept; the check's answer is (it passed), so the same press again asks no check.
+    if (reading.listeners.size === 0) {
+      for (const event of none("NOT_ASKED")) publish(reading, event);
+      return;
+    }
     // The check the lists are written under, as the page posted it, with the seats of this call (the page shows them, not the check's).
     publish(reading, { event: "check", data: { check_ref: input.check, language: { code: lock.language.code, name: lock.language.name },
       seats: seats.length } });

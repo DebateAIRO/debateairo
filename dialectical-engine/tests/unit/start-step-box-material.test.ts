@@ -28,7 +28,7 @@ import {
   newStartStepKey, signStartCheck, startBoxHashOf, startTryRefOfCheck, verifyStartList, verifyStartMenu
 } from "../../apps/api/src/start-step/signing.js";
 import {
-  createStartStep, type StartCheckInput, type StartListsInput, type StartMergeInput, type StartStepSettings
+  createStartStep, startComposedTextOf, type StartCheckInput, type StartListsInput, type StartMergeInput, type StartStepSettings
 } from "../../apps/api/src/start-step/step.js";
 import { preStartKindOfCallSite, type StartTransport } from "../../apps/api/src/start-step/transport.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -95,7 +95,7 @@ const lateReply = (material: Material): string => JSON.stringify({ repeats: [], 
   paths: (fieldOf(material, "new_suggestions") as { id: string }[]).map((one) => ({ ids: [one.id], title: null, question: null })) });
 
 /** The real step over a transport that records every AI call with its material, and charges it through the real seam. */
-function harness(options: Readonly<{ callMs?: number; outcome?: (line: string) => QuestionCheckOutcome }> = {}) {
+function harness(options: Readonly<{ callMs?: number; checkMs?: number; outcome?: (line: string) => QuestionCheckOutcome }> = {}) {
   const key = newStartStepKey();
   const requests: { callSiteKey: string; material: Material }[] = [];
   const entries: PreStartChargeEntry[] = [];
@@ -126,6 +126,8 @@ function harness(options: Readonly<{ callMs?: number; outcome?: (line: string) =
   const questionCheck: AskQuestionCheck = Object.freeze({
     async check(line: string): Promise<QuestionCheckOutcome> {
       checks.push(line);
+      // A slow check of the composed text only (the line at Next answers at once).
+      if (options.checkMs !== undefined && line !== Q) await new Promise((resolve) => { setTimeout(resolve, options.checkMs); });
       return options.outcome?.(line) ?? { outcome: "PASS" };
     }
   });
@@ -368,6 +370,54 @@ describe("the lists check the box material the writers will read", () => {
     const again = await listsToEnd(h, listsOf(check));
     expect(again.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(h.checks).toEqual([Q, composedOf(BOX, [TICKED, ASSUMED]), composedOf(BOX, [TICKED, ASSUMED])]);
+  });
+
+  // Follow-up 1 (re-review): the planner starts only after the check, and only for someone still listening (Calls item 8).
+  it("everyone leaves while the composed text is being checked: no planner and no writer is asked; only the check is spent", async () => {
+    const h = harness({ checkMs: 3_000 });
+    const check = await checkedRef(h);
+    const page = new AbortController();
+    const events: StartListsEvent[] = [];
+    const done = h.step.lists(listsOf(check), (event) => { events.push(event); }, page.signal);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(h.checks).toEqual([Q, composedOf(BOX, [TICKED, ASSUMED])]);
+    page.abort();
+    await done;
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(events).toEqual([]);
+    expect(h.requests).toEqual([]);
+    expect(h.entries).toEqual([]);
+    // The same press again: the check is kept (it passed), the reading asked afresh.
+    const again = await listsToEnd(h, listsOf(check));
+    expect(again.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(h.checks).toHaveLength(2);
+    expect(h.of(START_CALL_SITES.angles)).toHaveLength(1);
+  });
+
+  // Follow-up 2 (re-review): the invariant itself, against the real step: every line of the person's text the planner and the writers
+  // read is inside the text that was checked. A member added to what the writers read and not to the checked text fails here.
+  it.each([
+    ["the box line only", { box_line: BOX_LINE, said: { answers: [] } }],
+    ["the box as typed, no answer", { box_line: `${Q} For two, before eight.`, said: { answers: [] } }],
+    ["assumed answers", { box_line: Q, said: { answers: [ASSUMED, { question: "How long do I have?", answer: "Half an hour", assumed: true }] } }],
+    ["ticked and typed answers with briefs", { box_line: `${Q} What I want to get is: a recipe. Who will eat it? My parents.`, said: { answers: [TICKED,
+      { question: "Who will eat it?", answer: "My parents", brief: "They cannot eat nuts." }, ASSUMED] } }],
+    ["the outcome question's answer", { box_line: BOX_LINE, said: { answers: [{ question: "What I want to get is:", answer: "a shopping list",
+      result: true, brief: "Everything to buy, by shop." }, OTHER_ASSUMED] } }]
+  ])("what the writers read is inside what was checked: %s", async (_name, over) => {
+    const h = harness();
+    const check = await checkedRef(h);
+    const input = listsOf(check, over as Partial<StartListsInput>);
+    const events = await listsToEnd(h, input);
+    expect(events.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    const checked = startComposedTextOf(input);
+    // The text checked is what the question check was last given: the composed text, or the line at Next when it adds nothing to it.
+    expect(h.checks.at(-1)).toBe(checked);
+    const read = h.of("START:").map((request) => textOf(request.material, "question_line")!);
+    expect(read).toHaveLength(5);
+    for (const text of read) {
+      for (const line of text.split(/\n+/u).map((one) => one.trim()).filter((one) => one.length > 0)) expect(checked).toContain(line);
+    }
   });
 
   // Finding 3: the planner's answer is kept per person, try and text for the ten minutes.
