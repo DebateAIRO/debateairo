@@ -232,6 +232,18 @@ export function keptPartAnswerOf(opened: unknown): Readonly<{ reply: PublicDigCh
 type RoundOffer = Readonly<{ writers: DigOfferWriters; pathWrittenAgain: boolean }>;
 
 /**
+ * Who one call of the one check asks, in order. A dig run on the AIs of one company (its own receipt, `oneCompanyOf`) is checked within
+ * that company: its checker, then each other member of it. Every other dig: today's order (`today`).
+ */
+export async function digCheckMakersOfRun(roles: Pick<PathRewriteRoles, "oneCompanyOf">, digRunId: string,
+  today: () => readonly StoryRoleMaker[]): Promise<readonly StoryRoleMaker[]> {
+  const own = roles.oneCompanyOf === undefined ? null : await roles.oneCompanyOf(digRunId);
+  if (own === null) return today();
+  return Object.freeze([...own.checker === null ? [] : [own.checker], ...own.members.filter((member) => member.providerRef !== own.checker?.providerRef)
+    .map((member): StoryRoleMaker => ({ provider: member.provider, providerRef: member.providerRef }))]);
+}
+
+/**
  * One call of THE ONE CHECK (`public.dig-check.v1`): the call, then each other maker in turn while a call fails (the makers the rewrite's
  * checker and its backups are): the first at the checker's site, every later one at the backup's. Code fixes a reply's form for free and
  * the same AI is asked again (the gateway's repair); a reply that still has no form is the next maker's. An answer is taken only when it is
@@ -250,13 +262,8 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
   const kind = digCheckCallKindOf(input.call);
   const wrote = offer === null || (kind === "REWRITTEN_PATH" && offer.pathWrittenAgain) ? null : offer.writers[kind] ?? "";
   const offerBy = digCheckOfferByOf(wrote, settings.checkSeats);
-  // A dig run on the AIs of one company (its own receipt) is checked within that company: its checker, then each other member of it.
-  const own = settings.roles.oneCompanyOf === undefined ? null : await settings.roles.oneCompanyOf(digRunId);
-  const makers: readonly StoryRoleMaker[] = own !== null
-    ? [...own.checker === null ? [] : [own.checker], ...own.members.filter((member) => member.providerRef !== own.checker?.providerRef)
-      .map((member): StoryRoleMaker => ({ provider: member.provider, providerRef: member.providerRef }))]
-    : digCheckMakerOrder({ readerFirst: digCheckReaderFirst({ kind, offerBy }), checker: resolve(settings.checkSeats?.checker),
-      offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups });
+  const makers = await digCheckMakersOfRun(settings.roles, digRunId, () => digCheckMakerOrder({ readerFirst: digCheckReaderFirst({ kind, offerBy }),
+    checker: resolve(settings.checkSeats?.checker), offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups }));
   const unavailable = Object.freeze({ result: Object.freeze({ kind: "UNAVAILABLE" as const, call: input.call }), by: null });
   if (makers.length === 0) return unavailable;
   const ports = publicTreePortsOf(settings.pool, digRunId);
