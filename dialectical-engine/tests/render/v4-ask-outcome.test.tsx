@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AskClarifyRequestSchema, PurposeLinesSchema, assumedPurposeAnswersOf, type AskClarifyResponse } from "@debateai/contract";
+import { AskClarifyRequestSchema, ContractHttpError, PurposeLinesSchema, assumedPurposeAnswersOf, type AskClarifyResponse } from "@debateai/contract";
 
 /*
  * Intent first (plan 2026-12-21, Task 4; spec §5, step 2's first moment): step 2 asks first "What should the answer give you?",
@@ -18,13 +18,13 @@ import { AskClarifyRequestSchema, PurposeLinesSchema, assumedPurposeAnswersOf, t
  */
 const plan = vi.hoisted(() => ({ free: true }));
 const submitted = vi.hoisted(() => ({ calls: [] as unknown[][] }));
-const clarify = vi.hoisted(() => ({ requests: [] as unknown[], answer: (_text: string): Promise<unknown> => Promise.resolve({ source: "NONE" }) }));
+const clarify = vi.hoisted(() => ({ requests: [] as unknown[], answer: (_text: string, _input?: unknown): Promise<unknown> => Promise.resolve({ source: "NONE" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => React.ReactNode }) => children("IN") }));
 vi.mock("@/components/billing/RoomNotice", () => ({ RoomNotice: () => null, alreadyWaitingShown: () => false }));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/lib/api", () => ({ contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }),
-  clarifyAsk: async (input: { question_line: string }) => { clarify.requests.push(input); return clarify.answer(input.question_line); } } }));
+  clarifyAsk: async (input: { question_line: string }) => { clarify.requests.push(input); return clarify.answer(input.question_line, input); } } }));
 // Start waits out its Undo window before the send; here the window is 0.
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
@@ -293,4 +293,40 @@ describe("a person who changes nothing sends the server's assumed answers", () =
       expect(sentLines()).toEqual({ answers, ...(reply.harm === true ? { harm: true } : {}) });
     });
   }
+});
+
+describe("final review A2: a new page with an API that does not know `with_outcome` yet", () => {
+  const malformed = () => new ContractHttpError("MALFORMED_REQUEST", 400, "Contract request failed with 400", "VALIDATION_FAILED");
+  /** The API as it was before the outcome question: its strict schema refuses `with_outcome` with a 400 and answers without it. */
+  const oldApi = (reply: unknown) => async (_text: string, input?: unknown): Promise<unknown> => {
+    if ((input as { with_outcome?: boolean }).with_outcome !== undefined) throw malformed();
+    return reply;
+  };
+
+  it("a 400 is asked once more without `with_outcome`, and the old API's questions are shown", async () => {
+    clarify.answer = oldApi(V4);
+    const page = await atStepTwo();
+    expect(clarify.requests).toEqual([{ question_line: QUESTION, with_outcome: true }, { question_line: QUESTION }]);
+    expect(AskClarifyRequestSchema.safeParse(clarify.requests[1]).success).toBe(true);
+    expect(labels(page)).toEqual(["Which contest?", "When is it?", "What do you want the answer for?", "What do you care about most?"]);
+  });
+
+  it("a 400 on the second ask too: no questions, as any failed clarifying call (asked twice, never more)", async () => {
+    clarify.answer = async () => { throw malformed(); };
+    const page = await atStepTwo();
+    expect(clarify.requests).toEqual([{ question_line: QUESTION, with_outcome: true }, { question_line: QUESTION }]);
+    expect(blocks(page)).toEqual([]);
+  });
+
+  it("a failure that is not a 400 is not asked again", async () => {
+    for (const failure of [new ContractHttpError("SERVER_FAILURE", 503, "busy", "CLARIFY_UNAVAILABLE"), new TypeError("Failed to fetch")]) {
+      clarify.requests = [];
+      clarify.answer = async () => { throw failure; };
+      const page = await atStepTwo();
+      expect(clarify.requests, String(failure)).toEqual([{ question_line: QUESTION, with_outcome: true }]);
+      expect(blocks(page)).toEqual([]);
+      await act(async () => root?.unmount());
+      host?.remove();
+    }
+  });
 });
