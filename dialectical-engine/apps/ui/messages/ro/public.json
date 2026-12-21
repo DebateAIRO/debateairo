@@ -167,7 +167,7 @@
   "public.report.investigation.sources": "Surse",
   "public.report.investigation.shortened": "Investigația a fost foarte mare, așa că raportul a fost scris dintr-o versiune scurtată a ei.",
   "public.report.investigation.notOnWeb": "Nu a fost verificat pe web.",
-  "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate, so no AI from another company checked it.",
+  "public.report.investigation.oneCompany": "La această dezbatere au participat doar modele IA de la o singură companie, așa că niciun model IA de la altă companie nu a verificat-o.",
   "public.report.investigation.followUp": "Dezbatere ulterioară",
   "public.report.investigation.ownView": "Opinia proprie a persoanei care a întrebat",
   "public.report.investigation.viewHelped": "A ajutat.",
