@@ -80,6 +80,8 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "ask.clarify.v3": "ASK_CLARIFY",
   // Version 4 (a draft): version 3's form, with the form of address in its words, so the same default answers it.
   "ask.clarify.v4": "ASK_CLARIFY",
+  // Version 5 (intent first): version 4's words and the outcome question; its reply carries the outcome question too (see below).
+  "ask.clarify.v5": "ASK_CLARIFY",
   // The dig brief: the small call before a dig starts (apps/api/src/dig-brief.ts reads its reply). Version 2's reply is version 1's with
   // one optional line more, so the same default answers it.
   "dig.brief.v1": "DIG_BRIEF",
@@ -102,6 +104,11 @@ const LATER_PROSE = Object.freeze({
     change: "A stronger, sourced objection would change the answer.",
     clarifyPurpose: "What do you want the answer for?",
     clarifyAnswers: ["To decide something", "To understand it better"],
+    // Intent first: the clarifying call's version 5 also asks what the answer should give the person.
+    clarifyOutcome: "What should the answer give you?",
+    clarifyOutcomeAnswers: ["A complete plan", "A judgement with its reasons"],
+    clarifyOutcomeSentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."],
+    clarifyOutcomeBriefs: ["The plan names every step, in order.", null],
     noSearch: "This answer rests on reasoning that needs no outside source.",
     adds: "It adds a figure.",
     note: "The page reports one figure.",
@@ -131,6 +138,10 @@ const LATER_PROSE = Object.freeze({
     change: "O obiecție mai puternică și cu sursă ar schimba răspunsul.",
     clarifyPurpose: "Pentru ce doriți răspunsul?",
     clarifyAnswers: ["Ca să iau o decizie", "Ca să înțeleg mai bine"],
+    clarifyOutcome: "Ce ar trebui să-ți dea răspunsul?",
+    clarifyOutcomeAnswers: ["Un plan complet", "O judecată cu motivele ei"],
+    clarifyOutcomeSentences: ["Ce vreau să primesc este: un plan complet.", "Ce vreau să primesc este: o judecată cu motivele ei."],
+    clarifyOutcomeBriefs: ["Planul numește fiecare pas, în ordine.", null],
     noSearch: "Acest răspuns se sprijină pe un raționament care nu cere o sursă din afară.",
     adds: "Adaugă o cifră.",
     note: "Pagina prezintă o cifră.",
@@ -196,7 +207,10 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     case "DIG_CHECK": return JSON.stringify({ call: /[0-9a-f]{32}/u.exec(readPromptFrame(wirePacket(chat) as unknown as PromptPacket).fence)?.[0] ?? "",
       verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
     case "PUBLIC_REPORT_CHECK": return JSON.stringify({ verdict: "NOT_FOUND", reason: null, quote: null });
-    case "ASK_CLARIFY": return JSON.stringify({ questions: [], purpose: { text: prose.clarifyPurpose, answers: prose.clarifyAnswers } });
+    // Version 5 adds the outcome question: a brief for the answer that asks for a thing, none for the judgement.
+    case "ASK_CLARIFY": return JSON.stringify({ questions: [], purpose: { text: prose.clarifyPurpose, answers: prose.clarifyAnswers },
+      ...(contractId === "ask.clarify.v5" ? { outcome: { text: prose.clarifyOutcome, answers: prose.clarifyOutcomeAnswers,
+        sentences: prose.clarifyOutcomeSentences, briefs: prose.clarifyOutcomeBriefs } } : {}) });
     case "DIG_BRIEF": return JSON.stringify({ goal_question: prose.question, candidates: [prose.line, prose.summary], done_when: prose.why,
       already_found: [], questions: [], needs_facts: false, note_for_debaters: prose.summary });
     // The check's answer form (apps/api/src/question-check/verdict.ts): the call's own marker back, no subject, healthy.

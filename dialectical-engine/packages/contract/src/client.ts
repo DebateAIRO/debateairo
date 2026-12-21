@@ -191,10 +191,10 @@ import {
 } from "./index.js";
 import type { DeclaredRegion } from "@debateai/kernel";
 import {
-  StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema,
-  StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, type StartCombineRequest, type StartCombineResponse,
-  type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest,
-  type StartMergeResponse
+  StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
+  StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, type StartCheckEvent,
+  type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent,
+  type StartListsRequest, type StartMergeRequest, type StartMergeResponse
 } from "./start-paths.js";
 
 /**
@@ -745,6 +745,11 @@ export interface ContractClient {
   unlinkMemory(answerId: string): Promise<{ memory_link_id: string; state: "UNLINKED" }>;
   readEvents(runId: string): Promise<readonly RunEvent[]>;
   streamEvents(runId: string, consume: (event: RunEvent) => void, signal?: AbortSignal): Promise<void>;
+  /**
+   * Intent first (plan 2026-12-21, Task 5): the check at Next, as a stream of events (POST /v1/asks/paths/check): the signed check, the
+   * language offer, the refusal or none, then its end. It writes no list.
+   */
+  startPathCheck(input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal): Promise<void>;
   /** V4 start step, Task 10: the lists before Start, as a stream of events (POST /v1/asks/paths/lists). */
   startPathLists(input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal): Promise<void>;
   /** The merge of the lists into a menu (POST /v1/asks/paths/merge): its menu, or why there is none. */
@@ -862,6 +867,8 @@ export function createContractClient(
     }
   };
   return Object.freeze({
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) =>
+      startStepStream("/v1/asks/paths/check", StartCheckRequestSchema.parse(input), StartCheckEventSchema, onEvent, signal),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) =>
       startStepStream("/v1/asks/paths/lists", StartListsRequestSchema.parse(input), StartListsEventSchema, onEvent, signal),
     async startPathMerge(input: StartMergeRequest, signal?: AbortSignal): Promise<StartMergeResponse> {
