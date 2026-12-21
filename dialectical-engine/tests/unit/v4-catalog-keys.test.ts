@@ -787,8 +787,49 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.share.live.betweenTiny",
   "v4.share.live.overAboutDig",
   "v4.share.live.overBetweenDig",
-  "v4.share.reportAddedTiny"
+  "v4.share.reportAddedTiny",
+  // Intent first, part 3b (spec 2026-12-21 list P): the labels of a debate's result under its question, in English in all 35 catalogs
+  // until the translation wave; RESULT_LINES below pins them word for word.
+  "v4.result.heading",
+  "v4.result.buildsOn",
+  "v4.result.ownKnowledge",
+  "v4.result.testingChanged",
+  "v4.result.stillArgued",
+  "v4.result.notArgued",
+  "v4.result.amountsNote",
+  "v4.result.notAdvice"
 ]);
+
+/**
+ * Intent first, part 3b (spec 2026-12-21 §7 list P, plan decision 5): the result block's labels, word for word. "Builds on:" is one key
+ * with its list of pages as a placeholder, split around the list as the answer card splits a path's name.
+ */
+const RESULT_LINES: Readonly<Record<string, string>> = Object.freeze({
+  "v4.result.heading": "Your result",
+  "v4.result.buildsOn": "Builds on: {pages}",
+  "v4.result.ownKnowledge": "Written from the AIs' own knowledge. No sources were checked.",
+  "v4.result.testingChanged": "What testing changed",
+  "v4.result.stillArgued": "Still argued",
+  "v4.result.notArgued": "Not argued in this debate",
+  "v4.result.amountsNote": "Some amounts come from the AI that wrote the result and were not argued in the debate.",
+  "v4.result.notAdvice": "This is not professional advice. Check it with a qualified person before you act."
+});
+
+const RO_AMOUNTS_NOTE = "Unele cantități provin de la modelul IA care a scris rezultatul și nu au fost argumentate în dezbatere.";
+
+describe("intent first, part 3b: the result block's words", () => {
+  it("are list P's words in every one of the 35 catalogs (English until the translation wave), each a draft until the click-test", () => {
+    const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+    expect(locales.length).toBe(35);
+    for (const locale of locales) {
+      const words = JSON.parse(readFileSync(join(ui, "messages", locale, "v4.json"), "utf8")) as Record<string, string>;
+      // Romanian never writes "AI" (ro-v4-catalog.test.ts: "IA for AI"), so its amounts note is already in Romanian.
+      const expected = locale === "ro" ? { ...RESULT_LINES, "v4.result.amountsNote": RO_AMOUNTS_NOTE } : RESULT_LINES;
+      expect(Object.fromEntries(Object.keys(RESULT_LINES).map((key) => [key, words[key]])), locale).toEqual(expected);
+    }
+    expect(Object.keys(RESULT_LINES).filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+  });
+});
 
 /**
  * The sentences of one honest figure for what a debate takes, pinned word for word: before Start a first estimate says its range (a dig's in today's dig words, with the report's line on the person's own map); while a debate runs, the live
@@ -1492,7 +1533,7 @@ const START_STEP_FAMILIES: readonly string[] = [
   "v4.start.", "v4.ask.", "v4.paths.", "v4.saved.", "v4.read.", "v4.report.", "v4.investigation.updatedByDig",
   "v4.digPaths.", "v4.failed.continue", "v4.failed.changeQuestion", "v4.money.startsWait.PERSON_MONTH_NO_REPORT",
   "v4.answerCard.updated.PATH_ADDED", "v4.mainAnswer.trigger.PATH_ADDED", "v4.ready.shortAnswer", "v4.public.pathOwnWords",
-  "v4.web.ownKnowledge", "v4.pointDig."
+  "v4.web.ownKnowledge", "v4.pointDig.", "v4.result."
 ];
 const START_STEP_ENGINE_WORDS = /\b(?:score|strength|threshold|Haiku|GLM|DeepSeek|checker|raised by|votes?)\b/iu;
 const START_STEP_NOT_PLAIN = /allowance|left after|let the ais choose|starting as soon as|usually/iu;
