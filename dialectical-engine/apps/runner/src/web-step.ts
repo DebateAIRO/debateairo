@@ -342,7 +342,8 @@ export type WebStepInput = Readonly<{
  * what the whole debate already investigated (empty at START), and the run's own stored step-2 lines (Task 53 reads them; a dig of a
  * v2 parent has its parent's copy, Task 35), or null when it has none. `result` (intent first, part 2): the person asked to be given a
  * thing, so every path's planner asks web.plan-dig.result.v1 (wording F) and its readers web.read-all.result.v1 and web.read-top.result.v1
- * (wording G); absent or false, today's contracts, byte for byte. A resumed run passes the same flag, so it never mixes wordings.
+ * (wording G), at START only (a DIG step keeps today's); absent or false, today's contracts, byte for byte. A resumed run passes the
+ * same flag, so it never mixes wordings.
  */
 export type WebStepPathsMode = Readonly<{ origin: "START" | "DIG"; cap: number; paths: readonly WebPathsPlannerPath[]; alreadyInvestigated: string;
   reuse: WebReuseSource | null; purposeLines: PurposeLines | null; result?: boolean }>;
@@ -624,7 +625,8 @@ async function planDig(input: WebStepInput, dig: WebStepDig, keepRoom: Readonly<
  * for 10 results a search; DIG for 5, reusing its investigation's read pages. The same words from two paths are one search, as in a dig.
  */
 async function planPaths(input: WebStepInput, paths: WebStepPathsMode, keepRoom: Readonly<{ keepRoomMicros?: number }>): Promise<StepPlan> {
-  const result = paths.result === true;
+  // Plan decision 1: only a first debate's paths (START) take the result wording; a dig's paths keep today's, whatever the flag says.
+  const result = paths.result === true && paths.origin === "START";
   const plan = await planPathWebSearches({
     planId: input.planId ?? "FREE", webSwitchedOn: input.webSwitchedOn, mode: input.mode, runId: input.runId,
     subjectItemId: input.subjectItemId, question: questionWithPurposeLines(input.question, paths.purposeLines, { answersSaid: true }),

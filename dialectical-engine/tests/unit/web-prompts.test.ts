@@ -53,6 +53,10 @@ import {
   REPORT_OVERALL_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
 } from "@debateai/story";
 import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
+// Intent first, part 2: a result debate's wordings, one block at the end of the seal.
+import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debateai/judgement";
+import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
+import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { EVALUATOR_SOURCES_SEALED_CONTRACTS } from "../../apps/runner/src/answer-checker-sources.js";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -408,7 +412,10 @@ describe("the seals", () => {
       ...PATH_FINAL_V7_SEALED_CONTRACTS,
       // The report PDF's graphics, last.
       ...REPORT_GRAPHIC_SEALED_CONTRACTS,
-      ...REPORT_STORY_V4_SEALED_CONTRACTS
+      ...REPORT_STORY_V4_SEALED_CONTRACTS,
+      // Intent first, part 2, last: a result debate's start list writer, path opening and round-1 legs, web planner and readers, and
+      // answer so far with its check.
+      ...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS, ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS
     ];
     const sealed = engineSealedContracts();
     expect(sealed.slice(-appended.length)).toEqual(appended);
@@ -459,7 +466,16 @@ describe("the seals", () => {
       "path.outcome.v2", "path-rewrite.writer.v5", "path-rewrite.climb-writer.v1",
       "public.dig-check.v1",
       "story.paths.v7",
-      "report.graphic.v1", "report.story.v4"
+      "report.graphic.v1", "report.story.v4",
+      "start.list.result.v1",
+      "judge.path-root.result.unknown.v1", "judge.path-root.result.resolved.v1", "judge.path-root.result.unknown.sources.v1",
+      "judge.path-root.result.resolved.sources.v1",
+      "judge.support.result.unknown.length.v1", "judge.support.result.resolved.length.v1", "judge.support.result.consideration.unknown.length.v1", "judge.support.result.consideration.resolved.length.v1",
+      "judge.support.result.unknown.sources.v1", "judge.support.result.resolved.sources.v1", "judge.support.result.consideration.unknown.sources.v1", "judge.support.result.consideration.resolved.sources.v1",
+      "judge.attack.result.unknown.length.v1", "judge.attack.result.resolved.length.v1", "judge.attack.result.consideration.unknown.length.v1", "judge.attack.result.consideration.resolved.length.v1",
+      "judge.attack.result.unknown.sources.v1", "judge.attack.result.resolved.sources.v1", "judge.attack.result.consideration.unknown.sources.v1", "judge.attack.result.consideration.resolved.sources.v1",
+      "web.plan-dig.result.v1", "web.read-all.result.v1", "web.read-top.result.v1",
+      "path.outcome.result.v1", "path.outcome-check.result.v1"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.

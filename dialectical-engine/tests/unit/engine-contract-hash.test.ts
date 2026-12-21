@@ -123,7 +123,20 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "report.graphic.v1",
   // The report's story v4: version 3's words, with a short answer that gives the conclusion alone. Its check stays version 3's; the v3
   // writer stays sealed, unused.
-  "report.story.v4"];
+  "report.story.v4",
+  // Intent first, part 2 (each path settles one thing; drafted 2026-12-21 in the approved design), one block, last: the start list
+  // writers of a result debate, the path opening (plain and sources, unknown then resolved), the round-1 support and attack (plain,
+  // consideration, sources, consideration with sources, each unknown then resolved), the dig planner for a path and the two page
+  // readers, then the answer so far that says what the path settles and its check.
+  "start.list.result.v1",
+  "judge.path-root.result.unknown.v1", "judge.path-root.result.resolved.v1", "judge.path-root.result.unknown.sources.v1",
+  "judge.path-root.result.resolved.sources.v1",
+  "judge.support.result.unknown.length.v1", "judge.support.result.resolved.length.v1", "judge.support.result.consideration.unknown.length.v1", "judge.support.result.consideration.resolved.length.v1",
+  "judge.support.result.unknown.sources.v1", "judge.support.result.resolved.sources.v1", "judge.support.result.consideration.unknown.sources.v1", "judge.support.result.consideration.resolved.sources.v1",
+  "judge.attack.result.unknown.length.v1", "judge.attack.result.resolved.length.v1", "judge.attack.result.consideration.unknown.length.v1", "judge.attack.result.consideration.resolved.length.v1",
+  "judge.attack.result.unknown.sources.v1", "judge.attack.result.resolved.sources.v1", "judge.attack.result.consideration.unknown.sources.v1", "judge.attack.result.consideration.resolved.sources.v1",
+  "web.plan-dig.result.v1", "web.read-all.result.v1", "web.read-top.result.v1",
+  "path.outcome.result.v1", "path.outcome-check.result.v1"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -173,8 +186,10 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // + story.paths.v7, last: the first debate's story, told that no text of its short version opens with a label for its own part
 // (ef084912e9db12653e5fd9c0abc192f4751823d1430ed11df49ee17d8afa28ef, history). Then + report.graphic.v1, last: the report PDF's graphics
 // (78f92aafe59ddc44410d829923f714572e92dc0acf700ff1a20f3eb3cd131b27, history). Then + report.story.v4, last: the report's story, whose short
-// answer gives the conclusion alone.
-const ENGINE_CONTRACT_HASH_SEALED = "d43af2b91bd3386155ae5b413d02718c0ddfcb1a4a657024b37194f1402c8fd2";
+// answer gives the conclusion alone (d43af2b91bd3386155ae5b413d02718c0ddfcb1a4a657024b37194f1402c8fd2, history). Then intent first, part 2,
+// one block, last: a result debate's start list writer, its path opening and round-1 support and attack (20), the dig planner for a
+// path and the two page readers, and the answer so far that says what the path settles with its check.
+const ENGINE_CONTRACT_HASH_SEALED = "2f8249c6a07b3019637d0eb004db45198ab02f39665426afd91f47877ab81296";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };
