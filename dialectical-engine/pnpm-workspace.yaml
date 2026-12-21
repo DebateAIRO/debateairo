@@ -116,7 +116,11 @@ overrides:
   # turned pnpm audit red. Floor published 2026-11-02: cooldown satisfied, no exclusion.
   # 2026-12-17: GHSA-p4f5-76q4-ffq7 (vite >=8.2.0 <8.2.5, critical, its dev server open to the network; test tooling only:
   # vitest) turned pnpm audit red. 8.2.5 was never published; the floor is 8.2.6 (published 2026-11-09): cooldown satisfied, no exclusion.
+  # 2026-12-22: GHSA-wp8c-jm64-5g84 (parse5 >=7.0.0 <8.1.1, high, a crafted document can stall the parser; test tooling only:
+  # vitest > jsdom) turned pnpm audit red. Floor published 2026-11-07: cooldown satisfied, no exclusion. parse5 8.1.1 asks for
+  # entities ^9.0.0, so its own copy of entities moves with it.
   'follow-redirects@>=1.16.0 <1.16.2': '1.16.2'
+  'parse5@>=7.0.0 <8.1.1': '8.1.1'
   'semver@>=7.0.0 <7.8.6': '7.8.6'
   'minimatch@<11.0.9': '11.0.9'
   'glob@>=9.0.0 <14.0.6': '14.0.6'
