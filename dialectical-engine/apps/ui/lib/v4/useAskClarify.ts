@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AskClarifyEarlier, AskClarifyResponse } from "@debateai/contract";
+import { ContractHttpError, type AskClarifyEarlier, type AskClarifyResponse } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "@/lib/v4/clarifyWait";
 
@@ -29,8 +29,9 @@ type ClarifyCall = Readonly<{
 
 /**
  * Asks once for `question`. The whole wait is bounded: whatever the network does, the page carries on. Intent first (plan 2026-12-21,
- * Task 4): the page shows the outcome question, so every call asks for it (`with_outcome`); an API that does not write it yet answers
- * as before.
+ * Task 4): the page shows the outcome question, so every call asks for it (`with_outcome`). Final review A2: an API from before the
+ * outcome question refuses that member (its strict request schema answers 400), so a 400 is asked once more without it, within the
+ * same wait, and that API's questions show as before; a second 400, or any other failure, is no questions.
  */
 function clarifyCall(question: string, earlier: AskClarifyEarlier | null, startedAt: number,
   settled: (call: ClarifyCall, answer: AskClarifyResponse) => void): ClarifyCall {
@@ -42,7 +43,14 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, starte
       resolve(NONE);
       controller.abort();
     }, ASK_CLARIFY_PAGE_WAIT_MS);
-    contractClient.clarifyAsk({ question_line: question, ...(earlier === null ? {} : { earlier }), with_outcome: true }, controller.signal).then(resolve, () => resolve(NONE));
+    const body = { question_line: question, ...(earlier === null ? {} : { earlier }) };
+    contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal).then(resolve, (error: unknown) => {
+      if (!(error instanceof ContractHttpError) || error.status !== 400 || controller.signal.aborted) {
+        resolve(NONE);
+        return;
+      }
+      contractClient.clarifyAsk(body, controller.signal).then(resolve, () => resolve(NONE));
+    });
   });
   const call: ClarifyCall = {
     question,

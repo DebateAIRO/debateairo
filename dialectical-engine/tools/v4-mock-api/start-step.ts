@@ -19,14 +19,17 @@
  *    the scenes `#none`, `#fail`, `#slow`, `#late`, `#purposeonly`, `#nopurpose`, and read-f1's reworded second reading. Design
  *    Document v2 (16b): every AI reply also says the question back in one made-up sentence that fits its own questions (`restatement`,
  *    with the answer the mock's AI assumed for each), so step 2 shows "How we read your question"; `#noread` leaves it out. Asked
- *    `with_outcome` (intent first, Task 9), the reply also has the outcome question, one answer's brief null.
+ *    `with_outcome` (intent first, Task 9), the reply also has the outcome question, one answer's brief null; `#thing` (final review
+ *    A9) has its AI assume an answer that asks for a thing, so changing nothing sends a result answer and the debate builds a result.
+ *  - Final review A9: `#checkdown` makes the first lists post of a reading find its check unavailable (none CHECK_UNAVAILABLE), as the
+ *    API's lists may; "Show me the paths" again reads the lists, since the API forgets a check that could not answer.
  *  - What the calls before Start add to the usage read (they count even without Start), and the counters `/__mock/state` shows.
  * Every body is the contract's (packages/contract) and is checked before it is sent; server.ts runs startStepSelfCheck at its start.
  */
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  AskClarifyRequestSchema, AskClarifyResponseSchema, FREE_PUBLIC_NOTICE_REQUIRED, SignedStartMenuSchema, START_PATHS_INVALID,
+  AskClarifyRequestSchema, AskClarifyResponseSchema, assumedPurposeAnswersOf, FREE_PUBLIC_NOTICE_REQUIRED, SignedStartMenuSchema, START_PATHS_INVALID,
   START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, askQuestionMaxBytes, StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema,
   StartMergeRequestSchema, startListNosOfMenu, StartStepRoomSchema, type AskClarifyRequest, type AskClarifyResponse, type AskRequest,
@@ -531,6 +534,11 @@ const OUTCOME: ClarifyOutcomeQuestion = { text: "What should the answer give you
   answers: ["A clear yes or no, with the reasons", "A plan I can follow", "A list of what to check first"],
   sentences: ["I want a clear yes or no, with the reasons.", "I want a plan I can follow.", "I want a list of what to check first."],
   briefs: [null, "Every step in order, with who does it and by when.", "Each thing to check, with what to look for and where to find it."], assumed: 1 };
+/**
+ * Final review A9 (`#thing`): the same question with the AI's assumption on an answer that asks for a thing ("A plan I can follow", its
+ * brief set), as the API's AI assumes for a question that asks for one; the page then sends it marked `result` with its brief.
+ */
+const OUTCOME_THING: ClarifyOutcomeQuestion = { ...OUTCOME, assumed: 2 };
 
 /**
  * Design Document v2 (16b): how each made-up question reads inside the sentence that says the question back. `lead` and `tail` are
@@ -573,7 +581,9 @@ export function mockClarifyRestatement(line: string, reply: Extract<AskClarifyRe
   for (const { about, question } of asked) {
     const reading = READINGS.get(question.text);
     if (reading === undefined || reading.phrases.length !== question.answers.length) continue;
-    parts.push({ text: `${plain}${first ? "" : ", "}${reading.lead}` }, { about, phrases: [...reading.phrases], assumed: reading.assumed });
+    // The outcome question's part assumes the reply's own assumed answer (counted from 0 there, from 1 in the block; `#thing` moves it).
+    const assumed = about === "outcome" && reply.outcome?.assumed !== undefined ? reply.outcome.assumed - 1 : reading.assumed;
+    parts.push({ text: `${plain}${first ? "" : ", "}${reading.lead}` }, { about, phrases: [...reading.phrases], assumed });
     plain = reading.tail;
     first = false;
   }
@@ -593,7 +603,7 @@ function clarifyReplyOf(line: string, reworded: boolean, withOutcome = false): A
   const questions = line.endsWith("#purposeonly") ? [] : structuredClone([PLACE, reworded ? BY_WHEN : WHEN]);
   const asked: Extract<AskClarifyResponse, { source: "AI" }> = line.endsWith("#purposeonly") ? { source: "AI", questions, purpose: structuredClone(PURPOSE) }
     : { source: "AI", questions, ...(line.endsWith("#nopurpose") ? {} : { purpose: structuredClone(PURPOSE) }), cares: structuredClone(CARES) };
-  const reply = withOutcome ? { ...asked, outcome: structuredClone(OUTCOME) } : asked;
+  const reply = withOutcome ? { ...asked, outcome: structuredClone(/#thing/iu.test(line) ? OUTCOME_THING : OUTCOME) } : asked;
   return line.endsWith("#noread") ? reply : { ...reply, restatement: mockClarifyRestatement(line, reply) };
 }
 
@@ -615,6 +625,25 @@ export function mockClarify(request: AskClarifyRequest): Readonly<{ delayMs: num
   if (plain.source !== "AI" || plain.questions.length === 0) return { delayMs, status: 200, body: plain };
   firstClarifyLine ??= line;
   return { delayMs, status: 200, body: line === firstClarifyLine ? plain : clarifyReplyOf(line, true, withOutcome) };
+}
+
+/** Final review A9 (c): the API's own clarifying call at Start is bounded at 8 s, retries included (apps/api ask-clarify.ts). */
+const START_CLARIFY_DEADLINE_MS = 8_000;
+/**
+ * Final review A9 (c): the purpose lines a new question's Start takes when the page sent none (step 1's "Just answer it"), as the API's
+ * Start asks the clarifying call itself and takes the answers its AI assumed (with the harm mark). A page that came by step 2 (a start
+ * check or paths) or sent lines keeps what it sent. `#fail`, and `#late` / `#slow` (past the API's 8 s), give none: the debate runs as
+ * sent. The first reading of the clarifying route (read-f1's reworded second reading) is left as it was.
+ */
+export function mockStartPurposeLines(ask: AskRequest): AskRequest["purpose_lines"] {
+  if (ask.purpose_lines !== undefined || ask.start_check !== undefined || ask.start_paths !== undefined) return ask.purpose_lines;
+  const line = ask.question_line.trim();
+  const delayMs = line.endsWith("#slow") ? CLARIFY_SLOW_MS : line.endsWith("#late") ? CLARIFY_LATE_MS : CLARIFY_MS;
+  if (line.endsWith("#fail") || delayMs > START_CLARIFY_DEADLINE_MS) return undefined;
+  const reply = clarifyReplyOf(line, false, true);
+  if (reply.source !== "AI") return undefined;
+  const answers = assumedPurposeAnswersOf(reply);
+  return answers.length === 0 ? undefined : { answers, ...((reply as { harm?: boolean }).harm === true ? { harm: true } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -759,6 +788,8 @@ function playStream<E extends { event: string; data: unknown }>(res: ServerRespo
 
 /** The lists readings of the mock's life (ask-f9), by plan, version, level, language choice, the posted check and the box material. */
 const readings = new Map<string, Readonly<{ startedAt: number; events: readonly Timed[] }>>();
+/** Final review A9: the readings under `#checkdown` whose first post already found the check unavailable (the next one reads). */
+const checkDowns = new Set<string>();
 /** The merges answered (ask-f9 for the merge): by the lists, the menu so far and the answers sent. */
 const merges = new Map<string, Readonly<{ late: boolean; answer: StartMergeEvent }>>();
 
@@ -856,6 +887,12 @@ async function lists(req: IncomingMessage, res: ServerResponse, path: string, pl
   }
   const box = boxHashOf(asked.box_line, asked.said.answers);
   const key = JSON.stringify([plan, checked.version, asked.reading_level, asked.question_language_choice?.choice ?? "-", asked.check, box]);
+  // Final review A9 (`#checkdown`): the first post of this reading finds its check unavailable, with no check first, and counts nothing.
+  if (/#checkdown/iu.test(asked.question_line) && !readings.has(key) && !checkDowns.has(key)) {
+    checkDowns.add(key);
+    return playStream(res, path, [{ atMs: CHECK_MS, event: { event: "none", data: { reason: "CHECK_UNAVAILABLE" } } },
+      { atMs: CHECK_MS, event: { event: "end", data: { reason: "NONE" } } }], now, StartListsEventSchema);
+  }
   let reading = readings.get(key);
   if (reading === undefined) {
     const material: ListsMaterial = { checkRef: asked.check, box, echo: asked.said.answers[0]?.answer ?? null };
@@ -985,7 +1022,7 @@ export function startStepSelfCheck(): number {
         own_text: "The cost would fall on the shops.", paths: menu.menu.paths.slice(0, 7).map((path) => ({ key: path.path_ref, title: path.title, question: path.question })) }));
     }
   }
-  for (const end of ["", " #none", " #purposeonly", " #nopurpose", " #noread"]) {
+  for (const end of ["", " #none", " #purposeonly", " #nopurpose", " #noread", " #thing"]) {
     for (const reworded of [false, true]) {
       for (const withOutcome of [false, true]) {
         check(`clarify (${end || "default"}, reworded ${String(reworded)}, outcome ${String(withOutcome)})`, AskClarifyResponseSchema,

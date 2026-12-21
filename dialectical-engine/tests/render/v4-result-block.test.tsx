@@ -133,6 +133,83 @@ describe("the result block: direction and wrapping", () => {
     expect(host.querySelector("h3")!.getAttribute("dir")).toBe("rtl");
   });
 
+  it("C-I2: a right-to-left amount isolates only its leading number; a native unit and a sentence follow the block's direction", () => {
+    const rtl = (lang: string, lines: string[]) => draw(v4ResultOf(DebateResultSchema.parse({
+      parts: [{ heading: null, lines }], still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false
+    }), lang)!);
+    for (const [lang, line, number, rest] of [
+      ["he", "מים: 350 גרם", "350", " גרם"],
+      ["he", "אפייה: 45 דקות בתנור חם", "45", " דקות בתנור חם"],
+      ["ar", "ماء: 350 غرام", "350", " غرام"]
+    ] as const) {
+      const [row] = lineEls(rtl(lang, [line]));
+      expect(row!.getAttribute("dir"), line).toBe("rtl");
+      const amount = row!.querySelector<HTMLElement>(".m4ResultAmount")!;
+      // The amount cell takes the block's direction (no dir of its own), so "350 גרם" never reads "grams 350".
+      expect(amount.hasAttribute("dir"), line).toBe(false);
+      expect(amount.textContent, line).toBe(`${number}${rest}`);
+      const pieces = [...amount.querySelectorAll("bdi")];
+      expect(pieces.map((piece) => [piece.textContent, piece.getAttribute("dir")]), line).toEqual([[number, "ltr"]]);
+      expect(amount.classList.contains("m4ResultWrap"), line).toBe(true);
+    }
+    // An amount that is all number and Latin unit stays one left-to-right piece, as before.
+    const [whole] = lineEls(rtl("he", ["חמאה: 180 g"]));
+    const amount = whole!.querySelector<HTMLElement>(".m4ResultAmount")!;
+    expect([amount.tagName, amount.getAttribute("dir"), amount.textContent]).toEqual(["BDI", "ltr", "180 g"]);
+  });
+
+  it("C-I2 (completion): in Hebrew a range, a fraction, a time or a decimal keeps only its number left to right, in a row and in a plain line", () => {
+    const he = (lines: string[]) => draw(v4ResultOf(DebateResultSchema.parse({
+      parts: [{ heading: null, lines }], still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false
+    }), "he")!);
+    for (const [amount, number, rest] of [
+      ["20-25 דקות", "20-25", " דקות"], ["20–25 דקות", "20–25", " דקות"], ["1½ כוס", "1½", " כוס"], ["1/2 כוס", "1/2", " כוס"],
+      ["½ כוס", "½", " כוס"], ["9:30 בבוקר", "9:30", " בבוקר"], [".5 קג", ".5", " קג"], ["1,5 ק״ג", "1,5", " ק״ג"], ["~200 גרם", "~200", " גרם"]
+    ] as const) {
+      const [row, plain] = lineEls(he([`חלב: ${amount}`, `${amount} לפי הטעם`]));
+      expect(row!.classList.contains("m4ResultRow"), amount).toBe(true);
+      const cell = row!.querySelector<HTMLElement>(".m4ResultAmount")!;
+      expect([cell.tagName, cell.hasAttribute("dir"), cell.textContent], amount).toEqual(["SPAN", false, amount]);
+      expect([...cell.querySelectorAll("bdi")].map((piece) => [piece.textContent, piece.getAttribute("dir")]), amount).toEqual([[number, "ltr"]]);
+      // A plain line that starts with it: the number one piece, the rest of the line in the block's direction.
+      expect(plain!.classList.contains("m4ResultRow"), amount).toBe(false);
+      expect(plain!.textContent, amount).toBe(`${amount} לפי הטעם`);
+      expect([...plain!.querySelectorAll("bdi")].map((piece) => [piece.textContent, piece.getAttribute("dir")]), amount).toEqual([[number, "ltr"]]);
+    }
+  });
+
+  it("C-I2 (completion): a block of unknown language (dir auto) keeps every amount one left-to-right piece, and its plain lines as before", () => {
+    const host = draw(v4ResultOf(DebateResultSchema.parse({
+      parts: [{ heading: null, lines: ["מים: 350 גרם", "Eggs ..... 2 large, beaten", "20-25 דקות בתנור", "500 g קמח"] }], still_argued: [], not_argued: [],
+      testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false
+    }), undefined)!);
+    const [water, eggs, bake, flour] = lineEls(host);
+    expect(water!.getAttribute("dir")).toBe("auto");
+    expect(water!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">350 גרם</bdi>');
+    expect(eggs!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">2 large, beaten</bdi>');
+    // The narrower rule there: a range is no lead, "500 g" is, as before.
+    expect(bake!.querySelector("bdi")).toBeNull();
+    expect(flour!.querySelector("bdi[dir=ltr]")!.textContent).toBe("500 g");
+  });
+
+  it("C-I2 (completion): an English block keeps today's markup for these amounts; '½ cup' after a colon is now a row (C-M1)", () => {
+    const host = draw(model({ parts: [{ heading: null, lines: ["Bake: 20-25 minutes", "20–25 minutes in the oven", "Milk: ½ cup", "Step 2: bake 20 min"] }] }));
+    const [bake, oven, milk, step] = lineEls(host);
+    expect(bake!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">20-25 minutes</bdi>');
+    expect(oven!.querySelector("bdi")).toBeNull();
+    expect(milk!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">½ cup</bdi>');
+    expect(step!.classList.contains("m4ResultRow")).toBe(false);
+    expect(step!.querySelector("bdi")).toBeNull();
+  });
+
+  it("C-I2: a left-to-right result's amounts are drawn as before, each one left-to-right piece", () => {
+    const host = draw(model({ parts: [{ heading: null, lines: ["Eggs ..... 2 large, beaten", "Butter: 180 g"] }] }));
+    expect(lineEls(host).map((line) => line.querySelector(".m4ResultAmount")!.outerHTML)).toEqual([
+      '<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">2 large, beaten</bdi>',
+      '<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">180 g</bdi>'
+    ]);
+  });
+
   it("Task 1 fix: an English line that starts with an amount shows the same words as before, its amount one piece", () => {
     const host = draw(model({ parts: [{ heading: null, lines: ["250 g strong flour", "Fold in the candied peel"] }] }));
     const [flour, peel] = lineEls(host);

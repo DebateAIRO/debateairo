@@ -361,7 +361,8 @@ const RESERVATION =
  *    starts with an amount, "Still argued", "Not argued in this debate", what testing changed, one line whose amount no path argued
  *    (its "*"), and "Builds on" two pages, one with a link.
  *  - FREE_HEALTH: a Free debate on a health question: the warning first, then the own-knowledge label (`builds_on: null`); no link.
- *  - HEBREW: a paid debate in Hebrew whose first line is `500 g קמח` (it reads right to left, its amount one piece), a Hebrew row, and
+ *  - HEBREW: a paid debate in Hebrew whose first line is `500 g קמח` (it reads right to left, its amount one piece), Hebrew rows, one
+ *    with a Hebrew unit (`20 גרם`: only the number is a left-to-right piece, the unit reads right to left; final review C-I2), and
  *    pages given that the result names none of (`builds_on: []`: neither label).
  * Task 3: `reportAt`, when the debate's report was written (its one version carries the result, so the report page and its PDF print it);
  * null: its investigation is open, no report yet.
@@ -435,7 +436,7 @@ export const RESULT_SCENES = Object.freeze([
     reportAt: "2026-12-20T20:35:00.000Z",
     result: {
       parts: [
-        { heading: "בצק", lines: ["500 g קמח", "מים: 350 g", "מחמצת: 100 g", "מלח: 10 g"] },
+        { heading: "בצק", lines: ["500 g קמח", "מים: 350 g", "מחמצת: 100 g", "שמן זית: 20 גרם", "מלח: 10 g"] },
         { heading: "אפייה", lines: ["230 °C במשך 45 דקות", "מקררים שעה לפני החיתוך"] }
       ],
       still_argued: ["כמות המים; נלקחה הכמות הנמוכה."],
@@ -448,6 +449,30 @@ export const RESULT_SCENES = Object.freeze([
   }
 ] as const);
 export type ResultScene = (typeof RESULT_SCENES)[number];
+
+/**
+ * Final review A9: the made-up result a NEW question's debate builds on the mock when Start's answers ask for a thing (an answer marked
+ * `result`, as the clarifying call's `#thing` scene assumes one), so "change nothing, get a result" can be seen in the click test. The
+ * same plain plan for every question; Free's written from the AIs' own knowledge, a paid one's from one page (no link). It passes
+ * DebateResultSchema (tests/unit/v4-mock-api.test.ts). Null when no answer asks for a thing: that debate builds none, as on the API.
+ */
+export function askedResultOf(lines: Readonly<{ answers?: readonly Readonly<{ answer: string; result?: boolean }>[]; harm?: boolean }> | undefined, web: WebCase) {
+  if (!(lines?.answers ?? []).some((answer) => answer.result === true)) return null;
+  return {
+    parts: [{ heading: "Step by step", lines: [
+      "First: say in one sentence what you want to change",
+      "Then: ask the people it touches most what they think",
+      "Next: try the smallest version of it for two weeks",
+      "After that: keep what worked and drop what did not"
+    ] }],
+    still_argued: ["How fast to go after the first try."],
+    not_argued: ["What it would cost."],
+    testing_changed: null,
+    unargued_amount_lines: [] as string[],
+    builds_on: web === "FREE" ? null : [{ title: "Small steps first", site: "plans.example", link: null }],
+    harm: lines?.harm === true
+  };
+}
 
 /**
  * How a result scene's investigation opens (server.ts; Task 3): with its report written at `reportAt`, one finished closing over its answer,

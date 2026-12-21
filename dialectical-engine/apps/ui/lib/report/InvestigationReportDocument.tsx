@@ -24,6 +24,8 @@ import type { InvestigationReportPdfModel, InvestigationReportPdfPath, Investiga
  * "ltr"), with one column for the "*" so the amounts line up. The direction of the rest is the report's, never a line's first character: in
  * a right-to-left report a plain line that starts with an amount ("500 g קמח") is drawn as that amount, one left-to-right piece, and the rest,
  * the same two pieces the page draws (lib/v4/resultModel.ts resultLeadOf), since textkit would read "500 g" as two runs and print "g 500".
+ * Final review C-I2: a right-to-left row's amount is split the same way (its leading number one left-to-right piece, the rest in the
+ * report's direction); a left-to-right report prints every amount as one text, as before.
  */
 const INK = "#121826";
 const STRONG = "#0B101B";
@@ -89,6 +91,8 @@ const styles = StyleSheet.create({
   resultName: { flex: 1, fontSize: BODY, lineHeight: 1.5 },
   resultAmount: { maxWidth: "60%", paddingLeft: 12, fontSize: BODY, lineHeight: 1.5 },
   resultLead: { paddingLeft: 4, fontSize: BODY, lineHeight: 1.5 },
+  resultAmountBox: { maxWidth: "60%", paddingLeft: 12 },
+  resultAmountRest: { flexShrink: 1, fontSize: BODY, lineHeight: 1.5 },
   resultMark: { width: RESULT_MARK_COLUMN, paddingLeft: 2, fontSize: BODY, lineHeight: 1.5 },
   resultListTitle: { fontWeight: 700, fontSize: 9.5, lineHeight: 1.4, color: TEXT_2, marginTop: 10, marginBottom: 3 },
   resultText: { fontSize: BODY, lineHeight: 1.55, marginBottom: 6 },
@@ -251,12 +255,25 @@ function Amount({ style, text }: { style: TextStyle; text: string }): JSX.Elemen
 
 function ResultLine({ look, line }: { look: Look; line: InvestigationReportPdfResult["parts"][number]["lines"][number] }): JSX.Element {
   // Only a right-to-left report needs the amount a plain line starts with apart: left to right, the line reads in order as it is.
-  const lead = look.layout.direction === "rtl" && line.amount === null ? resultLeadOf(line.name) : null;
+  const rtl = look.layout.direction === "rtl";
+  const lead = rtl && line.amount === null ? resultLeadOf(line.name, true) : null;
+  // Final review C-I2: in a right-to-left report only a row amount's leading number is a left-to-right piece; a unit in the report's
+  // script ("350 גרם") or words after the number read in the report's direction, so the amount never reads "grams 350". The number may
+  // be a range, a time, a fraction or a decimal there ("20–25", "9:30", "½"): resultLeadOf's right-to-left rule, the page's own.
+  const amountLead = rtl && line.amount !== null ? resultLeadOf(line.amount, true) : null;
+  const amountRest = amountLead === null ? "" : amountLead.rest.trimStart();
   return (
     <View style={[styles.resultLine, look.row, line.amount === null ? {} : styles.resultRow]} wrap={false}>
       {lead === null ? null : <Amount style={styles.resultLead} text={lead.amount} />}
       <Words look={look} style={styles.resultName} text={lead === null ? line.name : lead.rest.trimStart()} />
-      {line.amount === null ? null : <Amount style={[styles.resultAmount, look.resultAmount]} text={line.amount} />}
+      {line.amount === null ? null : amountLead === null || amountRest.length === 0
+        ? <Amount style={[styles.resultAmount, look.resultAmount]} text={line.amount} />
+        : (
+          <View style={[styles.resultAmountBox, look.resultAmount, look.row]}>
+            <Amount style={styles.resultLead} text={amountLead.amount} />
+            <Words look={look} style={styles.resultAmountRest} text={amountRest} />
+          </View>
+        )}
       <View style={[styles.resultMark, look.resultMark]}>{line.mark ? <Words look={look} style={{}} text="*" /> : null}</View>
     </View>
   );

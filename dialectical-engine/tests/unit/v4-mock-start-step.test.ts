@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  AskClarifyResponseSchema, AskRequestSchema, askQuestionMaxBytes, FREE_PUBLIC_NOTICE_REQUIRED, PurposeAnswerSchema, SignedStartMenuSchema, START_PATHS_INVALID,
+  AskClarifyResponseSchema, AskRequestSchema, assumedPurposeAnswersOf, askQuestionMaxBytes, FREE_PUBLIC_NOTICE_REQUIRED, PurposeAnswerSchema, SignedStartMenuSchema, START_PATHS_INVALID,
   START_PATHS_NARROWED, START_PATHS_STALE, StartCheckEventSchema, StartCheckRequestSchema, StartCombineResponseSchema, StartFitResponseSchema,
   StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartStepRoomSchema,
   type AskRequest, type SignedStartList, type SignedStartMenu, type StartCheckEvent, type StartListsEvent, type StartListsRequest
@@ -812,5 +812,72 @@ describe("V4 mock API: server.ts serves the step (Task 80)", () => {
     // The API admits the dig first: a parent it cannot find (404 RUN_NOT_FOUND) and one too deep (409 DIG_TOO_DEEP) answer before it.
     expect(ask.indexOf("RUN_NOT_FOUND")).toBeLessThan(ask.indexOf("startAskPersonalRefusal("));
     expect(ask.indexOf("DIG_TOO_DEEP")).toBeLessThan(ask.indexOf("startAskPersonalRefusal("));
+  });
+});
+
+describe("final review A9: the mock shows what the click test needs to see", () => {
+  it("#thing: the AI assumes the outcome answer that asks for a thing, so changing nothing sends it marked `result` with its brief", () => {
+    const reply = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: `${QUESTION} #thing`, with_outcome: true }).body);
+    if (reply.source !== "AI" || reply.outcome === undefined) throw new Error("an AI reply with the outcome question");
+    const at = reply.outcome.assumed! - 1;
+    expect(reply.outcome.briefs[at]).not.toBeNull();
+    // As the API's assumed answers read (the page sends exactly these when the person changes nothing).
+    expect(assumedPurposeAnswersOf(reply).find((one) => one.question === reply.outcome!.text))
+      .toEqual({ question: reply.outcome.text, answer: reply.outcome.answers[at], assumed: true, result: true, brief: reply.outcome.briefs[at] });
+    // The sentence's part assumes the same answer.
+    expect((reply.restatement?.parts ?? []).find((part) => "about" in part && part.about === "outcome")).toMatchObject({ assumed: at });
+    // Without the scene the AI assumes the judgement answer, as before (no result).
+    const plain = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: QUESTION, with_outcome: true }).body);
+    if (plain.source !== "AI" || plain.outcome === undefined) throw new Error("an AI reply with the outcome question");
+    expect(plain.outcome.briefs[plain.outcome.assumed! - 1]).toBeNull();
+    expect(assumedPurposeAnswersOf(plain).some((one) => one.result === true)).toBe(false);
+  });
+
+  it("#checkdown: the first lists post finds the check unavailable, with no check first and nothing counted; the next press reads the lists", async () => {
+    const line = `${QUESTION} #checkdown`;
+    const body = listsBody(line, await checkOf(line));
+    const first = listEventsOf(await post(LISTS, body, 2_000));
+    expect(first).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
+    expect(mock.startStepCounters().lists).toBe(0);
+    const again = listEventsOf(await post(LISTS, body, 13_000));
+    expect(again[0]!.event).toBe("check");
+    expect(again.some((one) => one.event === "list")).toBe(true);
+    expect(again.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(mock.startStepCounters().lists).toBe(1);
+  });
+});
+
+describe("final review A9 (c): Start asks the clarifying call itself when the page sent no answers (step 1's \"Just answer it\")", () => {
+  const bare = (line: string, extra: Readonly<Record<string, unknown>> = {}): AskRequest => AskRequestSchema.parse({ ...BASE_ASK, question_line: line, ...extra });
+
+  it("a bare new question takes the answers the AI assumed; under #thing one asks for a thing, so the debate builds a result", () => {
+    const plain = mock.mockStartPurposeLines(bare(QUESTION));
+    const thing = mock.mockStartPurposeLines(bare(`${QUESTION} #thing`));
+    const plainAnswers = plain?.answers ?? [];
+    const thingAnswers = thing?.answers ?? [];
+    expect(plainAnswers.length).toBeGreaterThan(0);
+    expect(plainAnswers.every((one) => one.assumed === true)).toBe(true);
+    expect(plainAnswers.some((one) => one.result === true)).toBe(false);
+    expect(thingAnswers.filter((one) => one.result === true)).toEqual([
+      { question: "What should the answer give you?", answer: "A plan I can follow", assumed: true, result: true, brief: "Every step in order, with who does it and by when." }]);
+    // The same answers the page would send from step 2's reply, when the person changes nothing.
+    const reply = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: `${QUESTION} #thing`, with_outcome: true }).body);
+    expect(thingAnswers).toEqual(assumedPurposeAnswersOf(reply));
+  });
+
+  it("lines sent, or a page that came by step 2, keep what was sent; #none, #fail and the calls past 8 s give none", () => {
+    const sent = { answers: [{ question: "Which region?", answer: "The north." }] };
+    expect(mock.mockStartPurposeLines(bare(QUESTION, { purpose_lines: sent }))).toEqual(sent);
+    expect(mock.mockStartPurposeLines(bare(QUESTION, { start_check: { ref: "x.mock" } }))).toBeUndefined();
+    for (const scene of [" #none", " #fail", " #late", " #slow"]) expect(mock.mockStartPurposeLines(bare(`${QUESTION}${scene}`)), scene).toBeUndefined();
+  });
+
+  it("server.ts asks it for a signed-in person's new question only, and refuses a stranger's clarifying call (401)", () => {
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("const startLines = newQuestion && !sessionOut ? mockStartPurposeLines(ask) : ask.purpose_lines;");
+    expect(server).toContain("const askedResult = newQuestion ? askedResultOf(startLines, web) : null;");
+    expect(server).toContain("if (sessionOut && path === \"/v1/asks/clarify\" && method === \"POST\") return sendJson(req, res, 401, { error: \"SESSION_REQUIRED\" });");
+    expect(server.indexOf("path === \"/v1/asks/clarify\" && method === \"POST\") return sendJson(req, res, 401"))
+      .toBeLessThan(server.indexOf("if (await routeStartStep(req, res, path, method, { plan: planMode })) return;"));
   });
 });

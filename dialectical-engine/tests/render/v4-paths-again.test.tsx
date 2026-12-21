@@ -22,7 +22,7 @@ import {
  * text is made up.
  */
 type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void; done: () => void };
-type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void; fail: (error: unknown) => void };
+type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void; fail: (error: unknown) => void; done: () => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void; fail: (error: unknown) => void };
 
 const server = vi.hoisted(() => ({
@@ -61,9 +61,9 @@ vi.mock("@/lib/api", () => ({
       abortable(signal, reject);
       server.checks.push({ input, onEvent, done });
     }),
-    startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_done, reject) => {
+    startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((done, reject) => {
       abortable(signal, reject);
-      server.lists.push({ input, onEvent, fail: reject });
+      server.lists.push({ input, onEvent, fail: reject, done });
     }),
     startPathMerge: (input: StartMergeRequest, signal?: AbortSignal) => new Promise<StartMergeResponse>((answer, reject) => {
       abortable(signal, reject);
@@ -226,8 +226,8 @@ async function writingAgain(): Promise<HTMLDivElement> {
 }
 
 const sentPurposeLines = (): unknown => server.createDebate.mock.calls.at(-1)![6];
-const sentLane = (): { startPaths: { menu?: SignedStartMenu; paths: unknown[] } } =>
-  server.createDebate.mock.calls.at(-1)![8] as { startPaths: { menu?: SignedStartMenu; paths: unknown[] } };
+type SentLane = { startCheck?: { ref: string }; startPaths: { menu?: SignedStartMenu; paths: unknown[] } };
+const sentLane = (): SentLane => server.createDebate.mock.calls.at(-1)![8] as SentLane;
 
 async function pressStart(): Promise<void> {
   await click(startButton());
@@ -454,6 +454,20 @@ describe("review of Task 8", () => {
     oldListStands();
     await pressStart();
     expect(sentLane().startPaths.menu).toEqual(signedMenu(NUCLEAR_MENU));
+    // Round 2: the write-again's new check stayed its own: the old menu goes with the check it was written under.
+    expect(sentLane().startCheck?.ref).toBe("chk.sig");
+  });
+
+  it("round 2: a write-again whose silent check signed anew: after the swap, Start sends the new check with the new menu", async () => {
+    await writingAgain();
+    await failLists(STALE_409());
+    await emitCheck(checkOf("chk2.sig"), DONE);
+    await emitLists(list(1), cut(1));
+    expect(server.merges.at(-1)!.input.check_ref).toBe("chk2.sig");
+    await answerMerge(AGAIN_MENU);
+    await pressStart();
+    expect(sentLane().startPaths.menu).toEqual(AGAIN_MENU);
+    expect(sentLane().startCheck?.ref).toBe("chk2.sig");
   });
 
   it("a language offer on the silent check of write again keeps the old list, Start and the line", async () => {
@@ -487,11 +501,12 @@ describe("review of Task 8", () => {
     expect(againWhy()).toBe(CATALOG["v4.start.none.OFFLINE"]);
   });
 
-  it("the quota used up on write again: the quota line", async () => {
+  it("the quota used up on write again: no line (the quota's says Start waits, untrue beside the old list); the line stays", async () => {
     await writingAgain();
     await emitLists({ event: "none", data: { reason: "POOL_EMPTY" } });
     oldListStands();
-    expect(againWhy()).toBe(CATALOG["v4.start.none.QUOTA"]);
+    expect(againWhy()).toBeNull();
+    expect(host!.textContent).not.toContain(CATALOG["v4.start.none.QUOTA"]!);
   });
 
   it("nothing to offer on write again: no new line, the line stays to press", async () => {
@@ -499,5 +514,145 @@ describe("review of Task 8", () => {
     await emitLists({ event: "none", data: { reason: "NO_LISTS" } });
     oldListStands();
     expect(againWhy()).toBeNull();
+  });
+});
+
+describe("final review A5: a broken lists stream lets the person ask again, as a check that could not run does", () => {
+  const TOO_SLOW = CATALOG["v4.start.none.TOO_SLOW"]!;
+  const OFFLINE = CATALOG["v4.start.none.OFFLINE"]!;
+  /** How each break comes: the stream closing with no end (a restart), the network gone, the server draining, its own deadline. */
+  const BREAKS: ReadonlyArray<readonly [string, () => Promise<void>, string]> = [
+    ["the stream closes with no end (TRANSPORT)", async () => { await act(async () => { server.lists.at(-1)!.done(); }); await settle(); }, PASSING],
+    ["the network goes (TRANSPORT)", () => failLists(new TypeError("Failed to fetch")), OFFLINE],
+    ["the server drains for an upload (DRAINING)", () => emitLists({ event: "end", data: { reason: "DRAINING" } }), PASSING],
+    ["the server's own deadline (DEADLINE)", () => emitLists({ event: "none", data: { reason: "DEADLINE" } }), TOO_SLOW]
+  ];
+
+  for (const [name, broken, line] of BREAKS) {
+    it(`on the first press, ${name}: its line, Start works, and 'Show me the paths' asks again with the same check`, async () => {
+      await checked();
+      await click(north());
+      await click(showButton()!);
+      expect(showButton()).toBeUndefined();
+      await broken();
+      expect(host!.textContent).toContain(line);
+      expect(startButton().disabled).toBe(false);
+      expect(north().getAttribute("aria-pressed")).toBe("true");
+      expect(showButton()).toBeDefined();
+      await click(showButton()!);
+      expect(server.lists).toHaveLength(2);
+      expect(server.lists[1]!.input).toEqual(server.lists[0]!.input);
+      expect(server.lists[1]!.input.check).toBe("chk.sig");
+      expect(server.checks).toHaveLength(1);
+      // The second reading lands as the first would have.
+      await emitLists(list(1), cut(1));
+      await answerMerge();
+      expect(rows()).toHaveLength(5);
+    });
+
+    it(`on write again, ${name}: the old list and Start stay, the line comes back and asks again with the same check`, async () => {
+      await writingAgain();
+      await broken();
+      expect(rows()).toHaveLength(5);
+      expect(startButton().disabled).toBe(false);
+      expect(north().getAttribute("aria-pressed")).toBe("true");
+      await click(againButton()!);
+      expect(server.lists).toHaveLength(3);
+      expect(server.lists[2]!.input).toEqual(server.lists[1]!.input);
+      expect(server.checks).toHaveLength(1);
+    });
+  }
+
+  it("on the first press, the page's own give-up (DEADLINE, 215 s): the too-slow line, and 'Show me the paths' asks again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await checked();
+      await click(showButton()!);
+      await act(async () => { vi.advanceTimersByTime(215_000); });
+      await settle();
+      expect(host!.textContent).toContain(TOO_SLOW);
+      expect(startButton().disabled).toBe(false);
+      await click(showButton()!);
+      expect(server.lists).toHaveLength(2);
+      expect(server.lists[1]!.input).toEqual(server.lists[0]!.input);
+      // The give-up stopped the first reading's calls; the new post is not stopped with them.
+      await emitLists(list(1), cut(1));
+      expect(server.merges).toHaveLength(1);
+      await answerMerge();
+      expect(rows()).toHaveLength(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** The browser offline (navigator.onLine false) until `up`, which also fires the browser's "online". */
+  function goOffline(): { up: () => Promise<void> } {
+    const onLine = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    return {
+      up: async () => {
+        onLine.mockRestore();
+        await act(async () => { window.dispatchEvent(new Event("online")); });
+        await settle();
+      }
+    };
+  }
+
+  it("pressed while already offline: nothing is posted, the offline line; back online 'Show me the paths' is there and posts with the same check", async () => {
+    await checked();
+    await click(north());
+    const net = goOffline();
+    try {
+      await click(showButton()!);
+      expect(server.lists).toHaveLength(0);
+      expect(host!.textContent).toContain(OFFLINE);
+      expect(startButton().disabled).toBe(false);
+      expect(showButton()).toBeDefined();
+    } finally {
+      await net.up();
+    }
+    expect(host!.textContent).not.toContain(OFFLINE);
+    await click(showButton()!);
+    expect(server.lists).toHaveLength(1);
+    expect(server.lists[0]!.input.check).toBe("chk.sig");
+    expect(server.lists[0]!.input.said.answers).toContainEqual({ ...NORTH });
+    expect(server.checks).toHaveLength(1);
+    await emitLists(list(1), cut(1));
+    await answerMerge();
+    expect(rows()).toHaveLength(5);
+  });
+
+  it("'Write the paths again' pressed while already offline: nothing is posted, the old list stays; back online the line posts with the same check", async () => {
+    await ready();
+    await click(north());
+    const net = goOffline();
+    try {
+      await click(againButton()!);
+      expect(server.lists).toHaveLength(1);
+      expect(againWhy()).toBe(OFFLINE);
+      expect(rows()).toHaveLength(5);
+      expect(againButton()).toBeDefined();
+    } finally {
+      await net.up();
+    }
+    expect(againWhy()).toBeNull();
+    await click(againButton()!);
+    expect(server.lists).toHaveLength(2);
+    expect(server.lists[1]!.input.check).toBe("chk.sig");
+    expect(server.lists[1]!.input.said.answers).toContainEqual({ ...NORTH });
+    expect(server.checks).toHaveLength(1);
+  });
+
+  it("a refusal, the quota used up or nothing to offer still asks nothing again by itself, and offers no 'Show me the paths'", async () => {
+    for (const reason of ["POOL_EMPTY", "NO_LISTS", "OFF"] as const) {
+      await act(async () => root?.unmount());
+      host?.remove();
+      server.lists = [];
+      server.checks = [];
+      await checked();
+      await click(showButton()!);
+      await emitLists({ event: "none", data: { reason } });
+      expect(showButton(), reason).toBeUndefined();
+      expect(server.lists, reason).toHaveLength(1);
+    }
   });
 });

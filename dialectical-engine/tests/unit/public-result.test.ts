@@ -12,7 +12,7 @@ import { mergedPublicDebate, publicAnswerCopyOf, storedPublicCopyOf } from "../.
 import { buildPublicDebateBody, PostgresPublicationApplication, type PublicPageReader } from "../../apps/api/src/publications.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_RESULT, publicPageAfterCorrection, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_RESULT, publicPageAfterCorrection, seedPublicDebates, writtenReport } from "../../tools/v4-mock-api/public-seed.js";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 
@@ -393,6 +393,25 @@ describe("the mock's public scene", () => {
     expect(page.result).toEqual(PUBLIC_RESULT);
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     expect(server).toContain("return { ...publicPageAfterCorrection(copy, row.corrected.size > 0), changed_after_review: true };");
+  });
+});
+
+describe("final review C-M5: the mock's public report freezes the page's result", () => {
+  it("a report written on the page with a result carries that result, a copy; a later change of the page's result leaves it", () => {
+    const page = structuredClone(seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_AUTHOR_GONE)!) as Record<string, unknown>;
+    const report = writtenReport(1, "2026-12-21T10:00:00.000Z", page.result);
+    expect(report.result).toEqual(PUBLIC_RESULT);
+    // The page and its report together, as the click test sees them once "Write my report" is pressed there (check.ts presses it).
+    const both = PublicDebateSchema.safeParse({ ...page, reports: [report] });
+    expect(both.success, JSON.stringify(both.error?.issues)).toBe(true);
+    expect(both.data!.result).toEqual(PUBLIC_RESULT);
+    expect((both.data!.reports![0] as { result?: unknown }).result).toEqual(PUBLIC_RESULT);
+    (page.result as { parts: { lines: string[] }[] }).parts[0]!.lines[0] = "Changed after the report was written";
+    expect(report.result).toEqual(PUBLIC_RESULT);
+    // A page without a result: its report has none, as before.
+    expect(writtenReport(2, "2026-12-21T10:00:00.000Z")).not.toHaveProperty("result");
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("writtenReport(version, iso(Date.now()), mockReviewed(debate).result)");
   });
 });
 

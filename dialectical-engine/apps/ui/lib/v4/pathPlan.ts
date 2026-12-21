@@ -201,40 +201,72 @@ export function pathPlanFromMenu(menu: StartMenu, width: number, freePlan: boole
 }
 
 /**
- * Intent first (plan 2026-12-21, Task 8 review; the controller's ruling "what the person typed is never lost"): the plan of a menu
- * written again (`fresh`) with the paths the person typed on the old plan carried over. A path of their own words alone (every
- * viewpoint theirs, their wording) comes as it was; their own words inside a path of the AI's come each as a path of their own
- * (the AI's viewpoints beside them belong to the old menu). On the list stays on the list, in "+ N more" stays there, in the
- * person's order, before the new menu's paths; the new menu's bottom paths go to the front of "+ N more" to keep How wide (a path
- * the person made is never folded). What names the old menu's paths (picks, combines, the selection, suggestions applied, Undo)
- * cannot carry and goes. New keys from the plan's own counter, so no key of the old plan is met again.
+ * Intent first (Task 8 review): a plan written again with the person's own paths, and how many of them came over as nothing because
+ * every own word in them was already carried (a true duplicate: the same words are sent once). Room never leaves one out.
  */
-export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlan {
+export type PathPlanCarried = Readonly<{ plan: PathPlan; leftOut: number }>;
+
+/**
+ * Intent first (plan 2026-12-21, Task 8 review, rounds 1 to 3; the controller's ruling "what the person typed is kept, but never by
+ * breaking the plan's own rules"): the plan of a menu written again (`fresh`) with what the person typed on the old plan carried
+ * over, as paths of their own:
+ *  - a path of their own words, or one whose words they rewrote, comes as one path with those words (its own words are its
+ *    viewpoints; a rewritten path of the AI's viewpoints becomes its rewritten question as their words, those viewpoints belonging
+ *    to the old menu); their own words typed into a path of the AI's come as one path of their own (one in its own words; more,
+ *    joined);
+ *  - each own text once, as Start sends it (`own_text`; the server takes the same own words once in a Start): a path whose own
+ *    words were all carried already comes as nothing (counted in `leftOut`); one with some left keeps those;
+ *  - in the person's order and where they were, as the plan's own rules keep them: those on the list stay on it while How wide
+ *    holds them (the rest go to the front of "+ N more", as a path swapped off the list does), those in "+ N more" stay there; no
+ *    count bounds "+ N more" (it is never sent at Start), so room never leaves one out;
+ *  - the new menu's paths fill what is left of the list; one asking the words of a carried path on the list goes to "+ N more"
+ *    beside the others (the person's own path stays chosen; a menu path off the list is never sent).
+ * What names the old menu's paths (picks, combines, the selection, suggestions applied, Undo) cannot carry and goes. New keys
+ * from the plan's own counter, so no key of the old plan is met again.
+ */
+export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCarried {
   const keys = keyCounter(Math.max(fresh.nextKey, old.nextKey));
-  const seen = new Set<string>();
-  const carried = (path: PlanPath): PlanPath[] => {
-    const own = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN");
-    if (own.length === 0) return [];
-    if (own.length === path.viewpoints.length && path.wording === "PERSON") {
-      const words = `${path.title}\u0000${path.question}`;
-      if (seen.has(words)) return [];
-      seen.add(words);
-      return [{ ...path, key: keys.next(), viewpoints: own.map((viewpoint) => ({ ...viewpoint, key: keys.own() })), combineRef: null,
-        menuPathRef: null, isNew: false, tag: "ADDED_BY_YOU", askReword: false }];
+  const same = (words: string): string => words.trim();
+  /** Own texts already carried, as Start sends them. */
+  const sent = new Set<string>();
+  let leftOut = 0;
+  const ownOf = (question: string): PlanViewpoint => ({ key: keys.own(), source: { kind: "OWN" }, title: null, question, angleId: null });
+  const carried = (path: PlanPath): PlanPath | null => {
+    const typed = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN");
+    const rewritten = path.wording === "PERSON";
+    if (typed.length === 0 && !rewritten) return null;
+    const left = typed.filter((viewpoint) => !sent.has(same(viewpoint.question))).map((viewpoint) => ({ ...viewpoint, key: keys.own() }));
+    let made: PlanPath | null = null;
+    if (rewritten) {
+      const own = left.length > 0 ? left : sent.has(same(path.question)) || same(path.question).length === 0 ? [] : [ownOf(path.question)];
+      if (own.length > 0) made = { ...madePath(keys.next()), title: path.title, question: path.question, viewpoints: own, wording: "PERSON", tag: "ADDED_BY_YOU" };
+    } else if (left.length === 1) {
+      made = inOwnWords(madePath(keys.next()), left[0]!);
+    } else if (left.length > 1) {
+      const words = joinedPathWords(left.map((viewpoint) => ({ title: viewpointTitle(viewpoint), question: viewpoint.question })));
+      made = { ...madePath(keys.next()), ...words, viewpoints: left, wording: "PERSON", tag: "ADDED_BY_YOU" };
     }
-    return own.flatMap((viewpoint) => {
-      if (seen.has(viewpoint.question)) return [];
-      seen.add(viewpoint.question);
-      return [inOwnWords(madePath(keys.next()), { ...viewpoint, key: keys.own() })];
-    });
+    if (made === null) {
+      leftOut += 1;
+      return null;
+    }
+    for (const viewpoint of made.viewpoints) sent.add(same(viewpoint.question));
+    return made;
   };
-  const onList = old.paths.flatMap(carried);
-  const inMore = old.more.flatMap(carried);
-  if (onList.length === 0 && inMore.length === 0) return fresh;
+  const fromList = old.paths.map(carried).filter((path): path is PlanPath => path !== null);
+  const fromMore = old.more.map(carried).filter((path): path is PlanPath => path !== null);
+  if (fromList.length === 0 && fromMore.length === 0) return { plan: fresh, leftOut };
+  const onList = fromList.slice(0, fresh.width);
+  const asked = new Set(onList.map((path) => same(path.question)));
+  const menuFirst = fresh.paths.filter((path) => !asked.has(same(path.question)));
+  const menuAsked = fresh.paths.filter((path) => asked.has(same(path.question)));
   const room = Math.max(0, fresh.width - onList.length);
-  const theirs = fresh.paths.slice(0, room);
-  const folded = fresh.paths.slice(room).map(intoMore);
-  return { ...fresh, paths: [...onList, ...theirs], more: [...inMore, ...folded, ...fresh.more], nextKey: keys.value };
+  const plan: PathPlan = {
+    ...fresh, paths: [...onList, ...menuFirst.slice(0, room)],
+    more: [...fromList.slice(fresh.width), ...fromMore, ...[...menuFirst.slice(room), ...menuAsked].map(intoMore), ...fresh.more],
+    nextKey: keys.value
+  };
+  return { plan, leftOut };
 }
 
 /**

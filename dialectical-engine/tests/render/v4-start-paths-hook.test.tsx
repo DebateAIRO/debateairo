@@ -4,7 +4,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ContractHttpError, QUESTION_NOT_STARTED, START_PATHS_STALE, startListNosOfMenu, type PurposeAnswer, type StartCheckEvent, type StartCheckRequest,
+  ContractHttpError, QUESTION_NOT_STARTED, START_PATHS_STALE, StartPathsSchema, startListNosOfMenu, type PurposeAnswer, type StartCheckEvent, type StartCheckRequest,
   type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest,
   type StartMergeRequest, type StartMergeResponse, type StartMenu, type StartMenuViewpoint, type StartStepRoom
 } from "@debateai/contract";
@@ -1696,7 +1696,7 @@ describe("intent first, Task 8 review: a write-again that brings no new list", (
     oldListStands();
   });
 
-  it("the reasons an existing line says truly beside the old list: signed out, offline, the quota used up", async () => {
+  it("the reasons an existing line says truly beside the old list: signed out, offline (round 2: not the quota, whose line says Start waits)", async () => {
     await writing();
     await act(async () => { lastLists().fail(new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED")); });
     await flush();
@@ -1712,7 +1712,8 @@ describe("intent first, Task 8 review: a write-again that brings no new list", (
     await flush();
     await emit(none("POOL_EMPTY") as unknown as StartListsEvent);
     oldListStands();
-    expect(card!.againLine).toBe("QUOTA");
+    // Round 2: the quota's line says "Start works again once it resets", untrue while Start goes with the old list.
+    expect(card!.againLine).toBeNull();
   });
 
   it("no line for the other ends (the debate would not choose its own paths: the old list stands), nor with a refusal", async () => {
@@ -1781,12 +1782,173 @@ describe("intent first, Task 8 review: a write-again that brings no new list", (
   it("pathPlanWithOwnFrom: an own path in \"+ N more\" stays there; with nothing typed the new plan is as written", () => {
     const fresh = pathPlanFromMenu(MENU_B, 5, false);
     const old = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
-    expect(pathPlanWithOwnFrom(fresh, old)).toBe(fresh);
+    expect(pathPlanWithOwnFrom(fresh, old)).toEqual({ plan: fresh, leftOut: 0 });
+    expect(pathPlanWithOwnFrom(fresh, old).plan).toBe(fresh);
     const added = pathPlanReduce(old, { type: "ADD_OWN", text: "My own path", intoPathKey: null, swapWithKey: old.paths[0]!.key }).plan;
     const narrowed = { ...added, paths: added.paths.slice(1), more: [added.paths[0]!, ...added.more] };
-    const carried = pathPlanWithOwnFrom(fresh, narrowed);
+    const { plan: carried, leftOut } = pathPlanWithOwnFrom(fresh, narrowed);
+    expect(leftOut).toBe(0);
     expect(carried.paths).toEqual(fresh.paths);
     expect(carried.more[0]!.question).toBe("My own path");
     expect(carried.more.length).toBe(fresh.more.length + 1);
+  });
+});
+
+describe("intent first, Task 8 review, round 2", () => {
+  const MENU_B: StartMenu = { ...NUCLEAR_MENU, menu_id: "n".repeat(22) };
+  const REFUSAL: StartListsEvent = { event: "refused", data: { status: 422, body: { error: QUESTION_NOT_STARTED, message: QUESTION_NOT_STARTED,
+    kind: "WEAPONS", screen: "REFUSE", emergency_number: false } } };
+  /** A write-again whose first lists call was refused 409 and whose silent re-check signed chk2.sig: its second lists call is out. */
+  async function rechecked(): Promise<void> {
+    await toReady({ box: { line: Q, answers: [NORTH] } });
+    await rerender({ box: { line: Q, answers: [BY_2050] } });
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    await act(async () => { lastLists().fail(STALE_409()); });
+    await flush();
+    expect(server.checks).toHaveLength(2);
+    await emitCheck(checkOf("chk2.sig"), end("DONE"));
+    expect(server.lists).toHaveLength(3);
+    expect(lastLists().input.check).toBe("chk2.sig");
+  }
+  /** What Start sends now: the check and the menu. */
+  async function sent(): Promise<Readonly<{ check: string | undefined; menu: string | undefined }>> {
+    const given = await handOver("PERSON");
+    return { check: given.startCheck?.ref, menu: given.startPaths?.menu?.menu.menu_id };
+  }
+
+  it("the silent re-check of a write-again stays its own: a second 409 after it, and Start sends the old check with the old menu", async () => {
+    await rechecked();
+    expect(await sent()).toEqual({ check: "chk.sig", menu: NUCLEAR_MENU.menu_id });
+    await act(async () => { lastLists().fail(STALE_409()); });
+    await flush();
+    expect(card!.phase).toBe("READY");
+    expect(await sent()).toEqual({ check: "chk.sig", menu: NUCLEAR_MENU.menu_id });
+  });
+
+  it("… and the same after its lists end with none, or are refused", async () => {
+    await rechecked();
+    await emit({ event: "none", data: { reason: "NO_LISTS" } });
+    expect(await sent()).toEqual({ check: "chk.sig", menu: NUCLEAR_MENU.menu_id });
+    await act(async () => { root?.unmount(); });
+    root = null;
+    host?.remove();
+    host = null;
+    server.checks = [];
+    server.lists = [];
+    server.merges = [];
+    await rechecked();
+    await emit(REFUSAL, { event: "end", data: { reason: "REFUSED" } });
+    expect(card!.refusal).not.toBeNull();
+    expect(await sent()).toEqual({ check: "chk.sig", menu: NUCLEAR_MENU.menu_id });
+  });
+
+  it("the new check goes in with the new menu: its merge reads it, and after the swap Start sends the new check with the new menu", async () => {
+    await rechecked();
+    await emit(checkOf("chk2.sig"), list(1), cut(1));
+    expect(server.merges.at(-1)!.input.check_ref).toBe("chk2.sig");
+    expect(await sent()).toEqual({ check: "chk.sig", menu: NUCLEAR_MENU.menu_id });
+    await answerMerge(MENU_B);
+    expect(await sent()).toEqual({ check: "chk2.sig", menu: MENU_B.menu_id });
+  });
+
+  it("a 409 on the silent check itself ends only the write-again: the old list, Start and the old check stay", async () => {
+    await toReady({ box: { line: Q, answers: [NORTH] } });
+    await rerender({ box: { line: Q, answers: [BY_2050] } });
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    await act(async () => { lastLists().fail(STALE_409()); });
+    await flush();
+    await act(async () => { lastCheck().fail(STALE_409()); });
+    await flush();
+    expect(card!.phase).toBe("READY");
+    expect(card!.startReady).toBe(true);
+    expect(card!.writingAgain).toBe(false);
+    expect(card!.answersChanged).toBe(true);
+    expect(card!.againLine).toBeNull();
+    expect(await sent()).toEqual({ check: "chk.sig", menu: NUCLEAR_MENU.menu_id });
+  });
+
+  it("the signed-out line of a write-again goes when the page's session read says signed in again", async () => {
+    await toReady({ box: { line: Q, answers: [NORTH] }, signedIn: true });
+    await rerender({ box: { line: Q, answers: [BY_2050] } });
+    await act(async () => { card!.writeAgain(); });
+    await flush();
+    await act(async () => { lastLists().fail(new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED")); });
+    await flush();
+    expect(card!.againLine).toBe("SIGNED_OUT");
+    await rerender({ signedIn: false });
+    expect(card!.againLine).toBe("SIGNED_OUT");
+    await rerender({ signedIn: true });
+    expect(card!.againLine).toBeNull();
+  });
+
+  /** A plan with the person's own paths put in, each in the place of the list's first AI path. */
+  const withOwn = (plan: ReturnType<typeof pathPlanFromMenu>, texts: readonly string[]) => texts.reduce((now, text) => {
+    const ai = now.paths.find((path) => path.wording === "AI")!;
+    return pathPlanReduce(now, { type: "ADD_OWN", text, intoPathKey: null, swapWithKey: ai.key }).plan;
+  }, plan);
+
+  it("Free with three own paths: the new plan stays within Free's three, all three kept, and Start's paths pass the contract", async () => {
+    const old = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 3, true), ["Own one?", "Own two?", "Own three?"]);
+    expect(old.paths.map((path) => path.question)).toEqual(["Own one?", "Own two?", "Own three?"]);
+    const { plan, leftOut } = pathPlanWithOwnFrom(pathPlanFromMenu(MENU_B, 3, true), old);
+    expect(leftOut).toBe(0);
+    expect(plan.paths.map((path) => path.question)).toEqual(["Own one?", "Own two?", "Own three?"]);
+    expect(plan.paths.length).toBeLessThanOrEqual(3);
+    const body = { source: "MENU", menu: signedMenu(MENU_B), paths: [...pathPlanToStartPaths(plan)], width: plan.width, chosen_by: "PERSON" };
+    expect(StartPathsSchema.safeParse(body).success).toBe(true);
+  });
+
+  it("round 3: an own path on the list asking what a path of the new menu in \"+ N more\" asks stays chosen; the menu path stays off the list", () => {
+    const fresh = pathPlanFromMenu(MENU_B, 5, false);
+    const menuQuestion = fresh.more[0]!.question;
+    const old = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 5, false), [` ${menuQuestion} `, "Something else?"]);
+    const { plan, leftOut } = pathPlanWithOwnFrom(fresh, old);
+    expect(leftOut).toBe(0);
+    expect(plan.paths.slice(0, 2).map((path) => [path.question, path.wording])).toEqual([[menuQuestion, "PERSON"], ["Something else?", "PERSON"]]);
+    expect(plan.paths).toHaveLength(5);
+    expect(plan.more.filter((path) => path.question === menuQuestion).map((path) => path.wording)).toEqual(["AI"]);
+    expect(pathPlanToStartPaths(plan)[0]!.members).toEqual([{ own_text: menuQuestion }]);
+  });
+
+  it("round 3: a path of the new menu that would land on the list asking a carried own path's words waits in \"+ N more\"", () => {
+    const fresh = pathPlanFromMenu(MENU_B, 5, false);
+    const onListQuestion = fresh.paths[3]!.question;
+    const old = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 5, false), ["Mine first?", onListQuestion]);
+    const { plan } = pathPlanWithOwnFrom(fresh, old);
+    const listed = plan.paths.map((path) => path.question);
+    expect(listed.filter((question) => question === onListQuestion)).toHaveLength(1);
+    expect(plan.paths.find((path) => path.question === onListQuestion)!.wording).toBe("PERSON");
+    expect(plan.paths).toHaveLength(5);
+  });
+
+  it("the same words as an own path and as own words inside a path of the AI's come over once; a rewritten path's words come too", () => {
+    let old = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 5, false), ["The same words?"]);
+    const ai = old.paths.find((path) => path.wording === "AI")!;
+    old = pathPlanReduce(old, { type: "ADD_OWN", text: "The same words?", intoPathKey: ai.key }).plan;
+    const other = old.paths.find((path) => path.wording === "AI" && path.key !== ai.key)!;
+    old = pathPlanReduce(old, { type: "REWRITE", key: other.key, title: "My title", question: "My rewritten question?" }).plan;
+    const { plan, leftOut } = pathPlanWithOwnFrom(pathPlanFromMenu(MENU_B, 5, false), old);
+    const all = [...plan.paths, ...plan.more].map((path) => path.question);
+    expect(all.filter((question) => question === "The same words?")).toHaveLength(1);
+    expect(all.filter((question) => question === "My rewritten question?")).toHaveLength(1);
+    expect(plan.paths.length).toBeLessThanOrEqual(plan.width);
+    // Round 3: the own words in the AI's path were all carried already (a true duplicate), and that is what leftOut counts.
+    expect(leftOut).toBe(1);
+  });
+
+  it("round 3: own paths past How wide are all kept: the list holds How wide, the rest wait in \"+ N more\" (never sent at Start)", () => {
+    const texts = Array.from({ length: 7 }, (_, at) => `Own path ${at + 1}?`);
+    const full = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 7, false), texts);
+    expect(full.paths.every((path) => path.wording === "PERSON")).toBe(true);
+    const extra = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 7, false), ["Own path 8?", "Own path 9?"]).paths.filter((path) => path.wording === "PERSON");
+    const old = { ...full, more: [...extra, ...full.more] };
+    const { plan, leftOut } = pathPlanWithOwnFrom(pathPlanFromMenu(MENU_B, 5, false), old);
+    expect(leftOut).toBe(0);
+    expect(plan.paths.map((path) => path.question)).toEqual(texts.slice(0, 5));
+    expect(plan.more.slice(0, 4).map((path) => path.question)).toEqual([...texts.slice(5), "Own path 8?", "Own path 9?"]);
+    const body = { source: "MENU", menu: signedMenu(MENU_B), paths: [...pathPlanToStartPaths(plan)], width: plan.width, chosen_by: "PERSON" };
+    expect(StartPathsSchema.safeParse(body).success).toBe(true);
   });
 });

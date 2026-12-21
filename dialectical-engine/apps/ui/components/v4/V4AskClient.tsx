@@ -78,7 +78,7 @@ import { handOffContinue, sameStoppedWords } from "@/lib/v4/failedRun";
 import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
 import { savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
-import { useStartPaths } from "@/lib/v4/useStartPaths";
+import { startListsAskAgain, useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask } from "@/lib/v4/useV4Ask";
 
 /*
@@ -949,6 +949,8 @@ function V4AskForm({
     // Intent first (Task 8): while a Start is pressed (its Undo window, its send), a list written again waits, so the debate starts
     // with the list the person saw.
     holdMenu: pending !== null,
+    // Task 8 review, round 2: signed in again, a write-again's signed-out line goes.
+    signedIn: session === "IN",
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
     ...(restored === null ? {} : { kept: restored })
   });
@@ -1708,8 +1710,12 @@ function V4AskForm({
   const [justAfterLists, setJustAfterLists] = useState<"WAITING" | "ASKED" | null>(null);
   const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
   const justAsksLists = justWaitsOnLists && !clarify.waiting;
-  function pressJustAnswer(): void {
+  async function pressJustAnswer(): Promise<void> {
     if (justWaitsOnLists) {
+      // Final review A6: crisis words in the box open the help screen first and nothing is asked, as "Show me the paths" does
+      // (the keystroke-time test that greys nothing may not tell yet, while the check's patterns are still compiling).
+      const inCrisis = ask.offerCrisisHelp([boxWords]);
+      if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
       if (justAsksLists) start.requestLists();
       setJustAfterLists(justAsksLists ? "ASKED" : "WAITING");
       return;
@@ -2644,8 +2650,9 @@ function V4AskForm({
                 locale={locale}
               />
               {/* Intent first (plan 2026-12-21, Task 7; spec §5 step 2): no path is written yet. At the bottom of the questions, once
-                  the check passed and they are on screen, "Show me the paths" asks for them from the question and the answers. */}
-              {(start.phase === "CHECKED" || (start.phase === "NONE" && start.noneReason === "CHECK_UNAVAILABLE" && start.listsFor !== null))
+                  the check passed and they are on screen, "Show me the paths" asks for them from the question and the answers; again
+                  after a lists call that broke or whose check could not run (final review A5: useStartPaths' startListsAskAgain). */}
+              {(start.phase === "CHECKED" || startListsAskAgain(start.phase, start.noneReason, start.listsFor !== null))
                 && !clarify.waiting ? (
                 <p className="a4ReadShowPaths">
                   <button type="button" className="btn out a4ReadShowPathsBtn" disabled={!showPathsReady} onClick={() => void showPaths()}
@@ -2706,7 +2713,7 @@ function V4AskForm({
             )}
             state={barState}
             onStart={() => void pressStart("PERSON")}
-            justAnswer={{ shown: !start.shaped, ready: barState === "READY" || justWaitsOnLists, onPress: pressJustAnswer }}
+            justAnswer={{ shown: !start.shaped, ready: barState === "READY" || justWaitsOnLists, onPress: () => { void pressJustAnswer(); } }}
             carryOnOffered={carryOnOffered}
             carryOn={carryOn}
             onCarryOn={setCarryOn}

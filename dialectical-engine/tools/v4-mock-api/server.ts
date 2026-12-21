@@ -22,7 +22,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
+import { askedResultOf, createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
 import {
   answerDraftProblems, answerIndexDraftProblems, contractOrDraft, DraftAskParentSchema, DraftDigSuggestionSchema, DraftInvestigationSchema, DraftMonthPauseSchema, DraftNodeWebSchema,
   DraftRunQuotaUsedSchema,
@@ -53,7 +53,7 @@ import { windowsForPlan } from "./plan-windows.js";
 import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 import { CARD_DIG, CARD_DIG_ANSWER, cardDigParentPart } from "./card-dig-seed.js";
 import {
-  routeStartStep, setStartRoomScene, setStartStepLogging, startAskPersonalRefusal, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
+  mockStartPurposeLines, routeStartStep, setStartRoomScene, setStartStepLogging, startAskPersonalRefusal, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
 } from "./start-step.js";
 import {
@@ -2092,6 +2092,12 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     ...(publicParent === undefined ? {} : { dig: digPartOf({ parent_run_id: RUN_SETTLED, places: publicParent.places, mode: publicParent.mode, picks: publicParent.picks } as DraftAskParent, 1) })
   });
   if (publicDig !== undefined) run.publicDig = publicDig;
+  // Final review A9: a new question whose answers ask for a thing builds the mock's made-up result (seed.ts askedResultOf). Sent with
+  // no answers (step 1's "Just answer it"), a signed-in person's Start takes those the clarifying call assumes, as the API's does.
+  const newQuestion = parent === null && publicParent === undefined;
+  const startLines = newQuestion && !sessionOut ? mockStartPurposeLines(ask) : ask.purpose_lines;
+  const askedResult = newQuestion ? askedResultOf(startLines, web) : null;
+  if (askedResult !== null) run.answer.result = askedResult;
   if (publicParent !== undefined && publicDigCheckMode === "NOTHING_NEW" && !/#refuse/iu.test(question)) run.publicNothingNew = { decidedAt: null };
   if (publicParent !== undefined) startPublicCheck(run, publicParent, question, settleAt);
   // Owner review 3 Nov (dig=PAUSE): a new dig reaches the month wall at once; Continue (once pause=CAN_CONTINUE) lets it finish.
@@ -2562,7 +2568,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (publicMode === "REPORT_STUCK") return sendJson(req, res, 202, { state: "WRITING", report_version: version }, C.PublicReportAcceptedSchema);
     const written = setTimeout(() => {
       publicReportsWriting.set(debate.public_ref, (publicReportsWriting.get(debate.public_ref) ?? 1) - 1);
-      debate.reports = [...(debate.reports ?? []), writtenReport(version, iso(Date.now()))];
+      // Final review C-M5: the version carries the page's result as the page shows it now (none once staff corrected its first copy), frozen.
+      debate.reports = [...(debate.reports ?? []), writtenReport(version, iso(Date.now()), mockReviewed(debate).result)];
       // The new report covers the page as it is now.
       delete debate.report_older;
     }, PUBLIC_REPORT_MS);
@@ -2574,6 +2581,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // ---- asking ----
   // V4 start step, Task 80 (start-step.ts): the clarifying questions and the step before Start, its lists as they come, the merge,
   // combine and fit, for the mock's person on its plan. Intent first (Task 9): and the check at Next, its own call (…/paths/check).
+  // Final review A9 (c): the clarifying questions are a signed-in person's (auth "user" in the real API): a stranger gets 401.
+  if (sessionOut && path === "/v1/asks/clarify" && method === "POST") return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
   if (await routeStartStep(req, res, path, method, { plan: planMode })) return;
   // The dig brief (dig-brief.ts): a made-up brief for the point the page names, by the scene the `brief=` switch picks.
   if (path === "/v1/asks/dig-brief" && method === "POST") {

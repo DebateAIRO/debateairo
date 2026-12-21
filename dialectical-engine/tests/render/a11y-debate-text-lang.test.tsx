@@ -200,7 +200,8 @@ describe("the result block on the debate page", () => {
     await mountMap(1600, runId, null, "background", { kind: "SERVED", runId, answer, story: seededStory(), language: "he" });
     const block = page().querySelector<HTMLElement>("section.m4Result")!;
     const ai = [...block.querySelectorAll<HTMLElement>(".m4ResultPartTitle, .m4ResultLine, .m4ResultItem")];
-    expect(ai.length).toBe(2 + 6 + 3);
+    // Final review C-I2: the Hebrew scene gained a row with a Hebrew unit (2 headings, 7 lines, 3 items).
+    expect(ai.length).toBe(2 + 7 + 3);
     for (const element of ai) {
       expect(element.getAttribute("lang"), element.textContent!).toBe("he");
       expect(element.getAttribute("dir"), element.textContent!).toBe("rtl");

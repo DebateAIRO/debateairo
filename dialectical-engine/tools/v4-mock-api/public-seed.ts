@@ -435,9 +435,12 @@ export const PUBLIC_MODES = ["OPEN", "ONGOING", "REPORT_WRITING", "TOO_DEEP", "R
 export type PublicMode = (typeof PUBLIC_MODES)[number];
 
 /** A new report the mock "writes" a few seconds after the press. */
-export function writtenReport(version: number, writtenAt: string): Record<string, unknown> {
+export function writtenReport(version: number, writtenAt: string, result?: unknown): Record<string, unknown> {
   return { ...REPORT, report_version: version, written_at: writtenAt, writer: "Mock Tester", story: { ...REPORT.story, how_it_went: [] },
-    answer: { segments: [`Version ${String(version)}: service first, and free fares for those who need them.`] } };
+    answer: { segments: [`Version ${String(version)}: service first, and free fares for those who need them.`] },
+    // Final review C-M5: the page's result as it stood when the report was written, frozen into the version (as the API puts it there),
+    // so a later change of the page's result never changes a report already written. None on a page without one.
+    ...(result === undefined ? {} : { result: structuredClone(result) }) };
 }
 
 /**

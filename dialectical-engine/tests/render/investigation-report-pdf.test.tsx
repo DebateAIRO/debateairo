@@ -1,6 +1,6 @@
 import { inflateSync } from "node:zlib";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, InvestigationReportVersionSchema, REPORT_GRAPHIC_KIND_NAMES, type Answer, type InvestigationReports, type ReportGraphic, type ReportGraphicKind, type RunTotals, type Session } from "@debateai/contract";
+import { ContractHttpError, DebateResultSchema, InvestigationReportVersionSchema, REPORT_GRAPHIC_KIND_NAMES, type Answer, type InvestigationReports, type ReportGraphic, type ReportGraphicKind, type RunTotals, type Session } from "@debateai/contract";
 import { GET, HEAD } from "../../apps/ui/app/debates/[id]/report/pdf/route.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
@@ -8,6 +8,7 @@ import { buildInvestigationReportPdfModel, type FinishedInvestigationReport } fr
 import { InvestigationReportDocument } from "../../apps/ui/lib/report/InvestigationReportDocument.js";
 import { loadReportCatalogs, REPORT_UNPRINTABLE_LOCALES, withTotalsWords, type ReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
 import { renderInvestigationReportPdf } from "../../apps/ui/lib/report/renderReport.js";
+import { v4ResultOf } from "../../apps/ui/lib/v4/resultModel.js";
 import {
   handleInvestigationReportHeadRequest, handleInvestigationReportRequest, type InvestigationReportReader, type InvestigationReportRequestInput
 } from "../../apps/ui/lib/report/reportRoute.js";
@@ -489,6 +490,90 @@ describe("intent first, part 3b: the result prints first", () => {
     expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
     expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
   }, 120_000);
+
+  it("C-I2: Hebrew `מים: 350 גרם` isolates only its number left to right; the native unit and a short sentence read right to left", async () => {
+    const hebrew = await catalogsOf("he");
+    const result = { parts: [{ heading: "בצק", lines: ["מים: 350 גרם", "אפייה: 45 דקות בתנור חם", "מלח: 10 g"] }], still_argued: [], not_argued: [],
+      testing_changed: null, unargued_amount_lines: [], builds_on: [], harm: false };
+    const text = { answer: "הדיון כולו מצביע על שעות העומס.", path: "חלקית: עוזר בשעות העומס.", note: "בחורף מספר הנוסעים יורד בחצי." };
+    const nodes = all(drawn(InvestigationReportDocument({ model: modelOf(result, hebrew, text) })));
+    const texts = (node: Drawn) => node.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]);
+    for (const [name, number, rest] of [["מים", "350", "גרם"], ["אפייה", "45", "דקות בתנור חם"]] as const) {
+      // The line's own VIEW, the innermost one with its words (a part's first line also stands in the VIEW that keeps it with its heading).
+      const row = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === `${name}${number}${rest}`).at(-1)!;
+      expect(row.style.flexDirection, name).toBe("row-reverse");
+      expect(texts(row), name).toEqual([[name, "rtl"]]);
+      // The amount's cell: its number one left-to-right piece, then the rest in the report's direction, running from the right.
+      const amount = row.children.find((child) => child.type === "VIEW" && child.texts.join("") === `${number}${rest}`)!;
+      expect(amount.style.flexDirection, name).toBe("row-reverse");
+      expect(texts(amount), name).toEqual([[number, "ltr"], [rest, "rtl"]]);
+    }
+    // An amount that is all number and Latin unit stays one piece, as before.
+    const salt = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === "מלח10 g").at(-1)!;
+    expect(texts(salt)).toEqual([["מלח", "rtl"], ["10 g", "ltr"]]);
+    const pdf = await renderInvestigationReportPdf({ question: "האם צריך מזח שני?", version: versionWith(text, { result } as never), catalogs: hebrew });
+    expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+  }, 120_000);
+
+  it("C-I2 (completion): in a Hebrew PDF a range, a fraction, a time or a decimal keeps only its number left to right, in a row and a plain line", async () => {
+    const hebrew = await catalogsOf("he");
+    const cases = [
+      ["20-25 דקות", "20-25", "דקות"], ["20–25 דקות", "20–25", "דקות"], ["1½ כוס", "1½", "כוס"], ["1/2 כוס", "1/2", "כוס"],
+      ["½ כוס", "½", "כוס"], ["9:30 בבוקר", "9:30", "בבוקר"], [".5 קג", ".5", "קג"], ["1,5 ק״ג", "1,5", "ק״ג"], ["~200 גרם", "~200", "גרם"]
+    ] as const;
+    const lines = cases.flatMap(([amount], at) => [`שורה${String(at)}: ${amount}`, `${amount} לפי הטעם${String(at)}`]);
+    const result = { parts: [{ heading: "בצק", lines }], still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: [], harm: false };
+    const text = { answer: "הדיון כולו מצביע על שעות העומס.", path: "חלקית: עוזר בשעות העומס.", note: "בחורף מספר הנוסעים יורד בחצי." };
+    const nodes = all(drawn(InvestigationReportDocument({ model: modelOf(result, hebrew, text) })));
+    const texts = (node: Drawn) => node.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]);
+    cases.forEach(([amount, number, rest], at) => {
+      const name = `שורה${String(at)}`;
+      const row = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === `${name}${number}${rest}`).at(-1)!;
+      expect(row, amount).toBeDefined();
+      expect(texts(row), amount).toEqual([[name, "rtl"]]);
+      const cell = row.children.find((child) => child.type === "VIEW" && child.texts.join("") === `${number}${rest}`)!;
+      expect(cell.style.flexDirection, amount).toBe("row-reverse");
+      expect(texts(cell), amount).toEqual([[number, "ltr"], [rest, "rtl"]]);
+      const words = `${rest} לפי הטעם${String(at)}`;
+      const plain = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === `${number}${words}`).at(-1)!;
+      expect(plain, amount).toBeDefined();
+      expect(texts(plain), amount).toEqual([[number, "ltr"], [words, "rtl"]]);
+    });
+  });
+
+  it("C-I2 (completion): an English PDF keeps these amounts one left-to-right text and its plain lines as before", () => {
+    const model = modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines: ["Bake: 20-25 minutes", "20–25 minutes in the oven"] }], unargued_amount_lines: [] });
+    const nodes = all(drawn(InvestigationReportDocument({ model })));
+    const row = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === "Bake20-25 minutes").at(-1)!;
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction ?? null]))
+      .toEqual([["Bake", null], ["20-25 minutes", "ltr"]]);
+    const plain = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === "20–25 minutes in the oven").at(-1)!;
+    expect(plain.children.filter((child) => child.type === "TEXT").map((child) => child.texts.join(""))).toEqual(["20–25 minutes in the oven"]);
+  });
+
+  it("C-M1: the PDF lays out rows by the page's own rule: an instruction after a colon is one line, an amount after a colon a row", () => {
+    const lines = ["Step 2: bake 20 min", "Autumn term: older pupils start at 9:30", "Flour: 500 g", "Butter: ~200 g", "Eggs: 3"];
+    const model = modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines }], unargued_amount_lines: [] });
+    expect(model.result!.parts[0]!.lines).toEqual([
+      { name: "Step 2: bake 20 min", amount: null, mark: false },
+      { name: "Autumn term: older pupils start at 9:30", amount: null, mark: false },
+      { name: "Flour", amount: "500 g", mark: false },
+      { name: "Butter", amount: "~200 g", mark: false },
+      { name: "Eggs", amount: "3", mark: false }
+    ]);
+    // The same lines on the page: the same rows (one function, lib/v4/resultModel.ts resultRowOf).
+    const page = v4ResultOf(DebateResultSchema.parse({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines }], unargued_amount_lines: [] }), "en")!;
+    expect(page.parts[0]!.lines.map((line) => line.row === null ? null : line.row.amount)).toEqual([null, null, "500 g", "~200 g", "3"]);
+  });
+
+  it("C-I2: an English row whose amount has words after its number prints as before, one left-to-right text", () => {
+    const model = modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines: ["Eggs ..... 2 large, beaten"] }], unargued_amount_lines: [] });
+    const row = all(drawn(InvestigationReportDocument({ model }))).filter((node) => node.type === "VIEW" && node.texts.join("") === "Eggs2 large, beaten").at(-1)!;
+    expect(row.children.filter((child) => child.type === "VIEW" && child.texts.length > 0)).toEqual([]);
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction ?? null]))
+      .toEqual([["Eggs", null], ["2 large, beaten", "ltr"]]);
+  });
 
   it("an English PDF with the whole result draws, no empty box, and links only its source", async () => {
     const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words, { result: NO_DIGIT_OUTSIDE_PARTS } as never), catalogs: english });
