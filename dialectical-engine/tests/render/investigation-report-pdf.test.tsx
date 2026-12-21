@@ -490,6 +490,39 @@ describe("intent first, part 3b: the result prints first", () => {
     expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
   }, 120_000);
 
+  it("C-I2: Hebrew `מים: 350 גרם` isolates only its number left to right; the native unit and a short sentence read right to left", async () => {
+    const hebrew = await catalogsOf("he");
+    const result = { parts: [{ heading: "בצק", lines: ["מים: 350 גרם", "אפייה: 45 דקות בתנור חם", "מלח: 10 g"] }], still_argued: [], not_argued: [],
+      testing_changed: null, unargued_amount_lines: [], builds_on: [], harm: false };
+    const text = { answer: "הדיון כולו מצביע על שעות העומס.", path: "חלקית: עוזר בשעות העומס.", note: "בחורף מספר הנוסעים יורד בחצי." };
+    const nodes = all(drawn(InvestigationReportDocument({ model: modelOf(result, hebrew, text) })));
+    const texts = (node: Drawn) => node.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]);
+    for (const [name, number, rest] of [["מים", "350", "גרם"], ["אפייה", "45", "דקות בתנור חם"]] as const) {
+      // The line's own VIEW, the innermost one with its words (a part's first line also stands in the VIEW that keeps it with its heading).
+      const row = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === `${name}${number}${rest}`).at(-1)!;
+      expect(row.style.flexDirection, name).toBe("row-reverse");
+      expect(texts(row), name).toEqual([[name, "rtl"]]);
+      // The amount's cell: its number one left-to-right piece, then the rest in the report's direction, running from the right.
+      const amount = row.children.find((child) => child.type === "VIEW" && child.texts.join("") === `${number}${rest}`)!;
+      expect(amount.style.flexDirection, name).toBe("row-reverse");
+      expect(texts(amount), name).toEqual([[number, "ltr"], [rest, "rtl"]]);
+    }
+    // An amount that is all number and Latin unit stays one piece, as before.
+    const salt = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === "מלח10 g").at(-1)!;
+    expect(texts(salt)).toEqual([["מלח", "rtl"], ["10 g", "ltr"]]);
+    const pdf = await renderInvestigationReportPdf({ question: "האם צריך מזח שני?", version: versionWith(text, { result } as never), catalogs: hebrew });
+    expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+  }, 120_000);
+
+  it("C-I2: an English row whose amount has words after its number prints as before, one left-to-right text", () => {
+    const model = modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines: ["Eggs ..... 2 large, beaten"] }], unargued_amount_lines: [] });
+    const row = all(drawn(InvestigationReportDocument({ model }))).filter((node) => node.type === "VIEW" && node.texts.join("") === "Eggs2 large, beaten").at(-1)!;
+    expect(row.children.filter((child) => child.type === "VIEW" && child.texts.length > 0)).toEqual([]);
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction ?? null]))
+      .toEqual([["Eggs", null], ["2 large, beaten", "ltr"]]);
+  });
+
   it("an English PDF with the whole result draws, no empty box, and links only its source", async () => {
     const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words, { result: NO_DIGIT_OUTSIDE_PARTS } as never), catalogs: english });
     expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);

@@ -133,6 +133,39 @@ describe("the result block: direction and wrapping", () => {
     expect(host.querySelector("h3")!.getAttribute("dir")).toBe("rtl");
   });
 
+  it("C-I2: a right-to-left amount isolates only its leading number; a native unit and a sentence follow the block's direction", () => {
+    const rtl = (lang: string, lines: string[]) => draw(v4ResultOf(DebateResultSchema.parse({
+      parts: [{ heading: null, lines }], still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false
+    }), lang)!);
+    for (const [lang, line, number, rest] of [
+      ["he", "מים: 350 גרם", "350", " גרם"],
+      ["he", "אפייה: 45 דקות בתנור חם", "45", " דקות בתנור חם"],
+      ["ar", "ماء: 350 غرام", "350", " غرام"]
+    ] as const) {
+      const [row] = lineEls(rtl(lang, [line]));
+      expect(row!.getAttribute("dir"), line).toBe("rtl");
+      const amount = row!.querySelector<HTMLElement>(".m4ResultAmount")!;
+      // The amount cell takes the block's direction (no dir of its own), so "350 גרם" never reads "grams 350".
+      expect(amount.hasAttribute("dir"), line).toBe(false);
+      expect(amount.textContent, line).toBe(`${number}${rest}`);
+      const pieces = [...amount.querySelectorAll("bdi")];
+      expect(pieces.map((piece) => [piece.textContent, piece.getAttribute("dir")]), line).toEqual([[number, "ltr"]]);
+      expect(amount.classList.contains("m4ResultWrap"), line).toBe(true);
+    }
+    // An amount that is all number and Latin unit stays one left-to-right piece, as before.
+    const [whole] = lineEls(rtl("he", ["חמאה: 180 g"]));
+    const amount = whole!.querySelector<HTMLElement>(".m4ResultAmount")!;
+    expect([amount.tagName, amount.getAttribute("dir"), amount.textContent]).toEqual(["BDI", "ltr", "180 g"]);
+  });
+
+  it("C-I2: a left-to-right result's amounts are drawn as before, each one left-to-right piece", () => {
+    const host = draw(model({ parts: [{ heading: null, lines: ["Eggs ..... 2 large, beaten", "Butter: 180 g"] }] }));
+    expect(lineEls(host).map((line) => line.querySelector(".m4ResultAmount")!.outerHTML)).toEqual([
+      '<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">2 large, beaten</bdi>',
+      '<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">180 g</bdi>'
+    ]);
+  });
+
   it("Task 1 fix: an English line that starts with an amount shows the same words as before, its amount one piece", () => {
     const host = draw(model({ parts: [{ heading: null, lines: ["250 g strong flour", "Fold in the candied peel"] }] }));
     const [flour, peel] = lineEls(host);

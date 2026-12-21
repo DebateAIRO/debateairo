@@ -1190,6 +1190,10 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
     expect(hebrew.language).toEqual({ tag: "he", name: "Hebrew" });
     expect(hebrew.result.parts[0]!.lines[0]).toBe("500 g קמח");
     expect(hebrew.result.builds_on).toEqual([]);
+    // C-I2: a Hebrew row with a Hebrew unit ("גרם"), so the click test sees "350 גרם" read right to left with only its number apart.
+    const native = hebrew.result.parts.flatMap((part) => part.lines).filter((line) => /\p{Nd}+ גרם$/u.test(line));
+    expect(native.length).toBeGreaterThan(0);
+    for (const line of native) expect(resultRowOf(line), line).not.toBeNull();
   });
 
   it("server.ts seeds them as finished debates with their result and language, check.ts reads them, and the README names each address", () => {

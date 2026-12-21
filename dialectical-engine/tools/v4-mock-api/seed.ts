@@ -361,7 +361,8 @@ const RESERVATION =
  *    starts with an amount, "Still argued", "Not argued in this debate", what testing changed, one line whose amount no path argued
  *    (its "*"), and "Builds on" two pages, one with a link.
  *  - FREE_HEALTH: a Free debate on a health question: the warning first, then the own-knowledge label (`builds_on: null`); no link.
- *  - HEBREW: a paid debate in Hebrew whose first line is `500 g קמח` (it reads right to left, its amount one piece), a Hebrew row, and
+ *  - HEBREW: a paid debate in Hebrew whose first line is `500 g קמח` (it reads right to left, its amount one piece), Hebrew rows, one
+ *    with a Hebrew unit (`20 גרם`: only the number is a left-to-right piece, the unit reads right to left; final review C-I2), and
  *    pages given that the result names none of (`builds_on: []`: neither label).
  * Task 3: `reportAt`, when the debate's report was written (its one version carries the result, so the report page and its PDF print it);
  * null: its investigation is open, no report yet.
@@ -435,7 +436,7 @@ export const RESULT_SCENES = Object.freeze([
     reportAt: "2026-12-20T20:35:00.000Z",
     result: {
       parts: [
-        { heading: "בצק", lines: ["500 g קמח", "מים: 350 g", "מחמצת: 100 g", "מלח: 10 g"] },
+        { heading: "בצק", lines: ["500 g קמח", "מים: 350 g", "מחמצת: 100 g", "שמן זית: 20 גרם", "מלח: 10 g"] },
         { heading: "אפייה", lines: ["230 °C במשך 45 דקות", "מקררים שעה לפני החיתוך"] }
       ],
       still_argued: ["כמות המים; נלקחה הכמות הנמוכה."],

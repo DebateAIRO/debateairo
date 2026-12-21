@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import type { V4Result, V4ResultLine } from "@/lib/v4/resultModel";
+import { resultLeadOf, type V4Result, type V4ResultLine } from "@/lib/v4/resultModel";
 import { I } from "@/components/ui/kit";
 
 /*
@@ -13,7 +13,8 @@ import { I } from "@/components/ui/kit";
  *
  * Every label is the site's (no AI mark); every heading, line and list item is AI text, marked with the debate's language. Its direction
  * comes from that language, not from the line's first letter: a Hebrew line that starts with "500 g" still reads right to left. An
- * amount is always one left-to-right piece. Code, never the AI's dots, makes the amount column. On a phone away from the root the block
+ * amount's leading number is always one left-to-right piece; in a right-to-left block the rest of the amount (a Hebrew unit, words)
+ * reads in the block's direction (final review C-I2). Code, never the AI's dots, makes the amount column. On a phone away from the root the block
  * folds to its heading, a button that opens it in place. Nothing here fetches or stores anything; classes are in 12-map.css.
  */
 
@@ -71,10 +72,15 @@ function Line(props: Readonly<{ line: V4ResultLine; marks: Marks; noteId: string
       </li>
     );
   }
+  // Final review C-I2: in a block that is not left to right, only the amount's leading number (with a Latin unit, when it has one) is a
+  // left-to-right piece; a unit in the block's own script ("350 גרם") or words after the number follow the block's direction.
+  const lead = props.marks.dir === "ltr" ? null : resultLeadOf(line.row.amount);
   return (
     <li className="m4ResultLine m4ResultRow m4ResultWrap" {...props.marks} {...tie}>
       <span className="m4ResultName m4ResultWrap">{line.row.name}</span>
-      <bdi className="m4ResultAmount m4ResultWrap" dir="ltr">{line.row.amount}</bdi>
+      {lead === null || lead.rest.length === 0
+        ? <bdi className="m4ResultAmount m4ResultWrap" dir="ltr">{line.row.amount}</bdi>
+        : <span className="m4ResultAmount m4ResultWrap"><bdi dir="ltr">{lead.amount}</bdi>{lead.rest}</span>}
       {mark}
     </li>
   );
