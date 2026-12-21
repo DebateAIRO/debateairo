@@ -90,8 +90,10 @@ describe('publish kit v3 on PostgreSQL 18 (source evidence, not the Linux operat
       const pool = db.pool;
       const bootstrap = await loadBootstrapRegister();
       const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
-      // The live shape before team funding (synthetic fixture setup only): kit v2's local rows and the two code-owned staff rows.
-      await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation), ...owned] });
+      // The live shape before team funding (synthetic fixture setup only): kit v2's local rows and the two code-owned staff
+      // rows; like every live version from 20 to 50, with the engine row in force and its length row (engine-row-required).
+      await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation, undefined, 'on', null, null, null,
+        lengthGuidancePolicyStartValues(), engineVersionPolicyStartValues()), ...owned] });
       const v4 = await readSealedSnapshot(pool, '4');
       const allowances = new PostgresInternalAllowanceRepository(pool);
 

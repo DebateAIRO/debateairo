@@ -3,13 +3,22 @@ import { randomUUID } from 'node:crypto';
 import { migrate } from '@debateai/db';
 import {
   loadBootstrapRegister, createPostgresRegisterPublicationPort, canonicalRegisterJson, parseRegisterVersionText,
-  CALL_CONCURRENCY_POLICY_ROW_KEY, callConcurrencyPolicyFromValue, callConcurrencyPolicyRow, readCallConcurrencyPolicy
+  CALL_CONCURRENCY_POLICY_ROW_KEY, callConcurrencyPolicyFromValue, callConcurrencyPolicyRow, readCallConcurrencyPolicy,
+  engineVersionPolicyRow, engineVersionPolicyStartValues, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues
 } from '@debateai/register';
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from '../../packages/register/src/staff-access-policy.js';
 import { buildPreviewSourceRowsV2, composePreviewSnapshotV2, publishPreviewRegisterV2, readSealedSnapshot } from '../../deploy/preview-auth-dev/v1/publish-register-v2.js';
 import { startTestDatabase } from '../support/testDatabase.js';
 
 const observation = { nodeVersion: 'v26.8.2', pnpmVersion: '11.20.0', sourceRevision: 'a'.repeat(40), sourceTree: 'b'.repeat(40), operatorSha256: 'c'.repeat(64), observedAt: '2026-10-10T12:00:00.000Z' };
+/**
+ * The engine row in force and its length row (the code's start values), as every live version from 20 to 50 carries
+ * them: the kit refuses to compose a version without the engine row in force (engine-row-required), and carries the
+ * base's two rows over unchanged when the plan does not name the engine.
+ */
+const engineRows = () => [engineVersionPolicyRow(engineVersionPolicyStartValues(), 'live versions 20 to 50: the engine row in force (test fixture)'),
+  lengthGuidancePolicyRow(lengthGuidancePolicyStartValues(), 'live versions 20 to 50: the length row (test fixture)')]
+  .map(row => ({ rowKey: row.rowKey, valueJsonText: row.valueJsonText, sourceRef: row.sourceRef }));
 const approvalOf = (s: { baseRegisterVersion: string; baseSnapshotSha256: string; snapshotSha256: string; deltaSha256: string }) =>
   ({ baseRegisterVersion: s.baseRegisterVersion, baseSnapshotSha256: s.baseSnapshotSha256, snapshotSha256: s.snapshotSha256, deltaSha256: s.deltaSha256 });
 
@@ -23,8 +32,9 @@ describe('publish kit v2 on PostgreSQL 18 (source evidence, not the Linux operat
       const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
       // A historical base with v8's key set: the source without v1's three additions (consumerRecoveryPolicy,
       // publicationCheckPolicy, taxAuthorities) and the role rotation row (answerRoleRotationPolicy; the live v9 lacks only
-      // the rotation row), plus the two base-owned rows. Synthetic fixture setup only; the operator never imports history.
-      const base = [...source.filter(row => !['consumerRecoveryPolicy', 'outboundMailPolicy', 'publicationCheckPolicy', 'questionCheckPolicy', 'taxAuthorities', 'answerRoleRotationPolicy'].includes(row.rowKey)), ...owned];
+      // the rotation row), plus the two base-owned rows and the engine and length rows. Synthetic fixture setup only; the
+      // operator never imports history.
+      const base = [...source.filter(row => !['consumerRecoveryPolicy', 'outboundMailPolicy', 'publicationCheckPolicy', 'questionCheckPolicy', 'taxAuthorities', 'answerRoleRotationPolicy'].includes(row.rowKey)), ...owned, ...engineRows()];
       await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: base });
       const v4 = await readSealedSnapshot(pool, '4');
 
@@ -33,7 +43,8 @@ describe('publish kit v2 on PostgreSQL 18 (source evidence, not the Linux operat
       expect(first.addedKeys).toEqual(['answerRoleRotationPolicy', 'consumerRecoveryPolicy', 'outboundMailPolicy', 'publicationCheckPolicy', 'questionCheckPolicy', 'taxAuthorities']);
       const firstInput = { publicationId: randomUUID(), sourceRef: 'publish kit v2 fixture', snapshot: first, approval: approvalOf(first) };
       const v5 = await publishPreviewRegisterV2(pool, firstInput);
-      expect(v5).toMatchObject({ registerVersion: '5', baseRegisterVersion: '4', rowCount: 74, snapshotSha256: first.snapshotSha256 });
+      // 74 rows and the base's engine and length rows, carried.
+      expect(v5).toMatchObject({ registerVersion: '5', baseRegisterVersion: '4', rowCount: 76, snapshotSha256: first.snapshotSha256 });
       // A crashed run re-run with the same plan replays its own receipt.
       expect(await publishPreviewRegisterV2(pool, firstInput)).toEqual(v5);
 
@@ -46,7 +57,7 @@ describe('publish kit v2 on PostgreSQL 18 (source evidence, not the Linux operat
       // An approval for a different delta writes nothing.
       await expect(publishPreviewRegisterV2(pool, { publicationId: randomUUID(), sourceRef: 'publish kit v2 fixture', snapshot: second, approval: { ...approvalOf(second), deltaSha256: first.deltaSha256 } })).rejects.toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED');
       const v6 = await publishPreviewRegisterV2(pool, { publicationId: randomUUID(), sourceRef: 'publish kit v2 fixture', snapshot: second, approval: approvalOf(second) });
-      expect(v6).toMatchObject({ registerVersion: '6', baseRegisterVersion: '5', rowCount: 74 });
+      expect(v6).toMatchObject({ registerVersion: '6', baseRegisterVersion: '5', rowCount: 76 });
       const v6Rows = (await readSealedSnapshot(pool, '6')).rows;
       expect(v6Rows.find(row => row.rowKey === 'composerContractHash')!.valueJsonText).toBe('"' + 'e'.repeat(64) + '"');
       for (const row of v6Rows) if (row.rowKey !== 'composerContractHash') expect(row).toEqual(current.rows.find(old => old.rowKey === row.rowKey));
@@ -70,7 +81,7 @@ describe('publish kit v2 on PostgreSQL 18 (source evidence, not the Linux operat
       const bootstrap = await loadBootstrapRegister();
       const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
       const absentSource = [...await buildPreviewSourceRowsV2(bootstrap, observation)];
-      await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...absentSource, ...owned] });
+      await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...absentSource, ...owned, ...engineRows()] });
       const v4 = await readSealedSnapshot(pool, '4');
 
       // Absent: the default source carries no such row, so the version the kit seals has none.

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate, PostgresInternalAllowanceRepository } from "@debateai/db";
-import { canonicalRegisterJson, createPostgresRegisterPublicationPort, loadBootstrapRegister, parseCanonicalRegisterJson, parseRegisterVersionText } from "@debateai/register";
+import { canonicalRegisterJson, createPostgresRegisterPublicationPort, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, loadBootstrapRegister, parseCanonicalRegisterJson, parseRegisterVersionText } from "@debateai/register";
 import { INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW, STAFF_ACCESS_POLICY_REGISTER_ROW } from "../../packages/register/src/staff-access-policy.js";
 import { parseStaffAccessEnvironment } from "../../packages/register/src/runtime-environment.js";
 import { buildPreviewSourceRowsV2 } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
@@ -58,10 +58,12 @@ beforeAll(async () => {
   database = await startTestDatabase();
   await migrate(database.pool);
   folder = realpathSync(mkdtempSync(join(tmpdir(), "main-site-team-funding-")));
-  // The live shape before team funding (imported as historical version 4), then the upload's version 5 with team funding on.
+  // The live shape before team funding (imported as historical version 4; like every live version from 20 to 50, with the
+  // engine row in force and its length row, engine-row-required), then the upload's version 5 with team funding on.
   const bootstrap = await loadBootstrapRegister();
   const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
-  await createPostgresRegisterPublicationPort(database.pool).importHistorical({ registerVersion: parseRegisterVersionText("4"), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation), ...owned] });
+  await createPostgresRegisterPublicationPort(database.pool).importHistorical({ registerVersion: parseRegisterVersionText("4"), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation, undefined, "on", null, null, null,
+    lengthGuidancePolicyStartValues(), engineVersionPolicyStartValues()), ...owned] });
   const base = await readSealedSnapshot(database.pool, "4");
   const funded = composePreviewSnapshotV3({ sourceRows: await buildPreviewSourceRowsV3(bootstrap, observation, { ...HOSTED, teamFunding: FUNDING }), baseRows: base.rows, baseRegisterVersion: "4", baseSnapshotSha256: base.snapshotSha256 });
   const approval = { baseRegisterVersion: funded.baseRegisterVersion, baseSnapshotSha256: funded.baseSnapshotSha256, snapshotSha256: funded.snapshotSha256, deltaSha256: funded.deltaSha256 };

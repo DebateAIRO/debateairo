@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   loadBootstrapRegister, canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256,
+  engineVersionPolicyRow, engineVersionPolicyStartValues, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues,
   PRODUCT_ROLE_POLICY_REGISTER_ROW, productRolePolicyFromRegisterRows, versionedProductRolePolicyFromRegisterRows, composeStaffPolicyRegisterPublicationRows
 } from '@debateai/register';
 import {
@@ -38,10 +39,20 @@ const refusal = (run: () => unknown) => { try { run(); } catch (error: any) { re
 const compose = (source: readonly Row[], base: readonly Row[], version: string) => composePreviewSnapshotV3({ sourceRows: source as any, baseRows: base as any, baseRegisterVersion: version, baseSnapshotSha256: computeRegisterSnapshotSha256(base as any) });
 const fundedRows = (limits: typeof FUNDING = FUNDING) => teamFundingRegisterPublicationRows(previewTeamFundingPolicy(limits)) as readonly Row[];
 
-/** The live hosted shape before team funding: kit v2's local rows plus the two code-owned staff rows (v12), then a billing-on version over it (v13). */
+/**
+ * The engine row in force and the length row it needs (the code's start values), as every live version from 20 to 50
+ * carries them: the kits refuse to compose a version without the engine row in force (engine-row-required).
+ */
+const engineRows = (): Row[] => [engineVersionPolicyRow(engineVersionPolicyStartValues(), 'live versions 20 to 50: the engine row in force (test fixture)'),
+  lengthGuidancePolicyRow(lengthGuidancePolicyStartValues(), 'live versions 20 to 50: the length row (test fixture)')].map(row => ({ rowKey: row.rowKey, valueJsonText: row.valueJsonText, sourceRef: row.sourceRef }));
+
+/**
+ * The live hosted shape before team funding: kit v2's local rows plus the two code-owned staff rows and the engine and
+ * length rows (v12), then a billing-on version over it (v13).
+ */
 async function fixture() {
   const bootstrap = await loadBootstrapRegister();
-  const v12 = sorted([...await buildPreviewSourceRowsV2(bootstrap, runtime), asRow(STAFF_ACCESS_POLICY_REGISTER_ROW), asRow(INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW)] as Row[]);
+  const v12 = sorted([...await buildPreviewSourceRowsV2(bootstrap, runtime), asRow(STAFF_ACCESS_POLICY_REGISTER_ROW), asRow(INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW), ...engineRows()] as Row[]);
   const v13 = [...compose([...await buildPreviewSourceRowsV3(bootstrap, runtime, ON)] as Row[], v12, '12').rows] as Row[];
   const source = async (choice: unknown) => [...await buildPreviewSourceRowsV3(bootstrap, runtime, choice)] as Row[];
   return { bootstrap, v12, v13, source };

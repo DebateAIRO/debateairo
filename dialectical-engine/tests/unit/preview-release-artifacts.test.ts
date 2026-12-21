@@ -690,6 +690,15 @@ describe('native-plan', () => {
   });
 });
 
+/**
+ * The engine row in force and the length row it needs, the code's start values: every live settings version from 20 to 50
+ * carries both, and a plan that does not name the engine carries the base's rows over unchanged.
+ */
+const liveEngineRows = (register: any) => [
+  register.engineVersionPolicyRow(register.engineVersionPolicyStartValues(), 'live versions 20 to 50: the engine row in force (test fixture)'),
+  register.lengthGuidancePolicyRow(register.lengthGuidancePolicyStartValues(), 'live versions 20 to 50: the length row (test fixture)')
+].map((row: any) => ({ rowKey: row.rowKey, valueJsonText: row.valueJsonText, sourceRef: row.sourceRef }));
+
 describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify)', async () => {
   const kit = await import('../../deploy/' + 'preview-auth-dev/v1/publish-register-v2.ts');
   const registerModule = await import('@debateai/register');
@@ -700,10 +709,13 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
   async function composed() {
     const sourceRows = [...await kit.buildPreviewSourceRowsV2(await registerModule.loadBootstrapRegister(), { nodeVersion: 'v26.8.2', pnpmVersion: '11.20.0', sourceRevision: newRevision, sourceTree: newTree, operatorSha256: operatorDigest, observedAt })];
     const owned = await import('../../packages/register/src/staff-access-policy.js');
-    // The live shape: the answer-writer fingerprint still at v1, and the Node row measured by the previous release.
+    // The live shape: the answer-writer fingerprint still at v1, and the Node row measured by the previous release. Like
+    // every live version from 20 on, it carries the engine row in force and the length row it needs (the kit refuses to
+    // compose a version without the engine row: engine-row-required), which the plan carries over.
     const base = [...sourceRows.map((row: any) => row.rowKey === 'composerContractHash' ? { ...row, valueJsonText: '"d96e7cc959e51339eef149991c58aafd5605542b3bf13b70a9cd722f67e0c866"' }
       : row.rowKey === 'nodeRuntimeVersion' ? { ...row, sourceRef: `preview-auth-dev-v1 actual Node v26.8.2; measured 2026-10-08T09:34:59.910Z; source ${revision}/${tree}; operator sha256:${'f'.repeat(64)}` } : row),
-      ...[owned.STAFF_ACCESS_POLICY_REGISTER_ROW, owned.INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map((row: any) => ({ rowKey: row.rowKey, valueJsonText: registerModule.canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }))];
+      ...[owned.STAFF_ACCESS_POLICY_REGISTER_ROW, owned.INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map((row: any) => ({ rowKey: row.rowKey, valueJsonText: registerModule.canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef })),
+      ...liveEngineRows(registerModule)];
     const baseSha = registerModule.computeRegisterSnapshotSha256([...base].sort((a: any, b: any) => a.rowKey.localeCompare(b.rowKey, 'en')));
     return kit.composePreviewSnapshotV2({ sourceRows, baseRows: base, baseRegisterVersion: '9', baseSnapshotSha256: baseSha });
   }
@@ -1038,7 +1050,7 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
   /** The engine row (owner E5): the owners' start file, as the release guide hands it; the kit's parsers check the values. */
   const ENGINE = JSON.parse(readFileSync(new URL('../../tools/preview-practice/engine-policy-start.json', import.meta.url), 'utf8'));
 
-  it('plan --engine-version: the plan carries the policy or the word off, publish carries it on, and none is the default', async () => {
+  it('plan --engine-version: the plan carries the policy, publish carries it on, and none is the default', async () => {
     const t = await staged();
     const out = join(t.s.art, 'native-plan-engine.json');
     const plan = read(await run(t.nativePlan('plan', ['--engine-version', JSON.stringify(ENGINE)]).with(-1, out), t.s.layout));
@@ -1047,17 +1059,33 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
     const proposal = t.writeProposal(t.proposalOf());
     const publish = read(await run(t.nativePlan('publish', ['--proposal', proposal.path, '--approved-delta-sha256', t.snapshot.deltaSha256], out), t.s.layout, deps));
     expect(publish.engineVersion).toEqual(ENGINE);
-    const off = read(await run(t.nativePlan('plan', ['--engine-version', 'off']).with(-1, join(t.s.art, 'native-plan-engine-off.json')), t.s.layout));
-    expect(off).toEqual({ ...t.plan, engineVersion: 'off' });
     expect(Object.hasOwn(t.plan, 'engineVersion')).toBe(false);
     expect(() => operator.validateNativePlan({ ...plan, operation: 'verify' })).toThrow('PREVIEW_NATIVE_PLAN_REFUSED');
   });
 
+  it('the word off for the engine row is refused everywhere: the older grading is retired, so every version keeps the row in force', async () => {
+    const t = await staged();
+    // The release tool names the flag and writes nothing.
+    const out = join(t.s.art, 'native-plan-engine-off.json');
+    await expect(run(t.nativePlan('plan', ['--engine-version', 'off']).with(-1, out), t.s.layout)).rejects.toMatchObject({ code: 'ARGUMENTS_REFUSED', fields: ['--engine-version'] });
+    expect(existsSync(out)).toBe(false);
+    // A plan written before, still saying off, is refused by the operator's plan check, and by the release tool as --from.
+    expect(() => operator.validateEngineVersionChoice('off')).toThrow('PREVIEW_NATIVE_PLAN_REFUSED');
+    expect(() => operator.validateNativePlan({ ...t.plan, engineVersion: 'off' })).toThrow('PREVIEW_NATIVE_PLAN_REFUSED');
+    expect(() => operator.validateNativePlan({ ...t.plan, operation: 'publish', engineVersion: 'off' })).toThrow('PREVIEW_NATIVE_PLAN_REFUSED');
+    const stale = t.s.write(join(t.s.art, 'native-plan-engine-off-before.json'), { ...t.plan, engineVersion: 'off' });
+    const refused = join(t.s.art, 'native-plan-engine-off-publish.json');
+    const proposal = t.writeProposal(t.proposalOf());
+    await expect(run(t.nativePlan('publish', ['--proposal', proposal.path, '--approved-delta-sha256', t.snapshot.deltaSha256], stale.path).with(-1, refused), t.s.layout, deps))
+      .rejects.toMatchObject({ code: 'FROM_PLAN_INVALID' });
+    expect(existsSync(refused)).toBe(false);
+  });
+
   it.each([
-    ['text that is neither off nor JSON', 'plan', ['--engine-version', 'OFF']],
+    ['text that is not JSON', 'plan', ['--engine-version', 'OFF']],
     ['a JSON array', 'plan', ['--engine-version', '[1]']],
     ['JSON null', 'plan', ['--engine-version', 'null']],
-    ['a JSON string other than off', 'plan', ['--engine-version', '"on"']],
+    ['a JSON string', 'plan', ['--engine-version', '"on"']],
     ['the option on verify', 'verify', ['--engine-version', 'off']],
     ['the option on apply-and-plan', 'apply-and-plan', ['--engine-version', 'off']]
   ])('refuses --engine-version with %s and writes nothing', async (_name, operation, extra) => {
@@ -1315,8 +1343,10 @@ describe('native-plan: the hosted preview (publish kit v3, owner rulings 2026-10
   async function composed(choice: unknown) {
     const runtime = { nodeVersion: 'v26.8.2', pnpmVersion: '11.20.0', sourceRevision: newRevision, sourceTree: newTree, operatorSha256: operatorDigest, observedAt };
     const bootstrap = await registerModule.loadBootstrapRegister();
+    // With the engine row in force and its length row, as every live version from 20 on (engine-row-required).
     const base = sortedRows([...(await kitV2.buildPreviewSourceRowsV2(bootstrap, runtime)).map((row: any) => row.rowKey === 'nodeRuntimeVersion' ? { ...row, sourceRef: `preview-auth-dev-v1 actual Node v26.8.2; measured 2026-10-12T09:00:00.000Z; source ${revision}/${tree}; operator sha256:${'f'.repeat(64)}` } : row),
-      ...[owned.STAFF_ACCESS_POLICY_REGISTER_ROW, owned.INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map((row: any) => ({ rowKey: row.rowKey, valueJsonText: registerModule.canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }))]);
+      ...[owned.STAFF_ACCESS_POLICY_REGISTER_ROW, owned.INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map((row: any) => ({ rowKey: row.rowKey, valueJsonText: registerModule.canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef })),
+      ...liveEngineRows(registerModule)]);
     return kit.composePreviewSnapshotV3({ sourceRows: await kit.buildPreviewSourceRowsV3(bootstrap, runtime, choice), baseRows: base, baseRegisterVersion: '12', baseSnapshotSha256: registerModule.computeRegisterSnapshotSha256(base) });
   }
   const read = (result: { path: string }) => JSON.parse(readFileSync(result.path, 'utf8'));

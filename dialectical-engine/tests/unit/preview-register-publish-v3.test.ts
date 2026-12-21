@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { loadBootstrapRegister, canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, BILLING_POLICY_DEPLOYMENT_REGISTER_ROW, DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyStartValues, QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyStartValues, LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyStartValues, ENGINE_CONTRACT_HASH_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyStartValues, PREVIEW_LINE_UP_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_DEPLOYMENT_REGISTER_ROW } from '@debateai/register';
+import { loadBootstrapRegister, canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256, CALL_CONCURRENCY_POLICY_ROW_KEY, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, BILLING_POLICY_DEPLOYMENT_REGISTER_ROW, DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyStartValues, QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyStartValues, LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues, ENGINE_CONTRACT_HASH_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow, engineVersionPolicyStartValues, PREVIEW_LINE_UP_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_DEPLOYMENT_REGISTER_ROW } from '@debateai/register';
 import { engineContractHash } from '../../apps/runner/src/engine-contracts.js';
 import { mapPromptContractHash } from '@debateai/map';
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from '../../packages/register/src/staff-access-policy.js';
-import { buildPreviewSourceRowsV2, composePreviewSnapshotV2, PREVIEW_SOURCE_ROW_KEYS_V2 } from '../../deploy/preview-auth-dev/v1/publish-register-v2.js';
+import { buildPreviewSourceRowsV2, composePreviewSnapshotV2, previewDeltaSha256V2, PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2, PREVIEW_SOURCE_ROW_KEYS_V2 } from '../../deploy/preview-auth-dev/v1/publish-register-v2.js';
 import {
   buildPreviewSourceRowsV3, composePreviewSnapshotV3, publishPreviewRegisterV3, previewHostedBillingChoice, assertHostedPreviewBootRows,
   PREVIEW_SOURCE_ROW_KEYS_V3, PREVIEW_HOSTED_CEILING_BOUNDS, STORY_COST_ENVELOPE_POLICY_ROW_KEY
@@ -38,7 +38,22 @@ async function fixture() {
   const v12 = sorted([...v2, ...owned()]);
   return { bootstrap, v2, v12 };
 }
-const compose = (source: readonly Row[], base: Row[], version = '12') => composePreviewSnapshotV3({ sourceRows: source as any, baseRows: base as any, baseRegisterVersion: version, baseSnapshotSha256: computeRegisterSnapshotSha256(base as any) });
+/** The kit as it is: the base exactly as given. */
+const composeAsIs = (source: readonly Row[], base: Row[], version = '12') => composePreviewSnapshotV3({ sourceRows: source as any, baseRows: base as any, baseRegisterVersion: version, baseSnapshotSha256: computeRegisterSnapshotSha256(base as any) });
+/**
+ * The engine row in force and the length row it needs, the code's start values. The older grading is retired, so the kit
+ * refuses to compose a version without the engine row in force (v2's rule engine-row-required); every live version from
+ * 20 to 50 carries both. A test of something else composes over a base that carries them (`withEngine`): a plan that does
+ * not name the engine carries the base's two rows over unchanged, outside the delta.
+ */
+const ENGINE_BASE_ROWS: Row[] = [
+  engineVersionPolicyRow(engineVersionPolicyStartValues(), 'live versions 20 to 50: the engine row in force (test fixture)'),
+  lengthGuidancePolicyRow(lengthGuidancePolicyStartValues(), 'live versions 20 to 50: the length row (test fixture)')
+].map(row => ({ rowKey: row.rowKey, valueJsonText: row.valueJsonText, sourceRef: row.sourceRef }));
+const ENGINE_BASE_KEYS = ENGINE_BASE_ROWS.map(row => row.rowKey);
+const withEngine = (base: Row[]) => sorted([...base, ...ENGINE_BASE_ROWS.filter(row => !base.some(own => own.rowKey === row.rowKey))]);
+/** Composes over the base with the engine row in force (and its length row) added where the base has none. */
+const compose = (source: readonly Row[], base: Row[], version = '12') => composeAsIs(source, withEngine(base), version);
 
 describe('publish kit v3: the hosted source', () => {
   it('is v2\'s source with the two hosted rows added and only the five owner rows changed', async () => {
@@ -142,7 +157,8 @@ describe('publish kit v3: composing from the current version', () => {
     expect(plan.composer).toBe('preview-register-composer-v3');
     expect(plan.addedKeys).toEqual(HOSTED_ADDED);
     expect(plan.changedKeys).toEqual(OWNER_KEYS);
-    expect(plan.rows).toHaveLength(f.v12.length + 2);
+    // The base's engine and length rows (withEngine) are carried over unchanged, outside the delta.
+    expect(plan.rows).toHaveLength(withEngine(f.v12).length + 2);
     for (const key of OWNER_KEYS) {
       const entry = plan.delta.find(row => row.rowKey === key)!;
       expect(entry).toMatchObject({ change: 'changed', reason: 'owner-hosted-billing-input', oldValueJsonText: f.v12.find(row => row.rowKey === key)!.valueJsonText });
@@ -233,7 +249,7 @@ describe('publish kit v3: composing from the current version', () => {
     ['the country policy while billing is on', (rows: Row[]) => rows.filter(row => row.rowKey !== 'countryPolicy'), 'BILLING_CONFIGURATION_INCOMPLETE']
   ])('the hosted boot questions refuse a version without %s', async (_name, tamper, code) => {
     const f = await fixture();
-    const rows: Row[] = [...await buildPreviewSourceRowsV3(f.bootstrap, runtime, ON), ...owned()];
+    const rows: Row[] = [...await buildPreviewSourceRowsV3(f.bootstrap, runtime, ON), ...owned(), ...ENGINE_BASE_ROWS];
     expect(() => assertHostedPreviewBootRows(rows as any)).not.toThrow();
     expect(refusal(() => assertHostedPreviewBootRows(tamper(rows) as any))).toContain(code);
   });
@@ -257,7 +273,8 @@ describe('publish kit v3: composing from the current version', () => {
 
   it('publishes only a v3 snapshot', async () => {
     const f = await fixture();
-    const v2 = composePreviewSnapshotV2({ sourceRows: f.v2 as any, baseRows: f.v12 as any, baseRegisterVersion: '12', baseSnapshotSha256: computeRegisterSnapshotSha256(f.v12 as any) });
+    const base = withEngine(f.v12);
+    const v2 = composePreviewSnapshotV2({ sourceRows: f.v2 as any, baseRows: base as any, baseRegisterVersion: '12', baseSnapshotSha256: computeRegisterSnapshotSha256(base as any) });
     const pool = { query: async () => { throw new Error('no database call expected'); } } as any;
     await expect(publishPreviewRegisterV3(pool, { publicationId: '11111111-1111-4111-8111-111111111111', sourceRef: 'x', snapshot: v2 as any, approval: { baseRegisterVersion: '12', baseSnapshotSha256: v2.baseSnapshotSha256, snapshotSha256: v2.snapshotSha256, deltaSha256: v2.deltaSha256 } })).rejects.toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED');
   });
@@ -444,10 +461,10 @@ describe('publish kit v3: the optional engineVersionPolicy row and the engine se
   const engineRow = (rows: readonly Row[]) => rows.find(row => row.rowKey === ENGINE_VERSION_POLICY_ROW_KEY);
   const edit = (rows: Row[], key: string, change: (value: any) => any) => rows.map(row => row.rowKey === key ? { ...row, valueJsonText: canonical(change(JSON.parse(row.valueJsonText))) } : row);
 
-  it('passes the policy through to kit v2: the same row v2 builds; off = the start values disabled; null or nothing = no row', async () => {
+  it('passes the policy through to kit v2: the same row v2 builds; off is refused by the rule\'s name; null or nothing = no row', async () => {
     const given = await v3(length, engine);
     expect(engineRow(given)).toEqual(engineRow(await v2(length, engine)));
-    expect(JSON.parse(engineRow(await v3(length, 'off'))!.valueJsonText)).toEqual({ ...JSON.parse(JSON.stringify(engine)), enabled: false });
+    await expect(v3(length, 'off')).rejects.toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED: engine-row-required');
     const absent = await v3(length);
     expect(engineRow(absent)).toBeUndefined();
     expect(await v3(length, null)).toEqual(absent);
@@ -471,12 +488,75 @@ describe('publish kit v3: the optional engineVersionPolicy row and the engine se
     expect(refusal(() => assertHostedPreviewBootRows(edit(rows, ENGINE_CONTRACT_HASH_ROW_KEY, () => 'e'.repeat(64)) as any))).toContain('ENGINE_CONTRACT_HASH_MISMATCH');
     expect(refusal(() => assertHostedPreviewBootRows(rows.filter(row => row.rowKey !== ENGINE_CONTRACT_HASH_ROW_KEY) as any))).toContain('ENGINE_CONTRACT_HASH_UNSEALED');
     expect(refusal(() => assertHostedPreviewBootRows(rows.filter(row => row.rowKey !== LENGTH_GUIDANCE_POLICY_ROW_KEY) as any))).toContain('ENGINE_REQUIRES_LENGTH_POLICY');
-    // A disabled row still needs the length row and its seal (the runner finishes the engine-2 runs admitted before the switch).
-    const off = [...compose(await v3(length, 'off'), f.v12).rows] as Row[];
-    expect(refusal(() => assertHostedPreviewBootRows(off.filter(row => row.rowKey !== ENGINE_CONTRACT_HASH_ROW_KEY) as any))).toContain('ENGINE_CONTRACT_HASH_UNSEALED');
-    // No engine row = engine 1: the seal is never read.
+    // A row switched off, or no engine row at all, is refused by the rule engine-row-required before the seal is read.
+    const off = edit(rows, ENGINE_VERSION_POLICY_ROW_KEY, value => ({ ...value, enabled: false }));
+    expect(refusal(() => assertHostedPreviewBootRows(off.filter(row => row.rowKey !== ENGINE_CONTRACT_HASH_ROW_KEY) as any))).toContain('engine-row-required');
+    const none = rows.filter(row => row.rowKey !== ENGINE_VERSION_POLICY_ROW_KEY);
+    expect(refusal(() => assertHostedPreviewBootRows(edit(none, ENGINE_CONTRACT_HASH_ROW_KEY, () => 'e'.repeat(64)) as any))).toContain('engine-row-required');
+    // A plan without the engine carries the base's row in force, and its seal is read.
     const today = [...compose(await v3(null), f.v12).rows] as Row[];
-    expect(() => assertHostedPreviewBootRows(edit(today, ENGINE_CONTRACT_HASH_ROW_KEY, () => 'e'.repeat(64)) as any)).not.toThrow();
+    expect(engineRow(today)).toEqual(engineRow(ENGINE_BASE_ROWS));
+    expect(refusal(() => assertHostedPreviewBootRows(edit(today, ENGINE_CONTRACT_HASH_ROW_KEY, () => 'e'.repeat(64)) as any))).toContain('ENGINE_CONTRACT_HASH_MISMATCH');
+  });
+});
+
+/**
+ * The rule engine-row-required (kit v2's, asked by kit v3 too): the older grading is retired, so kit v3 refuses to compose
+ * a hosted version whose rows hold no engine row in force. Kit v3 composes the live site's next version on upload day.
+ */
+describe('publish kit v3: the rule engine-row-required', () => {
+  const engine = engineVersionPolicyStartValues();
+  const length = lengthGuidancePolicyStartValues();
+  const REFUSED = 'PREVIEW_REGISTER_SNAPSHOT_REFUSED: engine-row-required';
+  const switchedOff = (rows: Row[]) => rows.map(row => row.rowKey === ENGINE_VERSION_POLICY_ROW_KEY
+    ? { ...row, valueJsonText: canonical({ ...JSON.parse(row.valueJsonText), enabled: false }) } : row);
+
+  it('refuses a version with no engine row in force, carried or built', async () => {
+    const f = await fixture();
+    const source = [...await buildPreviewSourceRowsV3(f.bootstrap, runtime, OFF)] as Row[];
+    expect(() => composeAsIs(source, f.v12)).toThrow(REFUSED);
+    expect(() => composeAsIs(source, switchedOff(withEngine(f.v12)))).toThrow(REFUSED);
+    const offSource = [...await (buildPreviewSourceRowsV3 as (...args: unknown[]) => Promise<readonly Row[]>)(f.bootstrap, runtime, OFF,
+      undefined, undefined, null, null, null, length, { ...JSON.parse(JSON.stringify(engine)), enabled: false })] as Row[];
+    expect(() => composeAsIs(offSource, f.v12)).toThrow(REFUSED);
+    expect(() => compose(source, f.v12)).not.toThrow();
+    // On the server the operator prints this refusal by its code (the line the owner reads).
+    const operator = await import('../../deploy/' + 'preview-auth-dev/v1/native-operator.mjs');
+    let thrown: unknown;
+    try { composeAsIs(source, f.v12); } catch (error) { thrown = error; }
+    expect(operator.operatorRefusalLine(thrown)).toBe(`${REFUSED}\n`);
+  });
+
+  it('over a base shaped like the live version 50, a plan that does not name the engine composes exactly the rows it composed before the rule', async () => {
+    // Version 50, a hosted version: the engine row in force and its length row, a debate shape, a line-up, a call-concurrency
+    // and a panel scoring row, all carried from 49. The next plan names none of them, keeps the owner's inputs and
+    // re-measures the Node row.
+    const GLM = 'zai-org/GLM-5.3-Flash', DEEPSEEK_MODEL = 'deepseek-ai/DeepSeek-V4.1-Flash-1017', MIMO = 'XiaomiMiMo/MiMo-V2.6-Pro', HAIKU = 'claude-haiku-5-5';
+    const lineUp = { free_model_ids: [GLM, DEEPSEEK_MODEL], premium_model_ids: [GLM, DEEPSEEK_MODEL, MIMO, HAIKU], thinking_levels: null };
+    const f = await fixture();
+    const v50Source = [...await (buildPreviewSourceRowsV3 as (...args: unknown[]) => Promise<readonly Row[]>)(f.bootstrap, { ...runtime, observedAt: '2026-12-16T12:00:00.000Z' }, OFF,
+      undefined, 'on', { perDebate: 11, perModelPerDebate: 3, perModelPerRunner: { default: 44 } }, debateShapePolicyStartValues(), questionLanguagePolicyStartValues(),
+      length, engine, lineUp, null, 'PER_PATH')] as Row[];
+    const v50 = [...composeAsIs(v50Source, withEngine(f.v12), '49').rows] as Row[];
+    const source = [...await buildPreviewSourceRowsV3(f.bootstrap, { ...runtime, observedAt: '2026-12-21T12:00:00.000Z' }, OFF)] as Row[];
+    const next = composeAsIs(source, v50, '50');
+    // What the kit composed before the rule, rebuilt by hand: the source, the two base-owned rows and every optional row
+    // the source leaves out, each the base's byte for byte; one changed row, the re-measured Node row.
+    const optional = PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2 as readonly string[];
+    const carried = v50.filter(row => optional.includes(row.rowKey));
+    expect(carried.map(row => row.rowKey).sort()).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY,
+      'panelScoringPolicy', PREVIEW_LINE_UP_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY].sort());
+    const expected = sorted([...source, ...v50.filter(row => ['internalAllowancePolicy', 'staffAccessPolicy'].includes(row.rowKey)), ...carried]);
+    expect([...next.rows]).toEqual(expected);
+    expect(next.rows.find(row => row.rowKey === ENGINE_VERSION_POLICY_ROW_KEY)).toEqual(v50.find(row => row.rowKey === ENGINE_VERSION_POLICY_ROW_KEY));
+    expect(next.snapshotSha256).toBe(computeRegisterSnapshotSha256(expected as any));
+    const node = (rows: Row[]) => rows.find(row => row.rowKey === 'nodeRuntimeVersion')!;
+    const entry = { rowKey: 'nodeRuntimeVersion', change: 'changed', reason: 'observed-node-runtime',
+      oldValueJsonText: node(v50).valueJsonText, newValueJsonText: node(source).valueJsonText, oldSourceRef: node(v50).sourceRef, newSourceRef: node(source).sourceRef,
+      oldValueSha256: sha(node(v50).valueJsonText), newValueSha256: sha(node(source).valueJsonText), oldSourceRefSha256: sha(node(v50).sourceRef), newSourceRefSha256: sha(node(source).sourceRef) };
+    expect([...next.delta]).toEqual([entry]);
+    expect(next.deltaSha256).toBe(previewDeltaSha256V2([entry] as any));
+    expect([next.addedKeys, next.changedKeys]).toEqual([[], ['nodeRuntimeVersion']]);
   });
 });
 
@@ -733,7 +813,7 @@ describe('publish kit v3: the estimate\'s starting figures (owner rulings 2026-1
     expect(() => compose(source.filter(row => row.rowKey !== COST_ESTIMATE_START_POLICY_ROW_KEY), f.v12)).toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED: source-key-list');
     const malformed = setValue(source, COST_ESTIMATE_START_POLICY_ROW_KEY, v => { v.min_samples = 21; });
     expect(refusal(() => compose(malformed, f.v12))).toContain('COST_ESTIMATE_START_POLICY_INVALID');
-    const rows: Row[] = [...source, ...owned()];
+    const rows: Row[] = [...source, ...owned(), ...ENGINE_BASE_ROWS];
     expect(() => assertHostedPreviewBootRows(rows as any)).not.toThrow();
     expect(refusal(() => assertHostedPreviewBootRows(setValue(rows, COST_ESTIMATE_START_POLICY_ROW_KEY, v => { v.start_micros_by_depth['1'] = 0; }) as any)))
       .toContain('COST_ESTIMATE_START_POLICY_INVALID');
