@@ -8303,7 +8303,7 @@ the upload stopped:
 |---|---|
 | before SB10's stage | nothing of the new release runs: stop here. Migrations already applied stay (each is expand-only, and the old release runs beside them with its database-ahead pin). |
 | SB10 (staged) to SB12, or SB13 refused before its write (`SWITCH_PRECONDITION_FAILED`, `RELEASE_SWITCH_CONFLICT`) | WB1: the new release goes away |
-| after SB13 (the new release is current) | WB2: the old release serves again |
+| after SB13 (the new release is current) | WBRESULTS first (no debate that builds a result still running), then WB2: the old release serves again |
 | SB13 said `SWITCH_REVERTED` | read the new website's `/readyz` reasons (with reason `WEBSITE_NOT_READY` the line names them in `websiteReasons`), fix, then WB3 (retry) |
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
@@ -8362,10 +8362,42 @@ echo "outcome $(jq -r .outcome <<<"$RB")"
 echo WB1_DONE
 ```
 
+**WBRESULTS: before WB2, no debate that builds a result is still running.** From the release that builds results
+(the thing a person asked for: a recipe, a plan), a debate that builds one carries a receipt the release before cannot
+read. After WB2 the new runner keeps finishing the debates it already started, but the old API is the current one, and
+before every new question it reads every unfinished debate's receipt to hold its cost: while one such debate is
+unfinished, the old API refuses **every new question on the site** ("not available right now, try again in a minute")
+until that debate ends. Nothing is lost (that debate finishes and shows its answer; asking again later works), but no
+one can start a debate meanwhile. So before WB2 this step counts those debates, with the receipt name printed by this
+release's own code and the old release's own rule for which debates its estimate holds; it only reads. A debate ends
+within the execution limit (60 minutes). With 0: WB2. Otherwise wait and run it again; do
+not go back while one is running.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# WBRESULTS: before WB2, no unfinished debate builds a result (the release before cannot read its receipt, so its API would refuse every new question until it ends). It only reads.
+NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
+F=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION } from "./packages/register/src/debate-shape-v2.ts"; console.log(DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION);' 2>/dev/null) || { echo "WBRESULTS_NOT_DONE: this release's code did not print the name of a result debate's receipt: ask"; exit 1; }
+[[ $F =~ ^[A-Za-z0-9.-]+$ ]] || { echo "WBRESULTS_NOT_DONE: the name this release's code printed is not a receipt name: ask"; exit 1; }
+HELD=$(cd "$OCAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_UNFINISHED_RUNS_SQL as q } from "./apps/api/src/preview-budget-estimate.ts"; const held = q.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, ""); if (held === q || !held.includes("$1::boolean") || !held.includes("$2::integer")) process.exit(3); console.log(held.replaceAll("$1::boolean", "true").replaceAll("$2::integer", "3600").replace(/\s+/gu, " "));' 2>/dev/null) || { echo "WBRESULTS_NOT_DONE: the release before's code did not print which debates its estimate holds: ask"; exit 1; }
+N=$(psqlq "SELECT count(*) FROM ($HELD) AS held WHERE held.envelope_basis->>'formula_version' = '$F'") || { echo "WBRESULTS_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
+[[ $N =~ ^[0-9]+$ ]] || { echo "WBRESULTS_NOT_DONE: the count is unreadable ($N): ask"; exit 1; }
+echo "debates that build a result and are still running: $N"
+[ "$N" = 0 ] || { echo "WBRESULTS_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again (each ends within the execution limit, 60 minutes); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
+echo WBRESULTS_DONE
+```
+
+The `3600` is the release before's own story window (`PREVIEW_STORY_HOLD_WINDOW_SECONDS` in its
+`apps/api/src/preview-budget-estimate.ts`, which its estimate passes as `$2`). If WB2 already ran while such a debate was
+unfinished: nothing to undo; new questions start again by themselves once it ends (this step, run then, prints 0).
+
 **WB2: after the switch.** `rollback --to <old> --from <new>` turns off the old release's stale backstop and check
 timers, stages it again, starts its runner first (in database-ahead mode, from its lock pin), then its API and its
 website (503 with only `NOT_CURRENT`), and switches with the roles reversed. The new runner keeps finishing the debates
-it already started (O1); it retires by itself like any old release.
+it already started (O1); it retires by itself like any old release. From the release that builds results, run
+WBRESULTS first: while a debate that builds a result is unfinished, the old API cannot read its receipt and refuses
+every new question until it ends.
 
 ```sh
 set -euo pipefail

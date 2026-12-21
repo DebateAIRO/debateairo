@@ -74,7 +74,7 @@ const code = (line: string) => !line.trimStart().startsWith('#');
 const STEPS = Object.freeze([
   'TA0', 'TA1', 'TA8', 'TA_UNITS', 'TA_CADDY', 'TA_ENV', 'TA_OP', 'TB0', 'TB1', 'TB2', 'TB3', 'TB4', 'TB5', 'TB6', 'TB7', 'TB8', 'TB9', 'RBA_T', 'RBB_T',
   'SB1', 'SB1B', 'SB3', 'SB3B', 'SB3C', 'SB4', 'SB5', 'SB5B', 'SB5C', 'SB5D', 'SB5E', 'SB7', 'SB8', 'SB9', 'SB10', 'SB11', 'SB12', 'SB13', 'SB13B', 'LOGOCHECK', 'SB14', 'SB14B', 'SB15', 'CLEARLOOK', 'CLEAR1',
-  'WB1', 'WB2', 'WB3', 'WB4', 'DR1', 'PRECHECK', 'DR2', 'DR3', 'DBBACK', 'DR4', 'DR4AGAIN', 'SWAP', 'DR5', 'DR5RESUME', 'DR6', 'DR6TAIL',
+  'WB1', 'WBRESULTS', 'WB2', 'WB3', 'WB4', 'DR1', 'PRECHECK', 'DR2', 'DR3', 'DBBACK', 'DR4', 'DR4AGAIN', 'SWAP', 'DR5', 'DR5RESUME', 'DR6', 'DR6TAIL',
   'AFTERDR6', 'LATELINES', 'DR6AGAIN', 'RBD_A', 'RBD_B', 'AGAINSAME', 'MT1', 'MT2', 'PM1', 'PM2'
 ]);
 /** The scripts that make the names file (they cannot read it yet). */
@@ -3749,6 +3749,78 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
     expect(run(BASE, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: the upload's debate shape row \(from the proposal\) does not carry this release's result policy/);
     expect(run(null, BASE).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: /);
     expect(run({ ...BASE, resultTesters: { ...shape.RESULT_TESTERS_START, plus: 3 } }, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: /);
+  }, 120_000);
+});
+
+// Final review E1 (release guide round): before WB2, a printed, read-only count of the unfinished debates that build a result, since the
+// release before's estimate cannot read their receipts and would refuse every new question until they end.
+describe('the way back while a result debate is unfinished: WBRESULTS, before WB2', async () => {
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
+  const section = sectionOf(guide, '### The way back, side by side');
+  const shapeV2 = await import('../../packages/register/src/debate-shape-v2.js');
+  const estimate = await import('../../apps/api/src/preview-budget-estimate.js');
+  const lines = (() => {
+    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith('# WBRESULTS: ')));
+    expect(found).toHaveLength(1);
+    return [...found[0]!.lines];
+  })();
+
+  it('stands before WB2, in the table and in the text; a script of the runbook\'s form with both end lines', () => {
+    expect(section.indexOf('# WBRESULTS: ')).toBeGreaterThan(-1);
+    expect(section.indexOf('# WBRESULTS: ')).toBeLessThan(section.indexOf('# WB2: '));
+    expect(section).toContain('| after SB13 (the new release is current) | WBRESULTS first');
+    expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
+    expect(lines.at(-1)).toBe('echo WBRESULTS_DONE');
+    for (const line of lines) {
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('WBRESULTS');
+      if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
+    }
+    expect(lines.some(line => line.includes('WBRESULTS_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again')
+      && line.includes('do not go back while one is running') && line.includes('every new question is refused until they end; nothing is lost'))).toBe(true);
+    expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status).toBe(0);
+  });
+
+  it('only reads: one count, no write, no unit, no switch', () => {
+    const body = lines.slice(2).join('\n');
+    expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE)\b/u);
+    expect(body).not.toMatch(/systemctl|release-switch|settings-version\.mjs|\brm\b|\bmv\b|\bcp\b|>\s*"?\$/u);
+    expect(body.match(/psqlq "/g)).toHaveLength(1);
+  });
+
+  it('names the receipt by this release\'s code and holds what the release before\'s estimate holds; 0 passes, else a stop', () => {
+    expect(estimate.PREVIEW_UNFINISHED_RUNS_SQL).toMatch(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u);
+    // The story window it types is the estimate's own (the constant is module-private: read from the source).
+    const source = readFileSync(join(ROOT, 'apps/api/src/preview-budget-estimate.ts'), 'utf8');
+    expect(source).toContain('const PREVIEW_STORY_HOLD_WINDOW_SECONDS = 3600;');
+    expect(source).toContain('PREVIEW_UNFINISHED_RUNS_SQL, [true, PREVIEW_STORY_HOLD_WINDOW_SECONDS]');
+    const run = (count: string) => {
+      const dir = mkdtempSync(join(tmpdir(), 'guide-wbresults-'));
+      try {
+        for (const folder of ['capi', 'ocapi']) {
+          mkdirSync(join(dir, folder));
+          symlinkSync(ROOT, join(dir, folder, 'dialectical-engine'));
+        }
+        const body = lines.slice(2).map(line => line.replaceAll(NODE, process.execPath));
+        const out = spawnSync('bash', ['-c', ['set -euo pipefail', `CAPI='${dir}/capi'; OCAPI='${dir}/ocapi'`,
+          `psqlq() { printf '%s' "$1" > '${dir}/query.sql'; [ '${count}' != down ] || return 2; echo '${count}'; }`, ...body].join('\n')], { encoding: 'utf8' });
+        const query = (() => { try { return readFileSync(join(dir, 'query.sql'), 'utf8'); } catch { return ''; } })();
+        return { out: out.stdout.trim().split('\n'), status: out.status, query };
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    };
+    const none = run('0');
+    expect(none.status).toBe(0);
+    expect(none.out).toEqual(['debates that build a result and are still running: 0', 'WBRESULTS_DONE']);
+    const held = estimate.PREVIEW_UNFINISHED_RUNS_SQL.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, '')
+      .replaceAll('$1::boolean', 'true').replaceAll('$2::integer', '3600').replace(/\s+/gu, ' ');
+    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' = '${shapeV2.DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION}'`);
+    expect(none.query).toContain("'DR-185-shape-v2-result'");
+    const two = run('2');
+    expect(two.status).toBe(1);
+    expect(two.out.at(-1)).toMatch(/^WBRESULTS_NOT_DONE: 2 debate\(s\) that build a result still running: wait and run this step again/);
+    const down = run('down');
+    expect(down.status).toBe(1);
+    expect(down.out.at(-1)).toMatch(/^WBRESULTS_NOT_DONE: the database did not answer/);
   }, 120_000);
 });
 
