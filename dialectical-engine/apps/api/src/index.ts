@@ -413,7 +413,7 @@ import {
 import {
   digAskContractMember, sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
   // V4 start step, Task 36: POST /v1/asks at Start.
-  freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type StartDig,
+  freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type StartDig,
   type StartHandOverAtAsk
 } from "./start-paths-at-ask.js";
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
@@ -5474,7 +5474,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const judgedTyped = held === null ? typed : null;
     // Nothing typed at all (a brief kept as it was, suggestions picked as they were): nothing of the person's to judge, so no call.
     const checkedText = judgedTyped !== null ? (judgedTyped.forJudge.typed.length === 0 ? null : wholeLine)
-      : start === null ? wholeLine
+      // Final review A1 (completion round): with no hand-over, a brief that says more than its answer is checked with the whole line.
+      : start === null ? wholeQuestionCheckText(ask.question_line, ask.purpose_lines)
       : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
         startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
     const outcome = checkedText === null ? null

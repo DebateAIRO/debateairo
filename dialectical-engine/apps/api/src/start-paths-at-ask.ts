@@ -550,6 +550,17 @@ export function startQuestionCheckText(input: Readonly<{ questionLine: string; p
 }
 
 /**
+ * Final review A1 (completion round): the one text the question check reads for an ask with no hand-over (no start step: an old or a
+ * hand-made page, "Just answer it", a dig): today's whole line (`questionWithPurposeLines`), then, after a blank line, each brief that
+ * says more than its answer (`purposeBriefsUnsaid`), one per line. With no such brief, today's text byte for byte.
+ */
+export function wholeQuestionCheckText(questionLine: string, purposeLines: PurposeLines | null | undefined): string {
+  const line = questionWithPurposeLines(questionLine, purposeLines);
+  const briefs = purposeBriefsUnsaid(questionLine, purposeLines);
+  return briefs.length === 0 ? line : `${line}\n\n${briefs.join("\n")}`;
+}
+
+/**
  * Final review A1: the briefs of the ask's answers that say more than their answer, once each, in the answers' order: one equal to its
  * answer (as the page sends for an answer typed by the person) or already in the question's line is said, and left out.
  */

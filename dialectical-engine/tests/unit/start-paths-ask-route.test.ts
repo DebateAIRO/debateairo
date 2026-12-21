@@ -21,7 +21,7 @@ import { questionWithPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import {
-  signBriefCandidatePaths, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type AskStartHandOver
+  signBriefCandidatePaths, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type AskStartHandOver
 } from "../../apps/api/src/start-paths-at-ask.js";
 import {
   newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startTryRefOfCheck
@@ -301,6 +301,35 @@ describe("a result answer's brief is read as the person's words at Start", () =>
       .toBe(`${questionWithPurposeLines(LINE, lines, { answersSaid: true })}\n\nA plan for every week\nNuclear waste`);
     expect(startQuestionCheckText({ questionLine: LINE, purposeLines: lines, ownWords: [], startCheckVerified: false, questionEdited: false }))
       .toBe(`${questionWithPurposeLines(LINE, lines)}\n\nA plan for every week`);
+  });
+
+  // Completion round: an ask with no start step at all (a hand-made POST, an old page) is checked on its whole line, and the brief
+  // with it; a brief equal to its answer leaves today's text byte for byte.
+  it("no start_check and no start_paths: the whole line, then the brief; refused words in the brief refuse the ask, submit never called", async () => {
+    const h = apiOver({ outcomeOf: refuseOnBrief });
+    const lines = { answers: [answerOf(`A full plan, and ${REFUSED}`)] };
+    const response = await h.post(baseAsk({ purpose_lines: lines }));
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: "QUESTION_NOT_STARTED", kind: "DRUGS" });
+    expect(h.checked).toEqual([`${questionWithPurposeLines(Q, lines)}\n\nA full plan, and ${REFUSED}`]);
+    expect(h.submitted).toEqual([]);
+    await h.api.close();
+    const same = apiOver({ outcomeOf: refuseOnBrief });
+    const equal = { answers: [answerOf("a plan")] };
+    expect((await same.post(baseAsk({ purpose_lines: equal }))).statusCode).toBe(202);
+    expect(same.checked).toEqual([questionWithPurposeLines(Q, equal)]);
+    expect(wholeQuestionCheckText(Q, equal)).toBe(questionWithPurposeLines(Q, equal));
+    expect(wholeQuestionCheckText(Q, undefined)).toBe(Q);
+    await same.api.close();
+  });
+
+  it("no start step: crisis words in a brief get help first, nothing checked or submitted", async () => {
+    const h = apiOver();
+    const response = await h.post(baseAsk({ purpose_lines: { answers: [answerOf(CRISIS)] } }));
+    expect(response.statusCode).toBe(422);
+    expect(response.json().error).toBe(CRISIS_SUPPORT_OFFERED);
+    expect([h.consentReads(), h.checked.length, h.submitted.length]).toEqual([0, 0, 0]);
+    await h.api.close();
   });
 
   it("crisis words in a brief: 422 CRISIS_SUPPORT_OFFERED before the consent is read, nothing checked or submitted", async () => {
