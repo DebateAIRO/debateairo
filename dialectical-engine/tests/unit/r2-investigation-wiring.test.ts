@@ -117,3 +117,25 @@ describe("engine 2: the investigation step's place in the runner", () => {
     expect(tool.match(/row\.result === "HOLDS"/gu)).toBeNull();
   });
 });
+
+/**
+ * Which debates investigate, read off the runner's source (the step and the path chains run inside the run body; only the
+ * integration suites argue a whole run): every debate with more than one maker, and each path's own chain on a path debate.
+ */
+describe("engine 2: which debates run the investigation step", () => {
+  it("every debate with two or more makers reads its facts and investigates (a path debate reads its paths' findings)", async () => {
+    const source = await readFile(RUNNER, "utf8");
+    const gate = "    if (effectiveMakerCount > 1) {\n      const investigationFacts = engineNodeFactsOf({";
+    expect(source.split(gate)).toHaveLength(2);
+    const step = source.indexOf(gate);
+    expect(source.indexOf("engineInvestigation = await investigateCannotAssessPoints(engine, investigationFacts, snapshot);", step))
+      .toBeGreaterThan(step);
+  });
+
+  it("each path's chain investigates its own points, on every debate with two or more makers, once its root is saved", async () => {
+    const source = await readFile(RUNNER, "utf8");
+    const chain = "        investigate: async () => {\n          if (effectiveMakerCount <= 1 || rootIndex < 0) return;\n"
+      + "          const root = await savedNodes[rootIndex]!.promise;";
+    expect(source.split(chain)).toHaveLength(2);
+  });
+});

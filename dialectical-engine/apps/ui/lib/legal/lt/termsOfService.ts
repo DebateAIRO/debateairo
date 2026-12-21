@@ -107,7 +107,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     title: "Ką Dialectical Engine daro ir ko ji nedaro",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Jūs pateikiate klausimą arba teiginį. Dialectical Engine siunčia jį keliems trečiųjų šalių DI modeliams, kurie aplink jį sudaro argumentų schemą: teiginius, kontrargumentus, kritiką, nuorodas į įrodymus, įverčius ir verdiktą su pasitikėjimo lygiu. Galite ginčyti atskirus teiginius, prašyti išsamiau ištirti konkretų punktą ir nuspręsti, ar paskelbti rezultatą." },
+      { kind: "p", text: "Jūs pateikiate klausimą arba teiginį. Dialectical Engine siunčia jį trečiųjų šalių DI modeliams (paprastai keliems, skirtingų bendrovių), kurie aplink jį sudaro argumentų schemą: teiginius, kontrargumentus, kritiką, nuorodas į įrodymus, įverčius ir verdiktą su pasitikėjimo lygiu. Galite ginčyti atskirus teiginius, prašyti išsamiau ištirti konkretų punktą ir nuspręsti, ar paskelbti rezultatą." },
       { kind: "p", lead: "Visas debatų turinys sugeneruotas DI.", text: "Visas debatų turinys sugeneruotas DI. Argumentai, kritika, nuorodos į įrodymus, įverčiai, verdiktai ir pagalbos asistento atsakymai sugeneruoti mašinos. Jie gali būti neteisingi, neišsamūs ar pasenę, taip pat klaidingi, nors ir pateikti užtikrintai, be to, gali atspindėti modelių šališkumą. Prieš parodant jums jų neperžiūri joks žmogus, o prieš paskelbiant jų neperžiūri joks žmogus, nebent mūsų patikra pažymi debatus ir paprašote mūsų pritarimo (9 skyrius); joks įvardytas asmuo už juos neprisiima redakcinės atsakomybės. Sugeneruotas turinys produkte, paskelbtuose puslapiuose ir eksportuotuose duomenyse pažymimas kaip sugeneruotas DI." },
       { kind: "p", lead: "Dialectical Engine nėra konsultacija.", text: "Dialectical Engine nėra konsultacija. Ji nėra teisinė, medicininė, finansinė, mokestinė, psichologinė, saugumo ar kitokia profesinė konsultacija, o verdiktas nėra fakto nustatymas. Nenaudokite debatų kaip pagrindo sprendimui, svarbiam jūsų sveikatai, saugumui, finansams, teisinei padėčiai ar kitų asmenų gerovei, nepatikrinę pirminių šaltinių ir, kai tinkama, nepasikonsultavę su kvalifikuotu specialistu. Aukštas pasitikėjimo lygis reiškia, kad modeliai, remdamiesi matyta medžiaga, vertinimą laikė tvirtai pagrįstu; tai nėra jo teisingumo garantija." },
       { kind: "p", lead: "Ką įsipareigojame daryti.", text: "Ką įsipareigojame daryti. Paslaugą teiksime pakankamai rūpestingai bei profesionaliai ir pagal mūsų paskelbtą aprašymą. Kai teisės aktai suteikia garantiją, kad paslauga atitiks jos aprašymą ir bus tinkama įprastai paskirčiai, ši garantija taikoma ir jokia šių Sąlygų nuostata jos nepanaikina. Negarantuojame, kad kuris nors konkretus rezultatas bus tikslus: tikslumas yra sugeneruoto turinio savybė, o ne požymis, rodantis, ar paslauga veikia." },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "9d5b1d17fdb443bc94f9474270c5dc6c586bd0a81cee2f20d9f696fc1ccc48d1",
+  sha256: "7c15e3af381f971be107e301056fcae7234ac95f7c1ccd55e23ee4e488cca0a9",
   eyebrow: "PASLAUGŲ TEIKIMO SĄLYGOS · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 16 D.",
   title: "Su kuo sutinkate",
   lede: "Jūsų ir DMS Merchandise Shop S.R.L. sutartis, paaiškinta paprastai. Devyniolika skyrių ir A priedas — slinkite iki pabaigos.",

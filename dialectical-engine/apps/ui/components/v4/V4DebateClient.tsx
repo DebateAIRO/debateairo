@@ -46,7 +46,7 @@ import { V4PendingMap } from "@/components/v4/V4PendingMap";
 import { useLiveShare, V4LiveShareLine } from "@/components/v4/V4LiveShare";
 import { AiNotice } from "@/components/AiNotice";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
-import { V4DebateHead, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
+import { V4DebateHead, V4OneCompanyLine, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
 import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { V4OwnerHeadLines } from "@/components/v4/V4PublicOwner";
 import { usePublicCopy } from "@/lib/v4/publicOwner";
@@ -542,6 +542,8 @@ function V4Debate({
   });
 
   const servedLoad = load?.kind === "SERVED" ? load : null;
+  // Only AIs from one company take part in this debate (its run read's `one_company`): its head and its answer say so.
+  const oneCompany = load?.kind === "RUN" ? load.run.one_company === true : load?.kind === "SERVED" && load.oneCompany === true;
   // W4-6: the answer as read again since (paths a dig rewrote), when it is still this debate's.
   const [freshAnswer, setFreshAnswer] = useState<Answer | null>(null);
   const served = useMemo(() => (servedLoad === null ? null
@@ -2257,6 +2259,8 @@ function V4Debate({
                 <V4TitleHead text={ownWords(load.run.question_line)} opens={titleOpens} heading={{ className: "q big mp-runQ m4DebStatusQuestion" }} />
                 {/* A question about to go public says so from the start, as the head says it once the map is drawn. */}
                 <V4PublicMark stage={publicStage} catalog={catalog} />
+                {/* Only AIs from one company are taking part: said from the start, as the head says it once the map is drawn. */}
+                {load.run.one_company === true ? <V4OneCompanyLine when="RUNNING" catalog={catalog} /> : null}
               </header>
               <section className="mp-map mp-run" aria-label={t(catalog, "v4.debate.mapRegion")}>
                 <div className="mp-heads" aria-hidden="true"><span className="sm mut">{t(catalog, "v4.map.colQuestion")}</span></div>
@@ -2459,6 +2463,7 @@ function V4Debate({
       // Phase A review F10 / WHOLE-5: "You can dig or write your report now." only where a dig can start now (not while the
       // report waits for digs or is written: digging rests then).
       canDigNow={canDig && startsWait === null && !report.digsRest}
+      oneCompany={oneCompany}
       folded={answerFolded}
       onUnfold={() => select("root", false)}
       catalog={catalog}
@@ -2646,6 +2651,7 @@ function V4Debate({
               byline={byline}
               {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
+              {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const } : {})}
               owner={<V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
                 makePublic={canMakePublic && servedRunId !== null ? (
                   <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}

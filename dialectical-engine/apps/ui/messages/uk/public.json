@@ -167,6 +167,7 @@
   "public.report.investigation.sources": "Джерела",
   "public.report.investigation.shortened": "Дослідження було дуже великим, тому звіт написано за його скороченою версією.",
   "public.report.investigation.notOnWeb": "Не перевірено в інтернеті.",
+  "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate, so no AI from another company checked it.",
   "public.report.investigation.followUp": "Подальші дебати",
   "public.report.investigation.ownView": "Власна думка автора запитання",
   "public.report.investigation.viewHelped": "Допомогла.",

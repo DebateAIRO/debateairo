@@ -1679,8 +1679,13 @@ describe('SB3 publishes a changed number only where the owner names it, and prin
     const runtime = (observedAt: string) => ({ nodeVersion: 'v26.8.2', pnpmVersion: '11.20.0', sourceRevision: 'c'.repeat(40), sourceTree: 'd'.repeat(40), operatorSha256: 'e'.repeat(64), observedAt });
     const bootstrap = await registerModule.loadBootstrapRegister();
     const sorted = (rows: any[]) => [...rows].sort((a, b) => a.rowKey.localeCompare(b.rowKey, 'en'));
+    // The local base also carries the engine row in force and its length row, as every live version from 20 to 50 does:
+    // the kits refuse to compose a version without the engine row (engine-row-required).
     const local = sorted([...await kitV2.buildPreviewSourceRowsV2(bootstrap, runtime('2026-10-12T09:00:00.000Z')),
-      ...[owned.STAFF_ACCESS_POLICY_REGISTER_ROW, owned.INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map((row: any) => ({ rowKey: row.rowKey, valueJsonText: registerModule.canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }))]);
+      ...[owned.STAFF_ACCESS_POLICY_REGISTER_ROW, owned.INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map((row: any) => ({ rowKey: row.rowKey, valueJsonText: registerModule.canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef })),
+      ...[registerModule.engineVersionPolicyRow(registerModule.engineVersionPolicyStartValues(), 'live versions 20 to 50: the engine row in force (test fixture)'),
+        registerModule.lengthGuidancePolicyRow(registerModule.lengthGuidancePolicyStartValues(), 'live versions 20 to 50: the length row (test fixture)')]
+        .map((row: any) => ({ rowKey: row.rowKey, valueJsonText: row.valueJsonText, sourceRef: row.sourceRef }))]);
     /** A version sealed with `hosted` over `base`: its rows are what the database then holds. */
     const seal = async (hosted: unknown, base: any[], observedAt: string) => kit.composePreviewSnapshotV3({ sourceRows: await kit.buildPreviewSourceRowsV3(bootstrap, runtime(observedAt), hosted),
       baseRows: base, baseRegisterVersion: '12', baseSnapshotSha256: registerModule.computeRegisterSnapshotSha256(base) });
@@ -2774,8 +2779,8 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
     for (const text of ['The old release\'s `runner-<OLD>.env` keeps them. Its runner requires all six, and every way back starts it from that file.',
       'It refuses with `PREVIEW_ENVIRONMENT_REFUSED`, which its journal shows as a bare `PREVIEW_RUNNER_STARTUP_REFUSED`',
       'in `acceptanceOrganCostBounds` the retired steps\' two entries leave and the judge\'s entry stays, with the same numbers',
-      'The older grading (the first version of the debate engine) is removed from the code in a later upload, not in this one.',
-      'It only reads, so it runs the same on this upload and on that one.',
+      'The older grading (the first version of the debate engine) is removed from the code in the upload after the one that removed the retired steps\' settings.',
+      'It only reads, so it runs the same on both uploads.',
       'DR6AGAIN (it stops the new units and clears their count of starts; it changes no env file), then RETIRED_ENV (it refuses while the new runner runs or still tries to start), then REMOVALSCHECK, which must end `REMOVALSCHECK_DONE`, then DR6.'])
       expect(flat, text).toContain(text);
     // The key list the check uses is the launcher's own: what narrowEnvironment refuses by, from the release's own runner folder.
@@ -3833,8 +3838,8 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
       [{ ...good, debateShapePolicy: { ...BASE, enabled: false } }, /the debate shape row is absent or off/],
       [{ ...good, debateShapePolicy: undefined }, /the debate shape row is absent or off/],
       [{ ...good, debateShapePolicy: { ...BASE, startStep: START_VALUES } }, /carries startStep already/],
-      [{ ...good, engineVersionPolicy: undefined }, /ENGINE_OFF/],
-      [{ ...good, engineVersionPolicy: { kind: 'ENGINE_VERSION_POLICY', enabled: false } }, /ENGINE_OFF/],
+      [{ ...good, engineVersionPolicy: undefined }, /no engine row in force \(ENGINE_ROW_REQUIRED\)/],
+      [{ ...good, engineVersionPolicy: { kind: 'ENGINE_VERSION_POLICY', enabled: false } }, /no engine row in force \(ENGINE_ROW_REQUIRED\)/],
       [{ ...good, lengthGuidancePolicy: undefined }, /no length row/],
       [{ ...good, modelScorecard: { kind: 'MODEL_SCORECARD' } }, /a scorecard row/],
       [{ ...good, previewLineUpPolicy: { ...lineUp, free_model_ids: ['zai-org/GLM-5.3-Flash', 'zai-org/GLM-5.3-Flash'] } }, /ONE_MAKER/],

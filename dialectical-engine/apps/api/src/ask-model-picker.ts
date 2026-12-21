@@ -172,14 +172,16 @@ export function answerTokenCeilingsForBasis(
     [role, lengthGuidanceAllowanceTokens(length, ROLE_LENGTH_STEPS[role], withShape[role])])) as Record<DebateRole, number>;
   // A shaped run's map calls are made by debaters (POSITION): they ask the map's own allowance (Task 14, `guidedMapBound`).
   // Engine redesign R2 (B10): an engine-2 receipt's comparing judges are JUDGE calls and its investigations REVIEWER
-  // calls (`expectedCallsByRoleFromBasis`), each at its own step's allowance. (Every receipt the picker reads is the one
-  // just minted, which carries the member; one without it keeps the table above.)
+  // calls (`expectedCallsByRoleFromBasis`), each at its own step's allowance. Every receipt the picker reads is the one
+  // just minted, which always carries the member (the preview estimate reads stored receipts through its own pricer,
+  // never through this one): a receipt without it here is a code defect, refused.
   const engine = admittedEngineOf(basis);
-  const withEngine: Record<DebateRole, number> = engine === null ? guided : { ...guided,
+  if (engine === null) throw malformedEngine("the receipt carries no engine member");
+  const withEngine: Record<DebateRole, number> = { ...guided,
     JUDGE: Math.max(guided.JUDGE, lengthGuidanceAllowanceTokens(length, "comparing_judge", withShape.JUDGE)),
     REVIEWER: Math.max(guided.REVIEWER, lengthGuidanceAllowanceTokens(length, "investigator", withShape.REVIEWER)) };
   return Object.freeze(shaped === null ? withEngine
-    : { ...withEngine, POSITION: Math.max(withEngine.POSITION, mapLengthAllowanceTokens(length, withShape.POSITION, engine !== null)) });
+    : { ...withEngine, POSITION: Math.max(withEngine.POSITION, mapLengthAllowanceTokens(length, withShape.POSITION, true)) });
 }
 
 /**

@@ -295,6 +295,8 @@ export function previewDebateHarness(input: Readonly<{
     for (const target of TARGETS) families.set(target.maker, [...(families.get(target.maker) ?? []), target.providerRef]);
     return {
       workerId: "runner:preview-busy-model", claimMarginMs: 60_000,
+      // The new grading's seal (a debate's own option may hand another below).
+      engine: NEW_GRADING_RUNNER,
       // assertClaimCoversCall: two holds of (cooldown + the preview's 600 s deadline), one more deadline, the margin.
       claimMs: 2 * (DEVELOPMENT_RUN_DEATH_POLICY.cooldown_ms + PREVIEW_GLM_DEADLINE_MS) + PREVIEW_GLM_DEADLINE_MS + 60_000,
       judgeBound: POLICY.bounds.JUDGE,

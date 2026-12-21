@@ -107,7 +107,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     title: "Co Dialectical Engine dělá a čím není",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Zadáte otázku nebo tvrzení. Dialectical Engine je odešle několika modelům AI třetích stran, které kolem nich vytvoří graf argumentů: tvrzení, protitvrzení, kritiky, odkazy na důkazy, hodnocení a závěr s intervalem spolehlivosti. Jednotlivá tvrzení můžete zpochybnit, požádat o další prověření určitého bodu a rozhodnout, zda výsledek zveřejníte." },
+      { kind: "p", text: "Zadáte otázku nebo tvrzení. Dialectical Engine je odešle modelům AI třetích stran (obvykle několika, od různých společností), které kolem nich vytvoří graf argumentů: tvrzení, protitvrzení, kritiky, odkazy na důkazy, hodnocení a závěr s intervalem spolehlivosti. Jednotlivá tvrzení můžete zpochybnit, požádat o další prověření určitého bodu a rozhodnout, zda výsledek zveřejníte." },
       { kind: "p", lead: "Vše v debatě vytváří AI.", text: "Vše v debatě vytváří AI. Argumenty, kritiky, odkazy na důkazy, hodnocení, závěry a odpovědi asistenta podpory jsou generovány strojově. Mohou být nesprávné, neúplné, zastaralé nebo sebejistě mylné a mohou odrážet zkreslení modelů. Před zobrazením je žádný člověk nekontroluje a před zveřejněním je žádný člověk nekontroluje, ledaže naše kontrola debatu označí a vy požádáte o naše schválení (oddíl 9); žádná konkrétní osoba za ně nenese redakční odpovědnost. Vygenerovaný obsah je v produktu, na zveřejněných stránkách a v exportech označen jako vytvořený AI." },
       { kind: "p", lead: "Dialectical Engine neposkytuje poradenství.", text: "Dialectical Engine neposkytuje poradenství. Nejde o právní, lékařské, finanční, daňové, psychologické, bezpečnostní ani jiné odborné poradenství a závěr není skutkovým zjištěním. Debatu nepoužívejte jako základ pro rozhodnutí důležité pro vaše zdraví, bezpečnost, finance, právní postavení nebo blaho jiných osob, aniž byste ověřili primární zdroje a případně se poradili s kvalifikovaným odborníkem. Vysoký interval spolehlivosti znamená, že modely považovaly výklad na základě materiálů, které měly k dispozici, za dobře ustálený; nezaručuje jeho pravdivost." },
       { kind: "p", lead: "K čemu se zavazujeme.", text: "K čemu se zavazujeme. Službu budeme poskytovat s přiměřenou péčí a odborností a v souladu se zveřejněným popisem. Pokud vám zákon poskytuje záruku, že služba odpovídá svému popisu a je vhodná pro svůj obvyklý účel, tato záruka platí a nic v těchto Podmínkách ji neodstraňuje. Neslibujeme však přesnost konkrétního výstupu: ta je vlastností vygenerovaného obsahu, nikoli otázkou toho, zda služba funguje." },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "5d364341093150c6305b6fb35d02d5aff67afa7cbf1e95b1e4b62e4346f6aa1b",
+  sha256: "b932d66e5542efef36fc1de3d2d525c04f9ab91f10c71b56bfef2921de15bcf4",
   eyebrow: "PODMÍNKY POSKYTOVÁNÍ SLUŽBY · v1.0 · ÚČINNÉ OD 16. PROSINCE 2026",
   title: "S čím souhlasíte",
   lede: "Smlouva mezi vámi a DMS Merchandise Shop S.R.L. srozumitelným jazykem. Devatenáct oddílů a příloha A — přejděte až na konec.",

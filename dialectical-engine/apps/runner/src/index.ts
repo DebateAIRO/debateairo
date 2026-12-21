@@ -91,6 +91,7 @@ import {
   attemptCeilingForPhase,
   parseCostEnvelopeBasis,
   projectedCallCeilingMicros,
+  receiptIsOneCompany,
   RUN_COST_ENVELOPE_ROOM_KEPT,
   sharedWallReached,
   type BudgetPressureDecision,
@@ -319,7 +320,7 @@ import {
 } from "./shape-select.js";
 import {
   createRunnerMapCaller, engineMapCheckUnbudgeted, mapConditionRecords, mapStageSeats, resolveShapeMap, rootZeroEngineMaterialCharsFor, rootZeroKeepRoomMicros,
-  rootZeroMapMaterialCharsFor, rootZeroRoomAttempts, rootZeroRoomRefs, runMapStage, shapeEngineRootMaterial, shapeRootMaterial
+  rootZeroMapMaterialCharsFor, rootZeroRoomAttempts, rootZeroRoomRefs, runMapStage, shapeEngineRootMaterial
 } from "./map-stage.js";
 import {
   buildScrutinyLegs, buildShapePlan, shapeLegCanRun, shapePositionCount, shapePositionsForTodaysOpening, shapePositionsFromMap,
@@ -2536,11 +2537,6 @@ export function createPostgresReviewCatchUpDependencies(input: {
   readonly propagationContractHash: string;
   readonly propagationNumberKind: string;
   readonly propagationProducer: string;
-  /**
-   * Not read: the catch-up records the run's own judgement-selection rule, read from its previous propagation version
-   * (`engineCatchUpSelectionRule`). Kept in the type while a caller still hands it over (the acceptance catch-up).
-   */
-  readonly judgementSelectionRule?: Readonly<Record<string, unknown>>;
   readonly compositionBudget: CompositionBudgetResolution;
 }): ReviewCatchUpDependencies {
   const judgements = new JudgementRepository(input.pool);
@@ -3088,12 +3084,12 @@ export interface WalkingSkeletonSettings {
    */
   readonly debateShape?: DebateShapeRunnerSettings | null;
   /**
-   * Engine redesign (spec 2026-10-15 §3.3; INTERFACE §2.3): set at boot when the register seals an engineVersionPolicy row
-   * (enabled or not) with the length row and the code's engineContractHash. A run whose receipt carries `engine` needs it
-   * (ENGINE_RUNNER_UNCONFIGURED otherwise); a receipt without the member is set aside before it is read. The hosted and
-   * local loaders always set it (a version without the row is refused); absent only on a runner built by hand.
+   * Engine redesign (spec 2026-10-15 §3.3; INTERFACE §2.3): the seal every run's engine calls carry, read at boot when the
+   * register seals an engineVersionPolicy row (enabled or not) with the length row and the code's engineContractHash. The
+   * hosted and local loaders always set it (a version without the row is refused at boot), and a runner built by hand
+   * hands it over too; a receipt without the engine member is set aside before it is read.
    */
-  readonly engine?: EngineRunnerSettings | null;
+  readonly engine: EngineRunnerSettings;
   /**
    * Perplexity plan 2026-10-30, task W3-1: the web step's settings (run-settings.ts `runnerWebSearchSettings`), a process
    * member. Set, every shaped run whose map argues its own answers runs the web step after the map's answer check (Free
@@ -6486,6 +6482,15 @@ export class WalkingSkeletonRunner {
     };
     /** The chain's place in the serial order now (empty in the serial engine's own loops), for a turn left out at its save. */
     const rankNow = (): readonly number[] => Object.freeze([...(chainStageScope.getStore()?.rank ?? [])]);
+    /**
+     * A debate admitted on the AIs of one company (its receipt's `one_company` member, the only record of that fact): this
+     * release cannot run it, so it is set aside before any probe or call, as a version this release cannot run is
+     * (ONE_COMPANY_NOT_SUPPORTED, below). Read from the raw receipt before its parse, so such a debate is always set aside, even
+     * with a receipt this release would not parse; it never fails for anything else.
+     */
+    if (receiptIsOneCompany(run.envelopeBasis)) {
+      throw new TypedDomainError("ONE_COMPANY_NOT_SUPPORTED", "This run was admitted on the AIs of one company");
+    }
     let envelopeBasis: ReturnType<typeof parseCostEnvelopeBasis>;
     try {
       envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);
@@ -6517,7 +6522,8 @@ export class WalkingSkeletonRunner {
     const lengthGuidance = envelopeBasis.length ?? null;
     /**
      * Ruling "PF-C5 root-0 bound" (a): root 0's map material bound, the runaway limits with the receipt's `length` (L19,
-     * no trims), today's limits without. Root 0's kept room and every root's framing read this one value (Task 14 review 6).
+     * no trims), today's limits without. Root 0's kept room reads this one value (Task 14 review 6); every root's framing
+     * reads the engine's bound below.
      */
     const rootMaterialChars = rootZeroMapMaterialCharsFor(mapLimitsFor(lengthGuidance !== null));
     /**
@@ -6526,19 +6532,13 @@ export class WalkingSkeletonRunner {
      * way, which this release no longer runs: it is set aside before any call, as a version this release cannot run is
      * (ENGINE_ONE_RETIRED, below), before any other claim-time refusal of its receipt (a shape this runner has no
      * settings for included), so such a debate is always set aside. From here on `engine` is the receipt's engine
-     * settings. A run needs the runner's engine settings (the seal its calls carry), else it is refused before any call:
-     * the loaders always hand them over; only a runner built without them (the acceptance ceremony's settings, some
-     * tests) meets this refusal.
+     * settings. The seal its calls carry is the runner's own engine settings, which every runner holds.
      */
     const engine = engineOfRun(envelopeBasis);
     if (engine.engine !== 2) throw new TypedDomainError("ENGINE_ONE_RETIRED", "This run's receipt has no engine member");
     if (envelopeBasis.shape !== undefined && envelopeBasis.shape !== null && (settings.debateShape == null || callScheduler === undefined)) {
       throw new TypedDomainError("DEBATE_SHAPE_RUNNER_UNCONFIGURED",
         "This run was admitted with the debate shape, and this runner has no sealed map contracts or no call scheduler");
-    }
-    if (settings.engine == null) {
-      throw new TypedDomainError("ENGINE_RUNNER_UNCONFIGURED",
-        "This run was admitted with engine 2, and this runner has no sealed engine contracts");
     }
     /** The one engine seal of this run's calls (the map's, the web step's, the roots', the investigations', the judges'). */
     const engineSeal = settings.engine.engineContractHash;
@@ -6553,7 +6553,7 @@ export class WalkingSkeletonRunner {
     }
     /**
      * Engine redesign R3 (Ruling PF-R35.4 (a), pre-flight PF-R35.5): the root-0 material bound, computed ONCE, as
-     * LG-C's `rootMaterialChars` is: root 0's kept room and the engine branch of `rootLegOf` read this one value. Null
+     * LG-C's `rootMaterialChars` is: root 0's kept room and every root's framing in `rootLegOf` read this one value. Null
      * without the shape (LG-C's value stands).
      */
     const rootEngineMaterialChars = shapeShape !== null
@@ -8868,7 +8868,7 @@ export class WalkingSkeletonRunner {
     };
     /**
      * Spec §3.3 step 2: root i argues answer i (assigned-root); without a map, today's legs. Binding note 2 (Task 13):
-     * the material is held within root 0's limits (`shapeRootMaterial`), so the room the map kept for root 0 is a
+     * the material is held within root 0's limits (`shapeEngineRootMaterial`), so the room the map kept for root 0 is a
      * ceiling; every root is framed by the same rule.
      */
     const rootLegOf = (rootIndex: number): JudgeLeg => {
@@ -8885,19 +8885,22 @@ export class WalkingSkeletonRunner {
       if (position === undefined || position.statement === null || position.mapPoints === null) {
         return rootIndex === 0 ? { kind: "primary-root" } : { kind: "independent-root" };
       }
-      if (engineMap) {
-        // P2.6 (spec §5.2 item 6): the map's chosen words, whole; the writer writes only the case (judge.assigned-root.*.v2).
-        // The ONE engine-2 bound computed above (pre-flight PF-R35.5); non-null whenever engineMap.
-        const material = shapeEngineRootMaterial({ assignedAnswer: position.statement, mapPoints: position.mapPoints,
-          pointsRaised: JSON.stringify((position.pointsRaised ?? []).map((point) => ({ text: point.text, rests_on: point.restsOn }))),
-          assumptions: JSON.stringify(position.assumptions ?? []) }, rootEngineMaterialChars!);
-        const engineLeg: JudgeLeg = { kind: "assigned-root", assignedAnswer: material.assignedAnswer, mapPoints: material.mapPoints,
-          engine: { pointsRaised: material.pointsRaised, assumptions: material.assumptions } };
-        // W4-1: the case writer reads its path's pack (the sources variant); a path with none, the v2 leg to the byte.
-        return legWithWebSources(engineLeg, webPacks, { own: webPathOfRoot(rootIndex) });
+      // A position with the map's words comes only from the map's own answers (`shapeMapPositions`), and the map runs only
+      // where `engineMap` holds (a path's positions carry no map points and took the path's leg above; today's opening
+      // carries none either). So a position with words on a debate whose map did not run is a code defect, refused typed:
+      // no position is ever framed with the older grading's assigned-root leg.
+      if (!engineMap) {
+        throw new TypedDomainError("ENGINE_FACTS_INVALID", "A position with the map's words is argued only on a debate whose map ran");
       }
-      const material = shapeRootMaterial({ assignedAnswer: position.statement, mapPoints: position.mapPoints }, rootMaterialChars);
-      return { kind: "assigned-root", assignedAnswer: material.assignedAnswer, mapPoints: material.mapPoints };
+      // P2.6 (spec §5.2 item 6): the map's chosen words, whole; the writer writes only the case (judge.assigned-root.*.v2).
+      // The ONE engine-2 bound computed above (pre-flight PF-R35.5); non-null whenever engineMap.
+      const material = shapeEngineRootMaterial({ assignedAnswer: position.statement, mapPoints: position.mapPoints,
+        pointsRaised: JSON.stringify((position.pointsRaised ?? []).map((point) => ({ text: point.text, rests_on: point.restsOn }))),
+        assumptions: JSON.stringify(position.assumptions ?? []) }, rootEngineMaterialChars!);
+      const engineLeg: JudgeLeg = { kind: "assigned-root", assignedAnswer: material.assignedAnswer, mapPoints: material.mapPoints,
+        engine: { pointsRaised: material.pointsRaised, assumptions: material.assumptions } };
+      // W4-1: the case writer reads its path's pack (the sources variant); a path with none, the v2 leg to the byte.
+      return legWithWebSources(engineLeg, webPacks, { own: webPathOfRoot(rootIndex) });
     };
     const openFirstPosition = async (primarySeat: RunSeat, leg: JudgeLeg = { kind: "primary-root" }) => {
       const primaryPlan = seatCallPlan(primarySeat, "JUDGE", positionRule(primarySeat));
@@ -14338,6 +14341,19 @@ export class WalkingSkeletonRunner {
         const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
           reason: "SETTINGS_VERSION_UNSUPPORTED", cause: "ENGINE_ONE_RETIRED", readyOnly: false });
         console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ENGINE_ONE_RETIRED", runId: claimedRunId, setAside }));
+        throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
+      }
+      if (error instanceof TypedDomainError && error.code === "ONE_COMPANY_NOT_SUPPORTED") {
+        /**
+         * A DEBATE ADMITTED ON THE AIS OF ONE COMPANY: this release cannot run it, so it is set aside as a version this release
+         * cannot run is, before any call: FAILED with `RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED` (the site reads SET_ASIDE's plain
+         * sentence) and the run's SETTINGS_VERSION_UNSUPPORTED waiver, on one transaction; none of the person's quota is used,
+         * and Continue moves it where a release that runs it is current. The task's catch then writes nothing over it.
+         */
+        keepAlive.stop();
+        const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
+          reason: "SETTINGS_VERSION_UNSUPPORTED", cause: "ONE_COMPANY_NOT_SUPPORTED", readyOnly: false });
+        console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ONE_COMPANY_NOT_SUPPORTED", runId: claimedRunId, setAside }));
         throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
       }
       if (!isMonthPausedStop(error)) throw error;

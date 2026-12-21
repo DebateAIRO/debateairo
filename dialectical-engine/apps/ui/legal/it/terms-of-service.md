@@ -68,7 +68,7 @@ Chiunque può leggere un dibattito pubblicato. La lettura non richiede un accoun
 
 ## 5. Cosa fa Dialectical Engine e cosa non è
 
-Invii una domanda o un'affermazione. Dialectical Engine la trasmette a diversi modelli di IA di terzi, che costruiscono attorno a essa un grafo argomentativo: affermazioni, controaffermazioni, critiche, riferimenti probatori, punteggi e un verdetto con una fascia di affidabilità. Puoi contestare singole affermazioni, chiedere che un punto sia approfondito e decidere se pubblicare il risultato.
+Invii una domanda o un'affermazione. Dialectical Engine la trasmette a modelli di IA di terzi (di solito diversi, di società diverse), che costruiscono attorno a essa un grafo argomentativo: affermazioni, controaffermazioni, critiche, riferimenti probatori, punteggi e un verdetto con una fascia di affidabilità. Puoi contestare singole affermazioni, chiedere che un punto sia approfondito e decidere se pubblicare il risultato.
 
 **Tutto ciò che compare in un dibattito è generato dall'IA.** Le argomentazioni, le critiche, i riferimenti probatori, i punteggi, i verdetti e le risposte dell'assistente di supporto sono generati automaticamente. Possono essere errati, incompleti, non aggiornati o presentare errori con apparente sicurezza, e possono riflettere distorsioni presenti nei modelli. Nessuna persona li esamina prima che ti siano mostrati e nessuna persona li esamina prima che vengano pubblicati, a meno che la nostra verifica contrassegni un dibattito e tu chieda la nostra approvazione (sezione 9); nessuna persona identificata ne assume la responsabilità editoriale. Nel prodotto, nelle pagine pubblicate e nelle esportazioni, i contenuti generati sono indicati come generati dall'IA.
 

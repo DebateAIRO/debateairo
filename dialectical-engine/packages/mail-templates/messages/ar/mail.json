@@ -119,6 +119,7 @@
   "mail.reportReady.noPdfLanguage": "ملف PDF غير متاح بهذه اللغة بعد، لذلك لا تحمل هذه الرسالة سوى الرابط إلى تقريرك.",
   "mail.reportReady.noPdfSize": "ملف PDF أكبر من أن يُرسل بالبريد الإلكتروني، لذلك لا تحمل هذه الرسالة سوى الرابط إلى تقريرك.",
   "mail.reportReady.noPdf": "لم نتمكن من إنشاء ملف PDF هذه المرة، لذلك لا تحمل هذه الرسالة سوى الرابط إلى تقريرك.",
+  "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
   "mail.reportReady.aiWritten": "كتبت نماذج ذكاء اصطناعي هذا التقرير استنادًا إلى حجج المناظرة، وقد يكون غير دقيق.",
   "mail.reportReady.notAdvice": "وهو ليس نصيحة طبية أو نفسية أو قانونية أو مالية، ولا أي نصيحة مهنية أخرى.",
   "mail.reportReady.why": "تصلك هذه الرسالة لأنك وضعت علامة في الخانة لتلقي تقريرك عبر البريد الإلكتروني عندما طلبته.",

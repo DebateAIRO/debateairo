@@ -465,6 +465,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         )}
         sure={<AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />}
         lang={storyLocale}
+        oneCompany={debate.one_company === true}
         openNow={debate.open_now ?? null}
         // Each item opens its place on the map, which comes into view; "and N more" brings the map into view.
         {...(props.reviewDoors === undefined ? {

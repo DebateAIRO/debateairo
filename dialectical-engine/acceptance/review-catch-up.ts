@@ -13,7 +13,6 @@ import { RoleAssignmentSchema } from "@debateai/scorecard";
 import { ServeRepository } from "@debateai/serve";
 import { probeRelay } from "./discovery.js";
 import { readAcceptanceRuntimePolicy, readOptionalScoringOperator } from "./runtime-policy.js";
-import { ACCEPTANCE_REGISTER_SOURCE_REF, ACCEPTANCE_REGISTER_VERSION } from "./seed-register.js";
 
 function valuesAfter(flag: string): string[] {
   return process.argv.flatMap((value, index, all) => all[index - 1] === flag ? [value] : []);
@@ -127,12 +126,6 @@ async function main(): Promise<void> {
       propagationContractHash: policy.hashes.propagation,
       propagationNumberKind: "propagated-probability",
       propagationProducer: "propagation:acceptance:review-catch-up",
-      judgementSelectionRule: {
-        kind: "MAXIMIZE_WEIGHTED_TAU",
-        rowKey: "claimTypeCompositionMap",
-        registerVersion: ACCEPTANCE_REGISTER_VERSION,
-        sourceRef: ACCEPTANCE_REGISTER_SOURCE_REF
-      },
       compositionBudget: policy.compositionBudgets[run.compositionBudgetTier]!
     });
     const runRepository = new RunRepository(pool);

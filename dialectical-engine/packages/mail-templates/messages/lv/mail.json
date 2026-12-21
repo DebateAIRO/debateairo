@@ -119,6 +119,7 @@
   "mail.reportReady.noPdfLanguage": "PDF šajā valodā vēl nav pieejams, tāpēc šajā e-pastā ir tikai saite uz jūsu pārskatu.",
   "mail.reportReady.noPdfSize": "PDF ir pārāk liels, lai to nosūtītu e-pastā, tāpēc šajā e-pastā ir tikai saite uz jūsu pārskatu.",
   "mail.reportReady.noPdf": "Šoreiz mēs nevarējām izveidot PDF, tāpēc šajā e-pastā ir tikai saite uz jūsu pārskatu.",
+  "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
   "mail.reportReady.aiWritten": "Šo pārskatu uzrakstīja MI modeļi, balstoties uz debašu argumentiem, un tas var būt neprecīzs.",
   "mail.reportReady.notAdvice": "Tas nav medicīniska, psiholoģiska, juridiska, finanšu vai cita profesionāla konsultācija.",
   "mail.reportReady.why": "Jūs saņemat šo e-pastu, jo, pieprasot pārskatu, atzīmējāt rūtiņu, lai saņemtu to e-pastā.",

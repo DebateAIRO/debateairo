@@ -399,6 +399,11 @@ export function V4AnswerCard(props: Readonly<{
   /** The debate's language, on the AI text the card draws (absent: none, as on the owner's map). */
   lang?: string;
   /**
+   * Only AIs from one company took part (the run read's or the public read's `one_company`): beside how sure the answer is, the line that
+   * one company's AIs wrote and checked it, so it is read with more care. Absent or false: no line.
+   */
+  oneCompany?: boolean;
+  /**
    * What would change the answer now, as the read gives it (its `open_now`): then the card says "now" and lists them, or, empty, that nothing
    * open is left that would change it. Absent: the first answer's own line, said without "now".
    */
@@ -518,6 +523,7 @@ export function V4AnswerCard(props: Readonly<{
                 />
               </>
             )}
+            {props.oneCompany === true ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that
                 nothing open is left); else the first answer's own line (the story's), said without "now". An empty list on an answer with no
                 line of its own (the story is not written, or never will be) says nothing: what would change it is not known there. */}

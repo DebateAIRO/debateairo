@@ -107,7 +107,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     title: "Mitä Dialectical Engine tekee ja mitä se ei ole",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Lähetät kysymyksen tai väitteen. Dialectical Engine lähettää sen useille kolmansien osapuolten tekoälymalleille, jotka muodostavat sen ympärille argumenttikaavion: väitteitä, vastaväitteitä, kritiikkiä, viittauksia näyttöön, pisteytyksiä ja tuomion luottamusväleineen. Voit kyseenalaistaa yksittäisiä väitteitä, pyytää jonkin seikan lisätutkimista ja päättää, julkaisetko tuloksen." },
+      { kind: "p", text: "Lähetät kysymyksen tai väitteen. Dialectical Engine lähettää sen kolmansien osapuolten tekoälymalleille (yleensä useille, eri yrityksiltä), jotka muodostavat sen ympärille argumenttikaavion: väitteitä, vastaväitteitä, kritiikkiä, viittauksia näyttöön, pisteytyksiä ja tuomion luottamusväleineen. Voit kyseenalaistaa yksittäisiä väitteitä, pyytää jonkin seikan lisätutkimista ja päättää, julkaisetko tuloksen." },
       { kind: "p", lead: "Kaikki väittelyn sisältö on tekoälyn tuottamaa.", text: "Kaikki väittelyn sisältö on tekoälyn tuottamaa. Argumentit, kritiikki, viittaukset näyttöön, pisteytykset, tuomiot ja tukipalveluavustajan vastaukset ovat koneellisesti tuotettuja. Ne voivat olla virheellisiä, puutteellisia, vanhentuneita tai vakuuttavasti vääriä, ja ne voivat heijastaa mallien vinoumia. Kukaan ei tarkasta niitä ennen kuin ne näytetään sinulle, eikä kukaan tarkasta niitä ennen kuin ne julkaistaan, ellei tarkistuksemme merkitse väittelyä ja sinä pyydä hyväksyntäämme (kohta 9); kenelläkään nimetyllä henkilöllä ei ole niistä toimituksellista vastuuta. Tuotettu sisältö merkitään tekoälyn tuottamaksi tuotteessa, julkaistuilla sivuilla ja vienneissä." },
       { kind: "p", lead: "Dialectical Engine ei ole neuvontaa.", text: "Dialectical Engine ei ole neuvontaa. Se ei ole oikeudellista, lääketieteellistä, taloudellista, verotuksellista, psykologista, turvallisuutta koskevaa tai muuta ammatillista neuvontaa, eikä tuomio ole tosiseikan vahvistaminen. Älä käytä väittelyä terveytesi, turvallisuutesi, varojesi, oikeudellisen asemasi tai muiden hyvinvoinnin kannalta merkittävän päätöksen perusteena tarkistamatta ensisijaisia lähteitä ja tarvittaessa pätevän ammattilaisen näkemystä. Korkea luottamusväli tarkoittaa, että mallit pitivät tulkintaa näkemänsä aineiston perusteella vakiintuneena; se ei takaa tulkinnan paikkansapitävyyttä." },
       { kind: "p", lead: "Mihin sitoudumme.", text: "Mihin sitoudumme. Tarjoamme palvelun kohtuullista huolellisuutta ja ammattitaitoa noudattaen sekä julkaisemamme kuvauksen mukaisesti. Jos laki takaa, että palvelu vastaa kuvaustaan ja soveltuu tavanomaiseen käyttötarkoitukseensa, kyseistä takuuta sovelletaan, eikä mikään näissä käyttöehdoissa poista sitä. Emme kuitenkaan lupaa yksittäisen tuotoksen olevan täsmällinen: se on tuotetun sisällön ominaisuus eikä palvelun toimivuuden mittari." },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "99c81a7882817535967e0e2a3806e3307106fc35bb6ef35669c9d55c7db74de4",
+  sha256: "cc34dada8f5a1b455da9117bb480c524ea9c9b1543ca507dd81bfb6daab9fb64",
   eyebrow: "KÄYTTÖEHDOT · v1.0 · VOIMASSA 16. JOULUKUUTA 2026 ALKAEN",
   title: "Mihin sitoudut",
   lede: "Sinun ja DMS Merchandise Shop S.R.L.:n välinen sopimus selkeällä kielellä. Yhdeksäntoista kohtaa ja liite A — vieritä loppuun.",

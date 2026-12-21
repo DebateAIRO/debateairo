@@ -8,7 +8,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
-import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, quotaSomeUsed } from "@/lib/v4/failedRun";
+import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed } from "@/lib/v4/failedRun";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
 
 /*
@@ -112,9 +112,11 @@ export function V4FailedScreen({
   const keepsFailing = digRetry === "KEEPS_FAILING" || digKeepsFailing || digEnded;
   const mapOffersTry = !digKeepsFailing && !digEnded && (digRetry === undefined || digRetry === "OFFER");
   const foundId = useId();
+  // A debate stopped at its first pickup because only one company's AIs could be reached: its own sentence, whatever else the read says.
+  const ownSentence = dig === null ? ownFailureSentence(run.terminal_reason, catalog) : null;
   const reason = dig !== null
     ? digFailureMessage(run.terminal_reason, catalog, keepsFailing)
-    : (questionKeepsFailing || questionEnded
+    : ownSentence ?? (questionKeepsFailing || questionEnded
       ? keepsFailingReason(run.terminal_reason, catalog)
       : continuing ? continuingReason(run.terminal_reason, catalog) : null)
       ?? runFailureMessage(run.terminal_reason, homeCatalog);

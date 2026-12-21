@@ -36,8 +36,9 @@
 // composed rows hold the debate shape in force, the hosted API's own question-language boot refusals (an owner text
 // carrying a frame token, a fast-check model the preview's Anthropic gate does not review) are asked before sealing.
 // Engine redesign (R1d): the operator's optional engineVersionPolicy row passes through to v2's builder (v2's ninth argument);
-// the sealed engineContractHash (a required v2 key) is parsed; a carried engineVersionPolicy row is parsed; and with an
-// engine row (enabled or not) the hosted runner's own engine boot refusals are asked before anything is sealed.
+// the sealed engineContractHash (a required v2 key) is parsed; a carried engineVersionPolicy row is parsed; the composed
+// rows must hold the engine row in force (v2's rule engine-row-required: the older grading is retired); and the hosted
+// runner's own engine boot refusals are asked before anything is sealed.
 // Line-up and answer seats (side-by-side spec §13, addition D23; owner 2026-10-22): the plan's optional `lineUp` and
 // `answerSeats` pass through to v2's builder (its tenth and eleventh arguments, v3's eleventh and twelfth); the hosted story rows
 // v3 compares are built with the same seats; a carried previewLineUpPolicy row is re-parsed by the register's own reader.
@@ -198,11 +199,11 @@ const withSuffix = (sourceRef:string,suffix:string) => {
  * inputs), then v2 runs its own checks (runtime gate, checker, rotation, call-concurrency policy, debate shape,
  * question language). `debateShape` is v2's sixth argument, passed through (default null: no row; 'off': the start
  * values disabled); `questionLanguage` is v2's seventh (default null: no row, the code's start values); `lengthGuidance`
- * is v2's eighth (default null: no row; LG-C); `engineVersion` is v2's ninth (default null: no row; 'off': the start values
- * disabled; R1d); `lineUp` is v2's tenth (default null: no row; addition D23) and `answerSeats` v2's eleventh (default null:
- * today's seats; the hosted story rows follow the same seats).
+ * is v2's eighth (default null: no row; LG-C); `engineVersion` is v2's ninth (default null: no row, the base's is carried;
+ * the word 'off' refuses, engine-row-required; R1d); `lineUp` is v2's tenth (default null: no row; addition D23) and
+ * `answerSeats` v2's eleventh (default null: today's seats; the hosted story rows follow the same seats).
  */
-export async function buildPreviewSourceRowsV3(bootstrap:BootstrapRegister, runtime:RuntimeObservation, hosted:unknown, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|'off'|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null):Promise<readonly RegisterPublicationRow[]> {
+export async function buildPreviewSourceRowsV3(bootstrap:BootstrapRegister, runtime:RuntimeObservation, hosted:unknown, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null):Promise<readonly RegisterPublicationRow[]> {
   const choice=previewHostedBillingChoice(hosted);
   const local=await buildPreviewSourceRowsV2(bootstrap,runtime,checker,roleRotation,callConcurrency,debateShape,questionLanguage,lengthGuidance,engineVersion,lineUp,answerSeats,panelScoring);
   const byKey=new Map(local.map(row=>[row.rowKey,row]));
@@ -370,9 +371,9 @@ export function assertHostedPreviewBootRows(rows:readonly RegisterPublicationRow
     resolveDebateShapeRunnerSettings({policy:parseDebateShapePolicy(JSON.parse(shape.valueJsonText)),
       mapContractHash:hash===undefined?null:parseMapContractHash(JSON.parse(hash.valueJsonText)),codeMapContractHash:mapPromptContractHash()});
   }
-  // Engine redesign (R1d): the hosted runner's own engine boot read (apps/runner/src/engine-boot.ts): with an engine row
-  // (enabled or not), the length row and this code's engineContractHash, or the runner's typed refusal. No engine row =
-  // engine 1: the seal is never read.
+  // The rule engine-row-required (no engine row in force refuses: the older grading is retired), then the hosted runner's
+  // own engine boot read (apps/runner/src/engine-boot.ts): the length row and this code's engineContractHash, or the
+  // runner's typed refusal.
   assertPreviewEngineBootRows(rows);
   // The API's question-language boot step (main.ts "question-language"): only with the shape row in force. The preview
   // route is the strictest one the API can take (L-ROUTE: never hosted): the fast-check model must be a reviewed row of

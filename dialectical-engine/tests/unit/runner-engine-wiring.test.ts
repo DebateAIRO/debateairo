@@ -17,7 +17,7 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(engineOfRun(today)).toBe(ENGINE_ONE);
   });
 
-  it("per run: engineOfRun over the parsed receipt, before the shape's per-run check; a receipt without the member is set aside, and an engine-2 run on an unconfigured runner is refused", () => {
+  it("per run: engineOfRun over the parsed receipt, before the shape's per-run check; a receipt without the member is set aside, and every runner holds the engine seal", () => {
     // V4 start step, Task 53: a path debate's v2 sizes are read as a shape (`shapeViewOfV2`); every other run as before.
     const shapeAt = RUNNER.indexOf("const shapeShape = envelopeBasis.shape ?? (shapeV2 === null ? null : shapeViewOfV2(shapeV2));");
     const engineAt = RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);");
@@ -33,16 +33,35 @@ describe("the runner reads the engine from the receipt only", () => {
     // the shape settings, is set aside too, never failed for the shape.
     expect(retiredAt).toBeLessThan(RUNNER.indexOf("throw new TypedDomainError(\"DEBATE_SHAPE_RUNNER_UNCONFIGURED\","));
     expect(RUNNER).toContain("reason: \"SETTINGS_VERSION_UNSUPPORTED\", cause: \"ENGINE_ONE_RETIRED\", readyOnly: false });");
-    // A runner built without the engine settings refuses the run before any call; past it, the run's one engine seal is
-    // read once, and no later step reads the settings' seal itself.
-    const unconfiguredAt = RUNNER.indexOf("if (settings.engine == null) {", retiredAt);
-    expect(unconfiguredAt).toBeGreaterThan(retiredAt);
-    expect(RUNNER.indexOf("throw new TypedDomainError(\"ENGINE_RUNNER_UNCONFIGURED\",", unconfiguredAt)).toBeGreaterThan(unconfiguredAt);
-    expect(RUNNER.split("throw new TypedDomainError(\"ENGINE_RUNNER_UNCONFIGURED\"")).toHaveLength(2);
+    // Every runner holds the engine settings (the type requires them), so the claim has no refusal for a runner without
+    // them; the run's one engine seal is read once, after the receipt's refusals, and no later step reads the settings'
+    // seal itself.
+    expect(RUNNER).toContain("  readonly engine: EngineRunnerSettings;\n");
+    expect(RUNNER).not.toContain("settings.engine == null");
+    expect(RUNNER).not.toContain("throw new TypedDomainError(\"ENGINE_RUNNER_UNCONFIGURED\"");
     const sealAt = RUNNER.indexOf("const engineSeal = settings.engine.engineContractHash;");
-    expect(sealAt).toBeGreaterThan(unconfiguredAt);
+    expect(sealAt).toBeGreaterThan(RUNNER.indexOf("throw new TypedDomainError(\"DEBATE_SHAPE_RUNNER_UNCONFIGURED\","));
     expect(RUNNER.split("settings.engine.engineContractHash")).toHaveLength(2);
     expect(RUNNER).not.toMatch(/settings\.engine[!?]\./u);
+  });
+
+  it("a receipt that says one company is set aside before its parse and before any call: its own cause, the same waiver", () => {
+    // This release cannot run a debate admitted on the AIs of one company: the claim reads the raw receipt's member before it
+    // parses the receipt, so no other claim-time refusal of the receipt comes first, and the task's catch sets it aside
+    // (RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED with the SETTINGS_VERSION_UNSUPPORTED waiver).
+    const oneCompanyAt = RUNNER.indexOf("if (receiptIsOneCompany(run.envelopeBasis)) {");
+    expect(oneCompanyAt).toBeGreaterThan(0);
+    expect(RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_NOT_SUPPORTED\", \"This run was admitted on the AIs of one company\");",
+      oneCompanyAt)).toBe(oneCompanyAt + "if (receiptIsOneCompany(run.envelopeBasis)) {\n      ".length);
+    expect(oneCompanyAt).toBeLessThan(RUNNER.indexOf("envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);"));
+    expect(oneCompanyAt).toBeLessThan(RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);"));
+    expect(RUNNER.split("receiptIsOneCompany(")).toHaveLength(2);
+    expect(RUNNER).toContain("reason: \"SETTINGS_VERSION_UNSUPPORTED\", cause: \"ONE_COMPANY_NOT_SUPPORTED\", readyOnly: false });");
+    // The catch's branch ends the task as a version this release cannot run, so nothing is written over the set-aside.
+    const branchAt = RUNNER.indexOf("if (error instanceof TypedDomainError && error.code === \"ONE_COMPANY_NOT_SUPPORTED\") {");
+    expect(branchAt).toBeGreaterThan(oneCompanyAt);
+    expect(RUNNER.indexOf("throw new TypedDomainError(\"SETTINGS_VERSION_UNSUPPORTED\", \"SETTINGS_VERSION_UNSUPPORTED\");", branchAt))
+      .toBeLessThan(RUNNER.indexOf("if (!isMonthPausedStop(error)) throw error;", branchAt));
   });
 
   it("no runner source reads the engine row except the boot read", () => {
@@ -118,7 +137,8 @@ describe("the runner reads the engine from the receipt only", () => {
   it("the runner's settings carry the boot settings beside the debate shape's", () => {
     const shapeAt = RUNNER.indexOf("readonly debateShape?: DebateShapeRunnerSettings | null;");
     expect(shapeAt).toBeGreaterThan(0);
-    expect(RUNNER.indexOf("readonly engine?: EngineRunnerSettings | null;")).toBeGreaterThan(shapeAt);
+    // Required: every runner holds the engine seal (no run reaches a call without it).
+    expect(RUNNER.indexOf("readonly engine: EngineRunnerSettings;")).toBeGreaterThan(shapeAt);
   });
 
   it("main.ts and the practice runner read the boot settings once, after the shape's, and hand them on", () => {

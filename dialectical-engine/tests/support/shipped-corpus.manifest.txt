@@ -913,6 +913,7 @@ apps/ui/components/v4/V4MapUndoNote.tsx
 apps/ui/components/v4/V4MoneyLines.tsx
 apps/ui/components/v4/V4MonthPause.tsx
 apps/ui/components/v4/V4NotStarted.tsx
+apps/ui/components/v4/V4OneCompanyNotice.tsx
 apps/ui/components/v4/V4Outline.tsx
 apps/ui/components/v4/V4PaidPlanBand.tsx
 apps/ui/components/v4/V4Panel.tsx
@@ -1276,6 +1277,7 @@ apps/ui/lib/v4/mapModel.ts
 apps/ui/lib/v4/mapShelf.ts
 apps/ui/lib/v4/money.ts
 apps/ui/lib/v4/monthPause.ts
+apps/ui/lib/v4/oneCompany.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/ownWords.ts
 apps/ui/lib/v4/pathPlan.ts

@@ -68,7 +68,7 @@ Iedereen mag een gepubliceerd debat lezen. Daarvoor is geen account nodig, maar 
 
 ## 5. Wat Dialectical Engine doet en wat het niet is
 
-U dient een vraag of stelling in. Dialectical Engine stuurt deze naar verschillende AI-modellen van derden, die er een argumentengraaf omheen opbouwen: stellingen, tegenargumenten, kritieken, bewijsverwijzingen, scores en een oordeel met een zekerheidsband. U kunt afzonderlijke stellingen betwisten, vragen een punt nader te onderzoeken en beslissen of u het resultaat publiceert.
+U dient een vraag of stelling in. Dialectical Engine stuurt deze naar AI-modellen van derden (meestal meerdere, van verschillende bedrijven), die er een argumentengraaf omheen opbouwen: stellingen, tegenargumenten, kritieken, bewijsverwijzingen, scores en een oordeel met een zekerheidsband. U kunt afzonderlijke stellingen betwisten, vragen een punt nader te onderzoeken en beslissen of u het resultaat publiceert.
 
 **Alles in een debat wordt door AI gegenereerd.** De argumenten, kritieken, bewijsverwijzingen, scores, oordelen en antwoorden van de ondersteuningsassistent worden door machines gegenereerd. Ze kunnen onjuist, onvolledig, verouderd of met stelligheid onjuist zijn en kunnen vooroordelen in de modellen weerspiegelen. Niemand beoordeelt ze voordat ze aan u worden getoond, en niemand beoordeelt ze voordat ze worden gepubliceerd, tenzij onze controle een debat markeert en u om onze goedkeuring vraagt (hoofdstuk 9); geen bij naam genoemde persoon draagt er redactionele verantwoordelijkheid voor. Gegenereerde inhoud wordt in het product, op gepubliceerde pagina's en in exports als door AI gegenereerd aangeduid.
 

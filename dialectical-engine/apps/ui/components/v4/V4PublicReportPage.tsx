@@ -140,6 +140,8 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
         <p className="rp-printBrand" aria-hidden="true">Dialectical Engine</p>
         {notes}
         <ReportVersion key={shown.report_version} version={asFinishedReport(shown)} isCurrent={isNewest} webNote={webChecked ? null : "FREE"} question={question}
+          // Only AIs from one company took part (the public read's `one_company`): its cover says so, as the owner's report does.
+          oneCompany={debate.one_company === true}
           // A path card opens the debate's map, on its public page.
           mapHref={`${debateHref}?view=map`} locale={locale} language={language} catalog={catalog} publicWords={publicCatalog}
           byline={(
@@ -154,7 +156,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
           after={pdfOffered ? pdf ? <ReportTake acts={acts} catalog={catalog} line={t(catalog, "v4.investigation.versionWrittenLine", {
             n: shown.report_version, date: formatDate(locale, shown.written_at, LONG_DATE)
           })} /> : null : <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>} />
-        <CheckedSection free={!webChecked} catalog={catalog} />
+        <CheckedSection free={!webChecked} oneCompany={debate.one_company === true} catalog={catalog} />
       </article>
     </ReportFrame>
   );

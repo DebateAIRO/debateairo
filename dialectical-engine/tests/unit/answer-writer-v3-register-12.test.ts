@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { canonicalRegisterJson, computeRegisterSnapshotSha256, loadBootstrapRegister, parseCanonicalRegisterJson } from "@debateai/register";
+import { canonicalRegisterJson, computeRegisterSnapshotSha256, engineVersionPolicyRow, engineVersionPolicyStartValues, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues, loadBootstrapRegister, parseCanonicalRegisterJson } from "@debateai/register";
 import { JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT } from "@debateai/judgement";
 import { EVALUATOR_CONTRACTS_FINGERPRINT_TEXT, assertRegisterPromptContractHashes, codePromptContractHashes } from "@debateai/runner";
 import { SYNTHESIZER_CONTRACTS_FINGERPRINT_TEXT } from "@debateai/serve";
@@ -83,8 +83,16 @@ const owned = (): Row[] => [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE
 const sorted = (rows: Row[]) => [...rows].sort((a, b) => a.rowKey.localeCompare(b.rowKey, "en"));
 
 /**
+ * The engine row in force and its length row (the code's start values): the kits refuse to compose a version without the
+ * engine row in force (engine-row-required), so the base carries them, as every live version from 20 to 50 does.
+ */
+const engineRows = (): Row[] => [engineVersionPolicyRow(engineVersionPolicyStartValues(), "live versions 20 to 50: the engine row in force (test fixture)"),
+  lengthGuidancePolicyRow(lengthGuidancePolicyStartValues(), "live versions 20 to 50: the length row (test fixture)")]
+  .map((row) => ({ rowKey: row.rowKey, valueJsonText: row.valueJsonText, sourceRef: row.sourceRef }));
+
+/**
  * A version-11-shaped base: what the kit publishes from this code (DeepSeek checker, rotation on), with the two
- * synthesis fingerprints at the values version 11 holds. `extra` replaces further rows.
+ * synthesis fingerprints at the values version 11 holds, and the engine and length rows. `extra` replaces further rows.
  */
 async function live11Base(extra: Readonly<Record<string, string>> = {}): Promise<Row[]> {
   const source = await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime, DEEPSEEK) as unknown as Row[];
@@ -92,7 +100,7 @@ async function live11Base(extra: Readonly<Record<string, string>> = {}): Promise
     judgeContractHash: canonical(LIVE_11.judge),
     composerContractHash: canonical(LIVE_11.composer), conformanceContractHash: canonical(LIVE_11.conformance), ...extra
   };
-  return sorted([...source.map((row) => replaced[row.rowKey] === undefined ? row : { ...row, valueJsonText: replaced[row.rowKey]! }), ...owned()]);
+  return sorted([...source.map((row) => replaced[row.rowKey] === undefined ? row : { ...row, valueJsonText: replaced[row.rowKey]! }), ...owned(), ...engineRows()]);
 }
 
 function exportOf(base: readonly Row[]): PracticeRegisterExport {

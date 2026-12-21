@@ -127,6 +127,9 @@ export const CHECK_HINTS = Object.freeze({
   SETTINGS_CHECK_DETAIL_UNPRINTABLE: 'a value in the version has a character a receipt cannot carry: read the version\'s rows and ask',
   SETTINGS_ROW_UNCLASSIFIED: 'the version has a row this code does not know: the code must learn it first (an upload)',
   SETTINGS_VERSION_KIND_INVALID: 'only a sealed general settings version can be checked',
+  // The older grading is retired: both halves refuse a version whose engine row is absent, and the API half one whose
+  // engine row is switched off (packages/register engine-version-policy.ts ENGINE_ROW_REQUIRED).
+  ENGINE_ROW_REQUIRED: 'the version has no engine row, or its engine row is switched off, and this release runs no debate without one: choose a version whose engine row is on',
   STORY_DAILY_CEILING_INSUFFICIENT: 'the day\'s money cannot hold one full debate with its story: lower the per-debate ceiling',
   // V4 start step, Task 42: the pot guard (one debate at the widest choice fits each spending gate's daily pot) and a start
   // step switched on where it would not run. SPENT_TODAY is a note: it never fails the check.
@@ -134,7 +137,7 @@ export const CHECK_HINTS = Object.freeze({
   GATE_POT_SPENT_TODAY: 'a note, not a failure: that spending gate has already spent too much of today\'s pot for one more debate at the widest choice; it resets at midnight',
   GATE_POT_UNREPORTED: 'a spending gate does not report its daily pot: install this release\'s gate code there first (the release guide\'s same-helper steps), then check again',
   GATE_POT_UNANSWERED: 'a spending gate did not answer the pot question: check it runs this release\'s gate code, then check again',
-  START_STEP_UNREACHABLE: 'the start step is switched on for this plan but would not run: the owner decides whether to clear the scorecard, switch engine 2 on, or turn the step off for that plan',
+  START_STEP_UNREACHABLE: 'the start step is switched on for this plan but would not run: the owner decides whether to clear the scorecard or turn the step off for that plan',
   DEFAULT: 'the dry boot refused this version: read the code in the receipt and ask'
 });
 export const hintFor = code => {

@@ -391,6 +391,7 @@ describe("the map's length wiring, end to end (R1c final wave B10)", () => {
     expect(runner.split("materialChars: rootEngineMaterialChars ?? rootMaterialChars }").length - 1).toBe(1);
     expect(runner.split("rootZeroEngineMaterialCharsFor(").length - 1).toBe(1);
     expect(runner.split("}, rootEngineMaterialChars!)").length - 1).toBe(1);
-    expect(runner.split("mapPoints: position.mapPoints }, rootMaterialChars)").length - 1).toBe(1);
+    // Every root's framing is the engine branch: the older assigned-root leg (framed at `rootMaterialChars`) is gone.
+    expect(runner.split("mapPoints: position.mapPoints }, rootMaterialChars)").length - 1).toBe(0);
   });
 });

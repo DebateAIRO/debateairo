@@ -144,7 +144,7 @@ function catchUpDependencies() {
   return createPostgresReviewCatchUpDependencies({
     pool: database.pool, reviewers: [], scoringOperator: fixture.scoringOperator!,
     propagationContractHash: fixture.propagationContractHash, propagationNumberKind: fixture.propagationNumberKind,
-    propagationProducer: fixture.propagationProducer, judgementSelectionRule: { ...fixture.judgementPolicy!.selectionRule },
+    propagationProducer: fixture.propagationProducer,
     compositionBudget: fixture.servePolicy!.compositionBudgets.low
   });
 }

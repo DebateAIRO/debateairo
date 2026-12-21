@@ -52,3 +52,13 @@ describe("the runner hands the receipt's engine and length table to the story (R
     expect(snapshot).not.toMatch(/readEngineVersionPolicy|readLengthGuidancePolicy|engineVersionPolicy|lengthGuidancePolicy|engineInForce/u);
   });
 });
+
+describe("the runner hands the story the refs whose vendor counts a packet itself", () => {
+  // The story's checker backups read them (a checker the 100K line kept from the draft can be followed by one that counts it).
+  it("passes the settings' counted refs beside the backups, once", () => {
+    const counted = "...(settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),";
+    expect(source.split(counted)).toHaveLength(2);
+    expect(snapshot).toContain(counted);
+    expect(snapshot.indexOf(counted)).toBeGreaterThan(snapshot.indexOf("backupMakers: storyBackupMakersFrom(synthesisMakers),"));
+  });
+});

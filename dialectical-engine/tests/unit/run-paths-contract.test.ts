@@ -102,9 +102,10 @@ describe("the run read's progress and paths", () => {
     // 0243: what the debate was expected to take, and what a running one used so far, after a finished run's share. 0257: the person's
     // "Email me when it has finished" tick (`finished_mail`) rides beside `keeps_failing`, so it follows it. 0261: `ended`, which replaces
     // both once the team ended the debate, follows them.
-    // Finding 24: when a running one is usually ready (`ready_by`) is last.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-13))
-      .toEqual(["branches", "path_progress", "carry_on_part", "quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
+    // Finding 24: when a running one is usually ready (`ready_by`) is last. Whether only AIs from one company take part (`one_company`)
+    // follows the paths' members.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-14))
+      .toEqual(["branches", "path_progress", "carry_on_part", "one_company", "quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
         "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by"]);
   });
 });

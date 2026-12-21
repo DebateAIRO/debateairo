@@ -68,7 +68,7 @@ Bất kỳ ai cũng có thể đọc một cuộc tranh luận đã được cô
 
 ## 5. Dialectical Engine làm gì và không phải là gì
 
-Bạn gửi một câu hỏi hoặc một nhận định. Dialectical Engine chuyển nội dung đó đến một số mô hình AI của bên thứ ba; các mô hình xây dựng một đồ thị lập luận xoay quanh nội dung ấy, gồm: luận điểm, phản biện, phê bình, tham chiếu bằng chứng, điểm số và phán quyết kèm dải tin cậy. Bạn có thể chất vấn từng luận điểm, yêu cầu điều tra sâu hơn một điểm và quyết định có công khai kết quả hay không.
+Bạn gửi một câu hỏi hoặc một nhận định. Dialectical Engine chuyển nội dung đó đến các mô hình AI của bên thứ ba (thường là nhiều mô hình, của các công ty khác nhau); các mô hình xây dựng một đồ thị lập luận xoay quanh nội dung ấy, gồm: luận điểm, phản biện, phê bình, tham chiếu bằng chứng, điểm số và phán quyết kèm dải tin cậy. Bạn có thể chất vấn từng luận điểm, yêu cầu điều tra sâu hơn một điểm và quyết định có công khai kết quả hay không.
 
 **Mọi nội dung trong một cuộc tranh luận đều do AI tạo ra.** Các lập luận, phê bình, tham chiếu bằng chứng, điểm số, phán quyết và câu trả lời của trợ lý hỗ trợ đều do máy tạo ra. Chúng có thể sai, không đầy đủ, lỗi thời hoặc được trình bày đầy tự tin dù không chính xác, và có thể phản ánh thiên kiến trong các mô hình. Không có người nào rà soát chúng trước khi hiển thị cho bạn, và không có người nào rà soát chúng trước khi được công khai trừ khi bước kiểm tra của chúng tôi gắn cờ một cuộc tranh luận và bạn yêu cầu chúng tôi phê duyệt (mục 9); không có cá nhân được nêu tên nào chịu trách nhiệm biên tập đối với chúng. Nội dung được tạo ra được gắn nhãn là do AI tạo trong sản phẩm, trên các trang công khai và trong dữ liệu xuất.
 

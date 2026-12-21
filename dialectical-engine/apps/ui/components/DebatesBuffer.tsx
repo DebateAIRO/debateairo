@@ -5,6 +5,7 @@ import { isComplete, relativeTime, statusLabel } from "@/lib/format";
 import type { DebateSummary } from "@/lib/types";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
+import { ownFailureSentence } from "@/lib/v4/failedRun";
 import { ResetSentence } from "@/components/billing/ResetSentence";
 
 /**
@@ -128,7 +129,7 @@ export function DebatesBuffer({
           ? t(catalog, "home.status.waitingOwnDebates")
           : waitsUntil !== null
             ? <ResetSentence text={t(catalog, "home.status.waiting", { time: RESET_TIME_MARK })} at={waitsUntil} locale={locale} />
-            : failed ? runFailureMessage(debate.terminal_reason, catalog) : null;
+            : failed ? ownFailureSentence(debate.terminal_reason, cardWords) ?? runFailureMessage(debate.terminal_reason, catalog) : null;
         const flagged = !checking && debate.synthesis_flag?.verdict === "FLAGGED";
         const labelKey = debate.publication_review?.review_state === "UNDER_REVIEW" ? "home.flagLine.underReview"
           : debate.publication_review?.review_state === "APPROVED" ? "home.flagLine.approved"

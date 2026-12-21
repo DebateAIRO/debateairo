@@ -76,12 +76,13 @@ export function validateLengthGuidanceChoice(value) {
 }
 /**
  * The operator's optional engine row (engine redesign R1d; owner E5, 2026-10-29: engine 2 goes on with R22): kit v2's ninth
- * argument and kit v3's tenth. The word off (the row published disabled: the rollback) or one plain JSON object (the policy,
- * with its kind). Shape only: the register's own parser and the runner's own boot refusals check it before any row is built
- * (the row needs the length row and this code's engine seal beside it). Like the checker choice, only plan and publish carry it.
+ * argument and kit v3's tenth. One plain JSON object (the policy, with its kind). The word off, which once published the row
+ * switched off, is refused: the older grading is retired, so every version must hold the engine row in force (the kits'
+ * rule engine-row-required). Shape only: the register's own parser and the runner's own boot refusals check it before any
+ * row is built (the row needs the length row and this code's engine seal beside it). Like the checker choice, only plan and
+ * publish carry it.
  */
 export function validateEngineVersionChoice(value) {
- if(value===DEBATE_SHAPE_OFF)return value;
  if(value===null||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  return value;
 }
@@ -381,15 +382,17 @@ const DATABASE_AHEAD=/^PREVIEW_NATIVE_VERIFY_DATABASE_AHEAD: the database has st
 const LINE_UP_REFUSAL=/^PREVIEW_LINE_UP_POLICY_INVALID:(?:value|members|maker_rule|kind|thinking_levels|(?:free_model_ids|premium_model_ids)(?::(?:list|unreviewed|duplicate|partner_served|not_served_to_us|replaced))?)$/;
 const THINKING_REFUSAL=/^PREVIEW_THINKING_LEVELS_INVALID:(?:table|(?:model|entry|steps|level|step)(?::[A-Za-z0-9_./-]{1,64}){0,2})$/;
 const SEAT_REFUSAL=/^PREVIEW_REGISTER_SNAPSHOT_REFUSED: answer-seat[a-z-]{0,48}$/;
+/** The kits' rule engine-row-required: the version the plan would seal holds no engine row in force. */
+const ENGINE_ROW_REFUSAL=/^PREVIEW_REGISTER_SNAPSHOT_REFUSED: engine-row-required$/;
 /** Final fix wave S14: the common key-shaped rule (24+ letters/digits in one run, a '//', a vendor `sk-` prefix). */
 const KEY_SHAPED=/[A-Za-z0-9]{24,}|\/\/|\bsk-/;
-const isChoiceRefusal=message=>typeof message==='string'&&(LINE_UP_REFUSAL.test(message)||SEAT_REFUSAL.test(message)
+const isChoiceRefusal=message=>typeof message==='string'&&(LINE_UP_REFUSAL.test(message)||SEAT_REFUSAL.test(message)||ENGINE_ROW_REFUSAL.test(message)
  ||(THINKING_REFUSAL.test(message)&&!KEY_SHAPED.test(message.slice(message.indexOf(':')+1))));
 /**
  * Every failure stays opaque except a pending forward step (its line says to run apply-and-plan), a database ahead with
  * no pinned file (its line says to pin the newer release's database-ahead file), a stale register base (its line says
- * to plan again: from the newest publication for kit v2, from the active settings version for kit v3) or a refused
- * line-up or answer seats (its code, Ruling R72).
+ * to plan again: from the newest publication for kit v2, from the active settings version for kit v3), a refused
+ * line-up or answer seats (its code, Ruling R72) or a version without the engine row in force (its code, engine-row-required).
  */
 export function operatorRefusalLine(error){
  if(error instanceof Error&&isChoiceRefusal(error.message))return `${error.message}\n`;

@@ -118,10 +118,18 @@ async function exportedRegister(lineUp: PreviewLineUp | null = null, rowless = f
       .includes(row.rowKey)), ...owned];
     await createPostgresRegisterPublicationPort(scratch.pool).importHistorical({ registerVersion: parseRegisterVersionText("4"), rows: base });
     const v4 = await readSealedSnapshot(scratch.pool, "4");
-    const snapshot = composePreviewSnapshotV2({ sourceRows: source, baseRows: v4.rows, baseRegisterVersion: "4", baseSnapshotSha256: v4.snapshotSha256 });
-    await publishPreviewRegisterV2(scratch.pool, { publicationId: randomUUID(), sourceRef: "preview practice fixture", snapshot,
-      approval: { baseRegisterVersion: snapshot.baseRegisterVersion, baseSnapshotSha256: snapshot.baseSnapshotSha256,
-        snapshotSha256: snapshot.snapshotSha256, deltaSha256: snapshot.deltaSha256 } });
+    if (rowless) {
+      // The publish kits refuse to compose a version without the engine row (engine-row-required), so the rowless version
+      // is written as an older kit sealed it, through the register's own publication port: the same rows that kit composed
+      // (the source and the two base-owned rows; version 4 holds no optional row to carry).
+      await createPostgresRegisterPublicationPort(scratch.pool).publishGeneral({ publicationId: randomUUID(), baseRegisterVersion: parseRegisterVersionText("4"),
+        rows: [...source, ...owned].sort((a, b) => a.rowKey.localeCompare(b.rowKey, "en")), sourceRef: "preview practice fixture", deployment: "local" });
+    } else {
+      const snapshot = composePreviewSnapshotV2({ sourceRows: source, baseRows: v4.rows, baseRegisterVersion: "4", baseSnapshotSha256: v4.snapshotSha256 });
+      await publishPreviewRegisterV2(scratch.pool, { publicationId: randomUUID(), sourceRef: "preview practice fixture", snapshot,
+        approval: { baseRegisterVersion: snapshot.baseRegisterVersion, baseSnapshotSha256: snapshot.baseSnapshotSha256,
+          snapshotSha256: snapshot.snapshotSha256, deltaSha256: snapshot.deltaSha256 } });
+    }
     // The README's own root command (step S-1), its SQL read out of the README and run with version 5.
     const readme = await readFile(new URL("../../tools/preview-practice/README.md", import.meta.url), "utf8");
     const sql = /-c "(SELECT json_build_object\('schema','preview-practice-register-export-v1'[^"]+)"/u.exec(readme)![1]!.split("${V}").join("5");

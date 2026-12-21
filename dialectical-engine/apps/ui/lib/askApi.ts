@@ -137,8 +137,11 @@ export async function createDebate(
   parent?: AskParent,
   /** Decision 5 of 31 Oct: the debate's place, time and purpose lines, structured, whatever the page's language. */
   purposeLines?: PurposeLines,
-  /** Decision 13: a dig on someone's public debate instead of `parent`, and that this Free ask showed the notice. */
-  publicLane?: Readonly<{ publicParent?: PublicDigParent; freePublicNotice?: true }>,
+  /**
+   * Decision 13: a dig on someone's public debate instead of `parent`, and that this Free ask showed the notice. `oneCompanyNotice`: the
+   * person saw that only one company's AIs can be reached now and chose to start anyway (the ask's `one_company_notice`).
+   */
+  publicLane?: Readonly<{ publicParent?: PublicDigParent; freePublicNotice?: true; oneCompanyNotice?: true }>,
   /**
    * V4 start step, Task 68 (read-d2, choose-d2): Start's hand-over: the check of Next, the chosen paths and the carry-on box,
    * each only when present (none: today's ask, byte for byte). Each is parsed by its contract schema first, so a lane that
@@ -189,6 +192,7 @@ export async function createDebate(
     ...(parent === undefined ? {} : { parent: AskParentSchema.parse(parent) }),
     ...(publicLane?.publicParent === undefined ? {} : { public_parent: PublicDigParentSchema.parse(publicLane.publicParent) }),
     ...(publicLane?.freePublicNotice === true ? { free_public_notice: true as const } : {}),
+    ...(publicLane?.oneCompanyNotice === true ? { one_company_notice: true as const } : {}),
     ...(startLane?.startCheck === undefined ? {} : { start_check: StartCheckSchema.parse(startLane.startCheck) }),
     ...(startLane?.startPaths === undefined ? {} : { start_paths: StartPathsSchema.parse(startLane.startPaths) }),
     ...(startLane?.carryOnToReport === undefined ? {} : { carry_on_to_report: AskRequestSchema.shape.carry_on_to_report.parse(startLane.carryOnToReport) }),
