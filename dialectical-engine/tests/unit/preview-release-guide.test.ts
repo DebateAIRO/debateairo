@@ -3735,9 +3735,11 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
         writeFileSync(join(dir, 'active-row.json'), activeRow === null ? '' : JSON.stringify(activeRow));
         writeFileSync(join(dir, 'art', 'register-proposal.json'), JSON.stringify({ delta: [{ rowKey: 'nodeRuntimeVersion', oldValueJsonText: '{}', newValueJsonText: '{}' },
           ...(proposalRow === null ? [] : [{ rowKey: 'debateShapePolicy', oldValueJsonText: JSON.stringify(BASE), newValueJsonText: JSON.stringify(proposalRow) }])] }));
-        const body = lines.slice(2).map(line => line.replaceAll(NODE, process.execPath));
-        const out = spawnSync('bash', ['-c', ['set -euo pipefail', `S='${dir}/S'; ART='${dir}/art'; CAPI='${dir}/capi'`,
-          database ? `psqlq() { cat '${dir}/active-row.json'; }` : 'psqlq() { return 2; }', ...body].join('\n')], { encoding: 'utf8' });
+        // The scratch folder and this Node reach the shell as the variables D and NODE_BIN, never as text written into the script.
+        const body = lines.slice(2).map(line => line.replaceAll(NODE, '"$NODE_BIN"'));
+        const out = spawnSync('bash', ['-c', ['set -euo pipefail', 'S="$D/S"; ART="$D/art"; CAPI="$D/capi"',
+          database ? 'psqlq() { cat "$D/active-row.json"; }' : 'psqlq() { return 2; }', ...body].join('\n')],
+        { encoding: 'utf8', env: { ...process.env, D: dir, NODE_BIN: process.execPath } });
         return out.stdout.trim().split('\n');
       } finally { rmSync(dir, { recursive: true, force: true }); }
     };
@@ -3819,9 +3821,11 @@ describe('the way back while a result debate is unfinished: WBRESULTS, before WB
           mkdirSync(join(dir, folder));
           symlinkSync(ROOT, join(dir, folder, 'dialectical-engine'));
         }
-        const body = lines.slice(2).map(line => line.replaceAll(NODE, process.execPath));
-        const out = spawnSync('bash', ['-c', ['set -euo pipefail', `CAPI='${dir}/capi'; OCAPI='${dir}/ocapi'`,
-          `psqlq() { printf '%s' "$1" > '${dir}/query.sql'; [ '${count}' != down ] || return 2; echo '${count}'; }`, ...body].join('\n')], { encoding: 'utf8' });
+        // The scratch folder, this Node and the count reach the shell as variables, never as text written into the script.
+        const body = lines.slice(2).map(line => line.replaceAll(NODE, '"$NODE_BIN"'));
+        const out = spawnSync('bash', ['-c', ['set -euo pipefail', 'CAPI="$D/capi"; OCAPI="$D/ocapi"',
+          'psqlq() { printf \'%s\' "$1" > "$D/query.sql"; [ "$COUNT" != down ] || return 2; echo "$COUNT"; }', ...body].join('\n')],
+        { encoding: 'utf8', env: { ...process.env, D: dir, NODE_BIN: process.execPath, COUNT: count } });
         const query = (() => { try { return readFileSync(join(dir, 'query.sql'), 'utf8'); } catch { return ''; } })();
         return { out: out.stdout.trim().split('\n'), status: out.status, query };
       } finally { rmSync(dir, { recursive: true, force: true }); }
