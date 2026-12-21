@@ -8,8 +8,10 @@
 -- once per publication, never changed, readable only while the debate is public. When it stops being public its key is destroyed by the
 -- publication's key cleanup, as for every other copy of the page; the row stays unreadable, never shown. Decision 36 reaches it too: once
 -- 0151's six-month purge has taken the page's first copy (its receipt for a SNAPSHOT), the result is never shown again, and the API's
--- purge sweep deletes its row right after, in the same pass or, if that fails, the next.
---   §1 identity.public_debate_result: one row per publication, its result sealed under the publication's key.
+-- purge sweep deletes its row right after, in the same pass or, if that fails, the next. The row goes under the table's own guard, which
+-- lets a row go only once that receipt is there: no guard is ever switched off (0065's law: no definer path switches one).
+--   §1 identity.public_debate_result: one row per publication, its result sealed under the publication's key; its guards (UPDATE and
+--      TRUNCATE always refused; DELETE refused unless the page's first copy was purged).
 --   §2 identity.record_public_debate_result and identity.read_public_debate_result. Only the API calls them; no role reads the table.
 --   §2b identity.purge_public_debate_results: decision 36's sweep deletes the result beside every purged first copy.
 --      The writer asks 0206's two questions of whoever calls it (0171's identity.request_owner_matches, then 0131's
@@ -19,7 +21,7 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table and three new functions; the release before reads and writes none of them, and no
+--   expand          additive only: one new table and four new functions; the release before reads and writes none of them, and no
 --                   earlier object is changed (0147's copy, 0137's core.run_of_publication, 0039's core.run_is_published, 0171's
 --                   identity.request_owner_matches, 0131's identity.page_memory_run_owned, 0056's truncate guard and 0000's
 --                   core.reject_mutation are called, not redefined; 0151's identity.public_review_purged is read, not changed).
@@ -48,10 +50,30 @@ CREATE TABLE IF NOT EXISTS identity.public_debate_result (
 );
 SELECT core.install_truncate_guard('identity.public_debate_result');
 
--- Append-only, as 0147's copy: nothing updates or deletes a row.
+-- Append-only, as 0147's copy: nothing updates a row (0000's own guard, as on every append-only table). A row is deleted only once
+-- decision 36 has purged its page's first copy (0151's receipt for the SNAPSHOT, asked as the reader and the writer ask it), by this
+-- table's own guard below, so the purge (2b) deletes under it and nothing switches a guard off. Every other DELETE, the superuser's and
+-- the table owner's included, is refused with 0000's SQLSTATE and words; no runtime role holds DELETE at all (3), so the purge's definer
+-- is the only way in and the guard is a second lock. A guard of the trigger machinery's own: no caller runs it, so PUBLIC loses it (3).
 DROP TRIGGER IF EXISTS reject_mutation ON identity.public_debate_result;
-CREATE TRIGGER reject_mutation BEFORE UPDATE OR DELETE ON identity.public_debate_result
+CREATE TRIGGER reject_mutation BEFORE UPDATE ON identity.public_debate_result
 FOR EACH STATEMENT EXECUTE FUNCTION core.reject_mutation();
+
+CREATE OR REPLACE FUNCTION identity.public_debate_result_delete_guard() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog
+AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM identity.public_review_purged AS purged WHERE purged.piece_kind = 'SNAPSHOT' AND purged.piece_id = OLD.publication_ref) THEN
+    RAISE EXCEPTION 'append-only or immutable table % rejects %', TG_TABLE_NAME, TG_OP USING ERRCODE = '55000';
+  END IF;
+  RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS reject_unpurged_delete ON identity.public_debate_result;
+CREATE TRIGGER reject_unpurged_delete BEFORE DELETE ON identity.public_debate_result
+FOR EACH ROW EXECUTE FUNCTION identity.public_debate_result_delete_guard();
 
 -- 2. The writer and its reader -------------------------------------------------------------------------------------------------------
 -- The publication's result, once, right after it went public: RECORDED, ALREADY (the first stays) or NOT_FOUND (no such publication, it
@@ -99,10 +121,10 @@ AS $$
 $$;
 
 -- 2b. Decision 36's six-month purge reaches the result ---------------------------------------------------------------------------------
--- The rows of every page whose first copy 0151's purge took (its receipt for a SNAPSHOT), at most p_limit: deleted, and how many. The
--- table is append-only by trigger; as 0151's purge does for the copies it rewrites, this definer alone turns the trigger off inside its own
--- transaction, and only when there is a row to delete. Idempotent: a second call finds none and returns 0. Refusal 22023
--- PUBLIC_RESULT_INVALID for a limit outside 1..100. The API's purge sweep calls it on its system login after each pass's pieces.
+-- The rows of every page whose first copy 0151's purge took (its receipt for a SNAPSHOT), at most p_limit: deleted, and how many. Each
+-- goes under the table's own guard (1), which lets exactly such a row go; no trigger is switched. Idempotent: a second call finds none and
+-- returns 0. Refusal 22023 PUBLIC_RESULT_INVALID for a limit outside 1..100. The API's purge sweep calls it on its system login after each
+-- pass's pieces.
 CREATE OR REPLACE FUNCTION identity.purge_public_debate_results(p_limit integer) RETURNS integer
 LANGUAGE plpgsql
 VOLATILE
@@ -110,28 +132,24 @@ SECURITY DEFINER
 SET search_path=pg_catalog
 AS $$
 DECLARE
-  v_due uuid[];
   v_rows integer;
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='PUBLIC_RESULT_INVALID';
   END IF;
-  SELECT COALESCE(array_agg(due.publication_ref), ARRAY[]::uuid[]) INTO v_due FROM (
-    SELECT result.publication_ref FROM identity.public_debate_result AS result
-    WHERE EXISTS (SELECT 1 FROM identity.public_review_purged AS purged WHERE purged.piece_kind = 'SNAPSHOT' AND purged.piece_id = result.publication_ref)
-    ORDER BY result.publication_ref LIMIT p_limit) AS due;
-  IF cardinality(v_due) = 0 THEN RETURN 0; END IF;
-  ALTER TABLE identity.public_debate_result DISABLE TRIGGER reject_mutation;
-  DELETE FROM identity.public_debate_result AS result WHERE result.publication_ref = ANY(v_due);
+  DELETE FROM identity.public_debate_result AS result WHERE result.publication_ref IN (
+    SELECT due.publication_ref FROM identity.public_debate_result AS due
+    WHERE EXISTS (SELECT 1 FROM identity.public_review_purged AS purged WHERE purged.piece_kind = 'SNAPSHOT' AND purged.piece_id = due.publication_ref)
+    ORDER BY due.publication_ref LIMIT p_limit);
   GET DIAGNOSTICS v_rows = ROW_COUNT;
-  ALTER TABLE identity.public_debate_result ENABLE TRIGGER reject_mutation;
   RETURN v_rows;
 END;
 $$;
 
 -- 3. Owners and grants --------------------------------------------------------------------------------------------------------------
--- The table and its three functions are the owner's of 0147's reader of the page's reports (identity.read_public_debate_reports), as 0206's
--- page readers are. The step refuses to apply where that owner could not read a table its functions read, or run a function they call.
+-- The table and its three definers are the owner's of 0147's reader of the page's reports (identity.read_public_debate_reports), as 0206's
+-- page readers are; its delete guard is the creator's, as 0275's guards are. The step refuses to apply where that owner could not read a
+-- table its functions (and the guard, which runs as the purge's owner) read, or run a function they call.
 -- n1: reviewed sets the owner of the one table and three functions this step creates and checks what that owner may read and run; the release before never touches them
 DO $public_debate_result_owner$
 DECLARE
@@ -165,6 +183,7 @@ REVOKE ALL ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb) FRO
 REVOKE ALL ON FUNCTION identity.read_public_debate_result(uuid) FROM PUBLIC,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 GRANT EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb) TO debateai_runtime;
 GRANT EXECUTE ON FUNCTION identity.read_public_debate_result(uuid) TO debateai_runtime;
+REVOKE ALL ON FUNCTION identity.public_debate_result_delete_guard() FROM PUBLIC;
 REVOKE ALL ON FUNCTION identity.purge_public_debate_results(integer) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 GRANT EXECUTE ON FUNCTION identity.purge_public_debate_results(integer) TO debateai_rls_all_accounts;
 
@@ -178,7 +197,14 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass('identity.public_debate_result')
       AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass('identity.public_debate_result')
-      AND t.tgname = 'reject_mutation' AND NOT t.tgisinternal AND t.tgenabled = 'O') THEN
+      AND t.tgname = 'reject_mutation' AND NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgfoid = 'core.reject_mutation()'::regprocedure
+      AND t.tgtype = 18)
+    OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = pg_catalog.to_regclass('identity.public_debate_result')
+      AND t.tgname = 'reject_unpurged_delete' AND NOT t.tgisinternal AND t.tgenabled = 'O'
+      AND t.tgfoid = 'identity.public_debate_result_delete_guard()'::regprocedure AND t.tgtype = 11)
+    OR EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = 'identity.public_debate_result_delete_guard()'::regprocedure
+      AND (p.prosecdef OR p.proconfig IS DISTINCT FROM '{search_path=pg_catalog}'::text[]
+        OR pg_catalog.has_function_privilege('debateai_runtime', p.oid, 'EXECUTE'))) THEN
     RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0276_CONTRACT table';
   END IF;
   FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',

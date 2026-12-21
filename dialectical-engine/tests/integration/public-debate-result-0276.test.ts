@@ -206,6 +206,64 @@ describe("0276: the result beside a public page's first copy", () => {
     expect(await rowsOf(ref)).toBe(0);
   });
 
+  // Task 5 fix round 1 (the 0065 law: no definer switches a guard off): the table's own guard refuses every DELETE but that of a row whose
+  // page's first copy was purged; UPDATE and TRUNCATE stay refused always; the purge deletes under the guard and switches nothing.
+  it("its own guard: a DELETE of a row with no purge receipt is refused even to the superuser and the table's owner; UPDATE and TRUNCATE always", async () => {
+    const { run, ref } = await published();
+    expect(await page(system).recordResult(ref, owner.ownerRef, await sealed(ref, run))).toBe("RECORDED");
+    const tableOwner = (await database.pool.query<{ owner: string }>(
+      "SELECT pg_catalog.pg_get_userbyid(relowner) AS owner FROM pg_catalog.pg_class WHERE oid = 'identity.public_debate_result'::regclass")).rows[0]!.owner;
+    const asTableOwner = async (statement: string): Promise<SqlError> => {
+      const client = await database.pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(`SET LOCAL ROLE ${JSON.stringify(tableOwner)}`);
+        return await sqlError(() => client.query(statement, [ref]));
+      } finally { await client.query("ROLLBACK"); client.release(); }
+    };
+    const remove = "DELETE FROM identity.public_debate_result WHERE publication_ref = $1";
+    const change = "UPDATE identity.public_debate_result SET recorded_at = now() WHERE publication_ref = $1";
+    for (const refusal of [await sqlError(() => database.pool.query(remove, [ref])), await asTableOwner(remove)]) {
+      expect(refusal.code).toBe("55000");
+      expect(refusal.message).toMatch(/rejects DELETE/u);
+    }
+    expect(await rowsOf(ref)).toBe(1);
+    await snapshotPurged(ref);
+    // A receipted row: still never changed, the table never emptied, and no runtime login deletes it itself (it holds no DELETE).
+    expect((await sqlError(() => database.pool.query(change, [ref]))).code).toBe("55000");
+    expect((await asTableOwner(change)).code).toBe("55000");
+    expect((await sqlError(() => database.pool.query("TRUNCATE identity.public_debate_result"))).code).toBe("55000");
+    for (const pool of [system, request, erasure]) expect((await sqlError(() => pool.query(remove, [ref]))).code).toBe("42501");
+    // The guard lets its owner delete it, as the purge (the owner's definer) does: nothing to switch off.
+    expect((await asTableOwner(remove)).code).toBeUndefined();
+    expect(await rowsOf(ref)).toBe(1);
+    // Leave no receipted row for the tests below: the sweep takes it.
+    expect(await flags(system).purgeResults(100)).toBeGreaterThanOrEqual(1);
+    expect(await rowsOf(ref)).toBe(0);
+  });
+
+  it("the purge deletes under the guard: the table's triggers are the same, all enabled, before and after, and no 0276 definer switches one", async () => {
+    const triggers = async () => (await database.pool.query<{ name: string; enabled: string; definition: string }>(
+      `SELECT t.tgname AS name, t.tgenabled::text AS enabled, pg_catalog.pg_get_triggerdef(t.oid) AS definition FROM pg_catalog.pg_trigger AS t
+       WHERE t.tgrelid = 'identity.public_debate_result'::regclass AND NOT t.tgisinternal ORDER BY t.tgname`)).rows;
+    const before = await triggers();
+    expect(before.map((row) => [row.name, row.enabled])).toEqual([["reject_mutation", "O"], ["reject_truncate", "O"], ["reject_unpurged_delete", "O"]]);
+    expect(before.find((row) => row.name === "reject_mutation")!.definition).toMatch(/BEFORE UPDATE ON identity\.public_debate_result FOR EACH STATEMENT/u);
+    expect(before.find((row) => row.name === "reject_unpurged_delete")!.definition)
+      .toMatch(/BEFORE DELETE ON identity\.public_debate_result FOR EACH ROW EXECUTE FUNCTION identity\.public_debate_result_delete_guard\(\)/u);
+    const { run, ref } = await published();
+    expect(await page(system).recordResult(ref, owner.ownerRef, await sealed(ref, run))).toBe("RECORDED");
+    await snapshotPurged(ref);
+    expect(await flags(system).purgeResults(100)).toBeGreaterThanOrEqual(1);
+    expect(await rowsOf(ref)).toBe(0);
+    expect(await flags(system).purgeResults(100)).toBe(0);
+    expect(await triggers()).toEqual(before);
+    const switching = await database.pool.query(`SELECT p.oid::regprocedure::text FROM pg_catalog.pg_proc AS p
+      JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'identity' AND p.proname LIKE '%public_debate_result%' AND p.prosrc ~* '(disable\\s+trigger|enable\\s+trigger|session_replication_role|\\mtruncate\\M)'`);
+    expect(switching.rows).toEqual([]);
+  });
+
   it("only the API's sweep logins (the cross-account marker) run the purge; a person's request and the erasure login are refused, and a bad limit is", async () => {
     const { run, ref } = await published();
     expect(await page(system).recordResult(ref, owner.ownerRef, await sealed(ref, run))).toBe("RECORDED");

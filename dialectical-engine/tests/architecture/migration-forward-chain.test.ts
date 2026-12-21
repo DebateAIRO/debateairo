@@ -5223,7 +5223,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains the result on a public page 0276 after 0275 as an expand step that adds one sealed insert-once table beside the page's copy and its three functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains the result on a public page 0276 after 0275 as an expand step that adds one sealed insert-once table beside the page's copy and its four functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0276_public_debate_result.sql");
@@ -5247,27 +5247,31 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // One new table and three new functions: the writer and the reader the API runtime's, decision 36's purge the cross-account marker's
-    // (as 0171 made 0151's purge); nothing earlier replaced or taken back.
+    // One new table and four new functions: the table's own delete guard (a row goes only once 0151 purged its page's first copy), the
+    // writer and the reader the API runtime's, decision 36's purge the cross-account marker's (as 0171 made 0151's purge); nothing earlier
+    // replaced or taken back.
     const DEFINERS = ["identity.record_public_debate_result(uuid,uuid,jsonb)", "identity.read_public_debate_result(uuid)"];
     const PURGE = "identity.purge_public_debate_results(integer)";
+    const GUARD = "identity.public_debate_result_delete_guard()";
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
-    expect(created).toEqual(["identity.record_public_debate_result", "identity.read_public_debate_result", "identity.purge_public_debate_results"]);
+    expect(created).toEqual(["identity.public_debate_result_delete_guard", "identity.record_public_debate_result", "identity.read_public_debate_result",
+      "identity.purge_public_debate_results"]);
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["identity.public_debate_result"]);
     expect(step.sql).not.toMatch(/\bCREATE (?:INDEX|POLICY|VIEW|SCHEMA)\b/u);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
       ...DEFINERS.map((signature) => `GRANT EXECUTE ON FUNCTION ${signature} TO debateai_runtime;`), `GRANT EXECUTE ON FUNCTION ${PURGE} TO debateai_rls_all_accounts;`]);
     // Its statements, comments and quoted text left out (the contract check names the privileges it refuses, UPDATE among them); the
-    // ALTERs are the owner block's, inside its EXECUTE format, quoted, which sets the owner of what this step creates, and the purge's
-    // switch of its own table's append-only trigger, off and on, as 0151's purge switches its copies'.
+    // ALTERs are the owner block's, inside its EXECUTE format, quoted, which sets the owner of what this step creates. No trigger is ever
+    // switched (0065's law): the purge deletes under the table's own guard. The one UPDATE is the trigger that refuses it.
     const lines = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--"));
-    const SWITCHES = ["ALTER TABLE identity.public_debate_result DISABLE TRIGGER reject_mutation;", "ALTER TABLE identity.public_debate_result ENABLE TRIGGER reject_mutation;"];
-    expect(lines.map((line) => line.trim()).filter((line) => /\bALTER TABLE\b/u.test(line) && !line.includes("'"))).toEqual(SWITCHES);
-    const statements = lines.filter((line) => !SWITCHES.includes(line.trim())).join("\n").replace(/'[^']*'/gu, "''");
-    expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\bUPDATE\b(?! OR DELETE ON)/u);
+    expect(lines.map((line) => line.trim()).filter((line) => /\bALTER TABLE\b/u.test(line) && !line.includes("'"))).toEqual([]);
+    const statements = lines.join("\n").replace(/'[^']*'/gu, "''");
+    expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\b(?:DISABLE|ENABLE) TRIGGER\b|session_replication_role|\bUPDATE\b(?! ON identity\.public_debate_result\n)/u);
+    expect(step.sql).toContain("CREATE TRIGGER reject_mutation BEFORE UPDATE ON identity.public_debate_result\nFOR EACH STATEMENT EXECUTE FUNCTION core.reject_mutation();");
+    expect(step.sql).toContain(`CREATE TRIGGER reject_unpurged_delete BEFORE DELETE ON identity.public_debate_result\nFOR EACH ROW EXECUTE FUNCTION ${GUARD};`);
     const loader = await readFile(new URL("migration-forward0276.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0275_path_result.sql";');
-    for (const name of ["identity.public_debate_result", ...DEFINERS, PURGE]) expect(loader, name).toContain(`"${name}"`);
+    for (const name of ["identity.public_debate_result", ...DEFINERS, PURGE, GUARD]) expect(loader, name).toContain(`"${name}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## The result on a public page (0276)"));
     expect(section.startsWith("## The result on a public page (0276)")).toBe(true);
