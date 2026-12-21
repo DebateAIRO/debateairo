@@ -102,6 +102,11 @@ describe("the receipt member one_company", () => {
       expect(receiptIsOneCompany({ [ONE_COMPANY_RECEIPT_MEMBER]: bad }), JSON.stringify(bad)).toBe(false);
     }
     for (const notAReceipt of [null, undefined, "one_company", [true], 1]) expect(receiptIsOneCompany(notAReceipt)).toBe(false);
+    // `false` is never written: absent is the several-company receipt. A path receipt with its graders as minted, which would parse
+    // without the member, is refused with it set to false, and so is one with no grader.
+    expect(refusalOf(basisOf())).toBe("accepted");
+    expect(refusalOf({ ...basisOf(), [ONE_COMPANY_RECEIPT_MEMBER]: false })).not.toBe("accepted");
+    expect(refusalOf(oneCompanyReceipt({ member: false }))).not.toBe("accepted");
   });
 
   it("the shape member alone takes graders 0; its other bounds are unchanged", () => {
