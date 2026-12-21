@@ -569,12 +569,12 @@ type StepPlan = Readonly<{
 /** A month-pause stop (W3-8) always stops the step, as the caller's own stops do. */
 const stopperOf = (input: WebStepInput) => (error: unknown): boolean => isMonthPausedStop(error) || input.abandon?.(error) === true;
 
-/** The step's paths, in order: a path debate's chosen paths (Task 48), else the map's. */
 /** One run's web seats, from its input (`webStepSeatsOf`). */
 const seatsOfStep = (input: WebStepInput) => webStepSeatsOf({ members: input.members, oneCompany: input.oneCompanyMembers ?? null,
   ...(input.readerOneAnswered === undefined ? {} : { readerOneAnswered: input.readerOneAnswered }),
   ...(input.topReadersAnswered === undefined ? {} : { topReadersAnswered: input.topReadersAnswered }) });
 
+/** The step's paths, in order: a path debate's chosen paths (Task 48), else the map's. */
 const stepPathRefsOf = (input: Readonly<{ paths: readonly WebStepPath[]; pathsMode?: WebStepPathsMode | null }>): readonly string[] =>
   input.pathsMode === undefined || input.pathsMode === null ? input.paths.map((path) => path.pathRef)
     : input.pathsMode.paths.map((path) => path.pathRef);
