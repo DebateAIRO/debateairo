@@ -291,6 +291,35 @@ describe("Task 8: a dig on a root with a result builds the result again", () => 
     expect(replayed.sealed[0]!.content.result?.testing_changed).toBe("The plan now says when winter service is looked at again.");
   });
 
+  // Integration step 4 (the one-company runner joined): a dig run on the AIs of one company (its own receipt, `oneCompanyOf`) rebuilds
+  // and repairs the result with that company's writer, its update is checked by the company's checker, and no AI of another company is
+  // asked, though the runner's fixed writer and checker (Haiku, GLM) are configured.
+  it("a dig on one company: the rebuild, the update, its check and the result's repair go to the company's two models only", async () => {
+    let checks = 0;
+    const vendors = team({ deepseek: writing(),
+      deepseekReplaced: (packet) => { checks += 1; return checks === 1 ? RESULT_OBJECTION : satisfiedCheck(packet, checks); } });
+    const tree = resultTree({ vendors });
+    const member = (provider: { call: (request: ProviderCallRequest) => Promise<ProviderCallResult> }, providerRef: string) =>
+      Object.freeze({ provider, providerRef, maker: "DeepSeek" });
+    const writer = member(vendors.deepseek!.provider, "ref-deepseek");
+    const checker = member(vendors.deepseekReplaced!.provider, "ref-deepseek-replaced");
+    const asked: string[] = [];
+    const settings: TreeUpdateSettings = { ...tree.settings, roles: Object.freeze({ ...tree.settings.roles,
+      oneCompanyOf: async (runId: string) => { asked.push(runId); return Object.freeze({ writer, checker, members: Object.freeze([writer, checker]) }); } }) };
+    expect(await advanceTree(settings, MORE_DIG)).toBe("ANSWER_UPDATED");
+    expect(new Set(asked)).toEqual(new Set([MORE_DIG]));
+    expect([vendors.haiku.requests, vendors.glm.requests]).toEqual([[], []]);
+    expect(vendors.deepseek!.requests.map((request) => [request.callSiteKey, request.providerRef])).toEqual([
+      ["ANSWER_UPDATE:RESULT:1", "ref-deepseek"], ["ANSWER_UPDATE:ANSWER:1", "ref-deepseek"], ["ANSWER_UPDATE:RESULT_REPAIR:1", "ref-deepseek"]]);
+    expect(vendors.deepseekReplaced!.requests.map((request) => [request.callSiteKey, request.providerRef]))
+      .toEqual([["ANSWER_UPDATE:ANSWER_CHECK:1", "ref-deepseek-replaced"]]);
+    const stored = tree.sealed[0]!.content.result!;
+    expect(stored.parts[0]!.lines).toEqual(["Build the second pier for the 8:00 rush hour.", "Review winter service in a year."]);
+    expect(stored.testing_changed).toBe("The plan now says when winter service is looked at again.");
+    // No tester after a dig, on one company as on several.
+    expect([...vendors.deepseek!.requests, ...vendors.deepseekReplaced!.requests].some((request) => request.callSiteKey.includes("TEST"))).toBe(false);
+  });
+
   // Task 8 review, fix 4 (decision 7): the roots' own statements are a source of the rebuild's amounts check, as of the first build's.
   it("an amount argued only in a root's statement is not listed as unargued after the rebuild", async () => {
     const tree = resultTree({ basis: { ...BASIS, roots: Object.freeze(["Ferries leave at 8:00 and need room."]) } });

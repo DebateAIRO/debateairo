@@ -12,6 +12,8 @@
 // run this file by hand, alone. Every question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
+import { debateResultText, type PurposeLines } from "@debateai/contract";
+import { DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION } from "@debateai/register";
 import { PostgresPathResultsRepository, migrate, type Pool } from "@debateai/db";
 import { ServeRepository } from "@debateai/serve";
 import { StoryRepository } from "@debateai/story";
@@ -19,7 +21,10 @@ import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-
 import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
 import { postgresTrustWordReads, trustWordsOf } from "../../apps/runner/src/trust-words.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
-import { admittedPathsRun, composedPathsRunner, refusedPathsRun, runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import {
+  admittedPathsRun, composedPathsRunner, materialOf, refusedPathsRun, runPathsDebate, type PathsDebateOptions
+} from "../support/paths-run-harness.js";
+import type { GateOverride, GateRecord } from "../support/preview-gate-stubs.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -194,5 +199,78 @@ describe("a one-company debate claimed again reads the same receipt", () => {
     const seats = finalSeats(calls);
     expect([seats.writers, seats.checkers.size]).toEqual([firstSeats.writers, 1]);
     expect(second.gates.requests.filter((request) => request.kind === "PATH_OUTCOME_WRITER")).toEqual([]);
+  }, 900_000);
+});
+
+/*
+ * Intent first × one company (integration step 4, 21 Dec): the result's work stays within the company. The result is built by the
+ * company's writer and, when the answer's check names it, repaired by the same writer (RESULT:REPAIR:2); no RESULT:TEST seat is ever
+ * planned or asked; the answer, its check and the story are told of the result and asked of the company's own models. A receipt that
+ * holds a tester beside one company (no door writes that) is refused by the receipt's own reader before any call.
+ */
+describe("a one-company debate that asked for a thing: its result is built and repaired within the company, never tested", () => {
+  const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+    result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+  const BUILT = Object.freeze([{ heading: "Dough", lines: ["Flour: 500 g", "Butter: 180 g"] }]);
+  const REPAIRED = Object.freeze([{ heading: "Dough", lines: ["Flour: 500 g", "Butter: 180 g"] }, { heading: "Bake", lines: ["Bake at 170 °C for 50 minutes."] }]);
+  const CHANGED = "The recipe now says how hot the oven is and for how long.";
+  const PROBLEM = "The recipe never says how hot the oven should be, so the person cannot bake it as it stands.";
+  const reply = (body: unknown): GateOverride => ({ content: JSON.stringify(body) });
+  const resultRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("RESULT_"));
+  const resultCalls = (runId: string) => q(database.pool, `SELECT call_site_key, actor_ref, outcome FROM ledger.ledger_entry WHERE run_id=$1
+    AND action_kind='MODEL_CALL' AND call_site_key LIKE 'RESULT:%' ORDER BY sequence`, runId);
+
+  it("two models of one company: built and repaired by its writer, no tester, the answer, check and story told of it by the company", async () => {
+    let checks = 0;
+    const run = await runPathsDebate(harness, database.pool, options("result", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK,
+      resultTesters: 0, purposeLines: RESULT_LINES,
+      before: (request) => {
+        if (request.kind === "RESULT_BUILD") return reply({ parts: BUILT, not_argued: [], still_argued: [], rests_on: [] });
+        if (request.kind === "RESULT_REPAIR") return reply({ parts: REPAIRED, not_argued: [], still_argued: [], rests_on: [], testing_changed: CHANGED });
+        if (request.kind !== "REPORT_ANSWER_CHECK") return null;
+        checks += 1;
+        return checks === 1 ? reply({ satisfied: false, problem: PROBLEM, part: "result" }) : null;
+      } }));
+    const runId = run.debate.runId;
+    // The receipt: the result's formula, one company, no grader and no tester.
+    const stored = (await q(database.pool, "SELECT envelope_basis FROM core.run WHERE run_id=$1", runId))[0]!.envelope_basis as
+      Readonly<Record<string, unknown>> & { shape: Readonly<Record<string, unknown>> };
+    expect(stored.formula_version).toBe(DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION);
+    const basis = parseCostEnvelopeBasis(stored);
+    expect([basis.wire[ONE_COMPANY_RECEIPT_MEMBER], basis.shapeV2?.graders, basis.shapeV2?.resultTesters]).toEqual([true, 0, 0]);
+    // Every one-company rule of the debate holds (every call on the company's two models, no grade, review or look-up, never Sure).
+    await expectOneCompanyDebate(run, [DS, DS_OLDER]);
+    // The result's calls: the build and the check's repair, both by the main answer's writer; no tester was asked or recorded.
+    const writer = run.gates.requests.find((request) => request.kind === "REPORT_ANSWER")!.model;
+    expect(resultRequests(run.gates.requests).map((request) => [request.kind, request.model, request.answer]))
+      .toEqual([["RESULT_BUILD", writer, "OK"], ["RESULT_REPAIR", writer, "OK"]]);
+    const ledger = await resultCalls(runId);
+    expect(ledger.map((row) => `${String(row.call_site_key)} ${String(row.outcome)}`)).toEqual(["RESULT:BUILD OK", "RESULT:REPAIR:2 OK"]);
+    expect(new Set(ledger.map((row) => String(row.actor_ref))).size).toBe(1);
+    expect([DS, DS_OLDER]).toContain(String(ledger[0]!.actor_ref));
+    expect(run.calls.filter((call) => call.call_site_key.startsWith("RESULT:TEST"))).toEqual([]);
+    // The repaired result is stored, and the answer, its check and the story were told of a result (the company's own models).
+    const result = await new PostgresPathResultsRepository(database.pool).readPathResult(runId);
+    expect([result!.parts, result!.testing_changed]).toEqual([REPAIRED, CHANGED]);
+    const told = run.gates.requests.filter((request) => ["REPORT_ANSWER", "REPORT_ANSWER_CHECK", "STORY_PATHS"].includes(request.kind))
+      .map((request) => [request.kind, materialOf(request).fields.some((entry) => entry.name === "result")]);
+    expect(told.length).toBeGreaterThanOrEqual(3);
+    expect(told.every(([, has]) => has === true)).toBe(true);
+    expect(materialOf(run.gates.requests.filter((request) => request.kind === "STORY_PATHS").at(-1)!).fields
+      .find((entry) => entry.name === "result")!.content).toBe(debateResultText(result!));
+  }, 900_000);
+
+  it("a receipt that names a tester beside one company is refused before any call: no result is built or stored", async () => {
+    // No door writes this (the shape gives one company 0 testers); here the receipt is minted with one and cut to one company by hand.
+    const refused = await refusedPathsRun(harness, database.pool, options("result-tester", { panelRefs: [DS, DS_OLDER],
+      enabledModels: WITH_OLDER_DEEPSEEK, resultTesters: 1, purposeLines: RESULT_LINES }));
+    const stored = (await q(database.pool, "SELECT envelope_basis FROM core.run WHERE run_id=$1", refused.runId))[0]!.envelope_basis;
+    expect(() => parseCostEnvelopeBasis(stored)).toThrow("a one-company debate's result has no tester");
+    // The runner's reader refuses it as this release cannot read it: set aside before any probe or call, no quota used.
+    expect([refused.code, refused.state, refused.terminalReason]).toEqual(["SETTINGS_VERSION_UNSUPPORTED", "FAILED",
+      "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED"]);
+    expect(refused.gates.requests).toEqual([]);
+    expect(refused.calls).toEqual([]);
+    expect(await q(database.pool, "SELECT run_id FROM core.path_result WHERE run_id=$1", refused.runId)).toEqual([]);
   }, 900_000);
 });
