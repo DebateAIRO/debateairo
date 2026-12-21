@@ -2094,13 +2094,18 @@ hosted kit must leave alone:
 
 ```sh
 jq -r '.delta[] | "\(.change) \(.rowKey) (\(.reason))\n  old: \(.oldValueJsonText)\n  new: \(.newValueJsonText)"' "$ART/register-proposal.json"
-jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | [.delta[].rowKey | select(. as $k | $w | index($k))] | if length == 0 then "WATCH_LIST_ABSENT" else "STOP: " + join(" ") end' "$ART/register-proposal.json"
+jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | def resultonly: .rowKey == "debateShapePolicy" and .change == "changed" and ((.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($o | type) == "object" and ($n | type) == "object" and ((($n | keys) - ($o | keys)) as $add | (($add - ["mapStepBounds"]) == ["resultTesters"] and ($n.resultTesters | type) == "object" and ($n | del(.resultTesters) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == $o) or ($add == ["results"] and $n.results == false and ($n | del(.results)) == $o))); ([.delta[] | select(resultonly)] | if length == 0 then empty else "debateShapePolicy: only the result policy added (this release'"'"'s code, or the owner'"'"'s results switch): no stop; RESULTPOLICY reads it" end), ([.delta[] | select(.rowKey as $k | $w | index($k)) | select(resultonly | not) | .rowKey] | if length == 0 then "WATCH_LIST_ABSENT" else "STOP: " + join(" ") end)' "$ART/register-proposal.json"
 ```
 
 - Expect exactly the rows this release's code moves, as the release's own notes list them, plus
   `nodeRuntimeVersion` (its source reference only).
 - The second line must print `WATCH_LIST_ABSENT`. A row on that list is there only by an owner decision for this
-  release (for example `lengthGuidancePolicy` with `--length-guidance`). Anything else: stop.
+  release (for example `lengthGuidancePolicy` with `--length-guidance`). Anything else: stop. One change of a watched
+  row is never a stop, and it is the only one: the debate shape row gaining exactly the result policy (`resultTesters`,
+  written by the code of the release that builds results; `mapStepBounds` may come beside it when the active row was
+  written without it), or exactly the owner's `"results": false`. Then a line before it says `debateShapePolicy: only
+  the result policy added …`, the row is left off the watch line, and RESULTPOLICY (after SB3) reads it. The same row
+  with anything else changed (the start step too, for example) stays on the watch line.
 - R19's delta, on base 16:
   - added `engineContractHash`;
   - changed the judge, conformance, map and serve contract hashes;
@@ -6786,6 +6791,15 @@ same upload that moves a watched row names it here, with how it changes. A `watc
 row` line then comes only from such a change or from the owner's own choices (`NEWNUM`, `LIMITS`, `STARTSTEP`). With
 none of them, SB3 prints no such line and A9's watch line is `WATCH_LIST_ABSENT`.
 
+On the first upload with the release that builds results (the thing a person asked for), its own code moves one
+watched row: `watched row debateShapePolicy (changed): members added [resultTesters], removed [], changed []` (with
+`mapStepBounds` among the added members when the active row was written without it, and `startStep` too when
+`STARTSTEP` is `yes`). That is the result policy ("The result policy in the upload's own settings version"). A9's watch
+line takes that change alone, or the owner's `"results": false` alone, as no stop: it prints `debateShapePolicy: only
+the result policy added …` before it and leaves the row off. Any other change of that row stays a stop, as above.
+After SB3, run RESULTPOLICY from that section before SB4: it says whether results come on, stay off by the owner's
+setting, or stop the upload.
+
 **The expected changed rows.** The practice (SB2) prints the rows the next version changes and adds, in its line
 `practising on this code's next version`. SB3's `changedKeys` and `addedKeys` must be the same rows, plus
 `nodeRuntimeVersion` among the changed ones (its source reference only), plus the rows of the owner's own choices on
@@ -7030,6 +7044,8 @@ it in SB3's `NEWNUM` to publish it, or write it back here too. `teamFunding` has
 version has it: with `KEEP='teamFunding'` and no team funding in the version, no line means it is out of the file.
 
 ### SB4. The release check (read-only)
+
+Run RESULTPOLICY ("The result policy in the upload's own settings version") first, right after SB3, if it has not run.
 
 `release-check.mjs check` gives the verdict: `SIDE_BY_SIDE` (every check passes), `DRAINED_PATH` (a new migration lacks
 `-- n1: expand` or `-- n1: keeps-verifier`) or `NOT_READY` (anything else). It checks, by name: `N1_HEADERS`,

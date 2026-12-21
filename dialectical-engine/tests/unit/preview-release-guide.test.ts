@@ -3129,7 +3129,8 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
     expect(flat).toContain('With LINEUPOPENAI\'s file in `LINEUP`, which that upload needs, `previewLineUpPolicy` changes too');
     expect(flat).toContain('None of these is on A9\'s watch list, so with `NEWNUM`, `LIMITS` and `STARTSTEP` empty the watch line is `WATCH_LIST_ABSENT`.');
     // None of the seven rows is on A9's watch list, and the owner's steps 5 and 6 name the same rows and the same watch line.
-    const watch = JSON.parse(/jq -r '(\[[^\]]*\]) as \$w \| \[\.delta/u.exec(guide)![1]!) as string[];
+    // Release guide round (E3): A9's line now first defines which debate shape change is the result policy alone.
+    const watch = JSON.parse(/jq -r '(\[[^\]]*\]) as \$w \| (?:\[\.delta|def resultonly: )/u.exec(guide)![1]!) as string[];
     const rows = ['acceptanceOrganCostBounds', 'configuredProviderSet', 'engineContractHash', 'nodeRuntimeVersion', 'previewLineUpPolicy', 'providerFamilyMap', 'serveContractHash'];
     expect(watch).toContain('debateShapePolicy');
     for (const row of rows) expect(watch, row).not.toContain(row);
@@ -3762,6 +3763,11 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
     const down = run(null, withResults, false);
     expect(down.at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: the active version 23's debate shape row could not be read \(the database did not answer\)/);
   }, 120_000);
+
+  it('is named from SB3 and SB4, which point at it by name', () => {
+    expect(sectionOf(guide, '### SB3. The register plan and its proposal, in the new release\'s own native-plan file')).toContain('RESULTPOLICY');
+    expect(sectionOf(guide, '### SB4. The release check (read-only)')).toContain('Run RESULTPOLICY ("The result policy in the upload\'s own settings version") first, right after SB3');
+  });
 });
 
 // Final review E1 (release guide round): before WB2, a printed, read-only count of the unfinished debates that build a result, since the
@@ -4012,6 +4018,36 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
         'watched row billingPolicy (changed): members added [], removed [], changed [withdrawal_countries: +1 -1]', 'WATCH_READ']);
       expect(out.join(' ')).not.toMatch(/11000000|12000000/);
       expect(run([row('nodeRuntimeVersion', 'changed', {}, {})])).toEqual(['WATCH_READ']);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  // Final review E3 (release guide round): A9's watch line takes the result policy added alone (or the owner's results switch alone) as no
+  // stop, exactly as SB3's watched-row line names it, and nothing else.
+  it('A9 takes exactly the result policy added, or the owner\'s results switch, as no stop; any other change of the row stays a stop', () => {
+    const a9 = guide.split('\n').find(line => line.startsWith('jq -r \'["billingPolicy","costEnvelopePolicy"') && line.includes('WATCH_LIST_ABSENT'))!;
+    const dir = mkdtempSync(join(tmpdir(), 'guide-a9-result-'));
+    try {
+      const row = (rowKey: string, oldValue: unknown, newValue: unknown) => ({ rowKey, change: 'changed', oldValueJsonText: JSON.stringify(oldValue), newValueJsonText: JSON.stringify(newValue) });
+      const run = (delta: unknown[]) => {
+        writeFileSync(join(dir, 'register-proposal.json'), JSON.stringify({ delta }));
+        return bash(['set -euo pipefail', `ART='${dir}'`, a9]).split('\n');
+      };
+      const NOTE = 'debateShapePolicy: only the result policy added (this release\'s code, or the owner\'s results switch): no stop; RESULTPOLICY reads it';
+      const TESTERS = { free: 0, plus: 2, pro: 3, max: 3, premium: 3 };
+      const { mapStepBounds: _bounds, ...noBounds } = BASE as Record<string, unknown>;
+      void _bounds;
+      expect(run([row('debateShapePolicy', BASE, { ...BASE, resultTesters: TESTERS })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
+      expect(run([row('debateShapePolicy', noBounds, { ...BASE, resultTesters: TESTERS })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
+      expect(run([row('debateShapePolicy', BASE, { ...BASE, results: false })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
+      expect(run([row('nodeRuntimeVersion', {}, {})])).toEqual(['WATCH_LIST_ABSENT']);
+      // Anything else stays a stop: the start step beside it, another member, a changed member, results true, testers not an object.
+      for (const next of [{ ...BASE, resultTesters: TESTERS, startStep: START_VALUES }, { ...BASE, resultTesters: TESTERS, enabled: false },
+        { ...BASE, results: true }, { ...BASE, resultTesters: 3 }, { ...BASE, resultTesters: TESTERS, answerLength: {} }]) {
+        expect(run([row('debateShapePolicy', BASE, next)]), JSON.stringify(Object.keys(next))).toEqual(['STOP: debateShapePolicy']);
+      }
+      expect(run([row('debateShapePolicy', { ...BASE, resultTesters: TESTERS }, { ...BASE, resultTesters: { ...TESTERS, plus: 1 } })])).toEqual(['STOP: debateShapePolicy']);
+      expect(run([row('debateShapePolicy', BASE, { ...BASE, resultTesters: TESTERS }), row('billingPolicy', { a: 1 }, { a: 2 })]))
+        .toEqual([NOTE, 'STOP: billingPolicy']);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
