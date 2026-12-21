@@ -50,7 +50,8 @@ export const RunTotalsSchema = z.object({
   // digs looked things up. Last and optional: totals counted before it still parse, and a count that cannot tell leaves it out.
   first_searches: total.optional(),
   // How many different AI models made the calls counted, given only when the run counted first is a debate of one company's AIs (its
-  // receipt's `one_company` member), so the line can say how many AIs of that one company took part where `ais` counts companies.
+  // receipt's `one_company` member) and everything counted is that one company's (`ais` 1), so the line can say how many AIs of that
+  // one company took part where `ais` counts companies.
   // Last and optional: absent on every other debate, so their totals are as before.
   models: z.number().int().min(1).max(RUN_TOTALS_LIMITS.aisMax).optional()
 }).strict().refine((totals) => totals.first_searches === undefined || totals.first_searches <= totals.searches, {

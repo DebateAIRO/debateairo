@@ -14,7 +14,7 @@
 // Every question is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";
+import { PostgresAskApplication, buildApi, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis, receiptIsOneCompany } from "@debateai/budget";
 import { PLAN_TIER_ROSTERS, type AskRequest, type Session } from "@debateai/contract";
 import { PostgresStartPathsStore } from "@debateai/db";
@@ -30,6 +30,7 @@ import type { PreviewGateRemaining } from "@debateai/providers";
 import { startContentRunFixture, type ContentRunFixture } from "../support/contentRunFixture.js";
 import { testReleaseKey } from "../support/releaseKey.js";
 import { createTestAskAdmissionPoolFacades } from "../support/testDatabase.js";
+import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "../support/httpSession.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
   finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 4, fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1,
@@ -120,6 +121,20 @@ describe("the one-company door, on the database", () => {
     expect(dispatched).toEqual([]);
   });
 
+  it("(a2) the roster names two companies and the other one's model is missing: 409's code without the sign, one company with it", async () => {
+    const left = Object.freeze([["provider:oca:1", "OneMaker", FIRST]] as const);
+    const { session, principal } = owner();
+    const before = await footprint();
+    await expect(applicationWith(left).submit(ask(), session, principal)).rejects.toMatchObject({ code: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
+    expect(await footprint()).toEqual(before);
+    const accepted = await applicationWith(left).submit(ask({ one_company_notice: true }), session, principal);
+    expect(await receiptOf(accepted.run_ref)).toMatchObject({ panel_size: 1, [ONE_COMPANY_RECEIPT_MEMBER]: true, no_structure_repair: true });
+    // No company at all: today's refusal, the sign or not.
+    for (const extra of [{}, { one_company_notice: true as const }]) {
+      await expect(applicationWith([]).submit(ask(extra), session, principal)).rejects.toMatchObject({ code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+    }
+  });
+
   it("(b) the same ask with the sign: admitted on one company; the receipt is the one valid shape; the run read serves the fact", async () => {
     const { session, principal, ownership } = owner();
     const dispatched: string[] = [];
@@ -185,5 +200,40 @@ describe("the one-company door, on the database", () => {
     const gate: PreviewBudgetGateSettings = Object.freeze({ remaining: { deepinfra: async () => up, anthropic: async () => up }, ...terms,
       askProbeModelIds: [], readUnfinishedRuns: async () => held, termsForVersion: async () => terms });
     await expect(assertPreviewBudgetAdmits(gate, { basis: await receiptOf(severalRun), panel: preview([DS17, GLM]) })).resolves.toBeUndefined();
+  });
+});
+
+// The 409 through the HTTP boundary (buildApi's POST /v1/asks), over the real PostgresAskApplication on the same database: the status and
+// the body the page reads (apps/ui/lib/v4/oneCompany.ts: status 409 and the body's `error` field) and the mock API sends
+// (tools/v4-mock-api/server.ts: `{ error, message }`, both the code).
+describe("the 409 through the HTTP boundary", () => {
+  function identityOfOwner(): TestHttpIdentity {
+    const base = testHttpIdentity("one-company-ask");
+    return Object.freeze({ ...base, authenticated: Object.freeze({ ...base.authenticated, userId: fixture.userId, ownerRef: fixture.ownerRef,
+      session: Object.freeze({ ...base.authenticated.session, asker_id: `owner:${fixture.ownerRef}`, session_id: fixture.authSessionId }) }) });
+  }
+  const MOCK_BODY = { error: "ASK_ONE_COMPANY_NOTICE_REQUIRED", message: "ASK_ONE_COMPANY_NOTICE_REQUIRED" };
+
+  // The accepted ask and the dig are walked by (b) and (e) through `submit` itself: through the route, each reads or writes the database
+  // inside the request on this harness's superuser pool, which the master-key guard (tests/support/master-key-guard.ts) refuses there
+  // (R21_SUPERUSER_POOL_IN_REQUEST). The first ask's refusal reads and writes nothing in the request, so the route is composed for it.
+  it("a first ask, one company and no sign: 409, the mock API's very body, and nothing written", async () => {
+    const identity = identityOfOwner();
+    const api = buildApi({
+      application: applicationWith(ONE_COMPANY),
+      sessions: { ...testSessionApplication([identity]), readSensitiveDataConsent: async () => "given" as const },
+      allowedOrigin: TEST_APP_ORIGIN,
+      questionCheck: { check: async () => ({ outcome: "PASS" as const }) }
+    } as never);
+    try {
+      const before = await footprint();
+      const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload });
+      const refused = await post(ask());
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json()).toEqual(MOCK_BODY);
+      expect(await footprint()).toEqual(before);
+    } finally {
+      await api.close();
+    }
   });
 });

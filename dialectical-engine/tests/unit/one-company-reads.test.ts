@@ -6,10 +6,11 @@
  *  - the dig brief reads a point as the trust rule reads it for one company: an agreed point is still argued, never "Sure".
  * Every value is made up.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Answer } from "@debateai/contract";
 import { runTotalsOf, type RunTotalsRows } from "@debateai/serve";
-import { briefSourceOfAnswer } from "../../apps/api/src/dig-brief-material.js";
+import { briefSourceOfAnswer, ownBriefSourceOf } from "../../apps/api/src/dig-brief-material.js";
 import { oneCompanyPanelOf } from "../../apps/api/src/index.js";
 import { reportMailParams } from "../../apps/api/src/report-mail.js";
 
@@ -48,6 +49,12 @@ describe("the totals of a one-company debate count its models", () => {
     expect(runTotalsOf({ ...rows, oneCompany: false })).toEqual(totals);
   });
 
+  it("a one-company root with a dig of several companies below it: no `models` (`ais` counts more than one company)", () => {
+    const mixed = runTotalsOf({ ...rows, oneCompany: true, tries: [...rows.tries, { actorRef: "preview:mimo-v2-6-pro", maker: "Xiaomi", count: 11 }] });
+    expect(mixed.ais).toBe(2);
+    expect(mixed).not.toHaveProperty("models");
+  });
+
   it("a one-company run with no try yet: no `models` (nothing was counted)", () => {
     expect(runTotalsOf({ ...rows, tries: [], oneCompany: true })).not.toHaveProperty("models");
   });
@@ -62,6 +69,20 @@ describe("the dig brief reads a point by the one-company trust rule", () => {
     reversal_point: "",
     residual_objections: []
   } as unknown as Answer;
+
+  it("the owner's brief reads the fact from the debate's own receipt (the application's read), by the debate's id", async () => {
+    const asked: string[] = [];
+    const reads = (oneCompany: boolean) => ({ readRunOneCompany: async (runId: string) => { asked.push(runId); return oneCompany; } });
+    expect((await ownBriefSourceOf(reads(true), RUN, answer, null)).loosePoints).toEqual([{ id: "n1", text: "An agreed point.", stillArgued: true }]);
+    expect((await ownBriefSourceOf(reads(false), RUN, answer, null)).loosePoints).toEqual([]);
+    expect((await ownBriefSourceOf({}, RUN, answer, null)).loosePoints).toEqual([]);
+    expect(asked).toEqual([RUN, RUN]);
+  });
+
+  it("the dig brief route reads the owner's debate through it, with the debate's own id (source pin)", () => {
+    expect(readFileSync("apps/api/src/index.ts", "utf8"))
+      .toContain("source = await ownBriefSourceOf(options.application, asked.parent_run_id, answer, story?.body ?? null);");
+  });
 
   it("an agreed point is not still argued for several companies, and is for one company", () => {
     expect(briefSourceOfAnswer(answer, null).loosePoints).toEqual([]);

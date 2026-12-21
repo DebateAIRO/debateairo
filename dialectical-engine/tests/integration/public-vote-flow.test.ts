@@ -10,6 +10,7 @@ import { ADMISSION_POLICY_REGISTER_ROW, admissionPolicyFromValue } from "@debate
 import { AdmissionLimiter } from "../../apps/api/src/admission.js";
 import { buildApi, type AskApplication } from "../../apps/api/src/index.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
+import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
 import { TEST_APP_ORIGIN, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "../support/httpSession.js";
 import { httpIdentityFor, loginApiPools, provisionRlsLogins, seedSessionAccount, type ApiTestPools, type RlsTestAccount } from "../support/rls-logins.js";
 import { refreshPublicListing } from "../support/public-listing.js";
@@ -282,5 +283,38 @@ describe("upvotes on public debates, over the API's routes on real PostgreSQL", 
     expect(answered(await put("ben", two.ref))).toEqual({ voted: true, vote_count: 1 });
     now = new Date(now.getTime() + policy.publicVotes.windowMs);
     expect(answered(await put("fay", two.ref))).toEqual({ voted: true, vote_count: 2 });
+  });
+});
+
+// The one-company fact on the public read, on the product's own logins: read from the published run's own receipt in the X10 frame,
+// as main.ts wires it (the application's receipt read on the request pool, whose cross-account target is the system login).
+describe("the public read's one-company fact, on real PostgreSQL", () => {
+  const withFact = () => new PostgresPublicationApplication(new PostgresPublicationRepository(pools.runtime, { hash: () => "sha256:0" } as never),
+    publicationCipher, undefined, undefined, undefined, undefined,
+    { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: (runId) => readRunReceiptOneCompany(pools.runtime, runId) });
+  const markOneCompany = (runId: string) => seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [runId]]]);
+
+  it("a published one-company run: one_company; a published several-company run: none; nothing is ever stored in the copy", async () => {
+    const one = await published();
+    await markOneCompany(one.runId);
+    const several = await published();
+    const reads = withFact();
+    expect(await reads.readPublicDebate(one.ref)).toMatchObject({ public_ref: one.ref, one_company: true });
+    expect(await reads.readPublicDebate(several.ref)).not.toHaveProperty("one_company");
+    // The list's rows are counted from the same read.
+    const listed = await reads.list(100, 0);
+    expect(listed.items.map((item) => item.public_ref)).toEqual(expect.arrayContaining([one.ref, several.ref]));
+    const stored = (await database.pool.query<{ content: unknown }>("SELECT content_ciphertext AS content FROM serve.publication_snapshot WHERE publication_ref = $1", [one.ref])).rows[0]!.content;
+    expect(JSON.stringify(stored)).not.toContain("one_company");
+  });
+
+  it("a run that is not published gives nothing to another account: its page reads as not found, fact and all", async () => {
+    const hidden = await published();
+    await markOneCompany(hidden.runId);
+    await unpublish(hidden);
+    expect(await withFact().readPublicDebate(hidden.ref)).toBeNull();
+    // The receipt read itself is the API's own (its runtime login), as main.ts wires it: only a published page, or the owner's run
+    // read after its owner check, ever asks it, so no route hands a stranger the fact of a run that is not public.
+    expect(await readRunReceiptOneCompany(pools.runtime, hidden.runId)).toBe(true);
   });
 });

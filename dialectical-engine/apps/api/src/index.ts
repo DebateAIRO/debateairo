@@ -60,7 +60,7 @@ import {
 } from "./private-copy.js";
 import type { AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
-import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, type DigBriefSource } from "./dig-brief-material.js";
+import { briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
 import type { ReportForMail } from "./report-mail.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
@@ -5792,8 +5792,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const story = options.stories === undefined ? null
         : await options.stories.readStory({ answerId: answer.answer_id, answerVersion: answer.answer_version, ownership }).catch(() => null);
       // A point is read as the debate's own trust rule reads it: one company's debate never calls a point "Sure" (`trustOfPoint`).
-      const oneCompany = await options.application.readRunOneCompany?.(asked.parent_run_id) ?? false;
-      source = briefSourceOfAnswer(answer, story?.body ?? null, oneCompany);
+      source = await ownBriefSourceOf(options.application, asked.parent_run_id, answer, story?.body ?? null);
       // The debate's language, as the dig's combined question reads it; a run read that fails leaves it to the question's own words.
       const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => null);
       language = run?.argument_language?.name ?? null;

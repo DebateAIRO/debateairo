@@ -166,6 +166,52 @@ describe("admission mints shape receipt v2", () => {
   });
 });
 
+// The live one-company case: the plan's roster names several companies, and the other companies' models failed their probe, so they
+// are missing from the panel and one company is left. Without `&& !oneCompany` on the missing-model refusal, this ask would get
+// today's "busy" refusal even with the sign.
+describe("one company left because the other companies' models are missing from the panel", () => {
+  const LUNA = member("development:codex-cli", "OpenAI", "gpt-5.6-luna");
+  const refusal = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => (error as { code?: string }).code);
+
+  it("Free (two makers on the roster), Anthropic's model missing: 409's code without the sign, a one-company receipt with it", async () => {
+    expect(await refusal(evaluateAskAdmission(settings({ engine: true, panel: [LUNA] }), ASK, null, undefined, "free", MENU_3)))
+      .toBe("ASK_ONE_COMPANY_NOTICE_REQUIRED");
+    const admitted = await evaluateAskAdmission(settings({ engine: true, panel: [LUNA] }), { ...ASK, one_company_notice: true },
+      null, undefined, "free", MENU_3);
+    expect(admitted.discoveredPanel.map((one) => one.model_id)).toEqual(["gpt-5.6-luna"]);
+    expect(admitted.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", panel_size: 1, one_company: true,
+      no_structure_repair: true, shape: { graders: 0, close_call_extra_graders: 0, paths: 3 } });
+  });
+
+  it("premium (three makers), one model missing, two companies left and no rotation: today's refusal, the sign or not", async () => {
+    const premium = { ...ASK, plan_tier: "premium" as const };
+    const two = [member("development:sol", "OpenAI", "gpt-5.6-sol"), member("development:opus", "Anthropic", "claude-opus-5")];
+    for (const ask of [premium, { ...premium, one_company_notice: true as const }]) {
+      expect(await refusal(evaluateAskAdmission(settings({ engine: true, panel: two }), ask, null, undefined, "plus", MENU_3)))
+        .toBe("ASK_PLAN_TIER_MODEL_UNAVAILABLE");
+    }
+  });
+
+  it("premium, two models missing, one company left: 409's code without the sign, one company with it", async () => {
+    const premium = { ...ASK, plan_tier: "premium" as const };
+    const one = [member("development:sol", "OpenAI", "gpt-5.6-sol")];
+    expect(await refusal(evaluateAskAdmission(settings({ engine: true, panel: one }), premium, null, undefined, "plus", MENU_3)))
+      .toBe("ASK_ONE_COMPANY_NOTICE_REQUIRED");
+    const admitted = await evaluateAskAdmission(settings({ engine: true, panel: one }), { ...premium, one_company_notice: true },
+      null, undefined, "plus", MENU_3);
+    expect(admitted.envelopeBasis).toMatchObject({ one_company: true, panel_size: 1 });
+  });
+
+  it("no company at all: today's refusal, the sign or not; and no start step: today's refusal for one company left", async () => {
+    for (const ask of [ASK, { ...ASK, one_company_notice: true as const }]) {
+      expect(await refusal(evaluateAskAdmission(settings({ engine: true, panel: [] }), ask, null, undefined, "free", MENU_3)))
+        .toBe("ASK_PLAN_TIER_MODEL_UNAVAILABLE");
+      expect(await refusal(evaluateAskAdmission(settings({ engine: true, panel: [LUNA] }), ask, null, undefined, "free")))
+        .toBe("ASK_PLAN_TIER_MODEL_UNAVAILABLE");
+    }
+  });
+});
+
 describe("the v2 role split and the strict reader on a paid run that builds its own list", () => {
   const TERMS = Object.freeze({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,
     maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5,

@@ -62,7 +62,8 @@ export type StartStepGate = Readonly<{
  * THE ONE V2 PREDICATE (V4 start step, Task 34): the plan's widths when the start step runs for this ask, else null. It
  * runs only with the switch on for the plan (`debateShapeStartStepOf`, Free capped at 3 paths), no VALID scorecard
  * (receipt v2 pins backup 0, and the picker's admission may seat a runner-up) and a signed-in person.
- * Admission adds the rule's second half: two makers or more on the panel (`askShapesForPanel`); with one, today's receipt.
+ * Admission adds the rule's second half (`askShapesForPanel`): two makers or more on the panel; with one, a one-company path debate
+ * when the person was told so and chose to start (`one_company_notice`), else the ask is refused until they are.
  */
 export function startStepWidthsFor(gate: StartStepGate, plan: DebateShapePlanKey): DebateShapeWidths | null {
   if (gate.policy === null || gate.scorecardInForce || !gate.serverPrincipal) return null;

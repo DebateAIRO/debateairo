@@ -766,7 +766,8 @@ export function previewDebateHarness(input: Readonly<{
           ...(admission.shapeV2 === undefined ? {} : { shapeV2: oneCompanyShape(admission.oneCompany === true, admission.shapeV2)! }),
           ...(admission.oneCompany === true ? { oneCompany: true as const } : {}),
           length, engine }),
-          ...(admission.noStructureRepair === undefined ? {} : { [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true }) },
+          // The door always writes it for one company (the runner never asks the repair model of such a debate).
+          ...(admission.noStructureRepair === undefined && admission.oneCompany !== true ? {} : { [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true }) },
         ...(admission.shape === undefined && admission.shapeV2 === undefined ? {} : {
           argumentLanguageTag: (admission.language ?? { tag: "en" }).tag,
           argumentLanguageName: (admission.language ?? { name: "English" }).name

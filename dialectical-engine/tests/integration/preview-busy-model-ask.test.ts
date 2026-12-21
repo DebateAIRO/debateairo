@@ -32,7 +32,9 @@ import {
   type PreviewGateRemaining,
   type PreviewProviderTestConfig
 } from "@debateai/providers";
-import { computeStructuralCeilingBasis } from "@debateai/register";
+import {
+  computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues
+} from "@debateai/register";
 import { createProviderDiscoveryResolver } from "../../apps/api/src/provider-discovery.js";
 import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -288,6 +290,44 @@ describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () =>
     expect(await refused(evaluateAskAdmission(round.settings, ASK)))
       .toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
     expect(count(round.sent, GLM)).toBe(1);
+  });
+
+  // The one-company door on the live path (the preview's probes, gates and estimate): Free's roster names two companies (GLM and
+  // DeepSeek); GLM's gate refuses its probe, so it is missing and one company is left. With the start step on, the ask is refused
+  // until the person's sign (409's code), and with it admitted on DeepSeek alone, priced on the DeepInfra gate only.
+  it("(vi) the start step on, GLM missing, one company left: ASK_ONE_COMPANY_NOTICE_REQUIRED without the sign, one company with it", async () => {
+    const start = Object.freeze({ paths: 3, pathsSource: "RUN_BUILT" as const });
+    const free = { ...ASK, plan_tier: "free", depth_params: { depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" } } as AskRequest;
+    const shaped = async (sign: boolean) => {
+      const round = await askRound({ glm: ["UNBILLED"], enabled: [DEEPSEEK, HAIKU] });
+      const settings = { ...round.settings, debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
+        resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shapeV2, length, engine, web, oneCompany }) =>
+          computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
+            ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }), engine, ...(web === null ? {} : { web }),
+            ...(oneCompany === true ? { oneCompany } : {}) }) } as RunCreationSettings;
+      return { round, admission: evaluateAskAdmission(settings, sign ? { ...free, one_company_notice: true } : free, null, undefined, "free", start) };
+    };
+    const without = await shaped(false);
+    expect(await refused(without.admission)).toMatchObject({ name: "AskRefusal", code: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
+    expect(count(without.round.sent, GLM)).toBe(1);
+    const signed = await shaped(true);
+    const admitted = await signed.admission;
+    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual([DEEPSEEK]);
+    expect(admitted.roleRotation).toBeUndefined();
+    expect(admitted.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", panel_size: 1, one_company: true, no_structure_repair: true,
+      shape: { graders: 0, close_call_extra_graders: 0 } });
+    noResendWait(signed.round);
+  });
+
+  it("(vi) the start step on, a premium model missing with several companies left and no rotation: today's refusal, the sign or not", async () => {
+    const start = Object.freeze({ paths: 3, pathsSource: "RUN_BUILT" as const });
+    for (const sign of [false, true]) {
+      const round = await askRound({ glm: ["UNBILLED"], rotation: false });
+      const settings = { ...round.settings, debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } } as RunCreationSettings;
+      const ask = (sign ? { ...ASK, one_company_notice: true } : ASK) as AskRequest;
+      expect(await refused(evaluateAskAdmission(settings, ask, null, undefined, "plus", start)))
+        .toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+    }
   });
 
   it("(v) hosted and local are unchanged: every target probed on its own, once, no wait, no busy list, the ask refused", async () => {

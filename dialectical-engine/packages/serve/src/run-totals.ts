@@ -109,8 +109,9 @@ export function runTotalsOf(rows: RunTotalsRows): RunTotals {
     pages: atMost(pages.size, max),
     digs: atMost(Math.max(rows.runIds.length - 1, 0), RUN_TOTALS_LIMITS.digsMax),
     ...(first === undefined ? {} : { first_searches: atMost(first, max) }),
-    // A one-company debate: how many different models made its tries (a try's model is its provider ref's reviewed row, else the ref).
-    ...(rows.oneCompany === true && rows.tries.length > 0 ? {
+    // A one-company debate: how many different models made its tries (a try's model is its provider ref's reviewed row, else the ref),
+    // and only while everything counted is that one company's (`ais` 1): a dig of several companies below it counts other companies.
+    ...(rows.oneCompany === true && makers.size === 1 && rows.tries.length > 0 ? {
       models: atMost(new Set(rows.tries.map((one) => previewModelRowForRef(one.actorRef)?.model ?? one.actorRef)).size, RUN_TOTALS_LIMITS.aisMax) } : {})
   });
 }

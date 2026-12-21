@@ -194,6 +194,15 @@ export function briefSourceOfAnswer(answer: Answer, body: StoryBody | null, oneC
 }
 
 /**
+ * A person's own debate, read with its one-company fact from its own receipt (`readRunOneCompany`; absent or false: several
+ * companies), so a point of a one-company debate is never read as "Sure" in its brief.
+ */
+export async function ownBriefSourceOf(reads: Readonly<{ readRunOneCompany?(runId: string): Promise<boolean> }>, runId: string,
+  answer: Answer, body: StoryBody | null): Promise<DigBriefSource> {
+  return briefSourceOfAnswer(answer, body, await reads.readRunOneCompany?.(runId) ?? false);
+}
+
+/**
  * A public page, as anyone may read it: its paths at their newest text (contributions included), and what each dig changed in them.
  * Under a contribution (`digRef`), the dig's own paths and its own line stand for the main answer there.
  */
