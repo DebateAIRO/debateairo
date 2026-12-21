@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
-  DIG_BRIEF_LIMITS, START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_PATHS_TOO_MANY, START_STEP_LIMITS, pathIdOf, purposeLinesUnsaid,
+  DIG_BRIEF_LIMITS, START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_PATHS_TOO_MANY, START_STEP_LIMITS, WEB_CONTRACT_LIMITS, pathIdOf,
+  purposeLinesUnsaid,
   type AskRequest, type DigBriefCandidatePath, type DigPick, type PurposeLines, type StartMenu, type StartPathAuthor, type StartPathChoice, type StartPathMember,
   type StartPaths
 } from "@debateai/contract";
@@ -531,10 +532,14 @@ export function startHandOverOf(input: Readonly<{ key: StartStepKey | undefined;
  * count as said (the v2 page writes each into the line, `answersSaid`): on the line as checked at Next, only the lines it does not
  * say and the person's own words, one per line; on a line changed on step 2, the whole line with what it does not say, then a blank
  * line and the own words. Without one (an old or broken page, a dig), today's whole-line text, then the own words.
+ * Final review A1: each answer's brief that says more than its answer (`purposeBriefsUnsaid`: the words the result is written to) is
+ * read with the own words, so a brief typed on step 2 is checked as the rest of what the person wrote; a brief equal to its answer
+ * adds nothing, and lines without a brief keep today's text byte for byte.
  */
 export function startQuestionCheckText(input: Readonly<{ questionLine: string; purposeLines: PurposeLines | undefined; ownWords: readonly string[];
   startCheckVerified: boolean; questionEdited: boolean }>): string | null {
-  const { questionLine, purposeLines, ownWords } = input;
+  const { questionLine, purposeLines } = input;
+  const ownWords = [...purposeBriefsUnsaid(questionLine, purposeLines), ...input.ownWords];
   if (input.startCheckVerified && !input.questionEdited) {
     const unsaid = [...purposeLinesUnsaid(questionLine, purposeLines, { answersSaid: true }), ...ownWords];
     return unsaid.length === 0 ? null : unsaid.join("\n");
@@ -544,6 +549,20 @@ export function startQuestionCheckText(input: Readonly<{ questionLine: string; p
   return ownWords.length === 0 ? line : `${line}\n\n${ownWords.join("\n")}`;
 }
 
+/**
+ * Final review A1: the briefs of the ask's answers that say more than their answer, once each, in the answers' order: one equal to its
+ * answer (as the page sends for an answer typed by the person) or already in the question's line is said, and left out.
+ */
+export function purposeBriefsUnsaid(questionLine: string, lines: PurposeLines | null | undefined): readonly string[] {
+  const briefs: string[] = [];
+  for (const answer of lines?.answers ?? []) {
+    const brief = answer.brief?.trim();
+    if (brief === undefined || brief.length === 0 || brief === answer.answer.trim() || questionLine.includes(brief) || briefs.includes(brief)) continue;
+    briefs.push(brief);
+  }
+  return Object.freeze(briefs);
+}
+
 const recordOf = (value: unknown): Readonly<Record<string, unknown>> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Readonly<Record<string, unknown>> : null;
 
@@ -551,6 +570,7 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> | null =>
  * What the person wrote on step 2, read from the body before it is parsed, for the crisis check that comes first: each chosen
  * path's title and question and each own text, at most How wide's 7 paths and 4 members each. A value that is not text, or longer
  * (trimmed) than the contract allows there, is not read: the parse refuses it as malformed, and a long text never holds the loop.
+ * Final review A1: and each answer's brief that is not its answer word for word (at most the answers the contract allows).
  */
 export function startTextsOfBody(body: unknown): readonly string[] {
   const texts: string[] = [];
@@ -559,6 +579,14 @@ export function startTextsOfBody(body: unknown): readonly string[] {
     const text = value.trim();
     if (text.length > 0 && text.length <= max) texts.push(text);
   };
+  const answers = recordOf(recordOf(body)?.purpose_lines)?.answers;
+  if (Array.isArray(answers)) {
+    for (const entry of answers.slice(0, WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax)) {
+      const answer = recordOf(entry);
+      const said = typeof answer?.answer === "string" ? answer.answer.trim() : null;
+      if (typeof answer?.brief === "string" && answer.brief.trim() !== said) take(answer.brief, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
+    }
+  }
   const paths = recordOf(recordOf(body)?.start_paths)?.paths;
   if (!Array.isArray(paths)) return Object.freeze(texts);
   for (const path of paths.slice(0, START_STEP_LIMITS.pathsMax)) {
