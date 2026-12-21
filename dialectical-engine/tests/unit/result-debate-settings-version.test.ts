@@ -11,8 +11,9 @@ import type { DiscoveredPanelMember, StoredAsk } from "@debateai/db";
 import {
   RESULT_TESTERS_START, askBuildsResult, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeReceiptV2Schema,
   debateShapeStartStepStartValues, debateShapeV2OfReceipt, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, policyBuildsResults,
-  resolveDebateShapeV2, type DebateShapePolicy
+  debateShapePolicyRow, parseDebateShapePolicy, resolveDebateShapeV2, withResultPolicy, type DebateShapePolicy
 } from "@debateai/register";
+import { sourceRowsWithResultPolicy } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
 import { normaliseAskForDebateShape } from "../../apps/api/src/debate-shape-ask.js";
 import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
 import { expectedQuestionOf } from "../../apps/api/src/ask-room.js";
@@ -114,6 +115,28 @@ describe("final review B-I1: a result debate only under a settings version that 
     const plain = await admitted(NEW_VERSION, undefined);
     expect(plain.basis.formula_version).toBe(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
     expect(await runnerOf(plain.basis, null)).toBe(false);
+  });
+
+  // Completion round: reading a stored version never supplies the row, but every version this code PUBLISHES carries it (hosted and
+  // local kits alike: kit v3 composes through kit v2's rule), so a version made after the upload builds results with no hand-written row.
+  it("a version published by this code carries the result policy and mints a result receipt; the stored old row mints today's", async () => {
+    expect(withResultPolicy(OLD_VERSION)).toEqual(NEW_VERSION);
+    expect(withResultPolicy(NEW_VERSION)).toBe(NEW_VERSION);
+    const off = { ...OLD_VERSION, enabled: false };
+    expect(withResultPolicy(off)).toBe(off);
+    // As the kit publishes it from a base that holds the stored old row: the row read back from the published version.
+    const storedRow = { ...debateShapePolicyRow(OLD_VERSION, "stored before this release") };
+    const published = sourceRowsWithResultPolicy([], [storedRow]);
+    expect(published).toHaveLength(1);
+    const read = parseDebateShapePolicy(JSON.parse(published[0]!.valueJsonText));
+    expect(policyBuildsResults(read)).toBe(true);
+    const fresh = await admitted(read, THING);
+    expect(fresh.basis.formula_version).toBe("DR-185-shape-v2-result");
+    expect(await runnerOf(fresh.basis, THING)).toBe(true);
+    // The stored old row, read as it is: today's receipt.
+    const stored = await admitted(parseDebateShapePolicy(JSON.parse(storedRow.valueJsonText)), THING);
+    expect(stored.basis.formula_version).toBe(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
+    expect(await runnerOf(stored.basis, THING)).toBe(false);
   });
 
   it("the price shown before Start follows the version: the result's calls only under this release's", () => {

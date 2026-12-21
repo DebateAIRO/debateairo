@@ -3692,6 +3692,61 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
   });
 });
 
+// Final review B-I1 (completion round): the result policy is written by the code into every version it publishes; RESULTPOLICY reads it back.
+describe('the result policy in the upload\'s own settings version: RESULTPOLICY', async () => {
+  const START = '## The result policy in the upload\'s own settings version';
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
+  const section = sectionOf(guide, START);
+  const shape = await import('../../packages/register/src/debate-shape-policy.js');
+  const BASE = shape.debateShapePolicyStartValues();
+  const lines = (() => {
+    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith('# RESULTPOLICY: ')));
+    expect(found).toHaveLength(1);
+    return [...found[0]!.lines];
+  })();
+
+  it('sits right after the step before Start and before the transition; a script of the runbook\'s form', () => {
+    const headings = guide.split('\n').filter(line => line.startsWith('## '));
+    expect(headings.indexOf(START)).toBe(headings.indexOf('## The step before Start, switched on in the upload') + 1);
+    expect(headings.indexOf(TRANSITION)).toBe(headings.indexOf(START) + 1);
+    expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
+    expect(lines.at(-1)).toBe('echo RESULTPOLICY_DONE');
+    for (const line of lines) {
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('RESULTPOLICY');
+      if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
+    }
+    expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status).toBe(0);
+  });
+
+  it('reads the row from the proposal, else the active version\'s; on with the code\'s own values, off without a shape in force, else a stop', () => {
+    const run = (proposalRow: unknown, activeRow: unknown) => {
+      const dir = mkdtempSync(join(tmpdir(), 'guide-resultpolicy-'));
+      try {
+        for (const folder of ['S', 'art', 'capi']) mkdirSync(join(dir, folder));
+        symlinkSync(ROOT, join(dir, 'capi', 'dialectical-engine'));
+        writeFileSync(join(dir, 'S', 'active-before'), '23\n');
+        writeFileSync(join(dir, 'active-row.json'), activeRow === null ? '' : JSON.stringify(activeRow));
+        writeFileSync(join(dir, 'art', 'register-proposal.json'), JSON.stringify({ delta: [{ rowKey: 'nodeRuntimeVersion', oldValueJsonText: '{}', newValueJsonText: '{}' },
+          ...(proposalRow === null ? [] : [{ rowKey: 'debateShapePolicy', oldValueJsonText: JSON.stringify(BASE), newValueJsonText: JSON.stringify(proposalRow) }])] }));
+        const body = lines.slice(2).map(line => line.replaceAll(NODE, process.execPath));
+        const out = spawnSync('bash', ['-c', ['set -euo pipefail', `S='${dir}/S'; ART='${dir}/art'; CAPI='${dir}/capi'`,
+          `psqlq() { cat '${dir}/active-row.json'; }`, ...body].join('\n')], { encoding: 'utf8' });
+        return out.stdout.trim().split('\n');
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    };
+    const withResults = { ...BASE, resultTesters: shape.RESULT_TESTERS_START };
+    expect(run(withResults, null).at(-1)).toBe('RESULTPOLICY_DONE');
+    expect(run(withResults, null).at(-2)).toMatch(/^results: on under the upload's version from DR6 .*from the proposal\)$/);
+    expect(run(null, withResults).at(-2)).toMatch(/^results: on under the upload's version from DR6 .*from the version 23, carried\)$/);
+    expect(run(null, null).at(-2)).toMatch(/^results: off under the upload's version \(no debate shape in force/);
+    expect(run(null, { ...BASE, enabled: false }).at(-1)).toBe('RESULTPOLICY_DONE');
+    expect(run(BASE, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: the upload's debate shape row \(from the proposal\) does not carry this release's result policy/);
+    expect(run(null, BASE).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: /);
+    expect(run({ ...BASE, resultTesters: { ...shape.RESULT_TESTERS_START, plus: 3 } }, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: /);
+  }, 120_000);
+});
+
 describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPCHECK, STEPPROOF, and SB2 and SB3 with the row', async () => {
   const START = '## The step before Start, switched on in the upload';
   const ROOT = resolve(import.meta.dirname, '../..');
@@ -3820,6 +3875,8 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
         return bash(['set -euo pipefail', `ART='${dir}'; SHAPE='${JSON.stringify(shapeRow)}'`, sb3[check]!, 'echo SHAPE_CHECKED']).split('\n');
       };
       expect(delta(BASE, { ...BASE, startStep: START_VALUES })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
+      // Final review B-I1 (completion round): the code publishes the result policy with it (`resultTesters` added); that is no other change.
+      expect(delta(BASE, { ...BASE, startStep: START_VALUES, resultTesters: shape.RESULT_TESTERS_START })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
       // A row written without mapStepBounds reads with the default one: that is no change.
       const { mapStepBounds: _bounds, ...withoutBounds } = BASE as Record<string, unknown>;
       expect(delta(withoutBounds, { ...BASE, startStep: START_VALUES })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);

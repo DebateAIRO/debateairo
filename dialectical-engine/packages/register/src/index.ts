@@ -1415,6 +1415,7 @@ export {
   type DebateShapeWidths,
   // Intent first, part 3a, Task 7: the testers of a result per plan.
   RESULT_TESTERS_START,
+  withResultPolicy,
   askBuildsResult,
   policyBuildsResults,
   resultTestersOf

@@ -93,6 +93,18 @@ export function policyBuildsResults(policy: DebateShapePolicy | null | undefined
 }
 
 /**
+ * Final review B-I1, completion round: THE RESULT POLICY A NEW SETTINGS VERSION IS PUBLISHED WITH. Reading a stored version never
+ * supplies it (`policyBuildsResults`: a stored row without `resultTesters` builds no result), but every settings version this code
+ * publishes carries it: a row in force that names no testers gains the start values (RESULT_TESTERS_START, plan decision 3), so a
+ * version made after the upload builds results without a hand-written member. A row that names its own testers, and a row switched
+ * off (`enabled: false`, no shape in force, so no result debate either way), are returned as they are.
+ */
+export function withResultPolicy(policy: DebateShapePolicy): DebateShapePolicy {
+  if (policyBuildsResults(policy) || debateShapeInForce(policy) === null) return policy;
+  return Object.freeze({ ...policy, resultTesters: RESULT_TESTERS_START });
+}
+
+/**
  * Final review B-I1: THE ONE DEFINITION OF A RESULT DEBATE at its admission, which the ask (apps/api `startOfAsk`), a readmission
  * (`planReadmission`) and the shape (`resolveDebateShapeV2`) all follow, and the runner reads back from the receipt it was minted with:
  * a start-step path debate that is no dig, whose final step-2 lines ask for a thing, under a settings version that builds results.

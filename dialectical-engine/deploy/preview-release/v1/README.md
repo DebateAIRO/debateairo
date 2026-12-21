@@ -5080,6 +5080,53 @@ debate shape off. SV6 back to the version before the upload is not a way either:
 version. The Anthropic gate's four calls at once may stay (they harm nothing), or go back with `README-anthropic.md`'s
 way back.
 
+
+## The result policy in the upload's own settings version
+
+**In plain words.** From this release a debate can build the thing a person asked for (a recipe, a plan): the result.
+It is on only under a settings version whose debate shape row carries the result policy, the member `resultTesters`
+(how many AIs of other companies test the result, per plan). The release's code writes it into every settings
+version it publishes, with its own start values (Free 0, Plus 2, Pro 3, Max 3, Premium 3): nobody types it. So
+SB3's proposal shows `debateShapePolicy` among `changedKeys` with `resultTesters` added, on the first upload with
+this release (and on every later one whose active version still lacks it); A9's watch line names it. A version
+sealed before this release is never changed: under it, results stay off, and every debate is as before. Results
+come on for new asks at DR6, when the upload's own version becomes the active one. The settings check
+(`check-version`) says `RESULTS_OFF_UNDER_THIS_VERSION` on a `DEBATEAI_SETTINGS_WARNING` line for a version with
+no result policy: a note, never a failure.
+
+| When | What | Its check |
+|---|---|---|
+| after SB3, before SB4 | RESULTPOLICY: the upload's version carries this release's own result policy, or has no debate shape in force | `RESULTPOLICY_DONE` |
+
+### RESULTPOLICY. The result policy in the upload's version (after SB3)
+
+It only reads: SB3's proposal, the active version's row, and this release's own start values (printed by the
+release's code, never typed). The site does not change.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# RESULTPOLICY: the upload's own settings version carries this release's result policy (the start values printed by its code), or no debate shape in force. The site does not change.
+NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
+AV=$(cat "$S/active-before")
+[ -s "$ART/register-proposal.json" ] || { echo "RESULTPOLICY_NOT_DONE: no proposal $ART/register-proposal.json (SB3 first)"; exit 1; }
+RV=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { RESULT_TESTERS_START } from "./packages/register/src/debate-shape-policy.ts"; console.log(JSON.stringify(RESULT_TESTERS_START));' 2>/dev/null) || { echo "RESULTPOLICY_NOT_DONE: this release's code did not print the result policy: ask"; exit 1; }
+jq -e 'keys == ["free","max","plus","premium","pro"] and all(.[]; type == "number")' <<<"$RV" > /dev/null || { echo "RESULTPOLICY_NOT_DONE: the values the code printed are not the result policy's: ask"; exit 1; }
+NEW=$(jq -c '[.delta[] | select(.rowKey == "debateShapePolicy")][0].newValueJsonText // empty' "$ART/register-proposal.json")
+if [ -n "$NEW" ]; then ROW=$(jq -r . <<<"$NEW"); FROMWHERE=proposal; else ROW=$(psqlq "SELECT value_json::text FROM register.register_row WHERE register_version = $AV AND row_key = 'debateShapePolicy'"); FROMWHERE="version $AV, carried"; fi
+if [ -z "$ROW" ] || ! jq -e '(has("enabled") | not) or .enabled == true' <<<"$ROW" > /dev/null; then echo "results: off under the upload's version (no debate shape in force; from the $FROMWHERE)"; echo RESULTPOLICY_DONE; exit 0; fi
+[ "$(jq -cS '.resultTesters // empty' <<<"$ROW")" = "$(jq -cS . <<<"$RV")" ] || { echo "RESULTPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) does not carry this release's result policy: ask"; exit 1; }
+echo "results: on under the upload's version from DR6 (testers per plan as the code prints them; from the $FROMWHERE)"
+echo RESULTPOLICY_DONE
+```
+
+What to expect: `results: on under the upload's version from DR6 …`, then `RESULTPOLICY_DONE`. `results: off` is no
+stop (the debate shape itself is off). `RESULTPOLICY_NOT_DONE` changed nothing.
+
+**Its way back.** Results go off again only with a new settings version whose debate shape row has no `resultTesters`,
+which this release's code never publishes: ask. A way back to the release before needs nothing here (its settings
+version has no result policy, and the result's extras sit where it never reads).
+
 ## Transition release T (one last drained upload)
 
 **In plain words.** R19 has no fences: a restarted R19 runner would pick up a newer release's debates and could mark
@@ -6671,7 +6718,7 @@ OUT=$(nat "$ART/register-proposal.json"); echo "nat: $OUT"
 # The proposal is made from the database's own rows. Member by member, the numbers it changes there must be exactly
 # the inputs NEWNUM names: no more (the plan's numbers were not the database's) and no fewer (a change did not take).
 jq -e --argjson n "$NAMED" 'def pair(k): ([.delta[] | select(.rowKey == k)][0]) as $d | if $d == null then null else [($d.oldValueJsonText // "null" | fromjson), ($d.newValueJsonText | fromjson)] end; def moved(k; f): pair(k) as $v | ($v != null and (($v[0] | f) != ($v[1] | f))); {perRunCeilingMicros: moved("costEnvelopePolicy"; .per_run_ceiling_micros?), dailyCeilingMicros: moved("costEnvelopePolicy"; .daily_ceiling_micros?), askRoomReads: moved("admissionPolicy"; .ask_room_reads?), billingPlans: moved("billingPlans"; .), abuseLimits: moved("abuseLimits"; .), teamFunding: ([.delta[] | select(.reason == "owner-team-funding-input" and (.rowKey | IN("productRolePolicy", "staffAccessPolicy", "internalAllowancePolicy")))] | length > 0)} | [to_entries[] | select(.value) | .key] | sort == ($n | sort)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the numbers the proposal changes are not exactly the inputs NEWNUM names ($NAMED): the live plan's numbers are not the database's, or a named change did not take: ask (SB3b sets this plan aside)"; exit 1; }
-if [ -n "$SHAPE" ]; then jq -e --argjson s "$(jq -c .startStep <<<"$SHAPE")" '[.delta[] | select(.rowKey == "debateShapePolicy")] | length == 1 and (.[0] | (.oldValueJsonText | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($n | del(.startStep) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == $o and $n.startStep == $s)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the debate shape row changes more than the start step: ask (SB3b sets this plan aside)"; exit 1; }; echo "debate shape: only the start step added"; fi
+if [ -n "$SHAPE" ]; then jq -e --argjson s "$(jq -c .startStep <<<"$SHAPE")" '[.delta[] | select(.rowKey == "debateShapePolicy")] | length == 1 and (.[0] | (.oldValueJsonText | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($n | del(.startStep) | del(.resultTesters) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == ($o | del(.resultTesters)) and $n.startStep == $s)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the debate shape row changes more than the start step: ask (SB3b sets this plan aside)"; exit 1; }; echo "debate shape: only the start step added"; fi
 # Every changed row of A9's watch list, in words: member names and counts only, never a value.
 jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | .delta[] | select(.rowKey as $k | $w | index($k)) | (.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText // "null" | fromjson) as $n | "watched row \(.rowKey) (\(.change)): " + (if ($o | type) == "object" and ($n | type) == "object" then "members added [" + ((($n | keys) - ($o | keys)) | join(",")) + "], removed [" + ((($o | keys) - ($n | keys)) | join(",")) + "], changed [" + ([$o | keys[] | select(. as $k | ($n | has($k)) and $n[$k] != $o[$k])] | map(. as $k | if ($o[$k] | type) == "array" and ($n[$k] | type) == "array" then "\($k): +\(($n[$k] - $o[$k]) | length) -\(($o[$k] - $n[$k]) | length)" else $k end) | join(", ")) + "]" else "the whole value" end)' "$ART/register-proposal.json" || { echo "SB3_NOT_DONE: the watched rows could not be read from the proposal: ask (SB3b sets this plan aside)"; exit 1; }
 sha256sum "$ART/native-plan-plan.json" "$ART/register-proposal.json" > "$S/plan-proposal.sha256"

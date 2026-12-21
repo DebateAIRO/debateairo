@@ -53,7 +53,7 @@ import {
   PASSWORD_RESET_POLICY_REGISTER_ROW, BACKUP_EMAIL_POLICY_REGISTER_ROW, MFA_RECOVERY_POLICY_REGISTER_ROW,
   answerRoleRotationPolicyRow, callConcurrencyPolicyRow, callConcurrencyPolicyFromValue, CALL_CONCURRENCY_POLICY_ROW_KEY,
   PANEL_SCORING_POLICY_ROW_KEY, panelScoringPolicyFromValue, panelScoringPolicyRow, type PanelScoringMode,
-  DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyRow, debateShapePolicyStartValues, parseDebateShapePolicy, debateShapeInForce, type DebateShapePolicy,
+  DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyRow, debateShapePolicyStartValues, parseDebateShapePolicy, debateShapeInForce, withResultPolicy, type DebateShapePolicy,
   QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyRow, parseQuestionLanguagePolicy, type QuestionLanguagePolicy,
   LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, parseLengthGuidancePolicy, type LengthGuidancePolicy,
   ENGINE_CONTRACT_HASH_ROW_KEY, parseEngineContractHash, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow,
@@ -251,7 +251,8 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
   // Debate shape (P2b Task 6): 'off' = the START VALUES with enabled false (this function never sees the base), so the
   // row stays present, disabled (the preview's rollback): the API asks today's shape, the runner still finishes the
   // debates admitted with it, and the base-row-dropped refusal is never hit.
-  const shapeRows=debateShape===null?[]:[debateShapePolicyRow(debateShape==='off'?{...debateShapePolicyStartValues(),enabled:false}:debateShape,'docs/superpowers/specs/2026-10-12-debate-shape-design.md; owner 2026-10-12')];
+  // Final review B-I1 (completion round): a policy the operator gives is published with the result policy (`withResultPolicy`).
+  const shapeRows=debateShape===null?[]:[debateShapePolicyRow(debateShape==='off'?{...debateShapePolicyStartValues(),enabled:false}:withResultPolicy(debateShape),'docs/superpowers/specs/2026-10-12-debate-shape-design.md; owner 2026-10-12')];
   // Question language (P2L Task 12): the register's own parser refuses a malformed policy here, before any row is built.
   const languageRows=questionLanguage===null?[]:[questionLanguagePolicyRow(questionLanguage,'question-language spec 2026-10-13 (owner rulings L1-L8); owner 2026-10-13')];
   // Length guidance (LG-C): the register's own parser refuses a malformed policy here, before any row is built.
@@ -384,8 +385,22 @@ export function assertPreviewEngineBootRows(rows:readonly RegisterPublicationRow
     codeEngineContractHash:engineContractHash()});
 }
 
+/**
+ * Final review B-I1 (completion round): EVERY SETTINGS VERSION THIS CODE PUBLISHES CARRIES THE RESULT POLICY. When the source builds no
+ * debate shape row, the base's is carried; a carried row in force that names no result testers is published instead with the start
+ * values (`withResultPolicy`), as a source row, so the owner sees it in the delta (`debateShapePolicy` changed: `resultTesters` added).
+ * Every other case returns the source rows as they are. Reading a stored version never adds it (the register's `policyBuildsResults`).
+ */
+export function sourceRowsWithResultPolicy(sourceRows:readonly RegisterPublicationRow[],baseRows:readonly RegisterPublicationRow[]):readonly RegisterPublicationRow[] {
+  if(sourceRows.some(row=>row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY))return sourceRows;
+  const carried=baseRows.find(row=>row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY);
+  if(carried===undefined)return sourceRows;
+  const policy=parseDebateShapePolicy(JSON.parse(carried.valueJsonText));
+  const published=withResultPolicy(policy);
+  return published===policy?sourceRows:[...sourceRows,debateShapePolicyRow(published,carried.sourceRef)];
+}
 export function composePreviewSnapshotV2(input:Readonly<{sourceRows:readonly RegisterPublicationRow[];baseRows:readonly RegisterPublicationRow[];baseRegisterVersion:string;baseSnapshotSha256:string}>) {
-  const source=canonicalRows(input.sourceRows),base=canonicalRows(input.baseRows);
+  const source=canonicalRows(sourceRowsWithResultPolicy(input.sourceRows,input.baseRows)),base=canonicalRows(input.baseRows);
   const baseRegisterVersion=parseRegisterVersionText(input.baseRegisterVersion);
   if(computeRegisterSnapshotSha256(base)!==input.baseSnapshotSha256)fail('base-snapshot');
   const sourceMap=new Map(source.map(row=>[row.rowKey,row])),baseMap=new Map(base.map(row=>[row.rowKey,row]));
