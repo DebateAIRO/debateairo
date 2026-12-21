@@ -10,7 +10,9 @@ import type {
 import { isSingleDeliverableRecipient, type TemplatedMailChannel } from "./mail-channel.js";
 import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
 import { gatedInterval, type ReleaseGate } from "./release-loops.js";
-import { failedRunReopenable, RUN_SETUP_FAULTS, runSetupKindOf, stopIsOurs, stopIsSetAside, stopToldToSupport, type RunContinueFacts } from "./run-continue.js";
+import {
+  failedRunReopenable, RUN_SETUP_FAULTS, runSetupKindOf, setAsideMoves, stopIsOurs, stopIsSetAside, stopToldToSupport, type RunContinueFacts
+} from "./run-continue.js";
 
 /**
  * FAILED DEBATES AND DIGS, AND REOPEN (migration 0257). The person's own Continue stays as it is (two tries, ./run-continue.ts). After that,
@@ -50,7 +52,8 @@ export function continueFactsOf(facts: FailedRunFacts): RunContinueFacts {
 export function reopenRefusalOf(facts: FailedRunFacts, moves: boolean): FailedTaskItem["why"] {
   if (facts.erased) return "GONE";
   if (facts.account !== "ACTIVE") return "ACCOUNT";
-  if (!stopIsOurs(facts.terminal_reason) && !(moves && stopIsSetAside(facts.terminal_reason))) return "NOT_OURS";
+  // A set-aside that is never continued (one company left at the first pickup) is never reopened either, wherever it would move.
+  if (!stopIsOurs(facts.terminal_reason) && !setAsideMoves(facts.terminal_reason, moves)) return "NOT_OURS";
   if (!facts.content_live) return "GONE";
   return failedRunReopenable(continueFactsOf(facts), moves) ? null : "NOT_CONTINUABLE";
 }

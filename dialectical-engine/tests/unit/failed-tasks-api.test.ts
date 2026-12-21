@@ -136,6 +136,28 @@ describe("Reopen: one press", () => {
     expect(reopen).toHaveBeenCalledWith(expect.objectContaining({ destination: { releaseKey: "r49-abcdefabcdef", registerVersion: 48 } }));
   });
 
+  it("one company left at the first pickup: never reopened, not even where the hand-over would move it to a newer release", async () => {
+    for (const reason of ["RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP"]) {
+      const { reopen, destinationOf, ports } = reopenPorts(facts({ terminal_reason: reason, failed_continues: 2 }));
+      destinationOf.mockResolvedValue({ releaseKey: "r49-abcdefabcdef", registerVersion: 48 });
+      const alert = vi.fn(async () => ({ alert: true }));
+      expect(await reopenFailedTask(pressInput(alert), ports), reason).toEqual({ outcome: "NOT_CONTINUABLE", why: "NOT_OURS", room_expected_at: null });
+      expect(reopen, reason).not.toHaveBeenCalled();
+      expect(alert, reason).not.toHaveBeenCalled();
+      // The list offers no Reopen for it either.
+      expect(failedTaskStateOf(listed({ terminal_reason: reason, failed_continues: 2 }), true), reason)
+        .toEqual({ state: "NOT_OURS", why: "NOT_OURS", mayReopen: false });
+    }
+    // A press already waiting for room under such a reason is dropped, never re-opened.
+    const take = vi.fn(async () => ({ outcome: "REOPENED" as const, why: null }));
+    const drop = vi.fn(async () => "DROPPED" as const);
+    await drainWaitingReopens({ repository: { readWaiting: async () => [{ run_id: RUN, press_no: 1,
+      facts: facts({ terminal_reason: "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", failed_continues: 2 }) }], take, drop },
+    handover: { destinationOf: async () => ({ releaseKey: "r49-abcdefabcdef", registerVersion: 48 }), resumeInRelease: async () => "RECORDED" as const } });
+    expect(take).not.toHaveBeenCalled();
+    expect(drop).toHaveBeenCalledWith(RUN, 1);
+  });
+
   it("the site's day full: refused; its person's month full: it waits, with the day it is expected back", async () => {
     const day = reopenPorts(facts(), undefined, { siteDayHasRoom: async () => false });
     expect(await reopenFailedTask(pressInput(), day.ports)).toEqual({ outcome: "DAY_LIMIT", why: null, room_expected_at: null });

@@ -100,8 +100,12 @@ export type StoredDigPick = Readonly<{ kind: DigPickKind; place: string; author:
  */
 export type WrittenReport = Readonly<{ version: number; writtenAt: string; covered?: Readonly<{ recordedAt: string }> | null }>;
 
-/** W4-8: one debate's points as the trust rule reads them, by node id in lower case, and whether it ran on Free. */
-export type DebatePoints = Readonly<{ points: ReadonlyMap<string, TrustRulePoint>; free: boolean }>;
+/**
+ * W4-8: one debate's points as the trust rule reads them, by node id in lower case, whether it ran on Free, and whether its receipt
+ * says it ran on the AIs of one company (no point is then ever "Sure"; absent: several companies). The serve read that builds these
+ * (index.ts `trustSourcesOf`) does not set it yet: that file's text is the serve seal, so setting it there is a new settings version.
+ */
+export type DebatePoints = Readonly<{ points: ReadonlyMap<string, TrustRulePoint>; free: boolean; oneCompany?: boolean }>;
 
 /** W4-8: a story path's own points: its position (the node a FELL fate is about) and every node the story names on it. */
 export type StoryPathPoints = Readonly<{ positionRef: string; nodeRefs: readonly string[] }>;
@@ -252,14 +256,14 @@ export function rewriteTrustOf(input: Readonly<{
   if (own === null || parent === null) return null;
   const counted = new Set<string>();
   const trust: RewritePointTrust[] = [];
-  const count = (nodeId: string, point: TrustRulePoint, free: boolean, fell: boolean) => {
+  const count = (nodeId: string, point: TrustRulePoint, debate: DebatePoints, fell: boolean) => {
     counted.add(lower(nodeId));
-    trust.push({ node_id: nodeId, word: trustOfPoint(point, { free, fell }).trust });
+    trust.push({ node_id: nodeId, word: trustOfPoint(point, { free: debate.free, fell, oneCompany: debate.oneCompany === true }).trust });
   };
   for (const nodeId of own.nodeRefs) {
     const point = parent.points.get(lower(nodeId));
     if (point === undefined || counted.has(lower(nodeId))) continue;
-    count(nodeId, point, parent.free, input.fate === "FELL" && lower(nodeId) === lower(own.positionRef));
+    count(nodeId, point, parent, input.fate === "FELL" && lower(nodeId) === lower(own.positionRef));
   }
   const digNamed = input.restsOn.filter((nodeId) => !counted.has(lower(nodeId)) && !parent.points.has(lower(nodeId)));
   if (digNamed.length === 0) return trust;
@@ -268,7 +272,7 @@ export function rewriteTrustOf(input: Readonly<{
   for (const nodeId of digNamed) {
     const point = dig.points.get(lower(nodeId));
     if (point === undefined || counted.has(lower(nodeId))) continue;
-    count(nodeId, point, dig.free, false);
+    count(nodeId, point, dig, false);
   }
   return trust;
 }

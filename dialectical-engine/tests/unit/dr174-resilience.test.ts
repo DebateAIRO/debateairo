@@ -63,7 +63,7 @@ describe("RESIL-01 / DR-174 lifecycle mutation ledger", () => {
     // with the replies' and cross-exchanges' (`chains`).
     expect(source).toMatch(/const rootCallSiteKey = \(rootIndex: number\): string =>\s*rootIndex === 1 \? "JUDGE:root:secondary" : `JUDGE:root:\$\{String\(rootIndex\)\}`;/);
     expect(source).toMatch(/const ROOT_SAVE: Omit<SaveInput, "authorIndex"> = Object\.freeze\(\{\s*parentNodeId: null,/);
-    expect(source).toMatch(/const input: AuthorPositionInput = \{[\s\S]*?callSiteKey: rootCallSiteKey\(rootIndex\),[\s\S]*?\.\.\.ROOT_SAVE,[\s\S]*?authoredRoot = await authorAndPanel\(input, \(statement, maker\) => \{\s*answeredMakers\[rootIndex\] = maker;\s*statements\[rootIndex\]!\.resolve\(statement\);\s*\}\);/);
+    expect(source).toMatch(/const input: AuthorPositionInput = \{[\s\S]*?callSiteKey: rootCallSiteKey\(rootIndex\),[\s\S]*?\.\.\.ROOT_SAVE,[\s\S]*?authoredRoot = await authorAndPanel\(input, \(statement, maker, providerRef\) => \{\s*answeredMakers\[rootIndex\] = maker;\s*answeredRefs\[rootIndex\] = providerRef;\s*statements\[rootIndex\]!\.resolve\(statement\);\s*\}\);/);
     // Debate shape (plan Task 13): one chain per ROOT — the shape's P, or today's one per maker (`rootCount`).
     expect(source).toMatch(/for \(let rootIndex = 1; rootIndex < rootCount; rootIndex \+= 1\) \{\s*chains\.push\(runChain\(\(stage\) => rootChain\(rootIndex, stage\)/);
     expect(source).toMatch(/const childAttempt = await cooldownAttempt\(\{[\s\S]*?failureScope: input\.parentNodeId === null \? "MAKER_POSITION" : "EXPANSION"/);

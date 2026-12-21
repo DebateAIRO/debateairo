@@ -29,7 +29,7 @@ describe("R2b: the comparing judges in the run body", () => {
       // V4 start step, Task 54: a path debate's label is its main trust word's (it has no comparing judge); every other run has
       // its judges'. Neither is a code defect, refused typed: the sealed ladder never labels a new debate.
       "if (pathOutcomes === null && comparingJudges === null) {\n      throw new TypedDomainError(\"VERDICT_LABEL_BASIS_UNRESOLVED\",",
-      "const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust)\n      : verdictDerivationOfJudges(comparingJudges!.verdict);"
+      "const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust, oneCompany)\n      : verdictDerivationOfJudges(comparingJudges!.verdict);"
     ].map((anchor) => [anchor, source.indexOf(anchor)] as const);
     for (const [anchor, index] of anchors) expect([anchor, index >= 0]).toEqual([anchor, true]);
     const indices = anchors.map(([, index]) => index);

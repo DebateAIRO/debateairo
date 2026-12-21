@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { ProviderGateway } from "@debateai/providers";
 import { pickBackupChecker } from "@debateai/story";
 import {
-  backupCandidatesOfRun, configuredStepRoles, runSeatedModelsOf, seatedBackupCandidates
+  backupCandidatesOfRun, configuredStepRoles, runSeatedModelsOf, seatedBackupCandidates, finalStepSeatsOf
 } from "../../apps/runner/src/final-step-backups.js";
 import { createRunSettingsVersions, type RunnerVersionSettings } from "../../apps/runner/src/run-settings.js";
 
@@ -155,5 +155,40 @@ describe("the runner hands every composition with final steps its runs' seated m
     for (const opening of ["const pathRewrite = composePathRewrite({", "const investigationClose = composeInvestigationClose({"]) {
       expect(callOf(practice, opening), opening).toContain("seatedModelsOf: runSeatedModels");
     }
+  });
+});
+
+/**
+ * A final step of a run admitted on the AIs of one company (a report, a dig's rewrite, a climb's level, a main-answer update) keeps to
+ * that company: the run's panel members this runner holds, its writer and its checker as its own answers had them, those members as
+ * backup writers and no backup checker. Any other run: the named writer and checker and today's backups.
+ */
+describe("finalStepSeatsOf: one company's run keeps to its company", () => {
+  const gateway = (): ProviderGateway => ({ call: async () => { throw new Error("unused"); } });
+  const member = (providerRef: string, maker: string) => Object.freeze({ provider: gateway(), providerRef, maker });
+  const members = [member("ref-haiku", "Anthropic"), member("ref-glm", "Z.AI"), member("ref-ds", "DeepSeek"), member("ref-ds-older", "DeepSeek")];
+  const targets = [{ providerRef: "ref-haiku", model: "claude-haiku-5-5" }, { providerRef: "ref-glm", model: "zai-org/GLM-5.3-Flash" },
+    { providerRef: "ref-ds", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017" }, { providerRef: "ref-ds-older", model: "deepseek-ai/DeepSeek-V4.1-Flash" }];
+  const panel = [{ provider_ref: "ref-ds", model_id: "deepseek-ai/DeepSeek-V4.1-Flash-1017" }, { provider_ref: "ref-ds-older", model_id: "deepseek-ai/DeepSeek-V4.1-Flash" }];
+  const poolOf = (basis: unknown) => ({ query: async () => ({ rows: [{ basis, panel }] }) }) as never;
+
+  it("one company: its two models write and check, both are its backup writers, with no backup checker; several: as before", async () => {
+    const one = await finalStepSeatsOf(configuredStepRoles({ members, targets, pool: poolOf({ one_company: true }) }), "run-1", false, "ref-haiku", "ref-glm");
+    expect([one.writer?.providerRef, one.checker?.providerRef]).toEqual(["ref-ds", "ref-ds-older"]);
+    expect(one.backupCandidates.map((candidate) => candidate.providerRef)).toEqual(["ref-ds", "ref-ds-older"]);
+    expect(one.oneCompany).toEqual({ backupSameCompany: true, checkerBackups: { candidates: [] } });
+    const several = await finalStepSeatsOf(configuredStepRoles({ members, targets, pool: poolOf({}) }), "run-2", false, "ref-haiku", "ref-glm");
+    expect([several.writer?.providerRef, several.checker?.providerRef]).toEqual(["ref-haiku", "ref-glm"]);
+    expect(several.backupCandidates.map((candidate) => candidate.providerRef)).toEqual(["ref-haiku", "ref-glm", "ref-ds", "ref-ds-older"]);
+    expect(several.oneCompany).toEqual({});
+    // No pool (a composition that reads no run): today's roles for every run.
+    const none = await finalStepSeatsOf(configuredStepRoles({ members, targets }), "run-3", false, "ref-haiku", "ref-glm");
+    expect(none.writer?.providerRef).toBe("ref-haiku");
+  });
+
+  it("one company none of whose members this runner holds: no writer and no checker (the step's own role unavailable)", async () => {
+    const seats = await finalStepSeatsOf(configuredStepRoles({ members: members.slice(0, 2), targets, pool: poolOf({ one_company: true }) }),
+      "run-4", false, "ref-haiku", "ref-glm");
+    expect([seats.writer, seats.checker, seats.backupCandidates]).toEqual([null, null, []]);
   });
 });

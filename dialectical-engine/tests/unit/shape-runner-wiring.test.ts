@@ -28,7 +28,8 @@ describe("the writer rule bars the avoided maker for every member and every move
 
   it("is wired: the leg passes it, the seat plan reads it for main and backup, and a cheaper-maker move honours it", () => {
     const leg = slice("const argueLeg = async (", "const legChain = (");
-    expect(leg).toContain("const makerBar = shapeLeg === null ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);");
+    // A one-company debate bars no maker (every AI that may answer is the company's); every other shaped leg bars its parent's.
+    expect(leg).toContain("const makerBar = shapeLeg === null || oneCompany ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);");
     expect(leg).toContain("...(makerBar === undefined ? {} : { makerBar }),");
     const author = slice("const authorAndPanel = async (", "const childReduced = reduceAssessment({");
     expect(author).toContain("input.seat.role === \"POSITION\" ? positionSeatRule(input.seat, input.makerBar) : input.makerBar");

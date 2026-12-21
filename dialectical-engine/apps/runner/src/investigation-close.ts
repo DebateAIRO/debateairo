@@ -20,7 +20,7 @@ import { engineContractHash } from "./engine-contracts.js";
 import { investigationReportGuard, wordsWithSourceNumbers, type Dossier, type DossierInput } from "./investigation-dossier.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
-import { backupCandidatesOfRun } from "./final-step-backups.js";
+import { finalStepSeatsOf } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { trySubjectOf } from "./dig-retry.js";
 import { lateReportStepOf, lateWorkRepeatEnds, lateWorkRetriable, type LateReportPorts } from "./late-work.js";
@@ -461,8 +461,10 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   }
   const dossier = built;
   const done: Built = Object.freeze({ dossier, failureCode: null });
-  const writer = settings.roles.resolveProvider?.(settings.writerRoleRef) ?? null;
-  const checker = settings.roles.resolveProvider?.(settings.checkerRoleRef) ?? null;
+  // A debate run on the AIs of one company (its root's receipt) is reported within that company: its own writer and checker, backup
+  // writers of the company, no backup checker. Any other root: the configured writer and checker, as before.
+  const seats = await finalStepSeatsOf(settings.roles, root, payer.free, settings.writerRoleRef, settings.checkerRoleRef);
+  const { writer, checker } = seats;
   if (writer === null || checker === null) return { record: failedRecord(closing, reportId, "INVESTIGATION_REPORT_ROLE_UNAVAILABLE", done, 0, null), payer };
   // Each try of a late version asks under a subject of its own (`<subject>:try-<n>`, so its call allowance is its own) and replays
   // every call an earlier try was answered. A first closing, or one run again after a runner stopped, asks under its own subject, as before.
@@ -514,7 +516,7 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     // V4 start step, Task 50c: the root's stated goal; the answer's writer and check are the goal versions, the story as before.
     goalStated: read.goalStated === true,
     // A backup is one of the AIs the run's own settings seat on its plan side; every configured member's company is still known.
-    writer, checker, backupCandidates: backupCandidatesOfRun(settings.roles, root, payer.free), backupMakers: settings.roles.backupMakers,
+    writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
     material: dossier.material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(seed),
     answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_ANSWER_PROSE),
     storyLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_STORY_PROSE),

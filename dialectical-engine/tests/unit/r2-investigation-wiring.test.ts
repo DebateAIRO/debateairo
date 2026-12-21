@@ -125,7 +125,8 @@ describe("engine 2: the investigation step's place in the runner", () => {
 describe("engine 2: which debates run the investigation step", () => {
   it("every debate with two or more makers reads its facts and investigates (a path debate reads its paths' findings)", async () => {
     const source = await readFile(RUNNER, "utf8");
-    const gate = "    if (effectiveMakerCount > 1) {\n      const investigationFacts = engineNodeFactsOf({";
+    // Another company left to look a point up (never a one-company debate, nor one left with one company's members).
+    const gate = "    if (!noOtherCompany) {\n      const investigationFacts = engineNodeFactsOf({";
     expect(source.split(gate)).toHaveLength(2);
     const step = source.indexOf(gate);
     expect(source.indexOf("engineInvestigation = await investigateCannotAssessPoints(engine, investigationFacts, snapshot);", step))
@@ -134,7 +135,8 @@ describe("engine 2: which debates run the investigation step", () => {
 
   it("each path's chain investigates its own points, on every debate with two or more makers, once its root is saved", async () => {
     const source = await readFile(RUNNER, "utf8");
-    const chain = "        investigate: async () => {\n          if (effectiveMakerCount <= 1 || rootIndex < 0) return;\n"
+    const chain = "        investigate: async () => {\n          // No point is looked up by its own company: with no other company left, no investigation.\n"
+      + "          if (noOtherCompany || rootIndex < 0) return;\n"
       + "          const root = await savedNodes[rootIndex]!.promise;";
     expect(source.split(chain)).toHaveLength(2);
   });
