@@ -10250,7 +10250,9 @@ export class WalkingSkeletonRunner {
           await scrutinyChosen.promise;
           await Promise.all(pathScrutinyPositionsOf(rootIndex).map((position) => nodeRecorder.at(position)));
         }
-        pathMarks.step(pathId, "CHECKING");
+        // A one-company debate checks no point (no company checks its own AI's work): its path keeps its earlier step mark until
+        // its answer so far is ready.
+        if (!oneCompany) pathMarks.step(pathId, "CHECKING");
         return true;
       })();
       pathsArgued.set(pathId, argued);
