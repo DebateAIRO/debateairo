@@ -68,7 +68,7 @@ Kulħadd jista’ jaqra dibattitu li jkun ġie ppubblikat. Il-qari ma jirrikjedi
 
 ## 5. X’tagħmel Dialectical Engine, u x’mhijiex
 
-Int tissottometti mistoqsija jew pretensjoni. Dialectical Engine tibgħatha lil diversi mudelli tal-IA ta’ partijiet terzi, li jibnu graff tal-argumenti madwarha: pretensjonijiet, kontropretensjonijiet, kritiki, referenzi għall-evidenza, punteġġi, u verdett b’medda ta’ kunfidenza. Tista’ tikkontesta pretensjonijiet individwali, titlob li punt jiġi investigat aktar, u tiddeċiedi jekk tippubblikax ir-riżultat.
+Int tissottometti mistoqsija jew pretensjoni. Dialectical Engine tibgħatha lil mudelli tal-IA ta’ partijiet terzi (normalment diversi, minn kumpaniji differenti), li jibnu graff tal-argumenti madwarha: pretensjonijiet, kontropretensjonijiet, kritiki, referenzi għall-evidenza, punteġġi, u verdett b’medda ta’ kunfidenza. Tista’ tikkontesta pretensjonijiet individwali, titlob li punt jiġi investigat aktar, u tiddeċiedi jekk tippubblikax ir-riżultat.
 
 **Kollox f’dibattitu jiġi ġġenerat mill-IA.** L-argumenti, il-kritiki, ir-referenzi għall-evidenza, il-punteġġi, il-verdettijiet u t-tweġibiet tal-assistent tal-appoġġ huma ġġenerati mill-magni. Jistgħu jkunu żbaljati, mhux kompluti, skaduti, jew żbaljati b’ċertezza, u jistgħu jirriflettu preġudizzji fil-mudelli. Ebda persuna ma tirrieżaminahom qabel ma jintwerewlek, u ebda persuna ma tirrieżaminahom qabel ma jiġu ppubblikati ħlief jekk il-verifika tagħna timmarka dibattitu u int titlob l-approvazzjoni tagħna (taqsima 9); ebda persuna msemmija ma għandha r-responsabbiltà editorjali għalihom. Il-kontenut iġġenerat jiġi mmarkat bħala ġġenerat mill-IA fil-prodott, fuq il-paġni ppubblikati, u fl-esportazzjonijiet.
 

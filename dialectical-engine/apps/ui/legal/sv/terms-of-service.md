@@ -68,7 +68,7 @@ Vem som helst får läsa en debatt som har publicerats. Det krävs inget konto f
 
 ## 5. Vad Dialectical Engine gör och inte gör
 
-Du skickar in en fråga eller ett påstående. Dialectical Engine skickar det till flera AI-modeller från tredje part, vilka bygger en argumentgraf kring det: påståenden, motpåståenden, kritik, hänvisningar till belägg, poäng och ett utslag med en konfidensnivå. Du kan ifrågasätta enskilda påståenden, be att en punkt undersöks närmare och besluta om resultatet ska publiceras.
+Du skickar in en fråga eller ett påstående. Dialectical Engine skickar det till AI-modeller från tredje part (oftast flera, från olika företag), vilka bygger en argumentgraf kring det: påståenden, motpåståenden, kritik, hänvisningar till belägg, poäng och ett utslag med en konfidensnivå. Du kan ifrågasätta enskilda påståenden, be att en punkt undersöks närmare och besluta om resultatet ska publiceras.
 
 **Allt i en debatt genereras av AI.** Argumenten, kritiken, hänvisningarna till belägg, poängen, utslagen och supportassistentens svar är maskingenererade. De kan vara felaktiga, ofullständiga eller inaktuella, också när de framförs med stor säkerhet, och de kan återspegla snedvridningar i modellerna. Ingen person granskar dem innan de visas för dig, och ingen person granskar dem innan de publiceras, om inte vår kontroll markerar en debatt och du ber om vårt godkännande (avsnitt 9); ingen namngiven person har redaktionellt ansvar för dem. Genererat innehåll märks som AI-genererat i produkten, på publicerade sidor och i exporter.
 

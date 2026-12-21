@@ -68,7 +68,7 @@ Avaldatud väitlust võib lugeda igaüks. Lugemiseks ei ole kontot vaja, kuid se
 
 ## 5. Mida Dialectical Engine teeb ja mida see ei ole
 
-Esitate küsimuse või väite. Dialectical Engine saadab selle mitmele kolmanda isiku tehisintellektimudelile, mis koostavad selle ümber argumendigraafi: väited, vastuväited, kriitika, tõendiviited, hinded ning otsuse koos kindlusastmega. Saate üksikuid väiteid vaidlustada, paluda mõnd punkti põhjalikumalt uurida ja otsustada, kas tulemus avaldada.
+Esitate küsimuse või väite. Dialectical Engine saadab selle kolmanda isiku tehisintellektimudelitele (tavaliselt mitmele, eri ettevõtetelt), mis koostavad selle ümber argumendigraafi: väited, vastuväited, kriitika, tõendiviited, hinded ning otsuse koos kindlusastmega. Saate üksikuid väiteid vaidlustada, paluda mõnd punkti põhjalikumalt uurida ja otsustada, kas tulemus avaldada.
 
 **Kõik väitluses sisalduv on tehisintellekti loodud.** Argumendid, kriitika, tõendiviited, hinded, otsused ja kasutajatoe assistendi vastused on masinloodud. Need võivad olla valed, puudulikud, aegunud või veendunult ekslikud ning võivad kajastada mudelite kallutatust. Ükski inimene ei vaata neid enne teile näitamist üle ega vaata neid enne avaldamist üle, välja arvatud juhul, kui meie kontroll märgistab väitluse ja te palute meie heakskiitu (jaotis 9); ükski nimetatud isik ei kanna nende eest toimetusvastutust. Loodud sisu märgistatakse tootes, avaldatud lehtedel ja eksporditud failides tehisintellekti loodud sisuna.
 

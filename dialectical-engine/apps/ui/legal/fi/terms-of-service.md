@@ -68,7 +68,7 @@ Kuka tahansa voi lukea julkaistun väittelyn. Lukeminen ei edellytä tiliä, mut
 
 ## 5. Mitä Dialectical Engine tekee ja mitä se ei ole
 
-Lähetät kysymyksen tai väitteen. Dialectical Engine lähettää sen useille kolmansien osapuolten tekoälymalleille, jotka muodostavat sen ympärille argumenttikaavion: väitteitä, vastaväitteitä, kritiikkiä, viittauksia näyttöön, pisteytyksiä ja tuomion luottamusväleineen. Voit kyseenalaistaa yksittäisiä väitteitä, pyytää jonkin seikan lisätutkimista ja päättää, julkaisetko tuloksen.
+Lähetät kysymyksen tai väitteen. Dialectical Engine lähettää sen kolmansien osapuolten tekoälymalleille (yleensä useille, eri yrityksiltä), jotka muodostavat sen ympärille argumenttikaavion: väitteitä, vastaväitteitä, kritiikkiä, viittauksia näyttöön, pisteytyksiä ja tuomion luottamusväleineen. Voit kyseenalaistaa yksittäisiä väitteitä, pyytää jonkin seikan lisätutkimista ja päättää, julkaisetko tuloksen.
 
 **Kaikki väittelyn sisältö on tekoälyn tuottamaa.** Argumentit, kritiikki, viittaukset näyttöön, pisteytykset, tuomiot ja tukipalveluavustajan vastaukset ovat koneellisesti tuotettuja. Ne voivat olla virheellisiä, puutteellisia, vanhentuneita tai vakuuttavasti vääriä, ja ne voivat heijastaa mallien vinoumia. Kukaan ei tarkasta niitä ennen kuin ne näytetään sinulle, eikä kukaan tarkasta niitä ennen kuin ne julkaistaan, ellei tarkistuksemme merkitse väittelyä ja sinä pyydä hyväksyntäämme (kohta 9); kenelläkään nimetyllä henkilöllä ei ole niistä toimituksellista vastuuta. Tuotettu sisältö merkitään tekoälyn tuottamaksi tuotteessa, julkaistuilla sivuilla ja vienneissä.
 

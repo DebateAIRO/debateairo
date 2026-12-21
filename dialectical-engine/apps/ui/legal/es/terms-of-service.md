@@ -68,7 +68,7 @@ Cualquier persona puede leer un debate que se haya publicado. Para leerlo no se 
 
 ## 5. Qué hace Dialectical Engine y qué no es
 
-Usted envía una pregunta o una afirmación. Dialectical Engine la remite a varios modelos de IA de terceros, que construyen a su alrededor un grafo argumental: afirmaciones, contraafirmaciones, críticas, referencias a pruebas, puntuaciones y un veredicto con una banda de confianza. Puede cuestionar afirmaciones concretas, pedir que se investigue más un aspecto y decidir si publica el resultado.
+Usted envía una pregunta o una afirmación. Dialectical Engine la remite a modelos de IA de terceros (normalmente varios, de distintas empresas), que construyen a su alrededor un grafo argumental: afirmaciones, contraafirmaciones, críticas, referencias a pruebas, puntuaciones y un veredicto con una banda de confianza. Puede cuestionar afirmaciones concretas, pedir que se investigue más un aspecto y decidir si publica el resultado.
 
 **Todo el contenido de un debate es generado por IA.** Los argumentos, las críticas, las referencias a pruebas, las puntuaciones, los veredictos y las respuestas del asistente de soporte son generados automáticamente. Pueden ser erróneos, incompletos, estar desactualizados o contener errores expresados con seguridad, y pueden reflejar sesgos de los modelos. Ninguna persona los revisa antes de que se le muestren, y ninguna persona los revisa antes de que se publiquen salvo que nuestra comprobación marque un debate y usted solicite nuestra aprobación (sección 9); ninguna persona identificada asume responsabilidad editorial sobre ellos. El contenido generado se identifica como generado por IA en el producto, en las páginas publicadas y en las exportaciones.
 

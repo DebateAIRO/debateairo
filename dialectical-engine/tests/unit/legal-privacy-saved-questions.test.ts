@@ -13,8 +13,8 @@ import {
 import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine } from "../support/legalText.js";
 
 /**
- * What the Privacy Policy says happens when you press Next, and about the questions not started yet: several AIs from
- * several companies read the question to suggest what to look into, even if you never start, and those calls count in
+ * What the Privacy Policy says happens when you press Next, and about the questions not started yet: several AIs, usually
+ * from several companies, read the question to suggest what to look into, even if you never start, and those calls count in
  * the allowance (the calls that suggested a debate's paths are taken back out when it stops on our side and cannot be
  * continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
  * Start, Delete or the account's closing; and the browser tab keeps the question's words only. Section 2 has a row for
@@ -27,7 +27,7 @@ const root = process.cwd();
 
 /** Section 2's paragraph on Next, its first four sentences, in English. */
 const NEXT_SENTENCE =
-  "When you press Next, several AIs from several companies read your question to suggest what to look into, even if you never start. These calls count in your allowance. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls that suggested its paths back out, together with the debate's own calls; a call that only asked you a clarifying question stays counted. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
+  "When you press Next, several AIs, usually from several companies, read your question to suggest what to look into, even if you never start. These calls count in your allowance. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls that suggested its paths back out, together with the debate's own calls; a call that only asked you a clarifying question stays counted. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
 
 /** The paragraph's last sentence: the tab keeps the words only. */
 const TAB_SENTENCE = "Your question's words are also kept in this browser tab until you close it; we cannot read them there.";
@@ -51,7 +51,7 @@ const FIRST_TWO_SENTENCES: Readonly<Record<string, string>> = {
   da: "4844da96b93ab764a0781af223f0a7d97f888488a9f5c1ade10829efd36cf21e",
   de: "3c6a9be9ddf7c93cadff0637c2b32384d651075d76f5344675bc1f05c9dfb379",
   el: "ceef101582ecc0d8a293f8e3565f7e3bc9640c4f323419187af3a45a1f03e8cd",
-  en: "040147091c73825a805b5b8b5f4611ae6ba464d7c6fc07aa98a6251da491d0a7",
+  en: "2c0709f0bd5c70ed418c540b08ea8fc341388afde0334687cdc44bae9817a823",
   es: "670c0e6a0a54c1b249aaa3ba2faf86a760a40729241e4661d4ea3b0db5cad67c",
   et: "808eda24950f8463d447a89937da29d2896828a7c177231e4a54134d043442c8",
   fi: "92a6fd85f57f11571e37f000f17292259e84fbaab8635a27de34cfcb2248250b",

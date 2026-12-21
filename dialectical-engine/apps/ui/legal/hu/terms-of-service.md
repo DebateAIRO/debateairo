@@ -68,7 +68,7 @@ Bárki elolvashat egy közzétett vitát. Az olvasáshoz nem szükséges fiók, 
 
 ## 5. Mit tesz a Dialectical Engine, és mit nem
 
-Ön beküld egy kérdést vagy állítást. A Dialectical Engine ezt több harmadik fél MI-modelljének továbbítja, amelyek érvelési gráfot építenek köré: állításokat, ellenérveket, kritikákat, bizonyítékokra való hivatkozásokat, pontszámokat, valamint egy megbízhatósági sávval ellátott ítéletet. Ön vitathat egyes állításokat, kérheti valamely kérdés további vizsgálatát, és eldöntheti, hogy közzéteszi-e az eredményt.
+Ön beküld egy kérdést vagy állítást. A Dialectical Engine ezt harmadik fél MI-modelljeinek (általában többnek, különböző vállalatoktól) továbbítja, amelyek érvelési gráfot építenek köré: állításokat, ellenérveket, kritikákat, bizonyítékokra való hivatkozásokat, pontszámokat, valamint egy megbízhatósági sávval ellátott ítéletet. Ön vitathat egyes állításokat, kérheti valamely kérdés további vizsgálatát, és eldöntheti, hogy közzéteszi-e az eredményt.
 
 **A vitákban minden tartalmat MI hoz létre.** Az érveket, kritikákat, bizonyítékokra való hivatkozásokat, pontszámokat, ítéleteket és a támogatási asszisztens válaszait gép hozza létre. Ezek tévesek, hiányosak, elavultak vagy magabiztosan pontatlanok lehetnek, és tükrözhetik a modellek torzításait. Megjelenítésük előtt azokat senki nem vizsgálja felül, közzétételük előtt pedig senki nem vizsgálja felül őket, kivéve ha az ellenőrzésünk megjelöl egy vitát, és Ön kéri a jóváhagyásunkat (9. szakasz); szerkesztői felelősségükért egyetlen megnevezett személy sem felel. A létrehozott tartalmat a termékben, a közzétett oldalakon és az exportált anyagokban MI által létrehozottként jelöljük meg.
 

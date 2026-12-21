@@ -107,7 +107,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     title: "Čo Dialectical Engine robí a čím nie je",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Zadáte otázku alebo tvrdenie. Dialectical Engine ich odošle niekoľkým modelom umelej inteligencie tretích strán, ktoré okolo nich vytvoria graf argumentov: tvrdenia, protitvrdenia, kritiky, odkazy na dôkazy, hodnotenia a verdikt s pásmom spoľahlivosti. Jednotlivé tvrdenia môžete spochybniť, požiadať o ďalšie preskúmanie určitého bodu a rozhodnúť, či výsledok zverejníte." },
+      { kind: "p", text: "Zadáte otázku alebo tvrdenie. Dialectical Engine ich odošle modelom umelej inteligencie tretích strán (zvyčajne niekoľkým, od rôznych spoločností), ktoré okolo nich vytvoria graf argumentov: tvrdenia, protitvrdenia, kritiky, odkazy na dôkazy, hodnotenia a verdikt s pásmom spoľahlivosti. Jednotlivé tvrdenia môžete spochybniť, požiadať o ďalšie preskúmanie určitého bodu a rozhodnúť, či výsledok zverejníte." },
       { kind: "p", lead: "Všetko v debate vytvára umelá inteligencia.", text: "Všetko v debate vytvára umelá inteligencia. Argumenty, kritiky, odkazy na dôkazy, hodnotenia, verdikty a odpovede asistenta podpory sú generované strojovo. Môžu byť nesprávne, neúplné, zastarané alebo presvedčivo mylné a môžu odrážať skreslenia modelov. Pred zobrazením ich žiadny človek nekontroluje a pred zverejnením ich žiadny človek nekontroluje, pokiaľ naša kontrola debatu neoznačí a vy nepožiadate o naše schválenie (časť 9); žiadna konkrétna osoba za ne nenesie redakčnú zodpovednosť. Vygenerovaný obsah je v produkte, na zverejnených stránkach a v exportoch označený ako vytvorený umelou inteligenciou." },
       { kind: "p", lead: "Dialectical Engine neposkytuje poradenstvo.", text: "Dialectical Engine neposkytuje poradenstvo. Nejde o právne, lekárske, finančné, daňové, psychologické, bezpečnostné ani iné odborné poradenstvo a verdikt nie je skutkovým zistením. Debatu nepoužívajte ako základ rozhodnutia dôležitého pre vaše zdravie, bezpečnosť, financie, právne postavenie alebo blaho iných osôb bez overenia primárnych zdrojov a prípadnej konzultácie s kvalifikovaným odborníkom. Vysoké pásmo spoľahlivosti znamená, že modely na základe materiálov, ktoré mali k dispozícii, považovali výklad za ustálený; nezaručuje jeho pravdivosť." },
       { kind: "p", lead: "K čomu sa zaväzujeme.", text: "K čomu sa zaväzujeme. Službu budeme poskytovať s primeranou starostlivosťou a odbornosťou a v súlade so zverejneným opisom. Ak vám zákon poskytuje záruku, že služba zodpovedá svojmu opisu a je vhodná na svoj obvyklý účel, táto záruka platí a nič v týchto Podmienkach ju neodstraňuje. Nesľubujeme však presnosť konkrétneho výstupu: tá je vlastnosťou vygenerovaného obsahu, nie otázkou toho, či služba funguje." },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "158c43f7fdbabd6e5f5d10ab7f2d71a6d2bdb04d8da38f0935cac8bb74a425dc",
+  sha256: "1c80d389d1b8d5d8f2bfcde697a2821ab11d613b84c20894046026a16956cbd2",
   eyebrow: "PODMIENKY POSKYTOVANIA SLUŽBY · v1.0 · ÚČINNÉ OD 16. DECEMBRA 2026",
   title: "S čím súhlasíte",
   lede: "Zmluva medzi vami a DMS Merchandise Shop S.R.L. zrozumiteľným jazykom. Devätnásť častí a príloha A — prejdite až na koniec.",
