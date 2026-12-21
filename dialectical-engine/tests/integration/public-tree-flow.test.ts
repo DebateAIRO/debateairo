@@ -37,6 +37,7 @@ import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPrevie
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
+import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
 import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
@@ -391,7 +392,7 @@ async function storedCopies(ref: string): Promise<readonly Readonly<{ kind: stri
     value: (await application().withPublicationKey(ref, (cipher) => cipher.decrypt(update.content))) as Readonly<Record<string, unknown>> })));
 }
 /** A debate's answer as its owner's own map reads it: on the API's request login, inside a request of the owner's own live session. */
-async function ownersMap(who: StoryEncryptedOwner, root: string): Promise<Answer> {
+async function ownersMap(who: StoryEncryptedOwner, root: string, companies = false): Promise<Answer> {
   const token = generateVerificationToken();
   await database.pool.query(`INSERT INTO identity.session(session_id,user_id,token_hash,csrf_token_hash,binding_context,created_at,last_seen_at,idle_expires_at,absolute_expires_at,last_mfa_at)
     VALUES ($1,$2,$3,$4,'{}'::jsonb,now(),now(),now()+interval '1 hour',now()+interval '2 hours',now())`,
@@ -399,7 +400,11 @@ async function ownersMap(who: StoryEncryptedOwner, root: string): Promise<Answer
   const runtime = logins!.apiPools().runtime;
   if (contentCipherFor(runtime) === undefined) configureContentEncryption(runtime, contentCipherFor(api)!);
   const answerId = (await database.pool.query<{ answer_id: string }>("SELECT answer_id FROM serve.answer WHERE run_id=$1 LIMIT 1", [root])).rows[0]!.answer_id;
-  return AnswerSchema.parse(await inAccountRequest(token, () => new ServeRepository(runtime).readAnswerProjection(answerId, { ownerRef: who.ownerRef, legacyAskerId: null })));
+  // With `companies`, as the API's own answer read gives it: each main-answer version a one-company dig wrote says so.
+  return AnswerSchema.parse(await inAccountRequest(token, async () => {
+    const answer = await new ServeRepository(runtime).readAnswerProjection(answerId, { ownerRef: who.ownerRef, legacyAskerId: null });
+    return companies ? withMainAnswerCompanies(runtime, root, answer) : answer;
+  }));
 }
 /** A dig's own calls as the page should show them: its total and its calls by kind, its paths' and its own together. */
 async function expectedDigCalls(run: string) {
@@ -676,17 +681,17 @@ describe("a stranger's dig on a public debate", () => {
     expect(shown.main_answer_update).toMatchObject({ one_company: true });
   });
 
-  // The reverse case on the owner's own map (serve's answer read): each version of the main answer says whether a one-company dig wrote it.
+  // The reverse case on the owner's own map (the API's answer read): each version of the main answer says whether a one-company dig wrote it.
   it("the owner's map of a several-company debate: the version a one-company dig wrote says one company; the version before it does not", async () => {
     const ana = await account();
     const debate = await publishedDebate(ana);
     await ownDig(ana, debate.root, debate.position, vendors());
-    const several = await ownersMap(ana, debate.root);
+    const several = await ownersMap(ana, debate.root, true);
     expect(several.main_answer?.history.length).toBeGreaterThan(0);
     expect(several.main_answer!.history.some((version) => version.one_company === true)).toBe(false);
     const before = several.main_answer!.history.length;
     await oneCompanyReceipt(await ownDig(ana, debate.root, debate.position, vendors()));
-    const main = (await ownersMap(ana, debate.root)).main_answer!;
+    const main = (await ownersMap(ana, debate.root, true)).main_answer!;
     expect(main.history.length).toBeGreaterThan(before);
     expect(main.history.slice(0, before).every((version) => version.one_company === undefined)).toBe(true);
     expect(main.history.slice(before).every((version) => version.one_company === true)).toBe(true);

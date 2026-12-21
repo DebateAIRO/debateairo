@@ -12,6 +12,8 @@ import { PublicDebateSchema, type PublicDebate } from "@debateai/contract";
 import type { PublicPageUpdateRead } from "@debateai/db";
 import { oneCompanyShownOf } from "../../apps/api/src/one-company-tree.js";
 import { mainAnswerWithCompanies } from "@debateai/serve";
+import type { Answer } from "@debateai/contract";
+import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { mergedPublicPage } from "../../apps/api/src/public-tree.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
@@ -92,5 +94,19 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
 
   it("no version of a one-company dig: the answer as read, the same object", () => {
     expect(mainAnswerWithCompanies(main, triggers, new Set())).toBe(main);
+  });
+
+  it("the API's read: one query, none for an answer with no version; a read that fails marks every version, the cautious way", async () => {
+    const answer = { run_ref: "run-1", main_answer: main } as unknown as Answer;
+    const asked: unknown[] = [];
+    const rows = [{ answer_seq: 1, trigger_run_id: "dig-several", one_company: false }, { answer_seq: 2, trigger_run_id: "dig-one", one_company: true }];
+    const read = await withMainAnswerCompanies({ query: async (...args: unknown[]) => { asked.push(args); return { rows }; } } as never, "run-1", answer);
+    expect(asked).toHaveLength(1);
+    expect(read?.main_answer?.history.map((each) => each.one_company)).toEqual([undefined, true]);
+    const none = { run_ref: "run-1" } as unknown as Answer;
+    expect(await withMainAnswerCompanies({ query: async () => { throw new Error("asked"); } } as never, "run-1", none)).toBe(none);
+    const failed = await withMainAnswerCompanies({ query: async () => { throw new Error("down"); } } as never, "run-1", answer);
+    expect(failed?.main_answer?.history.map((each) => each.one_company)).toEqual([true, true]);
+    expect(failed?.main_answer?.current).toMatchObject({ one_company: true });
   });
 });
