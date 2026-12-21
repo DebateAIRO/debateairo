@@ -80,12 +80,16 @@ async function expectOneCompanyDebate(run: Awaited<ReturnType<typeof runPathsDeb
   const points = (await q(database.pool, "SELECT node_id::text AS id FROM core.node WHERE run_id=$1", runId)).map((row) => String(row.id));
   expect(points.length).toBeGreaterThan(3);
   for (const word of (await trustWordsOf(database.pool, runId, false, points)).values()) expect(STRONG.has(word), word).toBe(false);
-  const marks = await q(database.pool, "SELECT trust FROM core.path_point_mark WHERE run_id=$1 AND mark='FOUND'", runId);
-  for (const mark of marks) expect(STRONG.has(String(mark.trust))).toBe(false);
+  const found = await q(database.pool, "SELECT trust FROM core.path_point_mark WHERE run_id=$1 AND mark='FOUND'", runId);
+  for (const mark of found) expect(STRONG.has(String(mark.trust))).toBe(false);
   // The label is never "Clear answer".
   const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null });
   expect(answer!.composed_text.length).toBeGreaterThan(0);
   expect(answer!.verdict_state).not.toBe("SUPPORTED");
+  // Its record says one company and no other company's check, never that the debate was not argued deeper (a path debate is).
+  const marks = answer!.condition_mark_records.filter((record) => record.mark === "SINGLE-LINEAGE" || record.mark === "CRITIQUE-UNAVAILABLE");
+  expect(marks.map((record) => record.mark).sort()).toEqual(["CRITIQUE-UNAVAILABLE", "SINGLE-LINEAGE"]);
+  for (const record of marks) expect(record.reason).toMatch(/MONO_MAKER_RUN$/u);
   // The story is told from the paths, by the answer's own seats.
   const story = await new StoryRepository(database.pool).readForAnswer({ answerId: run.result.answerId, answerVersion: null,
     ownership: { ownerRef: owner!.ownerRef } });

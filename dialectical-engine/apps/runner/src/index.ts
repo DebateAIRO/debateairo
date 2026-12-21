@@ -11912,7 +11912,8 @@ export class WalkingSkeletonRunner {
               ...(absentAtClaim.length === 0 ? [] : [
                 `CLAIM_PANEL_REVISED:${absentAtClaim.map(({ member, failureCode }) => `${member.provider_ref}=${failureCode}`).join(",")}`
               ]),
-              `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}`
+              // A path debate run on one company's AIs is argued to its depth: what it lacks is only another company's check.
+              pathsRunPaths === null ? `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}` : "MONO_MAKER_RUN"
             ].join("|"),
             liftPath: "RUN_DIFFERENT_MAKER_CRITIQUE",
             servedRootRule: null,
