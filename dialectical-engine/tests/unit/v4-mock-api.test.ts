@@ -4,11 +4,12 @@ import { describe, expect, it } from "vitest";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import {
   AnswerDigSchema, AnswerPathRewritesSchema, AnswerSchema, AnswerWebSchema, AskParentSchema, AskRoomResponseSchema, AskRequestSchema,
-  AnswerIndexSchema, AskRoomQuerySchema, BillingUsageResponseSchema, cutQuoteAtWordEdge, DebateInvestigationSchema, DIG_LEVEL_MAX, DigSuggestionSchema,
+  AnswerIndexSchema, AskRoomQuerySchema, BillingUsageResponseSchema, cutQuoteAtWordEdge, DebateInvestigationSchema, DebateResultSchema, DIG_LEVEL_MAX, DigSuggestionSchema,
   InvestigationReportsSchema, MonthPauseSchema, NodeSchema, PathRewriteSchema, RunProjectionSchema, UsageBorrowSchema, WebOtherPageSchema, WebPathSchema,
   WebSourceSchema
 } from "../../packages/contract/src/index.js";
-import { createSeed, SEED_NODE_IDS } from "../../tools/v4-mock-api/seed.js";
+import { createSeed, RESULT_SCENES, SEED_NODE_IDS } from "../../tools/v4-mock-api/seed.js";
+import { resultRowOf } from "../../apps/ui/lib/v4/resultModel.js";
 import {
   answerDraftProblems, contractOrDraft, cutQuote, DraftAnswerWebSchema, DraftAskParentSchema, DraftDigSuggestionSchema,
   DraftInvestigationSchema, DraftOtherPageSchema, DraftRoomPartSchema, DraftSourceSchema, DraftWebPathSchema,
@@ -1114,5 +1115,74 @@ describe("V4 mock API: one path per path sent at Start, filling in one by one (T
     expect(readme).toContain("`branches.ts`");
     for (const scene of ["#slowfill", "#pathfailed", "#carryon", "#reportwaits"]) expect(readme, scene).toContain(`\`${scene}\``);
     expect(readme).toContain("## One path per path sent at Start (V4 start step, Task 81)");
+  });
+});
+
+describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)", () => {
+  const scene = (key: string) => RESULT_SCENES.find((one) => one.key === key)!;
+  const answerOfScene = (one: (typeof RESULT_SCENES)[number]): Loose => ({
+    ...seed.answer({ answerId: one.answerId, runRef: one.runRef, question: one.question, askedAt: one.askedAt, servedAt: one.settledAt, web: one.web }),
+    result: structuredClone(one.result)
+  });
+
+  it("every scene's result and answer pass the contract, whole, and the website's map builder draws its result", () => {
+    expect(RESULT_SCENES.map((one) => one.key)).toEqual(["RECIPE", "FREE_HEALTH", "HEBREW"]);
+    expect(new Set(RESULT_SCENES.map((one) => one.runRef)).size).toBe(RESULT_SCENES.length);
+    expect(new Set(RESULT_SCENES.map((one) => one.answerId)).size).toBe(RESULT_SCENES.length);
+    for (const one of RESULT_SCENES) {
+      expect(DebateResultSchema.safeParse(one.result).success, one.key).toBe(true);
+      const answer = answerOfScene(one);
+      const parsed = AnswerSchema.safeParse(answer);
+      expect(parsed.success, `${one.key}: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+      expect(contractOrDraft(AnswerSchema, answer, stripAnswer), one.key).toEqual({ body: answer, draft: true });
+      const map = buildV4Map({ runId: one.runRef, answer: parsed.data!, story: seed.story(one.answerId, "READY", one.settledAt) as never,
+        language: one.language?.tag ?? null });
+      expect(map.result, one.key).not.toBeNull();
+      expect(map.result!.lang, one.key).toBe(one.language?.tag);
+      // Every line no path argued is a line of the result, as the code check copies it.
+      const lines = new Set(one.result.parts.flatMap((part) => part.lines));
+      for (const line of one.result.unargued_amount_lines) expect(lines.has(line), line).toBe(true);
+    }
+  });
+
+  it("the paid recipe: parts with rows, both lists, what testing changed, one unargued line, two pages and one link", () => {
+    const recipe = scene("RECIPE");
+    expect(recipe.web).toBe("PAID");
+    const rows = recipe.result.parts.map((part) => part.lines.filter((line) => resultRowOf(line) !== null).length);
+    expect(rows.filter((count) => count > 0).length).toBeGreaterThanOrEqual(2);
+    expect(recipe.result.still_argued.length).toBeGreaterThan(0);
+    expect(recipe.result.not_argued.length).toBeGreaterThan(0);
+    expect(recipe.result.testing_changed).not.toBeNull();
+    expect(recipe.result.unargued_amount_lines).toHaveLength(1);
+    expect(recipe.result.builds_on).toHaveLength(2);
+    expect(recipe.result.builds_on!.filter((page) => page.link !== null)).toHaveLength(1);
+    expect(recipe.result.harm).toBe(false);
+  });
+
+  it("the Free health plan: the warning, no pages (own knowledge), no link; the Hebrew recipe starts with `500 g קמח` and names no page", () => {
+    const free = scene("FREE_HEALTH");
+    expect(free.web).toBe("FREE");
+    expect(free.result.builds_on).toBeNull();
+    expect(free.result.harm).toBe(true);
+    expect(JSON.stringify(free.result)).not.toMatch(/https?:/u);
+    const hebrew = scene("HEBREW");
+    expect(hebrew.language).toEqual({ tag: "he", name: "Hebrew" });
+    expect(hebrew.result.parts[0]!.lines[0]).toBe("500 g קמח");
+    expect(hebrew.result.builds_on).toEqual([]);
+  });
+
+  it("server.ts seeds them as finished debates with their result and language, check.ts reads them, and the README names each address", () => {
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    const check = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/check.ts"), "utf8");
+    const readme = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/README.md"), "utf8");
+    expect(server).toContain("import { createSeed, RESULT_SCENES, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from \"./seed.js\";");
+    expect(server).toContain("run.answer.result = structuredClone(scene.result);");
+    expect(server).toContain("if (scene.language !== null) run.language = Object.freeze({ ...scene.language });");
+    expect(server).toContain("for (const scene of RESULT_SCENES) openInvestigation(scene.runRef);");
+    expect(check).toContain('import { RESULT_SCENES } from "./seed.js";');
+    expect(check).toContain('await step(`the debate with a result (${scene.key})`');
+    expect(check).toContain("mapModel.buildV4Map({ runId: scene.runRef, answer, story, language })");
+    for (const one of RESULT_SCENES) expect(readme, one.key).toContain(`\`${one.runRef}\``);
+    expect(readme).toContain("## Debates with a result (intent first, part 3b)");
   });
 });

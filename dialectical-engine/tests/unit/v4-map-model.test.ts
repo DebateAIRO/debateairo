@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Answer, AnswerStory } from "@debateai/contract";
+import { AnswerSchema, DebateResultSchema, type Answer, type AnswerStory } from "@debateai/contract";
 import {
   STORY_FIXTURE_ANSWER,
   STORY_FIXTURE_FLOOR_ANSWER,
@@ -10,6 +10,8 @@ import {
 import { addCounts, countTrust, emptyCounts, fellPositionsOf, pointsOf } from "../../apps/ui/lib/v4/trust.js";
 import {
   buildV4Map,
+  buildV4PendingMap,
+  buildV4RunMap,
   findOpenQuestion,
   findPath,
   openQuestionsOf,
@@ -17,6 +19,8 @@ import {
   uniqueOpenQuestions
 } from "../../apps/ui/lib/v4/mapModel.js";
 import { unreadableStory } from "../../apps/ui/lib/v4/load.js";
+import { v4ResultOf } from "../../apps/ui/lib/v4/resultModel.js";
+import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
 import type { V4Map, V4OpenQuestion } from "../../apps/ui/lib/v4/types.js";
 
 /** V4 initial (2026-10-28): the B1 data model — trust words, paths, open questions and the one star (+ fix wave 1). */
@@ -412,5 +416,37 @@ describe("the one star", () => {
     const none = buildV4Map({ runId: "r", answer: answerWith([node("a", null)], [], quiet), story: null });
     expect(allOpen(none)).toEqual([]);
     expect(findOpenQuestion(none, "w")).toBeNull();
+  });
+});
+
+describe("the result the debate built (intent first, part 3b, Task 2)", () => {
+  const recipe = DebateResultSchema.parse(RESULT_SCENES[0].result);
+  const withResult = AnswerSchema.parse({ ...STORY_FIXTURE_ANSWER, result: recipe });
+
+  it("an answer with a result maps it, in the debate's language", () => {
+    const map = buildV4Map({ runId: "r", answer: withResult, story: storyFixture("READY"), language: "en" });
+    expect(map.result).toEqual(v4ResultOf(recipe, "en"));
+    expect(map.result!.parts[0]!.lines[0]!.row).toEqual({ name: "Strong flour", amount: "250 g" });
+    // The page does not know the language: the result's AI text takes its direction from its own words.
+    expect(buildV4Map({ runId: "r", answer: withResult, story: storyFixture("READY") }).result!.lang).toBeUndefined();
+    expect(buildV4Map({ runId: "r", answer: withResult, story: storyFixture("READY"), language: null }).result!.lang).toBeUndefined();
+  });
+
+  it("an answer with no result gives null, and every other member is the same as with one", () => {
+    const story = storyFixture("READY");
+    const plain = buildV4Map({ runId: "r", answer: STORY_FIXTURE_ANSWER, story, language: "en" });
+    expect(plain.result).toBeNull();
+    const { result: _with, ...others } = buildV4Map({ runId: "r", answer: withResult, story, language: "en" });
+    const { result: _none, ...today } = plain;
+    expect(others).toEqual(today);
+    // The language changes nothing else either.
+    const { result: _unknown, ...unknown } = buildV4Map({ runId: "r", answer: STORY_FIXTURE_ANSWER, story });
+    expect(unknown).toEqual(today);
+  });
+
+  it("the maps drawn while a debate runs or is about to have none", () => {
+    expect(buildV4PendingMap({ questionLine: "Q", paths: [] }).result).toBeNull();
+    expect(buildV4RunMap({ runId: "r", run: { run_ref: "r", question_line: "Q", state: "RUNNING", terminal_reason: null, hold_until: null,
+      path_progress: [] } as never })!.result).toBeNull();
   });
 });

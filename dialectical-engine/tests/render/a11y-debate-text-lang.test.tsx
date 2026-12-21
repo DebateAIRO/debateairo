@@ -6,7 +6,7 @@
  */
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnswerHonestyDrawer } from "../../apps/ui/components/AnswerHonestyDrawer.js";
 import { DebateMap } from "../../apps/ui/components/DebateMap.js";
 import { DebateSplit } from "../../apps/ui/components/DebateSplit.js";
@@ -20,6 +20,19 @@ import debateChromeEnglish from "../../apps/ui/messages/en/debateChrome.json" wi
 import miscEnglish from "../../apps/ui/messages/en/misc.json" with { type: "json" };
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { mount, unmount } from "./task11-harness.js";
+import { AnswerSchema, DebateResultSchema } from "../../packages/contract/src/index.js";
+import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { harness, mountMap, page, resetHarness, seededAnswer, seededStory, unmountMap } from "./v4-debate-harness.js";
+
+// The V4 debate page's own reads, as its click tests stand them in (tests/render/v4-debate-harness.tsx).
+vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
+vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
+vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
+vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
+vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.js")).loadMock(await original()));
+vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
+vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
+vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 function Claim() {
   const textLang = useDebateTextLang();
@@ -164,5 +177,44 @@ describe("debate text the first pass missed", () => {
     const said = (text: string) => [...answerDrawer.querySelectorAll('[data-ai-generated="true"]')].find((e) => e.textContent === text);
     expect(said(answer.residual_objections[0]!)?.getAttribute("lang")).toBe("ro");
     expect(said(answer.reversal_point!)?.getAttribute("lang")).toBe("ro");
+  });
+});
+
+/*
+ * Intent first, part 3b, Task 2: on the V4 debate page the result's AI text (its headings, lines and list items) is tagged with the language
+ * the debate was argued in, and reads in that language's direction; its labels are the site's, in the interface's language, untagged.
+ */
+describe("the result block on the debate page", () => {
+  afterEach(async () => {
+    await unmountMap();
+    vi.useRealTimers();
+  });
+
+  it("tags the result's AI text with the debate's language (Hebrew, right to left) and leaves the site's labels alone", async () => {
+    vi.useFakeTimers();
+    resetHarness();
+    const runId = crypto.randomUUID();
+    const answer = AnswerSchema.parse(seededAnswer(runId, { result: DebateResultSchema.parse(RESULT_SCENES[2].result) }));
+    harness.answer = answer;
+    // The run read says the question was argued in Hebrew; the interface is English.
+    await mountMap(1600, runId, null, "background", { kind: "SERVED", runId, answer, story: seededStory(), language: "he" });
+    const block = page().querySelector<HTMLElement>("section.m4Result")!;
+    const ai = [...block.querySelectorAll<HTMLElement>(".m4ResultPartTitle, .m4ResultLine, .m4ResultItem")];
+    expect(ai.length).toBe(2 + 6 + 3);
+    for (const element of ai) {
+      expect(element.getAttribute("lang"), element.textContent!).toBe("he");
+      expect(element.getAttribute("dir"), element.textContent!).toBe("rtl");
+      expect(element.getAttribute("data-ai-generated"), element.textContent!).toBe("true");
+    }
+    const labels = [block.querySelector("h2")!, ...block.querySelectorAll<HTMLElement>(".m4ResultLabel, .m4ResultNote")];
+    expect(labels.map((label) => label.textContent)).toEqual([
+      "Your result", "Still argued", "Not argued in this debate", "What testing changed",
+      "* Some amounts come from the AI that wrote the result and were not argued in the debate."
+    ]);
+    for (const label of labels) {
+      expect(label.hasAttribute("lang"), label.textContent!).toBe(false);
+      expect(label.closest("[lang]")?.getAttribute("lang") ?? null, label.textContent!).not.toBe("he");
+      expect(label.hasAttribute("data-ai-generated"), label.textContent!).toBe(false);
+    }
   });
 });

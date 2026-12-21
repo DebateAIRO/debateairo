@@ -351,6 +351,99 @@ const STORY_BODY = {
 const RESERVATION =
   "The summary presents the battery price fall (P9) as current, although its data stop at the end of 2023.";
 
+/**
+ * Intent first, part 3b (spec 2026-12-21 §5 "The finished page, top"): the debates whose person asked to be given a thing, each with the
+ * result it built (the contract's `Answer.result`, ./result.ts), so the debate page's "Your result" block can be seen. The rest of each
+ * map is the English seed above (as the Arabic debate's is); only the question, the plan, the language and the result change. Made-up
+ * words and `.example` pages only. The startup check and tests/unit/v4-mock-api.test.ts parse every result with the contract.
+ *
+ *  - RECIPE: a paid debate (the spec's panettone): two parts with rows (dots and "name: amount"), a schedule of plain lines, a line that
+ *    starts with an amount, "Still argued", "Not argued in this debate", what testing changed, one line whose amount no path argued
+ *    (its "*"), and "Builds on" two pages, one with a link.
+ *  - FREE_HEALTH: a Free debate on a health question: the warning first, then the own-knowledge label (`builds_on: null`); no link.
+ *  - HEBREW: a paid debate in Hebrew whose first line is `500 g קמח` (it reads right to left, its amount one piece), a Hebrew row, and
+ *    pages given that the result names none of (`builds_on: []`: neither label).
+ */
+export const RESULT_SCENES = Object.freeze([
+  {
+    key: "RECIPE",
+    runRef: "b5000000-0000-4000-8000-000000000001",
+    answerId: "aaaab500-0000-4000-8000-000000000001",
+    seq: 50,
+    web: "PAID",
+    language: null,
+    question: "How do I bake a panettone for a home baking contest? What I want to get is: a complete recipe I can bake.",
+    askedAt: "2026-12-20T18:00:00.000Z",
+    settledAt: "2026-12-20T18:30:00.000Z",
+    result: {
+      parts: [
+        { heading: "First dough (evening, about 12 hours at 26-28 °C)",
+          lines: ["Strong flour ........ 250 g", "Starter ........ 75 g", "Water ........ 80 g", "Sugar: 60 g", "Butter: 65 g", "Yolks: 3"] },
+        { heading: "Second dough (morning)",
+          lines: ["Strong flour: 100 g", "Sugar: 40 g", "Butter: 90 g", "Yolks: 3", "Salt: 4 g", "Vanilla: 1 pod", "Candied orange and raisins: 250 g",
+            "Mix the first dough with the flour, then add the yolks one at a time."] },
+        { heading: "Schedule",
+          lines: ["Evening: feed the starter, then mix the first dough", "Morning: the second dough, then let it rise to the top of the mould"] },
+        { heading: "Baking and cooling", lines: ["170 °C for about 50 minutes, to 94 °C inside", "Hang it upside down for 6 hours"] }
+      ],
+      still_argued: ["The yolk level; the lower figure is used."],
+      not_argued: ["The salt and the vanilla."],
+      testing_changed: "The butter was lowered after an objection that the richer dough collapses in a home oven.",
+      unargued_amount_lines: ["Salt: 4 g"],
+      builds_on: [
+        { title: "A home panettone, step by step", site: "bakery.example", link: "https://bakery.example/panettone" },
+        { title: null, site: "flourguild.example", link: null }
+      ],
+      harm: false
+    }
+  },
+  {
+    key: "FREE_HEALTH",
+    runRef: "b5000000-0000-4000-8000-000000000002",
+    answerId: "aaaab500-0000-4000-8000-000000000002",
+    seq: 51,
+    web: "FREE",
+    language: null,
+    question: "How should I start walking to lower my blood pressure? What I want to get is: a plan I can follow. (asked on the Free plan)",
+    askedAt: "2026-12-20T19:00:00.000Z",
+    settledAt: "2026-12-20T19:20:00.000Z",
+    result: {
+      parts: [{ heading: null, lines: ["Weeks 1 and 2: 15 minutes a day", "Weeks 3 and 4: 25 minutes a day", "From week 5: 30 minutes on most days",
+        "Stop and rest if you feel dizzy or short of breath"] }],
+      still_argued: [],
+      not_argued: ["How fast to add the longer walks."],
+      testing_changed: null,
+      unargued_amount_lines: [],
+      builds_on: null,
+      harm: true
+    }
+  },
+  {
+    key: "HEBREW",
+    runRef: "b5000000-0000-4000-8000-000000000003",
+    answerId: "aaaab500-0000-4000-8000-000000000003",
+    seq: 52,
+    web: "PAID",
+    language: { tag: "he", name: "Hebrew" },
+    question: "איך אופים לחם מחמצת בבית?",
+    askedAt: "2026-12-20T20:00:00.000Z",
+    settledAt: "2026-12-20T20:25:00.000Z",
+    result: {
+      parts: [
+        { heading: "בצק", lines: ["500 g קמח", "מים: 350 g", "מחמצת: 100 g", "מלח: 10 g"] },
+        { heading: "אפייה", lines: ["230 °C במשך 45 דקות", "מקררים שעה לפני החיתוך"] }
+      ],
+      still_argued: ["כמות המים; נלקחה הכמות הנמוכה."],
+      not_argued: ["כמות המלח."],
+      testing_changed: "זמן ההתפחה הוארך אחרי התנגדות שהבצק לא תופח מספיק במטבח קר.",
+      unargued_amount_lines: ["מלח: 10 g"],
+      builds_on: [],
+      harm: false
+    }
+  }
+] as const);
+export type ResultScene = (typeof RESULT_SCENES)[number];
+
 export type SeedAnswerInput = Readonly<{
   answerId: string;
   runRef: string;

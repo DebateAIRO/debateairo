@@ -29,12 +29,15 @@
  * It waits 30 s for them.
  * Upvotes (public-votes.ts): it reads the list's counts and casts and withdraws a vote twice each on the author-gone page, hides it (the list
  * leaves it out, a cast is not found, the vote is kept) and puts it back, and shows a stranger's three vote calls refused (SESSION_REQUIRED).
+ * Intent first, part 3b (seed.ts RESULT_SCENES): it reads each debate with a result through the website's client (which parses the result
+ * with the contract) and draws it with the map builder in the debate's language, as the debate page does.
  */
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { FAILED_DIGS } from "./failed-seed.js";
 import { MOCK_PICKUP_IDS } from "./saved-questions.js";
+import { RESULT_SCENES } from "./seed.js";
 import { mockStartListsScript, mockStartMenu } from "./start-step.js";
 
 const ROUTE = join("app", "api", "[...path]", "route.ts");
@@ -944,6 +947,24 @@ await step("the Arabic debate says its language, and its report is in Arabic", a
   must(/[\u0600-\u06FF]/u.test(read.versions[0].story.short_answer), "the report's words");
   return read.versions[0].story.short_answer;
 }, (value: string) => value);
+
+// ---- Intent first, part 3b: the debates with a result, read and drawn as the debate page reads and draws them ----
+for (const scene of RESULT_SCENES) {
+  await step(`the debate with a result (${scene.key})`, async () => {
+    const run: Loose = await client.readRun(scene.runRef);
+    const language: string | null = run.argument_language?.tag ?? null;
+    must(language === (scene.language?.tag ?? "en"), "the question's language");
+    const answer: Loose = await client.readRunAnswer(scene.runRef);
+    must(JSON.stringify(answer.result) === JSON.stringify(scene.result), "the answer carries its result as seeded");
+    const story = await client.readAnswerStory(answer.answer_id);
+    const map: Loose = mapModel.buildV4Map({ runId: scene.runRef, answer, story, language });
+    must(map.result !== null && map.result.lang === language, "the map holds the result, marked with the debate's language");
+    must((map.result.buildsOn === null) === (scene.result.builds_on === null) && map.result.harm === scene.result.harm, "its pages and its warning");
+    const rows = map.result.parts.flatMap((part: Loose) => part.lines).filter((line: Loose) => line.row !== null).length;
+    return `${map.result.parts.length} parts, ${rows} rows, lang ${language}, `
+      + `${map.result.buildsOn === null ? "own knowledge" : `builds on ${map.result.buildsOn.length}`}${map.result.harm ? ", the warning" : ""}`;
+  }, (value: string) => value);
+}
 
 // ---- The owner's screen review (3 Nov): "Your maps" on the ask page, read by the website's own shelf reader ----
 await step("Your maps: digs left out by their dig links and hung under their question; the server's extra parts held back", async () => {

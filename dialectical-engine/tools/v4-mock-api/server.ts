@@ -22,7 +22,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createSeed, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
+import { createSeed, RESULT_SCENES, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
 import {
   answerDraftProblems, answerIndexDraftProblems, contractOrDraft, DraftAskParentSchema, DraftDigSuggestionSchema, DraftInvestigationSchema, DraftMonthPauseSchema, DraftNodeWebSchema,
   DraftRunQuotaUsedSchema,
@@ -574,6 +574,16 @@ settledRun({
   runRef: ARABIC_RUN.runRef, answerId: ARABIC_RUN.answerId, seq: 40, web: "PAID", question: ARABIC_RUN.question,
   askedAt: Date.parse("2026-10-30T09:00:00.000Z"), settleAt: Date.parse("2026-10-30T09:20:00.000Z"), storyReadyAt: 0
 }).language = Object.freeze({ tag: "ar", name: "Arabic" });
+// Intent first, part 3b (seed.ts RESULT_SCENES): the debates that asked to be given a thing, each with the result it built, so the debate
+// page's "Your result" block can be seen: a paid recipe, a Free health plan (the warning, no pages) and a Hebrew recipe.
+for (const scene of RESULT_SCENES) {
+  const run = settledRun({
+    runRef: scene.runRef, answerId: scene.answerId, seq: scene.seq, web: scene.web, question: scene.question,
+    askedAt: Date.parse(scene.askedAt), settleAt: Date.parse(scene.settledAt), storyReadyAt: 0
+  });
+  run.answer.result = structuredClone(scene.result);
+  if (scene.language !== null) run.language = Object.freeze({ ...scene.language });
+}
 // The owner's answers of 5 Nov (questions 3 A and 20 A; failed-seed.ts): a debate with seven digs that did not finish, one
 // per reason group, and a failed question whose draft view says it used some of the quota.
 settledRun({
@@ -789,6 +799,7 @@ openInvestigation(RUN_RUNNING);
 openInvestigation(RUN_WAITING);
 openInvestigation(RUN_PAUSED);
 openInvestigation(ARABIC_RUN.runRef, [{ report_version: 1, closed_at: "2026-10-30T10:00:00.000Z", report: "READY", answer_id: ARABIC_RUN.answerId }], "CLOSED");
+for (const scene of RESULT_SCENES) openInvestigation(scene.runRef);
 // W2-7: the dig trail. Each dig joins the first debate's investigation (a dig of a dig too).
 for (const dig of SEEDED_NEW_DIGS) {
   const answer = DIG_ANSWERS[dig.runRef]!;

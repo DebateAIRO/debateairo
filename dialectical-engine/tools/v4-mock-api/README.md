@@ -18,12 +18,14 @@ On 4 Nov 2026 (V4 screen review, dig-f1) the first debate gained its main answer
 
 On 6 Nov 2026 (V4 start step, Task 80) it gained the step before Start: the AIs' lists as they come, the merge into the paths list, late ideas, combine and fit, a room read that says How wide and each path count's share, the Free notice lock and the paths read back at Start, usage that moves before Start, and the clarifying questions' new members. See "The step before Start" below.
 
+On 21 Dec 2026 (intent first, part 3b) it gained three finished debates with a result, so the debate page's "Your result" block can be seen: see "Debates with a result" below.
+
 ## Files
 
 | File | What it is |
 |---|---|
 | `server.ts` | The mock server (plain Node, no extra packages). |
-| `seed.ts` | The seeded English debate (nuclear vs renewables), built from the website's own story sample (`apps/ui/lib/v3/storyFixture.ts`). |
+| `seed.ts` | The seeded English debate (nuclear vs renewables), built from the website's own story sample (`apps/ui/lib/v3/storyFixture.ts`), and the debates with a result (`RESULT_SCENES`, see "Debates with a result" below). |
 | `web-draft.ts` | The shapes of the web search, dig suggestions and investigations, imported from the contract (W1-6), and how they would be held back from a contract that does not know them. See "Draft fields" below. |
 | `web-seed.ts` | The made-up web pages of the seeded debates (all on `.example` sites; no real article is quoted). |
 | `rewrite-seed.ts` | The new dig model's seeded rewrites, digs and dig trail, and the money rule's paused debate and borrow notice (task W2-7). |
@@ -131,6 +133,18 @@ This is the output of `check.ts`, drawn by the website's own map builder (`apps/
 Open questions on the map: the two remaining objections, plus "what would change the answer". The last one carries the star.
 
 Once the new "Sure" rule is built (task W2-6), n-mix-cost will read *sure for the case named*: its citation is remembered, not one of this debate's pages (`looked_up_checked: false`).
+
+## Debates with a result (intent first, part 3b)
+
+When the person asked to be given a thing (a recipe, a plan), the debate builds it, and the debate page shows it as "Your result" directly under the question and above the answer (folded to its heading on a phone while a path is open; not shown while the debate runs). Three finished debates carry one (`seed.ts` `RESULT_SCENES`; the answer's `result`, checked against the contract when the mock starts). The rest of each map is the English seed above, as the Arabic debate's is; only the question, the plan, the language and the result change. All the pages they name are on `.example` sites.
+
+| Run id | What you see | Plan |
+|---|---|---|
+| `b5000000-0000-4000-8000-000000000001` | **A recipe** (the spec's panettone): "Builds on:" two pages, one a link; two doughs whose amounts stand in a column, a schedule, a line that starts with an amount; "Still argued", "Not argued in this debate", "What testing changed", and the salt line marked `*` with the note that some amounts were not argued. Answer id `aaaab500-…-000000000001`. | paid |
+| `b5000000-0000-4000-8000-000000000002` | **A plan on a health question, asked on Free**: the warning "This is not professional advice…" first, then "Written from the AIs' own knowledge. No sources were checked."; no "Builds on", no link. Answer id `aaaab500-…-000000000002`. | Free |
+| `b5000000-0000-4000-8000-000000000003` | **A recipe in Hebrew** (its run read says the question is in Hebrew): the result reads right to left, its first line `500 g קמח` keeps "500 g" in one piece, a Hebrew row keeps its amount whole; pages were given and the result names none, so neither label shows. Answer id `aaaab500-…-000000000003`. | paid |
+
+Open them at `http://127.0.0.1:3011/debates/<run id>`. Their investigations are open (no report yet). `check.ts` reads each one through the website's client and draws it with the map builder in the debate's language.
 
 ## Draft fields (web search, dig suggestions, investigations)
 

@@ -35,6 +35,7 @@ import type {
   V4Point
 } from "./types.js";
 import { pathWebOf, webNoteOf } from "./web.js";
+import { v4ResultOf } from "./resultModel.js";
 
 /*
  * V4 initial (2026-10-28): one served answer (+ its story, when written) as the map row D draws (R/42 §7). Paths are
@@ -606,6 +607,8 @@ export function buildV4Map(input: Readonly<{
   storyGaveUp?: boolean;
   /** On the owner's map of a public debate: what its page shows that the answer does not (absent or null: nothing, as on any other map). */
   publicChanges?: OwnerPublicChanges | null;
+  /** The language the debate was argued in (a BCP-47 tag), put on its result's AI text; absent or null: the page does not know it. */
+  language?: string | null;
 }>): V4Map {
   const { answer } = input;
   // W4-6 (owner Q-D13): a dig writes no story, so its map never reads one, nor waits for one.
@@ -691,7 +694,9 @@ export function buildV4Map(input: Readonly<{
     }),
     ...(input.publicChanges?.report_older === true ? { publicReportOlder: true as const } : {}),
     ...(answer.open_now === undefined ? {} : { openNow: answer.open_now }),
-    ...(cardResults === null ? {} : { cardResults })
+    ...(cardResults === null ? {} : { cardResults }),
+    // Intent first, part 3b: the result the debate built, if any (null for every debate that asked for no thing).
+    result: v4ResultOf(answer.result, input.language ?? undefined)
   };
 }
 
@@ -704,7 +709,7 @@ function runShape(runId: string, question: string, pending: boolean): V4Map {
     runId, answerId: "", answerVersion: 0, question, headline: null, summary: null, confidence: null, why: [], sections: [],
     paths: [], points: [], open: [], counts: emptyCounts(), unchecked: 0, wouldChange: null, wouldChangeAlt: null, objections: [],
     storyState: "NONE", fallbackText: null, reservation: false,
-    phase: "RUN", pending, more: [], alsoRaised: [], mainTrust: null, carryOnToReport: false
+    phase: "RUN", pending, more: [], alsoRaised: [], mainTrust: null, carryOnToReport: false, result: null
   };
 }
 
