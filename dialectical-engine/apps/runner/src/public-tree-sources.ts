@@ -387,7 +387,9 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
         ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: await ownDossierSources(stored.digPaths) }) });
       const input = dossierFromMaterial(page, { newer, ...(ownDig === undefined ? {} : { own: ownDig }),
         earlier: earlier ?? (page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments })) });
-      return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question });
+      // A dig on a public or held copy does not rebuild the result (controller's ruling 2026-12-21; the earlier result keeps being shown).
+      return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question,
+        result: null, resultBasis: null });
     },
     payerOf: async (runId: string) => {
       const asker = (await runs.readStoredAsk(runId))?.askerId;

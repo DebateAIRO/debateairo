@@ -233,6 +233,21 @@ test("every catalogue value and every formatted value a report prints has a glyp
   }
 });
 
+test("intent first, part 3b: the result block's labels are in every printed language's catalogue, with the marks it prints, all covered", () => {
+  const keys = ["heading", "buildsOn", "ownKnowledge", "testingChanged", "stillArgued", "notArgued", "amountsNote", "notAdvice"].map((key) => `public.report.result.${key}`);
+  for (const locale of LOCALES.map(({ code }) => code).filter(reportSupportedForLocale)) {
+    const publicCatalog = catalogue(locale, "public");
+    const text = printable(locale);
+    for (const key of keys) {
+      assert.ok(Object.hasOwn(publicCatalog, key), `${locale} ${key}`);
+      assert.ok(text.includes(publicCatalog[key]), `${locale} ${key} is among what the faces are checked against`);
+    }
+    // The block's own marks: the "*" after an amount no path argued, and the bullet of its two lists.
+    const { body } = reportFaces(locale, text);
+    for (const [fontWeight, fontStyle] of STYLES) assert.deepEqual(uncovered(body, "* •", fontWeight, fontStyle), [], `${locale} ${fontWeight} ${fontStyle}`);
+  }
+});
+
 test("every script sample's text has a glyph in the faces chosen for its language", () => {
   for (const locale of STORY_SCRIPT_SAMPLE_LOCALES.filter(reportSupportedForLocale)) {
     const text = storyScriptSampleText(locale);

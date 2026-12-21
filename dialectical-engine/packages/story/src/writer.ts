@@ -99,6 +99,7 @@ import {
   type StoryPathsInput
 } from "./path-final.js";
 import { StoryRepository, isPrivateContentErased, type StoryRecordInput } from "./repository.js";
+import { STORY_PATHS_RESULT_PROMPT_CONTRACT } from "./result-prompts.js";
 import {
   STORY_BODY_PROSE,
   STORY_CHECKER_PROSE,
@@ -1193,8 +1194,10 @@ export class StoryWriter {
     }
     const index = storyPathsStoryIndex(materialInput, built, new Set(pack.shapes.map((shape) => shape.id)), storyV4ShapeId(input, pack));
     // Task 54c (W1-5): v4's order, the reader sentence, then item 7's two sentences when the debate read the web, then the language.
+    // Intent first, part 3a: a story told of the result asks v7's words with wording M last (story.paths.result.v1); its check stays v6.
+    const storytellerBase = paths.result === undefined ? STORY_PATHS_V7_PROMPT_CONTRACT : STORY_PATHS_RESULT_PROMPT_CONTRACT;
     const storytellerContract = storyContractInArgumentLanguage(storyContractForSources(
-      storyContractForReader(STORY_PATHS_V7_PROMPT_CONTRACT, readingLevel, "STORYTELLER"), input.webSources === true, "STORYTELLER"), languageName, lock);
+      storyContractForReader(storytellerBase, readingLevel, "STORYTELLER"), input.webSources === true, "STORYTELLER"), languageName, lock);
     const checkerContract = storyContractInArgumentLanguage(
       storyContractForReader(STORY_PATHS_CHECK_V6_PROMPT_CONTRACT, readingLevel, "CHECKER"), languageName, lock);
     const storytellerHash = storyContractHash(storytellerContract);

@@ -1,6 +1,6 @@
 import {
-  DigResultFields, PATH_ID_PATTERN, PurposeLinesSchema, purposeLinesMaterial, cutQuoteAtWordEdge, readingLevelOf, StoryBodySchema, StoryFateSchema,
-  type PathId, type PathOutcome, type StoryFate, type TrustWord
+  DebateResultSchema, DigResultFields, PATH_ID_PATTERN, PurposeLinesSchema, purposeLinesMaterial, cutQuoteAtWordEdge, readingLevelOf, resultBriefOf,
+  StoryBodySchema, StoryFateSchema, type DebateResult, type PathId, type PathOutcome, type PurposeLines, type StoryFate, type TrustWord
 } from "@debateai/contract";
 import {
   INVESTIGATION_REPORT_CARRIER, MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
@@ -30,6 +30,13 @@ import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
 import type { LateReportPorts } from "./late-work.js";
 import { addedPagesOf } from "./web-researched-read.js";
+import type { ResultBasis } from "./paths-result.js";
+import { logCodeOf, typedFailureCodeOf } from "./failure-site.js";
+
+/** Task 8 review, fix 5: the log lines of a root result read that failed (by its recorded code only; the next source is tried). */
+const ROOT_RESULT_ROW_UNREAD = "ROOT_RESULT_ROW_UNREAD" as const;
+const ROOT_RESULT_VERSIONS_UNREAD = "ROOT_RESULT_VERSIONS_UNREAD" as const;
+const ROOT_RESULT_VERSION_UNREAD = "ROOT_RESULT_VERSION_UNREAD" as const;
 
 // The report's trust words, read by ./trust-words.ts; kept importable from here, where the report's sources are read.
 export { trustWordsOf };
@@ -278,13 +285,22 @@ export async function v2FirstPathsOf(input: Readonly<{ set: StoredStartPathSet; 
  * picks the answer's goal versions and never reaches the material.
  */
 async function purposeLinesOf(pool: Pool, runId: string, questionLine: string)
-  : Promise<Readonly<{ place: string | null; time: string | null; purpose: string | null; goalStated: boolean }>> {
+  : Promise<Readonly<{ place: string | null; time: string | null; purpose: string | null; goalStated: boolean; lines: PurposeLines | null }>> {
   const sealed = await new PostgresTreeUpdateRunnerRepository(pool).readPurposeLines(runId);
-  const none = Object.freeze({ place: null, time: null, purpose: null, goalStated: false });
+  const none = Object.freeze({ place: null, time: null, purpose: null, goalStated: false, lines: null });
   if (sealed === null) return none;
   const opened = await withRunContentLease(pool, [runId], () => decryptContentForRun<unknown>(pool, runId, RUN_PURPOSE_LINES_CARRIER, runId.toLowerCase(), sealed, null));
   const lines = PurposeLinesSchema.safeParse(opened);
-  return lines.success ? Object.freeze({ ...purposeLinesMaterial(questionLine, lines.data), goalStated: pathsGoalStated(lines.data) }) : none;
+  return lines.success ? Object.freeze({ ...purposeLinesMaterial(questionLine, lines.data), goalStated: pathsGoalStated(lines.data), lines: lines.data }) : none;
+}
+
+/**
+ * Intent first, part 3a, Task 8: what a path settles as the result is built again after a dig: its newest text (a dig rewrote it, or a
+ * climb wrote it since: its line and summary), else its answer so far's `settled`; null when neither says anything.
+ */
+function settledNowOf(newest: DossierText | undefined, outcome: PathOutcome | undefined): string | null {
+  if (newest !== undefined) return newest.summary === null || newest.summary.trim() === "" ? newest.line : `${newest.line}\n${newest.summary}`;
+  return outcome === undefined || outcome.state === "FAILED" || outcome.settled === undefined ? null : outcome.settled;
 }
 
 type StoredRewrite = Readonly<{ text: DossierText; whatChanged: readonly string[]; viewReason: string | null;
@@ -394,6 +410,32 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
     } catch {
       return null;
     }
+  };
+
+  /**
+   * Intent first, part 3a, Task 8: the ROOT debate's newest result: the newest finished main-answer version whose opened content carries
+   * one that reads as the contract's (a version that does not open is passed over), else the first result's row (`readPathResult`). Null
+   * when it has none, or neither can be read: the report and the update are then written as for a debate with none.
+   * Task 8 review, fix 5: the row is read FIRST. With no row no version can carry a result (a rebuild needs one), so a debate without a
+   * result opens no version. A read that fails is logged by its recorded code alone (never a text) before the next source is tried.
+   */
+  const rootResultOf = async (root: string): Promise<DebateResult | null> => {
+    const unread = (event: string) => (error: unknown): null => {
+      log?.(event, { runId: root, code: error instanceof TypedDomainError ? typedFailureCodeOf(error) ?? "UNRECOGNIZED_DOMAIN_ERROR" : logCodeOf(error) });
+      return null;
+    };
+    const row = await pathResults.readPathResultRow(root).catch(unread(ROOT_RESULT_ROW_UNREAD));
+    if (row?.kind === "NONE") return null;
+    const first = row?.kind === "RESULT" ? row.result : null;
+    const versions = await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root).catch(unread(ROOT_RESULT_VERSIONS_UNREAD)) ?? [];
+    for (const version of [...versions].reverse()) {
+      if ((version.outcome !== "READY" && version.outcome !== "READY_WITH_RESERVATION") || version.content === null) continue;
+      const opened = await withRunContentLease(pool, [root], () => decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, version.update_id,
+        version.content!, null)).catch(unread(ROOT_RESULT_VERSION_UNREAD));
+      const result = isRecord(opened) ? DebateResultSchema.safeParse(opened.result) : null;
+      if (result?.success === true) return result.data;
+    }
+    return first;
   };
 
   const readInput = async (root: string, earlierAnswer: Parameters<InvestigationInputReader>[1], forReport: boolean): Promise<InvestigationCloseInput | null> => {
@@ -513,13 +555,25 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       }));
     }
     let cards: readonly DossierDig[] = digs;
+    /** Task 8: what each first-level path of a path debate settles now, by its map id (`ResultBasis.settled`). */
+    const settledNow: Array<Readonly<{ ref: string; settled: string }>> = [];
+    /** Task 8 review, fix 4: the root node of each chosen path (its statement is a source of the rebuild's amounts check). */
+    const chosenRootNodes: string[] = [];
     if (chosen === null) {
       firstPointRuns.push([root, paths.flatMap((path) => path.points.map((point) => point.id))]);
     } else {
       // V4 start step, Task 55b (Task 50's dossier path rule): the paths the person chose, each by its path id, at its newest text.
-      const ofRoot = await v2FirstPathsOf({ set: chosen.set, roots: await pathResults.readPathRoots(root), outcomes: chosen.outcomes,
-        newest: newestOfPaths(rootLine, digs), pointsOf: (rootNodeId) => pointsUnderRoot(pool, root, rootNodeId) });
-      for (const path of ofRoot) paths.push(Object.freeze({ ...path, sources: await sourcesOfPoints(pool, root, path.points) }));
+      const rootNewest = newestOfPaths(rootLine, digs);
+      const rootRoots = await pathResults.readPathRoots(root);
+      const rootNodeOf = new Map(rootRoots.filter((entry) => !entry.stale).map((entry) => [entry.pathId as string, entry.rootNodeId] as const));
+      for (const path of chosen.set.paths) { const node = rootNodeOf.get(path.pathId); if (node !== undefined) chosenRootNodes.push(node); }
+      const ofRoot = await v2FirstPathsOf({ set: chosen.set, roots: rootRoots, outcomes: chosen.outcomes,
+        newest: rootNewest, pointsOf: (rootNodeId) => pointsUnderRoot(pool, root, rootNodeId) });
+      for (const path of ofRoot) {
+        paths.push(Object.freeze({ ...path, sources: await sourcesOfPoints(pool, root, path.points) }));
+        const settled = settledNowOf(rootNewest.get(path.ref), chosen.outcomes.get(path.ref as PathId));
+        if (settled !== null) settledNow.push(Object.freeze({ ref: path.ref, settled }));
+      }
       firstPointRuns.push([root, paths.flatMap((path) => path.points.map((point) => point.id))]);
       // Spec §4.4: a path the person left out before Start ("+ N more") is dug under the main question, and shows up as a new first-level
       // path: each of that dig's own paths joins the chosen ones (in the order the digs settled), named by the item its pick named, and
@@ -536,8 +590,9 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
         // no AI has checked yet, are weighed; it is a first-level path once every path of it has its answer so far.
         if (pathRun.set.paths.some((path) => !pathRun.outcomes.has(path.pathId))) continue;
         asPaths.add(dig.runId.toLowerCase());
+        const digNewest = newestOfPaths(lines.get(dig.runId.toLowerCase())!, digs);
         const ofDig = await v2FirstPathsOf({ set: pathRun.set, roots: await pathResults.readPathRoots(dig.runId), outcomes: pathRun.outcomes,
-          newest: newestOfPaths(lines.get(dig.runId.toLowerCase())!, digs), pointsOf: (rootNodeId) => pointsUnderRoot(pool, dig.runId, rootNodeId) });
+          newest: digNewest, pointsOf: (rootNodeId) => pointsUnderRoot(pool, dig.runId, rootNodeId) });
         const picked = picksOf.get(dig.runId.toLowerCase())?.picks ?? [];
         for (const path of ofDig) {
           const viewpoints = pathRun.set.paths.find((candidate) => candidate.pathId === path.ref)?.viewpoints ?? [];
@@ -551,6 +606,8 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
           const ids = path.points.map((point) => point.id);
           paths.push(Object.freeze({ ...path, ref, sources: await sourcesOfPoints(pool, dig.runId, path.points),
             ...(path.stored === undefined ? {} : { stored: Object.freeze({ ...path.stored, pathId: null }) }) }));
+          const settled = settledNowOf(digNewest.get(path.ref), pathRun.outcomes.get(path.ref as PathId));
+          if (settled !== null) settledNow.push(Object.freeze({ ref, settled }));
           firstPointRuns.push([dig.runId, ids]);
         }
       }
@@ -560,6 +617,13 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       }));
     }
     const purpose = await purposeLinesOf(pool, root, ask.questionLine);
+    // Task 8: a path debate's result (none for any other root), and what it is built again from after a dig.
+    const rootResult = chosen === null ? null : await rootResultOf(root);
+    // Decision 7 (Task 8 review, fix 4): the roots' own statements are a source of the rebuild's amounts check, as of the first build's;
+    // read only for a debate that has a result.
+    const rootStatements = rootResult === null ? [] : (await pointsOf(pool, root, chosenRootNodes)).map((point) => point.text);
+    const resultBasis: ResultBasis | null = rootResult === null ? null
+      : Object.freeze({ brief: resultBriefOf(purpose.lines) ?? "", settled: Object.freeze([...settledNow]), roots: Object.freeze(rootStatements) });
     const trustWords = new Map<string, TrustWord>();
     if (forReport) {
       const free = ask.planTier === "free";
@@ -580,6 +644,8 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       // V4 start step, Task 50c: the ROOT's purpose lines carry the person's marked care answer, so the report's answer and every main-answer
       // update say how that goal fares. Absent when not, so a read without a goal keeps its members (and every byte sent) as before.
       ...(purpose.goalStated ? { goalStated: true } : {}),
+      // Task 8: null when the root has no result, so every byte sent stays as before.
+      result: rootResult, resultBasis,
       input: Object.freeze({
         question: Object.freeze({ line: ask.questionLine, place: purpose.place, time: purpose.time, purpose: purpose.purpose,
           readingLevel: readingLevelOf(ask.depthParams), language: null }),

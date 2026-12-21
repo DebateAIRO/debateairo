@@ -5,7 +5,9 @@
 // its progress marks are written as it moves on, best effort. Integration suites are skipped by the CI gate: run this file by
 // hand, alone. Every name, question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { PostgresPathResultsRepository, PostgresStartPathsStore, migrate, type PathProgressStore, type Pool } from "@debateai/db";
+import {
+  PostgresPathResultsRepository, PostgresStartPathsStore, migrate, type PathProgressStore, type PathResultsStore, type Pool
+} from "@debateai/db";
 import { mapPromptContractHash } from "@debateai/map";
 import {
   engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance
@@ -14,7 +16,7 @@ import { selectDifferentMakerReviewer } from "@debateai/runner";
 import { ROLE_ROTATION_RULE, type RotatedRoles } from "@debateai/scorecard";
 import { LivenessRepository, ServeRepository, verdictDerivationOfPaths } from "@debateai/serve";
 // Part II (Task 54): the paths' answers so far, the main answer, the story, and the run's money.
-import { WEB_CONTRACT_LIMITS, mainAnswerTrustWordOf, trustOfPoint, type PathOutcome, type PurposeLines } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, debateResultText, mainAnswerTrustWordOf, trustOfPoint, type DebateResult, type PathOutcome, type PurposeLines } from "@debateai/contract";
 import { CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase, parseCostEnvelopeBasis } from "@debateai/budget";
 import { PREVIEW_PROVIDER_REF_MODELS, type ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
@@ -46,6 +48,11 @@ import { laterStepContent } from "../support/gate-later-steps.js";
 // Intent first, part 3a, Task 2: the result a debate hands over, built once from what the paths settled and stored once.
 import { TypedDomainError } from "@debateai/kernel";
 import type { ProviderCallRequest } from "@debateai/providers";
+// Intent first, part 3a, Task 3: the answer carries the result.
+import { readFileSync } from "node:fs";
+import { AnswerSchema } from "@debateai/contract";
+import { withRunContentLease } from "@debateai/db";
+import { OwnerViewAdapter } from "../../apps/api/src/data-export/owner-view-adapter.js";
 
 let database: TestDatabase;
 let owner: StoryEncryptedOwner | undefined;
@@ -1197,22 +1204,368 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   const resultCalls = (runId: string) => q(database.pool, `SELECT call_site_key, outcome FROM ledger.ledger_entry WHERE run_id=$1
     AND action_kind='MODEL_CALL' AND call_site_key LIKE 'RESULT:%' ORDER BY sequence`, runId);
   const resultRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("RESULT_"));
+  /** Task 5: each call of the answer, its check, the story and its check: its kind, its contract and its `result` field (null: none). */
+  const toldOf = (requests: readonly GateRecord[]) => requests
+    .filter((request) => ["REPORT_ANSWER", "REPORT_ANSWER_CHECK", "STORY_PATHS", "STORY_PATHS_CHECK"].includes(request.kind))
+    .map((request) => { const frame = materialOf(request);
+      return [request.kind, frame.contractId, frame.fields.find((entry) => entry.name === "result")?.content ?? null] as const; });
 
   it("a result debate ends with one sealed result row, built by one RESULT:BUILD call before the main answer", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-built", owner: own(), purposeLines: RESULT_LINES };
+    // Decision 7, by behaviour: the person's brief says "6"; the build writes one line with that amount and one with an amount that is
+    // nowhere in the debate's material, so the stored row lists exactly the second line.
+    const brief = "A full panettone recipe for 6 people with amounts, steps and times.";
+    const purposeLines = Object.freeze({ answers: [{ ...RESULT_LINES.answers![0]!, brief }] }) as PurposeLines;
+    const ARGUED = "Serves 6";
+    const UNARGUED = "Flour: 7319 g";
+    const options: PathsDebateOptions = { label: "paths-result-built", owner: own(), purposeLines,
+      before: (request) => request.kind !== "RESULT_BUILD" ? null : { content: JSON.stringify({
+        parts: [{ heading: null, lines: [ARGUED, UNARGUED] }], not_argued: [], still_argued: [], rests_on: [] }) } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const { gates, composed } = await composedPathsRunner(harness, debate, options);
     expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    // Task 6: a Plus debate whose receipt has no result members (minted before the result's money) asks no tester: the build alone.
     expect(resultRequests(gates.requests).map((request) => [request.kind, request.answer])).toEqual([["RESULT_BUILD", "OK"]]);
     expect(await resultCalls(debate.runId)).toEqual([{ call_site_key: "RESULT:BUILD", outcome: "OK" }]);
     const built = gates.requests.findIndex((request) => request.kind === "RESULT_BUILD");
     expect(built).toBeLessThan(gates.requests.findIndex((request) => request.kind === "REPORT_ANSWER"));
     expect(await resultRows(debate.runId)).toHaveLength(1);
-    // The row opens under the run's own key to the result the build wrote (the stand-in's one line), no page given.
+    // The row opens under the run's own key to the result the build wrote, no page given, with the one line whose amount nobody argued.
     const stored = await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId);
-    expect(stored).toMatchObject({ still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], harm: false });
-    expect(stored!.parts).toHaveLength(1);
-    expect(stored!.parts[0]!.lines).toHaveLength(1);
+    expect(stored).toMatchObject({ still_argued: [], not_argued: [], testing_changed: null, builds_on: null, harm: false });
+    expect(stored!.parts).toEqual([{ heading: null, lines: [ARGUED, UNARGUED] }]);
+    expect(stored!.unargued_amount_lines).toEqual([UNARGUED]);
+    // Task 5: the main answer, its check and the story are told of it (their variants, the result's text in one field); the story's
+    // check stays story.paths-check.v6, reading the same shared fields.
+    expect(toldOf(gates.requests)).toEqual([
+      ["REPORT_ANSWER", "report.answer.result.v1", debateResultText(stored!)], ["REPORT_ANSWER_CHECK", "report.answer-check.result.v1", debateResultText(stored!)],
+      ["STORY_PATHS", "story.paths.result.v1", debateResultText(stored!)], ["STORY_PATHS_CHECK", "story.paths-check.v6", debateResultText(stored!)]]);
+  }, 900_000);
+
+  /** The check's repair as a test scripts it: its parts, and what testing changed. */
+  const REPAIRED_PARTS = Object.freeze([{ heading: "Dough", lines: ["Flour: 500 g", "Butter: 180 g"] },
+    { heading: "Bake", lines: ["Bake at 170 °C for 50 minutes."] }]);
+  const REPAIRED_CHANGED = "The recipe now says how hot the oven is and for how long.";
+  const repairedReply = (): GateOverride => ({ content: JSON.stringify({ parts: REPAIRED_PARTS, not_argued: [], still_argued: [], rests_on: [],
+    testing_changed: REPAIRED_CHANGED }) });
+
+  it("Task 5: the answer's check names the part result: one repair at RESULT:REPAIR:2, no second writer call, the repaired result stored and told", async () => {
+    const PROBLEM = "The recipe never says how hot the oven should be, so the person cannot bake it as it stands.";
+    const options: PathsDebateOptions = { label: "paths-result-repaired", owner: own(), purposeLines: RESULT_LINES,
+      before: (request) => request.kind === "RESULT_REPAIR" ? repairedReply() : request.kind !== "REPORT_ANSWER_CHECK" ? null
+        : { content: JSON.stringify({ satisfied: false, problem: PROBLEM, part: "result" }) } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(resultRequests(gates.requests).map((request) => [request.kind, request.answer])).toEqual([["RESULT_BUILD", "OK"], ["RESULT_REPAIR", "OK"]]);
+    expect(await resultCalls(debate.runId)).toEqual([{ call_site_key: "RESULT:BUILD", outcome: "OK" }, { call_site_key: "RESULT:REPAIR:2", outcome: "OK" }]);
+    // The answer stands as written: one writer call and one check on a paid plan's two rounds.
+    expect(gates.requests.filter((request) => request.kind === "REPORT_ANSWER")).toHaveLength(1);
+    expect(gates.requests.filter((request) => request.kind === "REPORT_ANSWER_CHECK")).toHaveLength(1);
+    const repair = materialOf(gates.requests.find((request) => request.kind === "RESULT_REPAIR")!);
+    expect(repair.contractId).toBe("result.repair.v1");
+    expect(JSON.parse(repair.fields.find((entry) => entry.name === "findings")!.content)).toEqual([{ found: PROBLEM, why: null, fix: null }]);
+    // The repaired result is the one stored (with what testing changed) and the one the story is told.
+    const stored = await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId);
+    // Fix round 1: the stored parts are the repair's own, and what testing changed is its sentence.
+    expect(stored!.parts).toEqual(REPAIRED_PARTS);
+    expect(stored!.testing_changed).toBe(REPAIRED_CHANGED);
+    expect(await resultRows(debate.runId)).toHaveLength(1);
+    expect(toldOf(gates.requests).filter(([kind]) => kind === "STORY_PATHS")).toEqual([["STORY_PATHS", "story.paths.result.v1", debateResultText(stored!)]]);
+  }, 900_000);
+
+  it("Task 5 fix round 1: paid, the check objects to the segments, then to the result: two writer rounds, one repair, the repaired result stored", async () => {
+    let checks = 0;
+    const options: PathsDebateOptions = { label: "paths-result-round-two", owner: own(), purposeLines: RESULT_LINES,
+      before: (request) => {
+        if (request.kind === "RESULT_REPAIR") return repairedReply();
+        if (request.kind !== "REPORT_ANSWER_CHECK") return null;
+        checks += 1;
+        return { content: JSON.stringify(checks === 1 ? { satisfied: false, problem: "It leaves out that the second path is still open.", part: "segments" }
+          : { satisfied: false, problem: "The recipe never says how hot the oven should be.", part: "result" }) };
+      } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(gates.requests.filter((request) => request.kind === "REPORT_ANSWER")).toHaveLength(2);
+    expect(gates.requests.filter((request) => request.kind === "REPORT_ANSWER_CHECK")).toHaveLength(2);
+    expect(await resultCalls(debate.runId)).toEqual([{ call_site_key: "RESULT:BUILD", outcome: "OK" }, { call_site_key: "RESULT:REPAIR:2", outcome: "OK" }]);
+    const stored = await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId);
+    expect(stored!.parts).toEqual(REPAIRED_PARTS);
+  }, 900_000);
+
+  it("Task 5 fix round 1: a copy lost after the repair answered and before the row: the next copy replays the repair, buys nothing twice, stores it", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-repair-second-copy", owner: own(), purposeLines: RESULT_LINES,
+      before: (request) => request.kind === "RESULT_REPAIR" ? repairedReply() : request.kind !== "REPORT_ANSWER_CHECK" ? null
+        : { content: JSON.stringify({ satisfied: false, problem: "The recipe never says how hot the oven should be.", part: "result" }) } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    // The first copy loses its claim at the row's write, right after the repair answered: the stop ends the copy, nothing is stored.
+    const losing: PathResultsStore = new (class extends PostgresPathResultsRepository {
+      override async recordPathResult(): ReturnType<PathResultsStore["recordPathResult"]> {
+        throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      }
+    })(database.pool);
+    const lost = await composedPathsRunner(harness, debate, { ...options, pathResults: losing });
+    const ended = await lost.composed.runner.executeWorkItem(debate.workItemId).then((result) => result, (error: unknown) => error);
+    expect(ended, "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    expect(resultRequests(lost.gates.requests).map((request) => [request.kind, request.answer])).toEqual([["RESULT_BUILD", "OK"], ["RESULT_REPAIR", "OK"]]);
+    expect(await resultRows(debate.runId)).toEqual([]);
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    const next = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(next.composed, debate, next.gates)).kind).toBe("COMPLETED");
+    expect(resultRequests(next.gates.requests)).toEqual([]);
+    expect(await resultCalls(debate.runId)).toEqual([{ call_site_key: "RESULT:BUILD", outcome: "OK" }, { call_site_key: "RESULT:REPAIR:2", outcome: "OK" }]);
+    expect(await resultRows(debate.runId)).toHaveLength(1);
+    const stored = await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId);
+    expect(stored!.parts).toEqual(REPAIRED_PARTS);
+    expect(stored!.testing_changed).toBe(REPAIRED_CHANGED);
+  }, 900_000);
+
+  /*
+   * Task 6 (plan decision 3): on a paid plan the receipt's testers, AIs of other companies, test the built result before the main answer;
+   * with a finding the builder repairs it once at RESULT:REPAIR:1; the stored row holds the repaired parts and what testing changed.
+   */
+  const BUILT_PARTS = Object.freeze([{ heading: "Dough", lines: ["Flour: 500 g", "Butter: 180 g"] }]);
+  const builtReply = (): GateOverride => ({ content: JSON.stringify({ parts: BUILT_PARTS, not_argued: [], still_argued: [], rests_on: [] }) });
+  const testerFinding = (model: string) => ({ found: `The oven heat is missing (${model}).`, why: "The person cannot bake it as it stands.",
+    fix: "Bake at 170 °C for 50 minutes." });
+  const testerReply = (request: GateRequest): GateOverride => ({ content: JSON.stringify(testerFinding(request.model)) });
+  const ledgerKeys = async (runId: string) => (await resultCalls(runId)).map((row) => `${String(row.call_site_key)} ${String(row.outcome)}`).sort();
+  const storedResult = (runId: string) => new PostgresPathResultsRepository(database.pool).readPathResult(runId);
+
+  it("Task 6: Plus, two testers on the receipt: two of other companies test the result, one repair at RESULT:REPAIR:1 with both findings, its result stored and told", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-tested", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+      before: (request) => request.kind === "RESULT_BUILD" ? builtReply() : request.kind === "RESULT_TEST" ? testerReply(request)
+        : request.kind === "RESULT_REPAIR" ? repairedReply() : null };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    const tests = gates.requests.filter((request) => request.kind === "RESULT_TEST");
+    expect(tests).toHaveLength(2);
+    // Two companies, neither the builder's (the main answer's writer builds the result; each model here is its own company).
+    const builder = gates.requests.find((request) => request.kind === "RESULT_BUILD")!.model;
+    expect(builder).toBe(gates.requests.find((request) => request.kind === "REPORT_ANSWER")!.model);
+    expect(new Set(tests.map((request) => request.model)).size).toBe(2);
+    expect(tests.map((request) => request.model)).not.toContain(builder);
+    for (const request of tests) {
+      const frame = materialOf(request);
+      expect(frame.contractId).toBe("result.test.v1");
+      // The run's own reader and locked-language fields close it, as every step's material.
+      expect(frame.fields.map((entry) => entry.name).slice(0, 3)).toEqual(["question", "wanted", "result"]);
+      expect(frame.fields.slice(3).every((entry) => entry.name === "reader" || entry.name === "question_language")).toBe(true);
+      expect(frame.fields.find((entry) => entry.name === "result")!.content)
+        .toBe(debateResultText({ parts: [...BUILT_PARTS], still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false }));
+    }
+    expect(await ledgerKeys(debate.runId)).toEqual(["RESULT:BUILD OK", "RESULT:REPAIR:1 OK", "RESULT:TEST:1 OK", "RESULT:TEST:2 OK"]);
+    const repairs = gates.requests.filter((request) => request.kind === "RESULT_REPAIR");
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]!.model).toBe(builder);
+    expect(JSON.parse(materialOf(repairs[0]!).fields.find((entry) => entry.name === "findings")!.content))
+      .toEqual(expect.arrayContaining(tests.map((request) => testerFinding(request.model))));
+    expect(JSON.parse(materialOf(repairs[0]!).fields.find((entry) => entry.name === "findings")!.content)).toHaveLength(2);
+    // The testers and the repair come before the main answer, which is told the repaired result; the row holds it.
+    const writerAt = gates.requests.findIndex((request) => request.kind === "REPORT_ANSWER");
+    expect(gates.requests.findIndex((request) => request.kind === "RESULT_REPAIR")).toBeLessThan(writerAt);
+    const stored = await storedResult(debate.runId);
+    expect(stored!.parts).toEqual(REPAIRED_PARTS);
+    expect(stored!.testing_changed).toBe(REPAIRED_CHANGED);
+    expect(toldOf(gates.requests).filter(([kind]) => kind === "REPORT_ANSWER")).toEqual([["REPORT_ANSWER", "report.answer.result.v1", debateResultText(stored!)]]);
+  }, 900_000);
+
+  it("Task 6: the receipt's count is the testers' count: one on the receipt of a Plus debate (whose plan starts at two) asks one", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-one-tester", owner: own(), purposeLines: RESULT_LINES, resultTesters: 1,
+      before: (request) => request.kind === "RESULT_TEST" ? testerReply(request) : request.kind === "RESULT_REPAIR" ? repairedReply() : null };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(gates.requests.filter((request) => request.kind === "RESULT_TEST")).toHaveLength(1);
+    expect(await ledgerKeys(debate.runId)).toEqual(["RESULT:BUILD OK", "RESULT:REPAIR:1 OK", "RESULT:TEST:1 OK"]);
+  }, 900_000);
+
+  it("Task 6: one tester refused after its repair gives no finding: the repair gets the other's one finding", async () => {
+    let refusedModel: string | null = null;
+    const options: PathsDebateOptions = { label: "paths-result-one-refused", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+      before: (request) => {
+        if (request.kind === "RESULT_REPAIR") return repairedReply();
+        if (request.kind !== "RESULT_TEST") return null;
+        refusedModel ??= request.model;
+        return request.model === refusedModel ? { content: "not a finding" } : testerReply(request);
+      } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    const kept = gates.requests.find((request) => request.kind === "RESULT_TEST" && request.model !== refusedModel)!;
+    const repair = gates.requests.find((request) => request.kind === "RESULT_REPAIR")!;
+    expect(JSON.parse(materialOf(repair).fields.find((entry) => entry.name === "findings")!.content)).toEqual([testerFinding(kept.model)]);
+    expect((await storedResult(debate.runId))!.parts).toEqual(REPAIRED_PARTS);
+  }, 900_000);
+
+  it("Task 6: every tester refused: no RESULT:REPAIR:1, the built result stored as built", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-all-refused", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+      before: (request) => request.kind === "RESULT_BUILD" ? builtReply() : request.kind === "RESULT_TEST" ? { content: "not a finding" } : null };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(gates.requests.filter((request) => request.kind === "RESULT_TEST").length).toBeGreaterThanOrEqual(2);
+    expect(gates.requests.filter((request) => request.kind === "RESULT_REPAIR")).toEqual([]);
+    expect((await ledgerKeys(debate.runId)).filter((key) => key.startsWith("RESULT:REPAIR"))).toEqual([]);
+    const stored = await storedResult(debate.runId);
+    expect(stored!.parts).toEqual(BUILT_PARTS);
+    expect(stored!.testing_changed).toBeNull();
+  }, 900_000);
+
+  it("Task 6: the testers' repair refused: the built result stored, with no testing_changed", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-repair-refused", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+      before: (request) => request.kind === "RESULT_BUILD" ? builtReply() : request.kind === "RESULT_TEST" ? testerReply(request)
+        : request.kind === "RESULT_REPAIR" ? { content: "not a result" } : null };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(gates.requests.filter((request) => request.kind === "RESULT_REPAIR").length).toBeGreaterThanOrEqual(1);
+    const stored = await storedResult(debate.runId);
+    expect(stored!.parts).toEqual(BUILT_PARTS);
+    expect(stored!.testing_changed).toBeNull();
+    expect(await resultRows(debate.runId)).toHaveLength(1);
+  }, 900_000);
+
+  it("Task 6, decision 11: the testers' repair and then the check's: what testing changed is the first's sentence then the second's", async () => {
+    const FIRST = "The recipe now says how hot the oven is.";
+    const SECOND = "The second rise now has its time.";
+    let repairs = 0;
+    const options: PathsDebateOptions = { label: "paths-result-two-repairs", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+      before: (request) => {
+        if (request.kind === "RESULT_TEST") return testerReply(request);
+        if (request.kind === "RESULT_REPAIR") {
+          repairs += 1;
+          return { content: JSON.stringify({ parts: REPAIRED_PARTS, not_argued: [], still_argued: [], rests_on: [], testing_changed: repairs === 1 ? FIRST : SECOND }) };
+        }
+        return request.kind !== "REPORT_ANSWER_CHECK" ? null
+          : { content: JSON.stringify({ satisfied: false, problem: "The second rise has no time.", part: "result" }) };
+      } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(await ledgerKeys(debate.runId)).toEqual(["RESULT:BUILD OK", "RESULT:REPAIR:1 OK", "RESULT:REPAIR:2 OK", "RESULT:TEST:1 OK", "RESULT:TEST:2 OK"]);
+    expect((await storedResult(debate.runId))!.testing_changed).toBe(`${FIRST} ${SECOND}`);
+  }, 900_000);
+
+  it("Task 6: a copy lost after the testers and their repair answered, before the row: the next copy replays them all, buys nothing twice", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-tested-second-copy", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+      before: (request) => request.kind === "RESULT_TEST" ? testerReply(request) : request.kind === "RESULT_REPAIR" ? repairedReply() : null };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const losing: PathResultsStore = new (class extends PostgresPathResultsRepository {
+      override async recordPathResult(): ReturnType<PathResultsStore["recordPathResult"]> {
+        throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      }
+    })(database.pool);
+    const lost = await composedPathsRunner(harness, debate, { ...options, pathResults: losing });
+    const ended = await lost.composed.runner.executeWorkItem(debate.workItemId).then((result) => result, (error: unknown) => error);
+    expect(ended, "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    expect(resultRequests(lost.gates.requests).map((request) => request.kind).sort()).toEqual(["RESULT_BUILD", "RESULT_REPAIR", "RESULT_TEST", "RESULT_TEST"]);
+    expect(await resultRows(debate.runId)).toEqual([]);
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    const next = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(next.composed, debate, next.gates)).kind).toBe("COMPLETED");
+    expect(resultRequests(next.gates.requests)).toEqual([]);
+    expect(await ledgerKeys(debate.runId)).toEqual(["RESULT:BUILD OK", "RESULT:REPAIR:1 OK", "RESULT:TEST:1 OK", "RESULT:TEST:2 OK"]);
+    expect((await storedResult(debate.runId))!.parts).toEqual(REPAIRED_PARTS);
+  }, 900_000);
+
+  it("Task 6 fix round 1: seat 1 refused, seat 2 answered, the copy lost before the row: the next copy asks only seat 1's AI at RESULT:TEST:1 and replays seat 2", async () => {
+    // Seat 1 of the first copy: the cheapest member of another company than the builder's (each model is its own company). The builder is
+    // the run's answer writer, so the roles are pinned (Qwen writes): unpinned, admission picks them from the question, and seat 1 would be
+    // a different AI in some runs.
+    const order = cheapestFirst(PANEL_REFS.filter((ref) => ref !== HAIKU_TELLS.answerWriter.providerRef), (ref) => PREVIEW_PROVIDER_REF_MODELS[ref]);
+    const seatOne = order[0]!;
+    const seatOneModel = PREVIEW_PROVIDER_REF_MODELS[seatOne]!;
+    let copy = 1;
+    const options: PathsDebateOptions = { label: "paths-result-tester-seats", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2, pin: HAIKU_TELLS,
+      before: (request) => {
+        if (request.kind === "RESULT_REPAIR") return repairedReply();
+        if (request.kind !== "RESULT_TEST") return null;
+        return copy === 1 && request.model === seatOneModel ? { content: "not a finding" } : testerReply(request);
+      } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const losing: PathResultsStore = new (class extends PostgresPathResultsRepository {
+      override async recordPathResult(): ReturnType<PathResultsStore["recordPathResult"]> {
+        throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      }
+    })(database.pool);
+    const lost = await composedPathsRunner(harness, debate, { ...options, pathResults: losing });
+    const ended = await lost.composed.runner.executeWorkItem(debate.workItemId).then((result) => result, (error: unknown) => error);
+    expect(ended, "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    const testRows = async () => (await harness.modelCalls(debate.runId)).filter((call) => call.call_site_key.startsWith("RESULT:TEST:"));
+    // The first copy: seat 1 (the cheapest other company) refused at RESULT:TEST:1, seat 2 answered at RESULT:TEST:2.
+    const first = await testRows();
+    expect(first.filter((call) => call.call_site_key === "RESULT:TEST:1").every((call) => call.actor_ref === seatOne && call.outcome !== "OK")).toBe(true);
+    const seatTwo = first.find((call) => call.call_site_key === "RESULT:TEST:2")!;
+    expect(seatTwo).toMatchObject({ outcome: "OK" });
+    expect(seatTwo.actor_ref).not.toBe(seatOne);
+    expect(await resultRows(debate.runId)).toEqual([]);
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    copy = 2;
+    const next = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(next.composed, debate, next.gates)).kind).toBe("COMPLETED");
+    // The second copy asks only seat 1's AI, at seat 1's key; seat 2's answer comes back from the record and is never bought again.
+    expect(next.gates.requests.filter((request) => request.kind === "RESULT_TEST").map((request) => request.model)).toEqual([seatOneModel]);
+    const second = await testRows();
+    expect(second.filter((call) => call.call_site_key === "RESULT:TEST:2")).toEqual([seatTwo]);
+    expect(second.filter((call) => call.call_site_key === "RESULT:TEST:1" && call.outcome === "OK").map((call) => call.actor_ref)).toEqual([seatOne]);
+    expect(second.filter((call) => call.outcome === "OK")).toHaveLength(2);
+    // The repair's findings in seat order: seat 1's, then seat 2's.
+    const repair = next.gates.requests.find((request) => request.kind === "RESULT_REPAIR")!;
+    expect(JSON.parse(materialOf(repair).fields.find((entry) => entry.name === "findings")!.content))
+      .toEqual([testerFinding(seatOneModel), testerFinding(PREVIEW_PROVIDER_REF_MODELS[seatTwo.actor_ref]!)]);
+    expect((await storedResult(debate.runId))!.parts).toEqual(REPAIRED_PARTS);
+  }, 900_000);
+
+  it("Task 5: a result read back from its row is final: the check's objection to it asks no repair, and the row stays", async () => {
+    const STORED: DebateResult = Object.freeze({ parts: [{ heading: "Dough", lines: ["Flour and butter, folded in three stages."] }], still_argued: [],
+      not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false });
+    // Task 6: with testers on the receipt too: a result read back from its row asks no tester and no repair.
+    const options: PathsDebateOptions = { label: "paths-result-stored-final", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+      before: (request) => request.kind !== "REPORT_ANSWER_CHECK" ? null
+        : { content: JSON.stringify({ satisfied: false, problem: "The recipe never says how hot the oven should be.", part: "result" }) } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const repository = new PostgresPathResultsRepository(database.pool);
+    expect(await repository.recordPathResult({ runId: debate.runId, result: STORED })).toBe("RECORDED");
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(resultRequests(gates.requests)).toEqual([]);
+    expect(await resultCalls(debate.runId)).toEqual([]);
+    expect(await repository.readPathResult(debate.runId)).toEqual(STORED);
+    // The answer and the story are still told of it.
+    expect(toldOf(gates.requests).map(([kind, contract]) => [kind, contract])).toEqual([["REPORT_ANSWER", "report.answer.result.v1"],
+      ["REPORT_ANSWER_CHECK", "report.answer-check.result.v1"], ["STORY_PATHS", "story.paths.result.v1"], ["STORY_PATHS_CHECK", "story.paths-check.v6"]]);
+  }, 900_000);
+
+  it("Task 5: a build that is refused leaves no row, and the answer, its check and the story ask today's contracts with no result", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-refused", owner: own(), purposeLines: RESULT_LINES,
+      before: (request) => request.kind === "RESULT_BUILD" ? { content: "not a result" } : null };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(await resultRows(debate.runId)).toEqual([]);
+    expect(resultRequests(gates.requests).map((request) => request.kind)).not.toContain("RESULT_REPAIR");
+    expect(toldOf(gates.requests)).toEqual([["REPORT_ANSWER", "report.answer.v6", null], ["REPORT_ANSWER_CHECK", "report.answer-check.v5", null],
+      ["STORY_PATHS", "story.paths.v7", null], ["STORY_PATHS_CHECK", "story.paths-check.v6", null]]);
+  }, 900_000);
+
+  it("Task 5, decision 8: on Free a long result lowers the answer's words to the floor of 60", async () => {
+    const line = Array.from({ length: 50 }, (_, at) => `fold${String(at)}`).join(" ");
+    // Task 6: Free's receipt holds no tester (`result_testers: 0`): none is asked, and no repair.
+    const options: PathsDebateOptions = { label: "paths-result-free-words", owner: own(), plan: "free", purposeLines: RESULT_LINES, resultTesters: 0,
+      before: (request) => request.kind !== "RESULT_BUILD" ? null : { content: JSON.stringify({
+        parts: [{ heading: null, lines: Array.from({ length: 24 }, () => line) }], not_argued: [], still_argued: [], rests_on: [] }) } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    const writer = materialOf(gates.requests.find((request) => request.kind === "REPORT_ANSWER")!);
+    expect(writer.contractId).toBe("report.answer.result.v1");
+    expect(writer.fields.find((entry) => entry.name === "answer_length")?.content).toBe("about 60 words");
+    expect(resultRequests(gates.requests).map((request) => request.kind)).toEqual(["RESULT_BUILD"]);
   }, 900_000);
 
   it("a second copy of the same run, after the first was lost past its build: the build is read back, never bought again, and stored once", async () => {
@@ -1245,6 +1598,19 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     expect(await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId)).not.toBeNull();
   }, 900_000);
 
+  it("a stored row that does not read as a result is never built over: no RESULT: call, the row stays as it was", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-unparsed-row", owner: own(), purposeLines: RESULT_LINES };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const repository = new PostgresPathResultsRepository(database.pool);
+    expect(await repository.recordPathResult({ runId: debate.runId, result: { parts: [] } as unknown as DebateResult })).toBe("RECORDED");
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(resultRequests(gates.requests)).toEqual([]);
+    expect(await resultCalls(debate.runId)).toEqual([]);
+    expect(await resultRows(debate.runId)).toHaveLength(1);
+    expect(await repository.readPathResultRow(debate.runId)).toEqual({ kind: "UNPARSED" });
+  }, 900_000);
+
   it("a judgement debate (no answer asks for a result) has no result row and makes no RESULT: call", async () => {
     const options: PathsDebateOptions = { label: "paths-result-judgement", owner: own(),
       purposeLines: { answers: [{ question: "What matters most?", answer: "Keeping bills low" }] } as PurposeLines };
@@ -1273,6 +1639,71 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     expect(resultRequests(gates.requests)).toEqual([]);
     expect(await resultCalls(debate.runId)).toEqual([]);
     expect(await resultRows(debate.runId)).toEqual([]);
+  }, 900_000);
+});
+
+/*
+ * Intent first, part 3a, Task 3 (plan decision 2): THE ANSWER CARRIES THE RESULT. The stored first result is served as `Answer.result`,
+ * last, read inside the answer's own lease (so a read inside a caller's lease, the publication's, carries it too), and the data export's
+ * own answer read holds it. Without a row the answer is today's: the judgement debate's answer has the shape read before this task (every
+ * member in its order, tests/fixtures/serve-answer-result), and a stored value that does not parse changes none of its bytes.
+ */
+describe("the answer carries the result (intent first, part 3a, Task 3)", () => {
+  const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+    result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+  /** A value's shape: every key in its order, each leaf its type word (no text, no number, no id). */
+  const shapeOf = (value: unknown): unknown => Array.isArray(value) ? value.map(shapeOf) : value === null ? null
+    : typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shapeOf(inner)])) : typeof value;
+  /**
+   * The served answer's shape as the fixture keeps it, read from its JSON: every member in its order and its whole shape, but `nodes` and `edges` as one word
+   * each, since the stand-ins' points differ in number and sources from run to run, and the edges follow the points (this task does not touch either read).
+   */
+  const answerShape = (answer: object): string => `${JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(answer)) as object).map(([key, value]) =>
+    [key, key === "nodes" || key === "edges" ? (Array.isArray(value) ? "array" : typeof value) : shapeOf(value)])), null, 1)}\n`;
+  // Made from two reads of this debate's answer BEFORE Task 3 (both gave the same shape), never written by a test.
+  const NO_RESULT_FIXTURE = new URL("../fixtures/serve-answer-result/judgement-paths-answer-skeleton.json", import.meta.url);
+  const serve = () => new ServeRepository(database.pool);
+  const ownership = () => ({ ownerRef: own().ownerRef, legacyAskerId: null });
+
+  it("a result debate: the answer serves the stored result last, the whole answer parses, a read inside a caller's lease carries it, and the export's answer read holds it", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-served", owner: own(), purposeLines: RESULT_LINES };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    const run = await harness.completedRun(composed, debate, gates);
+    expect(run.kind).toBe("COMPLETED");
+    const stored = await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId);
+    expect(stored).not.toBeNull();
+    const answer = await serve().readAnswerProjection(run.answerId, ownership());
+    expect(answer?.result).toEqual(stored);
+    expect(Object.keys(answer!).at(-1)).toBe("result");
+    expect(AnswerSchema.safeParse(answer).success).toBe(true);
+    // The publication reads the answer inside its own lease over the run: no main-answer version is read there, the first row is.
+    const leased = await withRunContentLease(database.pool, [debate.runId], () => serve().readAnswerProjection(run.answerId, ownership()));
+    expect(leased?.result).toEqual(stored);
+    // The data export reads each answer through the owner's read (apps/api/src/data-export/owner-view-adapter.ts), parsed by AnswerSchema.
+    const exported = await new OwnerViewAdapter({ application: { readAnswer: (answerId: string, _session: unknown, version: number | undefined,
+      access: { ownerRef: string; legacyAskerId: null }) => serve().readAnswerProjection(answerId, access, version) } } as never,
+    { exists: async () => true }, { readStates: async () => [] }).readAnswer(own().ownerRef, run.answerId, answer!.answer_version);
+    expect((exported as { result?: unknown }).result).toEqual(stored);
+  }, 900_000);
+
+  it("a judgement debate: the answer is today's byte for byte; a stored value that does not parse serves no result and changes no byte", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-judgement", owner: own(),
+      purposeLines: { answers: [{ question: "What matters most?", answer: "Keeping bills low" }] } as PurposeLines };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    const run = await harness.completedRun(composed, debate, gates);
+    expect(run.kind).toBe("COMPLETED");
+    const before = await serve().readAnswerProjection(run.answerId, ownership());
+    expect(before).not.toBeNull();
+    expect(Object.hasOwn(before!, "result")).toBe(false);
+    expect(answerShape(before!)).toBe(readFileSync(NO_RESULT_FIXTURE, "utf8"));
+    // A row whose value DebateResultSchema refuses (written straight to the store, which seals what it is given).
+    expect(await new PostgresPathResultsRepository(database.pool).recordPathResult({ runId: debate.runId,
+      result: { parts: "not a result" } as never })).toBe("RECORDED");
+    expect(await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId)).toBeNull();
+    const after = await serve().readAnswerProjection(run.answerId, ownership());
+    expect(JSON.stringify(after)).toBe(JSON.stringify(before));
   }, 900_000);
 });
 

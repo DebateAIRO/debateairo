@@ -526,6 +526,7 @@ apps/runner/src/public-dig-sources.ts
 apps/runner/src/public-tree-sources.ts
 apps/runner/src/recorded-codes.ts
 apps/runner/src/refused-prompt.ts
+apps/runner/src/result-amounts.ts
 apps/runner/src/result-debate.ts
 apps/runner/src/rotate-kek-cli.ts
 apps/runner/src/rotate-kek.ts
@@ -944,6 +945,7 @@ apps/ui/components/v4/V4ReportActs.tsx
 apps/ui/components/v4/V4ReportClient.tsx
 apps/ui/components/v4/V4ReportHeader.tsx
 apps/ui/components/v4/V4ReportStrip.tsx
+apps/ui/components/v4/V4ResultBlock.tsx
 apps/ui/components/v4/V4RunDock.tsx
 apps/ui/components/v4/V4RunMeter.tsx
 apps/ui/components/v4/V4RunPaths.tsx
@@ -1295,6 +1297,7 @@ apps/ui/lib/v4/readyMoment.ts
 apps/ui/lib/v4/refusalWords.ts
 apps/ui/lib/v4/reportPaths.ts
 apps/ui/lib/v4/reportWriting.ts
+apps/ui/lib/v4/resultModel.ts
 apps/ui/lib/v4/runCalls.ts
 apps/ui/lib/v4/runDock.ts
 apps/ui/lib/v4/runTotals.ts
@@ -1675,6 +1678,7 @@ packages/db/src/migration-forward0272.ts
 packages/db/src/migration-forward0273.ts
 packages/db/src/migration-forward0274.ts
 packages/db/src/migration-forward0275.ts
+packages/db/src/migration-forward0276.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

@@ -22,7 +22,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createSeed, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
+import { createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
 import {
   answerDraftProblems, answerIndexDraftProblems, contractOrDraft, DraftAskParentSchema, DraftDigSuggestionSchema, DraftInvestigationSchema, DraftMonthPauseSchema, DraftNodeWebSchema,
   DraftRunQuotaUsedSchema,
@@ -31,7 +31,7 @@ import {
   stripAnswerIndex, stripRun, stripUsage, type DraftAskParent
 } from "./web-draft.js";
 import {
-  ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, rootOpenNow, RUN_PAUSED, SEEDED_NEW_DIGS
+  ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, rootOpenNow, servedReportVersion, RUN_PAUSED, SEEDED_NEW_DIGS
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
 import { PUBLISH_OUTCOMES, publicationReviewOf, publishAnswer, publishPublishes, type PublishOutcome } from "./publish-mock.js";
@@ -41,7 +41,7 @@ import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.
 import {
   contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGE_REFS, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedLanguagePages, seedPublicDebates, visibilityOf,
   writtenReport, type PublicPage,
-  publicDigRowPart, type PublicMode, type PublicState
+  publicDigRowPart, publicPageAfterCorrection, type PublicMode, type PublicState
 } from "./public-seed.js";
 import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, type KeptOffMode, type OnOff, type RefusalMode } from "./refusal-reasons.js";
 import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckNothingNewReadOf, digCheckSamples } from "./dig-check-seed.js";
@@ -218,7 +218,7 @@ function mockReviewed(debate: any): any {
     parent[steps.at(-1)!] = text;
   }
   if (row.removed) { delete copy.contributions; delete copy.main_answer_update; delete copy.reports; }
-  return { ...copy, changed_after_review: true };
+  return { ...publicPageAfterCorrection(copy, row.corrected.size > 0), changed_after_review: true };
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mockReviewPage(ref: string, debate: any, row: MockReview) {
@@ -574,6 +574,16 @@ settledRun({
   runRef: ARABIC_RUN.runRef, answerId: ARABIC_RUN.answerId, seq: 40, web: "PAID", question: ARABIC_RUN.question,
   askedAt: Date.parse("2026-10-30T09:00:00.000Z"), settleAt: Date.parse("2026-10-30T09:20:00.000Z"), storyReadyAt: 0
 }).language = Object.freeze({ tag: "ar", name: "Arabic" });
+// Intent first, part 3b (seed.ts RESULT_SCENES): the debates that asked to be given a thing, each with the result it built, so the debate
+// page's "Your result" block can be seen: a paid recipe, a Free health plan (the warning, no pages) and a Hebrew recipe.
+for (const scene of RESULT_SCENES) {
+  const run = settledRun({
+    runRef: scene.runRef, answerId: scene.answerId, seq: scene.seq, web: scene.web, question: scene.question,
+    askedAt: Date.parse(scene.askedAt), settleAt: Date.parse(scene.settledAt), storyReadyAt: 0
+  });
+  run.answer.result = structuredClone(scene.result);
+  if (scene.language !== null) run.language = Object.freeze({ ...scene.language });
+}
 // The owner's answers of 5 Nov (questions 3 A and 20 A; failed-seed.ts): a debate with seven digs that did not finish, one
 // per reason group, and a failed question whose draft view says it used some of the quota.
 settledRun({
@@ -789,6 +799,12 @@ openInvestigation(RUN_RUNNING);
 openInvestigation(RUN_WAITING);
 openInvestigation(RUN_PAUSED);
 openInvestigation(ARABIC_RUN.runRef, [{ report_version: 1, closed_at: "2026-10-30T10:00:00.000Z", report: "READY", answer_id: ARABIC_RUN.answerId }], "CLOSED");
+// Part 3b, Task 3: the recipe and the Hebrew loaf have their report, its one version frozen with the result (investigationReports), so the
+// report page and its PDF print it; the Free plan's investigation stays open.
+for (const scene of RESULT_SCENES) {
+  const opened = resultSceneInvestigation(scene);
+  openInvestigation(scene.runRef, opened.closings.map((closing) => ({ ...closing })), opened.state);
+}
 // W2-7: the dig trail. Each dig joins the first debate's investigation (a dig of a dig too).
 for (const dig of SEEDED_NEW_DIGS) {
   const answer = DIG_ANSWERS[dig.runRef]!;
@@ -1428,12 +1444,9 @@ function mayPublish(run: MockRun): boolean {
 /** GET /v1/runs/{id}/investigation as the website reads it (R22 W5-1): each closing as a report version, the current one the newest finished. */
 function investigationReports(investigation: Investigation) {
   const root = runs.get(investigation.root_run_id);
-  const versions = investigation.closings.map((closing) => {
-    const fields = { report_version: closing.report_version, closed_at: closing.closed_at };
-    if (closing.report === "WRITING") return { ...fields, state: "WRITING", waiting_for_digs: 0 };
-    if (closing.report === "FAILED") return { ...fields, state: "FAILED", written_at: closing.closed_at };
-    return reportVersionBody({ version: closing.report_version, closedAt: closing.closed_at, writtenAt: closing.closed_at, free: root?.web === "FREE", arabic: root?.language?.tag === "ar" });
-  });
+  // Intent first, part 3b: a debate that built a result has it frozen in each report version written over it (rewrite-seed.ts).
+  const versions = investigation.closings.map((closing) => servedReportVersion(closing,
+    { free: root?.web === "FREE", arabic: root?.language?.tag === "ar", result: root?.answer?.result }));
   const finished = investigation.closings.filter((closing) => closing.report === "READY").at(-1);
   return {
     investigation_id: investigation.investigation_id, root_run_id: investigation.root_run_id, state: investigation.state, digs: investigation.digs.length,

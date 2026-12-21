@@ -379,7 +379,7 @@ export async function runPathOutcomes(job: PathOutcomesJob): Promise<ReadonlyMap
  * Intent first, part 3a: the debate's result goes through the same store when it has one: read as it is, written only while no stop
  * was kept (a result built by a copy that has lost the run is never stored).
  */
-export type PathCopyStore = PathOutcomesJob["store"] & Partial<Pick<PathResultsStore, "readPathResult" | "recordPathResult">>;
+export type PathCopyStore = PathOutcomesJob["store"] & Partial<Pick<PathResultsStore, "readPathResult" | "readPathResultRow" | "recordPathResult">>;
 export function pathCopyStops<S extends PathCopyStore>(gateway: ProviderGateway, store: S, endsCopy: (error: unknown) => boolean): Readonly<{
   gateway: ProviderGateway;
   store: S;
@@ -388,6 +388,7 @@ export function pathCopyStops<S extends PathCopyStore>(gateway: ProviderGateway,
 }> {
   let stop: Readonly<{ error: unknown }> | null = null;
   const readPathResult = store.readPathResult;
+  const readPathResultRow = store.readPathResultRow;
   const recordPathResult = store.recordPathResult;
   return Object.freeze({
     gateway: Object.freeze({
@@ -406,6 +407,7 @@ export function pathCopyStops<S extends PathCopyStore>(gateway: ProviderGateway,
       recordPathOutcome: (input: Parameters<PathOutcomesJob["store"]["recordPathOutcome"]>[0]) =>
         stop === null ? store.recordPathOutcome(input) : Promise.reject(stop.error),
       ...(readPathResult === undefined ? {} : { readPathResult: (runId: string) => readPathResult.call(store, runId) }),
+      ...(readPathResultRow === undefined ? {} : { readPathResultRow: (runId: string) => readPathResultRow.call(store, runId) }),
       ...(recordPathResult === undefined ? {} : {
         recordPathResult: (input: Parameters<NonNullable<PathCopyStore["recordPathResult"]>>[0]) =>
           stop === null ? recordPathResult.call(store, input) : Promise.reject(stop.error)

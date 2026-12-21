@@ -41,6 +41,8 @@ import {
   loadDigView, loadInvestigation, loadStory, loadV4, reopenInvestigation, storyReadFailed, writeReport, type FinishedReportVersion
 } from "@/lib/v4/load";
 import { buildV4Map } from "@/lib/v4/mapModel";
+import { v4ResultOf } from "@/lib/v4/resultModel";
+import { V4ResultBlock } from "@/components/v4/V4ResultBlock";
 import { answerSureKey, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
@@ -456,7 +458,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // written" until the page gives up).
   const gaveUp = storyGaveUp || (load.kind === "SERVED" && load.readFailures >= STORY_POLLING.readFailureLimit);
   const map: V4Map | null = useMemo(
-    () => load.kind === "SERVED" ? buildV4Map({ runId: load.runId, answer: load.answer, story: load.story, storyGaveUp: gaveUp }) : null,
+    () => load.kind === "SERVED" ? buildV4Map({ runId: load.runId, answer: load.answer, story: load.story, storyGaveUp: gaveUp, language: load.language }) : null,
     [load, gaveUp]
   );
 
@@ -2000,6 +2002,10 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
   const answerWord = versionAnswerWord(version.paths);
   const footed = sure !== null || webNote === "FREE" || version.shortened;
+  // Intent first, part 3b (plan decisions 1 and 9; spec §5 "directly under the question, above the story"): the result frozen in this
+  // version, open, inside the cover between the question and the short answer, as the PDF prints it before "What the debate points to".
+  // It is drawn there as a light card (22-report.css), so its page colours stay readable on the dark cover; none without a result.
+  const result = v4ResultOf(version.result, language ?? undefined);
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
       <div className="rp-open rise">
@@ -2012,6 +2018,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
               </p>
               {byline}
             </div>
+            {result === null ? null : <V4ResultBlock result={result} catalog={catalog} locale={locale} folded={false} />}
             <div>
               <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
               {story !== null

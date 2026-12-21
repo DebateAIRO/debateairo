@@ -1,7 +1,7 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
 import {
   INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, type InvestigationReportAnswer, type InvestigationReportPath,
-  type InvestigationReportSource, type InvestigationReportStory, type MakerLineage, type ReportGraphic
+  type InvestigationReportSource, type InvestigationReportStory, type MakerLineage, type ReportGraphic, debateResultText, type DebateResult
 } from "@debateai/contract";
 import type {
   InvestigationReportOutcome, InvestigationReportRecord, InvestigationReportsRead, PostgresInvestigationReportRunnerRepository,
@@ -23,6 +23,7 @@ import type { PathRewriteRoles } from "./path-rewrite.js";
 import { backupCandidatesOfRun } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { trySubjectOf } from "./dig-retry.js";
+import type { ResultBasis } from "./paths-result.js";
 import { lateReportStepOf, lateWorkRepeatEnds, lateWorkRetriable, type LateReportPorts } from "./late-work.js";
 
 /**
@@ -74,6 +75,15 @@ export type InvestigationCloseInput = Readonly<{
    * answer and every main-answer update say how that goal fares (the goal versions). Absent: no goal stated, every byte as before.
    */
   goalStated?: boolean;
+  /**
+   * Intent first, part 3a, Task 8: the ROOT debate's newest result (the newest finished main-answer version that carries one, else the
+   * first result's row, `readPathResult`). The report's answer is told of it (decision 10) and its version keeps it; a main-answer update
+   * after a dig builds it again (`rebuildResult`). Null: no result, every byte as before. Required (Task 8 review, fix 3), so a reader that
+   * gives none says so.
+   */
+  result: DebateResult | null;
+  /** With `result`: what it is built again from after a dig (the brief and what each first-level path settles). Null: no rebuild. */
+  resultBasis: ResultBasis | null;
 }>;
 
 export type InvestigationCloseSources = Readonly<{
@@ -112,6 +122,12 @@ export type InvestigationReportContent = Readonly<{
    */
   state?: "READY" | "READY_WITH_RESERVATION";
   web_checked?: boolean;
+  /**
+   * Intent first, part 3a, Task 8 (decision 10): the result the report's answer was written over, as it was then, frozen in the version (a
+   * later dig's result never changes it). `fittedReportContent` never drops it. The page's copy of a public report never holds it
+   * (apps/api `publicReportCopyOf` picks its members). Absent: the debate had no result.
+   */
+  result?: DebateResult;
 }>;
 
 /**
@@ -454,7 +470,15 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   if (read === null) return { record: failedRecord(closing, reportId, "INVESTIGATION_REPORT_INPUT_UNREAD", nothing, 0, null), payer: null };
   const payer: InvestigationReportPayer = settings.payerOf === undefined ? Object.freeze({ ownerRef: null, free: read.free })
     : await settings.payerOf(closing, read);
-  const built = await fitDossierToTokenLine(read.input, settings.tokenCount, log);
+  // Task 8 (decision 10): the result the debate has is given to the report's answer (its own field), counted in the fit; a dossier that
+  // cannot hold it is fitted as today and the report is written as for a debate with none.
+  let told = read.result ?? null;
+  let built = await fitDossierToTokenLine(told === null ? read.input : { ...read.input, result: debateResultText(told) }, settings.tokenCount, log);
+  if (built.kind === "TOO_LARGE" && told !== null) {
+    log("INVESTIGATION_REPORT_RESULT_LEFT_OUT", { runId: root, bodyBytes: built.bodyBytes });
+    told = null;
+    built = await fitDossierToTokenLine(read.input, settings.tokenCount, log);
+  }
   if (built.kind === "TOO_LARGE") {
     log("INVESTIGATION_REPORT_DOSSIER_TOO_LARGE", { runId: root, bodyBytes: built.bodyBytes });
     return { record: failedRecord(closing, reportId, "INVESTIGATION_REPORT_DOSSIER_TOO_LARGE", nothing, 0, null), payer };
@@ -513,6 +537,8 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     free: payer.free, later: read.input.earlier !== null,
     // V4 start step, Task 50c: the root's stated goal; the answer's writer and check are the goal versions, the story as before.
     goalStated: read.goalStated === true,
+    // Task 8 (decision 10): the writer is told of the result; the check is today's, over today's material.
+    ...(told === null ? {} : { result: true as const, checkResult: false as const }),
     // A backup is one of the AIs the run's own settings seat on its plan side; every configured member's company is still known.
     writer, checker, backupCandidates: backupCandidatesOfRun(settings.roles, root, payer.free), backupMakers: settings.roles.backupMakers,
     material: dossier.material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(seed),
@@ -621,7 +647,8 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     }),
     shortened: dossier.ladderStep > 1,
     ...(graphics.drawn.length === 0 ? {} : { graphics: graphics.drawn }),
-    ...(settings.publicReport === undefined ? {} : { state: answer.outcome, web_checked: dossier.sources.length > 0 })
+    ...(settings.publicReport === undefined ? {} : { state: answer.outcome, web_checked: dossier.sources.length > 0 }),
+    ...(told === null ? {} : { result: Object.freeze({ ...told }) })
   }));
   const sealed = await settings.seal(root, reportId, content);
   const servedAnswer = written.answer.rounds.find((round) => round.round === answer.servedRound)!;

@@ -2,8 +2,11 @@
 // Intent first, part 2, Task 5: the runner's switch. A debate whose person asked to be given a thing (a stored answer marked `result`)
 // asks the result wordings of Tasks 1-4 at every path call site: the list writers, the paths' web step, each path's opening, its round-1
 // points (plan decision 2: never a reply, a defence, a scrutiny leg or a cross-reply), and each path's answer so far. The flag is read once
-// per run from the stored step-2 lines, so a copy that resumes reads the same value; a dig and every run without paths keep false. The
-// runner's own body is pinned as text, as tests/unit/runner-engine-wiring.test.ts pins it; the leg rule is a pure helper.
+// per run by `resultDebateOf` from what the run itself stores: its stored ask (the API's dig mark, `dig_run`; not read for a dig of picks)
+// and its stored step-2 lines, so a copy that resumes reads the same value; a dig and every run without paths keep false. The pure
+// helpers (`resultDebateOf`, `resultDebateOfRun`, `resultLegMark`, the dig mark's reader) are pinned by their values; the wiring in the runner's and the API's
+// bodies was pinned as text when this file was written, and those pins are kept (newer wiring is pinned by the calls made and the
+// values stored: tests/unit/start-paths-submit.test.ts pins the dig mark submit hands startRun).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { purposeLinesAskForResult } from "@debateai/contract";
@@ -11,7 +14,7 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
-import { DIG_RUN_ASK_CONTRACT_MEMBER, digRunOfAskContract, resultDebateOf, resultLegMark } from "../../apps/runner/src/result-debate.js";
+import { DIG_RUN_ASK_CONTRACT_MEMBER, digRunOfAskContract, resultDebateOf, resultDebateOfRun, resultLegMark } from "../../apps/runner/src/result-debate.js";
 import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
 import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import type { PurposeLines } from "@debateai/contract";
@@ -47,9 +50,7 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
   it("one source of truth: false by default, set once right after the stored lines are read, from the run's own stored ask and lines", () => {
     expect(RUNNER.split("let resultDebate = false;")).toHaveLength(2);
     expect(RUNNER.split(/\bresultDebate = (?!false)/u)).toHaveLength(2);
-    expect(RUNNER).toContain(["      pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);",
-      "      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource, askContract: (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,",
-      "        lines: pathsPurposeLines });"].join("\n"));
+    // Which stored ask it reads, and when it reads none, is pinned by behaviour below (`resultDebateOfRun`; Task 8 review, fix 7).
     // The flawed guard (a dig is not always DIG_PICKS: one that names no pick is RUN_BUILT) is gone.
     expect(RUNNER).not.toContain("pathsShape.pathsSource !== \"DIG_PICKS\" && purposeLinesAskForResult(");
     // The flag is declared beside the stored lines, before the paths block: every closure below reads the one value.
@@ -142,6 +143,21 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: PLAIN_LINES })).toBe(false);
     expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: null })).toBe(false);
     expect(resultDebateOf({ pathsSource: "MENU", askContract: null, lines: RESULT_LINES })).toBe(false);
+  });
+
+  it("a run of a dig's picks never reads its stored ask: a read that would throw does not stop it, and the flag is false", async () => {
+    let reads = 0;
+    const throwing = async (): Promise<never> => { reads += 1; throw new Error("test: the stored ask cannot be read"); };
+    expect(await resultDebateOfRun({ pathsSource: "DIG_PICKS", readAskContract: throwing, lines: RESULT_LINES })).toBe(false);
+    expect(reads).toBe(0);
+    // Any other run reads it once, and takes what it says; a read that answers nothing is no ask.
+    const reading = async () => { reads += 1; return START_ASK; };
+    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: reading, lines: RESULT_LINES })).toBe(true);
+    expect(await resultDebateOfRun({ pathsSource: "RUN_BUILT", readAskContract: async () => { reads += 1; return DIG_ASK; }, lines: RESULT_LINES })).toBe(false);
+    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: async () => { reads += 1; return null; }, lines: RESULT_LINES })).toBe(false);
+    expect(reads).toBe(3);
+    // Such a read failing on a run that is not a dig's picks is that run's own failure, as before.
+    await expect(resultDebateOfRun({ pathsSource: "MENU", readAskContract: throwing, lines: RESULT_LINES })).rejects.toThrow("test: the stored ask");
   });
 
   it("a copy that resumes reads the same stored ask and lines, so it gets the same value", () => {

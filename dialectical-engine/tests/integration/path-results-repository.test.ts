@@ -313,6 +313,20 @@ describe("the result a debate hands over, sealed once per run (0275)", () => {
     for (const word of ["Flour", "Harbour", "queues", "dredging", "peel"]) expect(rows[0]!.plain, word).not.toContain(word);
   });
 
+  it("the three-way reader tells no row, a row that does not parse and a result apart; the old reader reads the first two as null", async () => {
+    const runId = await encrypted();
+    expect(await store.readPathResultRow(runId)).toEqual({ kind: "NONE" });
+    expect(await store.recordPathResult({ runId, result: RESULT })).toBe("RECORDED");
+    expect(await store.readPathResultRow(runId)).toEqual({ kind: "RESULT", result: RESULT });
+    // A row sealed by an older or broken writer: there, opened under the run's key, but not a result.
+    const broken = await encrypted();
+    expect(await store.recordPathResult({ runId: broken, result: { parts: [] } as unknown as DebateResult })).toBe("RECORDED");
+    expect(await store.readPathResultRow(broken)).toEqual({ kind: "UNPARSED" });
+    expect(await store.readPathResult(broken)).toBeNull();
+    await erase(runId);
+    expect(await store.readPathResultRow(runId)).toEqual({ kind: "NONE" });
+  });
+
   it("an erased debate answers RUN_ERASED to the writer and reads as nothing", async () => {
     const runId = await encrypted();
     expect(await store.recordPathResult({ runId, result: RESULT })).toBe("RECORDED");

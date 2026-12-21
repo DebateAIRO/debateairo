@@ -382,7 +382,9 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
       // The copy's newest main-answer version, else the page's as of the copy's moment.
       const input = dossierFromMaterial(page, { newer, ...(own === undefined ? {} : { own }),
         earlier: earlier ?? (page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments })) });
-      return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question });
+      // A dig on a public or held copy does not rebuild the result (controller's ruling 2026-12-21; the earlier result keeps being shown).
+      return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question,
+        result: null, resultBasis: null });
     },
     payerOf: async (runId: string) => {
       const asker = (await runs.readStoredAsk(runId))?.askerId;

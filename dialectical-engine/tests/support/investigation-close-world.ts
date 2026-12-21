@@ -5,6 +5,7 @@
 // that answer from the material they were sent, an in-memory report store and the closing's money check at the
 // engine's own counting (projectedCallCeilingMicros: bytes / 2 in, the call's output cap out).
 import { projectedCallCeilingMicros, type ProviderTargetPrice } from "@debateai/budget";
+import type { DebateResult } from "@debateai/contract";
 import type { InvestigationReportRecord, InvestigationReportsRead, UnreportedClosing } from "@debateai/db";
 import { readPromptFrame, type PromptPacket, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import type { InvestigationCloseInput, InvestigationCloseSettings } from "../../apps/runner/src/investigation-close.js";
@@ -245,6 +246,8 @@ export function settingsOver(input: Readonly<{
   reserveMicros?: Readonly<{ paid: number; free: number }>;
   /** The roles built from the members and the targets they serve, as a runner's composition builds them. Absent: every member serves. */
   rolesOf?: (members: readonly WorldMember[], targets: readonly Readonly<{ providerRef: string; model: string }>[]) => InvestigationCloseSettings["roles"];
+  /** Intent first, part 3a, Task 8: the root's result, as the sources read it (`InvestigationCloseInput.result`). Absent: none. */
+  result?: DebateResult;
 }>): InvestigationCloseSettings {
   const { store, vendors } = input;
   const projected = projectedMicrosOf;
@@ -286,7 +289,8 @@ export function settingsOver(input: Readonly<{
         const opened = prior === undefined ? null : store.contents.get(prior.report_id) as { answer: { segments: string[] } } | undefined;
         const dossier = input.dossier ?? investigationInput();
         return { free: input.free === true, questionLine: dossier.question.line,
-          input: { ...dossier, earlier: opened === undefined || opened === null ? null : { version: prior!.report_version, segments: opened.answer.segments } } };
+          input: { ...dossier, earlier: opened === undefined || opened === null ? null : { version: prior!.report_version, segments: opened.answer.segments } },
+          result: input.result ?? null, resultBasis: null };
       }
     },
     seal: async (rootRunId: string, reportId: string, content: unknown) => {

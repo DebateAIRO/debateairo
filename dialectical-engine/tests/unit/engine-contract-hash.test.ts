@@ -204,8 +204,10 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // (2f8249c6a07b3019637d0eb004db45198ab02f39665426afd91f47877ab81296, part 2 alone, history). Then + the result's
 // fourteen, last (intent first, part 3a): result.build.v1, result.test.v1, result.repair.v1, and the answer's, its check's, the update's,
 // its check's and the story's variants told of the result (b63c545ef320d0688187cab265c96d9022f4332aeca327f96f512cfe847c76f8, parts 2 and
-// 3a without part 1, history). Parts 1, 2 and 3a joined: all of the above.
-const ENGINE_CONTRACT_HASH_SEALED = "86fa7ae359b7d25a1628bb12126089d61b78679b1d93a624f8e4b19b33566104";
+// 3a without part 1, history). Parts 1, 2 and 3a joined: all of the above (86fa7ae359b7d25a1628bb12126089d61b78679b1d93a624f8e4b19b33566104, history). Integration step 1, fix B:
+// result.repair.v1's reply form names only what its instruction names ("Still argued"; the "Not argued in this debate" clause taken out),
+// its id kept, since it is new on this branch and shipped nowhere.
+const ENGINE_CONTRACT_HASH_SEALED = "8b000afd05a694ce1db40842ed3060b149c63c623de26af326032a175a086311";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };

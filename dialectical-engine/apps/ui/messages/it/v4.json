@@ -1559,5 +1559,13 @@
   "v4.privateCopy.listClosedDeleteOn": "Closed. It will be deleted on {date}.",
   "v4.privateCopy.listChangedByReview": "Part of the public debate changed after a review.",
   "v4.privateCopy.retried.HIDDEN_BY_REVIEW": "This dig is hidden because the part it was made on was removed after a review. Nothing was started.",
-  "v4.privateCopy.listClosed": "Closed. The public debate was taken off the site."
+  "v4.privateCopy.listClosed": "Closed. The public debate was taken off the site.",
+  "v4.result.heading": "Your result",
+  "v4.result.buildsOn": "Builds on: {pages}",
+  "v4.result.ownKnowledge": "Written from the AIs' own knowledge. No sources were checked.",
+  "v4.result.testingChanged": "What testing changed",
+  "v4.result.stillArgued": "Still argued",
+  "v4.result.notArgued": "Not argued in this debate",
+  "v4.result.amountsNote": "Some amounts come from the AI that wrote the result and were not argued in the debate.",
+  "v4.result.notAdvice": "This is not professional advice. Check it with a qualified person before you act."
 }

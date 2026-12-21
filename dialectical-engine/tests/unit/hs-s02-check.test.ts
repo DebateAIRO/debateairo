@@ -25,8 +25,6 @@ const paths = [
   ["main_answer_update.moved", "SUMMARY"],
   // Decisions 13 and 16: a report on a public debate, judged part by part, each part beside its kind.
   ["reports[].answer.segments[]", "SUMMARY"],
-  // Intent first, part 3a: the result the person asked to be given, on the page and on a report, judged with the summary.
-  ...["parts[].heading", "parts[].lines[]", "still_argued[]", "not_argued[]", "testing_changed", "unargued_amount_lines[]"].flatMap(p => [`result.${p}`, `reports[].result.${p}`]).map(p => [p, "SUMMARY"]),
   ...["claim", "base_score.kind", "base_score.source", "base_score.producer", "base_score.replay_handle",
     "final_strength.kind", "final_strength.source", "final_strength.producer", "final_strength.replay_handle",
     "locator", "abstention.question_class", "abstention.register_row_key", "abstention.unlock_condition"]
@@ -47,8 +45,10 @@ const paths = [
     "paths[].dig.picks[]", "paths[].dig.own_words[]", "paths[].dig.view.reason", "paths[].dig.changed[]",
     // V4 start step, Task 55b: a path debate's own path's words and their verdict in a report version.
     "paths[].own.own_words[]", "paths[].own.view.reason"].map(p => [`reports[].${p}`, "ARGUMENTS"]),
-  // The pages the result builds on, judged with the arguments, as a point's sources are.
-  ...["builds_on[].title", "builds_on[].site", "builds_on[].link"].flatMap(p => [`result.${p}`, `reports[].result.${p}`]).map(p => [p, "ARGUMENTS"]),
+  // Intent first: the result the person asked to be given, on the page and on a report, and the pages it builds on, all judged with the
+  // arguments (part 3b's plan).
+  ...["parts[].heading", "parts[].lines[]", "still_argued[]", "not_argued[]", "testing_changed", "unargued_amount_lines[]",
+    "builds_on[].title", "builds_on[].site", "builds_on[].link"].flatMap(p => [`result.${p}`, `reports[].result.${p}`]).map(p => [p, "ARGUMENTS"]),
   ["answer.nodes[].review.reasons[]", "REVIEWS"],
   ...["headline", "summary", "confidence", "paths[].line", "change.text", "reviewer_note.text"]
     .map(p => [`story_short.${p}`, "STORY"]),
@@ -152,8 +152,8 @@ describe("R2", () => {
   // excluded by its _id name, as a source's own code is: 133 → 134, 55 → 56.
   // Which of a dig's texts its owner's version changed names each by a pointer (contributions[].edited[].pointer): 1 string leaf, excluded,
   // as a place is: 134 → 135, 56 → 57.
-  // Intent first, part 3a: the result, on the page and on each report, adds 9 string leaves each — its six texts judged with the summary
-  // and the three of each page it builds on judged with the arguments, none excluded: 135 → 153, 77 → 95 checked paths.
+  // Intent first, part 3a: the result, on the page and on each report, adds 9 string leaves each, all judged with the arguments (part 3b
+  // moved its six texts there from the summary), none excluded: 135 → 153, 77 → 95 checked paths.
   it("covers the schema with 95 checked paths and 57 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));

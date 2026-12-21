@@ -724,6 +724,8 @@ describe("F5: a request-facing function believes only the owner the database see
     "identity.read_public_material(uuid)", "identity.read_public_dig_input(uuid)", "identity.read_public_answer_updates(uuid)", "identity.read_public_reports_unwritten(integer)",
     "identity.read_public_checks_passed(integer)", "identity.read_public_page_owed(integer)", "identity.read_public_reports_owed(integer)", "identity.read_free_debate_owner(uuid)",
     "identity.delete_public_flag_words_due()", "identity.read_public_review_purge_due(integer)", "identity.public_review_purge(uuid,text,uuid,text,integer,jsonb,text)",
+    // 0276: decision 36's purge of the result beside a purged first copy, the marker's alone as 0151's purge is; the API's purge sweep runs it.
+    "identity.purge_public_debate_results(integer)",
     // The sweeps' listers, settlements, wipes and page writers: no owner, any account's rows.
     "identity.settle_web_researched(uuid,uuid,text)", "identity.read_unwritten_path_rewrites(timestamptz,integer)", "identity.read_unreported_closings(integer)",
     "identity.settle_public_contribution(uuid,text,uuid)", "identity.record_public_debate_update(uuid,uuid,text,text,uuid,jsonb)",
@@ -2284,6 +2286,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // attempts for its digger's line, which asks identity.request_owner_matches.
     "staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
     "identity.read_dig_attempts(uuid)",
+    // 0276: the result beside a public page's first copy, written once right after the publish, only by the debate's owner in their own
+    // request or a login with the marker (it asks identity.request_owner_matches, then 0131's ownership, as 0206's readers do).
+    "identity.record_public_debate_result(uuid,uuid,jsonb)",
     // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
     // 0267: the same two reads with what the site paid beside each total, behind a staff privilege token, as 0207's.
@@ -2482,6 +2487,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_debate_report_outcomes(uuid)",
     // 0260: 0206's reader with whether each story and each answer was served not checked, no text and no person.
     "identity.read_public_debate_report_outcomes_v3(uuid)",
+    // 0276: the result a public page shows, sealed under the publication's key, while the debate is public; no run, account or text.
+    "identity.read_public_debate_result(uuid)",
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
     "identity.read_public_card_state(uuid,text)",
@@ -2512,7 +2519,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "billing.read_run_funding_basis(uuid)":
       "0092's funding basis of a debate, a refusal: an owner question would read a mismatch as no basis, which the runner's admission admits; ids alone",
     "core.read_path_result(uuid)":
-      "0275's reader of any run id whose content is live, as 0160's gap round reader (in the fifth list): a debate's result as its envelope only, which opens under the run's own key alone, and no request login holds one",
+      "0275's reader of any run id whose content is live, executable by the same runtime role as 0160's gap round reader (in the fifth list): a debate's result as its envelope only, which opens under the run's own key alone",
     "core.run_private_content_is_live(uuid)":
       "0040's one boolean of a run id, which the public report, the copy's trigger, the erasure barriers and run_waiting_v ask of other accounts' debates",
     "evaluator.ledger_entry_is_authenticated_scope(uuid)": "0040's one boolean of a ledger row, which the evaluator worker's ledger trigger asks with no marker and no session",

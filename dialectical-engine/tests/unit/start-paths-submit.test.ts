@@ -555,3 +555,18 @@ describe("a dig's purpose lines", () => {
     expect(none.order).not.toContain("recordPurposeLines");
   });
 });
+
+describe("a dig's run is marked in its ask contract (intent first, part 3a, review of Task 5)", () => {
+  // The runner reads `dig_run` from the stored ask to tell a dig from a first debate (apps/runner result-debate.ts): pinned here on what
+  // submit hands `startRun`, on both submit paths.
+  it.each([undefined, START])("a dig (room %o) starts with dig_run: true; a new question carries no such member", async (decision) => {
+    const dig = arrange(decision === undefined ? {} : { decision });
+    await dig.submit(ask({ parent: digParent }), handOver(VERIFIED_DIG));
+    expect(dig.started).toHaveLength(1);
+    expect(dig.started[0]!.askContract).toMatchObject({ dig_run: true });
+    const fresh = arrange(decision === undefined ? {} : { decision });
+    await fresh.submit(ask(), handOver(VERIFIED_MENU));
+    expect(fresh.started).toHaveLength(1);
+    expect("dig_run" in (fresh.started[0]!.askContract ?? {})).toBe(false);
+  });
+});

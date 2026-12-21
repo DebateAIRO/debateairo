@@ -86,7 +86,9 @@ export type RoomQuestion = Readonly<{
    * at (null: no web part, as on Free or with no search gate). The answer then also carries the dig's share for each path count.
    */
   dig?: Readonly<{ parentRunId: string; mode: DigLinkMode; picks: number | null; level?: number;
-    paths?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null }> }>;
+    paths?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null }>;
+    /** Intent first, part 3a (Task 8 review, fix 1): the debate dug into has a result (true only), so the dig rebuilds it. */
+    rootResult?: true }>;
   /**
    * V4 start step, Task 38 (spec 2026-11-03 §2.6): a room read for a new question whose start step runs (GET /v1/asks/room,
    * `startStepWidthsFor`): How wide's widest choice, and the web depth each chosen path would search at (null: no web
@@ -99,7 +101,9 @@ export type RoomQuestion = Readonly<{
    */
   expected?: Readonly<{ origin: "START" | "DIG"; web: "QUICK" | "THOROUGH" | null; pathsSource: ExpectedPathsSource; digLevel: number;
     /** Intent first, part 3a, Task 7: the ask asked for a thing (its start shape's `result`), so its figure plans the result's calls. */
-    result?: true }>;
+    result?: true;
+    /** Intent first, part 3a (Task 8 review, fix 1): a dig of a debate that has a result (true only), so its figure plans the rebuild. */
+    rootResult?: true }>;
 }>;
 
 /** Where a path debate's paths come from: the person's menu, the run's own list, or a dig's picks. */
@@ -122,6 +126,11 @@ export type ExpectedQuestion = Readonly<{
    * (the page sends no purpose lines to the room), so it plans no result.
    */
   result?: true;
+  /**
+   * Intent first, part 3a (Task 8 review, fix 1): a dig (never a start) of a debate whose root stored a result (true only): after the dig
+   * the update builds the result again (`PlannedDebate.resultUpdate`).
+   */
+  rootResult?: true;
 }>;
 
 /** A settings version's expected figure (apps/api/src/expected-room.ts); null when it cannot plan the question (no path debate). */
@@ -155,7 +164,8 @@ export function expectedQuestionOf(question: RoomQuestion, paths: number): Expec
   const digLevel = Math.max(1, asked?.digLevel ?? dig?.level ?? 1);
   return Object.freeze({
     settingsClass: Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths: run.paths }) }),
-    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel, ...(asked?.result === true ? { result: true as const } : {})
+    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel, ...(asked?.result === true ? { result: true as const } : {}),
+    ...(origin === "DIG" && (asked?.rootResult ?? dig?.rootResult) === true ? { rootResult: true as const } : {})
   });
 }
 

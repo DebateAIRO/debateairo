@@ -215,6 +215,12 @@ export type StoryPathsInput = Readonly<{
   mainTrust: TrustWord | null;
   /** The gap round's points no path took up. */
   alsoRaised: readonly string[];
+  /**
+   * Intent first, part 3a (plan decision 4): the result the person asked for, as its text (`debateResultText`), shown above the answer:
+   * the story's material carries it right after `main_answer`, and the storyteller asks story.paths.result.v1 (wording M). Absent:
+   * today's story, byte for byte.
+   */
+  result?: string;
 }>;
 
 /**
@@ -267,8 +273,8 @@ export const STORY_PATHS_LIMITS = Object.freeze({
 /** The points each step keeps (whole points, disputed first): all, then 40, 20, 10 and none. */
 export const STORY_PATHS_LADDER: readonly number[] = Object.freeze([Number.POSITIVE_INFINITY, 40, 20, 10, 0]);
 
-/** The fields the storyteller and the check send first, the same bytes in both (`length` only with the run's table). */
-export const STORY_PATHS_SHARED_FIELDS = Object.freeze(["question_line", "main_answer", "paths", "points", "also_raised", "length"] as const);
+/** The fields the storyteller and the check send first, the same bytes in both (`result` only with a result, `length` only with the run's table). */
+export const STORY_PATHS_SHARED_FIELDS = Object.freeze(["question_line", "main_answer", "result", "paths", "points", "also_raised", "length"] as const);
 
 /** A packet's body as the 100K guard measures it: the messages as JSON, plus the fixed allowance for the other members. */
 export function storyPathsBodyBytes(packet: PromptPacket): number {
@@ -432,6 +438,8 @@ function atStep(input: StoryPathsMaterialInput, step: number): StoryPathsMateria
   const shared: readonly FramedMaterialField[] = Object.freeze([
     field("question_line", input.questionLine),
     field("main_answer", JSON.stringify({ segments: [...input.mainAnswer], trust: input.mainTrust })),
+    // Part 3a: the result shown above the answer, right after it; none, today's fields.
+    ...(input.result === undefined ? [] : [field("result", input.result)]),
     field("paths", JSON.stringify(input.paths.map(pathEntry))),
     // Task 54c: a looked-up point's extract right after its words, as v4's sits right after the point's way of knowing.
     field("points", JSON.stringify(kept.map((point) => ({ ref: point.ref, text: point.text,
@@ -565,7 +573,9 @@ export function storyPathsStoryIndex(input: StoryPathsMaterialInput, material: P
     input.questionLine,
     ...input.paths.flatMap((path) => [path.title, path.question, ...path.ownWords]),
     ...input.points.map((point) => point.text),
-    ...input.alsoRaised
+    ...input.alsoRaised,
+    // Part 3a: the result's own words are the debate's too.
+    ...(input.result === undefined ? [] : [input.result])
   ].join("\n");
   return Object.freeze({
     nodeIds: material.pointRefs,

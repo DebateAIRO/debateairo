@@ -9,7 +9,7 @@
 // whichever points its story names, and also when the parent has no story. A Free dig makes no web call and no gap call.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every name, question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { AskRequestSchema, StoryBodySchema, type StartPaths } from "@debateai/contract";
+import { AskRequestSchema, DebateResultSchema, StoryBodySchema, debateResultText, type PurposeLines, type StartPaths } from "@debateai/contract";
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PostgresDigModelRunnerRepository, PostgresTreeUpdateRunnerRepository, PostgresDigPicksRepository, PostgresDigPicksRunnerRepository, PostgresInvestigationRepository,
   PostgresPathResultsRepository, PostgresStartPathsStore, decryptContentForRun, migrate, withRunContentLease, type CryptoEnvelope, type Pool,
@@ -21,7 +21,9 @@ import { engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyS
 import type { PerplexitySearchRequest } from "@debateai/providers";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { pointsOf, postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
+import { postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
 import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
+import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { signBriefCandidatePaths, storedSetOf, verifyStartPathsAtAsk } from "../../apps/api/src/start-paths-at-ask.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { scriptedShapeAnswers } from "../support/debate-shape-harness.js";
@@ -99,7 +101,9 @@ async function runOnFive(label: string, options: Readonly<{ plan: "plus" | "free
   card?: Readonly<{ parentRunId: string; place: string }>;
   web?: "PLUS" | "FREE"; before?: (request: GateRequest, chat: string) => GateOverride | null;
   /** The run's question line as asked (absent: the harness's own). */
-  question?: string }>) {
+  question?: string;
+  /** Intent first, part 3a, Task 8: the run's step-2 lines, recorded as submit records them (absent: none). */
+  purposeLines?: PurposeLines }>) {
   const source = options.dig === undefined && options.card === undefined ? "MENU" : "DIG_PICKS";
   const shape = pathsShapeOf(options.plan, options.count, source, FIVE_MAKER_REFS.length);
   const length = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: options.plan, answerLength: PATHS_SETTINGS.answerLength });
@@ -107,6 +111,9 @@ async function runOnFive(label: string, options: Readonly<{ plan: "plus" | "free
   const debate = await harness.admittedRun(label, { panelRefs: FIVE_MAKER_REFS, depth: 1, shapeV2: shape, settings: PATHS_SETTINGS, length, engine,
     owner: own(), ...(options.question === undefined ? {} : { question: options.question }) });
   expect(await new PostgresStartPathsStore(database.pool).recordStartPaths(options.set(debate.runId))).toBe("RECORDED");
+  if (options.purposeLines !== undefined) {
+    expect(await postgresPurposeLines(database.pool).record(own().ownerRef, debate.runId, options.purposeLines)).toBe("RECORDED");
+  }
   if (options.dig !== undefined) {
     const place = `path:${options.dig.positionRef}`;
     expect(await new PostgresInvestigationRepository(database.pool).join({ ownerRef: own().ownerRef, parentRunId: options.dig.parentRunId,
@@ -402,4 +409,142 @@ describe("a dig of a path debate argues its picks as paths (Task 55)", () => {
     expect(free.calls.filter((call) => call.call_site_key.startsWith("MAP:"))).toEqual([]);
     expect(free.gates.requests.filter((request) => request.kind === "PATH_GAP")).toEqual([]);
   }, 1_800_000);
+});
+
+/**
+ * Intent first, part 3a, Task 8 (decisions 9 and 12): a dig of a debate that has a result builds that result again. The parent asks for a
+ * usable thing (its answer marked `result`, a brief), so its serve step builds and stores its first result; a card dig of it then adds a
+ * path to the question, and the main-answer update written for that dig makes one call at ANSWER_UPDATE:RESULT:1 on the dig's run (the
+ * result's build contract, over the update's own material with `wanted` and `settled`, no `pages`), is asked told of the new result and
+ * checked by the check that may name it, and its version stores the rebuilt result, its pages as decision 12 merges them.
+ */
+describe("a dig of a result debate builds the result again (intent first, part 3a, Task 8)", () => {
+  const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A plan I can follow",
+    result: true, brief: "A plan for the quay with each step in order." }] }) as PurposeLines;
+
+  it("the card dig's update: one ANSWER_UPDATE:RESULT:1 call on the dig's run, the update told of the new result, the version storing it", async () => {
+    const parent = await runOnFive("v2-dig-result-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES });
+    const parentId = parent.debate.runId;
+    const first = await new PostgresPathResultsRepository(database.pool).readPathResult(parentId);
+    expect(first).not.toBeNull();
+    const key = newStartStepKey();
+    const ownerScope = `owner:${own().ownerRef}`;
+    const goal = "Which kind of winter queue is the most likely, and what follows from it?";
+    const signed = signBriefCandidatePaths(key, { ownerScope, parentRunId: parentId, place: "w" }, CANDIDATES);
+    const startPaths: StartPaths = { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
+      paths: signed.map((path, at) => ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) };
+    const ask = AskRequestSchema.parse({ question_line: goal, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:brief",
+      composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "brief", as_of: "2026-12-03T00:00:00.000Z", steering_presets: [],
+      plan_tier: "premium", steering_annotations: [], parent: { parent_run_id: parentId, places: ["w"], mode: "quick" }, start_paths: startPaths });
+    const verified = verifyStartPathsAtAsk({ key, ownerScope, ask, planKey: "plus", settingsVersion: 1, widths: { options: [3, 5, 7], default: 5 },
+      dig: { parentRunId: parentId, picks: [], pickAuthors: [], place: "w" }, now: new Date() });
+    const dig = await runOnFive("v2-dig-result-card", { plan: "plus", count: 3, set: (runId) => storedSetOf(runId, verified),
+      card: { parentRunId: parentId, place: "w" }, question: goal });
+    const digId = dig.debate.runId;
+    // One rebuild, on the dig's run, at its own key; the dig itself is no result debate (no RESULT: call of its own).
+    const calls = await q(database.pool, `SELECT call_site_key, outcome FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL'
+      AND (call_site_key LIKE 'ANSWER_UPDATE:RESULT%' OR call_site_key LIKE 'RESULT:%') ORDER BY sequence`, digId);
+    expect(calls).toEqual([{ call_site_key: "ANSWER_UPDATE:RESULT:1", outcome: "OK" }]);
+    const rebuilds = dig.gates.requests.filter((request) => request.kind === "RESULT_BUILD");
+    expect(rebuilds).toHaveLength(1);
+    const material = materialOf(rebuilds[0]!);
+    expect(material.contractId).toBe("result.build.v1");
+    expect(material.fields.map((field) => field.name)).toContain("wanted");
+    expect(material.fields.map((field) => field.name)).toContain("settled");
+    expect(material.fields.map((field) => field.name)).not.toContain("pages");
+    expect(material.fields.find((field) => field.name === "wanted")?.content).toBe("A plan for the quay with each step in order.");
+    // The update is asked told of the result and checked by the check that may name it; the result's text is in their field.
+    const update = dig.gates.requests.filter((request) => ["REPORT_ANSWER", "REPORT_ANSWER_CHECK"].includes(request.kind)
+      && materialOf(request).contractId.startsWith("answer-update"));
+    expect(update.map((request) => materialOf(request).contractId)).toEqual([expect.stringMatching(/^answer-update\.(?:follow-ups\.)?(?:later\.)?(?:follow-ups\.)?result\.v1$/u),
+      "answer-update-check.result.v1"]);
+    // The version for the path the dig added stores the rebuilt result; the parent built on no page, and the rebuild names none: own knowledge.
+    const versions = ((await new PostgresTreeUpdateRunnerRepository(database.pool).readMainAnswers(parentId)) ?? [])
+      .filter((row) => row.trigger_kind === "PATH_ADDED" && row.trigger_run_id.toLowerCase() === digId.toLowerCase());
+    expect(versions.map((row) => row.outcome)).toEqual(["READY"]);
+    const content = await withRunContentLease(database.pool, [parentId], () => decryptContentForRun<unknown>(database.pool, parentId,
+      MAIN_ANSWER_UPDATE_CARRIER, versions[0]!.update_id, versions[0]!.content as CryptoEnvelope, null)) as { result?: unknown };
+    const stored = DebateResultSchema.parse(content.result);
+    expect([stored.builds_on, stored.harm, stored.testing_changed]).toEqual([null, false, null]);
+    expect(materialOf(update[0]!).fields.find((field) => field.name === "result")?.content).toBe(debateResultText(stored));
+    // The first result's row is as it was: insert-once, never changed by a dig.
+    expect(await new PostgresPathResultsRepository(database.pool).readPathResult(parentId)).toEqual(first);
+  }, 1_800_000);
+
+  /**
+   * A card dig of `parentId` under the main question, its rebuild answering one plan line of its own (`line`); `reply`, when given, is the
+   * rebuild's whole reply instead.
+   */
+  async function cardDigOf(parentId: string, label: string, line: string, reply?: string) {
+    const key = newStartStepKey();
+    const ownerScope = `owner:${own().ownerRef}`;
+    const goal = "Which kind of winter queue is the most likely, and what follows from it?";
+    const signed = signBriefCandidatePaths(key, { ownerScope, parentRunId: parentId, place: "w" }, CANDIDATES);
+    const startPaths: StartPaths = { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
+      paths: signed.map((path, at) => ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) };
+    const ask = AskRequestSchema.parse({ question_line: goal, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:brief",
+      composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "brief", as_of: "2026-12-03T00:00:00.000Z", steering_presets: [],
+      plan_tier: "premium", steering_annotations: [], parent: { parent_run_id: parentId, places: ["w"], mode: "quick" }, start_paths: startPaths });
+    const verified = verifyStartPathsAtAsk({ key, ownerScope, ask, planKey: "plus", settingsVersion: 1, widths: { options: [3, 5, 7], default: 5 },
+      dig: { parentRunId: parentId, picks: [], pickAuthors: [], place: "w" }, now: new Date() });
+    return runOnFive(label, { plan: "plus", count: 3, set: (runId) => storedSetOf(runId, verified), card: { parentRunId: parentId, place: "w" },
+      question: goal, before: (request) => request.kind === "RESULT_BUILD"
+        ? { content: reply ?? JSON.stringify({ parts: [{ heading: null, lines: [line] }], not_argued: [], still_argued: [], rests_on: [] }) } : null });
+  }
+
+  // Task 8 review, fix 6: the root's newest result is the newest finished version that carries one, not the first result's row.
+  it("after two digs the root's result read is the second dig's version's, over the first row and the first dig's version", async () => {
+    const parent = await runOnFive("v2-dig-result-twice-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES });
+    const parentId = parent.debate.runId;
+    const first = (await new PostgresPathResultsRepository(database.pool).readPathResult(parentId))!;
+    expect(first).not.toBeNull();
+    const one = await cardDigOf(parentId, "v2-dig-result-twice-one", "First lay out the quay, then the queue lanes.");
+    const two = await cardDigOf(parentId, "v2-dig-result-twice-two", "Mark the queue lanes first, then widen the quay.");
+    const versions = ((await new PostgresTreeUpdateRunnerRepository(database.pool).readMainAnswers(parentId)) ?? [])
+      .filter((row) => row.trigger_kind === "PATH_ADDED");
+    expect(versions.map((row) => [row.trigger_run_id.toLowerCase(), row.outcome])).toEqual([[one.debate.runId.toLowerCase(), "READY"],
+      [two.debate.runId.toLowerCase(), "READY"]]);
+    const read = await postgresInvestigationCloseSources(database.pool).investigationInputOf(parentId, null);
+    expect(read?.result?.parts).toEqual([{ heading: null, lines: ["Mark the queue lanes first, then widen the quay."] }]);
+    expect(read?.resultBasis?.brief).toBe("A plan for the quay with each step in order.");
+    // The row is still the first result, and the first dig's version still holds its own.
+    expect(await new PostgresPathResultsRepository(database.pool).readPathResult(parentId)).toEqual(first);
+    const opened = await withRunContentLease(database.pool, [parentId], () => decryptContentForRun<unknown>(database.pool, parentId,
+      MAIN_ANSWER_UPDATE_CARRIER, versions[0]!.update_id, versions[0]!.content as CryptoEnvelope, null)) as { result?: unknown };
+    expect(DebateResultSchema.parse(opened.result).parts).toEqual([{ heading: null, lines: ["First lay out the quay, then the queue lanes."] }]);
+  }, 2_400_000);
+
+  // Integration of parts 3a and 3b: the runner stores a rebuilt result in the dig's main-answer version (`MainAnswerContent.result`); the
+  // served answer picks the newest finished version carrying one (packages/serve `mainAnswerResultOf`), else the first row. Neither branch
+  // could test the two together: the owner's SERVED answer, after a dig whose rebuild failed and then after one whose rebuild held.
+  it("the served answer: the first result after a dig whose rebuild failed, the rebuilt one after a dig whose rebuild held", async () => {
+    const parent = await runOnFive("v2-dig-result-served-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES });
+    const parentId = parent.debate.runId;
+    const first = (await new PostgresPathResultsRepository(database.pool).readPathResult(parentId))!;
+    expect(first).not.toBeNull();
+    const servedResult = async () => {
+      const answerId = (await q(database.pool, `SELECT answer_id FROM serve.answer WHERE run_id=$1 ORDER BY answer_version DESC LIMIT 1`, parentId))[0]!.answer_id as string;
+      return (await new ServeRepository(database.pool).readAnswerProjection(answerId, { ownerRef: own().ownerRef, legacyAskerId: null }))?.result;
+    };
+    expect(await servedResult()).toEqual(first);
+    const openedOf = async (digRunId: string) => {
+      const versions = ((await new PostgresTreeUpdateRunnerRepository(database.pool).readMainAnswers(parentId)) ?? [])
+        .filter((row) => row.trigger_kind === "PATH_ADDED" && row.trigger_run_id.toLowerCase() === digRunId.toLowerCase());
+      expect(versions.map((row) => row.outcome)).toEqual(["READY"]);
+      return await withRunContentLease(database.pool, [parentId], () => decryptContentForRun<unknown>(database.pool, parentId,
+        MAIN_ANSWER_UPDATE_CARRIER, versions[0]!.update_id, versions[0]!.content as CryptoEnvelope, null)) as { result?: unknown };
+    };
+    // A rebuild whose reply is no result: the dig's version is written and finished, but keeps none, so the first result stays served.
+    const failed = await cardDigOf(parentId, "v2-dig-result-served-failed", "", "This is not a result.");
+    expect(failed.gates.requests.filter((request) => request.kind === "RESULT_BUILD").length).toBeGreaterThan(0);
+    expect(await openedOf(failed.debate.runId)).not.toHaveProperty("result");
+    expect(await servedResult()).toEqual(first);
+    // A rebuild that holds: its version stores the rebuilt result, and the served answer carries exactly that one.
+    const held = await cardDigOf(parentId, "v2-dig-result-served-held", "Widen the quay before the summer timetable.");
+    const stored = DebateResultSchema.parse((await openedOf(held.debate.runId)).result);
+    expect(stored.parts).toEqual([{ heading: null, lines: ["Widen the quay before the summer timetable."] }]);
+    const served = await servedResult();
+    expect(served).toEqual(stored);
+    expect(served).not.toEqual(first);
+  }, 2_400_000);
 });

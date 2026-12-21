@@ -57,8 +57,15 @@ export const RESULT_ANSWER_CHECK_PARAGRAPH = "When the material holds a result, 
 /* ----------------------------------------------------------------- the forms (code's) */
 
 const STRICT = "Return only one JSON object with exactly this schema and no additional keys:";
-const RESULT_FORM_LINES = "One item to a line; an item with an amount is written `name: amount`. The items the instruction names under "
+const RESULT_FORM_ITEM_LINE = "One item to a line; an item with an amount is written `name: amount`.";
+const RESULT_FORM_LINES = `${RESULT_FORM_ITEM_LINE} The items the instruction names under `
   + "\"Not argued in this debate\" go in not_argued and those under \"Still argued\" in still_argued, never in a part.";
+/**
+ * The repair's last line: the build's with the "Not argued in this debate" clause taken out, no new word, since the repair's instruction
+ * (wording K) names only "Still argued" (integration step 1, fix B).
+ */
+const RESULT_REPAIR_FORM_LINES = `${RESULT_FORM_ITEM_LINE} The items the instruction names under "Still argued" go in still_argued, `
+  + "never in a part.";
 const resultForm = (repair: boolean): string => [
   STRICT,
   "{",
@@ -68,7 +75,7 @@ const resultForm = (repair: boolean): string => [
   `  "rests_on": [a ref given in the material, ...]${repair ? "," : ""}`,
   ...(repair ? ["  \"testing_changed\": non-empty string"] : []),
   "}",
-  RESULT_FORM_LINES
+  repair ? RESULT_REPAIR_FORM_LINES : RESULT_FORM_LINES
 ].join("\n");
 /** The build's form: the result's parts and its two lists, and the refs it rests on. */
 export const RESULT_BUILD_FORM = resultForm(false);
@@ -180,7 +187,14 @@ const resultReplyShape = {
 };
 export const ResultBuildReplySchema = z.object(resultReplyShape).strict();
 export type ResultBuildReply = z.infer<typeof ResultBuildReplySchema>;
-export const ResultRepairReplySchema = z.object({ ...resultReplyShape, testing_changed: replyText }).strict();
+/**
+ * The most a repair's reply may say of what testing changed: when two repairs changed the result, the stored text is the first's then
+ * the second's with one space between (decision 11), so two of the longest still fit `testingChangedMaxChars` (2 x 590 + 1 <= 1200).
+ * A schema limit, not wording: the form still says "non-empty string".
+ */
+export const RESULT_REPAIR_TESTING_CHANGED_MAX_CHARS = 590 as const;
+export const ResultRepairReplySchema = z.object({ ...resultReplyShape,
+  testing_changed: z.string().trim().min(1).max(RESULT_REPAIR_TESTING_CHANGED_MAX_CHARS) }).strict();
 export type ResultRepairReply = z.infer<typeof ResultRepairReplySchema>;
 /** A tester's reply: its three texts, each within the size of what testing changed. */
 export const ResultTestReplySchema = z.object({ found: replyText, why: replyText, fix: replyText }).strict();

@@ -1568,7 +1568,10 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
         readReports: (publicationRef) => new PostgresPublicPageRepository(pool).readReports(publicationRef),
         readReportOutcomes: (publicationRef) => new PostgresPublicPageRepository(pool).readReportOutcomes(publicationRef),
         readOverlay: (publicationRef) => new PostgresPublicReviewRepository(pool).readOverlay(publicationRef),
-        isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef)
+        isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef),
+        // Migration 0276: the result the debate had when it went public, beside its first copy (debateai_runtime's, as readReports).
+        readResult: (publicationRef) => new PostgresPublicPageRepository(pool).readResult(publicationRef),
+        recordResult: (publicationRef, ownerRef, content) => new PostgresPublicPageRepository(pool).recordResult(publicationRef, ownerRef, content)
       },
       // NV-07: a detected restore holds public reads until the owner releases the hold.
       () => restoreFence?.publicReadsHeld() ?? false
