@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import {
-  ANSWER_BRANCH_LIMITS, RUN_PATH_LIMITS, mainAnswerTrustWordOf, startMoreOf, type AnswerBranch, type AnswerBranches, type BranchState,
+  ANSWER_BRANCH_LIMITS, RUN_PATH_LIMITS, mainAnswerTrustWordOf, startMoreOf, type AnswerBranch, type AnswerBranches, type BranchState, type DebateResult,
   type PathGapRound, type PathId, type PathOutcome, type RunPathFinding, type RunPathPointState, type RunPathProgress
 } from "@debateai/contract";
 import {
@@ -23,7 +23,7 @@ import { isShapeReceiptV2 } from "@debateai/register";
 /** RUN: the run read while the debate runs; ANSWER: the served answer, once every path is done. */
 export type BranchPhase = "RUN" | "ANSWER";
 export type BranchReadPorts = Pick<StartPathsStore, "readStartPaths" | "readStartPathIds">
-  & Pick<PathResultsStore, "readPathRoots" | "readPathOutcomes" | "readPathGapRound">;
+  & Pick<PathResultsStore, "readPathRoots" | "readPathOutcomes" | "readPathGapRound" | "readPathResult">;
 
 /** A path's state: its outcome's, and without one: still being looked into while the debate runs, else argued with a root, failed without. */
 export function branchStateOf(outcome: PathOutcome | null, rootNodeId: string | null, phase: BranchPhase): BranchState {
@@ -86,12 +86,24 @@ export async function readAnswerBranches(ports: BranchReadPorts, runId: string, 
   return answerBranchesOf({ set, roots, outcomes, gap: gap?.round ?? null, phase });
 }
 
+/**
+ * Intent first, part 3a (plan decision 2): `Answer.result`, read beside the branches under the answer's own lease. `rebuilt`: the newest
+ * finished main-answer version's result (./path-rewrites.ts `mainAnswerResultOf`), which wins; else the debate's first result row (0275;
+ * a value that does not parse reads as none, an erased debate reads none). None, and nothing read, on a debate that keeps no paths (every
+ * R22 answer), on a dig's own answer and for a legacy asker.
+ */
+export async function readAnswerResult(ports: Pick<BranchReadPorts, "readPathResult">, input: Readonly<{ runId: string;
+  branches: AnswerBranches | null; rebuilt: DebateResult | null; legacyAsker: boolean; dig: boolean }>): Promise<DebateResult | null> {
+  if (input.branches === null || input.legacyAsker || input.dig) return null;
+  return input.rebuilt ?? await ports.readPathResult(input.runId);
+}
+
 /** A path debate's web paths are stored and served by path id: the path id is the position everywhere (`webPathsAtRoots`). */
 export function webPathRootsOfBranches(pathIds: readonly string[]): ReadonlyMap<string, string> {
   return new Map(pathIds.map((pathId) => [pathId, pathId] as const));
 }
 
-/** The branch reads on the runtime's pool: 0159's and 0160's stores. */
+/** The branch reads on the runtime's pool: 0159's, 0160's and 0275's stores. */
 export function postgresBranchReadPorts(pool: Pool): BranchReadPorts {
   const paths = new PostgresStartPathsStore(pool);
   const results = new PostgresPathResultsRepository(pool);
@@ -100,7 +112,8 @@ export function postgresBranchReadPorts(pool: Pool): BranchReadPorts {
     readStartPaths: (runId: string) => paths.readStartPaths(runId),
     readPathRoots: (runId: string) => results.readPathRoots(runId),
     readPathOutcomes: (runId: string) => results.readPathOutcomes(runId),
-    readPathGapRound: (runId: string) => results.readPathGapRound(runId)
+    readPathGapRound: (runId: string) => results.readPathGapRound(runId),
+    readPathResult: (runId: string) => results.readPathResult(runId)
   });
 }
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  AnswerDigSchema, AnswerMainAnswerSchema, AnswerPathRewritesSchema, DigResultFields, DigSuggestionSchema, MainAnswerVersionSchema, PathRewriteSchema, PathRewritesSchema,
+  AnswerDigSchema, AnswerMainAnswerSchema, AnswerPathRewritesSchema, DebateResultSchema, type DebateResult, DigResultFields, DigSuggestionSchema, MainAnswerVersionSchema, PathRewriteSchema, PathRewritesSchema,
   StoryBodySchema, WEB_CONTRACT_LIMITS, trustOfPoint, type AnswerDig, type AnswerMainAnswer, type AnswerPathRewrites, type DigSuggestion, type MainAnswerVersion,
   openNowOf, type DugCard, type OpenNow, type PathRewrite, type PathRewrites, type RewritePointTrust, type TrustRulePoint
 } from "@debateai/contract";
@@ -511,6 +511,21 @@ export function serveMainAnswer(rows: readonly MainAnswerRow[], writing: boolean
   if (history.length === 0 && !writing) return null;
   const parsed = AnswerMainAnswerSchema.safeParse({ current: history.at(-1) ?? null, history, ...(writing ? { writing: true } : {}) });
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Intent first, part 3a (plan decision 2): the result a version of the main answer carries, built again after a dig: the newest finished
+ * version's member `result` that DebateResultSchema accepts, read member by member as `moved` and `dig_result` are; a version without one,
+ * or whose value does not parse, is passed over. Null when none carries one (every version today; the answer then serves the first row).
+ * Never a member of `main_answer` itself.
+ */
+export function mainAnswerResultOf(rows: readonly MainAnswerRow[]): DebateResult | null {
+  for (const { row, opened } of [...rows].reverse()) {
+    if (!isFinishedState(row.outcome) || !isRecord(opened) || opened.result === undefined) continue;
+    const parsed = DebateResultSchema.safeParse(opened.result);
+    if (parsed.success) return parsed.data;
+  }
+  return null;
 }
 
 /* ----------------------------------------------------------------- the answer's rewrites */

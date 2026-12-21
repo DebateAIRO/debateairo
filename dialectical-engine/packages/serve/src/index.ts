@@ -46,9 +46,10 @@ import {
   type RunOwnershipInput
 } from "@debateai/db";
 import { AnswerIndexSchema, ConditionMarkSchema, StoryBodySchema, ExecutionLedgerDigestSchema, PurposeLinesSchema, RunFoundPageSchema, isDigPickPathRef, type RunFoundPage, type Answer, type AnswerIndex, type ConditionMark, type DigSuggestion, type Edge, type ExecutionLedgerDigest, type RunCalls, type Inspection, type InvestigationAccepted, type Node, type VerdictState, webRanOnFree } from "@debateai/contract";
-import type { AnswerBranches, RunPathProgress } from "@debateai/contract";
+import type { AnswerBranches, DebateResult, RunPathProgress } from "@debateai/contract";
 import {
-  postgresBranchReadPorts, postgresPathProgressReadPorts, readAnswerBranches, readRunPathProgress as readPathProgressOfRun, webPathRootsOfBranches
+  postgresBranchReadPorts, postgresPathProgressReadPorts, readAnswerBranches, readAnswerResult, readRunPathProgress as readPathProgressOfRun,
+  webPathRootsOfBranches
 } from "./branches.js";
 import { projectModelAssignment, type PinnedRoleAssignmentRow } from "./model-assignment.js";
 import { judgesComparisonOf, judgesRecountApplies, servedPositionOf } from "./judges-comparison.js";
@@ -64,7 +65,7 @@ import {
 } from "./web-sources.js";
 import {
   digSuggestionsOf, debateOpenNowOf,
-  changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, ownWordsOf, pathHistoryOf, restsOnOf, serveDig, serveMainAnswer,
+  changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, ownWordsOf, pathHistoryOf, restsOnOf, serveDig, mainAnswerResultOf, serveMainAnswer,
   servePathRewrites, storyPathLinesOf, turnsOnTheLine, storyPathPointsOf, type DebatePoints, type PathTrustSources, type RewriteTurn,
   type StoryPathPoints
 } from "./path-rewrites.js";
@@ -3018,8 +3019,9 @@ export class ServeRepository {
     // Dig-model revision W4-5: the rewrites are the owner's alone (the row above is the ownership check) and are read
     // before this answer's own lease, since each is sealed under its dig's key. A read inside a caller's lease (the
     // publication's, the review catch-up's: neither shows them) and a legacy asker's read carry none.
-    const digModel = access.ownerRef === null || isRunContentLeaseHeld() ? {}
-      : { ...await this.#readPathRewrites(row.run_id), ...await this.#readMainAnswerAndLines(row.run_id) };
+    const ownReads = access.ownerRef === null || isRunContentLeaseHeld() ? null
+      : { rewrites: await this.#readPathRewrites(row.run_id), main: await this.#readMainAnswerAndLines(row.run_id) };
+    const digModel = ownReads === null ? {} : { ...ownReads.rewrites, ...ownReads.main.served };
     // W4-3 (0141): the AI's newest suggestions per path, read here for the same reason: each set is sealed under the run that paid for it.
     const pathSuggestions: PathSuggestionSets = access.ownerRef === null || isRunContentLeaseHeld() ? { sets: new Map(), failed: new Set() }
       : await this.#readPathSuggestions(row.run_id);
@@ -3065,7 +3067,13 @@ export class ServeRepository {
     ]);
     // V4 start step, Task 58 (Task 16's Answer.branches): a path debate's paths, each with its answer so far, opened under this lease; an
     // R22 debate reads its paths' ids only (none). Read inside a caller's lease too: the publication publishes them (Task 63).
-    const branches = await readAnswerBranches(postgresBranchReadPorts(this.pool), row.run_id, "ANSWER");
+    const branchPorts = postgresBranchReadPorts(this.pool);
+    const branches = await readAnswerBranches(branchPorts, row.run_id, "ANSWER");
+    // Intent first, part 3a (plan decision 2): the result the person asked for, read beside the branches under this lease: the newest
+    // finished main-answer version's (read above, so none inside a caller's lease), else the first row; none on a dig's own answer and
+    // for a legacy asker.
+    const result = await readAnswerResult(branchPorts, { runId: row.run_id, branches, rebuilt: ownReads?.main.rebuilt ?? null,
+      legacyAsker: access.ownerRef === null, dig: digModel.dig !== undefined });
     const numbers = await this.pool.query<{
       value: number;
       number_kind: string;
@@ -3342,7 +3350,9 @@ export class ServeRepository {
       ...(digModel.dig !== undefined && digSuggestionsPending({ dig: digModel.dig, web: servedWeb?.web ?? null, sets: new Set(pathSuggestions.sets.keys()), now: Date.now() })
         ? { dig: { ...digModel.dig, suggestions_pending: true as const } } : {}),
       // V4 start step, Task 58: a path debate's paths (each its own branch); absent on every R22 answer.
-      ...(branches === null ? {} : { branches })
+      ...(branches === null ? {} : { branches }),
+      // Intent first, part 3a, last: the result, when the debate built one; absent otherwise (today's answer, byte for byte).
+      ...(result === null ? {} : { result })
     };
     });
   }
@@ -3951,11 +3961,12 @@ export class ServeRepository {
     return line.length > 0 ? line : null;
   }
 
-  async #readMainAnswerAndLines(runId: string): Promise<Pick<Answer, "main_answer" | "purpose_lines">> {
+  /** `rebuilt`: intent first, part 3a, the newest finished version's result (`mainAnswerResultOf`), never a member of `main_answer`. */
+  async #readMainAnswerAndLines(runId: string): Promise<{ served: Pick<Answer, "main_answer" | "purpose_lines">; rebuilt: DebateResult | null }> {
     const tree = new PostgresTreeUpdateRunnerRepository(this.pool);
     const [versions, sealedLines, line] = await Promise.all([tree.readMainAnswers(runId), tree.readPurposeLines(runId), tree.readLine(runId)]);
     const writing = (line ?? []).some((entry) => entry.state === "WRITING");
-    if ((versions === null || versions.length === 0) && sealedLines === null && !writing) return {};
+    if ((versions === null || versions.length === 0) && sealedLines === null && !writing) return { served: {}, rebuilt: null };
     try {
       return await withRunContentLease(this.pool, [runId.toLowerCase()], async () => {
         const ciphers = await prepareLeasedContentEncryptionForRuns(this.pool, [runId.toLowerCase()]);
@@ -3967,13 +3978,14 @@ export class ServeRepository {
             decryptLeasedContentForRun<unknown>(cipher, RUN_PURPOSE_LINES_CARRIER, runId, sealedLines, null));
           await cipher.assertLive();
           const main = serveMainAnswer(rows, writing);
-          return { ...(main === null ? {} : { main_answer: main }), ...(lines?.success === true ? { purpose_lines: lines.data } : {}) };
+          return { served: { ...(main === null ? {} : { main_answer: main }), ...(lines?.success === true ? { purpose_lines: lines.data } : {}) },
+            rebuilt: mainAnswerResultOf(rows) };
         } finally {
           await cipher.close();
         }
       });
     } catch (error) {
-      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return {};
+      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return { served: {}, rebuilt: null };
       throw error;
     }
   }

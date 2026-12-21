@@ -46,6 +46,11 @@ import { laterStepContent } from "../support/gate-later-steps.js";
 // Intent first, part 3a, Task 2: the result a debate hands over, built once from what the paths settled and stored once.
 import { TypedDomainError } from "@debateai/kernel";
 import type { ProviderCallRequest } from "@debateai/providers";
+// Intent first, part 3a, Task 3: the answer carries the result.
+import { readFileSync } from "node:fs";
+import { AnswerSchema } from "@debateai/contract";
+import { withRunContentLease } from "@debateai/db";
+import { OwnerViewAdapter } from "../../apps/api/src/data-export/owner-view-adapter.js";
 
 let database: TestDatabase;
 let owner: StoryEncryptedOwner | undefined;
@@ -1273,6 +1278,71 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     expect(resultRequests(gates.requests)).toEqual([]);
     expect(await resultCalls(debate.runId)).toEqual([]);
     expect(await resultRows(debate.runId)).toEqual([]);
+  }, 900_000);
+});
+
+/*
+ * Intent first, part 3a, Task 3 (plan decision 2): THE ANSWER CARRIES THE RESULT. The stored first result is served as `Answer.result`,
+ * last, read inside the answer's own lease (so a read inside a caller's lease, the publication's, carries it too), and the data export's
+ * own answer read holds it. Without a row the answer is today's: the judgement debate's answer has the shape read before this task (every
+ * member in its order, tests/fixtures/serve-answer-result), and a stored value that does not parse changes none of its bytes.
+ */
+describe("the answer carries the result (intent first, part 3a, Task 3)", () => {
+  const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+    result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+  /** A value's shape: every key in its order, each leaf its type word (no text, no number, no id). */
+  const shapeOf = (value: unknown): unknown => Array.isArray(value) ? value.map(shapeOf) : value === null ? null
+    : typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shapeOf(inner)])) : typeof value;
+  /**
+   * The served answer's shape as the fixture keeps it, read from its JSON: every member in its order and its whole shape, but `nodes` as one word, since the
+   * stand-ins' points differ in number and sources from run to run (this task does not touch the node read).
+   */
+  const answerShape = (answer: object): string => `${JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(answer)) as object).map(([key, value]) =>
+    [key, key === "nodes" ? (Array.isArray(value) ? "array" : typeof value) : shapeOf(value)])), null, 1)}\n`;
+  // Made from two reads of this debate's answer BEFORE Task 3 (both gave the same shape), never written by a test.
+  const NO_RESULT_FIXTURE = new URL("../fixtures/serve-answer-result/judgement-paths-answer-skeleton.json", import.meta.url);
+  const serve = () => new ServeRepository(database.pool);
+  const ownership = () => ({ ownerRef: own().ownerRef, legacyAskerId: null });
+
+  it("a result debate: the answer serves the stored result last, the whole answer parses, a read inside a caller's lease carries it, and the export's answer read holds it", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-served", owner: own(), purposeLines: RESULT_LINES };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    const run = await harness.completedRun(composed, debate, gates);
+    expect(run.kind).toBe("COMPLETED");
+    const stored = await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId);
+    expect(stored).not.toBeNull();
+    const answer = await serve().readAnswerProjection(run.answerId, ownership());
+    expect(answer?.result).toEqual(stored);
+    expect(Object.keys(answer!).at(-1)).toBe("result");
+    expect(AnswerSchema.safeParse(answer).success).toBe(true);
+    // The publication reads the answer inside its own lease over the run: no main-answer version is read there, the first row is.
+    const leased = await withRunContentLease(database.pool, [debate.runId], () => serve().readAnswerProjection(run.answerId, ownership()));
+    expect(leased?.result).toEqual(stored);
+    // The data export reads each answer through the owner's read (apps/api/src/data-export/owner-view-adapter.ts), parsed by AnswerSchema.
+    const exported = await new OwnerViewAdapter({ application: { readAnswer: (answerId: string, _session: unknown, version: number | undefined,
+      access: { ownerRef: string; legacyAskerId: null }) => serve().readAnswerProjection(answerId, access, version) } } as never,
+    { exists: async () => true }, { readStates: async () => [] }).readAnswer(own().ownerRef, run.answerId, answer!.answer_version);
+    expect((exported as { result?: unknown }).result).toEqual(stored);
+  }, 900_000);
+
+  it("a judgement debate: the answer is today's byte for byte; a stored value that does not parse serves no result and changes no byte", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-judgement", owner: own(),
+      purposeLines: { answers: [{ question: "What matters most?", answer: "Keeping bills low" }] } as PurposeLines };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    const run = await harness.completedRun(composed, debate, gates);
+    expect(run.kind).toBe("COMPLETED");
+    const before = await serve().readAnswerProjection(run.answerId, ownership());
+    expect(before).not.toBeNull();
+    expect(Object.hasOwn(before!, "result")).toBe(false);
+    expect(answerShape(before!)).toBe(readFileSync(NO_RESULT_FIXTURE, "utf8"));
+    // A row whose value DebateResultSchema refuses (written straight to the store, which seals what it is given).
+    expect(await new PostgresPathResultsRepository(database.pool).recordPathResult({ runId: debate.runId,
+      result: { parts: "not a result" } as never })).toBe("RECORDED");
+    expect(await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId)).toBeNull();
+    const after = await serve().readAnswerProjection(run.answerId, ownership());
+    expect(JSON.stringify(after)).toBe(JSON.stringify(before));
   }, 900_000);
 });
 
