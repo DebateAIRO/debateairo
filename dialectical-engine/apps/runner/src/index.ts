@@ -12047,8 +12047,6 @@ export class WalkingSkeletonRunner {
       monoMakerConditionMarks,
       monoMakerRecords,
       // Fix (d): the arguing that ended because too few members were left is not money, and says why.
-      // A path debate of several companies left with one company's members at the claim (none sat out during the run) names the
-      // members the claim found absent, so its points stand on the same footing as when they sat out later.
       ...(tooFewLeftToArgue() ? { membersSatOut: panelRevisedDuringRun } : {}),
       // V4 start step, Task 53: a path debate's one served root (one path) is no lost lineage.
       ...(pathsRunPaths === null ? {} : { pathsRun: true })
