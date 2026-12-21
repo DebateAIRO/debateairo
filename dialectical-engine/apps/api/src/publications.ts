@@ -1318,8 +1318,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
     return this.publicPage?.isHeld?.(publicationRef) ?? false;
   }
 
-  async readPublicDebate(publicationRef: string): Promise<PublicDebate | null> {
-    return this.#readPublicDebate(publicationRef, null);
+  /** `withOneCompany: false`: a reader whose rows carry no one-company fact (the list) reads the page without the published run's receipt. */
+  async readPublicDebate(publicationRef: string, read?: Readonly<{ withOneCompany?: false }>): Promise<PublicDebate | null> {
+    return this.#readPublicDebate(publicationRef, null, read?.withOneCompany !== false);
   }
 
   async readPublicDebateAsOf(publicationRef: string, asOf: PublicPageAsOf, added: readonly AddedPageUpdate[]): Promise<PublicDebate | null> {
@@ -1459,7 +1460,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
         next += 1;
         // Side-by-side C14: a newer release's snapshot is skipped here like an unreadable one; `total` stays the count.
         // The list's rows carry no one-company fact, so its receipt is not read for them (no query per row for it).
-        debates[place] = await this.#readPublicDebate(page.refs[place]!, null, false).catch((error: unknown) => {
+        debates[place] = await this.readPublicDebate(page.refs[place]!, { withOneCompany: false }).catch((error: unknown) => {
           if (error instanceof MadeByNewerReleaseError) return null;
           failed = true;
           throw error;
