@@ -99,6 +99,11 @@ export type PathOutcomesJob = Readonly<{
    * `backupWroteEarlier`). Absent: the writer first.
    */
   backupWroteEarlier?: string;
+  /**
+   * A one-company debate (its receipt's member): the path's word sealed at write is never "Sure" nor "Sure, for the case named"
+   * (`oneCompanyTrustWord`). Absent: code's word as it is.
+   */
+  oneCompany?: true;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -113,6 +118,21 @@ export function pathsFinalSeatsOf<T extends Readonly<{ model: string; maker: str
   const writer = members.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.writer);
   const checker = members.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.checker);
   if (writer === undefined || checker === undefined || writer.maker === checker.maker) return null;
+  return Object.freeze({ writer, checker });
+}
+
+/**
+ * A one-company debate's final seats (its paths' answers so far, its main answer and its story): every member is that company's, so the
+ * two-company rule above never holds. The writer is the member with the final writer's model when the members hold it, else the first;
+ * the checker is another model of the company where the members hold one (the final checker's model first), else the writer itself.
+ * Such a check is never called a check by a second AI. Null only when there is no member.
+ */
+export function oneCompanyFinalSeatsOf<T extends Readonly<{ model: string; maker: string }>>(members: readonly T[]):
+  Readonly<{ writer: T; checker: T }> | null {
+  const writer = members.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.writer) ?? members[0];
+  if (writer === undefined) return null;
+  const others = members.filter((member) => member.model !== writer.model);
+  const checker = others.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.checker) ?? others[0] ?? writer;
   return Object.freeze({ writer, checker });
 }
 
@@ -250,6 +270,15 @@ const FAILED: PathOutcome = Object.freeze({ state: "FAILED", text: null, what_ch
 /** Task 54: a FAILED answer so far (no text, no changes, no view, no trust word, no evidence), as every failed path stores it. */
 export const PATH_OUTCOME_FAILED: PathOutcome = FAILED;
 
+/**
+ * The one-company limit on a trust word, where a word is sealed or derived: no AI from another company checked anything, so nothing is
+ * ever "Sure" nor "Sure, for the case named"; such a word reads "Still argued". Every other word, and every word of a debate of several
+ * companies, as it is.
+ */
+export function oneCompanyTrustWord(word: TrustWord | null, oneCompany: boolean): TrustWord | null {
+  return oneCompany && (word === "SURE" || word === "SURE_FOR_CASE") ? "STILL_ARGUED" : word;
+}
+
 const trustOf = (word: string | null): TrustWord | null => {
   const read = TrustWordSchema.safeParse(word);
   return read.success ? read.data : null;
@@ -257,14 +286,15 @@ const trustOf = (word: string | null): TrustWord | null => {
 
 /** The outcome code keeps from a written draft: refs back to node ids, the trust word from the evidence, the person's words quoted. */
 function outcomeOf(state: "READY" | "READY_WITH_RESERVATION", draft: PathOutcomeDraft, path: PathOutcomesPath,
-  refs: ReadonlyMap<string, string>): PathOutcome {
+  refs: ReadonlyMap<string, string>, oneCompany: boolean): PathOutcome {
   const restsOn = [...new Set(draft.what_changed.flatMap((sentence) => sentence.rests_on.flatMap((name) => {
     const id = refs.get(name);
     return id === undefined ? [] : [id];
   })))];
   const wordOf = new Map(path.points.map((point) => [point.id, trustOf(point.trust)] as const));
   const evidence = restsOn.length === 0 ? path.points.map((point) => point.id) : restsOn;
-  const trust = draft.fate === "FELL" ? "DIDNT_HOLD" as const : pathTrustWordOf(evidence.map((id) => wordOf.get(id) ?? null));
+  const trust = draft.fate === "FELL" ? "DIDNT_HOLD" as const
+    : oneCompanyTrustWord(pathTrustWordOf(evidence.map((id) => oneCompanyTrustWord(wordOf.get(id) ?? null, oneCompany))), oneCompany);
   return PathOutcomeSchema.parse({
     state,
     text: { line: draft.line, summary: draft.summary, fate: draft.fate },
@@ -312,7 +342,7 @@ async function writtenOutcome(job: PathOutcomesJob, path: PathOutcomesPath, log:
     return FAILED;
   }
   try {
-    return outcomeOf(written.outcome, written.body, path, material.refs);
+    return outcomeOf(written.outcome, written.body, path, material.refs, job.oneCompany === true);
   } catch (error) {
     log("PATH_OUTCOME_UNSTORABLE", { code: error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNTYPED" });
     return FAILED;

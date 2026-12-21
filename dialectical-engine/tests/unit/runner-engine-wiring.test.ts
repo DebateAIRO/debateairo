@@ -45,21 +45,25 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(RUNNER).not.toMatch(/settings\.engine[!?]\./u);
   });
 
-  it("a receipt that says one company is set aside before its parse and before any call: its own cause, the same waiver", () => {
-    // This release cannot run a debate admitted on the AIs of one company: the claim reads the raw receipt's member before it
-    // parses the receipt, so no other claim-time refusal of the receipt comes first, and the task's catch sets it aside
-    // (RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED with the SETTINGS_VERSION_UNSUPPORTED waiver).
-    const oneCompanyAt = RUNNER.indexOf("if (receiptIsOneCompany(run.envelopeBasis)) {");
-    expect(oneCompanyAt).toBeGreaterThan(0);
-    expect(RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_NOT_SUPPORTED\", \"This run was admitted on the AIs of one company\");",
-      oneCompanyAt)).toBe(oneCompanyAt + "if (receiptIsOneCompany(run.envelopeBasis)) {\n      ".length);
-    expect(oneCompanyAt).toBeLessThan(RUNNER.indexOf("envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);"));
-    expect(oneCompanyAt).toBeLessThan(RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);"));
-    expect(RUNNER.split("receiptIsOneCompany(")).toHaveLength(2);
+  it("a receipt that says one company is run, read once after its parse; one company left at the first pickup is set aside", () => {
+    // This release runs a debate admitted on the AIs of one company: the receipt's member is read once, after the receipt parsed (the
+    // parse accepts it on a path debate with no grader only), into the run's one constant. Only a one-company receipt this release
+    // cannot read is still set aside (never a stop of ours), from the parse's refusal, with the earlier cause and waiver.
+    const unreadAt = RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_NOT_SUPPORTED\",");
+    expect(unreadAt).toBeGreaterThan(RUNNER.indexOf("envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);"));
+    expect(unreadAt).toBeLessThan(RUNNER.indexOf("\"RUN_ENVELOPE_BASIS_INVALID\","));
     expect(RUNNER).toContain("reason: \"SETTINGS_VERSION_UNSUPPORTED\", cause: \"ONE_COMPANY_NOT_SUPPORTED\", readyOnly: false });");
-    // The catch's branch ends the task as a version this release cannot run, so nothing is written over the set-aside.
-    const branchAt = RUNNER.indexOf("if (error instanceof TypedDomainError && error.code === \"ONE_COMPANY_NOT_SUPPORTED\") {");
-    expect(branchAt).toBeGreaterThan(oneCompanyAt);
+    const oneCompanyAt = RUNNER.indexOf("const oneCompany = receiptIsOneCompany(run.envelopeBasis);");
+    expect(oneCompanyAt).toBeGreaterThan(RUNNER.indexOf("envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);"));
+    expect(oneCompanyAt).toBeLessThan(RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);"));
+    // The pickup stop: after every member absent is refused, before the off-panel roles are probed; its catch sets the run aside with
+    // the owner's-stop waiver and ends the task as a version this release cannot run is, so nothing is written over the set-aside.
+    const stopAt = RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_AT_PICKUP\",");
+    expect(stopAt).toBeGreaterThan(RUNNER.indexOf("\"RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM\","));
+    expect(stopAt).toBeLessThan(RUNNER.indexOf("const synthesisMakers = [...configuredMakers];"));
+    expect(RUNNER).toContain("reason: \"OWNER_STOPPED\", cause: \"ONE_COMPANY_AT_PICKUP\", readyOnly: false });");
+    const branchAt = RUNNER.indexOf("if (error instanceof TypedDomainError && error.code === \"ONE_COMPANY_AT_PICKUP\") {");
+    expect(branchAt).toBeGreaterThan(stopAt);
     expect(RUNNER.indexOf("throw new TypedDomainError(\"SETTINGS_VERSION_UNSUPPORTED\", \"SETTINGS_VERSION_UNSUPPORTED\");", branchAt))
       .toBeLessThan(RUNNER.indexOf("if (!isMonthPausedStop(error)) throw error;", branchAt));
   });

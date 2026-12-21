@@ -141,6 +141,19 @@ export type PathsDebateOptions = Readonly<{
   callConcurrency?: typeof OWNER_CALL_CONCURRENCY | null;
   /** Each call as the harness's `reword` seam changes it (or refuses it, as a check of ours would); absent, as sent. */
   reword?: (request: ProviderCallRequest) => ProviderCallRequest;
+  /** The panel's refs, in their order; absent, the first `makers` of the four-member panel. */
+  panelRefs?: readonly string[];
+  /**
+   * The receipt the door writes for a debate admitted on the AIs of one company (`oneCompanyReceipt`): no grader, the `one_company`
+   * member. Absent: a debate of several companies.
+   */
+  oneCompany?: true;
+  /** No rotation pin: the debate's answer roles are the register's own refs (a one-company debate never has one). */
+  noRotation?: true;
+  /** Each model's claim probes in turn (the stubs' `probeScripts`: UNBILLED makes the member absent at the claim); absent, all OK. */
+  probeScripts?: Readonly<Record<string, readonly ("OK" | "UNBILLED")[]>>;
+  /** What each gate says it serves; absent, the stubs' default (the five reviewed models). */
+  enabledModels?: Parameters<PathsHarness["startGates"]>[5];
 }>;
 
 /** A made-up Anthropic gate `/remaining` with room for one final-writer call (the FINAL_WRITER tier offered). */
@@ -168,11 +181,16 @@ export async function admittedPathsRun(harness: PathsHarness, pool: Pool, option
   const plan = options.plan ?? "plus";
   const count = options.paths ?? 3;
   const source = options.source ?? "MENU";
-  const makers = options.makers ?? PANEL_REFS.length;
-  const shape = pathsShapeOf(plan, count, source, makers);
+  const panelRefs = options.panelRefs ?? panelOf(options.makers ?? PANEL_REFS.length);
+  const makers = options.oneCompany === true ? 1 : options.makers ?? panelRefs.length;
+  // One company: minted as two (the register mints no one-company shape yet) and cut to no grader by the admission (`oneCompanyReceipt`).
+  const minted = pathsShapeOf(plan, count, source, options.oneCompany === true ? 2 : makers);
+  const shape: DebateShapeV2Input = options.oneCompany === true ? Object.freeze({ ...minted, graders: 0, closeCallExtraGraders: 0 }) : minted;
   const { length, engine } = newGradingReceipt({ makers, mapOpening: false, plan, answerLength: PATHS_SETTINGS.answerLength });
   const debate = options.debate ?? await harness.admittedRun(options.label, {
-    panelRefs: panelOf(makers), depth: options.depth ?? 1, shapeV2: shape, ...(options.pin === undefined ? {} : { pin: options.pin }),
+    panelRefs, depth: options.depth ?? 1, shapeV2: minted, ...(options.pin === undefined ? {} : { pin: options.pin }),
+    ...(options.oneCompany === true ? { oneCompany: true as const } : {}),
+    ...(options.noRotation === true ? { noRotation: true as const } : {}),
     settings: { ...PATHS_SETTINGS, ...(options.readingLevel === undefined ? {} : { readingLevel: options.readingLevel }) } as DebateShapeSettings,
     length, engine, owner: options.owner, ...(options.question === undefined ? {} : { question: options.question })
   });
@@ -203,8 +221,9 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const scripted = scriptedShapeAnswers(debate.question);
   const before = options.before;
   const planSearch = options.web?.planSearch === true;
-  const gates = await harness.startGates({}, undefined, (request, chat) => before?.(request, chat)
-    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat));
+  const gates = await harness.startGates(options.probeScripts ?? {}, undefined, (request, chat) => before?.(request, chat)
+    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), undefined, undefined,
+  options.enabledModels);
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
   const composed = await harness.previewRunner(gates, "resend", {
     ...(options.callConcurrency === null ? {} : { callConcurrency: options.callConcurrency ?? OWNER_CALL_CONCURRENCY }),

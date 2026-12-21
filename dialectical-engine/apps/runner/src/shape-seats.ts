@@ -99,6 +99,18 @@ export function shapeWriterSeat(input: Readonly<{ seatMakers: readonly string[];
   return null;
 }
 
+/**
+ * A one-company debate's leg writer (every seat is one company's): the first seat, rotating as `shapeWriterSeat`, whose member is not
+ * the one that wrote what the leg answers (`avoidRef`), preferring `preferRef` (a defence: its point's own writer); when no other is up,
+ * that same seat (the one model takes every seat). Null only when every seat sits out.
+ */
+export function oneCompanyWriterSeat(input: Readonly<{ seatRefs: readonly string[]; avoidRef: string | null; preferRef: string | null;
+  offset: number; sitsOut: (index: number) => boolean }>): number | null {
+  const rotating = { seatMakers: input.seatRefs, preferMaker: input.preferRef, offset: input.offset, sitsOut: input.sitsOut };
+  return shapeWriterSeat({ ...rotating, avoidMakers: input.avoidRef === null ? [] : [input.avoidRef] })
+    ?? shapeWriterSeat({ ...rotating, avoidMakers: [] });
+}
+
 /** The distinct makers among the seats that do not sit out: the most positions the shape can argue (spec §3.3 step 2). */
 export function shapeDistinctMakers<T extends Readonly<{ main: Readonly<{ maker: string }> }>>(seats: readonly T[], sitsOut: (seat: T) => boolean): number {
   return new Set(seats.filter((seat) => !sitsOut(seat)).map((seat) => seat.main.maker)).size;

@@ -79,8 +79,9 @@ describe("the rescues that read it", () => {
     expect(runner).toContain("const storedModelOf = (ref: string): string | undefined => run.discoveredPanel.find((member) => member.provider_ref === ref)?.model_id;");
     // A path debate's main-answer backup writers and backup checkers, each by its own sites in its own record.
     expect(runner).toContain("candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,");
-    expect(runner).toContain("const mainAnswerWriterBackups = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith(\"COMPOSER:SYNTHESIZER:\")));");
-    expect(runner).toContain("const mainAnswerCheckerBackups = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));");
+    // (A one-company debate keeps the writers' order with its own rule, and has no backup checker.)
+    expect(runner).toContain("const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith(\"COMPOSER:SYNTHESIZER:\")));");
+    expect(runner).toContain(": mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));");
     // A stand-in at pickup: who answered in that role on an earlier copy, then the sealed ref, then cheapest first.
     expect(runner).toContain("const inOrder = [...new Set([...answered.filter((ref) => ref !== pinnedRef && claimEligibleRef(ref)), ...sealedFirst,");
     // Reader 1's backup, from the run's record at reader 1's sites.

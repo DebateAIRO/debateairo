@@ -93,7 +93,7 @@ describe("M5 · wired into the shipped runner", () => {
   it("derives the floor from the sealed result and the label taken before the answer-writing step", async () => {
     const source = await runner();
     // The label is taken (the sealed ladder only where no path outcome and no comparing judge decides it) before the step.
-    const label = source.indexOf("const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust)");
+    const label = source.indexOf("const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust, oneCompany)");
     const chain = source.indexOf("result = await runnerStage(\"SERVE_GATE_CHAIN_FAILED\", () => runServeGateChain({");
     const floor = source.indexOf("const floor = serveFloorOf({");
     const persist = source.indexOf("const persisted = await runnerStage(\"ANSWER_PERSIST_FAILED\"");

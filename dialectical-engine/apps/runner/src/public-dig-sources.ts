@@ -4,7 +4,7 @@ import {
   prepareLeasedContentEncryptionForRun, type CryptoEnvelope, type Pool
 } from "@debateai/db";
 import { citedCodesOf, lookedUpChecked, serveWebEvidence } from "@debateai/serve";
-import { readPointTrustFacts, type PointTrustFacts } from "./trust-words.js";
+import { readPointTrustFacts, readRunOneCompany, type PointTrustFacts } from "./trust-words.js";
 
 /**
  * THE SOURCES UNDER A PUBLIC DIG'S PATHS. While a dig argues, the web step labels each checked extract it keeps "S<path>-<n>" ("S1-22"), and the
@@ -101,12 +101,13 @@ export async function readPublicDigChecked(pool: Pool, digRunId: string, free: b
   if (ids.length === 0) return new Map();
   const facts = await readPointTrustFacts(pool, digRunId, ids);
   const served = await readCheckedSourcesOfRun(pool, digRunId);
-  return publicDigCheckedOf(paths, facts, served, free);
+  // A dig run on the AIs of one company (its own receipt) has no "Sure" point, so nothing is marked checked.
+  return publicDigCheckedOf(paths, facts, served, free, await readRunOneCompany(pool, digRunId));
 }
 
 /** The checked points of each path, from the points' facts and the dig's served sources, within the page's number of points. */
 export function publicDigCheckedOf(paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[],
-  facts: readonly PointTrustFacts[], served: ReadonlyMap<string, WebSource>, free: boolean): ReadonlyMap<string, readonly PublicDigCheckedPoint[]> {
+  facts: readonly PointTrustFacts[], served: ReadonlyMap<string, WebSource>, free: boolean, oneCompany = false): ReadonlyMap<string, readonly PublicDigCheckedPoint[]> {
   const byId = new Map(facts.map((point) => [point.nodeId.toLowerCase(), point] as const));
   const result = new Map<string, readonly PublicDigCheckedPoint[]>();
   for (const path of paths) {
@@ -115,7 +116,8 @@ export function publicDigCheckedOf(paths: readonly Readonly<{ positionRef: strin
       if (fact === undefined || fact.locator === null || at + 1 > WEB_CONTRACT_LIMITS.publicPointsMax) return [];
       const review = fact.outcome === null ? null : { outcome: fact.outcome };
       const checked = lookedUpChecked({ way_of_knowing: fact.wayOfKnowing as Node["way_of_knowing"], locator: fact.locator, review }, served);
-      const placed = trustOfPoint({ review, staleness_state: fact.staleness, way_of_knowing: fact.wayOfKnowing, looked_up_checked: checked }, { free, fell: false });
+      const placed = trustOfPoint({ review, staleness_state: fact.staleness, way_of_knowing: fact.wayOfKnowing, looked_up_checked: checked },
+        { free, fell: false, oneCompany });
       return placed.basis === "WEB_CHECKED_AND_AGREED" ? [Object.freeze({ place: at + 1, extract_id: fact.locator })] : [];
     });
     if (marks.length > 0) result.set(path.positionRef, Object.freeze(marks));

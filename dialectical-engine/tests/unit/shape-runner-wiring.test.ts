@@ -28,7 +28,8 @@ describe("the writer rule bars the avoided maker for every member and every move
 
   it("is wired: the leg passes it, the seat plan reads it for main and backup, and a cheaper-maker move honours it", () => {
     const leg = slice("const argueLeg = async (", "const legChain = (");
-    expect(leg).toContain("const makerBar = shapeLeg === null ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);");
+    // A one-company debate bars no maker (every AI that may answer is the company's); every other shaped leg bars its parent's.
+    expect(leg).toContain("const makerBar = shapeLeg === null || oneCompany ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);");
     expect(leg).toContain("...(makerBar === undefined ? {} : { makerBar }),");
     const author = slice("const authorAndPanel = async (", "const childReduced = reduceAssessment({");
     expect(author).toContain("input.seat.role === \"POSITION\" ? positionSeatRule(input.seat, input.makerBar) : input.makerBar");
@@ -67,7 +68,7 @@ describe("a shaped root or cross-reply never lands on a maker arguing another po
     // V4 start step, Task 53: a path debate's roots pass none (a company may write roots in more than one path).
     expect(root).toContain("...(shapePlan === null || pathsRunPaths !== null ? {} : { makerBar: shapeRootMakerBar(rootSeats[rootIndex]!.main.maker,");
     const cross = slice("const argueShapeCross = async (", "let authored: Awaited<ReturnType<typeof authorAndPanel>>;");
-    expect(cross).toContain("const crossBar = shapeMakerBar([answeredMakers[target]]);");
+    expect(cross).toContain("const crossBar = oneCompany ? undefined : shapeMakerBar([answeredMakers[target]]);");
     expect(cross).toContain("...(crossBar === undefined ? {} : { makerBar: crossBar }),");
     // Today's cross-exchanges and the root 0 call pass none.
     expect(slice("const openFirstPosition = async (", "let primaryAttempt = await openFirstPosition(")).not.toContain("makerBar");

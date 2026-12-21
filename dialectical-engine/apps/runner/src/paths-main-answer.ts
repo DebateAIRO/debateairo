@@ -165,15 +165,18 @@ function refToNodeOf(input: DossierInput, paths: readonly PathsDossierPath[]): R
 export function boundedBackupWriters(backups: StoryCheckerBackups, writerRef: string, checkerRef: string): StoryCheckerBackups {
   const known = [...(backups.makers ?? []), ...backups.candidates];
   const makerOf = (ref: string): string | null => known.find((member) => member.providerRef === ref)?.maker ?? null;
-  const taken = new Set([makerOf(writerRef), makerOf(checkerRef)].filter((maker): maker is string => maker !== null));
+  // A one-company debate (`sameCompany`): every member is that company's, so only the writer and the checker themselves are left out.
+  const sameCompany = backups.sameCompany === true;
+  const taken = new Set(sameCompany ? [] : [makerOf(writerRef), makerOf(checkerRef)].filter((maker): maker is string => maker !== null));
   const chosen: StoryCheckerBackups["candidates"][number][] = [];
   for (const candidate of backups.candidates) {
     if (chosen.length >= ANSWER_BACKUPS_PER_SITE) break;
     if (candidate.providerRef === writerRef || candidate.providerRef === checkerRef || taken.has(candidate.maker)) continue;
-    taken.add(candidate.maker);
+    if (!sameCompany) taken.add(candidate.maker);
     chosen.push(candidate);
   }
-  return Object.freeze({ candidates: Object.freeze(chosen), ...(backups.makers === undefined ? {} : { makers: backups.makers }) });
+  return Object.freeze({ candidates: Object.freeze(chosen), ...(backups.makers === undefined ? {} : { makers: backups.makers }),
+    ...(sameCompany ? { sameCompany: true as const } : {}) });
 }
 
 /* ----------------------------------------------------------------- the calls and the segments */
@@ -244,6 +247,7 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     checkerBound: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound,
     later: false, goalStated: input.goalStated === true, writer, checker,
     backupCandidates: writerBackups?.candidates ?? [], backupMakers: writerBackups?.makers,
+    ...(writerBackups?.sameCompany === true ? { backupSameCompany: true as const } : {}),
     // A resumed copy: a writer whose allowance here an earlier copy spent goes on to the backup writers it is owed, as the classic
     // answer's backups do (SPENT_EARLIER); what an earlier copy's calls answered comes back from the record (the caller's replay).
     writerSpentEarlier: true,

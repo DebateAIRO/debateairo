@@ -429,8 +429,8 @@ export function runSetAsideReason(reason: SetAsideReason): string {
  * A set-aside whose FAILED row names its own cause instead of a waiver reason, each with the waiver reason it is written
  * with (the waiver's reasons are a closed list in the database). ENGINE_ONE_RETIRED: a debate graded the older way,
  * which this release no longer runs; like a settings version this release cannot run, it is set aside with that waiver.
- * ONE_COMPANY_NOT_SUPPORTED: a debate admitted on the AIs of one company, which this release cannot run; set aside the same
- * way, with the same waiver, so it uses none of the person's quota.
+ * ONE_COMPANY_NOT_SUPPORTED: a one-company receipt this release cannot read; set aside the same way, with the same waiver, so it
+ * uses none of the person's quota, and Continue moves it where a release that reads it is current.
  * ONE_COMPANY_AT_PICKUP: a path debate admitted with several companies that had only one company's AIs left when the runner first
  * picked it up, so it was stopped before any AI was asked. None of the closed list of waiver reasons says that; OWNER_STOPPED, a stop
  * the site made on purpose by the owner's rule, is the least untrue: it names no update, no release and no settings version. The

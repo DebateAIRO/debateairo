@@ -64,7 +64,7 @@ describe("a set-aside with its own cause (RUN_SET_ASIDE_CAUSES)", () => {
     expect(setAsideOfCause("ONE_COMPANY_AT_PICKUP", "OWNER_STOPPED"))
       .toEqual({ terminalReason: "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", waiver: "OWNER_STOPPED" });
     expect(() => setAsideOfCause("ONE_COMPANY_AT_PICKUP", "SETTINGS_VERSION_UNSUPPORTED")).toThrow("SET_ASIDE_REASON_INVALID");
-    // A debate admitted on the AIs of one company, which this release cannot run: its own cause, the same waiver reason.
+    // A one-company receipt this release cannot read: its own cause, the same waiver reason as a version this release cannot run.
     expect(setAsideOfCause("ONE_COMPANY_NOT_SUPPORTED", "SETTINGS_VERSION_UNSUPPORTED"))
       .toEqual({ terminalReason: "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED", waiver: "SETTINGS_VERSION_UNSUPPORTED" });
     expect(() => setAsideOfCause("ONE_COMPANY_NOT_SUPPORTED", "BACKSTOP")).toThrow("SET_ASIDE_REASON_INVALID");

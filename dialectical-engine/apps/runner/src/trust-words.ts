@@ -1,3 +1,4 @@
+import { receiptIsOneCompany } from "@debateai/budget";
 import { trustOfPoint, type TrustWord } from "@debateai/contract";
 import { PostgresPassageRetentionRepository, type Pool } from "@debateai/db";
 import { LivenessRepository } from "@debateai/serve";
@@ -22,22 +23,38 @@ export async function readPointTrustFacts(pool: Pool, runId: string, pointIds: r
   return facts;
 }
 
+/** Whether a run's receipt says it ran on the AIs of one company (`one_company`, the only record of that fact); false when unread. */
+export async function readRunOneCompany(pool: Pick<Pool, "query">, runId: string): Promise<boolean> {
+  const row = (await pool.query<{ basis: unknown }>("SELECT envelope_basis AS basis FROM core.run WHERE run_id = $1", [runId])).rows[0];
+  return receiptIsOneCompany(row?.basis);
+}
+
 /**
- * Each point's trust word, by the contract's one rule (`trustOfPoint`), keyed by lower-case node id: the report's PDF prints them beside
- * its points. A looked-up point counts as checked when its locator is one of the run's kept quotes' codes and a second AI agreed. Unread
- * points have no word (the caller lets a failed read cost the words, never the report). Never in a writer's material: a word can change
- * with time.
+ * The words of the points whose facts were read, by the contract's one rule: a looked-up point counts as checked when its locator is
+ * one of `labels` (the run's kept quotes' codes) and a second AI agreed. `oneCompany`: the run's receipt says one company, so no word is
+ * ever "Sure" (`trustOfPoint`'s limit). Keyed by lower-case node id; a point with no word is left out.
  */
-export async function trustWordsOf(pool: Pool, runId: string, free: boolean, pointIds: readonly string[]): Promise<ReadonlyMap<string, TrustWord>> {
+export function trustWordsFrom(facts: readonly PointTrustFacts[], labels: ReadonlySet<string>, free: boolean, oneCompany: boolean): ReadonlyMap<string, TrustWord> {
   const words = new Map<string, TrustWord>();
-  if (pointIds.length === 0) return words;
-  const facts = await readPointTrustFacts(pool, runId, pointIds);
-  const quotes = await new PostgresPassageRetentionRepository(pool).readShownQuotes(runId);
-  const labels = new Set((quotes ?? []).map((quote) => quote.label));
   for (const point of facts) {
     const placed = trustOfPoint({ review: point.outcome === null ? null : { outcome: point.outcome }, staleness_state: point.staleness, way_of_knowing: point.wayOfKnowing,
-      looked_up_checked: point.wayOfKnowing === "LOOKED_UP" && point.locator !== null && labels.has(point.locator) && point.outcome === "agree" }, { free, fell: false });
+      looked_up_checked: point.wayOfKnowing === "LOOKED_UP" && point.locator !== null && labels.has(point.locator) && point.outcome === "agree" },
+    { free, fell: false, oneCompany });
     if (placed.trust !== null) words.set(point.nodeId.toLowerCase(), placed.trust);
   }
   return words;
+}
+
+/**
+ * Each point's trust word, by the contract's one rule (`trustOfPoint`), keyed by lower-case node id: the report's PDF prints them beside
+ * its points. A looked-up point counts as checked when its locator is one of the run's kept quotes' codes and a second AI agreed. A run
+ * whose receipt says one company never has "Sure" (the run's own record is read for it). Unread points have no word (the caller lets a
+ * failed read cost the words, never the report). Never in a writer's material: a word can change with time.
+ */
+export async function trustWordsOf(pool: Pool, runId: string, free: boolean, pointIds: readonly string[]): Promise<ReadonlyMap<string, TrustWord>> {
+  if (pointIds.length === 0) return new Map();
+  const facts = await readPointTrustFacts(pool, runId, pointIds);
+  const quotes = await new PostgresPassageRetentionRepository(pool).readShownQuotes(runId);
+  const labels = new Set((quotes ?? []).map((quote) => quote.label));
+  return trustWordsFrom(facts, labels, free, await readRunOneCompany(pool, runId));
 }
