@@ -212,8 +212,8 @@ import {
   verdictDerivationOfJudges
 } from "@debateai/serve";
 import {
-  EXPANSION_DEPTH_MAX, EXPANSION_DEPTH_MIN, START_STEP_LIMITS, debateShapeSettingsOf, purposeLinesUnsaid, questionWithPurposeLines, readingLevelOf,
-  type PathId, type PathGapRound, type PurposeLines
+  EXPANSION_DEPTH_MAX, EXPANSION_DEPTH_MIN, START_STEP_LIMITS, debateShapeSettingsOf, purposeLinesUnsaid,
+  questionWithPurposeLines, readingLevelOf, type PathId, type PathGapRound, type PurposeLines
 } from "@debateai/contract";
 // V4 start step, Task 54: each path's answer so far, the main answer's trust word and label, and the points' trust words.
 import {
@@ -351,6 +351,8 @@ import {
   type PathsRunPath
 } from "./path-plan.js";
 import { purposeLinesOf } from "./path-rewrite-sources.js";
+// Intent first, part 2: which arguing leg of a result debate takes the result wording.
+import { resultDebateOf, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
@@ -8473,6 +8475,14 @@ export class WalkingSkeletonRunner {
      */
     let pathsQuestionLine = run.questionLine;
     let pathsPurposeLines: PurposeLines | null = null;
+    /**
+     * Intent first, part 2: a result debate, one whose person asked to be given a thing (a stored answer marked `result`). Read once per
+     * run from its stored step-2 lines, so a copy that resumes reads the same value; it picks the result wording of the list writers, the
+     * paths' web step, each path's opening and round-1 points, and each path's answer so far (`resultDebateOf`). A dig keeps false
+     * whatever its lines say (they may be its first debate's copy, `result` mark included; a dig that names no pick is RUN_BUILT like a
+     * first debate, so its run's stored ask marks it, `dig_run`), and so does every run without paths: today's wording, byte for byte.
+     */
+    let resultDebate = false;
     let pathsSetStored: StoredStartPathSet | null = null;
     /** V4 start step, Task 54: the gap round kept (paid plans), read for the story's "also raised"; null without one. */
     let pathsGapRound: PathGapRound | null = null;
@@ -8486,6 +8496,8 @@ export class WalkingSkeletonRunner {
       };
       const terminalCodes: readonly string[] = [PATHS_RUN_CODES.noSet, PATHS_RUN_CODES.menuInvalid];
       pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);
+      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource, askContract: (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,
+        lines: pathsPurposeLines });
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */
@@ -8534,7 +8546,9 @@ export class WalkingSkeletonRunner {
                 seats: runBuiltListSeats(mapSeats, pathsShape.runListWriters),
                 haiku: haikuMember === undefined ? null : Object.freeze({ aiRef: haikuMember.providerRef, maker: haikuMember.maker }), caller: startCaller,
                 // Review of Task 88: a stop met by the start steps (the month wall's pause, a lost claim) leaves here, sealing nothing.
-                abandoned: startCaller.abandoned });
+                abandoned: startCaller.abandoned,
+                // Intent first, part 2: a result debate's list writers suggest what must be settled (start.list.result.v1).
+                result: resultDebate });
               const startStop = startCaller.spendStop();
               if (startStop !== null) mapSpendStop ??= startStop;
               const ask = await this.#runs.readStoredAsk(run.runId);
@@ -8580,7 +8594,9 @@ export class WalkingSkeletonRunner {
           origin: webPlan.origin,
           cap: webPlan.cap,
           paths: plannerPaths.map((path) => Object.freeze({ pathNo: path.pathNo, pathRef: path.pathId, chosen: pathChosenText(path) })),
-          alreadyInvestigated: "", reuse: null, purposeLines: lines
+          alreadyInvestigated: "", reuse: null, purposeLines: lines,
+          // Intent first, part 2: a result debate's planner and page readers (asked only for a START path step, web-step.ts).
+          result: resultDebate
         }),
         members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,
           providerRef: maker.providerRef, maker: maker.maker, model: callSubjects?.subjectOf(maker.providerRef).model ?? maker.providerRef })),
@@ -8852,7 +8868,9 @@ export class WalkingSkeletonRunner {
       // pack (Task 48's shares); no pack, the leg alone.
       const path = pathsRunPaths?.[rootIndex];
       if (path !== undefined) {
-        return legWithWebSources({ kind: "path-root", ...pathRootLegMaterial(path), readingLevel }, webPacks, { own: path.pathId });
+        // Intent first, part 2: a result debate's opening settles the path's question for what the person wants (wording C).
+        return legWithWebSources({ kind: "path-root", ...pathRootLegMaterial(path), readingLevel, ...(resultDebate ? { result: true as const } : {}) },
+          webPacks, { own: path.pathId });
       }
       const position = shapePositions?.[rootIndex];
       if (position === undefined || position.statement === null || position.mapPoints === null) {
@@ -10769,15 +10787,16 @@ export class WalkingSkeletonRunner {
         // Task 13 fix round 1 (spec §3.3 step 3): the maker this leg answers never writes it — not the seat's backup,
         // not a call moved to a cheaper maker.
         const makerBar = shapeLeg === null ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);
+        // Intent first, part 2 (plan decision 2): a result debate's round-1 point of a path takes wording D or E; every other leg, today's.
+        const resultMark = resultLegMark(resultDebate, pathsRunPaths !== null, shapeLeg?.kind);
         const call = {
           authorIndex: shapeLeg === null ? leg.authorIndex : seat.seatIndex,
           seat,
           // DL4-F4: the parent's statement is material, in its own fenced field; a shape point's chosen point too.
           // W4-1: a defender or critic reads the pack of the path its chain is under; none, today's leg to the byte.
-          leg: legWithWebSources(shapeLeg?.consideration != null
-            ? { kind: leg.polarity === "support" ? "support" as const : "attack" as const, positionUnderDebate: parentStatement,
-              consideration: shapeLeg.consideration }
-            : { kind: leg.polarity === "support" ? "support" as const : "attack" as const, positionUnderDebate: parentStatement },
+          leg: legWithWebSources({ kind: leg.polarity === "support" ? "support" as const : "attack" as const, positionUnderDebate: parentStatement,
+            ...(shapeLeg?.consideration != null ? { consideration: shapeLeg.consideration } : {}),
+            ...(resultMark === undefined ? {} : { result: resultMark }) },
           webPacks, { own: webPathOfRoot(leg.rootIndex) }),
           callSiteKey: shapeLeg?.callSiteKey ?? `JUDGE:${role}:root${leg.rootIndex}:r${leg.round}:p${leg.parentIndex}`,
           ...(makerBar === undefined ? {} : { makerBar }),
@@ -11406,7 +11425,9 @@ export class WalkingSkeletonRunner {
       language: Object.freeze({ name: run.argumentLanguageName, tag: shapeLanguage === null ? "und" : run.argumentLanguageTag }),
       seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store, checkerBackups: pathsCheckerBackups,
       // R22 decision 28, as the closing's: the Haiku target's free count near the line (`pathsTokenCount`); none: the byte guard alone.
-      tokenCount: pathsTokenCount, log: pathsLog
+      tokenCount: pathsTokenCount, log: pathsLog,
+      // Intent first, part 2: a result debate's answer so far also says what the path settles (path.outcome.result.v1 and its check).
+      result: resultDebate
     });
     /** A path's saved nodes: its root, then each saved leg of its chains (scrutiny legs too), in plan order. */
     const pathNodesOf = (rootIndex: number): readonly AuthoredDebateNode[] => {

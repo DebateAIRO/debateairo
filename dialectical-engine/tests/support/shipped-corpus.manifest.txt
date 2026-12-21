@@ -525,6 +525,7 @@ apps/runner/src/public-dig-sources.ts
 apps/runner/src/public-tree-sources.ts
 apps/runner/src/recorded-codes.ts
 apps/runner/src/refused-prompt.ts
+apps/runner/src/result-debate.ts
 apps/runner/src/rotate-kek-cli.ts
 apps/runner/src/rotate-kek.ts
 apps/runner/src/run-debate-members.ts
@@ -1470,6 +1471,7 @@ packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
 packages/contract/src/question-language.ts
 packages/contract/src/refusal-reason.ts
+packages/contract/src/result.ts
 packages/contract/src/romania-address.ts
 packages/contract/src/run-calls.ts
 packages/contract/src/run-paths.ts
@@ -1764,7 +1766,9 @@ packages/judgement/src/prompts.ts
 packages/judgement/src/public-contribution-prompt.ts
 packages/judgement/src/public-dig-check-prompt.ts
 packages/judgement/src/public-report-check-prompt.ts
+packages/judgement/src/result-leg-prompts.ts
 packages/judgement/src/s04.ts
+packages/judgement/src/web-prompts-result.ts
 packages/judgement/src/web-prompts.ts
 packages/kernel/src/age-gate.ts
 packages/kernel/src/argument-language.ts
@@ -1824,6 +1828,7 @@ packages/map/src/roles.ts
 packages/map/src/salvage.ts
 packages/map/src/specs.ts
 packages/map/src/start-menu.ts
+packages/map/src/start-prompts-result.ts
 packages/map/src/start-prompts.ts
 packages/map/src/start-replies.ts
 packages/map/src/start-step.ts
@@ -1982,12 +1987,14 @@ packages/story/src/loop.ts
 packages/story/src/material.ts
 packages/story/src/pack.ts
 packages/story/src/path-final.ts
+packages/story/src/path-outcome-result.ts
 packages/story/src/path-outcome.ts
 packages/story/src/path-rewrite.ts
 packages/story/src/plain-words.ts
 packages/story/src/public.ts
 packages/story/src/report-graphics.ts
 packages/story/src/repository.ts
+packages/story/src/result-prompts.ts
 packages/story/src/status.ts
 packages/story/src/validate.ts
 packages/story/src/writer.ts

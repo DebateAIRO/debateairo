@@ -638,6 +638,16 @@ export async function sealStartPathsAtSetup(input: Readonly<{ runId: string; own
   if (lines !== null) await recordPurposeLinesAtAsk({ ownerRef, runId, lines }, input.purposeLines);
 }
 
+/**
+ * Intent first, part 2 (review of Task 5): the run's ask-contract member that marks a dig, `{ dig_run: true }`, on every ask with a
+ * parent or a public parent (as `digParentOfAsk` names a dig), else nothing. The runner reads it from the run's own stored ask
+ * (apps/runner/src/result-debate.ts `digRunOfAskContract`): a dig's start shape does not say it is one (a dig that names no pick
+ * builds its own list, RUN_BUILT), and its lines may be its first debate's copy, so only this keeps a dig on today's wording.
+ */
+export function digAskContractMember(ask: Pick<AskRequest, "parent" | "public_parent">): Readonly<Record<string, unknown>> {
+  return ask.parent !== undefined || ask.public_parent !== undefined ? Object.freeze({ dig_run: true }) : Object.freeze({});
+}
+
 /** The run's ask-contract member for the carry-on box: `{ carry_on_to_report: true }` only on receipt v2, only when asked. */
 export function startAskContractMember(start: AskStart | null, envelopeBasis: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   return start !== null && start.carryOnToReport && isShapeReceiptV2(envelopeBasis)

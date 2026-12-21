@@ -12,6 +12,8 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
   { path: "main_answer_update.moved", kind: "SUMMARY" },
   // Decisions 13 and 16: a report on a public debate, judged part by part, each part beside its kind (one call per kind holds). Its writer's pseudonym and dates stay out, as the author's do.
   { path: "reports[].answer.segments[]", kind: "SUMMARY" },
+  // Intent first, part 3a: the result the person asked to be given, on the page and on a report, judged with the summary it sits above.
+  ...["parts[].heading", "parts[].lines[]", "still_argued[]", "not_argued[]", "testing_changed", "unargued_amount_lines[]"].flatMap(path => [`result.${path}`, `reports[].result.${path}`]).map(path => ({ path, kind: "SUMMARY" as const })),
   ...["claim", "base_score.kind", "base_score.source", "base_score.producer", "base_score.replay_handle",
     "final_strength.kind", "final_strength.source", "final_strength.producer", "final_strength.replay_handle",
     "locator", "abstention.question_class", "abstention.register_row_key", "abstention.unlock_condition"]
@@ -39,6 +41,8 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
     "paths[].dig.picks[]", "paths[].dig.own_words[]", "paths[].dig.view.reason", "paths[].dig.changed[]",
     // V4 start step, Task 55b: a path debate's own path keeps the person's words and the verdict on them, judged as a dig's are.
     "paths[].own.own_words[]", "paths[].own.view.reason"].map(path => ({ path: `reports[].${path}`, kind: "ARGUMENTS" as const })),
+  // The pages the result builds on, shown as a point's sources are and judged the same way, with the arguments.
+  ...["builds_on[].title", "builds_on[].site", "builds_on[].link"].flatMap(path => [`result.${path}`, `reports[].result.${path}`]).map(path => ({ path, kind: "ARGUMENTS" as const })),
   { path: "answer.nodes[].review.reasons[]", kind: "REVIEWS" },
   ...["headline", "summary", "confidence", "paths[].line", "change.text", "reviewer_note.text"]
     .map(path => ({ path: `story_short.${path}`, kind: "STORY" as const })),

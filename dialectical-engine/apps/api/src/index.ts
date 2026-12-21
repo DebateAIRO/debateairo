@@ -411,7 +411,7 @@ import {
   askShapesForPanel, normaliseAskForDebateShape, roomDepthParams, startRunBuiltPaths, startStepWidthsFor, type AskStartShape
 } from "./debate-shape-ask.js";
 import {
-  sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
+  digAskContractMember, sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
   // V4 start step, Task 36: POST /v1/asks at Start.
   freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type StartDig,
   type StartHandOverAtAsk
@@ -9009,7 +9009,9 @@ export class PostgresAskApplication implements AskApplication {
             critic_unavailable_cap: criticUnavailableCap,
             ...questionLanguageAskContractMember(storedLanguageLock),
             // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
-            ...startAskContractMember(start, envelopeBasis)
+            ...startAskContractMember(start, envelopeBasis),
+            // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
+            ...digAskContractMember(ask)
           },
           batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
         },lease.client);
@@ -9329,7 +9331,9 @@ export class PostgresAskApplication implements AskApplication {
               critic_unavailable_cap: evaluated.criticUnavailableCap,
               ...questionLanguageAskContractMember(storedLanguageLock),
               // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
-              ...startAskContractMember(start, evaluated.envelopeBasis)
+              ...startAskContractMember(start, evaluated.envelopeBasis),
+              // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
+              ...digAskContractMember(runAsk)
             },
             batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
           }, lease.client);

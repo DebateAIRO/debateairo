@@ -20,7 +20,9 @@ export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITE
   // V4 start step (Task 52): the path steps after Start: the gap round, each path's answer so far and its check, and story v5 and its check.
   | "PATH_GAP" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "STORY_PATHS" | "STORY_PATHS_CHECK"
   // The report PDF's graphics (design 2026-12-17).
-  | "REPORT_GRAPHIC";
+  | "REPORT_GRAPHIC"
+  // Intent first, part 3a: the result the person asked to be given, its build, a tester's reply and its repair.
+  | "RESULT_BUILD" | "RESULT_TEST" | "RESULT_REPAIR";
 
 /** Every version is a row of its own: a new version may ask for a new form, so it is new to the stand-in until someone looks. */
 export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Object.freeze({
@@ -89,7 +91,21 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // The writers whose form says the rules code holds their reply to: their replies have the forms of the versions they replace, so the
   // same defaults answer them (a dig's own rewrite v5 has v4's form, the climb's writer v3's).
   "path.outcome.v2": "PATH_OUTCOME_WRITER", "path-rewrite.writer.v5": "PATH_REWRITE_WRITER", "path-rewrite.climb-writer.v1": "PATH_REWRITE_WRITER",
-  "report.graphic.v1": "REPORT_GRAPHIC"
+  "report.graphic.v1": "REPORT_GRAPHIC",
+  // Intent first, part 2: a result debate's list writers, dig planner for a path and page readers ask today's forms, so today's defaults
+  // answer them; its answer so far also says what the path settles (the writer's reply carries settled), and its check is today's.
+  "start.list.result.v1": "START_LIST",
+  "web.plan-dig.result.v1": "WEB_DIG_PLAN", "web.read-all.result.v1": "WEB_READ_ALL", "web.read-top.result.v1": "WEB_READ_TOP",
+  "path.outcome.result.v1": "PATH_OUTCOME_WRITER", "path.outcome-check.result.v1": "PATH_OUTCOME_CHECKER",
+  // Intent first, part 3a: the result's build, test and repair, each its own kind; the answer's, its check's, the update's, its check's
+  // and the story's variants told of the result keep the forms of the contracts they extend (a check's form only names one part more), so
+  // their kinds' defaults answer them.
+  "result.build.v1": "RESULT_BUILD", "result.test.v1": "RESULT_TEST", "result.repair.v1": "RESULT_REPAIR",
+  "report.answer.result.v1": "REPORT_ANSWER", "report.answer.follow-ups.result.v1": "REPORT_ANSWER", "report.answer.later.result.v1": "REPORT_ANSWER",
+  "report.answer.later.follow-ups.result.v1": "REPORT_ANSWER", "report.answer-check.result.v1": "REPORT_ANSWER_CHECK",
+  "answer-update.result.v1": "REPORT_ANSWER", "answer-update.follow-ups.result.v1": "REPORT_ANSWER", "answer-update.later.result.v1": "REPORT_ANSWER",
+  "answer-update.later.follow-ups.result.v1": "REPORT_ANSWER", "answer-update-check.result.v1": "REPORT_ANSWER_CHECK",
+  "story.paths.result.v1": "STORY_PATHS"
 });
 
 const LATER_PROSE = Object.freeze({
@@ -119,6 +135,8 @@ const LATER_PROSE = Object.freeze({
     outcomeSummary: "The arguing on this path supported its answer.",
     outcomeChanged: "The arguing added a reason for this path.",
     outcomeView: "The person's words were weighed against the points argued on this path.",
+    // Intent first, part 2: what a result debate's path settles, one item to a line.
+    outcomeSettled: "The second pier: built for the rush hour.\nThe winter timetable: kept as it is.",
     storyHeadline: "The paths were argued, and the answer held up.",
     storySummary: "You asked a question; each path was argued on its own, and the answer weighs them all.",
     storyConfidence: "Fairly sure, until a sourced objection turns up.",
@@ -152,6 +170,7 @@ const LATER_PROSE = Object.freeze({
     outcomeSummary: "Argumentele de pe această cale i-au susținut răspunsul.",
     outcomeChanged: "Argumentele au adăugat un motiv pentru această cale.",
     outcomeView: "Cuvintele persoanei au fost cântărite față de argumentele de pe această cale.",
+    outcomeSettled: "Al doilea debarcader: construit pentru orele de vârf.\nOrarul de iarnă: păstrat așa cum este.",
     storyHeadline: "Căile au fost argumentate, iar răspunsul a rezistat.",
     storySummary: "Ați pus o întrebare; fiecare cale a fost argumentată separat, iar răspunsul le cântărește pe toate.",
     storyConfidence: "Destul de sigur, până când apare o obiecție cu sursă.",
@@ -253,7 +272,9 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       const ref = list<{ ref: string }>("points")[0]?.ref;
       return JSON.stringify({ line: prose.outcomeLine, summary: prose.outcomeSummary, fate: "HELD_UP",
         what_changed: [{ text: prose.outcomeChanged, rests_on: ref === undefined ? [] : [ref] }],
-        view: list<string>("own_words").length > 0 ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.outcomeView } : null });
+        view: list<string>("own_words").length > 0 ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.outcomeView } : null,
+        // A result debate's writer (path.outcome.result.v1) also says what the path settles; today's strict form has no such member.
+        ...(contractId === "path.outcome.result.v1" ? { settled: prose.outcomeSettled } : {}) });
     }
     case "PATH_OUTCOME_CHECKER": return JSON.stringify(satisfied);
     case "STORY_PATHS": {
@@ -271,5 +292,11 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     }
     case "STORY_PATHS_CHECK": return JSON.stringify({ satisfied: true, misleading: false, objection: null,
       criteria: Object.fromEntries(STORY_PATHS_CHECK_CRITERIA.map((name) => [name, true])) });
+    // Intent first, part 3a: a result of one line resting on no page, nothing left out or disputed; a tester's one finding; the repair
+    // returns the same result and says what testing changed.
+    case "RESULT_BUILD": return JSON.stringify({ parts: [{ heading: null, lines: [prose.line] }], not_argued: [], still_argued: [], rests_on: [] });
+    case "RESULT_TEST": return JSON.stringify({ found: prose.change, why: prose.why, fix: prose.changed });
+    case "RESULT_REPAIR": return JSON.stringify({ parts: [{ heading: null, lines: [prose.line] }], not_argued: [], still_argued: [], rests_on: [],
+      testing_changed: prose.changed });
   }
 }

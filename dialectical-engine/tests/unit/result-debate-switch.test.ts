@@ -1,0 +1,171 @@
+// tests/unit/result-debate-switch.test.ts
+// Intent first, part 2, Task 5: the runner's switch. A debate whose person asked to be given a thing (a stored answer marked `result`)
+// asks the result wordings of Tasks 1-4 at every path call site: the list writers, the paths' web step, each path's opening, its round-1
+// points (plan decision 2: never a reply, a defence, a scrutiny leg or a cross-reply), and each path's answer so far. The flag is read once
+// per run from the stored step-2 lines, so a copy that resumes reads the same value; a dig and every run without paths keep false. The
+// runner's own body is pinned as text, as tests/unit/runner-engine-wiring.test.ts pins it; the leg rule is a pure helper.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { purposeLinesAskForResult } from "@debateai/contract";
+import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debateai/judgement";
+import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
+import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS } from "@debateai/story";
+import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
+import { DIG_RUN_ASK_CONTRACT_MEMBER, digRunOfAskContract, resultDebateOf, resultLegMark } from "../../apps/runner/src/result-debate.js";
+import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
+import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
+import type { PurposeLines } from "@debateai/contract";
+import type { ShapeLegKind } from "../../apps/runner/src/shape-plan.js";
+
+const RUNNER = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
+const API = readFileSync(new URL("../../apps/api/src/index.ts", import.meta.url), "utf8");
+/** The text of the runner from `start` to the first `end` after it. */
+const sliceOf = (start: string, end: string): string => {
+  const at = RUNNER.indexOf(start);
+  expect(at, start).toBeGreaterThan(0);
+  return RUNNER.slice(at, RUNNER.indexOf(end, at) + end.length);
+};
+
+describe("resultLegMark: only a result debate's round-1 point of a path takes the result wording", () => {
+  const KINDS: readonly (ShapeLegKind | undefined)[] = ["POINT", "REPLY", "DEFENCE", "CROSS", undefined];
+
+  it("a result debate's paths: POINT is marked; a reply, a defence, a cross-reply and a leg of no shape are not", () => {
+    expect(resultLegMark(true, true, "POINT")).toBe(true);
+    for (const kind of ["REPLY", "DEFENCE", "CROSS", undefined] as const) expect(resultLegMark(true, true, kind), String(kind)).toBeUndefined();
+  });
+
+  it("not a paths run, or not a result debate: no leg is marked, whatever its kind", () => {
+    for (const kind of KINDS) {
+      expect(resultLegMark(true, false, kind), String(kind)).toBeUndefined();
+      expect(resultLegMark(false, true, kind), String(kind)).toBeUndefined();
+      expect(resultLegMark(false, false, kind), String(kind)).toBeUndefined();
+    }
+  });
+});
+
+describe("the runner reads the flag once, from the stored lines, and hands it to every path call site", () => {
+  it("one source of truth: false by default, set once right after the stored lines are read, from the run's own stored ask and lines", () => {
+    expect(RUNNER.split("let resultDebate = false;")).toHaveLength(2);
+    expect(RUNNER.split(/\bresultDebate = (?!false)/u)).toHaveLength(2);
+    expect(RUNNER).toContain(["      pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);",
+      "      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource, askContract: (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,",
+      "        lines: pathsPurposeLines });"].join("\n"));
+    // The flawed guard (a dig is not always DIG_PICKS: one that names no pick is RUN_BUILT) is gone.
+    expect(RUNNER).not.toContain("pathsShape.pathsSource !== \"DIG_PICKS\" && purposeLinesAskForResult(");
+    // The flag is declared beside the stored lines, before the paths block: every closure below reads the one value.
+    expect(RUNNER.indexOf("let resultDebate = false;")).toBeLessThan(RUNNER.indexOf("if (pathsShape !== null && shapeRun !== null) {"));
+    expect(RUNNER.indexOf("let resultDebate = false;")).toBeGreaterThan(RUNNER.indexOf("let pathsPurposeLines: PurposeLines | null = null;"));
+    // The helper reads only the stored answers' mark: lines without one (and a dig's none) are false.
+    expect(purposeLinesAskForResult(null)).toBe(false);
+    expect(purposeLinesAskForResult({ place: "Cluj" })).toBe(false);
+  });
+
+  it("the list writers (runBuiltMenu) and the paths' web step get the flag", () => {
+    expect(sliceOf("const menu = await runBuiltMenu({", "});")).toContain("result: resultDebate });");
+    expect(sliceOf("pathsMode: Object.freeze({", "}),")).toContain("result: resultDebate\n        }),");
+  });
+
+  it("each path's opening is marked in a result debate; a leg of no path is never", () => {
+    const root = sliceOf("const rootLegOf = (rootIndex: number): JudgeLeg => {", "const position = shapePositions?.[rootIndex];");
+    expect(root).toContain("return legWithWebSources({ kind: \"path-root\", ...pathRootLegMaterial(path), readingLevel, ...(resultDebate ? { result: true as const } : {}) },");
+    expect(root.split("resultDebate")).toHaveLength(2);
+  });
+
+  it("an arguing leg is marked by resultLegMark over the run's paths and the leg's shape kind, and carries the mark only when it is set", () => {
+    const argue = sliceOf("const argueLeg = async (", "callSiteKey: shapeLeg?.callSiteKey");
+    expect(argue).toContain("const resultMark = resultLegMark(resultDebate, pathsRunPaths !== null, shapeLeg?.kind);");
+    expect(argue).toContain("...(shapeLeg?.consideration != null ? { consideration: shapeLeg.consideration } : {}),");
+    expect(argue).toContain("...(resultMark === undefined ? {} : { result: resultMark }) },");
+    // The cross-replies go to their own leg before this one is built: they never read the mark.
+    expect(argue.indexOf("if (shapeLeg?.kind === \"CROSS\") return argueShapeCross(shapeLeg, stage);")).toBeLessThan(argue.indexOf("resultLegMark("));
+    expect(RUNNER.split("resultLegMark(")).toHaveLength(2);
+  });
+
+  it("each path's answer so far gets the flag", () => {
+    expect(sliceOf("const pathOutcomesBase: Omit<PathOutcomesJob, \"paths\"> | null", "});")).toContain("result: resultDebate\n    });");
+  });
+
+  it("the flag reaches exactly these five sites and its one assignment", () => {
+    // Declaration, assignment, menu, web step, opening, leg mark, answer so far.
+    expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(7);
+  });
+});
+
+describe("a dig never becomes a result debate (review of Task 5): the run's own stored ask says it is a dig", () => {
+  const RESULT_LINES = { answers: [{ question: "What should it give you?", answer: "A recipe", result: true }] } as unknown as PurposeLines;
+  const PLAIN_LINES = { place: "Cluj" } as unknown as PurposeLines;
+  const START_ASK = Object.freeze({ decision_scope: "personal", critic_unavailable_cap: { applied: false } });
+  const DIG_ASK = Object.freeze({ ...START_ASK, ...digAskContractMember({ parent: { parent_run_id: "11111111-1111-4111-8111-111111111111" } as never }) });
+
+  it("the API marks every dig's ask contract, a private dig's (parent) and a public one's (public_parent); a new question has no mark", () => {
+    expect(digAskContractMember({ parent: { parent_run_id: "11111111-1111-4111-8111-111111111111" } as never })).toEqual({ [DIG_RUN_ASK_CONTRACT_MEMBER]: true });
+    expect(digAskContractMember({ public_parent: { public_ref: "22222222-2222-4222-8222-222222222222" } as never })).toEqual({ [DIG_RUN_ASK_CONTRACT_MEMBER]: true });
+    expect(digAskContractMember({})).toEqual({});
+    expect(DIG_RUN_ASK_CONTRACT_MEMBER).toBe("dig_run");
+    // Both ways submit writes a run (the direct path and the room) spread the mark beside the carry-on member.
+    expect(API.split("...digAskContractMember(")).toHaveLength(3);
+    expect(API).toContain("...digAskContractMember(ask)\n          },");
+    expect(API).toContain("...digAskContractMember(runAsk)\n            },");
+  });
+
+  it("a re-admitted dig keeps its mark; a re-admitted first debate gets none", () => {
+    const planOf = (askContract: Readonly<Record<string, unknown>>) => ({ kind: "READMIT", stored: { askContract },
+      ask: { decision_scope: "personal", steering_presets: [], steering_annotations: [] },
+      evaluation: { envelopeBasis: {}, criticUnavailableCap: { applied: false } } }) as unknown as Extract<ReadmissionPlan, { kind: "READMIT" }>;
+    expect(readmittedAskContract(planOf(DIG_ASK))).toMatchObject({ dig_run: true });
+    expect(readmittedAskContract(planOf(START_ASK))).not.toHaveProperty("dig_run");
+    expect(readmittedAskContract(planOf({ ...START_ASK, dig_run: "yes" }))).not.toHaveProperty("dig_run");
+  });
+
+  it("the mark is read only when exactly true", () => {
+    expect(digRunOfAskContract(DIG_ASK)).toBe(true);
+    expect(digRunOfAskContract(START_ASK)).toBe(false);
+    expect(digRunOfAskContract({ dig_run: "true" })).toBe(false);
+    expect(digRunOfAskContract(null)).toBe(false);
+  });
+
+  it("a dig that names no pick (RUN_BUILT) whose copied lines ask for a result: today's wording", () => {
+    expect(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES })).toBe(false);
+    // Through the sites the flag reaches: no leg is marked, as today.
+    expect(resultLegMark(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES }), true, "POINT")).toBeUndefined();
+  });
+
+  it("a dig of picks (DIG_PICKS): today's wording, with or without its mark", () => {
+    expect(resultDebateOf({ pathsSource: "DIG_PICKS", askContract: DIG_ASK, lines: RESULT_LINES })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "DIG_PICKS", askContract: START_ASK, lines: RESULT_LINES })).toBe(false);
+  });
+
+  it("a start-step path debate whose lines ask for a result takes the result wording; without such lines, or without a stored ask, it does not", () => {
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: RESULT_LINES })).toBe(true);
+    expect(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: START_ASK, lines: RESULT_LINES })).toBe(true);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: PLAIN_LINES })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: null })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: null, lines: RESULT_LINES })).toBe(false);
+  });
+
+  it("a copy that resumes reads the same stored ask and lines, so it gets the same value", () => {
+    for (const [pathsSource, askContract] of [["RUN_BUILT", DIG_ASK], ["DIG_PICKS", DIG_ASK], ["MENU", START_ASK], ["RUN_BUILT", START_ASK]] as const) {
+      const first = resultDebateOf({ pathsSource, askContract, lines: RESULT_LINES });
+      const resumed = resultDebateOf({ pathsSource, askContract: structuredClone(askContract), lines: structuredClone(RESULT_LINES) });
+      expect(resumed, `${pathsSource} ${String(askContract === DIG_ASK)}`).toBe(first);
+    }
+  });
+});
+
+describe("the seal: the result contracts are one block near the end of the engine seal, in the plan's order", () => {
+  it("start list, the 20 legs, the web three, the outcome pair, contiguous, just before part 3a's fourteen (the last block)", () => {
+    const block = [...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS,
+      ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS];
+    expect(block).toHaveLength(26);
+    // Intent first, part 3a's block (the result's fourteen) is sealed after this one, last.
+    const tail = RESULT_SEALED_CONTRACTS.length;
+    expect(tail).toBe(14);
+    expect(engineSealedContracts().slice(-block.length - tail, -tail)).toEqual(block);
+    expect(engineSealedContracts().slice(-tail)).toEqual(RESULT_SEALED_CONTRACTS);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-block.length - tail, -tail)).toEqual(block.map((contract) => contract.contractId));
+    expect(ENGINE_SEALED_CONTRACT_IDS.at(-block.length - tail)).toBe("start.list.result.v1");
+    expect(ENGINE_SEALED_CONTRACT_IDS.at(-tail - 1)).toBe("path.outcome-check.result.v1");
+    // Each sealed once.
+    expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
+  });
+});

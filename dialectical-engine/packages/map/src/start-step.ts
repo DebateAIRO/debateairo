@@ -103,12 +103,12 @@ function startLinked(signal: AbortSignal): AbortController {
 export type StartPlanned = Readonly<{ angles: readonly MapAngle[]; fallback: boolean; calls: readonly MapCallRecord[] }>;
 
 /** A start-step call's context: the question's language lock and the reply expectation built from it once, and the person's level. */
-function startContextOf(run: Readonly<{ questionLine: string; languageName: string; languageTag: string; readingLevel: ReadingLevel | null }>):
-  StartSpecContext {
+function startContextOf(run: Readonly<{ questionLine: string; languageName: string; languageTag: string; readingLevel: ReadingLevel | null;
+  result?: boolean }>): StartSpecContext {
   const lock = mapLockedLanguage(run);
   return Object.freeze({ questionLine: run.questionLine, languageName: run.languageName, languageTag: run.languageTag,
     replyLanguage: lock === null ? replyLanguageExpectation(run.questionLine) : lockedReplyLanguageExpectation(lock, run.questionLine),
-    readingLevel: run.readingLevel });
+    readingLevel: run.readingLevel, result: run.result === true });
 }
 
 /** One call's record, in the map's shape. */
@@ -187,6 +187,8 @@ export type StartListsResult = Readonly<{
  * calls already asked. More than nine seats is refused (START_SEATS_INVALID) before any call, the planner's included.
  */
 export async function mapRunStartLists(run: Readonly<{ questionLine: string; languageName: string; languageTag: string; readingLevel: ReadingLevel | null;
+  /** true: a result debate; every list writer is asked with start.list.result.v1. Absent or false: today's start.list.v1. */
+  result?: boolean;
   seats: readonly MapSeat[]; planner: MapSeat; caller: MapCaller; clock?: StartClock; signal: AbortSignal; cut: "STREAM" | "WAIT_ALL";
   planned?: Promise<StartPlanned>; onSeatDone(answered: number, of: number): void; onList(list: StartList, late: boolean): void;
   onCut(listsIn: number): void }>): Promise<StartListsResult> {

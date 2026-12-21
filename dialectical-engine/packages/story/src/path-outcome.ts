@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { DIG_MODEL_LIMITS, POINT_OF_VIEW_OUTCOMES, POINT_OF_VIEW_SCOPES, StoryFateSchema, type MakerLineage } from "@debateai/contract";
 import {
-  PATH_RESULT_LIMITS, READER_SENTENCE_ANSWER_CHECKER, READER_SENTENCE_WRITING, START_STEP_LIMITS, TypedDomainError, backupCheckerCallSiteKey,
-  languageDirectiveFor, readWithBackupCheckerKey, type QuestionLanguage, type ReadingLevel
+  PATH_RESULT_LIMITS, START_STEP_LIMITS, TypedDomainError, backupCheckerCallSiteKey, readWithBackupCheckerKey
 } from "@debateai/kernel";
 import {
   ANTHROPIC_TOKEN_COUNT,
@@ -91,6 +90,8 @@ const STRICT = "Return only one JSON object with exactly this schema and no addi
 const union = (values: readonly string[]): string => values.map((value) => `"${value}"`).join(" | ");
 /** The parts of an answer so far the checker may name. */
 export const PATH_OUTCOME_PARTS = Object.freeze(["line", "summary", "fate", "what_changed", "view"] as const);
+/** Intent first, part 2, Task 4: the parts a result debate's checker may name, today's and what the path settles (wording H). */
+export const PATH_OUTCOME_RESULT_PARTS = Object.freeze([...PATH_OUTCOME_PARTS, "settled"] as const);
 /** Each sentence of what the arguing changed rests on at most this many points. */
 export const PATH_OUTCOME_RESTS_ON_MAX = 40 as const;
 
@@ -174,23 +175,11 @@ export const PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT: PromptContract = Object.fre
 /** The writer v2, in the order `engineSealedContracts()` appends it (after the path steps' and what a dig gives back). */
 export const PATH_OUTCOME_V2_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT]);
 
-/**
- * The two contracts a call sends: the draft, then the reader sentence (the writer's, or the answer checker's) after a blank line
- * only when the run has a reading level (the story's rule), then the locked language's one sentence last (today's directive for a
- * run without a lock). Code's sentences, never the owners'.
+/*
+ * The two contracts a call sends (`pathOutcomeContractsFor`) live in ./path-outcome-result.ts since intent first, part 2, Task 4: it
+ * picks today's two or a result debate's two, and that file builds the result ones from the sealed constants above (so this file never
+ * imports it: no import cycle).
  */
-export function pathOutcomeContractsFor(readingLevel: ReadingLevel | null, language: QuestionLanguage | null, languageName: string):
-  Readonly<{ writer: PromptContract; checker: PromptContract }> {
-  const told = (contract: PromptContract, readerSentence: string): PromptContract => Object.freeze({
-    ...contract,
-    instruction: `${contract.instruction}${readingLevel === null ? "" : `\n\n${readerSentence}`}\n\n${languageDirectiveFor(languageName, language)}`
-  });
-  return Object.freeze({
-    // The writer v2: the rules code holds a reply to, said in its form.
-    writer: told(PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT, READER_SENTENCE_WRITING),
-    checker: told(PATH_OUTCOME_CHECKER_PROMPT_CONTRACT, READER_SENTENCE_ANSWER_CHECKER)
-  });
-}
 
 /* ----------------------------------------------------------------- the call sites */
 
@@ -221,7 +210,7 @@ export function pathOutcomeCallSiteRole(callSiteKey: string): "SYNTHESIZER" | "E
 
 const text = z.string().trim().min(1);
 const ref = z.string().trim().min(1).max(32);
-export const PathOutcomeReplySchema = z.object({
+const REPLY_MEMBERS = {
   line: text.max(DIG_MODEL_LIMITS.lineMaxChars),
   summary: text.max(DIG_MODEL_LIMITS.summaryMaxChars),
   fate: StoryFateSchema,
@@ -234,20 +223,41 @@ export const PathOutcomeReplySchema = z.object({
     scope: z.enum(POINT_OF_VIEW_SCOPES),
     reason: text.max(DIG_MODEL_LIMITS.reasonMaxChars)
   }).strict().nullable()
-}).strict();
-/** An answer so far as the writer wrote it (refs still short: the runner maps them back). */
-export type PathOutcomeDraft = z.infer<typeof PathOutcomeReplySchema>;
+};
+/**
+ * Intent first, part 2, Task 4 (wording H): what a result debate's path settles for the result, one item to a line. Only its ends are
+ * trimmed, as the summary's: its line breaks are kept to the stored outcome.
+ */
+const settledText = text.max(PATH_RESULT_LIMITS.settledMaxChars);
+/** Today's reply, strict as before part 2: a reply that brings any other member (settled too) is refused and asked again. */
+export const PathOutcomeReplySchema = z.object(REPLY_MEMBERS).strict();
+/** A result debate's reply (asked only when the job's `result` is true): settled is required, as the summary is. */
+export const PathOutcomeResultReplySchema = z.object({ ...REPLY_MEMBERS, settled: settledText }).strict();
+/**
+ * An answer so far as the writer wrote it (refs still short: the runner maps them back): a result debate's reply, settled present only
+ * when the result schema read it; today's reply has none.
+ */
+export type PathOutcomeDraft = Omit<z.infer<typeof PathOutcomeResultReplySchema>, "settled"> & { settled?: string };
 
+const verdictRule = (verdict: Readonly<{ satisfied: boolean; problem: string | null; part: string | null }>, context: z.RefinementCtx) => {
+  if (verdict.satisfied !== (verdict.problem === null) || verdict.satisfied !== (verdict.part === null)) {
+    context.addIssue({ code: "custom", message: "a satisfied verdict names no problem; an unsatisfied one names it and its part" });
+  }
+};
 export const PathOutcomeCheckerReplySchema = z.object({
   satisfied: z.boolean(),
   problem: text.max(4000).nullable(),
   part: z.enum(PATH_OUTCOME_PARTS).nullable()
-}).strict().superRefine((verdict, context) => {
-  if (verdict.satisfied !== (verdict.problem === null) || verdict.satisfied !== (verdict.part === null)) {
-    context.addIssue({ code: "custom", message: "a satisfied verdict names no problem; an unsatisfied one names it and its part" });
-  }
-});
+}).strict().superRefine(verdictRule);
+/** Intent first, part 2, Task 4: a result debate's checker, whose part may also be settled. */
+export const PathOutcomeResultCheckerReplySchema = z.object({
+  satisfied: z.boolean(),
+  problem: text.max(4000).nullable(),
+  part: z.enum(PATH_OUTCOME_RESULT_PARTS).nullable()
+}).strict().superRefine(verdictRule);
 export type PathOutcomeCheckerReply = z.infer<typeof PathOutcomeCheckerReplySchema>;
+/** A result debate's verdict: its part may also be settled. */
+export type PathOutcomeResultCheckerReply = z.infer<typeof PathOutcomeResultCheckerReplySchema>;
 
 /** What code checks a reply against: the refs of the points the material kept, and whether the path carries the person's own words. */
 export type PathOutcomeIndex = Readonly<{
@@ -257,6 +267,11 @@ export type PathOutcomeIndex = Readonly<{
   sourceRefs?: ReadonlySet<string>;
   /** Words shaped like a ref that the material's own texts use (a tax "form W1"): ordinary words, never a slip. */
   ordinaryRefWords?: ReadonlySet<string>;
+  /**
+   * Intent first, part 2, Task 4: a result debate's answer so far, asked with the result contracts. Its reply must say what the path
+   * settles (settled) and its checker may name that part. Absent or false: today's strict reply and checker (a settled member is refused).
+   */
+  result?: boolean;
 }>;
 
 export const PATH_OUTCOME_REPLY_ISSUES = Object.freeze({
@@ -287,6 +302,7 @@ function refsInProse(reply: PathOutcomeDraft, index: PathOutcomeIndex): readonly
   return [
     ...(named(reply.line) ? [["line"]] : []),
     ...(named(reply.summary) ? [["summary"]] : []),
+    ...(reply.settled !== undefined && named(reply.settled) ? [["settled"]] : []),
     ...reply.what_changed.flatMap((sentence, at) => (named(sentence.text) ? [["what_changed", at, "text"]] : [])),
     ...(reply.view !== null && named(reply.view.reason) ? [["view", "reason"]] : [])
   ];
@@ -305,7 +321,7 @@ export function pathOutcomeReplyIssues(reply: PathOutcomeDraft, index: PathOutco
 }
 
 /** The prose a reader meets, checked against the question's language after every other check. */
-export const PATH_OUTCOME_PROSE = Object.freeze(["line", "summary", "what_changed.*.text", "view.reason"] as const);
+export const PATH_OUTCOME_PROSE = Object.freeze(["line", "summary", "what_changed.*.text", "view.reason", "settled"] as const);
 export const PATH_OUTCOME_CHECKER_PROSE = Object.freeze(["problem"] as const);
 export type PathOutcomeLanguageCheck = (value: unknown) => readonly unknown[];
 
@@ -313,7 +329,9 @@ type Decided<T> = Readonly<{ classification: ContentClassification; value: T | n
 
 function decideOutcome(content: string, index: PathOutcomeIndex, reply: ModelReplyFacts | undefined,
   inQuestionLanguage: PathOutcomeLanguageCheck | undefined): Decided<PathOutcomeDraft> {
-  const read = (value: unknown) => PathOutcomeReplySchema.safeParse(value);
+  // Today's strict reply outside a result debate (a settled member is refused, as any other unknown one); the result reply inside one.
+  const read = (value: unknown): z.ZodSafeParseResult<PathOutcomeDraft> =>
+    (index.result === true ? PathOutcomeResultReplySchema : PathOutcomeReplySchema).safeParse(value);
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
     const candidate = read(value);
     return candidate.success && pathOutcomeReplyIssues(candidate.data, index).length === 0;
@@ -341,8 +359,9 @@ export function parsePathOutcomeDraft(content: string, index: PathOutcomeIndex, 
 }
 
 function decideChecker(content: string, reply: ModelReplyFacts | undefined,
-  inQuestionLanguage: PathOutcomeLanguageCheck | undefined): Decided<PathOutcomeCheckerReply> {
-  const read = (value: unknown) => PathOutcomeCheckerReplySchema.safeParse(value);
+  inQuestionLanguage: PathOutcomeLanguageCheck | undefined, result: boolean): Decided<PathOutcomeCheckerReply | PathOutcomeResultCheckerReply> {
+  const read = (value: unknown): z.ZodSafeParseResult<PathOutcomeCheckerReply | PathOutcomeResultCheckerReply> =>
+    (result ? PathOutcomeResultCheckerReplySchema : PathOutcomeCheckerReplySchema).safeParse(value);
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => read(value).success });
   if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, value: null };
   const parsed = read(decoded.value);
@@ -352,14 +371,15 @@ function decideChecker(content: string, reply: ModelReplyFacts | undefined,
   return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: parsed.data };
 }
 
+/** The checker's content classifier; `result` (a result debate's checker) lets its part also be settled. */
 export function classifyPathOutcomeCheckerContent(content: string, reply?: ModelReplyFacts,
-  inQuestionLanguage?: PathOutcomeLanguageCheck): ContentClassification {
-  return decideChecker(content, reply, inQuestionLanguage).classification;
+  inQuestionLanguage?: PathOutcomeLanguageCheck, result = false): ContentClassification {
+  return decideChecker(content, reply, inQuestionLanguage, result).classification;
 }
 
 /** The checker's verdict as the loop reads it: any problem the checker names misleads, so it is revised (as the rewrite's). */
-export function parsePathOutcomeVerdict(content: string, reply?: ModelReplyFacts): StoryLoopVerdict {
-  const decided = decideChecker(content, reply, undefined);
+export function parsePathOutcomeVerdict(content: string, reply?: ModelReplyFacts, result = false): StoryLoopVerdict {
+  const decided = decideChecker(content, reply, undefined, result);
   if (decided.value === null) throw new TypedDomainError("PATH_OUTCOME_CHECKER_CONTENT_INVALID", decided.classification.parseStatus);
   const verdict = decided.value;
   return Object.freeze({
@@ -531,13 +551,15 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
   };
   /** The check, by the member `checkerRef` names; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (checkerRef: string, backup: boolean): StoryLoopDependencies<PathOutcomeDraft>["checkStory"] => async ({ round, candidate }) => {
-    const reading = rememberingAcceptedReply((content, reply) => classifyPathOutcomeCheckerContent(content, reply, call.checkerLanguageCheck));
+    const resultDebate = call.material.index.result === true;
+    const reading = rememberingAcceptedReply((content, reply) =>
+      classifyPathOutcomeCheckerContent(content, reply, call.checkerLanguageCheck, resultDebate));
     const request = outcomeRequest(call, { site: "CHECKER", round, providerRef: checkerRef, contract: call.material.contracts.checker,
       material: call.material.checkerOf(candidate), classifyContent: reading.classifyContent, revision: null, backup });
     const result = await call.send(request);
     const accepted = reading.acceptedAs(result.content);
     return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, checkerRef),
-      verdict: parsePathOutcomeVerdict(result.content, accepted.reply) };
+      verdict: parsePathOutcomeVerdict(result.content, accepted.reply, resultDebate) };
   };
   const backups = call.checkerBackups;
   return runStoryLoop<PathOutcomeDraft>({ maxRounds: call.maxRounds, v4: true }, {
