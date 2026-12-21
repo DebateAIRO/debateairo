@@ -300,7 +300,9 @@ export type PublicReportCopyRead = Readonly<{ report_version: number; recorded_a
  * The API's sweep and its anonymous read. The sweep's methods (`readChecksPassed`, `readPageOwed`, `readReportsOwed`, `recordReportCopy`,
  * `recordSkip`, `recordReportCheck`, `readFreeOwner`) need the cross-account marker (debateai_rls_all_accounts), which the runner, the scheduler and
  * the API's system pool outside a request hold and the API's request login does not (0171), so they run outside a request; `readReports` (the public
- * page's read) stays debateai_runtime's, which the API's roles inherit.
+ * page's read) stays debateai_runtime's, which the API's roles inherit. 0276's two (`recordResult`, `readResult`, the result a published debate
+ * hands over, beside the page's first copy) are debateai_runtime's too: the publish that calls the writer runs on the request login or the
+ * system login, both of which hold it.
  */
 export class PostgresPublicPageRepository {
   constructor(private readonly pool: Executor) {}
@@ -324,6 +326,22 @@ export class PostgresPublicPageRepository {
 
   async readReports(publicationRef: string): Promise<readonly PublicReportCopyRead[]> {
     return (await this.pool.query<{ reports: PublicReportCopyRead[] }>("SELECT identity.read_public_debate_reports($1) AS reports", [publicationRef])).rows[0]!.reports;
+  }
+
+  /**
+   * 0276: the result the debate had when it went public, sealed under the publication's key, once per publication: RECORDED, ALREADY (the
+   * first stays) or NOT_FOUND (no such publication, it is not public now, or the connection is not its owner's: `ownerRef` in their own
+   * request, or a login with the cross-account marker).
+   */
+  async recordResult(publicationRef: string, ownerRef: string, content: CryptoEnvelope): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_FOUND" }>(
+      "SELECT identity.record_public_debate_result($1,$2,$3::jsonb) AS outcome", [publicationRef, ownerRef, JSON.stringify(content)])).rows[0]!.outcome;
+  }
+
+  /** 0276: the page's result envelope while the debate is public; null when it has none or is not public now. */
+  async readResult(publicationRef: string): Promise<CryptoEnvelope | null> {
+    return (await this.pool.query<{ result: { content: CryptoEnvelope } | null }>(
+      "SELECT identity.read_public_debate_result($1) AS result", [publicationRef])).rows[0]?.result?.content ?? null;
   }
 
   /**

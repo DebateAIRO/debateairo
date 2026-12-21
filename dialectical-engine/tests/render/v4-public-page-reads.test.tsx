@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
-import type { PublicDebate } from "../../packages/contract/src/index.js";
+import { DebateResultSchema, type PublicDebate } from "../../packages/contract/src/index.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
@@ -194,5 +194,45 @@ describe("a dig path's raw arguments", () => {
     expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
     expect(shown(b2)).toContain(READS_DIG_LINE);
     expect(shown(b2)).not.toContain("(S2-16)");
+  });
+});
+
+// Intent first, part 3b: the thing the person asked for, open, directly under the question and above the answer; none without a result.
+describe("the result on a public page", () => {
+  const RESULT = DebateResultSchema.parse({
+    parts: [{ heading: "A later start, step by step", lines: ["Spring: ask families and staff", "Autumn term: older pupils start at 9:30"] }],
+    still_argued: ["Whether younger children should start later too."], not_argued: ["What the new bus times cost."], testing_changed: null,
+    unargued_amount_lines: [], builds_on: [{ title: "Later school start times", site: "sleepstudy.example", link: null }], harm: false
+  });
+  /** The page's markup with React's own ids made alike, so two pages that differ only in a block compare equal around it. */
+  const markupOf = (debate: PublicDebate): string => renderToStaticMarkup(
+    <PublicDebateOverview debate={debate} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
+  ).replace(/«[^»]*»|:R[0-9a-zA-Z_]*:|:r[0-9a-zA-Z_]*:/gu, "ID");
+
+  it("is drawn open above the answer card, its labels from the interface's words and the AI's lines marked in the debate's language", async () => {
+    const page = await mount({ ...publicReadsDebate(), result: RESULT });
+    const block = page.querySelector<HTMLElement>("[data-public-answer-first] > section.m4Result")!;
+    expect(block).not.toBeNull();
+    const answer = page.querySelector("[data-public-answer]")!;
+    expect(block.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(page.querySelectorAll(".m4Result")).toHaveLength(1);
+    expect(block.querySelector("h2")!.textContent).toBe(V4["v4.result.heading"]);
+    expect(block.querySelector(".m4ResultFold")).toBeNull();
+    // "name: amount" is a row: its two halves are drawn apart.
+    expect(block.textContent).toContain("Spring: ask families and staff");
+    expect(block.textContent).toContain("older pupils start at 9:30");
+    expect(block.textContent).toContain(V4["v4.result.stillArgued"]);
+    const line = [...block.querySelectorAll<HTMLElement>("[data-ai-generated]")].find((one) => one.textContent?.includes("Spring: ask families"));
+    expect(line?.getAttribute("lang")).toBe("en");
+  });
+
+  it("without a result the page is today's: no block, and the same markup as the page with one but for its block", () => {
+    const without = markupOf(publicReadsDebate());
+    expect(without).not.toContain("m4Result");
+    const withResult = markupOf({ ...publicReadsDebate(), result: RESULT });
+    const start = withResult.indexOf('<section class="m4Result"');
+    const end = withResult.indexOf("</section>", start) + "</section>".length;
+    expect(start).toBeGreaterThan(0);
+    expect(withResult.slice(0, start) + withResult.slice(end)).toBe(without);
   });
 });

@@ -20,6 +20,8 @@ import { V4AnswerTeasers } from "./V4AnswerTeasers";
 import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
+import { V4ResultBlock } from "./V4ResultBlock";
+import { v4ResultOf } from "@/lib/v4/resultModel";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
 import { digFromWords, useDigMakers } from "./V4PublicLane";
 
@@ -424,6 +426,9 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const bandCalls = props.plansHref === undefined ? null : publicBandCalls(debate, map);
   const update = debate.main_answer_update;
   const firstPaths = update === undefined ? [] : (debate.story_short?.paths ?? []).map((path) => path.line.trim()).filter((line) => line.length > 0);
+  // Intent first, part 3b (spec §5 "directly under the question, above the story"): the thing the person asked for, open, above the
+  // answer card; the AI's words in the debate's language. None without a result: the page reads as before.
+  const result = v4ResultOf(debate.result, storyLocale);
   const panel = (
     <V4PublicPanel debate={debate} map={map} views={views} subs={subs} subById={subById} selected={selected} onSelect={select} words={words}
       catalog={catalog} publicCatalog={publicCatalog} storyLocale={storyLocale} locale={locale} actions={props.actions} headingRef={headingRef}
@@ -436,6 +441,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
     <div className="pd-wrap" data-public-answer-first>
       {/* The reader's page has the totals line in its head; a publication review, which has no such head, keeps it here. */}
       {props.reviewDoors === undefined ? null : <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="pd-totals" />}
+      {result === null ? null : <V4ResultBlock result={result} catalog={catalog} locale={locale} folded={false} />}
       <div data-public-answer>
       <V4AnswerCard
         map={map}

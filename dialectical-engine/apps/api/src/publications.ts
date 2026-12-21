@@ -474,8 +474,12 @@ export async function buildPublicDebateBody(input: Readonly<{
     ...(input.answer.branches === undefined ? {} : { branches: publicBranchesOf(input.answer.branches) }),
     // V4 start step, Task 75d: the level the debate was asked at, last; none for a debate asked without one.
     ...(readingLevel === null ? {} : { reading_level: readingLevel }),
-    // Each path's AI calls (contract run-calls.ts), counts only, on a path debate; last, and none when they cannot be read.
-    ...(calls === null ? {} : { calls })
+    // Each path's AI calls (contract run-calls.ts), counts only, on a path debate; none when they cannot be read.
+    ...(calls === null ? {} : { calls }),
+    // Intent first, part 3b: the thing the person asked for, as the answer hands it over; last, so the publication check reads it
+    // (material.ts). It is never stored in the first copy (storedPublicCopyOf): it goes beside it (recordFirstResult), and a debate
+    // that hands over nothing keeps its bytes.
+    ...(input.answer.result === undefined ? {} : { result: input.answer.result })
   });
 }
 
@@ -489,6 +493,11 @@ export type PublicationContentLease = Readonly<{
   run<T>(use: () => Promise<T>): Promise<T>;
   readAnswer(): Promise<Answer | null>;
 }>;
+
+/** Migration 0276: the result a snapshot carries, sealed under its publication's key for the row beside the first copy; null: it has none. */
+function sealedResultOf(cipher: Readonly<{ encrypt(value: unknown): CryptoEnvelope }>, debate: PublicDebate): CryptoEnvelope | null {
+  return debate.result === undefined ? null : cipher.encrypt(debate.result);
+}
 
 function logCheckFailed(requestId: string, diagnostic: string): void {
   console.error(JSON.stringify(Object.freeze({
@@ -521,6 +530,16 @@ export type PublicPageReader = Readonly<{
   /** Decision 33: what the review changed. Null: not public now. */
   readOverlay?(publicationRef: string): Promise<PublicReviewOverlay | null>;
   isHeld?(publicationRef: string): Promise<boolean>;
+  /**
+   * Migration 0276: the result the debate had when it went public, sealed under the publication's key beside its first copy. Absent, or a
+   * read that fails or does not open: the page shows no result until a later main-answer copy carries one.
+   */
+  readResult?(publicationRef: string): Promise<CryptoEnvelope | null>;
+  /**
+   * Migration 0276: that result's one write, right after the publish, by the debate's owner `ownerRef` (their own request, or a publishing
+   * sweep). Absent, or a write that fails: the page shows no first result.
+   */
+  recordResult?(publicationRef: string, ownerRef: string, content: CryptoEnvelope): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND">;
 }>;
 
 /**
@@ -554,7 +573,8 @@ function canonicalJson(value: unknown): string {
  * Migration 0237: what identifies the public copy a person pressed Publish on, so a Publish that waits for its checks publishes only
  * that copy. The SHA-256 of the whole snapshot an owner's Publish builds (buildPublicDebateBody: the question and the paths' titles,
  * the answer and its points, the story, the map view, the floor, the language, the reading level, the AI calls and the totals line of
- * the debate and its digs) and of the pen name it goes out under, as 0085's transition compares it. Left out on purpose: the copy's new
+ * the debate and its digs, and the result the debate hands over, which goes beside the copy) and of the pen name it goes out under, as
+ * 0085's transition compares it. Left out on purpose: the copy's new
  * reference and its time (new at every build), and each point's liveness (`staleness_state`, `relevant_as_of`: read from the live
  * subjects store, which moves by itself), so a wait is not ended by what changes on its own.
  */
@@ -778,8 +798,10 @@ export class PostgresPublicationApplication implements PublicationApplication {
       const cipher = await this.cipher.create(staged.publicationRef, input.runId);
       try {
         const content = cipher.encrypt(storedPublicCopyOf(staged.publicDebate));
+        const result = sealedResultOf(cipher, staged.publicDebate);
         const published = await input.store.publish({ runId: input.runId, publicationRef: staged.publicationRef, grantTokenHash: prepared.grantTokenHash, content, presentedAt: staged.occurredAt });
         if (published !== "PUBLISHED") await this.cipher.destroy(staged.publicationRef).catch(() => undefined);
+        else await this.#recordFirstResult(staged.publicationRef, owner.ownerRef, result);
         return published === "PUBLISHED" ? "PUBLISHED" : "NOT_WAITING";
       } finally {
         cipher.close();
@@ -872,9 +894,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
       const cipher = await this.cipher.create(staged.publicationRef, input.runId);
       try {
         const content = cipher.encrypt(storedPublicCopyOf(staged.publicDebate));
+        const result = sealedResultOf(cipher, staged.publicDebate);
         const published = await input.store.publish({ runId: input.runId, publicationRef: staged.publicationRef, grantTokenHash: prepared.grantTokenHash,
           content, presentedAt: staged.occurredAt, expectedPseudonym: staged.pseudonym });
         if (published !== "PUBLISHED") await this.cipher.destroy(staged.publicationRef).catch(() => undefined);
+        else await this.#recordFirstResult(staged.publicationRef, input.owner.ownerRef, result);
         return published === "PUBLISHED" ? Object.freeze({ kind: "PUBLISHED" as const }) : published === "CHANGED" ? changed
           : published === "NOT_WAITING" ? ended : unavailable;
       } finally {
@@ -943,6 +967,40 @@ export class PostgresPublicationApplication implements PublicationApplication {
     return snapshot === null ? null : Object.freeze({ runId: snapshot.runId, publishedAt: snapshot.createdAt });
   }
 
+  /**
+   * Migration 0276: the result the debate had when it went public, written beside the first copy right after the publish. It never fails
+   * the publish: a write that fails, or that the database does not record, is told once with a code and no text, and the page shows no
+   * first result (a later main-answer copy can still carry one).
+   */
+  async #recordFirstResult(publicationRef: string, ownerRef: string, sealed: CryptoEnvelope | null): Promise<void> {
+    const record = this.publicPage?.recordResult;
+    if (sealed === null || record === undefined) return;
+    try {
+      const outcome = await record.call(this.publicPage, publicationRef, ownerRef, sealed);
+      if (outcome !== "RECORDED" && outcome !== "ALREADY") {
+        console.error(JSON.stringify({ event: "api.publication.result_not_recorded", id: publicationRef, outcome }));
+      }
+    } catch (error) {
+      console.error(JSON.stringify({ event: "api.publication.result_not_recorded", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
+    }
+  }
+
+  /**
+   * Migration 0276: the page's first result, opened with the publication's key; undefined when there is none, or when it cannot be read or
+   * opened (told once, content-free): the page is then served without it.
+   */
+  async #firstResultOf(publicationRef: string, open: (envelope: CryptoEnvelope) => unknown): Promise<unknown> {
+    const read = this.publicPage?.readResult;
+    if (read === undefined) return undefined;
+    try {
+      const sealed = await read.call(this.publicPage, publicationRef);
+      return sealed === null ? undefined : open(sealed);
+    } catch (error) {
+      console.error(JSON.stringify({ event: "api.publication.result_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
+      return undefined;
+    }
+  }
+
   /** The first snapshot with what contributions and reports added since. A failure to read them serves the snapshot alone. */
   async #withPage(snapshot: PublicDebate, publicationRef: string, runId: string,
     view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null = null): Promise<PublicDebate | null> {
@@ -968,14 +1026,15 @@ export class PostgresPublicationApplication implements PublicationApplication {
         })]);
       prepared = await this.cipher.open(publicationRef, runId);
       const opener = prepared;
+      const firstResult = await this.#firstResultOf(publicationRef, (envelope) => opener.decrypt(envelope));
       if (view !== null) {
         // The page as it was at the moment: its changes up to then and the reports recorded by then, with the rows given on top.
         const at = Date.parse(view.asOf.at);
         return mergedPublicDebate(snapshot, { updates: updates.filter((update) => update.update_seq <= view.asOf.seq),
           reports: reports.filter((report) => Date.parse(report.recorded_at) <= at), overlay, reportOutcomes, added: view.added,
-          open: (envelope) => opener.decrypt(envelope) });
+          open: (envelope) => opener.decrypt(envelope), firstResult });
       }
-      return mergedPublicDebate(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope) });
+      return mergedPublicDebate(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope), firstResult });
     } catch (error) {
       console.error(JSON.stringify({ event: "api.publication.page_copies_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
       if (reviewed || view !== null) return null;
@@ -1208,6 +1267,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
     try {
       // The stored copy holds no author name: the page reads it from the account, so erasing the account removes it.
       const contentCiphertext = prepared.encrypt(storedPublicCopyOf(publicDebate));
+      const result = sealedResultOf(prepared, publicDebate);
       prepared.close();
       transitionAttempted = true;
       const published = await this.repository.publish({
@@ -1229,6 +1289,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
         await this.reconcileKeyProvisionCleanup();
         return null;
       }
+      await this.#recordFirstResult(publicationRef, input.authenticated.ownerRef, result);
       return Object.freeze({ state: "PUBLISHED" as const, public_ref: publicationRef });
     } catch (error) {
       prepared.close();

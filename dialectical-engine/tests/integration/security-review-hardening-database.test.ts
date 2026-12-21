@@ -2284,6 +2284,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // attempts for its digger's line, which asks identity.request_owner_matches.
     "staff.read_failed_dig_steps(jsonb,text,integer,integer)", "staff.open_dig_retry(jsonb,text,uuid,text,uuid,text,text,jsonb)",
     "identity.read_dig_attempts(uuid)",
+    // 0276: the result beside a public page's first copy, written once right after the publish, only by the debate's owner in their own
+    // request or a login with the marker (it asks identity.request_owner_matches, then 0131's ownership, as 0206's readers do).
+    "identity.record_public_debate_result(uuid,uuid,jsonb)",
     // 0207: the Owner's two reads of the AI cost, a span of days and one debate, behind a staff privilege token.
     "staff.read_ai_cost(jsonb,text,integer,integer)", "staff.read_ai_cost_debate(jsonb,text,uuid)",
     // 0267: the same two reads with what the site paid beside each total, behind a staff privilege token, as 0207's.
@@ -2482,6 +2485,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_debate_report_outcomes(uuid)",
     // 0260: 0206's reader with whether each story and each answer was served not checked, no text and no person.
     "identity.read_public_debate_report_outcomes_v3(uuid)",
+    // 0276: the result a public page shows, sealed under the publication's key, while the debate is public; no run, account or text.
+    "identity.read_public_debate_result(uuid)",
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
     "identity.read_public_card_state(uuid,text)",

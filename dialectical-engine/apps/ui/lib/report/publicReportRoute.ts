@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ContractHttpError, type ContractClient, type PublicDebate } from "@debateai/contract";
 import publicEnglish from "../../messages/en/public.json" with { type: "json" };
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../aiDisclosure.js";
@@ -150,9 +151,11 @@ export async function handlePublicReportRequest(input: PublicReportRequestInput)
   // The same report in the same words is the same document for everyone: served from what was kept, or from a drawing under way.
   const cache = input.cache ?? publicPdfCache;
   // The report's state is in the key: the same version reads with its reservation line once the API says it (migration 0206), and with
-  // its "could not check" lines once the API says its story or its answer was served not checked (migrations 0259 and 0260).
+  // its "could not check" lines once the API says its story or its answer was served not checked (migrations 0259 and 0260). And the
+  // result it prints (intent first, part 3b): the page's result at this read, which a dig can build again, so a new one is a new document.
   const key = JSON.stringify([input.publicRef.toLowerCase(), report.report_version, report.state ?? "READY", prepared.locale, input.interfaceLocale, totals,
-    report.story_not_checked === true, report.answer_not_checked === true]);
+    report.story_not_checked === true, report.answer_not_checked === true,
+    report.result === undefined ? null : createHash("sha256").update(JSON.stringify(report.result), "utf8").digest("hex")]);
   const pdfResponse = (pdf: Buffer): Response =>
     new Response(new Uint8Array(pdf.buffer as ArrayBuffer, pdf.byteOffset, pdf.byteLength), { status: 200, headers: pdfHeaders(debate.question, input.now) });
   const kept = cache.get(key);

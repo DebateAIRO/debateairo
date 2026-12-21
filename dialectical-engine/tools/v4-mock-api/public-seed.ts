@@ -163,6 +163,21 @@ export function seedLanguagePages(): readonly Record<string, unknown>[] {
   ];
 }
 
+/** Intent first, part 3b: the result the page of a later school start shows, made up in plain English; it passes DebateResultSchema. */
+export const PUBLIC_RESULT = Object.freeze({
+  parts: [{ heading: "A later start, step by step", lines: [
+    "Spring: ask families and staff, and plan the buses again",
+    "Autumn term: older pupils start at 9:30",
+    "Keep a room with an adult open from 8:00 for those who come early"
+  ] }],
+  still_argued: ["Whether younger children should start later too."],
+  not_argued: ["What the new bus times cost."],
+  testing_changed: null,
+  unargued_amount_lines: [],
+  builds_on: [{ title: "Later school start times", site: "sleepstudy.example", link: null }],
+  harm: false
+});
+
 export function seedPublicDebates(): readonly Record<string, unknown>[] {
   return [
     {
@@ -193,7 +208,10 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       published_at: "2026-10-22T08:00:00.000Z", language: "en", answer: { ...answer, as_of: "2026-10-22T08:00:00.000Z" },
       story_short: { ...storyShort, headline: "Our answer: a later start helps teenagers most.", summary: "You asked whether schools should start an hour later. Teenagers sleep longer and do a little better; younger children gain less.", paths: [
         { position_ref: "p-teens", fate: "HELD_UP", line: "Teenagers gain the most: held up.", node_refs: ["n-teens"] }
-      ], change: { text: "Long studies that find no gain in sleep.", node_refs: ["n-teens"] } }
+      ], change: { text: "Long studies that find no gain in sleep.", node_refs: ["n-teens"] } },
+      // Intent first, part 3b: the thing the person asked for (a plan), as the API merges it in from its row beside the page's first copy;
+      // the public page draws it above the answer.
+      result: PUBLIC_RESULT
     },
     // Mostly sure: three points on checked pages, two argued and agreed, one still argued, and the position of a path that fell. A dig on
     // that path confirmed it fell: its result says what the dig did (Settled), its trust word what became of the path (Didn't hold).

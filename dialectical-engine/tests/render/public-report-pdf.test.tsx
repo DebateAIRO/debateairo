@@ -232,6 +232,26 @@ describe("the kept documents (one drawing per report, language and totals line)"
     expect(render).toHaveBeenCalledTimes(4);
   });
 
+  // Intent first, part 3b (Decision 9): a public report prints the page's result at this read, which a dig can build again; a new result
+  // is a new document, the same one is the one kept.
+  it("the result the report prints is in the key: two different results are two drawings, the same result is the kept one", async () => {
+    const cache = new PublicReportPdfCache();
+    const render = vi.fn(async () => Buffer.from("%PDF-one"));
+    const first = DebateResultSchema.parse(RESULT_SCENES[0].result);
+    const second = DebateResultSchema.parse({ ...first, parts: [{ heading: null, lines: ["Strong flour: 300 g"] }], unargued_amount_lines: [] });
+    const withResult = (result: typeof first): PublicDebate => {
+      const page = twoReports();
+      return { ...page, result, reports: page.reports!.map((report) => ({ ...report, result })) };
+    };
+    for (const page of [twoReports(), withResult(first), withResult(first), withResult(second), twoReports()]) {
+      expect((await handlePublicReportRequest(input({ cache, render }, page))).status).toBe(200);
+    }
+    expect(render).toHaveBeenCalledTimes(3);
+    const made: Made[] = [];
+    await handlePublicReportRequest(input({ render: async (given) => { made.push(given); return Buffer.from("%PDF-"); } }, withResult(second)));
+    expect(made[0]!.version.result).toEqual(second);
+  });
+
   it("two visitors asking at once share one drawing", async () => {
     let finish: (() => void) | null = null;
     const cache = new PublicReportPdfCache();

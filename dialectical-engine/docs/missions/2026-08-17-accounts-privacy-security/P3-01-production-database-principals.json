@@ -4664,6 +4664,14 @@
         "EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea)",
         "EXECUTE ON FUNCTION core.read_path_result(uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0276_public_debate_result.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb)",
+        "EXECUTE ON FUNCTION identity.read_public_debate_result(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

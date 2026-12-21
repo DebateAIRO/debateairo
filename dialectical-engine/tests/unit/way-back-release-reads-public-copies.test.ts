@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   AnswerFloorSchema, AnswerSchema, DebateMapViewSchema, EdgeSchema, PathIdSchema, PublicBranchesSchema, PublicDigSourceSchema, PublicNodeSchema,
-  PublicStoryShortSchema, ReadingLevelSchema, StoryLanguageTagSchema, VerdictStateSchema, type Answer, type PublicDigSource
+  PublicStoryShortSchema, ReadingLevelSchema, StoryLanguageTagSchema, VerdictStateSchema, DebateResultSchema, type Answer, type PublicDigSource
 } from "@debateai/contract";
 import type { RunTotalsRows } from "@debateai/serve";
 import { pageCountsCopyOf, pageCountsIn, pageCountsOf } from "../../apps/api/src/public-page-counts.js";
@@ -275,14 +275,24 @@ const rows = (tries: readonly string[], searches: readonly string[]): RunTotalsR
 const COUNTS = pageCountsOf({ publicationRef: PUBLICATION, digRunId: DIG, base: rows(["preview:claude-haiku-5-5", "preview:qwen-3-8-flash"], ["FOUND"]),
   dig: rows(["preview:claude-haiku-5-5"], ["FOUND"]), kinds: [{ kind: "WEB", calls: 1, retries: 0 }, { kind: "ARGUING", calls: 2, retries: 1 }] });
 
-/** A path debate's first snapshot, as the publish step builds and stores it: its paths, language, level and calls with their totals. */
-async function storedSnapshot(): Promise<unknown> {
+/** Intent first, part 3b: the result a debate hands over, which the page shows (made up). */
+const RESULT = DebateResultSchema.parse({
+  parts: [{ heading: "A winter timetable", lines: ["Boats every two hours from November", "The full timetable again from April"] }],
+  still_argued: ["Whether the pier can close for two months."], not_argued: ["What the fuel saves."], testing_changed: null,
+  unargued_amount_lines: [], builds_on: [{ title: "Winter ridership", site: "port.example.org", link: "https://port.example.org/winter" }], harm: false
+});
+
+/**
+ * A path debate's first snapshot, as the publish step builds and stores it: its paths, language, level and calls with their totals; with
+ * `result`, from an answer that hands one over.
+ */
+async function storedSnapshot(result?: typeof RESULT): Promise<unknown> {
   const branches = branchesFixture([
     branchFixture(1, { title: "Winter ridership", question: "Does winter ridership fall?", outcome: outcomeFixture("READY", { trust: "SURE_FOR_CASE" }) }),
     branchFixture(2, { title: "The pier", question: "Is the pier needed?", author: "PERSON_OWN_VIEW", viewpoints: [{ title: null, question: "Is the pier needed?", own: true }],
       outcome: outcomeFixture("READY", { trust: "STILL_ARGUED" }) })
   ], { source: "MENU", width: 3 });
-  const answer: Answer = AnswerSchema.parse({ ...buildFairShapedAnswer(), branches });
+  const answer: Answer = AnswerSchema.parse({ ...buildFairShapedAnswer(), branches, ...(result === undefined ? {} : { result }) });
   const body = await buildPublicDebateBody({
     runId: "e5000000-0000-4000-8000-000000000001", answer, owner: { userId: "user-1", ownerRef: "owner-1" },
     readers: {
@@ -385,5 +395,22 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     expect(stored).toMatchObject({ language: "en", reading_level: "plain", calls: { totals: { calls: 41 } } });
     expect((stored as { branches?: { paths: unknown[] } }).branches?.paths).toHaveLength(2);
     expect(issuesOf(wayBackSnapshot(stored))).toEqual([]);
+  });
+
+  // Intent first, part 3b (migration 0276): the result is checked with the body but never stored in the first copy; it goes beside it.
+  it("the first snapshot of a debate that hands over a result: stored without it, the same bytes as without one, spread whole it parses", async () => {
+    const stored = await storedSnapshot(RESULT);
+    expect(stored).not.toHaveProperty("result");
+    expect(JSON.stringify(stored)).toBe(JSON.stringify(await storedSnapshot()));
+    expect(issuesOf(wayBackSnapshot(stored))).toEqual([]);
+  });
+
+  it("a main-answer version's copy that carries the result it was built again with: kept in the copy, and the members it picks parse", () => {
+    const sealed = { v: 1, segments: ["Keep the ferry in winter, with fewer boats."], position_ref: "added:w", trigger: "PATH_ADDED", result: RESULT };
+    const copy = publicAnswerCopyOf(sealed, "2026-12-02T19:10:00.000Z");
+    expect(copy).toMatchObject({ result: RESULT });
+    const stored = { ...copy!, ...pageCountsCopyOf(COUNTS) };
+    expect(issuesOf(wayBackMainAnswer(stored))).toEqual([]);
+    expect(issuesOf(wayBackCounts(stored))).toEqual([]);
   });
 });
