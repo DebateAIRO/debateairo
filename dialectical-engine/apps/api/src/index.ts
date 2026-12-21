@@ -5587,7 +5587,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier)));
+    // Intent first (plan 2026-12-21, Task 3): a page that shows the outcome question asks for it; an older page never does, and its read is today's.
+    const reader = options.askClarify!;
+    const answer = body.data.with_outcome === true ? await reader.read(asker.ownerRef, question, pool.funding, earlier, true)
+      : await reader.read(asker.ownerRef, question, pool.funding, earlier);
+    return reply.send(AskClarifyResponseSchema.parse(answer));
   });
 
   /**
