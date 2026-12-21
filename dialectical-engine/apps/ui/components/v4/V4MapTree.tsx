@@ -595,7 +595,9 @@ export function OpenWord(props: Readonly<{ catalog: MessageCatalog }>) {
  * their own, beside the card's (never inside it), that shows or hides what a dot is; focus stays on it. Nothing unchecked is
  * ever shown. While the run waits (`running` false) the ring stands still. Null with no dot yet.
  */
-export function V4PathDots(props: Readonly<{ pathId: string; dots: readonly RunPathPointState[]; running: boolean; catalog: MessageCatalog }>) {
+export function V4PathDots(props: Readonly<{ pathId: string; dots: readonly RunPathPointState[]; running: boolean; catalog: MessageCatalog;
+  /** A one-company path: its points are never checked one by one, so the note says they can be read once the path is ready. */
+  oneCompany?: boolean }>) {
   const [open, setOpen] = useState(false);
   const noteId = useId();
   if (props.dots.length === 0) return null;
@@ -618,7 +620,7 @@ export function V4PathDots(props: Readonly<{ pathId: string; dots: readonly RunP
           <i key={at} className={`${DOT_LOOK[dot]}m4PathDot m4PathDot${dot}${dot === "BEING_CHECKED" ? " m4PathDotRing" : ""}`} aria-hidden="true" />
         ))}
       </button>
-      <p id={noteId} className="sm mp-ptsNote m4PathDotsNote" hidden={!open}>{t(props.catalog, "v4.paths.dotsNote")}</p>
+      <p id={noteId} className="sm mp-ptsNote m4PathDotsNote" hidden={!open}>{t(props.catalog, props.oneCompany === true ? "v4.paths.dotsNoteOneCompany" : "v4.paths.dotsNote")}</p>
     </div>
   );
 }
@@ -667,7 +669,8 @@ export function V4PathCard(props: Readonly<{
   const marks = digs === null ? { tag: null, seal: false } : pathMarks(path, digs, props.changed);
   const title = pathTitle(path, catalog);
   const line = path.line.replace(/\s+/gu, " ").trim();
-  const dots = progress === null ? null : <V4PathDots pathId={path.id} dots={progress.dots} running={props.running} catalog={catalog} />;
+  const dots = progress === null ? null : <V4PathDots pathId={path.id} dots={progress.dots} running={props.running} catalog={catalog}
+    {...(path.oneCompany === true ? { oneCompany: true } : {})} />;
   // V 2026-12-07: the line under the title stops after four lines; "Read it all" opens the rest (V4PathLineFold).
   const showLine = !looking && state !== "FAILED" && !compact && line.length > 0 && line !== branch?.title;
   const fold = usePathLineFold({ text: line, pathId: path.id, catalog, className: "sm t2 m4PathCardLine", extra: { "data-ai-generated": "true" } });

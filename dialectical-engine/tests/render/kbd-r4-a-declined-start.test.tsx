@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  warmCrisisCheck, type AskClarifyResponse, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
+  ContractHttpError, warmCrisisCheck, type AskClarifyResponse, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
   type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
@@ -366,5 +366,22 @@ describe("A2: step 2's declined line stays until consent is given", () => {
     expect(consentScreen()).toBeNull();
     expect(host!.querySelector(".a4AskDeclined")).toBeNull();
     expect(server.createDebate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the one-company notice at Start after a path list", () => {
+  it("says the debate has not started yet and nothing about the quota (the reading was counted); its ask carried the chosen paths", async () => {
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("UNPROCESSABLE", 409, "ASK_ONE_COMPANY_NOTICE_REQUIRED", "ASK_ONE_COMPANY_NOTICE_REQUIRED"));
+    keep();
+    await pickedUp();
+    await press(startButton());
+    await press(consentScreen()!.querySelector<HTMLButtonElement>('[data-part="agree"]')!);
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(lane()?.startPaths).toBeDefined();
+    const notice = host!.querySelector<HTMLElement>("[data-one-company-notice='ask']");
+    expect(notice).not.toBeNull();
+    expect(notice!.textContent).toContain(CATALOG["v4.oneCompany.ask.bodyAtStart"]);
+    expect(notice!.textContent).not.toContain(CATALOG["v4.oneCompany.ask.body"]);
+    expect(notice!.textContent).not.toMatch(/quota/u);
   });
 });

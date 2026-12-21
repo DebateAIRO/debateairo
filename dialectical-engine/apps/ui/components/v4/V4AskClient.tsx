@@ -2150,7 +2150,9 @@ function V4AskForm({
   const refusalAlert = refusal === null || (refusalWaits && waitingShown) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
   // Only one company's AIs can be reached: the notice, above the buttons of the step whose press the server held.
   const oneCompanyNotice = oneCompany === null ? null : (
-    <V4OneCompanyNotice kind="ask" busy={oneCompanyBusy} onStart={() => void startWithOneCompany()} onLater={dropOneCompany} catalog={catalog} />
+    // Start after a path list (the held ask carries the chosen paths): its notice says nothing about the quota, the reading was counted.
+    <V4OneCompanyNotice kind="ask" busy={oneCompanyBusy} afterPathList={oneCompany.handOver?.startPaths !== undefined}
+      onStart={() => void startWithOneCompany()} onLater={dropOneCompany} catalog={catalog} />
   );
   const oneCompanyAtStepOne = oneCompany?.sending.press === "quick" ? oneCompanyNotice : null;
   const oneCompanyAtStepTwo = oneCompany !== null && oneCompany.sending.press !== "quick" ? oneCompanyNotice : null;
