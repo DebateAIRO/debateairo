@@ -986,15 +986,25 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * Migration 0276: the page's first result, opened with the publication's key; undefined when there is none, or when it cannot be read or
-   * opened (told once, content-free): the page is then served without it.
+   * Migration 0276: the page's first result as its row holds it, read beside the page's other copies; null when there is none, or when it
+   * cannot be read (told once, content-free): the page is then served without it. Never throws.
    */
-  async #firstResultOf(publicationRef: string, open: (envelope: CryptoEnvelope) => unknown): Promise<unknown> {
+  async #sealedFirstResultOf(publicationRef: string): Promise<CryptoEnvelope | null> {
     const read = this.publicPage?.readResult;
-    if (read === undefined) return undefined;
+    if (read === undefined) return null;
     try {
-      const sealed = await read.call(this.publicPage, publicationRef);
-      return sealed === null ? undefined : open(sealed);
+      return await read.call(this.publicPage, publicationRef);
+    } catch (error) {
+      console.error(JSON.stringify({ event: "api.publication.result_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
+      return null;
+    }
+  }
+
+  /** That row opened with the publication's key; undefined when there is none or it does not open (told once, content-free). */
+  #openedFirstResult(publicationRef: string, sealed: CryptoEnvelope | null, open: (envelope: CryptoEnvelope) => unknown): unknown {
+    if (sealed === null) return undefined;
+    try {
+      return open(sealed);
     } catch (error) {
       console.error(JSON.stringify({ event: "api.publication.result_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
       return undefined;
@@ -1018,15 +1028,16 @@ export class PostgresPublicationApplication implements PublicationApplication {
     let prepared: Awaited<ReturnType<PublicationCipher["open"]>> | undefined;
     try {
       const page = this.publicPage;
-      const [updates, reports, reportOutcomes] = await Promise.all([page.readUpdates(publicationRef), page.readReports(publicationRef),
+      const [updates, reports, reportOutcomes, sealedResult] = await Promise.all([page.readUpdates(publicationRef), page.readReports(publicationRef),
         Promise.resolve().then(() => page.readReportOutcomes?.(publicationRef) ?? []).catch((error: unknown): readonly PublicReportOutcomeRead[] => {
           // The page is served without the reservation lines (its reports read as their copies say), and the miss is told once, content-free.
           console.error(JSON.stringify({ event: "api.publication.report_outcomes_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
           return [];
-        })]);
+        }),
+        this.#sealedFirstResultOf(publicationRef)]);
       prepared = await this.cipher.open(publicationRef, runId);
       const opener = prepared;
-      const firstResult = await this.#firstResultOf(publicationRef, (envelope) => opener.decrypt(envelope));
+      const firstResult = this.#openedFirstResult(publicationRef, sealedResult, (envelope) => opener.decrypt(envelope));
       if (view !== null) {
         // The page as it was at the moment: its changes up to then and the reports recorded by then, with the rows given on top.
         const at = Date.parse(view.asOf.at);

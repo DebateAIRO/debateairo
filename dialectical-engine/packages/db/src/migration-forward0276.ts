@@ -15,10 +15,11 @@ const VERSION = "public-debate-result-forward0276-v1";
 const MANIFEST_PATH = "lineage/public-debate-result-forward0276.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0275_path_result.sql";
-/** The two functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The three functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "identity.record_public_debate_result(uuid,uuid,jsonb)",
-  "identity.read_public_debate_result(uuid)"
+  "identity.read_public_debate_result(uuid)",
+  "identity.purge_public_debate_results(integer)"
 ];
 /** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
 const TABLES: readonly string[] = ["identity.public_debate_result"];

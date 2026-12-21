@@ -85,8 +85,6 @@ describe("Answer.result as the answer reads it (readAnswerResult)", () => {
       const ports = { readPathResult: async () => { throw failure; } };
       const result = await readAnswerResult(ports, base);
       expect(result).toBeNull();
-      // The answer spreads it as it does (packages/serve/src/index.ts): no `result` key at all.
-      expect(Object.hasOwn({ ...(result === null ? {} : { result }) }, "result")).toBe(false);
     }
     const erased = new TypedDomainError("PRIVATE_CONTENT_ERASED", "erased");
     await expect(readAnswerResult({ readPathResult: async () => { throw erased; } }, base)).rejects.toBe(erased);

@@ -6,9 +6,12 @@
 -- strictly, and one member it does not know would make it skip the whole page. So the result the debate had when it went public is kept
 -- beside the copy, in its own row, sealed under the publication's own key as a report's copy is (0147's identity.public_debate_report):
 -- once per publication, never changed, readable only while the debate is public. When it stops being public its key is destroyed by the
--- publication's key cleanup, as for every other copy of the page; the row stays unreadable, never shown.
+-- publication's key cleanup, as for every other copy of the page; the row stays unreadable, never shown. Decision 36 reaches it too: once
+-- 0151's six-month purge has taken the page's first copy (its receipt for a SNAPSHOT), the result is never shown again, and the API's
+-- purge sweep deletes its row right after, in the same pass or, if that fails, the next.
 --   §1 identity.public_debate_result: one row per publication, its result sealed under the publication's key.
 --   §2 identity.record_public_debate_result and identity.read_public_debate_result. Only the API calls them; no role reads the table.
+--   §2b identity.purge_public_debate_results: decision 36's sweep deletes the result beside every purged first copy.
 --      The writer asks 0206's two questions of whoever calls it (0171's identity.request_owner_matches, then 0131's
 --      identity.page_memory_run_owned): only the debate's owner, in their own request, or a login holding 0130's cross-account marker
 --      (the API's sweeps that publish a Free debate and a Publish that waited for its checks) writes a debate's result; any other caller
@@ -16,10 +19,10 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table and two new functions; the release before reads and writes none of them, and no earlier
---                   object is changed (0147's copy, 0137's core.run_of_publication, 0039's core.run_is_published, 0171's
+--   expand          additive only: one new table and three new functions; the release before reads and writes none of them, and no
+--                   earlier object is changed (0147's copy, 0137's core.run_of_publication, 0039's core.run_is_published, 0171's
 --                   identity.request_owner_matches, 0131's identity.page_memory_run_owned, 0056's truncate guard and 0000's
---                   core.reject_mutation are called, not redefined).
+--                   core.reject_mutation are called, not redefined; 0151's identity.public_review_purged is read, not changed).
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
 --   row security    outside 0130's scope rule: no request role can SELECT this table.
@@ -52,8 +55,9 @@ FOR EACH STATEMENT EXECUTE FUNCTION core.reject_mutation();
 
 -- 2. The writer and its reader -------------------------------------------------------------------------------------------------------
 -- The publication's result, once, right after it went public: RECORDED, ALREADY (the first stays) or NOT_FOUND (no such publication, it
--- is not public now, or the caller is not its debate's owner p_owner_ref, as 0206's readers ask it). p_content is the envelope under the
--- publication's key; the table's check refuses any other. Refusal 22023 PUBLIC_RESULT_INVALID before any read.
+-- is not public now, its first copy was purged (decision 36: its result went with it and never comes back), or the caller is not its
+-- debate's owner p_owner_ref, as 0206's readers ask it). p_content is the envelope under the publication's key; the table's check refuses
+-- any other. Refusal 22023 PUBLIC_RESULT_INVALID before any read.
 CREATE OR REPLACE FUNCTION identity.record_public_debate_result(p_publication_ref uuid, p_owner_ref uuid, p_content jsonb) RETURNS text
 LANGUAGE plpgsql
 VOLATILE
@@ -67,7 +71,10 @@ BEGIN
   IF NOT identity.request_owner_matches(p_owner_ref)
     OR NOT identity.page_memory_run_owned(p_owner_ref, core.run_of_publication(p_publication_ref)) THEN RETURN 'NOT_FOUND'; END IF;
   IF EXISTS (SELECT 1 FROM identity.public_debate_result AS result WHERE result.publication_ref = p_publication_ref) THEN RETURN 'ALREADY'; END IF;
-  IF NOT COALESCE(core.run_is_published(core.run_of_publication(p_publication_ref), p_publication_ref), false) THEN RETURN 'NOT_FOUND'; END IF;
+  IF NOT COALESCE(core.run_is_published(core.run_of_publication(p_publication_ref), p_publication_ref), false)
+    OR EXISTS (SELECT 1 FROM identity.public_review_purged AS purged WHERE purged.piece_kind = 'SNAPSHOT' AND purged.piece_id = p_publication_ref) THEN
+    RETURN 'NOT_FOUND';
+  END IF;
   INSERT INTO identity.public_debate_result (publication_ref, content_ciphertext) VALUES (p_publication_ref, p_content)
   ON CONFLICT (publication_ref) DO NOTHING;
   IF FOUND THEN RETURN 'RECORDED'; END IF;
@@ -75,7 +82,9 @@ BEGIN
 END;
 $$;
 
--- The page's result, while it is public: {recorded_at, content}; NULL when it has none or is not public now. The caller opens the envelope.
+-- The page's result, while it is public: {recorded_at, content}; NULL when it has none, is not public now, or its first copy was purged
+-- (0151's receipt for the SNAPSHOT, as 0151's own purge asks it: the piece is the page), whether or not the sweep has deleted the row yet.
+-- The caller opens the envelope.
 CREATE OR REPLACE FUNCTION identity.read_public_debate_result(p_publication_ref uuid) RETURNS jsonb
 LANGUAGE sql
 STABLE
@@ -86,12 +95,44 @@ AS $$
   FROM identity.public_debate_result AS result
   WHERE result.publication_ref = p_publication_ref
     AND COALESCE(core.run_is_published(core.run_of_publication(p_publication_ref), p_publication_ref), false)
+    AND NOT EXISTS (SELECT 1 FROM identity.public_review_purged AS purged WHERE purged.piece_kind = 'SNAPSHOT' AND purged.piece_id = p_publication_ref)
+$$;
+
+-- 2b. Decision 36's six-month purge reaches the result ---------------------------------------------------------------------------------
+-- The rows of every page whose first copy 0151's purge took (its receipt for a SNAPSHOT), at most p_limit: deleted, and how many. The
+-- table is append-only by trigger; as 0151's purge does for the copies it rewrites, this definer alone turns the trigger off inside its own
+-- transaction, and only when there is a row to delete. Idempotent: a second call finds none and returns 0. Refusal 22023
+-- PUBLIC_RESULT_INVALID for a limit outside 1..100. The API's purge sweep calls it on its system login after each pass's pieces.
+CREATE OR REPLACE FUNCTION identity.purge_public_debate_results(p_limit integer) RETURNS integer
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+DECLARE
+  v_due uuid[];
+  v_rows integer;
+BEGIN
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='PUBLIC_RESULT_INVALID';
+  END IF;
+  SELECT COALESCE(array_agg(due.publication_ref), ARRAY[]::uuid[]) INTO v_due FROM (
+    SELECT result.publication_ref FROM identity.public_debate_result AS result
+    WHERE EXISTS (SELECT 1 FROM identity.public_review_purged AS purged WHERE purged.piece_kind = 'SNAPSHOT' AND purged.piece_id = result.publication_ref)
+    ORDER BY result.publication_ref LIMIT p_limit) AS due;
+  IF cardinality(v_due) = 0 THEN RETURN 0; END IF;
+  ALTER TABLE identity.public_debate_result DISABLE TRIGGER reject_mutation;
+  DELETE FROM identity.public_debate_result AS result WHERE result.publication_ref = ANY(v_due);
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  ALTER TABLE identity.public_debate_result ENABLE TRIGGER reject_mutation;
+  RETURN v_rows;
+END;
 $$;
 
 -- 3. Owners and grants --------------------------------------------------------------------------------------------------------------
--- The table and both functions are the owner's of 0147's reader of the page's reports (identity.read_public_debate_reports), as 0206's
+-- The table and its three functions are the owner's of 0147's reader of the page's reports (identity.read_public_debate_reports), as 0206's
 -- page readers are. The step refuses to apply where that owner could not read a table its functions read, or run a function they call.
--- n1: reviewed sets the owner of the one table and two functions this step creates and checks what that owner may read and run; the release before never touches them
+-- n1: reviewed sets the owner of the one table and three functions this step creates and checks what that owner may read and run; the release before never touches them
 DO $public_debate_result_owner$
 DECLARE
   v_page name;
@@ -101,8 +142,10 @@ BEGIN
   EXECUTE pg_catalog.format('ALTER TABLE identity.public_debate_result OWNER TO %I', v_page);
   EXECUTE pg_catalog.format('ALTER FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb) OWNER TO %I', v_page);
   EXECUTE pg_catalog.format('ALTER FUNCTION identity.read_public_debate_result(uuid) OWNER TO %I', v_page);
-  IF NOT pg_catalog.has_table_privilege(v_page, 'identity.public_debate_result', 'SELECT,INSERT')
-    OR EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['serve.publication_snapshot', 'core.run_ownership_event', 'identity."user"']::regclass[]) AS t(rel)
+  EXECUTE pg_catalog.format('ALTER FUNCTION identity.purge_public_debate_results(integer) OWNER TO %I', v_page);
+  IF NOT pg_catalog.has_table_privilege(v_page, 'identity.public_debate_result', 'SELECT,INSERT,DELETE')
+    OR EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['serve.publication_snapshot', 'core.run_ownership_event', 'identity."user"',
+        'identity.public_review_purged']::regclass[]) AS t(rel)
       WHERE NOT pg_catalog.has_table_privilege(v_page, t.rel, 'SELECT'))
     OR EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['core.run_is_published(uuid,uuid)', 'core.run_of_publication(uuid)',
         'identity.request_owner_matches(uuid)', 'identity.page_memory_run_owned(uuid,uuid)']::regprocedure[]) AS f(fn)
@@ -115,12 +158,15 @@ $public_debate_result_owner$;
 -- As 0147's copy and its reader: no role reads the table, both functions leave PUBLIC first, and the API's runtime runs both: the writer
 -- right after a publish (an owner's Publish on its request login, a Free debate's and a waiting Publish's on its system login, both of
 -- which hold debateai_runtime, the role of 0039's publish transition; the writer itself asks who calls), the reader in the public page's
--- read, as 0147's reader of the page's reports.
+-- read, as 0147's reader of the page's reports. The purge is the cross-account marker's alone, as 0171 made 0151's purge: the API's purge
+-- sweep runs on its system login, which holds it; a person's request login does not.
 REVOKE ALL ON identity.public_debate_result FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb) FROM PUBLIC,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION identity.read_public_debate_result(uuid) FROM PUBLIC,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 GRANT EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb) TO debateai_runtime;
 GRANT EXECUTE ON FUNCTION identity.read_public_debate_result(uuid) TO debateai_runtime;
+REVOKE ALL ON FUNCTION identity.purge_public_debate_results(integer) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+GRANT EXECUTE ON FUNCTION identity.purge_public_debate_results(integer) TO debateai_rls_all_accounts;
 
 -- 4. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed -----------------------------------------------------------------------
 DO $public_debate_result_contract$
@@ -151,5 +197,13 @@ BEGIN
       RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0276_CONTRACT %', v_name;
     END IF;
   END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure('identity.purge_public_debate_results(integer)')
+      AND p.prosecdef AND p.proconfig = '{search_path=pg_catalog}'::text[])
+    OR NOT pg_catalog.has_function_privilege('debateai_rls_all_accounts', 'identity.purge_public_debate_results(integer)', 'EXECUTE')
+    OR EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
+        'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_content_provision']) AS r(role)
+      WHERE pg_catalog.has_function_privilege(r.role, 'identity.purge_public_debate_results(integer)', 'EXECUTE')) THEN
+    RAISE EXCEPTION 'PUBLIC_DEBATE_RESULT_0276_CONTRACT identity.purge_public_debate_results(integer)';
+  END IF;
 END
 $public_debate_result_contract$;

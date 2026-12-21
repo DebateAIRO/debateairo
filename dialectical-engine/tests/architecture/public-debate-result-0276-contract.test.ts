@@ -25,6 +25,12 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 const code = (sql: string): string => sql.split("\n").map((line) => line.replace(/--.*$/u, "")).join("\n");
 const TABLE = "identity.public_debate_result";
 const DEFINERS = ["identity.record_public_debate_result(uuid,uuid,jsonb)", "identity.read_public_debate_result(uuid)"] as const;
+/** Decision 36's purge of the result beside a purged first copy: the cross-account marker's alone, as 0171 made 0151's purge. */
+const PURGE = "identity.purge_public_debate_results(integer)";
+/** 0151's receipt that the page's first copy was purged, asked as 0151's own purge asks it (the SNAPSHOT's piece is the page). */
+const PURGED = "EXISTS (SELECT 1 FROM identity.public_review_purged AS purged WHERE purged.piece_kind = 'SNAPSHOT' AND purged.piece_id = p_publication_ref)";
+/** The SQL outside every function body. */
+const outsideBodies = (sql: string): string => sql.replace(/AS \$\$[\s\S]*?\$\$;/gu, "AS $$ $$;");
 const nameOf = (signature: string): string => signature.slice(0, signature.indexOf("("));
 const tableBody = (sql: string, table: string): string => {
   const at = sql.indexOf(`CREATE TABLE IF NOT EXISTS ${table} (`);
@@ -47,7 +53,7 @@ describe("0276: the result on a public page", () => {
     expect(names.slice(names.indexOf(NAME) - 1, names.indexOf(NAME) + 1)).toEqual([PREVIOUS, NAME]);
     expect(plan.forwardChain.find((step) => step.name === NAME)!.amendsPostconditionsOf).toEqual([]);
     const loader = read("packages/db/src/migration-forward0276.ts");
-    for (const name of [TABLE, ...DEFINERS]) expect(loader, name).toContain(`"${name}"`);
+    for (const name of [TABLE, ...DEFINERS, PURGE]) expect(loader, name).toContain(`"${name}"`);
     expect(loader).toContain("MIGRATION_FORWARD0276_");
     expect(loader).toContain(`const PREVIOUS = "${PREVIOUS}";`);
   });
@@ -65,11 +71,14 @@ describe("0276: the result on a public page", () => {
     });
   });
 
-  it("says truthfully that it is expand and keeps the verifier: two definers of its own, nothing earlier redefined, and the n1 audit finds nothing", () => {
+  it("says truthfully that it is expand and keeps the verifier: three definers of its own, nothing earlier redefined, and the n1 audit finds nothing", () => {
     expect(parseN1Header(NAME, read(SQL_PATH))).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     const sql = code(read(SQL_PATH));
-    expect([...sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_0-9.]+)\(/gmu)].map((match) => match[1])).toEqual(DEFINERS.map(nameOf));
-    expect(sql).not.toMatch(/^\s*(ALTER|DROP) (TABLE|FUNCTION)/mu);
+    expect([...sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_0-9.]+)\(/gmu)].map((match) => match[1])).toEqual([...DEFINERS, PURGE].map(nameOf));
+    expect(outsideBodies(sql)).not.toMatch(/^\s*(ALTER|DROP) (TABLE|FUNCTION)/mu);
+    // Inside the bodies only the purge's own switch of its own table's append-only trigger, as 0151's purge switches its copies'.
+    expect([...sql.matchAll(/^\s*ALTER [^\n]+$/gmu)].map((match) => match[0].trim())).toEqual([
+      "ALTER TABLE identity.public_debate_result DISABLE TRIGGER reject_mutation;", "ALTER TABLE identity.public_debate_result ENABLE TRIGGER reject_mutation;"]);
     const earlier = readdirSync(new URL("migrations/", ROOT)).filter((entry) => /^\d{4}_.*\.sql$/u.test(entry) && entry < NAME)
       .map((entry) => read(`migrations/${entry}`));
     expect(auditMigrationN1Compatibility(SQL_PATH, read(SQL_PATH), {
@@ -120,9 +129,9 @@ describe("0276: the result on a public page", () => {
     expect(record).not.toMatch(/\bUPDATE\b|\bDELETE\b|DO UPDATE/u);
   });
 
-  it("is refused for a publication that is not live: the writer asks before it inserts", () => {
+  it("is refused for a publication that is not live, or whose first copy was purged: the writer asks before it inserts", () => {
     const record = bodyOf(code(read(SQL_PATH)), "identity.record_public_debate_result");
-    expect(record).toContain(`IF NOT ${LIVE} THEN RETURN 'NOT_FOUND'; END IF;`);
+    expect(record).toContain(`IF NOT ${LIVE}\n    OR ${PURGED} THEN\n    RETURN 'NOT_FOUND';\n  END IF;`);
     expect(record.lastIndexOf("'NOT_FOUND'")).toBeLessThan(record.indexOf("INSERT INTO identity.public_debate_result"));
   });
 
@@ -144,24 +153,47 @@ describe("0276: the result on a public page", () => {
     const reader = bodyOf(code(read(SQL_PATH)), "identity.read_public_debate_result");
     expect(reader).toContain("WHERE result.publication_ref = p_publication_ref");
     expect(reader).toContain(`AND ${LIVE}`);
+    // Decision 36: never once the page's first copy was purged, whether or not the sweep deleted the row yet.
+    expect(reader).toContain(`AND NOT ${PURGED}`);
     // 0147's (and 0150's) reader of the page's reports asks the same of the same publication.
     expect(read("migrations/0150_public_review.sql")).toContain("AND core.run_is_published(core.run_of_publication(p_publication_ref), p_publication_ref)");
     expect(reader).toContain("'content', result.content_ciphertext");
   });
 
-  it("the table and its definers are the owner's of 0147's page reader; two EXECUTE grants to the runtime only; no role reads the table", () => {
+  it("decision 36's purge: deletes the row of every page whose first copy was purged, bounded, switching only its own table's trigger, and only when there is one", () => {
+    const purge = bodyOf(code(read(SQL_PATH)), nameOf(PURGE));
+    for (const needle of ["IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN", "PUBLIC_RESULT_INVALID",
+      "WHERE EXISTS (SELECT 1 FROM identity.public_review_purged AS purged WHERE purged.piece_kind = 'SNAPSHOT' AND purged.piece_id = result.publication_ref)",
+      "ORDER BY result.publication_ref LIMIT p_limit", "IF cardinality(v_due) = 0 THEN RETURN 0; END IF;",
+      "DELETE FROM identity.public_debate_result AS result WHERE result.publication_ref = ANY(v_due);"]) {
+      expect(purge, needle).toContain(needle);
+    }
+    const off = purge.indexOf("DISABLE TRIGGER reject_mutation"), del = purge.indexOf("DELETE FROM"), on = purge.indexOf("ENABLE TRIGGER reject_mutation");
+    expect(purge.indexOf("RETURN 0")).toBeLessThan(off);
+    expect(off).toBeLessThan(del);
+    expect(del).toBeLessThan(on);
+    expect(purge).not.toMatch(/\bUPDATE\b|\bINSERT\b/u);
+    // The owner may read 0151's receipts and delete its own rows.
+    const owner = code(read(SQL_PATH)).slice(code(read(SQL_PATH)).indexOf("DO $public_debate_result_owner$"));
+    expect(owner).toContain("'identity.public_review_purged'");
+    expect(owner).toContain("'SELECT,INSERT,DELETE'");
+  });
+
+  it("the table and its definers are the owner's of 0147's page reader; two EXECUTE grants to the runtime, the purge to the marker alone; no role reads the table", () => {
     const raw = read(SQL_PATH);
     const sql = code(raw);
     expect(sql).toContain("WHERE p.oid = 'identity.read_public_debate_reports(uuid)'::regprocedure;");
-    for (const target of [`TABLE ${TABLE}`, ...DEFINERS.map((signature) => `FUNCTION ${signature}`)]) {
+    for (const target of [`TABLE ${TABLE}`, ...[...DEFINERS, PURGE].map((signature) => `FUNCTION ${signature}`)]) {
       expect(sql, target).toContain(`EXECUTE pg_catalog.format('ALTER ${target} OWNER TO %I', v_page);`);
     }
     // The owner block is the one reviewed exception of the n1 audit (its dynamic SQL), with its reason.
-    expect(raw).toMatch(/^-- n1: reviewed sets the owner of the one table and two functions this step creates\b/mu);
-    expect([...sql.matchAll(/^GRANT ([^\n]+);$/gmu)].map((match) => match[1])).toEqual(DEFINERS.map((signature) => `EXECUTE ON FUNCTION ${signature} TO debateai_runtime`));
-    expect(sql.match(/\bGRANT\b/giu)).toHaveLength(2);
+    expect(raw).toMatch(/^-- n1: reviewed sets the owner of the one table and three functions this step creates\b/mu);
+    expect([...sql.matchAll(/^GRANT ([^\n]+);$/gmu)].map((match) => match[1])).toEqual([
+      ...DEFINERS.map((signature) => `EXECUTE ON FUNCTION ${signature} TO debateai_runtime`), `EXECUTE ON FUNCTION ${PURGE} TO debateai_rls_all_accounts`]);
+    expect(sql.match(/\bGRANT\b/giu)).toHaveLength(3);
+    expect(sql).toMatch(new RegExp(`^REVOKE ALL ON FUNCTION ${escapeRegExp(PURGE)} FROM PUBLIC,debateai_runtime,`, "mu"));
     expect(sql).toMatch(new RegExp(`^REVOKE ALL ON ${escapeRegExp(TABLE)} FROM PUBLIC,debateai_runtime,`, "mu"));
-    for (const signature of DEFINERS) {
+    for (const signature of [...DEFINERS, PURGE]) {
       expect(sql, signature).toMatch(new RegExp(`^REVOKE ALL ON FUNCTION ${escapeRegExp(signature)} FROM PUBLIC`, "mu"));
       const body = bodyOf(sql, nameOf(signature));
       expect(body, signature).toContain("SECURITY DEFINER");
@@ -170,7 +202,8 @@ describe("0276: the result on a public page", () => {
     const manifest = JSON.parse(read("docs/missions/2026-08-17-accounts-privacy-security/P3-01-production-database-principals.json")) as {
       privilegeDisclosures: Array<{ roleName: string; source: string; grants: string[] }> };
     expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SQL_PATH))
-      .toEqual([{ roleName: "debateai_runtime", source: SQL_PATH, grants: DEFINERS.map((signature) => `EXECUTE ON FUNCTION ${signature}`) }]);
+      .toEqual([{ roleName: "debateai_runtime", source: SQL_PATH, grants: DEFINERS.map((signature) => `EXECUTE ON FUNCTION ${signature}`) },
+        { roleName: "debateai_rls_all_accounts", source: SQL_PATH, grants: [`EXECUTE ON FUNCTION ${PURGE}`] }]);
   });
 
   it("is documented and listed", () => {

@@ -11,6 +11,7 @@ import { extractCheckedText } from "../../apps/api/src/publication-check/materia
 import { mergedPublicDebate, publicAnswerCopyOf, storedPublicCopyOf } from "../../apps/api/src/public-tree.js";
 import { buildPublicDebateBody, PostgresPublicationApplication, type PublicPageReader } from "../../apps/api/src/publications.js";
 import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_RESULT, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 
 const RESULT: DebateResult = DebateResultSchema.parse({
@@ -264,7 +265,7 @@ describe("the application writes the result beside the first copy right after ea
 describe("the public read merges the first result in, and serves the page without it when the row cannot be read or opened", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  async function readHarness(read: (cipher: PublicationCipher) => (publicationRef: string) => Promise<CryptoEnvelope | null>) {
+  async function readHarness(read: (cipher: PublicationCipher) => (publicationRef: string) => Promise<CryptoEnvelope | null>, extra: Partial<PublicPageReader> = {}) {
     const cipher = keys();
     const created = await cipher.create(PUBLICATION, RUN);
     const page = await pageOf(answerWith(RESULT));
@@ -276,7 +277,7 @@ describe("the public read merges the first result in, and serves the page withou
       revalidatePublic: async () => true
     } as unknown as PostgresPublicationRepository;
     const calls: PageCalls = { recorded: [] };
-    return new PostgresPublicationApplication(repository, cipher, () => new Date(), repository, undefined, undefined, null, pageReader(calls, { read: read(cipher) }));
+    return new PostgresPublicationApplication(repository, cipher, () => new Date(), repository, undefined, undefined, null, { ...pageReader(calls, { read: read(cipher) }), ...extra });
   }
   const sealedWith = (cipher: PublicationCipher, value: unknown) => async (): Promise<CryptoEnvelope> => {
     const prepared = await cipher.open(PUBLICATION, RUN);
@@ -285,6 +286,17 @@ describe("the public read merges the first result in, and serves the page withou
 
   it("the page shows the result its row holds", async () => {
     const application = await readHarness((cipher) => sealedWith(cipher, RESULT));
+    expect((await application.readPublicDebate(PUBLICATION))?.result).toEqual(RESULT);
+  });
+
+  it("the row is read beside the page's other copies, not after them: the page's changes wait here until the result was asked for", async () => {
+    let asked!: () => void;
+    const resultAsked = new Promise<void>((resolve) => { asked = resolve; });
+    const never = new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("the result was not asked for meanwhile")), 500));
+    never.catch(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const application = await readHarness((cipher) => { const read = sealedWith(cipher, RESULT); return async () => { asked(); return read(); }; },
+      { readUpdates: async () => { await Promise.race([resultAsked, never]); return []; } });
     expect((await application.readPublicDebate(PUBLICATION))?.result).toEqual(RESULT);
   });
 
@@ -318,5 +330,43 @@ describe("the mock's public scene", () => {
     expect(parsed.data?.result).toEqual(PUBLIC_RESULT);
     // Only that page: the others read as before.
     expect(seedPublicDebates().filter((one) => "result" in one).map((one) => one.public_ref)).toEqual([PUBLIC_REF_AUTHOR_GONE]);
+  });
+});
+
+describe("decision 36's sweep takes the result beside a purged first copy (0276)", () => {
+  const REF = "e6000000-0000-4000-8000-0000000000a1";
+  const cipher = keys();
+  const withKey = async <T,>(publicationRef: string, runId: string, use: (cipher: Awaited<ReturnType<PublicationCipher["open"]>>) => T): Promise<T> => {
+    const opened = await cipher.open(publicationRef, runId);
+    try { return use(opened); } finally { opened.close(); }
+  };
+
+  it("runs right after the pass's pieces, after a first copy's purge; a failure is logged with its code and the next pass takes what is left", async () => {
+    const prepared = await cipher.create(REF, RUN);
+    const content = prepared.encrypt({ question: "Should the ferry keep running in winter?" });
+    prepared.close();
+    const calls: string[] = [];
+    const logged: Array<readonly [string, Record<string, unknown>]> = [];
+    let dues: unknown[] = [{ publication_ref: REF, run_id: RUN, piece_kind: "SNAPSHOT", piece_id: REF, mode: "BAKED", up_to_revision: 3, content, corrections: [] }];
+    const results = [Object.assign(new Error("deadlock detected"), { code: "40P01" }), 1];
+    const repository = {
+      deleteWordsDue: async () => 0,
+      readPurgeDue: async () => { const due = dues; dues = []; return due as never; },
+      purge: async (input: Readonly<{ pieceKind: string }>) => { calls.push(`purge:${input.pieceKind}`); return "PURGED" as const; },
+      purgeResults: async (limit: number) => {
+        calls.push(`results:${limit}`);
+        const next = results.shift();
+        if (next instanceof Error) throw next;
+        return next as number;
+      }
+    };
+    const pass = () => sweepPublicReviewPurge({ repository, withKey, log: (event, detail) => logged.push([event, detail]) });
+    expect(await pass()).toEqual({ purged: 1, words: 0, results: 0 });
+    expect(calls).toEqual(["purge:SNAPSHOT", "results:50"]);
+    expect(logged).toEqual([["PUBLIC_RESULT_NOT_PURGED", { code: "40P01" }]]);
+    // The next pass has no piece due, and still takes the result the failed one left.
+    expect(await pass()).toEqual({ purged: 0, words: 0, results: 1 });
+    expect(calls).toEqual(["purge:SNAPSHOT", "results:50", "results:50"]);
+    expect(logged).toHaveLength(1);
   });
 });

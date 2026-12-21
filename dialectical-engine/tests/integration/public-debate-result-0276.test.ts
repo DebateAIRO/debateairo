@@ -2,12 +2,13 @@
 // Intent first, part 3b, Task 4 (migration 0276): the result a published debate shows, on real PostgreSQL through its two definers and the
 // API's repository, on the API's own logins: written once per publication, only by the debate's owner in their own request or by a
 // login with the cross-account marker (the API's publishing sweeps), only while the debate is public; read only while it is public;
-// never changed, never removed; the table read by no role. Data is made up.
+// never changed; removed only by decision 36's six-month purge once the page's first copy was purged (0151), and never shown after
+// that purge; the table read by no role. Data is made up.
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DebateResultSchema } from "@debateai/contract";
 import { MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type CryptoEnvelope } from "../../packages/crypto/src/index.js";
-import { PostgresPublicPageRepository, createPool, migrate, type Pool } from "@debateai/db";
+import { PostgresPublicFlagRepository, PostgresPublicPageRepository, createPool, migrate, type Pool } from "@debateai/db";
 import { inAccountRequest, provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -18,6 +19,8 @@ let logins: RlsLogins | undefined;
 let system: Pool;
 /** The API's request login, as a person's own request uses it (inAccountRequest). */
 let request: Pool;
+/** The erasure worker's login, which holds no cross-account marker. */
+let erasure: Pool;
 let owner: StoryEncryptedOwner;
 /** Another person, who owns none of these debates. */
 let stranger: Readonly<{ userId: string; ownerRef: string }>;
@@ -79,6 +82,15 @@ async function sealed(ref: string, run: string, value: unknown = RESULT): Promis
 }
 const asOwner = async <T>(use: () => Promise<T>): Promise<T> => inAccountRequest(await sessionOf(owner), use);
 const page = (pool: Pool) => new PostgresPublicPageRepository(pool);
+/** Decision 36's sweep's repository, on the login main.ts builds it on. */
+const flags = (pool: Pool) => new PostgresPublicFlagRepository(pool);
+/** 0151's receipt that the page's first copy was purged, as identity.public_review_purge writes it for a SNAPSHOT (its piece is the page). */
+async function snapshotPurged(ref: string): Promise<void> {
+  await database.pool.query(`INSERT INTO identity.public_review_purged (publication_ref,piece_kind,piece_id,mode,up_to_revision,original_sha256)
+    VALUES ($1,'SNAPSHOT',$1,'BAKED',1,$2)`, [ref, "a".repeat(64)]);
+}
+const rowsOf = async (ref: string): Promise<number> =>
+  (await database.pool.query("SELECT 1 FROM identity.public_debate_result WHERE publication_ref = $1", [ref])).rowCount ?? 0;
 
 beforeAll(async () => {
   database = await startTestDatabase();
@@ -88,10 +100,12 @@ beforeAll(async () => {
   logins = await provisionRlsLogins(database);
   system = createPool(logins.url("API_SYSTEM_DATABASE_URL"));
   request = logins.apiPools().runtime;
+  erasure = createPool(logins.url("ERASURE_DATABASE_URL"));
 }, 300_000);
 
 afterAll(async () => {
   await system?.end();
+  await erasure?.end();
   await logins?.end();
   if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
   await database?.stop();
@@ -165,5 +179,43 @@ describe("0276: the result beside a public page's first copy", () => {
       expect((await sqlError(() => pool.query("INSERT INTO identity.public_debate_result (publication_ref, content_ciphertext) VALUES ($1, '{}'::jsonb)",
         [randomUUID()]))).code).toBe("42501");
     }
+  });
+
+  it("decision 36: once the page's first copy is purged the result is never shown, its row there or not; the purge takes the row, once, and it never comes back", async () => {
+    const { run, ref } = await published();
+    const other = await published();
+    expect(await page(system).recordResult(ref, owner.ownerRef, await sealed(ref, run))).toBe("RECORDED");
+    expect(await page(system).recordResult(other.ref, owner.ownerRef, await sealed(other.ref, other.run))).toBe("RECORDED");
+    await snapshotPurged(ref);
+    // The row is still there, and no reader shows it.
+    expect(await rowsOf(ref)).toBe(1);
+    expect(await page(system).readResult(ref)).toBeNull();
+    expect(await inAccountRequest(null, () => page(request).readResult(ref))).toBeNull();
+    // The sweep's purge takes it, and only it: another page's result stays and is still shown.
+    expect(await flags(system).purgeResults(50)).toBe(1);
+    expect(await rowsOf(ref)).toBe(0);
+    expect(await rowsOf(other.ref)).toBe(1);
+    expect(await page(system).readResult(other.ref)).not.toBeNull();
+    // Idempotent, and the append-only guard is back on.
+    expect(await flags(system).purgeResults(50)).toBe(0);
+    expect((await sqlError(() => database.pool.query("DELETE FROM identity.public_debate_result WHERE publication_ref = $1", [other.ref]))).code).toBe("55000");
+    // A purged page's result is never written again, by its owner or a sweep.
+    const again = await sealed(ref, run);
+    expect(await asOwner(() => page(request).recordResult(ref, owner.ownerRef, again))).toBe("NOT_FOUND");
+    expect(await page(system).recordResult(ref, owner.ownerRef, again)).toBe("NOT_FOUND");
+    expect(await rowsOf(ref)).toBe(0);
+  });
+
+  it("only the API's sweep logins (the cross-account marker) run the purge; a person's request and the erasure login are refused, and a bad limit is", async () => {
+    const { run, ref } = await published();
+    expect(await page(system).recordResult(ref, owner.ownerRef, await sealed(ref, run))).toBe("RECORDED");
+    await snapshotPurged(ref);
+    const token = await sessionOf(owner);
+    const purge = "SELECT identity.purge_public_debate_results(50) AS n";
+    expect((await sqlError(() => inAccountRequest(token, () => request.query(purge)))).code).toBe("42501");
+    expect((await sqlError(() => erasure.query(purge))).code).toBe("42501");
+    expect(await rowsOf(ref)).toBe(1);
+    for (const limit of [0, 101]) expect((await sqlError(() => flags(system).purgeResults(limit))).message).toBe("PUBLIC_RESULT_INVALID");
+    expect(await flags(system).purgeResults(50)).toBe(1);
   });
 });

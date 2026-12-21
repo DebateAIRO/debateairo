@@ -724,6 +724,8 @@ describe("F5: a request-facing function believes only the owner the database see
     "identity.read_public_material(uuid)", "identity.read_public_dig_input(uuid)", "identity.read_public_answer_updates(uuid)", "identity.read_public_reports_unwritten(integer)",
     "identity.read_public_checks_passed(integer)", "identity.read_public_page_owed(integer)", "identity.read_public_reports_owed(integer)", "identity.read_free_debate_owner(uuid)",
     "identity.delete_public_flag_words_due()", "identity.read_public_review_purge_due(integer)", "identity.public_review_purge(uuid,text,uuid,text,integer,jsonb,text)",
+    // 0276: decision 36's purge of the result beside a purged first copy, the marker's alone as 0151's purge is; the API's purge sweep runs it.
+    "identity.purge_public_debate_results(integer)",
     // The sweeps' listers, settlements, wipes and page writers: no owner, any account's rows.
     "identity.settle_web_researched(uuid,uuid,text)", "identity.read_unwritten_path_rewrites(timestamptz,integer)", "identity.read_unreported_closings(integer)",
     "identity.settle_public_contribution(uuid,text,uuid)", "identity.record_public_debate_update(uuid,uuid,text,text,uuid,jsonb)",
