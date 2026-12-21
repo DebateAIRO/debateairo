@@ -404,6 +404,30 @@ describe("Task 8: the final report of a result debate", () => {
     expect(store.records).toHaveLength(1);
     expect(logged.map((entry) => entry.event)).toContain("INVESTIGATION_REPORT_RESULT_NOT_KEPT");
   });
+
+  // Final review, completion round: a copy that stored the report but not its result (it stopped, or the write failed) is made whole by
+  // the next run of the same closing (the report ALREADY stored); a run after that writes nothing more and logs nothing.
+  it("a run again after the result was not kept keeps it then, once; the report stays the first copy's", async () => {
+    const store = memoryReports();
+    const failing = { ...settingsOver({ store, vendors: team(), result: earlierResult() }),
+      recordReportResult: async () => { throw new Error("test: the copy stops before the part"); } };
+    expect(await closeInvestigation(failing, closingOf())).toBe("RECORDED");
+    expect(store.results.size).toBe(0);
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    let writes = 0;
+    const again = settingsOver({ store, vendors: team(), result: earlierResult(), logged });
+    const counted = { ...again, recordReportResult: async (root: string, reportId: string, result: DebateResult) => {
+      writes += 1;
+      return await again.recordReportResult!(root, reportId, result);
+    } };
+    expect(await closeInvestigation(counted, closingOf())).toBe("ALREADY");
+    expect(store.records).toHaveLength(1);
+    expect([...store.results.entries()]).toEqual([[store.records[0]!.reportId, earlierResult()]]);
+    expect(await closeInvestigation(counted, closingOf())).toBe("ALREADY");
+    expect(writes).toBe(2);
+    expect(store.results.size).toBe(1);
+    expect(logged.map((entry) => entry.event)).not.toContain("INVESTIGATION_REPORT_RESULT_NOT_KEPT");
+  });
 });
 
 describe("Task 8: the owner's report read serves the result each version was written over", () => {

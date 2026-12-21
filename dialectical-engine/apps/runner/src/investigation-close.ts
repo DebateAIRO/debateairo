@@ -379,11 +379,13 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
       outcome: record.outcome, storyOutcome: record.storyOutcome, failureCode: record.failureCode, ladderStep: record.ladderStep,
       spentMicros: record.spentMicros, stored });
     // The result the stored version's answer was told of, kept beside it (a failure costs the version its result line, never the report).
-    if (stored === "RECORDED" && told !== null && record.outcome !== "FAILED" && settings.publicReport === undefined
+    // Final review, completion round: on a run again (ALREADY) too, so a copy that stored the report and stopped before its result is
+    // made whole by the next; the part is written once (its writer answers ALREADY to a second write, which changes nothing).
+    if ((stored === "RECORDED" || stored === "ALREADY") && told !== null && record.outcome !== "FAILED" && settings.publicReport === undefined
       && settings.recordReportResult !== undefined) {
       try {
         const kept = await settings.recordReportResult(closing.rootRunId, record.reportId, told);
-        if (kept !== "RECORDED") log("INVESTIGATION_REPORT_RESULT_NOT_KEPT", { investigationId: closing.investigationId, reportVersion: closing.reportVersion, outcome: kept });
+        if (kept === "RUN_ERASED" || (kept === "ALREADY" && stored === "RECORDED")) log("INVESTIGATION_REPORT_RESULT_NOT_KEPT", { investigationId: closing.investigationId, reportVersion: closing.reportVersion, outcome: kept });
       } catch (error) {
         log("INVESTIGATION_REPORT_RESULT_NOT_KEPT", { investigationId: closing.investigationId, reportVersion: closing.reportVersion, code: codeOf(error) });
       }
