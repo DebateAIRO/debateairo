@@ -22,11 +22,17 @@ export const PathOutcomeSchema = z.object({
   what_changed: z.array(z.string().trim().min(1).max(DIG_MODEL_LIMITS.sentenceMaxChars)).max(PATH_RESULT_LIMITS.whatChangedMax),
   view: PointOfViewVerdictSchema.nullable(),
   trust: TrustWordSchema.nullable(),
-  rests_on: z.array(z.string().min(1).max(160)).max(PATH_RESULT_LIMITS.restsOnMax)
+  rests_on: z.array(z.string().min(1).max(160)).max(PATH_RESULT_LIMITS.restsOnMax),
+  /**
+   * Intent first, part 2, Task 4 (spec 2026-12-21 §7 wording H): in a result debate, what the path settles for the result, one item
+   * to a line, as the writer wrote it (line breaks kept). Absent in every other debate and in every row written before it.
+   */
+  settled: z.string().min(1).max(PATH_RESULT_LIMITS.settledMaxChars).optional()
 }).strict().superRefine((outcome, context) => {
   if (outcome.state === "FAILED") {
-    if (outcome.text !== null || outcome.what_changed.length > 0 || outcome.view !== null || outcome.trust !== null || outcome.rests_on.length > 0) {
-      context.addIssue({ code: "custom", message: "a failed path has no text, no changes, no view, no trust word and no evidence" });
+    if (outcome.text !== null || outcome.what_changed.length > 0 || outcome.view !== null || outcome.trust !== null || outcome.rests_on.length > 0
+      || outcome.settled !== undefined) {
+      context.addIssue({ code: "custom", message: "a failed path has no text, no changes, no view, no trust word, no evidence and nothing settled" });
     }
   } else if (outcome.text === null) {
     context.addIssue({ code: "custom", path: ["text"], message: "a ready path has its text" });

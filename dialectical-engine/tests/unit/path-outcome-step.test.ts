@@ -17,7 +17,10 @@ import {
   type PromptPacket,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type TokenCounter
 } from "@debateai/providers";
-import { PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_WRITER_V2_CONTRACT_ID, writePathOutcome } from "@debateai/story";
+import {
+  PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_RESULT_CHECKER_CONTRACT_ID, PATH_OUTCOME_RESULT_WRITER_CONTRACT_ID,
+  PATH_OUTCOME_WRITER_V2_CONTRACT_ID, writePathOutcome
+} from "@debateai/story";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import {
   pathOutcomeMaterial, pathsFinalSeatsOf, runPathOutcomeFor, runPathOutcomes, type PathOutcomesJob
@@ -692,5 +695,125 @@ describe("the runner's answer so far, with the run's members handed over", () =>
     const todayStore = memoryStore();
     expect(await runPathOutcomeFor(jobOf({ gateway: today.gateway, store: todayStore.store }), "b1")).toEqual(FAILED);
     expect(today.requests.map((request) => request.callSiteKey)).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1"]);
+  });
+});
+
+/* ----------------------------------------------------------------- a result debate (intent first, part 2, Task 4: wording H) */
+
+describe("a result debate: the answer so far also says what the path settles for the result", () => {
+  const SETTLED = "Flour 500 g\nButter 180 g";
+  const SETTLED_OBJECTION = JSON.stringify({ satisfied: false, problem: "It drops the sugar amount the opening gave.", part: "settled" });
+
+  it("the writer and the checker are asked with the result contracts; settled is stored exactly, line breaks kept, and the checker reads it", async () => {
+    const { gateway, requests } = team(() => written({ settled: SETTLED }));
+    const store = memoryStore();
+    const outcome = await runPathOutcomeFor(jobOf({ gateway, store: store.store, result: true }), "b1");
+    expect(requests.map((request) => readPromptFrame(request.packet).contractId))
+      .toEqual([PATH_OUTCOME_RESULT_WRITER_CONTRACT_ID, PATH_OUTCOME_RESULT_CHECKER_CONTRACT_ID]);
+    expect(outcome).toEqual({ state: "READY", text: { line: WRITTEN_TEXT.line, summary: WRITTEN_TEXT.summary, fate: "PARTLY_HELD" },
+      what_changed: [WRITTEN_TEXT.sentence], view: null, trust: "SURE_FOR_CASE", rests_on: ["n1-1", "n1-2"], settled: SETTLED });
+    expect(outcome.settled).toBe(SETTLED);
+    expect(PathOutcomeSchema.parse(outcome)).toEqual(outcome);
+    expect(store.rows.get("b1")).toEqual(outcome);
+    expect(JSON.parse(fieldsOf(requests[1]!.packet).get("answer_so_far")!)).toMatchObject({ settled: SETTLED });
+    // The material is today's, field for field: the wish rides in the question line.
+    const today = team();
+    await runPathOutcomeFor(jobOf({ gateway: today.gateway, store: memoryStore().store }), "b1");
+    expect([...fieldsOf(requests[0]!.packet)]).toEqual([...fieldsOf(today.requests[0]!.packet)]);
+  });
+
+  it("a reply without settled is refused as one without its summary is, and asked again; refused twice, FAILED", async () => {
+    const repaired = team((_request, attempt) => written(attempt === 1 ? {} : { settled: SETTLED }));
+    const outcome = await runPathOutcomeFor(jobOf({ gateway: repaired.gateway, store: memoryStore().store, result: true }), "b1");
+    expect(repaired.sent.filter((one) => one.key === "PATH_OUTCOME:WRITER:1:1")).toHaveLength(2);
+    expect(outcome).toMatchObject({ state: "READY", settled: SETTLED });
+    const read = repaired.requests[0]!.classifyContent!;
+    expect(read(written(), { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+    expect(read(written({ settled: SETTLED, summary: undefined }), { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+    expect(read(written({ settled: "" }), { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+    expect(read(written({ settled: SETTLED }), { finishReason: "stop" })).toMatchObject({ parseStatus: "PARSED" });
+    const never = team(() => written());
+    const store = memoryStore();
+    expect(await runPathOutcomeFor(jobOf({ gateway: never.gateway, store: store.store, result: true }), "b1")).toEqual(FAILED);
+    expect(never.requests.map((request) => request.callSiteKey)).toEqual(["PATH_OUTCOME:WRITER:1:1"]);
+    expect(store.rows.get("b1")).toEqual(FAILED);
+  });
+
+  it("settled is held to the summary's checks: a point's or a page's ref in it is refused", () => {
+    const { gateway, requests } = team(() => written({ settled: SETTLED }));
+    return runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, result: true }), "b1").then(() => {
+      const read = requests[0]!.classifyContent!;
+      for (const settled of ["Flour 500 g, as P1 shows\nButter 180 g", "Flour 500 g (W1)"]) {
+        expect(read(written({ settled }), { finishReason: "stop" }), settled)
+          .toMatchObject({ parseStatus: "SCHEMA_FAILED", parseError: expect.stringContaining(PATH_OUTCOME_REPLY_ISSUES.refInProse) });
+      }
+    });
+  });
+
+  it("the checker may name settled, and the writer's second round gets that problem", async () => {
+    const { gateway, requests } = team((request) => written({ settled: requests.length > 1 ? "Flour 500 g\nButter 180 g\nSugar 150 g" : SETTLED }),
+      () => SETTLED_OBJECTION);
+    const outcome = await runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, result: true }), "b1");
+    expect(requests.map((request) => request.callSiteKey)).toEqual([
+      "PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:2", "PATH_OUTCOME:CHECKER:1:2"]);
+    expect(requests[1]!.classifyContent!(SETTLED_OBJECTION, { finishReason: "stop" })).toMatchObject({ parseStatus: "PARSED" });
+    const second = requests[2]!.packet.messages;
+    expect(second[2]!.content).toContain(JSON.stringify(SETTLED));
+    expect(second[3]!.content).toContain("revision_problems");
+    expect(second[3]!.content).toContain("settled");
+    expect(second[3]!.content).toContain("It drops the sugar amount the opening gave.");
+    expect(outcome).toMatchObject({ state: "READY_WITH_RESERVATION", settled: "Flour 500 g\nButter 180 g\nSugar 150 g" });
+  });
+
+  it("not a result debate: today's contracts; a reply with settled is ignored, never stored nor shown to the checker; the checker may not name it", async () => {
+    for (const result of [undefined, false] as const) {
+      const { gateway, requests } = team(() => written({ settled: SETTLED }));
+      const store = memoryStore();
+      const outcome = await runPathOutcomeFor(jobOf({ gateway, store: store.store, ...(result === undefined ? {} : { result }) }), "b1");
+      expect(requests.map((request) => readPromptFrame(request.packet).contractId)).toEqual([PATH_OUTCOME_WRITER_V2_CONTRACT_ID, PATH_OUTCOME_CHECKER_CONTRACT_ID]);
+      expect(outcome).toEqual({ state: "READY", text: { line: WRITTEN_TEXT.line, summary: WRITTEN_TEXT.summary, fate: "PARTLY_HELD" },
+        what_changed: [WRITTEN_TEXT.sentence], view: null, trust: "SURE_FOR_CASE", rests_on: ["n1-1", "n1-2"] });
+      expect(outcome).not.toHaveProperty("settled");
+      expect(store.rows.get("b1")).not.toHaveProperty("settled");
+      expect(JSON.parse(fieldsOf(requests[1]!.packet).get("answer_so_far")!)).not.toHaveProperty("settled");
+      expect(requests[1]!.classifyContent!(SETTLED_OBJECTION, { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+    }
+  });
+
+  it("the material: the same fields as today's, only the contracts differ; false is today's, byte for byte", () => {
+    const input = { question: QUESTION, path: pathOf(1), readingLevel: null, language: ENGLISH };
+    const today = pathOutcomeMaterial(input);
+    const off = pathOutcomeMaterial({ ...input, result: false });
+    expect(JSON.stringify(off.fields)).toBe(JSON.stringify(today.fields));
+    expect(JSON.stringify(off.contracts)).toBe(JSON.stringify(today.contracts));
+    expect(off.bodyBytes).toBe(today.bodyBytes);
+    const result = pathOutcomeMaterial({ ...input, result: true });
+    expect(JSON.stringify(result.fields)).toBe(JSON.stringify(today.fields));
+    expect([result.contracts.writer.contractId, result.contracts.checker.contractId])
+      .toEqual([PATH_OUTCOME_RESULT_WRITER_CONTRACT_ID, PATH_OUTCOME_RESULT_CHECKER_CONTRACT_ID]);
+    expect(result.bodyBytes).toBeGreaterThan(today.bodyBytes);
+  });
+
+  it("fitPathOutcomeToTokenLine counts the result writer's packet when the debate is a result one", async () => {
+    const counted: string[] = [];
+    const count: TokenCounter = async ({ packet }) => { counted.push(readPromptFrame(packet).contractId); return 50_000; };
+    await fitPathOutcomeToTokenLine({ ...HUGE_INPUT, result: true }, count, () => undefined);
+    await fitPathOutcomeToTokenLine(HUGE_INPUT, count, () => undefined);
+    expect(counted).toEqual([PATH_OUTCOME_RESULT_WRITER_CONTRACT_ID, PATH_OUTCOME_WRITER_V2_CONTRACT_ID]);
+  });
+
+  it("on the largest path, a settled text near its limit keeps every body sent, round 2's included, at or under the line", async () => {
+    const big = { line: long("The second pier helps at rush hour.", 300), fate: "PARTLY_HELD",
+      summary: long("The queues at rush hour are real, but winter ridership falls by half.", 3900),
+      settled: long("Pier length 120 m, two berths, built in eight weeks.\n", 5900),
+      what_changed: [1, 2, 3].map(() => ({ text: long("The arguing showed that winter ridership falls by half in the town.", 950), rests_on: ["P3", "P6"] })),
+      view: VIEW };
+    const problem = JSON.stringify({ satisfied: false, problem: long("The settled list drops the second berth the opening gave.", 3900), part: "settled" });
+    const { gateway, sent } = team(() => JSON.stringify(big), () => problem);
+    const outcome = await runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, paths: [HUGE], readingLevel: "plain", result: true }), "b1");
+    expect(outcome.state).toBe("READY_WITH_RESERVATION");
+    expect(outcome.settled).toBe(big.settled.trim());
+    expect(sent.length).toBe(4);
+    for (const one of sent) expect(pathRewriteBodyBytes(one.packet), one.key).toBeLessThanOrEqual(LINE);
   });
 });
