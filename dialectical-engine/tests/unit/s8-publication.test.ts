@@ -1191,6 +1191,23 @@ describe("S8 publication crypto and projection", () => {
     expect((await harness.application.list(10, 0)).items[0]).toMatchObject({ public_ref: ref, author_pseudonym: "a contributor" });
   });
 
+  it("serves one_company from the published run's own receipt at each read, never in the stored copy; the list's mix follows", async () => {
+    let oneCompany = true;
+    const harness = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
+      readRunOneCompany: async () => oneCompany });
+    const published = await harness.publish(answerWithTree());
+    const ref = published.transition.public_ref;
+    expect(published.stored).not.toHaveProperty("one_company");
+    await expect(harness.application.readPublicDebate(ref)).resolves.toMatchObject({ public_ref: ref, one_company: true });
+    oneCompany = false;
+    expect(await harness.application.readPublicDebate(ref)).not.toHaveProperty("one_company");
+    // A read of the fact that fails says nothing (the page as before), never a page that cannot be read.
+    const failing = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
+      readRunOneCompany: async () => { throw new Error("down"); } });
+    const other = (await failing.publish(answerWithTree())).transition.public_ref;
+    expect(await failing.application.readPublicDebate(other)).not.toHaveProperty("one_company");
+  });
+
   it("serves each listed debate's upvote count from the page it read, and 0 when the page carries none", async () => {
     const harness = publicationHarness();
     const ref = (await harness.publish(answerWithTree())).transition.public_ref;

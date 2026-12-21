@@ -108,6 +108,23 @@ describe("the report by email: the sweep", () => {
     expect(second.completed).toEqual(["SENT"]);
   });
 
+  it("a one-company debate's report: the mail's flag and the file's input say so; every other report's are as before", async () => {
+    const { repository } = repositoryOf();
+    const makePdf = vi.fn(async () => PDF);
+    const { reconciler, channel } = sweepOf({ repository, makePdf, report: { ...REPORT, oneCompany: true } });
+    await reconciler.reconcile();
+    expect(makePdf).toHaveBeenCalledWith(expect.objectContaining({ oneCompany: true }));
+    const { mail } = (channel as MemoryTemplatedMailSender).messages[0]!;
+    expect(mail.params).toMatchObject({ oneCompany: "true" });
+    expect(textOf(mail)).toContain("Only AIs from one company took part in this debate.");
+    const other = repositoryOf();
+    const plain = vi.fn(async () => PDF);
+    const sweep = sweepOf({ repository: other.repository, makePdf: plain });
+    await sweep.reconciler.reconcile();
+    expect(plain.mock.calls[0]![0]).not.toHaveProperty("oneCompany");
+    expect((sweep.channel as MemoryTemplatedMailSender).messages[0]!.mail.params).not.toHaveProperty("oneCompany");
+  });
+
   it("where the PDF cannot be made in the debate's language, the mail carries the link alone and says so in one sentence", async () => {
     const { repository, completed } = repositoryOf();
     const { reconciler, channel } = sweepOf({ repository, makePdf: async () => ({ kind: "UNSUPPORTED" }) });
