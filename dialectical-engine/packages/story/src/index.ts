@@ -203,3 +203,5 @@ export * from "./plain-words.js";
 export * from "./path-final.js";
 // V4 start step, Task 49: each path's answer so far, its writer and checker (drafts, sealed at Task 92).
 export * from "./path-outcome.js";
+// Intent first, part 3a: the result's build, test and repair, and the variants of the answer, its check, the update and the story told of it.
+export * from "./result-prompts.js";

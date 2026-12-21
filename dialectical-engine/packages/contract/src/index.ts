@@ -68,6 +68,9 @@ export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
+// Intent first, part 3a: the result a debate hands the person, when they asked to be given a thing.
+import { DebateResultSchema } from "./result.js";
+export * from "./result.js";
 import { InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, PublicReportVersionSchema } from "./investigation-report.js";
 export * from "./investigation-report.js";
@@ -2286,7 +2289,10 @@ export const PublicDebateSchema = z.object({
   // points the digs left open, then the cards no dig took). The first answer's "what would change it" is never rewritten. Absent: no dig
   // gave back anything yet, and the page reads as before.
   dug_cards: DugCardsSchema.optional(),
-  open_now: OpenNowSchema.optional()
+  open_now: OpenNowSchema.optional(),
+  // Intent first, part 3a (./result.ts): the result the person asked to be given, when the debate built one. Last and optional: every
+  // snapshot published before it parses, and a page without it shows no result.
+  result: DebateResultSchema.optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
@@ -2475,7 +2481,10 @@ export const AnswerSchema = z.object({
   branches: AnswerBranchesSchema.optional(),
   // V4 start step, Task 57a (./run-paths.ts), last: the part a carry-on debate is running once its answer is served (digs, then the
   // report); absent on every R22 answer.
-  carry_on_part: z.enum(CARRY_ON_PARTS).optional()
+  carry_on_part: z.enum(CARRY_ON_PARTS).optional(),
+  // Intent first, part 3a (./result.ts), last: the result the person asked to be given, when the debate built one; absent on every answer
+  // that asked for no thing, and on one whose build failed.
+  result: DebateResultSchema.optional()
 }).strict().superRefine((answer, context) => {
   // W1-6: the server's checked flag stands only on a looked-up point whose locator is one of its own sources.
   for (const node of answer.nodes) {

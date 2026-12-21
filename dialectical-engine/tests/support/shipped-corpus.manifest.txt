@@ -1470,6 +1470,7 @@ packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
 packages/contract/src/question-language.ts
 packages/contract/src/refusal-reason.ts
+packages/contract/src/result.ts
 packages/contract/src/romania-address.ts
 packages/contract/src/run-calls.ts
 packages/contract/src/run-paths.ts
@@ -1988,6 +1989,7 @@ packages/story/src/plain-words.ts
 packages/story/src/public.ts
 packages/story/src/report-graphics.ts
 packages/story/src/repository.ts
+packages/story/src/result-prompts.ts
 packages/story/src/status.ts
 packages/story/src/validate.ts
 packages/story/src/writer.ts

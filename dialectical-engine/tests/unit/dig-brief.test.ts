@@ -5,7 +5,7 @@
 // gets no brief), then the clarifying call's refusals, each answered NONE. Made-up words and ids.
 import { describe, expect, it } from "vitest";
 import {
-  DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
+  DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
 } from "@debateai/story";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { z } from "zod";
@@ -76,7 +76,7 @@ describe("the sealed contract", () => {
     // debate's story v7 and, last, the report's graphics.
     const after = [...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS, DIG_BRIEF_PROMPT_CONTRACT,
       ...PATH_OUTCOME_V2_SEALED_CONTRACTS, ...PATH_REWRITE_V5_SEALED_CONTRACTS, ...PUBLIC_DIG_CHECK_SEALED_CONTRACTS, ...PATH_FINAL_V7_SEALED_CONTRACTS, ...REPORT_GRAPHIC_SEALED_CONTRACTS,
-      ...REPORT_STORY_V4_SEALED_CONTRACTS];
+      ...REPORT_STORY_V4_SEALED_CONTRACTS, ...RESULT_SEALED_CONTRACTS];
     expect(sealed.at(-after.length - 1)).toBe(DIG_BRIEF_V1_PROMPT_CONTRACT);
     expect(sealed.slice(-after.length)).toEqual(after);
     expect(sealed.filter((contract) => contract.contractId === DIG_BRIEF_CONTRACT_ID)).toHaveLength(1);

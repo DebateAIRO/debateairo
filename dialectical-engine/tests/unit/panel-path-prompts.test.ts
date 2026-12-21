@@ -3,7 +3,7 @@
 // shuffled order per scoring model (the same on a replay), the code-made ids (never an author), each entry read on its own, and
 // today's single call as the fallback for exactly the arguments the grouped reply does not score usably. Data is made up.
 import { describe, expect, it } from "vitest";
-import { DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS } from "@debateai/story";
+import { DIG_RESULT_REPORT_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import {
   JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, PANEL_ANSWER_FORM, PANEL_INSTRUCTIONS, PANEL_PATH_ANSWER_FORM, PANEL_PATH_CONTRACT_IDS,
   PANEL_PATH_SEALED_CONTRACTS, PANEL_PATH_INSTRUCTIONS, PANEL_PATH_LENGTH_SENTENCE, PANEL_PATH_LIMITS, PanelPathJudge, WEB_PANEL_EXTRACT_SENTENCE,
@@ -37,7 +37,9 @@ describe("the three drafted contracts", () => {
     // the dig brief v2, then the writers whose form says the rules code holds their reply to, then the one check on a dig of a public debate,
     // then the first debate's story v7, then the report's graphics.
     const after = ["dig.brief.v1", ...[...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS].map((contract) => contract.contractId),
-      "dig.brief.v2", "path.outcome.v2", "path-rewrite.writer.v5", "path-rewrite.climb-writer.v1", "public.dig-check.v1", "story.paths.v7", "report.graphic.v1", "report.story.v4"];
+      "dig.brief.v2", "path.outcome.v2", "path-rewrite.writer.v5", "path-rewrite.climb-writer.v1", "public.dig-check.v1", "story.paths.v7", "report.graphic.v1", "report.story.v4",
+      // Intent first, part 3a: the result's fourteen, last.
+      ...RESULT_SEALED_CONTRACTS.map((contract) => contract.contractId)];
     expect(sealed.slice(-after.length - 3, -after.length)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
     expect(sealed.slice(-after.length)).toEqual(after);
     for (const contract of PANEL_PATH_SEALED_CONTRACTS) {

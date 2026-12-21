@@ -3,6 +3,7 @@ import { PathIdSchema } from "./start-paths.js";
 import { StoryFateSchema } from "./story.js";
 import { TrustWordSchema, WEB_CONTRACT_LIMITS } from "./web.js";
 import { PublicRefusalReasonSchema } from "./refusal-reason.js";
+import { DebateResultSchema } from "./result.js";
 
 /**
  * THE FINAL REPORT OVER AN INVESTIGATION (plan 2026-10-30 task W5-1; design W0-1 with the owner's answers F1-F14, the
@@ -250,7 +251,9 @@ function finishedVersion<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
      */
     answer_not_checked: z.literal(true).optional(),
     /** The graphics the PDF draws (design 2026-12-17), served on the current version only. Absent: none was drawn, or an older server. */
-    graphics: ReportGraphicsSchema.optional()
+    graphics: ReportGraphicsSchema.optional(),
+    /** Intent first, part 3a (./result.ts): the result the report's answer was told of, printed above it. Absent: none, or an older server. */
+    result: DebateResultSchema.optional()
   }).strict();
 }
 
@@ -378,6 +381,8 @@ export const PublicReportVersionSchema = z.object({
    */
   story_not_checked: z.literal(true).optional(),
   /** Migration 0260: the report's answer was served with no check, read beside the copy as `story_not_checked`. */
-  answer_not_checked: z.literal(true).optional()
+  answer_not_checked: z.literal(true).optional(),
+  /** Intent first, part 3a (./result.ts): the result the report's answer was told of. Optional and last: a copy without it shows none. */
+  result: DebateResultSchema.optional()
 }).strict();
 export type PublicReportVersion = z.infer<typeof PublicReportVersionSchema>;
