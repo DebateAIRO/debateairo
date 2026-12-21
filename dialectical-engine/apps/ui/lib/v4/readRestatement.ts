@@ -140,8 +140,8 @@ export function assumedAnswersLeft(reply: AskClarifyResponse | null, goal: V4Goa
 /**
  * Start's lines with the unchanged assumptions after the person's own answers. `room` is how many more answers the ask may carry
  * (the contract's own room for answers always holds); the assumptions past it are left out, the first in the list kept. The lines
- * themselves when there is nothing to add. Intent first (Task 4): no plan caps the answers any more; the room stays for a caller
- * that needs one.
+ * themselves when there is nothing to add. Intent first (Task 4): no plan caps the answers any more. Final review A7: no page caller
+ * passes `room` today (Start sends every assumption the contract's room holds); it is kept because its unit test pins it.
  */
 export function withAssumedAnswers(lines: PurposeLines | undefined, assumed: readonly PurposeAnswer[], room: number = Number.POSITIVE_INFINITY)
   : PurposeLines | undefined {

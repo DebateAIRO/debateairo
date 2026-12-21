@@ -89,7 +89,8 @@ import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
  * CHECKED with no list asked. The lists are posted by `requestLists()` ("Show me the paths"), with the question box as it stands
  * then and every answer sent with it (`box`), frozen into `listsFor`: a later change of the box resets nothing, and the merges
  * read those answers, the ones the lists were written for. The language choice ("Use", "Use my words instead") posts the check
- * again, never the lists. A lists call refused START_PATHS_STALE (its check too old, or with no try) asks the check again
+ * again, never the lists. A lists call refused START_PATHS_STALE (its check signed under another plan, or naming no try: checks have no
+ * lifetime; final review A7) asks the check again
  * silently and the lists once more; a second refusal makes the reading STALE. A kept step 2 whose lists were not asked opens at
  * CHECKED and posts nothing.
  * Intent first (plan 2026-12-21, Task 8; spec §6 part 2): once a list stands, a box or answers that differ from the material it was
@@ -851,17 +852,15 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     endNone(run, reason, noneLineOf(reason));
   }, [endNone]);
 
-  /** The lists stream's events (Task 7: its `check` echoes the posted check, with this call's seats). */
+  /**
+   * The lists stream's events (Task 7: its `check` echoes the posted check, with this call's seats). The language is settled at the
+   * check (Next), so the lists stream sends no language offer and never ends LANGUAGE_CHOICE (final review A7: those branches went).
+   */
   const onEvent = useCallback((run: Run, postNo: number, event: StartListsEvent): void => {
     if (run.controller.signal.aborted || runRef.current !== run || run.posts !== postNo) return;
     if (event.event === "check") {
       commit(run, (current) => ({ ...current, checkRef: event.data.check_ref, progress: { answered: 0, of: event.data.seats },
         language: event.data.language, seats: event.data.seats }));
-    } else if (event.event === "language_offer") {
-      // The choice is made (chooseLanguage, or "Use my words instead"): the offer does not come back.
-      if (readingRef.current?.choiceMade === true) return;
-      clearGiveUp(run);
-      commit(run, (current) => WAITING.has(current.phase) ? { ...current, phase: "LANGUAGE_CHOICE", languageOffer: event.data.offer } : current);
     } else if (event.event === "refused") {
       // Intent first (Task 8): the lists' own check refused the question with its answers (the words passed at Next): back to
       // CHECKED with the refusal, everything on the page kept; "Show me the paths" asks again.
@@ -887,7 +886,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       if (current === null || !WAITING.has(current.phase) || current.merging) return;
       endNone(run, event.data.reason, noneLineOf(event.data.reason));
     } else if (event.event === "end") {
-      if (event.data.reason === "LANGUAGE_CHOICE" || event.data.reason === "REFUSED") return;
+      if (event.data.reason === "REFUSED") return;
       settleEnd(run, event.data.reason === "DRAINING" ? "DRAINING" : "NO_LISTS");
     }
   }, [clearGiveUp, commit, endNone, merge, mergeLate, settleEnd]);
@@ -988,7 +987,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
 
   /**
    * One lists post (Task 7: "Show me the paths"): the line read at Next, its check, and the box material frozen at the press. A
-   * 409 START_PATHS_STALE (the check too old, or with no try) asks the check again silently and posts once more (`again`); nothing
+   * 409 START_PATHS_STALE (the check signed under another plan, or naming no try) asks the check again silently and posts once more (`again`); nothing
    * else is asked again by itself.
    */
   const postLists = useCallback((run: Run, again: boolean): void => {
@@ -1140,7 +1139,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     } else if (event.event === "none") {
       if (!again.merging && again.landed === null) endAgain(run, no, null, noneLineOf(event.data.reason));
     } else if (event.event === "end") {
-      if (event.data.reason === "LANGUAGE_CHOICE" || event.data.reason === "REFUSED") return;
+      if (event.data.reason === "REFUSED") return;
       if (!again.merging && again.landed === null) endAgain(run, no, null);
     }
   }, [commit, endAgain, mergeAgain, mergeLate]);
