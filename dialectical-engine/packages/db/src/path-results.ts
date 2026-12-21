@@ -15,12 +15,18 @@ import { decryptLeasedContentForRun, encryptAttestedContentForRun, prepareLeased
  * ("b1", …), `core.path_gap_round` and `core.path_result` bound to the run id. A run without content encryption keeps no sealed row: the
  * writers refuse with PATH_RESULTS_NOT_SEALED and call nothing. An erased debate answers RUN_ERASED to every write and reads as nothing.
  * What 0160's readers read is not parsed here: callers parse it against the contract. The result is parsed here, against
- * DebateResultSchema: a stored value that does not parse reads as none.
+ * DebateResultSchema: a stored value that does not parse reads as none (`readPathResult`) or as UNPARSED (`readPathResultRow`).
  */
 export const PATH_RESULT_CARRIERS = Object.freeze({ outcome: "core.path_outcome", gapRound: "core.path_gap_round",
   result: "core.path_result" } as const);
 
 export type PathResultWrite = "INSERTED" | "ALREADY_PRESENT" | "REPOINTED" | "RUN_ERASED";
+/**
+ * The debate's result row, told apart three ways: NONE (it keeps none, or it is erased), UNPARSED (a row is there but its opened value
+ * does not parse against DebateResultSchema) and RESULT. `readPathResult` reads the first two the same (null); a caller that must not
+ * build again over a row it cannot read asks this.
+ */
+export type PathResultRow = Readonly<{ kind: "NONE" } | { kind: "UNPARSED" } | { kind: "RESULT"; result: DebateResult }>;
 export type PathRootInForce = Readonly<{ pathId: PathId; rootIndex: number; rootNodeId: string; maker: string; stale: boolean }>;
 
 export interface PathResultsStore {
@@ -35,6 +41,8 @@ export interface PathResultsStore {
   recordPathResult(input: Readonly<{ runId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;
   /** The debate's first result, opened and parsed; null when it keeps none, is erased, or the stored value does not parse. */
   readPathResult(runId: string): Promise<DebateResult | null>;
+  /** The same row, told apart: none, a row that does not parse, or the result (`PathResultRow`). */
+  readPathResultRow(runId: string): Promise<PathResultRow>;
 }
 
 type RootRow = Readonly<{ path_id: PathId; root_index: number; root_node_id: string; maker: string; stale: boolean }>;
@@ -131,14 +139,19 @@ export class PostgresPathResultsRepository implements PathResultsStore {
   }
 
   async readPathResult(runId: string): Promise<DebateResult | null> {
+    const row = await this.readPathResultRow(runId);
+    return row.kind === "RESULT" ? row.result : null;
+  }
+
+  async readPathResultRow(runId: string): Promise<PathResultRow> {
     const row = (await this.pool.query<{ result: ResultRow | null }>("SELECT core.read_path_result($1) AS result", [runId])).rows[0]?.result ?? null;
-    if (row === null) return null;
+    if (row === null) return Object.freeze({ kind: "NONE" as const });
     const leased = await prepareLeasedContentEncryptionForRun(this.pool, runId);
     try {
       const opened = decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.result, runId.toLowerCase(), row.content, null);
       await leased.assertLive();
       const parsed = DebateResultSchema.safeParse(opened);
-      return parsed.success ? parsed.data : null;
+      return parsed.success ? Object.freeze({ kind: "RESULT" as const, result: parsed.data }) : Object.freeze({ kind: "UNPARSED" as const });
     } finally {
       await leased.close();
     }

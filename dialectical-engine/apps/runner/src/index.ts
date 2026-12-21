@@ -227,8 +227,7 @@ import {
 } from "./path-outcomes.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 // Intent first, part 3a: a result debate's result, built once from what the paths settled and stored once.
-import { PATHS_RESULT_SUBJECT, pageLinkReaderOf, runPathsResult } from "./paths-result.js";
-import { unarguedAmountLines } from "./result-amounts.js";
+import { PATHS_RESULT_SUBJECT, PATH_RESULT_UNREADABLE, pageLinkReaderOf, runPathsResult, storeBuiltPathResult } from "./paths-result.js";
 import { purposeLinesHarm, resultBriefOf, type DebateResult } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
@@ -11349,13 +11348,14 @@ export class WalkingSkeletonRunner {
      * record: every call an earlier copy got answered is replayed, so nothing is bought twice. A FAILED a path earns on its own,
      * while the arguing is sound, is stored as before.
      */
-    const pathsOutcomeStore: PathOutcomesJob["store"] & Pick<PathResultsStore, "readPathResult" | "recordPathResult"> = Object.freeze({
+    const pathsOutcomeStore: PathOutcomesJob["store"] & Pick<PathResultsStore, "readPathResult" | "readPathResultRow" | "recordPathResult"> = Object.freeze({
       readPathOutcomes: (runId: string) => settings.pathResults!.readPathOutcomes(runId),
       recordPathOutcome: (input: Parameters<PathOutcomesJob["store"]["recordPathOutcome"]>[0]) => arguingHasFailed()
         ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path's answer so far is stored"))
         : settings.pathResults!.recordPathOutcome(input),
       // Intent first, part 3a: the debate's result, by the same rule: a copy whose arguing failed stores none.
       readPathResult: (runId: string) => settings.pathResults!.readPathResult(runId),
+      readPathResultRow: (runId: string) => settings.pathResults!.readPathResultRow(runId),
       recordPathResult: (input: Parameters<PathResultsStore["recordPathResult"]>[0]) => arguingHasFailed()
         ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no result is stored"))
         : settings.pathResults!.recordPathResult(input)
@@ -12993,8 +12993,13 @@ export class WalkingSkeletonRunner {
         const resultBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
         if (pathsFinalSeats !== null && resultBrief !== null) {
           try {
-            pathsResult = await pathsStops.store.readPathResult(run.runId);
-            if (pathsResult === null) {
+            // A row that is there but does not parse is never built over (each copy would buy the build again): no result, logged.
+            const storedRow = await pathsStops.store.readPathResultRow(run.runId);
+            if (storedRow.kind === "UNPARSED") {
+              throw new TypedDomainError(PATH_RESULT_UNREADABLE, "The debate's stored result does not read as a result: it is not built again");
+            }
+            pathsResult = storedRow.kind === "RESULT" ? storedRow.result : null;
+            if (storedRow.kind === "NONE") {
               const resultBook = await readReplayBook(this.pool, run.runId, PATHS_RESULT_SUBJECT);
               const resultGateway: ProviderGateway = resultBook.pending === 0 && (resultBook.redoCredits ?? 0) === 0 ? pathsGateway
                 : replayingGateway(resultBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
@@ -13053,18 +13058,17 @@ export class WalkingSkeletonRunner {
           }
         }
         // Intent first, part 3a: the end of the result's work. A result this copy built is stored once, through the paths' store (refused
-        // after a stop this copy kept, and when its arguing failed); the first stored stays. Decision 7: the lines whose amounts nobody
-        // argued are listed last, here, on the result as it is stored (so a repair that replaced `pathsResultBuilt` is checked as
-        // repaired); a result read back from its row is never checked again.
+        // after a stop this copy kept, and when its arguing failed); the first stored stays, and is the run's result from here on.
+        // Decision 7: the lines whose amounts nobody argued are listed there, last, on the result as it is stored
+        // (`storeBuiltPathResult`); a result read back from its row is never checked again.
         if (pathsResultBuilt !== null) {
           try {
-            const pathsResultStored: DebateResult = Object.freeze({ ...pathsResultBuilt,
-              unargued_amount_lines: unarguedAmountLines(pathsResultBuilt, pathsResultSources) });
-            const recorded = await pathsStops.store.recordPathResult({ runId: run.runId, result: pathsResultStored });
-            if (recorded !== "RECORDED") pathsLog("PATHS_RESULT_NOT_RECORDED", { runId: run.runId, outcome: recorded });
+            pathsResult = await storeBuiltPathResult({ runId: run.runId, built: pathsResultBuilt, amountSources: pathsResultSources,
+              store: pathsStops.store, log: pathsLog });
           } catch (error) {
             if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
             pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
+            pathsResult = null;
           }
         }
         const written = main?.written.outcome ?? null;

@@ -14,7 +14,7 @@ import { selectDifferentMakerReviewer } from "@debateai/runner";
 import { ROLE_ROTATION_RULE, type RotatedRoles } from "@debateai/scorecard";
 import { LivenessRepository, ServeRepository, verdictDerivationOfPaths } from "@debateai/serve";
 // Part II (Task 54): the paths' answers so far, the main answer, the story, and the run's money.
-import { WEB_CONTRACT_LIMITS, mainAnswerTrustWordOf, trustOfPoint, type PathOutcome, type PurposeLines } from "@debateai/contract";
+import { WEB_CONTRACT_LIMITS, mainAnswerTrustWordOf, trustOfPoint, type DebateResult, type PathOutcome, type PurposeLines } from "@debateai/contract";
 import { CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase, parseCostEnvelopeBasis } from "@debateai/budget";
 import { PREVIEW_PROVIDER_REF_MODELS, type ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
@@ -1243,6 +1243,19 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     expect(await resultCalls(debate.runId)).toEqual([{ call_site_key: "RESULT:BUILD", outcome: "OK" }]);
     expect(await resultRows(debate.runId)).toHaveLength(1);
     expect(await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId)).not.toBeNull();
+  }, 900_000);
+
+  it("a stored row that does not read as a result is never built over: no RESULT: call, the row stays as it was", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-unparsed-row", owner: own(), purposeLines: RESULT_LINES };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const repository = new PostgresPathResultsRepository(database.pool);
+    expect(await repository.recordPathResult({ runId: debate.runId, result: { parts: [] } as unknown as DebateResult })).toBe("RECORDED");
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(resultRequests(gates.requests)).toEqual([]);
+    expect(await resultCalls(debate.runId)).toEqual([]);
+    expect(await resultRows(debate.runId)).toHaveLength(1);
+    expect(await repository.readPathResultRow(debate.runId)).toEqual({ kind: "UNPARSED" });
   }, 900_000);
 
   it("a judgement debate (no answer asks for a result) has no result row and makes no RESULT: call", async () => {

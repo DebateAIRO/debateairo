@@ -2512,7 +2512,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "billing.read_run_funding_basis(uuid)":
       "0092's funding basis of a debate, a refusal: an owner question would read a mismatch as no basis, which the runner's admission admits; ids alone",
     "core.read_path_result(uuid)":
-      "0275's reader of any run id whose content is live, as 0160's gap round reader (in the fifth list): a debate's result as its envelope only, which opens under the run's own key alone, and no request login holds one",
+      "0275's reader of any run id whose content is live, executable by the same runtime role as 0160's gap round reader (in the fifth list): a debate's result as its envelope only, which opens under the run's own key alone",
     "core.run_private_content_is_live(uuid)":
       "0040's one boolean of a run id, which the public report, the copy's trigger, the erasure barriers and run_waiting_v ask of other accounts' debates",
     "evaluator.ledger_entry_is_authenticated_scope(uuid)": "0040's one boolean of a ledger row, which the evaluator worker's ledger trigger asks with no marker and no session",

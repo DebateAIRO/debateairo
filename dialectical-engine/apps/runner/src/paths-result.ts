@@ -2,7 +2,7 @@ import { randomBytes as cryptoRandomBytes } from "node:crypto";
 import { DEBATE_RESULT_LIMITS, DebateResultSchema, DebateResultSourceSchema, WEB_CONTRACT_LIMITS, type DebateResult, type DebateResultSource } from "@debateai/contract";
 import {
   PostgresWebEvidenceRepository, WEB_EVIDENCE_CARRIERS, decryptLeasedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease,
-  type Pool, type WebEvidenceRead
+  type PathResultsStore, type Pool, type WebEvidenceRead
 } from "@debateai/db";
 import { TypedDomainError, cutOnWholeCharacters, replyLanguageCheckFor } from "@debateai/kernel";
 import {
@@ -25,6 +25,7 @@ import { isMonthPausedStop } from "./month-pause.js";
 import type { PathOutcomesJob } from "./path-outcomes.js";
 import { pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewritePoint, type PathRewriteQuestion } from "./path-rewrite-material.js";
 import { pathsDossierInput, type PathsDossierPath } from "./paths-main-answer.js";
+import { unarguedAmountLines } from "./result-amounts.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack } from "./web-packs.js";
 
@@ -59,6 +60,26 @@ import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack } from
 export const PATHS_RESULT_SUBJECT = "paths-result";
 export const PATHS_RESULT_TOO_LARGE = "PATHS_RESULT_TOO_LARGE" as const;
 export const PATHS_RESULT_FAILED = "PATHS_RESULT_FAILED" as const;
+/** A result row is there but does not read as a result: the run has none, and it is not built again (a recorded code). */
+export const PATH_RESULT_UNREADABLE = "PATH_RESULT_UNREADABLE" as const;
+/** Migration 0275's bound on the stored row's sealed value (`content_ciphertext`, at most 262144 bytes as text): the gap round's. */
+const PATH_RESULT_ROW_MAX_BYTES = 262_144;
+/**
+ * The most a result may be as plain JSON and still fit that row once sealed: the envelope writes the sealed bytes in base64 (4 bytes
+ * for every 3), and 1 KiB is kept for the envelope's own members (its version, key id, nonce and tag).
+ */
+export const PATH_RESULT_PLAIN_MAX = Math.floor(PATH_RESULT_ROW_MAX_BYTES * 3 / 4) - 1024;
+
+/**
+ * Whether a result fits its row once stored: measured with every line of its parts listed as unargued (the most the amounts check
+ * can add at the store point), so a result that fits here still fits whatever the check lists. A repair applies the same test
+ * before it replaces a result.
+ */
+export function pathResultFitsRow(result: DebateResult): boolean {
+  const largest = { ...result, unargued_amount_lines: result.parts.flatMap((part) => part.lines) };
+  return Buffer.byteLength(JSON.stringify(largest), "utf8") <= PATH_RESULT_PLAIN_MAX;
+}
+
 /** Points a path keeps at the first cut (disputed first, the dossier's own rule). */
 const RESULT_POINTS_FIRST_CUT = 6;
 
@@ -115,19 +136,23 @@ function keptPoints(points: readonly PathRewritePoint[], cap: number): readonly 
   return points.filter((point) => chosen.has(lower(point.id)));
 }
 
-/** The pages field, the refs it gives (each page numbered from `firstRef`) and the extracts it holds; null when no path kept a pack. */
+/**
+ * The pages field, the refs it gives (each page numbered from `firstRef`) and the extracts it holds; null when no path kept a pack. A
+ * path the dossier gives no A-ref is left out (its pages too): the material never names a path by its internal id.
+ */
 function pagesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks, pathRefOf: ReadonlyMap<string, string>, firstRef: number)
   : Readonly<{ json: string; refs: ReadonlyMap<string, ResultSourceRef>; extracts: readonly string[] }> | null {
-  const kept = paths.flatMap((path): Array<readonly [PathsDossierPath, WebPack]> => {
+  const kept = paths.flatMap((path): Array<readonly [string, WebPack]> => {
     const pack = packs.packOf(path.pathId);
-    return pack === undefined ? [] : [[path, pack] as const];
+    const ref = pathRefOf.get(path.pathId);
+    return pack === undefined || ref === undefined ? [] : [[ref, pack] as const];
   });
   if (kept.length === 0) return null;
   const each = webDigPackBytes(kept.length);
   const refOfPage = new Map<string, string>();
   const refs = new Map<string, ResultSourceRef>();
   const given: string[] = [];
-  const entries = kept.map(([path, pack]) => {
+  const entries = kept.map(([pathRef, pack]) => {
     const shown = webPackShown(pack, each);
     const pageIdOfRank = new Map(pack.pages.map((page) => [page.rank, page.pageId] as const));
     const pages = shown.pages.flatMap((page) => {
@@ -143,7 +168,7 @@ function pagesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks, path
       given.push(...extracts);
       return [{ ref, title: page.title, site: page.site, date: page.date, ...(extracts.length === 0 ? {} : { extracts }) }];
     });
-    return { path: pathRefOf.get(path.pathId) ?? path.pathId, pages };
+    return { path: pathRef, pages };
   });
   return Object.freeze({ json: JSON.stringify(entries), refs, extracts: Object.freeze(given) });
 }
@@ -158,7 +183,8 @@ function pagesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks, path
 function amountSourcesOf(input: Omit<PathsResultInput, "seats" | "gateway" | "pageLinkOf">): readonly string[] {
   const question = input.question;
   const said = (text: string | null | undefined): string[] => (text === null || text === undefined ? [] : [text]);
-  const pages = input.packs === null ? null : pagesOf(input.paths, input.packs, new Map(), 1);
+  const pathRefs = dossierRefsOf(pathsDossierInput({ runId: input.runId, question, paths: input.paths, answerWords: input.answerWords }), []).pathRef;
+  const pages = input.packs === null ? null : pagesOf(input.paths, input.packs, pathRefs, 1);
   return Object.freeze([
     question.line, ...said(question.place), ...said(question.time), ...said(question.purpose), input.brief,
     ...input.paths.flatMap((path) => [
@@ -287,25 +313,62 @@ function resultSourceOf(source: Readonly<{ title: string | null; site: string; l
   return parsed.success ? parsed.data : null;
 }
 
-/** The pages the reply rests on, as the result names them: no repeats, at most twelve; null when no page was given. */
+/**
+ * The pages the reply rests on, as the result names them, at most twelve; null when no page was given. Each page once: a pack's page
+ * by its id; and one page named twice (a pack's page that is also a point's source, with and without its address, or the same
+ * address) by its site and title, the entry that has an address kept, in the place the page was first named.
+ */
 async function buildsOnOf(reply: ResultBuildReply, material: ResultMaterial, pageLinkOf: PathsResultInput["pageLinkOf"])
   : Promise<DebateResult["builds_on"]> {
   if (!material.pages) return null;
   const named: DebateResultSource[] = [];
-  const seen = new Set<string>();
+  const pageIds = new Set<string>();
   for (const ref of new Set(reply.rests_on)) {
-    if (named.length >= DEBATE_RESULT_LIMITS.buildsOnMax) break;
     const source = material.sources.get(ref);
     if (source === undefined) continue;
+    if (source.pageId !== undefined) {
+      if (pageIds.has(source.pageId)) continue;
+      pageIds.add(source.pageId);
+    }
     const link = source.pageId === undefined ? source.link : await pageLinkOf(source.pageId);
     const entry = resultSourceOf({ title: source.title, site: source.site, link });
     if (entry === null) continue;
-    const key = `${entry.site}\u0000${entry.link ?? ""}\u0000${entry.title ?? ""}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const same = named.findIndex((kept) => kept.site === entry.site && kept.title === entry.title
+      && (kept.link === entry.link || kept.link === null || entry.link === null));
+    if (same >= 0) {
+      if (named[same]!.link === null && entry.link !== null) named[same] = entry;
+      continue;
+    }
+    if (named.length >= DEBATE_RESULT_LIMITS.buildsOnMax) break;
     named.push(entry);
   }
   return named;
+}
+
+/** What the result's store needs: its one write and its three-way read. */
+export type PathResultStorePort = Pick<PathResultsStore, "recordPathResult" | "readPathResultRow">;
+
+/**
+ * The end of the result's work: the result this copy built is stored once, and the run's result from here on is returned. The lines
+ * whose amounts nobody argued are listed here, last, on the result as it is stored (decision 7), so a repair that replaced the built
+ * result is checked as repaired. Nothing built: nothing written, no result. A result its row would refuse: not written, no result
+ * (PATHS_RESULT_TOO_LARGE). Another copy stored first (ALREADY): ITS row is the run's result (none when it cannot be read). The debate
+ * erased (RUN_ERASED): no result. A store error is not caught here: the caller's step decides (a stop leaves as it came).
+ */
+export async function storeBuiltPathResult(input: Readonly<{ runId: string; built: DebateResult | null; amountSources: readonly string[];
+  store: PathResultStorePort; log: PathsResultInput["log"] }>): Promise<DebateResult | null> {
+  if (input.built === null) return null;
+  const stored: DebateResult = Object.freeze({ ...input.built, unargued_amount_lines: unarguedAmountLines(input.built, input.amountSources) });
+  if (!pathResultFitsRow(stored)) {
+    input.log(PATHS_RESULT_TOO_LARGE, { runId: input.runId, parts: stored.parts.length });
+    return null;
+  }
+  const recorded = await input.store.recordPathResult({ runId: input.runId, result: stored });
+  if (recorded === "RECORDED") return stored;
+  input.log("PATHS_RESULT_NOT_RECORDED", { runId: input.runId, outcome: recorded });
+  if (recorded === "RUN_ERASED") return null;
+  const row = await input.store.readPathResultRow(input.runId);
+  return row.kind === "RESULT" ? row.result : null;
 }
 
 /** The result the paths settled, built by one call; null when the material fits no cut, the call fails or the reply cannot be used. */
@@ -340,6 +403,11 @@ export async function runPathsResult(input: PathsResultInput): Promise<Readonly<
     });
     if (!parsed.success) {
       log(PATHS_RESULT_FAILED, { reason: "RESULT_INVALID" });
+      return null;
+    }
+    // A result its row would refuse once sealed is never handed on: no result, as when the material is too large.
+    if (!pathResultFitsRow(parsed.data)) {
+      log(PATHS_RESULT_TOO_LARGE, { parts: parsed.data.parts.length });
       return null;
     }
     log("PATHS_RESULT_BUILT", { parts: parsed.data.parts.length, pages: material.pages, cut: material.cut,

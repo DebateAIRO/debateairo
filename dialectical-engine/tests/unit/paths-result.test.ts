@@ -5,8 +5,10 @@
 // The recorded packet holds no extract text. Code reads the reply before anyone sees it; a reply that fails is sent back with the
 // report's follow-up sentence. No result on a refusal or when the material fits no cut. `builds_on`: null without pages, else the pages
 // the reply rests on. Its money is the debate's attempts (BODY), never walled; its steps are the answer's. Data made up.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DebateResultSchema, type DebateResult, type PathOutcome } from "@debateai/contract";
+import { DEBATE_RESULT_LIMITS, DebateResultSchema, type DebateResult, type PathOutcome } from "@debateai/contract";
+import type { PathResultRow } from "@debateai/db";
 import { TypedDomainError, lengthCallStepOf, questionLanguageOf, type PathId } from "@debateai/kernel";
 import {
   PREVIEW_V2_FINAL_SEATS, ProviderContentUnacceptedError, previewThinkingStepOf, readPromptFrame, type PromptPacket, type ProviderCallRequest,
@@ -22,7 +24,8 @@ import { holdRunPassages, passageRecordedPacket, releaseRunPassages } from "../.
 import type { PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import { pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import {
-  PATHS_RESULT_SUBJECT, PATHS_RESULT_TOO_LARGE, pathsResultMaterial, runPathsResult, type PathsResultInput
+  PATHS_RESULT_SUBJECT, PATHS_RESULT_TOO_LARGE, PATH_RESULT_PLAIN_MAX, pathResultFitsRow, pathsResultMaterial, runPathsResult, storeBuiltPathResult,
+  type PathResultStorePort, type PathsResultInput
 } from "../../apps/runner/src/paths-result.js";
 import { debateWebPacks, type WebPack } from "../../apps/runner/src/web-packs.js";
 
@@ -300,3 +303,172 @@ describe("the result's one-line rule (contract)", () => {
   });
 });
 
+
+/* ----------------------------------------------------------------- Task 2 follow-ups (review of Task 2) */
+
+/** The bytes `pathResultFitsRow` measures: the result with every line of its parts listed as unargued. */
+const rowBytesOf = (result: DebateResult): number =>
+  Buffer.byteLength(JSON.stringify({ ...result, unargued_amount_lines: result.parts.flatMap((part) => part.lines) }), "utf8");
+const lineOf = (at: number, length: number): string => `${String(at)}. ${"Knead the dough and let it rest. ".repeat(13)}`.slice(0, length).trimEnd();
+
+/** A result as `runPathsResult` makes it (no testing change, no pages) whose measured bytes are exactly `target`: lines, then one not-argued item. */
+function resultOfBytes(target: number): DebateResult {
+  const lines: string[] = [];
+  const make = (items: string[], item: string): DebateResult => ({
+    parts: Array.from({ length: Math.ceil(items.length / DEBATE_RESULT_LIMITS.linesPerPartMax) }, (_part, at) => ({ heading: null,
+      lines: items.slice(at * DEBATE_RESULT_LIMITS.linesPerPartMax, (at + 1) * DEBATE_RESULT_LIMITS.linesPerPartMax) })),
+    still_argued: [], not_argued: [item], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false });
+  while (rowBytesOf(make([...lines, lineOf(lines.length, DEBATE_RESULT_LIMITS.lineMaxChars)], "x")) <= target - DEBATE_RESULT_LIMITS.listItemMaxChars) {
+    lines.push(lineOf(lines.length, DEBATE_RESULT_LIMITS.lineMaxChars));
+  }
+  for (let length = 1; length <= DEBATE_RESULT_LIMITS.lineMaxChars; length += 1) {
+    const withLine = [...lines, lineOf(lines.length, length)];
+    const room = target - rowBytesOf(make(withLine, "x"));
+    if (room >= 0 && room < DEBATE_RESULT_LIMITS.listItemMaxChars - 1) {
+      const exact = make(withLine, "x".repeat(room + 1));
+      if (rowBytesOf(exact) !== target) throw new Error("test: the size helper missed its target");
+      return exact;
+    }
+  }
+  throw new Error("test: the size helper found no size");
+}
+
+describe("Task 2 follow-up 1: a result too large to store is never used", () => {
+  it("PATH_RESULT_PLAIN_MAX is the row's 262144 bytes as base64 holds them, less 1 KiB for the envelope", () => {
+    expect(PATH_RESULT_PLAIN_MAX).toBe(Math.floor(262_144 * 3 / 4) - 1024);
+  });
+
+  it("measures the result with every part line listed as unargued: exactly at the line fits, one byte over does not", () => {
+    const at = resultOfBytes(PATH_RESULT_PLAIN_MAX);
+    expect(DebateResultSchema.safeParse(at).success).toBe(true);
+    expect(pathResultFitsRow(at)).toBe(true);
+    expect(pathResultFitsRow(resultOfBytes(PATH_RESULT_PLAIN_MAX + 1))).toBe(false);
+  });
+
+  it("a build whose result is just over the line: no result, logged; just under: kept", async () => {
+    const replyOf = (result: DebateResult) => JSON.stringify({ parts: result.parts, still_argued: [], not_argued: result.not_argued, rests_on: [] });
+    const logged: string[] = [];
+    const over = await runPathsResult(inputOf({ gateway: scripted(() => replyOf(resultOfBytes(PATH_RESULT_PLAIN_MAX + 1))).gateway,
+      log: (event) => { logged.push(event); } }));
+    expect(over).toBeNull();
+    expect(logged).toEqual([PATHS_RESULT_TOO_LARGE]);
+    const under = await runPathsResult(inputOf({ gateway: scripted(() => replyOf(resultOfBytes(PATH_RESULT_PLAIN_MAX))).gateway }));
+    expect(under!.result.parts).toEqual(resultOfBytes(PATH_RESULT_PLAIN_MAX).parts);
+  });
+});
+
+/** A fake of the result's store: what it was given, and what it answers. */
+function storeOf(answer: "RECORDED" | "ALREADY" | "RUN_ERASED", row: PathResultRow = { kind: "NONE" }) {
+  const written: DebateResult[] = [];
+  const reads: string[] = [];
+  const store: PathResultStorePort = {
+    recordPathResult: async (input) => { written.push(input.result); return answer; },
+    readPathResultRow: async (runId) => { reads.push(runId); return row; }
+  };
+  return { store, written, reads };
+}
+
+describe("Task 2 follow-ups 1, 2 and 6: the write step (storeBuiltPathResult)", () => {
+  const BUILT: DebateResult = Object.freeze({ parts: [{ heading: null, lines: ["Flour: 500 g"] }], still_argued: [], not_argued: [], testing_changed: null,
+    unargued_amount_lines: [], builds_on: null, harm: false });
+  const THEIRS: DebateResult = Object.freeze({ ...BUILT, parts: [{ heading: null, lines: ["Another copy's result."] }] });
+
+  it("a failed build (nothing built) writes no row and leaves the run with no result", async () => {
+    const team = storeOf("RECORDED");
+    expect(await storeBuiltPathResult({ runId: RUN, built: null, amountSources: [], store: team.store, log: () => undefined })).toBeNull();
+    expect(team.written).toEqual([]);
+    expect(team.reads).toEqual([]);
+  });
+
+  it("a result its row would refuse is not written: no result, PATHS_RESULT_TOO_LARGE", async () => {
+    const team = storeOf("RECORDED");
+    const logged: string[] = [];
+    const stored = await storeBuiltPathResult({ runId: RUN, built: resultOfBytes(PATH_RESULT_PLAIN_MAX + 1), amountSources: [], store: team.store,
+      log: (event) => { logged.push(event); } });
+    expect(stored).toBeNull();
+    expect(team.written).toEqual([]);
+    expect(logged).toEqual([PATHS_RESULT_TOO_LARGE]);
+  });
+
+  it("RECORDED: this copy's result, as stored, is the run's", async () => {
+    const team = storeOf("RECORDED");
+    const stored = await storeBuiltPathResult({ runId: RUN, built: BUILT, amountSources: ["500 g"], store: team.store, log: () => undefined });
+    expect(stored).toEqual(BUILT);
+    expect(team.written).toEqual([BUILT]);
+    expect(team.reads).toEqual([]);
+  });
+
+  it("ALREADY: another copy stored first, and ITS row is the run's result from here on; none when that row cannot be read", async () => {
+    const first = storeOf("ALREADY", { kind: "RESULT", result: THEIRS });
+    const logged: Array<[string, Record<string, unknown>]> = [];
+    expect(await storeBuiltPathResult({ runId: RUN, built: BUILT, amountSources: [], store: first.store,
+      log: (event, detail) => { logged.push([event, detail]); } })).toEqual(THEIRS);
+    expect(first.reads).toEqual([RUN]);
+    expect(logged).toEqual([["PATHS_RESULT_NOT_RECORDED", { runId: RUN, outcome: "ALREADY" }]]);
+    const unreadable = storeOf("ALREADY", { kind: "UNPARSED" });
+    expect(await storeBuiltPathResult({ runId: RUN, built: BUILT, amountSources: [], store: unreadable.store, log: () => undefined })).toBeNull();
+  });
+
+  it("RUN_ERASED: the run has no result, and nothing is read back", async () => {
+    const team = storeOf("RUN_ERASED");
+    expect(await storeBuiltPathResult({ runId: RUN, built: BUILT, amountSources: [], store: team.store, log: () => undefined })).toBeNull();
+    expect(team.reads).toEqual([]);
+  });
+
+  it("the runner adopts what the write step returns, and never builds over a row that does not parse", () => {
+    const index = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
+    expect(index).toContain("pathsResult = await storeBuiltPathResult({");
+    const read = index.slice(index.indexOf("const storedRow = await pathsStops.store.readPathResultRow(run.runId);"));
+    expect(read.slice(0, 600)).toMatch(/if \(storedRow\.kind === "UNPARSED"\) \{\s*throw new TypedDomainError\(PATH_RESULT_UNREADABLE,/u);
+    expect(read.slice(0, 900)).toContain('if (storedRow.kind === "NONE") {');
+  });
+
+  it("the copy's store port passes the three-way read through", async () => {
+    const row: PathResultRow = { kind: "RESULT", result: BUILT };
+    const store = { readPathOutcomes: async () => new Map<PathId, PathOutcome>(), recordPathOutcome: async () => "RECORDED" as const,
+      readPathResultRow: async (_runId: string): Promise<PathResultRow> => row };
+    const stops = pathCopyStops(scripted(() => reply()).gateway, store, () => false);
+    expect(await stops.store.readPathResultRow!(RUN)).toBe(row);
+  });
+});
+
+describe("Task 2 follow-up 4: builds_on names each page once", () => {
+  it("one page named with and without its address is listed once, with the address, where it was first named", async () => {
+    // W1 (path 1's source, with its link) and W2 (path 2's, the same page without one).
+    const built = await runPathsResult(inputOf({ gateway: scripted(() => reply({ rests_on: ["W2", "W1"] })).gateway, packs: debateWebPacks([PACK], [], RUN) }));
+    expect(built!.result.builds_on).toEqual([{ title: "Butter in stages", site: "bakery.example", link: "https://bakery.example/butter" }]);
+  });
+
+  it("a pack's page that is also a point's source is listed once", async () => {
+    const butter: WebPack = Object.freeze({ pathRef: "b2",
+      pages: [Object.freeze({ pageId: "page-2", rank: 1, title: "Butter in stages", site: "bakery.example", date: "2026-11-01", readDepth: "whole" as const })],
+      extracts: [Object.freeze({ label: "S2-1", pageId: "page-2", quote: "Add the butter in four stages." })] });
+    const links = async (pageId: string) => (pageId === "page-2" ? "https://bakery.example/butter" : await pageLinkOf(pageId));
+    // W3 is the bread page (path 1), W4 the butter page (path 2); W2 is path 2's source on the same page, without its link.
+    const built = await runPathsResult(inputOf({ gateway: scripted(() => reply({ rests_on: ["W2", "W4", "W1"] })).gateway,
+      packs: debateWebPacks([PACK, butter], [], RUN), pageLinkOf: links }));
+    expect(built!.result.builds_on).toEqual([{ title: "Butter in stages", site: "bakery.example", link: "https://bakery.example/butter" }]);
+  });
+});
+
+describe("Task 2 follow-up 6: the size cuts", () => {
+  it("material that fits only once the pages go: the last cut, the packet holds no pages, the build names no page", async () => {
+    // A page's extracts that fill the pack's share (about 10 KB), and a brief of about 106 KB: with the pages the packet is over the
+    // line even with no point; without them it fits (the window is about 101 to 111 KB of brief).
+    const big: WebPack = Object.freeze({ ...PACK, extracts: Array.from({ length: 8 }, (_extract, at) => Object.freeze({ label: `S1-${String(at + 1)}`,
+      pageId: "page-1", quote: `A slow rise ${String(at)}. ${"The dough rises slowly overnight. ".repeat(60)}` })) });
+    const brief = "flour and butter ".repeat(6_235);
+    const material = await pathsResultMaterial({ ...inputOf({ gateway: scripted(() => reply()).gateway }), brief, packs: debateWebPacks([big], [], RUN) });
+    expect(material!.cut).toBe(3);
+    expect(material!.pages).toBe(false);
+    expect(material!.fields.map((entry) => entry.name).slice(-2)).toEqual(["wanted", "settled"]);
+    expect(material!.fields.find((entry) => entry.name === "wanted")!.content).toBe(brief);
+    expect(JSON.parse(material!.fields.find((entry) => entry.name === "settled")!.content)).toEqual([{ ref: "A1", settled: B1_SETTLED }]);
+    expect(material!.fields.map((entry) => entry.content).join("\n")).not.toContain("The dough rises slowly overnight.");
+    // With the brief a little shorter the pages are kept (cut 0), so the cut is the brief's doing alone.
+    const kept = await pathsResultMaterial({ ...inputOf({ gateway: scripted(() => reply()).gateway }), brief: "flour and butter ".repeat(5_600),
+      packs: debateWebPacks([big], [], RUN) });
+    expect(kept!.cut).toBe(0);
+    expect(kept!.fields.map((entry) => entry.name)).toContain("pages");
+  });
+});

@@ -11,7 +11,7 @@ import { DEBATE_RESULT_LIMITS, DebateResultSchema, type DebateResult, type PathO
 import type { PathId } from "@debateai/kernel";
 import type { PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import type { PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
-import { pathsResultMaterial } from "../../apps/runner/src/paths-result.js";
+import { pathsResultMaterial, storeBuiltPathResult } from "../../apps/runner/src/paths-result.js";
 import { amountRunsOf, unarguedAmountLines } from "../../apps/runner/src/result-amounts.js";
 import { debateWebPacks, type WebPack } from "../../apps/runner/src/web-packs.js";
 
@@ -143,12 +143,22 @@ describe("ResultMaterial.amountSources: decision 7's sources, built where the bu
 });
 
 describe("the store point: the list is computed last, on the result as it is stored", () => {
-  const index = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
-  it("computes unargued_amount_lines on pathsResultBuilt at the write, never on a result read back", () => {
-    const write = index.slice(index.indexOf("if (pathsResultBuilt !== null) {"));
-    expect(write.slice(0, 1200)).toContain("unarguedAmountLines(pathsResultBuilt, pathsResultSources)");
-    expect(write.slice(0, 1200)).toContain("recordPathResult({ runId: run.runId, result: pathsResultStored })");
-    expect(index.split("unarguedAmountLines(").length - 1).toBe(1);
+  const built: DebateResult = Object.freeze({ parts: [{ heading: null, lines: ["Flour: 500 g", "Butter: 180 g", "Mix well."] }], still_argued: [],
+    not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false });
+
+  it("stores the result with the lines whose amounts nobody argued, and hands that stored result on", async () => {
+    const written: DebateResult[] = [];
+    const store = { recordPathResult: async (input: Readonly<{ runId: string; result: DebateResult }>) => { written.push(input.result); return "RECORDED" as const; },
+      readPathResultRow: async () => ({ kind: "NONE" as const }) };
+    const stored = await storeBuiltPathResult({ runId: RUN, built, amountSources: ["The path settled 500 g of flour."], store, log: () => undefined });
+    expect(written).toEqual([{ ...built, unargued_amount_lines: ["Butter: 180 g"] }]);
+    expect(stored).toEqual(written[0]);
+  });
+
+  it("the runner stores what it built through it, with the build's sources; a result read back is never checked again", () => {
+    const index = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
+    expect(index).toContain("pathsResult = await storeBuiltPathResult({ runId: run.runId, built: pathsResultBuilt, amountSources: pathsResultSources,");
     expect(index).toContain("pathsResultSources = built?.material.amountSources ?? [];");
+    expect(index).not.toContain("unarguedAmountLines(");
   });
 });
