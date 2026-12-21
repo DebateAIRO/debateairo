@@ -7214,17 +7214,17 @@ export class WalkingSkeletonRunner {
     const noOtherCompany = oneCompany || effectiveMakerCount <= 1;
     /**
      * Debate shape (spec §3.3 step 1): the run's shape context — its frozen sizes, its settings and the sealed map
-     * hash — or null. A v1 shaped run left with one maker at claim keeps today's single-position path (null). A path debate (v2) is
-     * argued as paths whatever is left: it never falls back to the single position (one member left is a one-company debate, or a
-     * debate of several companies the pickup stop above set aside, or one that lost its companies later).
+     * hash — or null. A shaped run left with one maker at claim keeps today's single-position path (null). A one-company debate is
+     * argued as paths whatever its members: one member is its whole panel.
      */
     const shapeRun = shapeShape !== null && shapeSettings !== null && settings.debateShape != null
-      && (effectiveMakerCount >= 2 || shapeV2 !== null)
+      && (effectiveMakerCount >= 2 || (oneCompany && shapeV2 !== null))
       ? Object.freeze({ shape: shapeShape, settings: shapeSettings, mapContractHash: settings.debateShape.mapContractHash })
       : null;
     /**
-     * V4 start step, Task 53 (spec 2026-11-03 §4.3): a path debate argued as paths — its v2 sizes, whenever the shape is argued (a path
-     * debate always is). Null on every other run.
+     * V4 start step, Task 53 (spec 2026-11-03 §4.3): a path debate argued as paths — its v2 sizes, when the shape is argued at all (two
+     * makers or more, or a one-company debate; one maker left at claim keeps today's single position, as a v1 shape does). Null on every
+     * other run.
      */
     const pathsShape: DebateShapeV2Input | null = shapeV2 !== null && shapeRun !== null ? shapeV2 : null;
     /**
@@ -8398,13 +8398,12 @@ export class WalkingSkeletonRunner {
     const membersLeftToArgue = (): number => shapeRun !== null ? shapeDistinctMakers(rootSeats, seatSitsOut)
       : rootSeats.filter((_seat, rootIndex) => !rootSitsOut(rootIndex)).length;
     /**
-     * Who is counted, and from how many on the arguing goes on. Today's rule (the sit-out book, more than one member) for every run
-     * but a path debate. A path debate of several companies also counts off the preview and at the claim: left with one company's
-     * members (two models of one company are one, `shapeDistinctMakers`), it stops arguing as when its other members sat out, and
-     * never reaches a review by its own company. A one-company debate argues while one of its members is left.
+     * Who is counted, and from how many on the arguing goes on. Every run without the one-company member: today's rule (the sit-out
+     * book, more than one member; a failed call counts with more than one member). A one-company debate argues while one of its
+     * members is left.
      */
     const fewestToArgue = oneCompany ? 1 : 2;
-    const countsWhoIsLeft = oneCompany || pathsShape !== null || (sitOut !== null && effectiveMakerCount > 1);
+    const countsWhoIsLeft = oneCompany || (sitOut !== null && effectiveMakerCount > 1);
     const tooFewLeftToArgue = (): boolean => {
       if (countsWhoIsLeft && !membersSatOutStop) {
         membersSatOutStop = membersLeftToArgue() < fewestToArgue;
@@ -8419,7 +8418,7 @@ export class WalkingSkeletonRunner {
     let tooFewRank: readonly number[] | null = null;
     const noteTooFew = (rank: readonly number[]): void => { tooFewRank ??= rank; };
     afterFailedCall = () => {
-      if (tooFewRank !== null || !countsWhoIsLeft) return;
+      if (tooFewRank !== null || !(oneCompany || effectiveMakerCount > 1)) return;
       if (membersLeftToArgue() < fewestToArgue) noteTooFew(chainStageScope.getStore()?.rank ?? []);
     };
     /**
@@ -11947,9 +11946,6 @@ export class WalkingSkeletonRunner {
      * merged into the CRITIQUE-UNAVAILABLE record below); null on every other run.
      */
     const panelRevisedDuringRun = runPanelRevisedReason(sitOut, configuredMakers.map((maker) => maker.providerRef));
-    /** The claim's revision of the panel (the members absent at the claim, by ref and code), as the answer's records write it; none: null. */
-    const claimPanelRevisedReason = absentAtClaim.length === 0 ? null
-      : `CLAIM_PANEL_REVISED:${absentAtClaim.map(({ member, failureCode }) => `${member.provider_ref}=${failureCode}`).join(",")}`;
     /**
      * A10's PointInvestigationRecord is nested (`investigator`, `standings`); this is the one mapping. A row that never
      * reached a reply (UNAVAILABLE, a money stop included) names the planned member's model id, as B5 does for a failed
@@ -12053,7 +12049,7 @@ export class WalkingSkeletonRunner {
       // Fix (d): the arguing that ended because too few members were left is not money, and says why.
       // A path debate of several companies left with one company's members at the claim (none sat out during the run) names the
       // members the claim found absent, so its points stand on the same footing as when they sat out later.
-      ...(tooFewLeftToArgue() ? { membersSatOut: panelRevisedDuringRun ?? claimPanelRevisedReason } : {}),
+      ...(tooFewLeftToArgue() ? { membersSatOut: panelRevisedDuringRun } : {}),
       // V4 start step, Task 53: a path debate's one served root (one path) is no lost lineage.
       ...(pathsRunPaths === null ? {} : { pathsRun: true })
     });

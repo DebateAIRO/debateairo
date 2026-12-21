@@ -5,13 +5,17 @@
 // composes it on the preview and scripted gates, for one encrypted owner:
 //  1. one member left, and two models of one company left (companies counted): set aside, no AI asked, the waiver and the whole quota;
 //  2. never Continue, on its own release or where the hand-over would move it;
-//  3. a debate with an AI call already on its record is not stopped this way (a company lost later keeps today's rules);
+//  3. a debate with an AI call already on its record is not stopped this way: a debate of several companies that loses its other
+//     companies later ends exactly as before (two models of one company left: a failure of ours, parked once, then FAILED with
+//     today's code and Continue; one member left: today's single-position answer), its recorded reviews and disputes all kept;
 //  4. every member absent: unchanged (RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM).
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { linkPreStartTry, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
+import { WorkItemRepository } from "@debateai/battery";
 import { PostgresDigModelRepository, createPool, migrate, type Pool } from "@debateai/db";
+import { declareHatchetWalkingSkeletonTask } from "@debateai/runner";
 import { continueFailedRun, failedRunContinueStoreOf, readFailedRunMark, type FailedRunContinuePort } from "../../apps/api/src/run-continue.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness, type AdmittedRun } from "../support/preview-debate-harness.js";
 import { admittedPathsRun, composedPathsRunner, type PathsDebateOptions } from "../support/paths-run-harness.js";
@@ -159,32 +163,90 @@ describe("only at the first pickup, and only one company", () => {
   }, 900_000);
 
   /**
-   * A path debate of several companies left with two models of ONE company at a later pickup. Before, off the preview it reached a review
-   * by its own company and failed (DIFFERENT_MAKER_REVIEWER_UNAVAILABLE); on the preview it stopped arguing but served nothing
-   * (NO_SERVABLE_MAKER_POSITION_AFTER_REVIEW: its points stood on the reviewed footing with no review). Now it stops arguing as too few
-   * left, on or off the preview, keeps every review an earlier copy recorded, stands its points on the "members sat out" footing (the
-   * members the claim found absent), and serves an answer. The work item is done.
+   * A path debate of several companies (no receipt member) left with ONE company at a later pickup ends exactly as before this piece:
+   *  · two models of one company: off the preview it reaches a review by its own company (DIFFERENT_MAKER_REVIEWER_UNAVAILABLE); on the
+   *    preview it stops arguing with its points on the reviewed footing and nothing to serve (NO_SERVABLE_MAKER_POSITION_AFTER_REVIEW).
+   *    Either is a failure of ours: parked for its one retry, then FAILED with that code; no waiver; the path list it was charged for
+   *    before Start is kept for its Continue (0165's rule for a path debate built from its menu), so that part of the quota counts;
+   *    the page offers Continue;
+   *  · one member: argued as today's single position (no paths), its answer served DOWNGRADED; the work item DONE.
+   * Every review and dispute an earlier copy recorded is kept. Run through the runner's own task, as Hatchet runs it.
    */
-  for (const [variant, resilience, after] of [["off the preview, lost early", false, 6], ["on the preview, lost early", true, 6],
-    ["off the preview, lost after reviews", false, 60], ["on the preview, lost after reviews", true, 60]] as const) {
-    it(`several companies, left later with two models of one company (${variant}): too few left to argue, an answer served`, async () => {
+  const keptReviews = async (runId: string) => (await rows(`SELECT count(*)::int AS n, count(*) FILTER (WHERE outcome = 'dispute')::int AS disputes
+    FROM ledger.node_review WHERE run_id=$1`, runId))[0]!;
+  async function dispatchedUntilEnded(debate: AdmittedRun, opts: PathsDebateOptions) {
+    const work = new WorkItemRepository(database.pool, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
+    const answers: unknown[] = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { composed } = await composedPathsRunner(harness, debate, opts);
+      let fn: ((dispatch: unknown) => Promise<unknown>) | null = null;
+      declareHatchetWalkingSkeletonTask({
+        client: { task: (definition: { fn: (dispatch: unknown) => Promise<unknown> }) => { fn = definition.fn; return definition as never; } } as never,
+        runner: composed.runner, failures: work, workflowName: "runner:one-company-pickup", engineRetries: 0
+      });
+      answers.push(await fn!({ runId: debate.runId, workItemId: debate.workItemId })
+        .then((ok) => (ok as { kind: string }).kind, (error: { code?: string }) => `FAILED ${String(error.code)}`));
+      const [item] = await rows("SELECT state FROM core.work_item WHERE work_item_id=$1", debate.workItemId);
+      if (item!.state !== "CLAIMED") break;
+      await database.pool.query("UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1", [debate.workItemId]);
+    }
+    const input = { ownerRef: owner!.ownerRef, runId: debate.runId };
+    return {
+      answers,
+      item: (await rows("SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1", debate.workItemId))[0],
+      failures: await rows("SELECT code, outcome FROM core.run_failure WHERE run_id=$1 ORDER BY failure_no", debate.runId),
+      waivers: await rows("SELECT reason FROM ledger.model_spend_waiver WHERE run_id=$1", debate.runId),
+      quota: await readRunQuotaUsed(database.pool, input),
+      mark: await readFailedRunMark(input, { store: failedRunContinueStoreOf(new PostgresDigModelRepository(personal)) }),
+      served: await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", debate.runId),
+      paths: await rows("SELECT path_id FROM core.path_outcome WHERE run_id=$1", debate.runId)
+    };
+  }
+  for (const [variant, resilience, after, code] of [
+    ["off the preview, lost early", false, 6, "DIFFERENT_MAKER_REVIEWER_UNAVAILABLE"],
+    ["on the preview, lost early", true, 6, "NO_SERVABLE_MAKER_POSITION_AFTER_REVIEW"],
+    ["off the preview, lost after reviews", false, 60, "DIFFERENT_MAKER_REVIEWER_UNAVAILABLE"],
+    ["on the preview, lost after reviews", true, 60, "NO_SERVABLE_MAKER_POSITION_AFTER_REVIEW"]] as const) {
+    it(`several companies, left later with two models of one company (${variant}): a failure of ours as before, ${code}, with Continue`, async () => {
       const opts: PathsDebateOptions = { label: `two-of-one-later-${String(after)}-${String(resilience)}`, owner: owner!,
         question: `preview-one-company-pickup-two-of-one-later-${String(after)}-${String(resilience)}`,
         panelRefs: [DS, DS_OLDER, MIMO_REF, "preview:qwen-3-8-flash"], enabledModels: WITH_OLDER_DEEPSEEK, ...(resilience ? { resilience: true } : {}) };
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await chargedBeforeStart(debate.runId);
       await lostAfterSomeCalls(debate, opts, after);
-      const reviewsBefore = (await rows("SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id=$1", debate.runId))[0]!.n as number;
-      if (after > 6) expect(reviewsBefore, "reviews recorded before the loss").toBeGreaterThan(0);
-      const claimed = await claimedOnce(debate, { ...opts, probeScripts: { [MIMO]: GONE, [QWEN]: GONE } });
-      expect(claimed.code).toBeNull();
-      expect(claimed.item).toMatchObject({ state: "DONE", terminal_reason: null });
-      expect(claimed.waivers).toEqual([]);
-      const answers = await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", debate.runId);
-      expect(answers.length).toBeGreaterThan(0);
-      // Nothing an earlier copy recorded is dropped, and no review is asked once only one company is left.
-      expect((await rows("SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id=$1", debate.runId))[0]!.n).toBe(reviewsBefore);
+      const before = await keptReviews(debate.runId);
+      if (after > 6) expect(before.n, "reviews recorded before the loss").toBeGreaterThan(0);
+      const ended = await dispatchedUntilEnded(debate, { ...opts, probeScripts: { [MIMO]: GONE, [QWEN]: GONE } });
+      expect(ended.answers).toEqual(["RETRY_PARKED", `FAILED ${code}`]);
+      expect(ended.item).toEqual({ state: "FAILED", terminal_reason: `RUNNER_EXECUTION_FAILED:${code}` });
+      expect(ended.failures).toEqual([{ code, outcome: "PARKED" }, { code, outcome: "FAILED" }]);
+      // A failure of ours: no waiver of its own; the path list's charge kept for the Continue; Continue offered. Nothing is served.
+      expect(ended.waivers).toEqual([]);
+      expect(ended.quota).toBe("SOME");
+      expect(ended.mark).toBe("CONTINUABLE");
+      expect(ended.served).toEqual([]);
+      // Nothing an earlier copy recorded is dropped: every review and dispute is kept.
+      expect(await keptReviews(debate.runId)).toEqual(before);
     }, 900_000);
   }
+
+  it("several companies, left later with one member: argued as today's single position, its answer served, as before", async () => {
+    const opts: PathsDebateOptions = { label: "one-left-later", owner: owner!, question: "preview-one-company-pickup-one-left-later",
+      panelRefs: [DS, MIMO_REF, "preview:qwen-3-8-flash"] };
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await chargedBeforeStart(debate.runId);
+    await lostAfterSomeCalls(debate, opts, 60);
+    const before = await keptReviews(debate.runId);
+    expect(before.n).toBeGreaterThan(0);
+    const ended = await dispatchedUntilEnded(debate, { ...opts, probeScripts: { [MIMO]: GONE, [QWEN]: GONE } });
+    expect(ended.answers).toEqual(["COMPLETED"]);
+    expect(ended.item).toEqual({ state: "DONE", terminal_reason: null });
+    expect(ended.served).toEqual([{ terminal: "DOWNGRADED" }]);
+    // Not argued as paths: no path outcome is written by this copy (the single position answers).
+    expect(ended.paths).toEqual([]);
+    expect([ended.waivers, ended.failures, ended.mark, ended.quota]).toEqual([[], [], null, "SOME"]);
+    expect(await keptReviews(debate.runId)).toEqual(before);
+  }, 900_000);
 
   it("a classic debate (no paths) left with one company at its first pickup is never stopped this way", async () => {
     const debate = await harness.admittedRun("classic-one-left", { panelRefs: [DS, MIMO_REF], owner: owner!, depth: 1, noRotation: true });
