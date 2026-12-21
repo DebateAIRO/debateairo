@@ -7,8 +7,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  InvestigationReportVersionSchema, InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion
+  DebateResultSchema, InvestigationReportVersionSchema, InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion
 } from "../../packages/contract/src/index.js";
+import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
 import {
   CATALOG, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap, type MapWidth
 } from "./v4-debate-harness.js";
@@ -433,5 +434,146 @@ describe("part 2, round 2", () => {
     }
     const open = (map: V4Map) => [...map.open, ...map.paths.flatMap((path) => path.open)].filter((question) => question.kind === "STILL_ARGUED").length;
     expect(open(buildV4Map({ runId: "r-1", answer: sureAnswer("r-1"), story: null, oneCompany: true }))).toBe(0);
+  });
+});
+
+/*
+ * Intent first × one company (integration step 4, third joining): a one-company debate that asked for a thing still shows its result
+ * ("Your result", the same block as without the fact), and the block keeps every one-company rule above: no "Sure" anywhere on the page,
+ * nothing checked said without "yet", no "Add to researched"; on the owner's map, the report page, the PDF and the public page.
+ */
+describe("a one-company debate that asked for a thing: its result is shown, and the page keeps the one-company rules", () => {
+  const RECIPE = DebateResultSchema.parse(RESULT_SCENES[0].result);
+  const withResult = (answer: ReturnType<typeof seededAnswer>) => ({ ...answer, result: RECIPE }) as typeof answer;
+  /** The result block (V4ResultBlock), one per page. */
+  const block = (node: ParentNode): Element | null => {
+    const all = node.querySelectorAll("section.m4Result");
+    expect(all.length).toBeLessThanOrEqual(1);
+    return all[0] ?? null;
+  };
+
+  it("the map keeps the result when it is capped: the same result with the fact as without it", () => {
+    const runId = crypto.randomUUID();
+    const answer = withResult(sureAnswer(runId));
+    const plain = buildV4Map({ runId, answer, story: null, language: "en" });
+    const capped = buildV4Map({ runId, answer, story: null, language: "en", oneCompany: true });
+    expect(plain.result).not.toBeNull();
+    expect(capped.result).toEqual(plain.result);
+    expect(capped.oneCompany).toBe(true);
+    expect(wordsHeld(capped)).not.toContain("SURE");
+  });
+
+  describe("the owner's map page", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      resetHarness();
+      one.company = false;
+    });
+    afterEach(async () => {
+      await unmountMap();
+      one.company = false;
+      vi.useRealTimers();
+    });
+
+    for (const width of [375, 1600] as const satisfies readonly MapWidth[]) {
+      it(`the result block is drawn as without the fact, and the page says no "Sure" (${width} px)`, async () => {
+        const runId = crypto.randomUUID();
+        harness.answer = withResult(sureAnswer(runId));
+        await mountMap(width, runId, "n-nuclear");
+        // On a phone with a point selected the block folds to its heading (intent first, part 3b, Task 2); open otherwise.
+        const plainBlock = block(page())?.textContent;
+        expect(plainBlock).toContain(width === 375 ? CATALOG["v4.result.heading"] : RECIPE.parts[0]!.heading);
+        await unmountMap();
+        one.company = true;
+        await mountMap(width, runId, "n-nuclear");
+        expect(block(page())?.textContent).toBe(plainBlock);
+        expect(textsOf(page()).filter((text) => SURE_WORD.test(text))).toEqual([]);
+        expect(page().textContent).not.toContain(FOR_CASE);
+        for (const label of [...page().querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label") ?? "")) {
+          expect(label, "a spoken label").not.toMatch(SURE_WORD);
+        }
+      });
+
+      it(`nothing checked: said without "yet" beside the result (${width} px)`, async () => {
+        const runId = crypto.randomUUID();
+        harness.answer = withResult(uncheckedAnswer(runId));
+        one.company = true;
+        await mountMap(width, runId);
+        expect(block(page())).not.toBeNull();
+        const spoken = [...page().querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label") ?? "").join(" | ");
+        expect(`${page().textContent ?? ""} ${spoken}`).not.toContain(NONE_YET);
+        expect(`${page().textContent ?? ""} ${spoken}`).toContain(NONE);
+      });
+    }
+
+    it("no \"Add to researched\" and no hint beside the result", async () => {
+      const runId = crypto.randomUUID();
+      harness.answer = withResult(sureAnswer(runId));
+      one.company = true;
+      await mountMap(1600, runId, "n-nuclear");
+      expect(block(page())).not.toBeNull();
+      expect(page().querySelector(".m4OtherPageAdd")).toBeNull();
+      expect(page().textContent).not.toContain(CATALOG["v4.web.addResearchedHint"]);
+      expect(page().textContent).not.toContain(CATALOG["v4.web.addResearched"]);
+    });
+  });
+
+  const version = InvestigationReportVersionSchema.parse({
+    report_version: 1, closed_at: "2026-11-04T10:00:00.000Z", state: "READY", written_at: "2026-11-04T10:08:00.000Z",
+    answer: { segments: ["A made-up report answer."] }, story: null, sources: [], shortened: false, result: RECIPE,
+    paths: [{ line: "A made-up path.", summary: null, fate: "HELD_UP", level: 0, path_id: "b1", trust: "SURE",
+      points: [{ text: "A made-up SURE point.", trust: "SURE", side: "for", sources: [] }] }]
+  }) as InvestigationReportVersion;
+
+  it("the report page from the run read: the version's result is shown, and no \"Sure\"", async () => {
+    vi.useFakeTimers();
+    resetHarness();
+    const runId = crypto.randomUUID();
+    harness.answer = withResult(sureAnswer(runId));
+    one.reports = InvestigationReportsSchema.parse({ investigation_id: "55555555-5555-4555-8555-5555555555ab", root_run_id: runId, state: "CLOSED", digs: 0,
+      versions: [version], current: 1 }) as InvestigationReports;
+    one.company = true;
+    const { V4ReportClient } = await import("../../apps/ui/components/v4/V4ReportClient.js");
+    const host = document.createElement("div");
+    document.body.append(host);
+    let root: Root | null = createRoot(host);
+    try {
+      await act(async () => root?.render(<V4ReportClient id={runId} locale="en" initialLevel="expert" catalog={CATALOG} newDebateCatalog={{}} />));
+      await settle();
+      expect(block(host)).not.toBeNull();
+      expect(host.textContent).toContain(RECIPE.parts[0]!.heading);
+      expect(textsOf(host).filter((text) => SURE_WORD.test(text))).toEqual([]);
+    } finally {
+      await act(async () => root?.unmount());
+      host.remove();
+      root = null;
+      one.company = false;
+      one.reports = null;
+      vi.useRealTimers();
+    }
+  });
+
+  it("the PDF: the result is printed, and no \"Sure\" word with the fact", async () => {
+    const catalogs = await loadReportCatalogs({ questionTag: "en", interfaceLocale: "en", load: (locale, namespace) => loadNamespace(locale as never, namespace) });
+    const printed = JSON.stringify(buildInvestigationReportPdfModel({ question: "Q?", version: version as never, catalogs, oneCompany: true }));
+    expect(printed).toContain(RECIPE.parts[0]!.heading);
+    expect(printed).not.toMatch(SURE_WORD);
+  });
+
+  it("the public page: the result block is drawn as without the fact, and no \"Sure\"", () => {
+    const body = (oneCompany: boolean): HTMLElement => {
+      const host = document.createElement("div");
+      host.innerHTML = renderToStaticMarkup(
+        <PublicDebateOverview debate={publicReadsDebate({ result: RECIPE, ...(oneCompany ? { one_company: true } : {}) })} catalog={PUBLIC}
+          storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
+      );
+      return host;
+    };
+    const plain = block(body(false));
+    const fact = body(true);
+    expect(plain?.textContent).toContain(RECIPE.parts[0]!.heading);
+    expect(block(fact)?.textContent).toBe(plain!.textContent);
+    expect(textsOf(fact).filter((text) => SURE_WORD.test(text))).toEqual([]);
+    expect(fact.textContent).not.toContain(FOR_CASE);
   });
 });
