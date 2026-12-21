@@ -20,6 +20,7 @@ import {
   MAP_CONTRACT_IDS,
   MAP_LIMITS,
   START_LIST_CONTRACT_ID,
+  START_LIST_RESULT_CONTRACT_ID,
   START_MERGE_CONTRACT_ID,
   START_MERGE_LATE_CONTRACT_ID,
   mapContractNameOf,
@@ -188,7 +189,8 @@ export function openingsDryStartContent(input: Readonly<{ contractId: string; fi
     return openingsDryContent({ contractId: MAP_CONTRACT_IDS.angles, fields: input.fields, serial: 0, slip: false });
   }
   const text = openingsDryTextOf(input.fields);
-  if (input.contractId === START_LIST_CONTRACT_ID) {
+  // Intent first, part 2: a result debate's list writers (start.list.result.v1) answer in today's list form.
+  if (input.contractId === START_LIST_CONTRACT_ID || input.contractId === START_LIST_RESULT_CONTRACT_ID) {
     const question = OPENINGS_DRY_START_QUESTION[text === OPENINGS_DRY_TEXT.ro ? "ro" : "en"];
     const angles = JSON.parse(openingsDryField(input.fields, "angles")) as { angle_id: string; label: string }[];
     return JSON.stringify({ paths: Array.from({ length: Math.max(3, angles.length) }, (_unused, at) => {

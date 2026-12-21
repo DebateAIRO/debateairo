@@ -22,6 +22,9 @@ import {
   askShapesForPanel, askStartShapeOf, normaliseAskForDebateShape, startRunBuiltPaths, startStepWidthsFor, type StartStepGate
 } from "../../apps/api/src/debate-shape-ask.js";
 import { digParentOfAsk, webSitesForAsk } from "../../apps/api/src/engine-ask.js";
+import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
+import { expectedQuestionOf } from "../../apps/api/src/ask-room.js";
+import { startOfAsk } from "../../apps/api/src/start-paths-at-ask.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
@@ -155,6 +158,55 @@ describe("admission mints shape receipt v2", () => {
       null, undefined, "free", MENU_3);
     expect(oneMaker.envelopeBasis.formula_version).toBe("DR-184-v4");
     expect(admittedShapeV2Of(oneMaker.envelopeBasis)).toBeNull();
+  });
+});
+
+/**
+ * Intent first, part 3a, Task 7: an ask whose person asked for a thing (an answer of the final purpose lines carries `result`: the
+ * page's, or the server's own for "Just answer it") is admitted as a result debate, its receipt minted with the result's calls; a dig,
+ * which copies its first debate's lines and never builds a result (the runner's `resultDebateOf`), never is.
+ */
+describe("a result ask is admitted with the result's calls on its receipt", () => {
+  const RECIPE = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
+    result: true as const, brief: "A full panettone recipe" })] });
+  const JUDGEMENT = Object.freeze({ answers: [Object.freeze({ question: "What is it for?", answer: "To decide" })] });
+  const FREE_WIDTHS = Object.freeze({ options: Object.freeze([3]), default: 3 });
+  const startOf = (extra: Partial<AskRequest>) => startOfAsk({ widths: FREE_WIDTHS, plan: "free", registerVersion: 1, ask: { ...ASK, ...extra },
+    handOver: null });
+
+  it("the ask's start marks a result from the final lines; never a dig's, never lines that ask for no thing", () => {
+    expect(startOf({ purpose_lines: RECIPE })!.shape).toEqual({ paths: 3, pathsSource: "RUN_BUILT", result: true });
+    expect(startOf({ purpose_lines: JUDGEMENT })!.shape).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
+    expect(startOf({})!.shape).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
+    const parent = Object.freeze({ parent_run_id: "3c0a3c1e-5c0e-4c4e-8a38-000000000247", places: ["p:n7"], mode: "quick" }) as unknown as AskRequest["parent"];
+    expect(startOf({ purpose_lines: RECIPE, parent })!.shape).toEqual({ paths: 1, pathsSource: "RUN_BUILT" });
+    const publicParent = { public_ref: "88888888-8888-4888-8888-888888888888", places: ["p:n7"], mode: "quick" } as unknown as AskRequest["public_parent"];
+    expect(startOf({ purpose_lines: RECIPE, public_parent: publicParent })!.shape).toEqual({ paths: 1, pathsSource: "RUN_BUILT" });
+  });
+
+  it("Free, three chosen paths, a result asked: the result formula, no tester, two result sites, the role split unchanged", async () => {
+    const freeAsk = normaliseAskForDebateShape(ASK, POLICY_ON, "free", LENGTH_POLICY);
+    const result = await evaluateAskAdmission(settings({ engine: true }), freeAsk, null, undefined, "free", { ...MENU_3, result: true });
+    expect(result.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result",
+      shape: { plan: "free", paths: 3, path_outcome_sites: 6, result_testers: 0, result_sites: 2 } });
+    const plain = await evaluateAskAdmission(settings({ engine: true }), freeAsk, null, undefined, "free", MENU_3);
+    expect(plain.envelopeBasis.formula_version).toBe("DR-185-shape-v2");
+    expect(expectedCallsByRoleFromBasis(result.envelopeBasis)).toEqual(expectedCallsByRoleFromBasis(plain.envelopeBasis));
+    expect((result.envelopeBasis.call_sites as { author: number }).author).toBe((plain.envelopeBasis.call_sites as { author: number }).author + 2);
+    expect(askShapesForPanel(POLICY_ON, SHAPED_DEPTH, "plus", 4, { paths: 5, pathsSource: "MENU", result: true }).shapeV2)
+      .toMatchObject({ resultTesters: 2 });
+  });
+
+  it("the price shown before Start plans the result's calls for an ask that asked for one", () => {
+    const settingsClass = { planTier: "premium", depth: 1, shape: { plan: "pro", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
+      paths: 3 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
+    const room = (result: boolean) => expectedQuestionOf({ access: { ownerRef: "o", legacyAskerId: null }, settingsClass,
+      expected: { origin: "START", web: null, pathsSource: "MENU", digLevel: 1, ...(result ? { result: true as const } : {}) } }, 3)!;
+    const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"];
+    const kinds = (result: boolean) => Object.fromEntries(expectedPlanOf({ question: room(result), shapePolicy: POLICY_ON, enginePolicy: ENGINE,
+      panelModels: panel })!.map((call) => [call.kind, call.calls]));
+    expect(kinds(true)).toMatchObject({ "RESULT:BUILD": 1, "RESULT:TEST": 3, "RESULT:REPAIR": 1 });
+    expect(Object.keys(kinds(false)).filter((kind) => kind.startsWith("RESULT"))).toEqual([]);
   });
 });
 

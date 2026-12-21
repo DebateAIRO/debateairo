@@ -393,6 +393,43 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     expect(dispatched).toEqual([NEW_RUN]);
   });
 
+  // Intent first, part 3a, Task 7: the waiting run's lines ask for a thing, so the new receipt prices the result its runner builds;
+  // the lines are read once (the plan's read is the one the new run is given).
+  it("v2 whose lines ask for a thing: the new receipt is a result debate's, the lines read once and kept", async () => {
+    const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
+      result: true as const, brief: "A full panettone recipe" })] });
+    const { application, started, recordedLines } = arrangeWaker();
+    parent.lines = recipe;
+    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(parent.reads).toEqual([{ ownerRef: OWNER_REF, runId: OLD_RUN }]);
+    expect(recordedLines).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: recipe }]);
+    expect(isShapeReceiptV2(started[0]!.envelopeBasis)).toBe(true);
+    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result",
+      shape: { plan: "free", paths: 2, paths_source: "MENU", result_testers: 0, result_sites: 2 } });
+  });
+
+  // Part 3a, Task 7, fix round 1: a dig is never a result debate, so a waiting run marked as a dig keeps today's receipt formula even when
+  // its lines ask for a thing; the same run without the mark gets the result formula.
+  it("v2 marked as a dig whose lines ask for a thing: readmitted with today's receipt (no result members); unmarked, the result's", async () => {
+    const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
+      result: true as const, brief: "A full panettone recipe" })] });
+    const asDig = stored({ askContract: { ...stored().askContract, dig_run: true } });
+    const dig = arrangeWaker({ stored: asDig });
+    parent.lines = recipe;
+    await expect(dig.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(isShapeReceiptV2(dig.started[0]!.envelopeBasis)).toBe(true);
+    expect(dig.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", shape: { plan: "free", paths: 2, paths_source: "MENU" } });
+    const digShape = (dig.started[0]!.envelopeBasis as { shape: Readonly<Record<string, unknown>> }).shape;
+    expect(digShape).not.toHaveProperty("result_testers");
+    expect(digShape).not.toHaveProperty("result_sites");
+    vi.restoreAllMocks();
+    const question = arrangeWaker();
+    parent.lines = recipe;
+    await expect(question.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(question.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result",
+      shape: { plan: "free", paths: 2, paths_source: "MENU", result_testers: 0, result_sites: 2 } });
+  });
+
   it("v2 without a set (RUN_BUILT): nothing to copy, the lines are kept", async () => {
     const { application, order, recordedLines, started } = arrangeWaker({ set: null, copy: "NONE" });
     await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });

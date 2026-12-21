@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { AskRequestSchema, type AskRequest } from "@debateai/contract";
+import { AskRequestSchema, purposeLinesAskForResult, type AskRequest, type PurposeLines } from "@debateai/contract";
 import type { RunSettingsClass } from "@debateai/budget";
 import type { StartPathsStore, StoredAsk, StoredStartPathSet } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
@@ -73,7 +73,9 @@ export const READMISSION_PERMANENT_REFUSALS: ReadonlySet<string> = new Set([
 export type ReadmissionPlan =
   | Readonly<{ kind: "READMIT"; ask: AskRequest; shapePlan: DebateShapePlanKey; planId: PlanId | null;
       evaluation: PlannedAskAdmission; settingsClass: RunSettingsClass; holdMicros: number | null; stored: StoredAsk;
-      start: AskStartShape | null; startPaths: StoredStartPathSet | null }>
+      start: AskStartShape | null; startPaths: StoredStartPathSet | null;
+      /** Intent first, part 3a, Task 7: the waiting run's lines when the plan read them (`readPurposeLines`), so they are read once. */
+      purposeLines?: PurposeLines | null }>
   | Readonly<{ kind: "ASK_AGAIN" }>
   | Readonly<{ kind: "NOT_NOW"; code: string }>;
 
@@ -128,6 +130,9 @@ export function keepsEveryStoredChoice(stored: Readonly<Record<string, unknown>>
  * V4 start step, Task 39: `startPaths` is the waiting run's sealed set (null or absent: none); `startWidths` answers the
  * plan's widths when the start step runs for the person under this version (`startStepWidthsFor`; absent: never), and
  * `evaluate` gets the start as its third argument only when there is one.
+ * Intent first, part 3a, Task 7: `readPurposeLines` reads the waiting run's purpose lines (the ones `keepStartForReadmission` copies to
+ * the new run); when they ask for a thing and the run is no dig, the start is marked `result`, so the new receipt prices the result's
+ * calls its runner will make. Read only for a start; absent: never a result.
  */
 export async function planReadmission(input: Readonly<{
   stored: StoredAsk;
@@ -136,6 +141,7 @@ export async function planReadmission(input: Readonly<{
   evaluate: (ask: AskRequest, shapePlan: DebateShapePlanKey, start?: AskStartShape) => Promise<PlannedAskAdmission | AskRefusal>;
   startPaths?: StoredStartPathSet | null;
   startWidths?: (shapePlan: DebateShapePlanKey) => DebateShapeWidths | null;
+  readPurposeLines?: () => Promise<PurposeLines | null>;
 }>): Promise<ReadmissionPlan> {
   const rebuilt = rebuiltAsk(input.stored);
   if (rebuilt === null) return ASK_AGAIN;
@@ -146,8 +152,12 @@ export async function planReadmission(input: Readonly<{
   if (!keepsEveryStoredChoice(input.stored.depthParams, ask.depth_params)) return ASK_AGAIN;
   const startPaths = input.startPaths ?? null;
   const widths = input.startWidths?.(shapePlan) ?? null;
-  const start = startPaths === null ? askStartShapeOf(widths, shapePlan, null) : keptStartOf(startPaths, widths, shapePlan);
-  if (startPaths !== null && start === null) return ASK_AGAIN;
+  const kept = startPaths === null ? askStartShapeOf(widths, shapePlan, null) : keptStartOf(startPaths, widths, shapePlan);
+  if (startPaths !== null && kept === null) return ASK_AGAIN;
+  const readLines = kept !== null && kept.pathsSource !== "DIG_PICKS" && input.stored.askContract.dig_run !== true
+    && input.readPurposeLines !== undefined;
+  const lines = readLines ? await input.readPurposeLines!() : null;
+  const start = kept === null || !purposeLinesAskForResult(lines) ? kept : Object.freeze({ ...kept, result: true as const });
   const evaluation = start === null ? await input.evaluate(ask, shapePlan) : await input.evaluate(ask, shapePlan, start);
   if (evaluation instanceof AskRefusal) {
     return READMISSION_CHOICE_REFUSALS.has(evaluation.code) || READMISSION_PERMANENT_REFUSALS.has(evaluation.code)
@@ -166,6 +176,7 @@ export async function planReadmission(input: Readonly<{
       admittedShapeV2Of(evaluation.envelopeBasis)?.shape.paths),
     holdMicros: evaluation.pickedHoldMicros ?? null,
     stored: input.stored,
+    ...(readLines ? { purposeLines: lines } : {}),
     start,
     startPaths
   });
@@ -176,7 +187,8 @@ export async function planReadmission(input: Readonly<{
  * steering from the re-admitted ask, the critic cap of the new evaluation, and — ruling L-SHAPED-ONLY — the stored
  * question-language lock only when the new evaluation minted a shape receipt. The language is never decided again.
  * V4 start step, Task 39: the carry-on box (`carry_on_to_report`, Task 35's member) only when the waiting run asked and
- * the new evaluation minted receipt v2, as submit writes it (`startAskContractMember`).
+ * the new evaluation minted receipt v2, as submit writes it (`startAskContractMember`). Intent first, part 2: a dig's mark (`dig_run`)
+ * whenever the waiting run had it.
  */
 export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "READMIT" }>): Readonly<Record<string, unknown>> {
   const language = plan.stored.askContract.question_language;
@@ -188,7 +200,9 @@ export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "RE
     steering_annotations: plan.ask.steering_annotations,
     critic_unavailable_cap: plan.evaluation.criticUnavailableCap,
     ...(shaped && language !== undefined ? { question_language: language } : {}),
-    ...(carryOn ? { carry_on_to_report: true } : {})
+    ...(carryOn ? { carry_on_to_report: true } : {}),
+    // Intent first, part 2: a re-admitted dig stays marked a dig (start-paths-at-ask.ts `digAskContractMember`).
+    ...(plan.stored.askContract.dig_run === true ? { dig_run: true } : {})
   });
 }
 
@@ -215,7 +229,9 @@ export async function keepStartForReadmission(input: Readonly<{
     throw startChanged();
   }
   if (input.purposeLines === undefined) return;
-  const lines = await readPurposeLinesOf(input.pool, input.ownerRef, input.fromRunId);
+  // Intent first, part 3a, Task 7: the lines the plan already read (to price a result asked for), else read here.
+  const lines = input.plan.purposeLines !== undefined ? input.plan.purposeLines
+    : await readPurposeLinesOf(input.pool, input.ownerRef, input.fromRunId);
   if (lines !== null) await recordPurposeLinesAtAsk({ ownerRef: input.ownerRef, runId: input.toRunId, lines }, input.purposeLines);
 }
 

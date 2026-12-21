@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AnswerLengthSchema, DepthModeSchema, ScrutinySchema, START_PATHS_SOURCES, type StartPathsSource } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  DEBATE_SHAPE_PLAN_KEYS, notNormalised, scrutinyBudgetOf, type DebateShapePlanKey, type DebateShapePolicy
+  DEBATE_SHAPE_PLAN_KEYS, notNormalised, resultTestersOf, scrutinyBudgetOf, type DebateShapePlanKey, type DebateShapePolicy
 } from "./debate-shape-policy.js";
 import { PATH_REWRITE_POLICY } from "./story-policy.js";
 import type { AnswerLength, DepthMode, Scrutiny } from "@debateai/contract";
@@ -17,6 +17,15 @@ import type { AnswerLength, DepthMode, Scrutiny } from "@debateai/contract";
  * receipt (`version: 2`), so an older runner never claims a v2 run.
  */
 export const DEBATE_SHAPE_V2_FORMULA_VERSION = "DR-185-shape-v2" as const;
+/**
+ * Intent first, part 3a, Task 7 (plan decision 3, "Money"): a path debate where the person asked for a thing (a recipe) builds it,
+ * one build call, then on a paid plan up to three testers of other companies and their repair, and a repair after the answer's
+ * check. Its receipt is minted under this formula with two more members (`result_testers`, `result_sites`); every other debate
+ * keeps DEBATE_SHAPE_V2_FORMULA_VERSION and its bytes.
+ */
+export const DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION = "DR-185-shape-v2-result" as const;
+/** The most testers a result has, whatever a row says. */
+const RESULT_TESTERS_MAX = 3;
 
 export type DebateShapeV2Input = Readonly<{
   plan: DebateShapePlanKey;
@@ -40,6 +49,12 @@ export type DebateShapeV2Input = Readonly<{
   answerWords: number;
   writerBound: number;
   mapMergeBound: number;
+  /**
+   * Intent first, part 3a, Task 7: present only on a result debate (an ask whose person asked for a thing, never a dig): how many
+   * AIs of other companies test the result (0..3; 0 on Free). Absent on every other debate, whose receipt keeps today's bytes.
+   * The runner reads the count from here (`debateShapeV2OfReceipt`), never from the plan again.
+   */
+  readonly resultTesters?: number;
 }>;
 
 export type DebateShapeV2SiteCounts = Readonly<{
@@ -50,6 +65,8 @@ export type DebateShapeV2SiteCounts = Readonly<{
   scrutinyNodes: number;
   nodes: number;
   pathOutcomeSites: number;
+  /** Intent first, part 3a, Task 7: the result's calls (0 without one): its build, each tester, their repair, the check's repair. */
+  resultSites: number;
 }>;
 
 /**
@@ -69,8 +86,20 @@ export function debateShapeSiteCountsV2(shape: DebateShapeV2Input, depth: number
   return Object.freeze({
     mapSites, positionNodes, pointNodes, deeperNodes, scrutinyNodes,
     nodes: positionNodes + pointNodes + deeperNodes + scrutinyNodes,
-    pathOutcomeSites: shape.paths * 2 * outcomeRounds
+    pathOutcomeSites: shape.paths * 2 * outcomeRounds,
+    resultSites: resultSitesOf(shape.resultTesters)
   });
+}
+
+/** A result's sites for `testers` (absent: no result): the build, each tester, their one repair when there are any, the check's repair. */
+function resultSitesOf(testers: number | undefined): number {
+  return testers === undefined ? 0 : 1 + testers + (testers > 0 ? 1 : 0) + 1;
+}
+
+/** The formula a v2 receipt of `shape` is minted under: the result formula for a result debate, today's otherwise. */
+export function debateShapeV2FormulaOf(shape: Pick<DebateShapeV2Input, "resultTesters">): typeof DEBATE_SHAPE_V2_FORMULA_VERSION
+  | typeof DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION {
+  return shape.resultTesters === undefined ? DEBATE_SHAPE_V2_FORMULA_VERSION : DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION;
 }
 
 /** Admission's v2 shape must fit the panel it was resolved for and its own rules; paths are not bounded by the panel. */
@@ -93,6 +122,7 @@ export function assertDebateShapeV2Input(shape: DebateShapeV2Input, panelSize: n
     || noScrutiny !== (shape.scrutinyPointsPerDebate === 0) || noScrutiny !== (shape.scrutiny === "standard")) refuse("scrutiny budget");
   if (!whole(shape.answerWords, 1) || !whole(shape.writerBound, 1)) refuse("answer length");
   if (!whole(shape.mapMergeBound, 1)) refuse("map step bounds");
+  if (shape.resultTesters !== undefined && !whole(shape.resultTesters, 0, Math.min(RESULT_TESTERS_MAX, panelSize - 1))) refuse("result testers");
   if (!DepthModeSchema.safeParse(shape.depthMode).success || !ScrutinySchema.safeParse(shape.scrutiny).success
     || !AnswerLengthSchema.safeParse(shape.answerLength).success
     || !(DEBATE_SHAPE_PLAN_KEYS as readonly string[]).includes(shape.plan)) refuse("settings");
@@ -128,8 +158,17 @@ export const debateShapeReceiptV2Schema = z.object({
   nodes: z.number().int().min(1),
   path_outcome_sites: z.number().int().min(2),
   backup_sequences: z.literal(0),
-  map_merge_bound: z.number().int().positive()
-}).strict();
+  map_merge_bound: z.number().int().positive(),
+  // Intent first, part 3a, Task 7: a result debate's two members, LAST and only on its receipt (both or neither; the basis's
+  // formula names which: `isShapeReceiptV2`, `parseCostEnvelopeBasis`).
+  result_testers: z.number().int().min(0).max(RESULT_TESTERS_MAX).optional(),
+  result_sites: z.number().int().min(2).optional()
+}).strict().superRefine((receipt, ctx) => {
+  if ((receipt.result_testers === undefined) !== (receipt.result_sites === undefined)) {
+    ctx.addIssue({ code: "custom", path: [receipt.result_testers === undefined ? "result_testers" : "result_sites"],
+      message: "a result debate's receipt carries both result_testers and result_sites, any other neither" });
+  }
+});
 export type DebateShapeReceiptV2 = z.infer<typeof debateShapeReceiptV2Schema>;
 
 /** The receipt member, parsed with its own schema before it is handed back: one the parser would refuse is never minted. */
@@ -158,7 +197,8 @@ export function debateShapeReceiptV2(shape: DebateShapeV2Input, counts: DebateSh
     nodes: counts.nodes,
     path_outcome_sites: counts.pathOutcomeSites,
     backup_sequences: backupSequences,
-    map_merge_bound: shape.mapMergeBound
+    map_merge_bound: shape.mapMergeBound,
+    ...(shape.resultTesters === undefined ? {} : { result_testers: shape.resultTesters, result_sites: counts.resultSites })
   });
   const parsed = debateShapeReceiptV2Schema.safeParse(receipt);
   if (!parsed.success) {
@@ -189,22 +229,31 @@ export function debateShapeV2OfReceipt(receipt: DebateShapeReceiptV2): DebateSha
     scrutinyWeakBelow: receipt.scrutiny_weak_below,
     answerWords: receipt.answer_words,
     writerBound: receipt.writer_bound,
-    mapMergeBound: receipt.map_merge_bound
+    mapMergeBound: receipt.map_merge_bound,
+    ...(receipt.result_testers === undefined ? {} : { resultTesters: receipt.result_testers })
   });
 }
 
-/** Whether a structural basis is a v2 shape receipt: its formula and a `shape` member its own schema accepts. */
+/**
+ * Whether a structural basis is a v2 shape receipt: a `shape` member its own schema accepts, under its formula (Task 7: the result
+ * formula with the result's two members, today's formula without them).
+ */
 export function isShapeReceiptV2(basis: Readonly<Record<string, unknown>>): boolean {
-  return basis.formula_version === DEBATE_SHAPE_V2_FORMULA_VERSION && debateShapeReceiptV2Schema.safeParse(basis.shape).success;
+  const parsed = debateShapeReceiptV2Schema.safeParse(basis.shape);
+  return parsed.success && basis.formula_version === debateShapeV2FormulaOf({
+    ...(parsed.data.result_testers === undefined ? {} : { resultTesters: parsed.data.result_testers }) });
 }
 
 /**
  * The sizes of one path debate for `makers` distinct makers: graders <= makers - 1, the close-call extras only from
  * makers not already grading; the list writers (RUN_BUILT only) are the plan's, never capped by the makers; no gap
  * round on Free or for a dig. The settings must already be normalised for `plan`.
+ * Intent first, part 3a, Task 7: `ask.result` true (the ask's final purpose lines ask for a thing, and it is no dig) adds the
+ * result's testers, the plan's (`resultTestersOf`) capped by the makers other than the writer's; absent or false adds nothing.
  */
 export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShapePlanKey,
-  ask: Readonly<{ depthMode: DepthMode; scrutiny: Scrutiny; answerLength: AnswerLength; paths: number; pathsSource: StartPathsSource }>,
+  ask: Readonly<{ depthMode: DepthMode; scrutiny: Scrutiny; answerLength: AnswerLength; paths: number; pathsSource: StartPathsSource;
+    result?: boolean }>,
   makers: number): DebateShapeV2Input {
   if (!Number.isSafeInteger(makers) || makers < 2) throw new TypeError("DEBATE_SHAPE_MAKERS_INVALID");
   if (!Number.isSafeInteger(ask.paths) || ask.paths < 1 || ask.paths > 8) throw new TypeError("DEBATE_SHAPE_PATHS_INVALID");
@@ -232,6 +281,7 @@ export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShap
     scrutinyWeakBelow: rules.scrutiny.scrutinyWeakBelow,
     answerWords: length.words,
     writerBound: length.writerBound,
-    mapMergeBound: policy.mapStepBounds.merge
+    mapMergeBound: policy.mapStepBounds.merge,
+    ...(ask.result === true ? { resultTesters: Math.min(resultTestersOf(policy, plan), makers - 1) } : {})
   });
 }

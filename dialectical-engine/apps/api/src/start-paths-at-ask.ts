@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  DIG_BRIEF_LIMITS, START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_PATHS_TOO_MANY, START_STEP_LIMITS, pathIdOf, purposeLinesUnsaid,
+  DIG_BRIEF_LIMITS, START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_PATHS_TOO_MANY, START_STEP_LIMITS, pathIdOf, purposeLinesAskForResult, purposeLinesUnsaid,
   type AskRequest, type DigBriefCandidatePath, type DigPick, type PurposeLines, type StartMenu, type StartPathAuthor, type StartPathChoice, type StartPathMember,
   type StartPaths
 } from "@debateai/contract";
@@ -595,6 +595,10 @@ export function freeNoticeMissing(input: Readonly<{ ask: AskRequest; signedIn: b
  * sealed as handed over (its width kept), unless the active version allows fewer than were chosen (`startPathsFit`):
  * NARROWED, and the page asks to combine or remove down to its widest. Under the same version nothing changes. A dig
  * never carries on to the report (Task 56), whatever a client sends, so the verified set's flag follows the ask's own rule.
+ * Intent first, part 3a, Task 7: the shape is marked `result` when the ask's purpose lines ask for a thing (`purposeLinesAskForResult`)
+ * and it is no dig. The lines are the ask's FINAL ones (the page's, or the route's own for "Just answer it", made before submit), the
+ * ones the run is stored with; a dig copies its first debate's lines but never builds a result (the runner's `resultDebateOf`), so it
+ * is never priced for one.
  */
 export function startOfAsk(input: Readonly<{ widths: DebateShapeWidths | null; plan: DebateShapePlanKey; registerVersion: number;
   ask: AskRequest; handOver: AskStartHandOver | null }>): AskStart | null {
@@ -610,9 +614,11 @@ export function startOfAsk(input: Readonly<{ widths: DebateShapeWidths | null; p
   const carryOnToReport = ask.carry_on_to_report === true && ask.parent === undefined && ask.public_parent === undefined;
   const verified = given === null || given.carryOnToReport === carryOnToReport ? given : Object.freeze({ ...given, carryOnToReport });
   // A dig that names no pick and sends no paths builds one path of its own (DIG_RUN_BUILT), not the default width.
-  const shape = askStartShapeOf(widths, plan, verified, ask.parent !== undefined || ask.public_parent !== undefined);
+  const dig = ask.parent !== undefined || ask.public_parent !== undefined;
+  const shape = askStartShapeOf(widths, plan, verified, dig);
   if (shape === null) throw new TypeError("START_SHAPE_MISSING");
-  return Object.freeze({ shape, verified, purposeLines: ask.purpose_lines ?? null, carryOnToReport,
+  const result = !dig && shape.pathsSource !== "DIG_PICKS" && purposeLinesAskForResult(ask.purpose_lines);
+  return Object.freeze({ shape: result ? Object.freeze({ ...shape, result: true as const }) : shape, verified, purposeLines: ask.purpose_lines ?? null, carryOnToReport,
     parentRunId: ask.parent?.parent_run_id ?? null });
 }
 
@@ -636,6 +642,16 @@ export async function sealStartPathsAtSetup(input: Readonly<{ runId: string; own
   const lines = start.purposeLines
     ?? (start.parentRunId === null ? null : await readPurposeLinesOf(input.pool, ownerRef, start.parentRunId));
   if (lines !== null) await recordPurposeLinesAtAsk({ ownerRef, runId, lines }, input.purposeLines);
+}
+
+/**
+ * Intent first, part 2 (review of Task 5): the run's ask-contract member that marks a dig, `{ dig_run: true }`, on every ask with a
+ * parent or a public parent (as `digParentOfAsk` names a dig), else nothing. The runner reads it from the run's own stored ask
+ * (apps/runner/src/result-debate.ts `digRunOfAskContract`): a dig's start shape does not say it is one (a dig that names no pick
+ * builds its own list, RUN_BUILT), and its lines may be its first debate's copy, so only this keeps a dig on today's wording.
+ */
+export function digAskContractMember(ask: Pick<AskRequest, "parent" | "public_parent">): Readonly<Record<string, unknown>> {
+  return ask.parent !== undefined || ask.public_parent !== undefined ? Object.freeze({ dig_run: true }) : Object.freeze({});
 }
 
 /** The run's ask-contract member for the carry-on box: `{ carry_on_to_report: true }` only on receipt v2, only when asked. */

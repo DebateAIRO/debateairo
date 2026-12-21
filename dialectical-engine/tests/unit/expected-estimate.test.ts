@@ -7,6 +7,7 @@
 import type { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  EXPECTED_PLAN_FAMILIES,
   PostgresCallChargeSource,
   PostgresExpectedRunSampleSource,
   RecentChargesExpectedEstimator,
@@ -277,6 +278,23 @@ describe("plannedCallsOfPathDebate", () => {
     // A dig of picks builds none.
     const picked = Object.fromEntries(plannedCallsOfPathDebate(debate(1, { origin: "DIG" })).map((call) => [call.kind, call.calls]));
     expect(picked["MAP:list"]).toBeUndefined();
+  });
+  // Intent first, part 3a, Task 7: a debate where the person asked for a thing plans the calls that build it.
+  it("a result debate: one build, each tester once and the testers' repair; Free builds only; the check's repair left to the high figure", () => {
+    const callsOf = (testers: number | null) => Object.fromEntries(plannedCallsOfPathDebate({ ...debate(3),
+      ...(testers === null ? {} : { result: { testers } }) }).map((call) => [call.kind, call.calls]));
+    expect(callsOf(3)).toMatchObject({ "RESULT:BUILD": 1, "RESULT:TEST": 3, "RESULT:REPAIR": 1 });
+    expect(callsOf(2)).toMatchObject({ "RESULT:BUILD": 1, "RESULT:TEST": 2, "RESULT:REPAIR": 1 });
+    const free = callsOf(0);
+    expect(free["RESULT:BUILD"]).toBe(1);
+    expect(free["RESULT:TEST"]).toBeUndefined();
+    expect(free["RESULT:REPAIR"]).toBeUndefined();
+    const none = callsOf(null);
+    expect(Object.keys(none).filter((kind) => kind.startsWith("RESULT"))).toEqual([]);
+    // Every other call is the same with or without the result.
+    expect(Object.fromEntries(Object.entries(callsOf(3)).filter(([kind]) => !kind.startsWith("RESULT")))).toEqual(none);
+    expect(EXPECTED_PLAN_FAMILIES["RESULT:REPAIR"]).toEqual({ counted: "RESULT:REPAIR" });
+    expect(() => plannedCallsOfPathDebate({ ...debate(3), result: { testers: 4 } })).toThrow();
   });
 });
 

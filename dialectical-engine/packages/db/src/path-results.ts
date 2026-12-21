@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { PathGapRound, PathId, PathOutcome } from "@debateai/contract";
+import { DebateResultSchema, type DebateResult, type PathGapRound, type PathId, type PathOutcome } from "@debateai/contract";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import { TypedDomainError } from "@debateai/kernel";
 import { decryptLeasedContentForRun, encryptAttestedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease } from "./index.js";
@@ -8,13 +8,17 @@ import { decryptLeasedContentForRun, encryptAttestedContentForRun, prepareLeased
  * A path debate's results per path (migration 0160; V4 start step, spec 2026-11-03 §2.7, §4.3), through 0160's six definers only, on the
  * runner's pool (debateai_runtime): which root argued each chosen path (ids and codes only), each path's answer so far and the debate's gap
  * round, the last two sealed under the debate's own run key inside withRunContentLease and opened through prepareLeasedContentEncryptionForRun.
+ * Intent first, part 3a (migration 0275, through its two definers): the result a debate whose person asked for a thing hands them, the first
+ * one built, once per debate, sealed the same way.
  *
- * Carriers (packages/crypto CONTENT_CARRIERS), each checked by 0160's attestation guard: `core.path_outcome` bound to the path id ("b1", …),
- * `core.path_gap_round` bound to the run id. A run without content encryption keeps no sealed row: the writers refuse with
- * PATH_RESULTS_NOT_SEALED and call nothing. An erased debate answers RUN_ERASED to every write and reads as nothing. What it reads is not
- * parsed here: callers parse it against the contract.
+ * Carriers (packages/crypto CONTENT_CARRIERS), each checked by its table's attestation guard: `core.path_outcome` bound to the path id
+ * ("b1", …), `core.path_gap_round` and `core.path_result` bound to the run id. A run without content encryption keeps no sealed row: the
+ * writers refuse with PATH_RESULTS_NOT_SEALED and call nothing. An erased debate answers RUN_ERASED to every write and reads as nothing.
+ * What 0160's readers read is not parsed here: callers parse it against the contract. The result is parsed here, against
+ * DebateResultSchema: a stored value that does not parse reads as none.
  */
-export const PATH_RESULT_CARRIERS = Object.freeze({ outcome: "core.path_outcome", gapRound: "core.path_gap_round" } as const);
+export const PATH_RESULT_CARRIERS = Object.freeze({ outcome: "core.path_outcome", gapRound: "core.path_gap_round",
+  result: "core.path_result" } as const);
 
 export type PathResultWrite = "INSERTED" | "ALREADY_PRESENT" | "REPOINTED" | "RUN_ERASED";
 export type PathRootInForce = Readonly<{ pathId: PathId; rootIndex: number; rootNodeId: string; maker: string; stale: boolean }>;
@@ -27,11 +31,16 @@ export interface PathResultsStore {
   readPathOutcomes(runId: string): Promise<ReadonlyMap<PathId, PathOutcome>>;
   recordPathGapRound(input: Readonly<{ runId: string; roundCount: number; round: PathGapRound }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;
   readPathGapRound(runId: string): Promise<Readonly<{ roundCount: number; round: PathGapRound }> | null>;
+  /** The debate's first result, once: RECORDED, ALREADY (the first stays) or RUN_ERASED. */
+  recordPathResult(input: Readonly<{ runId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;
+  /** The debate's first result, opened and parsed; null when it keeps none, is erased, or the stored value does not parse. */
+  readPathResult(runId: string): Promise<DebateResult | null>;
 }
 
 type RootRow = Readonly<{ path_id: PathId; root_index: number; root_node_id: string; maker: string; stale: boolean }>;
 type OutcomeRow = Readonly<{ path_id: PathId; state: PathOutcome["state"]; content: CryptoEnvelope }>;
 type GapRoundRow = Readonly<{ round_count: number; content: CryptoEnvelope }>;
+type ResultRow = Readonly<{ content: CryptoEnvelope }>;
 
 const notSealed = (): TypedDomainError =>
   new TypedDomainError("PATH_RESULTS_NOT_SEALED", "A debate without content encryption keeps no path outcome or gap round");
@@ -109,6 +118,27 @@ export class PostgresPathResultsRepository implements PathResultsStore {
       if (!isObject(opened) || !Array.isArray(opened.points)) throw new TypeError("PATH_GAP_ROUND_CONTENT_INVALID");
       await leased.assertLive();
       return Object.freeze({ roundCount: row.round_count, round: opened as PathGapRound });
+    } finally {
+      await leased.close();
+    }
+  }
+
+  async recordPathResult(input: Readonly<{ runId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
+    // 0275's guard binds the envelope to run_id::text, which Postgres renders lower-case (as the gap round's).
+    return this.#sealed(input.runId, PATH_RESULT_CARRIERS.result, input.runId.toLowerCase(), input.result, (content, attestation) =>
+      this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>("SELECT core.record_path_result($1,$2::jsonb,$3) AS outcome",
+        [input.runId, JSON.stringify(content), attestation]));
+  }
+
+  async readPathResult(runId: string): Promise<DebateResult | null> {
+    const row = (await this.pool.query<{ result: ResultRow | null }>("SELECT core.read_path_result($1) AS result", [runId])).rows[0]?.result ?? null;
+    if (row === null) return null;
+    const leased = await prepareLeasedContentEncryptionForRun(this.pool, runId);
+    try {
+      const opened = decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.result, runId.toLowerCase(), row.content, null);
+      await leased.assertLive();
+      const parsed = DebateResultSchema.safeParse(opened);
+      return parsed.success ? parsed.data : null;
     } finally {
       await leased.close();
     }

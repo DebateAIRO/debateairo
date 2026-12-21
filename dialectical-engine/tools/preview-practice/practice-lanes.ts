@@ -73,7 +73,11 @@ import {
 } from "@debateai/map";
 // V4 start step (Task 52): the path steps after Start: the gap round's form (a map step) and each path's answer so far (a family of its own).
 import { pathGapReplySchema } from "@debateai/map";
-import { PATH_OUTCOME_CALL_SITE_PREFIX, PathOutcomeCheckerReplySchema, PathOutcomeReplySchema } from "@debateai/story";
+import {
+  PATH_OUTCOME_CALL_SITE_PREFIX, PathOutcomeCheckerReplySchema, PathOutcomeReplySchema, PathOutcomeResultCheckerReplySchema, PathOutcomeResultReplySchema
+} from "@debateai/story";
+// Intent first, part 3a: the result's build, testers and repairs (a family of their own).
+import { RESULT_CALL_SITE_PREFIX, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema } from "@debateai/story";
 import {
   PREVIEW_PROVIDER_REF_MODELS,
   decodedRepairsOf,
@@ -218,7 +222,9 @@ export type PracticeLaterFamily = "WEB" | "WEB_RESEARCHED" | "STORY_CHARTS" | "S
   // V4 start step (Task 23): the step before Start (START:*), run by the API, not by a debate.
   | "START"
   // V4 start step (Task 52): each path's answer so far (PATH_OUTCOME:<WRITER|CHECKER>:<path>:<round>), its writer and its checker.
-  | "PATH_OUTCOME";
+  | "PATH_OUTCOME"
+  // Intent first, part 3a: the result the person asked for (RESULT:BUILD, RESULT:TEST:<n>, RESULT:REPAIR:<r>).
+  | "RESULT";
 
 /** R2 (INTERFACE §15.4): the engine-2 verdict calls' key prefixes (A2's `pointInvestigationCallSiteKey`, `comparingJudgeCallSiteKey`). */
 const PRACTICE_VERDICT_KEY_PREFIXES = Object.freeze({ investigate: "VERDICT:investigate:", judge: "VERDICT:judge:" } as const);
@@ -235,6 +241,8 @@ export function callFamilyOf(callSiteKey: string): PracticeCallFamily {
   if (callSiteKey.startsWith(START_CALL_SITE_PREFIX)) return "START";
   // V4 start step (Task 52).
   if (callSiteKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "PATH_OUTCOME";
+  // Intent first, part 3a.
+  if (callSiteKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "RESULT";
   if (callSiteKey.startsWith("STORY:STORYTELLER:")) return "STORYTELLER";
   if (callSiteKey.startsWith("STORY:CHECKER:")) return "STORY_CHECKER";
   if (callSiteKey.startsWith("STORY:CHARTS:")) return "STORY_CHARTS";
@@ -283,7 +291,9 @@ const PRACTICE_LATER_FAMILIES: ReadonlySet<PracticeCallFamily> = new Set<Practic
   // V4 start step (Task 23).
   "START",
   // V4 start step (Task 52).
-  "PATH_OUTCOME"]);
+  "PATH_OUTCOME",
+  // Intent first, part 3a.
+  "RESULT"]);
 export function practiceStepOf(callSiteKey: string): PracticeStep {
   const step = lengthCallStepOf(callSiteKey);
   if (step !== null) return step;
@@ -625,8 +635,13 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   if (rewrite !== null) return rewrite[1] === "WRITER" ? z.union([PathRewriteReplySchema, PathRewriteReplyV4Schema])
     : z.union([PathRewriteCheckerReplySchema, PathRewriteCheckerReplyV4Schema]);
   // V4 start step (Task 52): each path's answer so far, its writer's form and its checker's (the refs and the person's words are the call's).
+  // Intent first, part 2: a result debate's writer also says what the path settles, and its checker may name that part; either form is the step's.
   const outcome = /^PATH_OUTCOME:(WRITER|CHECKER):/u.exec(site);
-  if (outcome !== null) return outcome[1] === "WRITER" ? PathOutcomeReplySchema : PathOutcomeCheckerReplySchema;
+  if (outcome !== null) return outcome[1] === "WRITER" ? z.union([PathOutcomeReplySchema, PathOutcomeResultReplySchema])
+    : z.union([PathOutcomeCheckerReplySchema, PathOutcomeResultCheckerReplySchema]);
+  // Intent first, part 3a: the result's build and repairs, and its testers (the refs are the call's).
+  const result = /^RESULT:(BUILD|TEST|REPAIR)(?::|$)/u.exec(site);
+  if (result !== null) return result[1] === "BUILD" ? ResultBuildReplySchema : result[1] === "TEST" ? ResultTestReplySchema : ResultRepairReplySchema;
   const report = /^(?:INVESTIGATION_REPORT|ANSWER_UPDATE|PUBLIC_REPORT):(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):/u.exec(site);
   // The report's graphics (report.graphic.v1): the outer shape; what each graphic says is read by code at the call.
   if (site.startsWith("INVESTIGATION_REPORT:GRAPHIC:")) return ReportGraphicReplySchema;

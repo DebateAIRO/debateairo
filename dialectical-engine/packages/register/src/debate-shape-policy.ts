@@ -65,7 +65,21 @@ export type DebateShapePolicy = Readonly<{
    * never written by the start values, so every row without it keeps its exact bytes and today's (R22's) behaviour.
    */
   readonly startStep?: DebateShapeStartStep;
+  /**
+   * Intent first, part 3a, Task 7 (plan decision 3, "Money"): per plan, how many AIs of other companies test the result a person
+   * asked for (each 0..3). Optional with NO default and never written by the start values, so every stored row keeps its exact
+   * bytes; a row without it reads RESULT_TESTERS_START (`resultTestersOf`).
+   */
+  readonly resultTesters?: Readonly<Record<DebateShapePlanKey, number>>;
 }>;
+
+/** Intent first, part 3a, Task 7: the testers of a result per plan when the row names none (Free has none). */
+export const RESULT_TESTERS_START: Readonly<Record<DebateShapePlanKey, number>> = Object.freeze({ free: 0, plus: 2, pro: 3, max: 3, premium: 3 });
+
+/** The testers of a result on `plan`: the row's own count, else the start value. */
+export function resultTestersOf(policy: DebateShapePolicy, plan: DebateShapePlanKey): number {
+  return policy.resultTesters?.[plan] ?? RESULT_TESTERS_START[plan];
+}
 
 /**
  * The sizes ONE admitted debate runs (spec §3.1, §3.6): the plan's row capped by the makers present, the asked
@@ -152,7 +166,9 @@ const policySchema = z.object({
   // Amendment 2026-10-13: optional with NO default, so a row written without it keeps its exact bytes and reads as on.
   enabled: z.boolean().optional(),
   // V4 start step, Task 11: optional with NO default, as `enabled`.
-  startStep: startStepSchema.optional()
+  startStep: startStepSchema.optional(),
+  // Intent first, part 3a, Task 7: optional with NO default, as `enabled`; each plan named, 0..3 testers.
+  resultTesters: z.object({ free: whole(0, 3), plus: whole(0, 3), pro: whole(0, 3), max: whole(0, 3), premium: whole(0, 3) }).strict().optional()
 }).strict().superRefine((policy, ctx) => {
   const { short, standard, detailed } = policy.answerLength;
   if (!(short.words < standard.words && standard.words < detailed.words)) {

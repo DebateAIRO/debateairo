@@ -438,10 +438,14 @@ export function createAskClarify(deps: Readonly<{
     recordFailures += 1;
     if (RECORD_LATCHING_CODES.has(code) || recordFailures >= RECORD_FAILURES_IN_A_ROW) recordDown = true;
   };
-  /** One call's cost, under the id reserved for it, counted in the person's quota. Never throws: a failed record is one code line, and the breaker. */
-  const charge = async (spendId: string, ownerRef: string, funding: FundingBasis | null, usage: FastCheckUsage): Promise<void> => {
+  /**
+   * One call's cost, under the id reserved for it, counted in the person's quota. Never throws: a failed record is one code line, and the breaker.
+   * `settings`: what the call was sent with, after the version it was asked with (Task 10: its price and model are read there).
+   */
+  const charge = async (spendId: string, ownerRef: string, funding: FundingBasis | null, usage: FastCheckUsage,
+    settings: QuestionLanguageFastCheck): Promise<void> => {
     try {
-      const price = hostedLanguageCheckPrice(ASK_CLARIFY_MODEL_SETTINGS.priceMicrosUsdPerMillionTokens, ASK_CLARIFY_MODEL_SETTINGS.model, usage.inputTokens);
+      const price = hostedLanguageCheckPrice(settings.priceMicrosUsdPerMillionTokens, settings.model, usage.inputTokens);
       await deps.record(Object.freeze({ spendId, ownerRef, providerRef: ASK_CLARIFY_SPEND_REF, chargedOn: costEnvelopeDay(deps.clock()),
         chargeMicros: languageCheckChargeMicros(usage, price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
         grant: funding?.kind === "INTERNAL" ? Object.freeze({ grantId: funding.grantId, grantEventId: funding.grantEventId }) : null }));
@@ -493,7 +497,7 @@ export function createAskClarify(deps: Readonly<{
         }
         throw failure;
       }
-      return transportFor((usage) => charge(spendId, ownerRef, funding, usage), asking.settings)(input);
+      return transportFor((usage) => charge(spendId, ownerRef, funding, usage, asking.settings), asking.settings)(input);
     };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deadlineMs);
@@ -547,6 +551,35 @@ export function createAskClarify(deps: Readonly<{
       return reading;
     }
   });
+}
+
+/**
+ * Intent first (plan 2026-12-21, Task 10): the clarifying call made by the API itself inside a Start, for "Just answer it" (step 1 sends the
+ * question with no answers). The same read as POST /v1/asks/clarify's for a page that shows the outcome question: the port's call with
+ * version 5 (when sealed), its charge reservation on the request's connection, the person's limits and the 10-minute cache. Its caller
+ * has made the route's checks first (crisis, consent, the preview's team, the country, the pool, whose `funding` it passes in `owner`).
+ * Null on any refusal, timeout or failure (the port's NONE), and when the caller's `signal` ends the wait first (the read itself, and
+ * its vendor call, run on to their own deadline). POST /v1/asks passes a signal that never ends: a Start goes on whatever becomes of
+ * the page, so it waits for the answers it is charged for, never past the call's own deadline, and never fails because of it.
+ */
+export async function clarifyForAsk(input: Readonly<{
+  owner: Readonly<{ ownerRef: string; funding: FundingBasis | null }>; questionLine: string; signal: AbortSignal; port: AskClarifyPort
+}>): Promise<AskClarifyResponse | null> {
+  const { owner, questionLine, signal, port } = input;
+  if (signal.aborted) return null;
+  let stop: (() => void) | undefined;
+  const gone = new Promise<null>((resolve) => {
+    stop = () => resolve(null);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    const reply = await Promise.race([port.read(owner.ownerRef, questionLine, owner.funding, null, true), gone]);
+    return reply === null || reply.source === "NONE" ? null : reply;
+  } catch {
+    return null;
+  } finally {
+    if (stop !== undefined) signal.removeEventListener("abort", stop);
+  }
 }
 
 /** How often the API sweeps the clarify reservations no charge took (0171): hourly, so none outlives about two hours (an hour's window, then a pass). */

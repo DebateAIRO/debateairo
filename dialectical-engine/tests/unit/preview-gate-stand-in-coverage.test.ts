@@ -17,7 +17,7 @@ import { buildFramedPrompt, type FramedMaterialField, type PromptContract } from
 import {
   ReportAnswerCheckReplySchema, ReportStoryCheckReplySchema, answerUpdateCallSiteKey, classifyAnswerUpdateContent, classifyPathRewriteCheckerContent, classifyPathRewriteContent,
   classifyReportAnswerContent, classifyReportGraphicContent, classifyReportStoryContent, classifyStoryChartsContent, investigationReportCallSiteKey, pathRewriteCallSiteKey,
-  pathRewriteSuggestCallSiteKey, publicReportCallSiteKey
+  pathRewriteSuggestCallSiteKey, publicReportCallSiteKey, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema, resultReplyIssues
 } from "@debateai/story";
 // V4 start step (Task 52): the path steps after Start, read by their own readers.
 import { PATH_GAP_LIMITS, pathGapCallSiteKey, pathGapSpec } from "@debateai/map";
@@ -188,6 +188,19 @@ const ROWS: readonly Row[] = [
   { kind: "REPORT_STORY", id: "report.story.v1", material: [], accept: (content) => issuesOf(classifyReportStoryContent(content, REPORT_INDEX)) },
   { kind: "REPORT_STORY_CHECK", id: "report.story-check.v1", material: [], accept: (content) => zodIssues(ReportStoryCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "REPORT_GRAPHIC", id: "report.graphic.v1", material: [], accept: (content) => issuesOf(classifyReportGraphicContent(content)) },
+  // Intent first, part 3a: the result's build, a tester's reply and the repair, each read by its own schema and the build's and the
+  // repair's by code's own checks; the update told of the result is still an update.
+  { kind: "RESULT_BUILD", id: "result.build.v1", material: [], accept: (content) => {
+    const read = ResultBuildReplySchema.safeParse(JSON.parse(content));
+    return read.success ? resultReplyIssues(read.data, REPORT_INDEX).map((issue) => issue.message) : ["SCHEMA"];
+  } },
+  { kind: "RESULT_TEST", id: "result.test.v1", material: [], accept: (content) => zodIssues(ResultTestReplySchema.safeParse(JSON.parse(content))) },
+  { kind: "RESULT_REPAIR", id: "result.repair.v1", material: [], accept: (content) => {
+    const read = ResultRepairReplySchema.safeParse(JSON.parse(content));
+    return read.success ? resultReplyIssues(read.data, REPORT_INDEX).map((issue) => issue.message) : ["SCHEMA"];
+  } },
+  { kind: "REPORT_ANSWER", id: "answer-update.result.v1", material: [],
+    accept: (content) => issuesOf(classifyAnswerUpdateContent(content, { ...REPORT_INDEX, update: { addsPath: false, dugText: null } })) },
   { kind: "CONTRIBUTION_CHECK", id: "public.contribution-check.v1", material: [], accept: (content) => zodIssues(PublicContributionCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "DIG_CHECK", id: "public.dig-check.v1", material: [], accept: (content) => zodIssues(PublicDigCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "PUBLIC_REPORT_CHECK", id: "public.report-check.v1", material: [], accept: (content) => zodIssues(PublicReportCheckReplySchema.safeParse(JSON.parse(content))) },

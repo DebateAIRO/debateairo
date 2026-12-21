@@ -4656,6 +4656,14 @@
       "grants": [
         "EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0275_path_result.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea)",
+        "EXECUTE ON FUNCTION core.read_path_result(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

@@ -1115,4 +1115,23 @@ describe("V4 mock API: one path per path sent at Start, filling in one by one (T
     for (const scene of ["#slowfill", "#pathfailed", "#carryon", "#reportwaits"]) expect(readme, scene).toContain(`\`${scene}\``);
     expect(readme).toContain("## One path per path sent at Start (V4 start step, Task 81)");
   });
+
+  it("intent first (Task 9): Start takes the outcome answer as the page sends it from the mock's reply, its result mark and brief in the purpose lines", async () => {
+    const S = await startStep();
+    const B = await branches();
+    const C = await contract();
+    const reply = C.AskClarifyResponseSchema.parse(S.mockClarify({ question_line: QUESTION, with_outcome: true }).body);
+    if (reply.source !== "AI" || reply.outcome === undefined) throw new Error("the outcome question");
+    const at = reply.outcome.briefs.findIndex((brief) => brief !== null);
+    const result = { question: reply.outcome.text, answer: reply.outcome.answers[at]!, result: true, brief: reply.outcome.briefs[at]! };
+    const { startPaths } = await sentFromMenu();
+    const checkRef = S.mockStartListsScript(QUESTION, "PLUS").find((one) => one.event.event === "check")!.event as Loose;
+    const ask = C.AskRequestSchema.parse({ question_line: QUESTION, risk_tier: "standard", tier_source: "MACHINE_DEFAULT",
+      tier_provenance_ref: "test:v4-mock-api", composition_budget_tier: "medium", depth_params: { depth: 1, answerLength: "short" },
+      decision_scope: "personal", as_of: "2026-12-21T10:00:00.000Z", steering_presets: [], plan_tier: "premium", steering_annotations: [],
+      site_language: "en", start_check: { ref: checkRef.data.check_ref }, start_paths: startPaths, purpose_lines: { answers: [result] } });
+    expect(ask.purpose_lines?.answers?.[0]).toEqual(result);
+    expect(S.startAskRefusal({ ask, newQuestion: true, plan: "PLUS" })).toBeNull();
+    expect(RunProjectionSchema.parse(await readAt(B.mockPathRunOf(ask), 0)).branches!.paths).toHaveLength(3);
+  });
 });

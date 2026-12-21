@@ -5,7 +5,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  DIG_MODEL_LIMITS, PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, WEB_CONTRACT_LIMITS, type PathGapRound, type PathOutcome
+  DIG_MODEL_LIMITS, PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, WEB_CONTRACT_LIMITS, type DebateResult, type PathGapRound,
+  type PathOutcome
 } from "@debateai/contract";
 import {
   PATH_RESULT_CARRIERS, PostgresPathResultsRepository, configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun,
@@ -286,3 +287,84 @@ describe("the definers' refusals and the tables' rules", () => {
     for (const row of rows) expect(row.held, `${row.role} ${row.target}`).toBe(row.kind === "definer" && row.runtime);
   });
 });
+
+/*
+ * Intent first, part 3a, Task 2 (0275): the result a debate hands over, one sealed insert-once row per debate through its writer and
+ * reader on the runner's login; the first kept; erasure; the refusals; no role reading the table.
+ */
+describe("the result a debate hands over, sealed once per run (0275)", () => {
+  const RESULT: DebateResult = Object.freeze({
+    parts: [{ heading: "Ingredients", lines: ["Flour: 500 g", "Harbour butter: 180 g"] }, { heading: null, lines: ["Rise overnight for the queues of guests."] }],
+    still_argued: ["Whether the winter dredging matters."], not_argued: ["Candied peel: 120 g"], testing_changed: null, unargued_amount_lines: [],
+    builds_on: null, harm: false
+  }) as DebateResult;
+  const OTHER: DebateResult = Object.freeze({ ...RESULT, parts: [{ heading: null, lines: ["Another result, offered second."] }] }) as DebateResult;
+
+  it("records the result once and reads it back; the first is kept; the words are sealed", async () => {
+    const runId = await encrypted();
+    expect(await store.readPathResult(runId)).toBeNull();
+    expect(await store.recordPathResult({ runId, result: RESULT })).toBe("RECORDED");
+    expect(await store.recordPathResult({ runId, result: OTHER })).toBe("ALREADY");
+    expect(await store.readPathResult(runId)).toEqual(RESULT);
+    expect(await store.readPathResult(await encrypted())).toBeNull();
+    const rows = (await database.pool.query<{ sealed: boolean; plain: string }>(`SELECT core.is_content_envelope(content_ciphertext) AS sealed,
+      to_jsonb(result)::text AS plain FROM core.path_result AS result WHERE run_id = $1`, [runId])).rows;
+    expect(rows.map((row) => row.sealed)).toEqual([true]);
+    for (const word of ["Flour", "Harbour", "queues", "dredging", "peel"]) expect(rows[0]!.plain, word).not.toContain(word);
+  });
+
+  it("an erased debate answers RUN_ERASED to the writer and reads as nothing", async () => {
+    const runId = await encrypted();
+    expect(await store.recordPathResult({ runId, result: RESULT })).toBe("RECORDED");
+    const other = await encrypted();
+    const late = (await withRunContentLease(runner, [other], () =>
+      encryptAttestedContentForRun(runner, other, PATH_RESULT_CARRIERS.result, other.toLowerCase(), RESULT)))!;
+    await erase(runId);
+    await erase(other);
+    expect(await raw("SELECT core.record_path_result($1,$2::jsonb,$3) AS outcome", [other, JSON.stringify(late.envelope), late.attestation]))
+      .toEqual({ outcome: "RUN_ERASED" });
+    expect(await store.recordPathResult({ runId, result: OTHER })).toBe("RUN_ERASED");
+    expect(await store.readPathResult(runId)).toBeNull();
+    expect(await raw("SELECT core.read_path_result($1) AS value", [runId])).toEqual({ value: null });
+  });
+
+  it("refuses a debate without content encryption, plain text and an attestation for another table or run; no row changes; no role reads it", async () => {
+    const plain = await legacy();
+    await expect(store.recordPathResult({ runId: plain, result: RESULT })).rejects.toMatchObject({ code: "PATH_RESULTS_NOT_SEALED" });
+    const runId = await encrypted();
+    // Sealed for the gap round's table, offered as the result: the attestation binds the envelope to its own table.
+    const gap = (await withRunContentLease(runner, [runId], () =>
+      encryptAttestedContentForRun(runner, runId, PATH_RESULT_CARRIERS.gapRound, runId.toLowerCase(), RESULT)))!;
+    expect(await sqlError(() => raw("SELECT core.record_path_result($1,$2::jsonb,$3) AS outcome", [runId, JSON.stringify(gap.envelope), gap.attestation])))
+      .toMatchObject({ code: "22023", message: "CONTENT_ATTESTATION_INVALID" });
+    // Sealed for another debate, offered for this one.
+    const elsewhere = await encrypted();
+    const foreign = (await withRunContentLease(runner, [elsewhere], () =>
+      encryptAttestedContentForRun(runner, elsewhere, PATH_RESULT_CARRIERS.result, elsewhere.toLowerCase(), RESULT)))!;
+    expect((await sqlError(() => raw("SELECT core.record_path_result($1,$2::jsonb,$3) AS outcome",
+      [runId, JSON.stringify(foreign.envelope), foreign.attestation]))).code).toBe("22023");
+    expect((await sqlError(() => raw("SELECT core.record_path_result($1,$2::jsonb,$3) AS outcome",
+      [runId, JSON.stringify({ text: "Flour: 500 g" }), gap.attestation]))).code).toBe("22023");
+    expect((await sqlError(() => raw("SELECT core.record_path_result($1,$2::jsonb,$3) AS outcome",
+      [plain, JSON.stringify(gap.envelope), gap.attestation]))).code).toBe("22023");
+    expect(await store.readPathResult(runId)).toBeNull();
+    expect(await store.recordPathResult({ runId, result: RESULT })).toBe("RECORDED");
+    expect((await sqlError(() => database.pool.query("DELETE FROM core.path_result WHERE run_id = $1", [runId]))).code).toBe("55000");
+    expect((await sqlError(() => database.pool.query("UPDATE core.path_result SET run_id = run_id WHERE run_id = $1", [runId]))).code).toBe("55000");
+    expect((await sqlError(() => database.pool.query("TRUNCATE core.path_result CASCADE"))).code).toBe("55000");
+    expect((await sqlError(() => runner.query("SELECT * FROM core.path_result"))).code).toBe("42501");
+    const runnerLogin = decodeURIComponent(new URL(logins!.url("RUNNER_DATABASE_URL")).username);
+    const held = (await database.pool.query<{ role: string; target: string; held: boolean; runtime: boolean }>(`
+      WITH roles AS (SELECT rolname FROM pg_roles WHERE NOT rolsuper AND rolname !~ '^pg_'
+        AND rolname <> (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'core.path_result'::regclass))
+      SELECT roles.rolname AS role, f.name AS target, has_function_privilege(roles.rolname, f.name, 'EXECUTE') AS held,
+        pg_has_role(roles.rolname, 'debateai_runtime', 'USAGE') AS runtime
+      FROM roles CROSS JOIN unnest(ARRAY['core.record_path_result(uuid,jsonb,bytea)','core.read_path_result(uuid)']) AS f(name)
+      UNION ALL
+      SELECT roles.rolname, 'core.path_result', has_table_privilege(roles.rolname, 'core.path_result', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'), false
+      FROM roles`)).rows;
+    expect(held.filter((row) => row.role === runnerLogin && row.runtime && row.held)).toHaveLength(2);
+    for (const row of held) expect(row.held, `${row.role} ${row.target}`).toBe(row.target !== "core.path_result" && row.runtime);
+  });
+});
+

@@ -203,3 +203,9 @@ export * from "./plain-words.js";
 export * from "./path-final.js";
 // V4 start step, Task 49: each path's answer so far, its writer and checker (drafts, sealed at Task 92).
 export * from "./path-outcome.js";
+// Intent first, part 2, Task 4: a result debate's answer so far also says what the path settles (wording H), and the contracts' pick.
+export * from "./path-outcome-result.js";
+// Intent first, part 3a: the result's build, test and repair, and the variants of the answer, its check, the update and the story told of it.
+export * from "./result-prompts.js";
+// Intent first, part 3a, Task 2: the result's call sites (RESULT:BUILD, RESULT:TEST:<n>, RESULT:REPAIR:<r>) and their roles.
+export * from "./result.js";

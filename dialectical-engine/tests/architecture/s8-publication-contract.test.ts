@@ -178,8 +178,12 @@ describe("Accounts S8 publication architecture", () => {
     // now (texts the page already shows, a place, a path reference). Their own strict schemas in dig-result.ts, pinned below.
     expect(schema).toContain("dug_cards: DugCardsSchema.optional()");
     expect(schema).toContain("open_now: OpenNowSchema.optional()");
+    // Intent first, part 3a: the result the person asked to be given, last and optional (old snapshots parse), its own strict schema in
+    // result.ts: the parts and lists the AIs wrote, the pages it builds on as the sources name them, and the harm mark. No run, account,
+    // model or amount of money.
+    expect(schema).toContain("result: DebateResultSchema.optional()");
     expect([...schema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "report_older", "vote_count", "dug_cards", "open_now"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "report_older", "vote_count", "dug_cards", "open_now", "result"]);
     // Their schemas: every level strict, their keys pinned, nothing owner-only, no run, account, model or amount.
     const digResult = await read("packages/contract/src/dig-result.ts");
     const slice = (from: string, to: string) => digResult.slice(digResult.indexOf(from), digResult.indexOf(to));

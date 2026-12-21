@@ -2523,6 +2523,12 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0274_run_ready_by.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"]
+},
+// 0275: the result a debate hands over: its writer and its reader, the runner's alone, as 0160's gap round's.
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0275_path_result.sql",
+  "grants": ["EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result(uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4416,6 +4422,20 @@ it("discloses exactly 0274's grants and takes none back: the person's own ready-
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
   expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid) TO debateai_billing_runtime;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0275's grants and takes none back: the result's writer and reader to the runner's login alone", async () => {
+  const SOURCE = "migrations/0275_path_result.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION core.read_path_result(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea) TO debateai_runtime;"]);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

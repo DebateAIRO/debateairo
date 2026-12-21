@@ -124,6 +124,15 @@ describe("POST /v1/asks/clarify: the page asks for the outcome question", () => 
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V4_CONTRACT_ID);
     expect(response.json()).toEqual({ ...QUESTIONS_ONLY, restatement: V4_RESTATEMENT });
     await api.close();
+    // Task 10 (carried from Task 3's re-review): and it is sent with version 4's reply limit, 2 000 tokens.
+    const sent: unknown[] = [];
+    const transportFor = askClarifyTransportFor({ kind: "PREVIEW",
+      fetch: (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); throw new Error("refused"); }) as typeof fetch })!;
+    const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
+      clock: () => new Date("2026-12-21T10:00:00.000Z"), report: () => undefined,
+      sealed: [ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT] });
+    await port.read(OWNER, QUESTION, null, null, true);
+    expect(sent).toEqual([expect.objectContaining({ max_tokens: 2_000 })]);
   });
 
   it("harm, and the assumed answer asks for a thing to be written out: the assumed answer moves to the first judgement, in the sentence too", async () => {

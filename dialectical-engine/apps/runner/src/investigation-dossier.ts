@@ -1038,3 +1038,12 @@ export function dossierFieldsOf(dossier: Dossier): readonly FramedMaterialField[
   const at = writer.findIndex((entry) => entry.name === "answer_length");
   return Object.freeze(writer.slice(0, at < 0 ? writer.length : at));
 }
+
+/**
+ * Intent first, part 3a: the result build's material (apps/runner/src/paths-result.ts). The dossier's own fields as the main answer reads
+ * them (the same input and the same fit), then `extra` (what the person wants, what each path settled, the pages), then the reader and
+ * locked-language fields, last, as every step's material ends.
+ */
+export function dossierFieldsWith(input: DossierInput, dossier: Dossier, extra: readonly FramedMaterialField[]): readonly FramedMaterialField[] {
+  return closingFields(input, [...dossierFieldsOf(dossier), ...extra]);
+}

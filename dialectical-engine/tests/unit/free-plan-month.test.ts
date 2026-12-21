@@ -217,12 +217,12 @@ describe("the owner's leaner Free (R22 item 11): what four Free debates a month 
  * blocks above read theirs: plan Task 34's split for a v2 receipt (POSITION = the paths and the map sites, no cross replies,
  * SUPPORT_ATTACK = the author sites less those and the path outcome sites), so every count here is the engine's own.
  */
-function freePathDebate(paths: number, pathsSource: "MENU" | "DIG_PICKS") {
+function freePathDebate(paths: number, pathsSource: "MENU" | "DIG_PICKS", result = false) {
   const lean = parseDebateShapePolicy(JSON.parse(LEAN_FREE_SHAPE_SV1));
   const makers = LEAN_FREE_MODEL_IDS.length;
   const settings = normaliseDepthParamsForShape({ depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" }, lean, "free");
   const shapeV2 = resolveDebateShapeV2(lean, "free",
-    { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths, pathsSource }, makers);
+    { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths, pathsSource, ...(result ? { result: true } : {}) }, makers);
   // A path debate has no answer check (plan Task 34: the engine is told there is no map opening).
   const basis = computeStructuralCeilingBasis({ ...TERMS, panelSize: makers, depth: settings.depth, shapeV2,
     length: resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: "free", answerLength: "standard" }),
@@ -326,5 +326,19 @@ describe("the Free month with paths (V4 start step): 2 questions and 2 digs, at 
     }
     expect(month(3, "paths")).toBeGreaterThan(month(2, "paths"));
     expect(month(3, "today")).toBeGreaterThan(month(2, "today"));
+  });
+
+  // Intent first, part 3a, Task 7: a Free question that asked for a thing builds it once, with no tester (Free has none), and its
+  // receipt also holds the repair after the answer's check: two result sites, written on the writer's seat (Haiku).
+  it("a Free question that asked for a thing: two result sites, the role split as without; the month still below the credit", () => {
+    for (const p of PATH_COUNTS) {
+      const asked = freePathDebate(p, "MENU", true);
+      const plain = freePathDebate(p, "MENU");
+      expect(asked.formulaVersion).toBe("DR-185-shape-v2-result");
+      expect(asked.counts.resultSites).toBe(2);
+      expect(asked.byRole).toEqual(plain.byRole);
+      const resultMicros = asked.counts.resultSites * callMicros(PREVIEW_V2_FINAL_SEATS.writer);
+      expect(2 * (freeQuestionV2(p).micros + resultMicros) + 2 * freeDigV2(p).micros).toBeLessThan(FREE_MONTH_MICROS);
+    }
   });
 });
