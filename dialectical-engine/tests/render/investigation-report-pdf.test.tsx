@@ -201,8 +201,12 @@ describe("what the report's PDF prints", () => {
     expect(buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: versionWith(words), catalogs: english, free: true,
       oneCompany: false })).toEqual(plain);
     expect(fact.oneCompany).toBe(S10);
-    const { oneCompany: _line, ...rest } = fact;
-    expect(rest).toEqual(plain);
+    // Every other part is as before; the paths' words are capped (never "Sure" nor "Sure, for the case named": v4-one-company-words).
+    const { oneCompany: _line, paths: cappedPaths, ...rest } = fact;
+    const { paths: plainPaths, ...plainRest } = plain;
+    expect(rest).toEqual(plainRest);
+    expect(cappedPaths!.items.map((item) => item.line)).toEqual(plainPaths!.items.map((item) => item.line));
+    expect(JSON.stringify(cappedPaths)).not.toMatch(/"Sure/u);
     // The document draws it as a meta line, right after "Not checked on the web.".
     const texts: string[] = [];
     const walk = (node: unknown): void => {

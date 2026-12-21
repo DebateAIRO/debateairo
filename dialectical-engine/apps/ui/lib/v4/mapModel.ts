@@ -20,7 +20,7 @@ import {
 import { STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
 import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4CardResult } from "./digResult.js";
 import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
-import { countTrust, emptyCounts, pointsOf, servedRewriteCounts, servedRewriteWords } from "./trust.js";
+import { countTrust, emptyCounts, oneCompanyMap, pointsOf, servedRewriteCounts, servedRewriteWords } from "./trust.js";
 import type {
   RewriteState,
   TrustWord,
@@ -139,8 +139,10 @@ function withoutNodeIds(text: string): string {
 
 /** A path's open questions: its still-argued points (row D decision 9, "everything is a question"). */
 function stillArgued(points: readonly V4Point[], pathId: string | null): V4OpenQuestion[] {
+  // A point is open because a second AI disputed it or could not check it (its basis says which). A one-company debate's point capped
+  // at "Still argued" has no such basis and is no open question: nobody disputed it, so "why open" would have nothing true to say.
   return points
-    .filter((point) => point.trust === "STILL_ARGUED")
+    .filter((point) => point.trust === "STILL_ARGUED" && point.basis !== null)
     .map((point) => ({ id: `p:${point.id}`, kind: "STILL_ARGUED" as const, text: point.text, star: false, pathId }));
 }
 
@@ -606,6 +608,8 @@ export function buildV4Map(input: Readonly<{
   storyGaveUp?: boolean;
   /** On the owner's map of a public debate: what its page shows that the answer does not (absent or null: nothing, as on any other map). */
   publicChanges?: OwnerPublicChanges | null;
+  /** Only AIs from one company took part (its run read's `one_company`): the map is capped (lib/v4/trust.ts oneCompanyMap). */
+  oneCompany?: boolean;
 }>): V4Map {
   const { answer } = input;
   // W4-6 (owner Q-D13): a dig writes no story, so its map never reads one, nor waits for one.
@@ -618,7 +622,7 @@ export function buildV4Map(input: Readonly<{
   const specs = applyRewrites(answer, branches !== undefined ? branchSpecs(answer, branches, body) : isDig ? digSpecs(answer) : storySpecs(body));
   // Decision B on the map's own fates: the story's, a dig's own, a chosen path's answer so far, and what a rewrite made of a path.
   const fell = new Set(specs.flatMap((spec) => (spec.fate === "FELL" && spec.node !== null ? [spec.node] : [])));
-  const byId = pointsOf(answer, story, fell);
+  const byId = pointsOf(answer, story, fell, input.oneCompany === true);
   const allPoints = [...byId.values()];
   // map-f4 (Task 60): no made-up path. With no story path and no chosen path there is none, and every point is the question's own.
   const turning = turningPoint(answer, body);
@@ -649,7 +653,7 @@ export function buildV4Map(input: Readonly<{
   const numbers = story === null ? null : story.point_numbers;
   const cardResults = cardResultsOf(answer);
   const tokens = new Set(numbers === null ? [] : Object.values(numbers));
-  return {
+  const built: V4Map = {
     runId: input.runId,
     answerId: answer.answer_id,
     answerVersion: answer.answer_version,
@@ -693,6 +697,7 @@ export function buildV4Map(input: Readonly<{
     ...(answer.open_now === undefined ? {} : { openNow: answer.open_now }),
     ...(cardResults === null ? {} : { cardResults })
   };
+  return input.oneCompany === true ? oneCompanyMap(built) : built;
 }
 
 /**
@@ -739,7 +744,7 @@ export function buildV4RunMap(input: Readonly<{ runId: string; run: RunProjectio
     seen.add(point.id);
     points.push(point);
   }
-  return {
+  const built: V4Map = {
     ...runShape(input.runId, run.question_line, progress.length === 0),
     paths,
     points,
@@ -747,6 +752,8 @@ export function buildV4RunMap(input: Readonly<{ runId: string; run: RunProjectio
     alsoRaised: [...(run.branches?.also_raised ?? [])],
     carryOnToReport: run.branches === undefined ? run.carry_on_part !== undefined : run.branches.carry_on_to_report
   };
+  // A one-company debate still running: its findings' words capped as its finished map's are.
+  return run.one_company === true ? oneCompanyMap(built) : built;
 }
 
 /** Task 60: each tag's author, for the paths drawn during Start's 10 s (an AI's path when it has no tag or TOGETHER). */

@@ -46,6 +46,7 @@ import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { pickReasonPlaces, PickRoom, type PickGroup, type PickReasonPlace } from "./V4DigSuggest";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { V4TrustBar } from "./V4TrustBar";
+import { wordsOfMap } from "@/lib/v4/trust";
 
 /*
  * V4 initial (2026-10-28): the phone map (D7) as an indented list: the question, then its own open questions, then
@@ -260,7 +261,7 @@ export function V4Outline(props: MapPiecesProps) {
         <Fold head={t(catalog, "v4.outline.shades")}>
           <div className="mp-inB">
             <ul className="key mp-keyList m4MapLegend m4OutLegend">
-              <MapLegendItems catalog={catalog} />
+              <MapLegendItems catalog={catalog} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
             </ul>
           </div>
         </Fold>
@@ -343,7 +344,7 @@ export function V4Outline(props: MapPiecesProps) {
                         onClick={(event) => props.onSelect(id, viaKeyboard(event))}
                       >
                         <TitleText className="q m4OutTitle" title={pathTitle(path, catalog)} catalog={catalog} lang={props.textLang} />
-                        <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
+                        <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
                         <span className="mp-cFoot">
                           <span className="mp-cWords m4OutMeta">
                             {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}

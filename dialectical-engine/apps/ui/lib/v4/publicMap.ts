@@ -4,7 +4,7 @@ import type { MessageCatalog } from "../i18n/translate.js";
 import { dugCardPlaces, stillOpenItems } from "./digResult.js";
 import { restarMap, withoutDugCards, withStillOpen } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
-import { countTrust, emptyCounts, pointsOfNodes, publicCountsOf } from "./trust.js";
+import { countTrust, emptyCounts, oneCompanyMap, pointsOfNodes, publicCountsOf } from "./trust.js";
 import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
 
 /*
@@ -44,7 +44,8 @@ function pathPoints(nodeRefs: readonly string[], byId: ReadonlyMap<string, V4Poi
 /** A still-argued point is an open question under its path (the own map's rule, mapModel.ts stillArgued). */
 function stillArguedUnder(points: readonly V4Point[], pathId: string | null): V4OpenQuestion[] {
   return points
-    .filter((point) => point.trust === "STILL_ARGUED")
+    // A point capped at "Still argued" in a one-company debate has no basis: nobody disputed it, so it is no open question.
+    .filter((point) => point.trust === "STILL_ARGUED" && point.basis !== null)
     .map((point) => ({ id: `p:${point.id}`, kind: "STILL_ARGUED" as const, text: point.text, star: false, pathId }));
 }
 
@@ -119,7 +120,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   // The positions whose path fell, as the contract's public rule reads them (the public list's row counts its mix with the same set).
   const fell = publicFellPositions(debate);
   const byId = debate.answer.tree_included === true
-    ? pointsOfNodes(debate.answer.nodes ?? [], { free: PUBLIC_RAN_ON_FREE, fell })
+    ? pointsOfNodes(debate.answer.nodes ?? [], { free: PUBLIC_RAN_ON_FREE, fell, ...(debate.one_company === true ? { oneCompany: true } : {}) })
     : new Map<string, V4Point>();
   const seen = new Map<string, number>();
   const views = new Map<string, PublicPathView>();
@@ -228,7 +229,9 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     ...(debate.open_now === undefined ? {} : { openNow: debate.open_now })
   };
   // The star stays on a point under a path, as before cards under the question itself could be dug: they are left out of its choice.
-  return { map: restarMap(unstarred, new Set(root.map((question) => question.id))), views, ...subsOf(views) };
+  const map = restarMap(unstarred, new Set(root.map((question) => question.id)));
+  // A one-company debate (the public read's `one_company`): every word on its page capped, as on its owner's map.
+  return { map: debate.one_company === true ? oneCompanyMap(map) : map, views, ...subsOf(views) };
 }
 
 /**

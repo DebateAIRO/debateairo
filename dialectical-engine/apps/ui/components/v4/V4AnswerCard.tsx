@@ -10,6 +10,7 @@ import type { V4Map } from "@/lib/v4/types";
 import { scrollerOf, V4AnswerTeasers } from "./V4AnswerTeasers";
 import { shortText } from "./V4MapTree";
 import { V4TrustBar } from "./V4TrustBar";
+import { wordsOfMap } from "@/lib/v4/trust";
 import { I, ShadeKey } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 
@@ -513,13 +514,16 @@ export function V4AnswerCard(props: Readonly<{
             {props.sure !== undefined ? props.sure : (
               <>
                 <div className="m4AnswerSure">
-                  <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null} />
+                  <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null}
+                    {...(map.oneCompany === true ? { oneCompany: true } : {})} />
                 </div>
                 <ShadeKey
                   sure={t(catalog, "v4.trust.SURE")}
                   cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
                   argued={t(catalog, "v4.trust.STILL_ARGUED")}
                   fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+                  // A one-company debate: only the shades its map shows (never "Sure" nor "Sure, for the case named").
+                  {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})}
                 />
               </>
             )}

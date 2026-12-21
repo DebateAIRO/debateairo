@@ -160,7 +160,7 @@ describe("the owner's debate page", () => {
       const head = page().querySelector("[data-debate-head]")!;
       const card = page().querySelector(".m4AnswerCard")!;
       const plainHead = sameIds(head.outerHTML);
-      const plainCard = sameIds(card.outerHTML);
+      const plainAnswer = sameIds(card.querySelector(".mp-ansL")!.outerHTML);
       expect(page().querySelector("[data-one-company], [data-one-company-trust]")).toBeNull();
       await unmountMap();
 
@@ -173,7 +173,9 @@ describe("the owner's debate page", () => {
       // Beside how sure the answer is: in the answer's trust column, after its words and shades.
       expect(factCard.querySelector(".mp-ansR [data-one-company-trust]")).not.toBeNull();
       expect(without(factHead, "[data-one-company]")).toBe(plainHead);
-      expect(without(factCard, "[data-one-company-trust]")).toBe(plainCard);
+      // The card's words are capped too (its bar, its shades and its key: tests/render/v4-one-company-words.test.tsx), so only its answer is
+      // compared here: the same words on the left side of the card.
+      expect(without(factCard.querySelector(".mp-ansL")!, "[data-one-company-trust]")).toBe(plainAnswer);
     });
 
     it(`a debate still running says S5 from its first screen; one without the fact says nothing (${width} px)`, async () => {
