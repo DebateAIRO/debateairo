@@ -642,6 +642,11 @@ const costEnvelopeBasisSchema = z.object({
         ctx.addIssue({ code: "custom", path: ["shape", "graders"],
           message: `a one-company debate has no grader, not ${shape.graders} and ${shape.close_call_extra_graders} close-call extras` });
       }
+      // Intent first: a result's testers are AIs of other companies, so a one-company result debate has none (`result_testers` 0).
+      if (shape.result_testers !== undefined && shape.result_testers !== 0) {
+        ctx.addIssue({ code: "custom", path: ["shape", "result_testers"],
+          message: `a one-company debate's result has no tester, not ${shape.result_testers}` });
+      }
     } else if (shape.graders < 1) {
       ctx.addIssue({ code: "custom", path: ["shape", "graders"], message: "a debate of several companies has one grader at least" });
     }

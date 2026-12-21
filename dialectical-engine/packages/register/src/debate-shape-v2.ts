@@ -129,7 +129,10 @@ export function assertDebateShapeV2Input(shape: DebateShapeV2Input, panelSize: n
     || noScrutiny !== (shape.scrutinyPointsPerDebate === 0) || noScrutiny !== (shape.scrutiny === "standard")) refuse("scrutiny budget");
   if (!whole(shape.answerWords, 1) || !whole(shape.writerBound, 1)) refuse("answer length");
   if (!whole(shape.mapMergeBound, 1)) refuse("map step bounds");
-  if (shape.resultTesters !== undefined && !whole(shape.resultTesters, 0, Math.min(RESULT_TESTERS_MAX, panelSize - 1))) refuse("result testers");
+  // The result's testers are AIs of companies other than the builder's: a one-company debate has none (its result is still built, and
+  // repaired after the answer's check), so one company with a tester is refused, however many AIs of that company the panel holds.
+  if (shape.resultTesters !== undefined
+    && !whole(shape.resultTesters, 0, single ? 0 : Math.min(RESULT_TESTERS_MAX, panelSize - 1))) refuse("result testers");
   if (!DepthModeSchema.safeParse(shape.depthMode).success || !ScrutinySchema.safeParse(shape.scrutiny).success
     || !AnswerLengthSchema.safeParse(shape.answerLength).success
     || !(DEBATE_SHAPE_PLAN_KEYS as readonly string[]).includes(shape.plan)) refuse("settings");
@@ -263,7 +266,8 @@ export function isShapeReceiptV2(basis: Readonly<Record<string, unknown>>): bool
  * result's testers, the plan's (`resultTestersOf`) capped by the makers other than the writer's; absent or false adds nothing, and so
  * does a settings version that builds no result (final review B-I1, `policyBuildsResults`): its receipt is today's, byte for byte.
  * `oneCompany`: the debate runs on the AIs of one company, so `makers` is exactly 1 and the sizes have no grader and no
- * close-call extra. Without it, two makers at least, as always.
+ * close-call extra. Without it, two makers at least, as always. A result debate of one company has no tester either (the plan's testers
+ * capped by the makers other than the writer's: 0), so its result is built and repaired after the check, never tested.
  */
 export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShapePlanKey,
   ask: Readonly<{ depthMode: DepthMode; scrutiny: Scrutiny; answerLength: AnswerLength; paths: number; pathsSource: StartPathsSource;
