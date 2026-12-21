@@ -5390,7 +5390,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
         if (pool.empty) return null;
         // Task 10 follow-up: a page that goes away never cuts this wait short, since the Start goes on without it: the debate takes the
-        // answers it is charged for. The call's own deadline (8 s, retries included) is the only bound; the vendor call is never cancelled.
+        // answers it is charged for. The read's own deadline (8 s, retries included) bounds the call, and aborts the vendor call when it
+        // passes (the Start then goes on with the ask as sent); the person's pool, read just above, has no timer of its own.
         const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
           signal: new AbortController().signal, port: reader });
         if (answer === null || answer.source !== "AI") return null;
