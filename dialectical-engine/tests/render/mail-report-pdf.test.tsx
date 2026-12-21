@@ -91,6 +91,18 @@ describe("the report by email: the PDF", () => {
     expect(buildInvestigationReportPdfModel(drawn.inputs[0]!).totals).toBeNull();
   }, 120_000);
 
+  it("only AIs from one company took part: the sweep's fact reaches the drawing, whose meta lines say so; without it nothing new is handed over", async () => {
+    drawn.inputs.length = 0;
+    expect((await makeMailReportPdf({ question: QUESTION, version: VERSION, free: false, questionTag: "en", interfaceLocale: "en", now: NOW })).kind).toBe("PDF");
+    expect((await makeMailReportPdf({ question: QUESTION, version: VERSION, free: false, questionTag: "en", interfaceLocale: "en", now: NOW,
+      oneCompany: true })).kind).toBe("PDF");
+    const [plain, fact] = drawn.inputs;
+    expect(plain).not.toHaveProperty("oneCompany");
+    expect(buildInvestigationReportPdfModel(plain!)).not.toHaveProperty("oneCompany");
+    expect(fact!.oneCompany).toBe(true);
+    expect(buildInvestigationReportPdfModel(fact!).oneCompany).toBe("Only AIs from one company took part in this debate, so no AI from another company checked it.");
+  }, 120_000);
+
   it("never makes a version that is not finished", async () => {
     const writing = { report_version: 2, closed_at: "2026-11-29T10:00:00.000Z", state: "WRITING", waiting_for_digs: 0 } as InvestigationReportVersion;
     await expect(makeMailReportPdf({ question: QUESTION, version: writing, free: false, questionTag: "en", interfaceLocale: "en", now: NOW }))

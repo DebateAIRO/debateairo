@@ -119,6 +119,7 @@
   "mail.reportReady.noPdfLanguage": "The PDF isn't available in this language yet, so this email carries only the link to your report.",
   "mail.reportReady.noPdfSize": "The PDF is too large to send by email, so this email carries only the link to your report.",
   "mail.reportReady.noPdf": "We couldn't make the PDF this time, so this email carries only the link to your report.",
+  "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
   "mail.reportReady.aiWritten": "This report was written by AI models from the debate's arguments and may be inaccurate.",
   "mail.reportReady.notAdvice": "It is not medical, psychological, legal or financial advice, or any other professional advice.",
   "mail.reportReady.why": "You get this email because you ticked the box to get your report by email when you asked for it.",

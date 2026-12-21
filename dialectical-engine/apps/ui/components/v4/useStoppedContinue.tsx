@@ -8,6 +8,7 @@ import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { DIG_CANCELLED_SHOWN_MS } from "@/lib/v4/digUndo";
 import { takeContinueHandOff } from "@/lib/v4/failedRun";
+import { isOneCompanyAtPickup } from "@/lib/v4/oneCompany";
 import { continueStopped, limitLine } from "@/lib/v4/money";
 import { START_UNDO_MS } from "@/lib/v4/startUndo";
 
@@ -58,7 +59,8 @@ export function useStoppedContinue(input: Readonly<{
   const failed = run !== null && run.state === "FAILED";
   const [gone, setGone] = useState(false);
   const [press, setPress] = useState<Press | null>(null);
-  const offered = failed && run.continuable === true && !dig && !gone;
+  // A debate stopped at its first pickup because only one company's AIs could be reached is never continued: the person asks again.
+  const offered = failed && run.continuable === true && !dig && !gone && !isOneCompanyAtPickup(run.terminal_reason);
 
   const latest = useRef({ offered, room, reread, catalog, locale });
   useEffect(() => {
