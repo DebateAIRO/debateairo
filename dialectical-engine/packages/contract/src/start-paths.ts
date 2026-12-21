@@ -218,8 +218,22 @@ export const StartCheckRequestSchema = z.object({
   question_language_choice: QuestionLanguageChoiceSchema.optional()
 }).strict();
 export type StartCheckRequest = z.infer<typeof StartCheckRequestSchema>;
-/** POST of the lists stream: the check's own members (the lists still run the check themselves until they are posted with its answer). */
-export const StartListsRequestSchema = StartCheckRequestSchema;
+/**
+ * POST of the lists stream (intent first, plan 2026-12-21, Task 6: "Show me the paths"): the lists are written from the box material, after
+ * the check. `question_line`: the line read at Next, bare, as the check was signed for it (every signature stays on it); `check`: the signed
+ * check the check call sent, its token as the page received it (the lists run under its language and its try, and ask no check again);
+ * `box_line`: the question box as it stands (the question and the sentences of the answers the person ticked); `said.answers`: every answer,
+ * the ticked and the assumed ones, at most `clarifyAnswersGivenMax`.
+ */
+export const StartListsRequestSchema = z.object({
+  question_line: z.string().trim().min(1),
+  check: StartRefSchema,
+  site_language: SiteLanguageSchema.optional(),
+  reading_level: AccountReadingLevelSchema,
+  question_language_choice: QuestionLanguageChoiceSchema.optional(),
+  box_line: z.string().trim().min(1),
+  said: z.object({ answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax) }).strict()
+}).strict();
 export type StartListsRequest = z.infer<typeof StartListsRequestSchema>;
 
 const NoneReasonSchema = z.enum(START_STEP_NONE_REASONS);

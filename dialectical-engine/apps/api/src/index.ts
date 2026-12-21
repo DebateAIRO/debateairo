@@ -212,8 +212,8 @@ import {
   // V4 start step, Task 30: the four calls before Start.
   START_PATHS_EXPIRED, START_PATHS_INVALID, START_PATHS_STALE, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
   StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema,
-  StartCheckEventSchema, StartCheckRequestSchema, type StartCheckEvent,
-  type StartCombineResponse, type StartFitResponse, type StartListsEvent, type StartMergeResponse, type StartStepNoneReason,
+  StartCheckEventSchema, StartCheckRequestSchema,
+  type StartCombineResponse, type StartFitResponse, type StartMergeResponse, type StartStepNoneReason,
   // V4 start step, Task 36: Start's refusals of the paths, the Free notice lock and the route's own body limit.
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
 } from "@debateai/contract";
@@ -417,7 +417,7 @@ import {
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
-import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartListsCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
 import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
@@ -5917,6 +5917,24 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     stream.write("none", { reason });
     stream.end("end", { reason: "NONE" });
   };
+  /**
+   * The check's and the lists' sender: every event, a kept reading's replayed ones too, is read by the contract before it is written; one
+   * it refuses: none TRANSPORT.
+   */
+  const startSenderOf = <E extends Readonly<{ event: string; data: unknown }>>(stream: StartStream, schema: z.ZodType<E>) => (event: E): void => {
+    const read = schema.safeParse(event);
+    if (!read.success) streamNone(stream, "TRANSPORT");
+    else if (read.data.event === "end") stream.end(read.data.event, read.data.data);
+    else stream.write(read.data.event, read.data.data);
+  };
+  /**
+   * Whether a question read before Start will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan this
+   * binding decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
+   * The check and the lists read it alike, so the check's signed judgement is the one the lists run under.
+   */
+  const startTextGoesPublic = (context: StartStepContext): boolean => askTextGoesPublic({ newQuestion: true,
+    publicPages: options.publicTree !== undefined, freePlan: context.planKey === "free", noticeShown: true, joinsPublicDebate: false,
+    serverCarryOn: false });
 
   /**
    * Intent first (plan 2026-12-21, Task 5): THE CHECK AT NEXT, its own call, before any list: the lists route's front door, admission and
@@ -5937,18 +5955,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       else streamNone(open, "DEADLINE");
     });
     if ("none" in front) return streamNone(stream, front.none);
-    // Every event is read by the contract before it is written; one it refuses: none TRANSPORT.
-    const send = (event: StartCheckEvent): void => {
-      const read = StartCheckEventSchema.safeParse(event);
-      if (!read.success) streamNone(stream, "TRANSPORT");
-      else if (read.data.event === "end") stream.end(read.data.event, read.data.data);
-      else stream.write(read.data.event, read.data.data);
-    };
     try {
-      // Judged as the lists' check is (askTextGoesPublic, the rule Start reads), so its signed check is the one the lists would sign.
-      const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
-        freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
-      await front.port.check({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal);
+      await front.port.check({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic: startTextGoesPublic(front.context) },
+        startSenderOf(stream, StartCheckEventSchema), stream.signal);
     } catch {
       startStepFailed("POST /v1/asks/paths/check");
     }
@@ -5961,29 +5970,33 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!startStepAdmitted(reply, "POST /v1/asks/paths/lists", asker)) return reply;
     const clientGone = startClientGoneOf(reply);
     const body = StartListsRequestSchema.safeParse(request.body);
-    if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
+    if (!body.success || startLineTooLong(body.data.question_line) || startLineTooLong(body.data.box_line)) return startMalformed(reply);
     const asked = body.data;
     const original = asked.question_language_choice?.original_question_line;
-    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original]);
+    // Intent first (Task 6): the person's own words are the line, the box as it stands and their answers (a typed one's brief too).
+    const front = await startFront(request, asker, [asked.question_line, ...(original === undefined ? [] : [original]), asked.box_line,
+      ...asked.said.answers.flatMap((one) => one.brief === undefined ? [one.answer] : [one.answer, one.brief])]);
+    // Task 6: the posted check verified before the stream opens, as the step will verify it: the line read at Next compared, the version
+    // not (answer Q8); a check for another line is 409 START_PATHS_STALE.
+    if (!("none" in front)) {
+      try {
+        verifyStartListsCheck(front.key, { ownerScope: front.context.ownerScope, questionLine: asked.question_line, planKey: front.context.planKey,
+          ref: asked.check });
+      } catch (error) {
+        const refused = startRefusalOf(error);
+        if (refused === null) throw error;
+        return reply.status(refused.status).send({ error: refused.code, message: refused.code });
+      }
+    }
     // Draining: the lists end DRAINING (the page reads again from the next process); past the stream's longest life: none DEADLINE.
     const stream = startStreamOf(request, reply, clientGone, front, (cause, open) => {
       if (cause === "DRAINING") open.end("end", { reason: "DRAINING" });
       else streamNone(open, "DEADLINE");
     });
     if ("none" in front) return streamNone(stream, front.none);
-    // Every event, a kept reading's replayed ones too, is read by the contract before it is written; one it refuses: none TRANSPORT.
-    const send = (event: StartListsEvent): void => {
-      const read = StartListsEventSchema.safeParse(event);
-      if (!read.success) streamNone(stream, "TRANSPORT");
-      else if (read.data.event === "end") stream.end(read.data.event, read.data.data);
-      else stream.write(read.data.event, read.data.data);
-    };
     try {
-      // Whether this question will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan this binding
-      // decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
-      const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
-        freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
-      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal);
+      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic: startTextGoesPublic(front.context) },
+        startSenderOf(stream, StartListsEventSchema), stream.signal);
     } catch {
       startStepFailed("POST /v1/asks/paths/lists");
     }

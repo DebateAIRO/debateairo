@@ -1,8 +1,8 @@
 // tests/unit/start-step-check.test.ts
 // Intent first, part 1 (plan 2026-12-21, Task 5): THE CHECK AT NEXT AS ITS OWN CALL. POST /v1/asks/paths/check runs the question
 // check, the language decision and an accepted rewrite's check, and answers the signed check (the lists stream's own `check` event, byte
-// for byte); it starts no angle planner and no list. The lists route keeps doing what it did (it still runs the same check itself until
-// Task 6). The check mints the reading's try: a lists post for the same words then shares it (one check, every charge on the check's try).
+// for byte); it starts no angle planner and no list. The check mints the reading's try: the lists, posted with the check (Task 6), run
+// on it (one check, every charge on the check's try).
 // The step is the real one over a scripted transport that records every AI call; the question check and the language port are scripted.
 // Prices and data are made up.
 import { readFile } from "node:fs/promises";
@@ -150,9 +150,11 @@ async function checkToEnd(h: Harness, input: StartCheckInput, ms = 0): Promise<S
   await done;
   return events;
 }
-async function listsToEnd(h: Harness, input: StartCheckInput, ms = 200_000): Promise<StartListsEvent[]> {
+/** Task 6: the lists posted with the check's answer, the box holding the question alone and nothing said. */
+async function listsToEnd(h: Harness, input: StartCheckInput, check: string, ms = 200_000): Promise<StartListsEvent[]> {
   const events: StartListsEvent[] = [];
-  const done = h.step.lists(input, (event) => { events.push(event); }, new AbortController().signal);
+  const done = h.step.lists({ ...input, check, box_line: input.question_line, said: { answers: [] } }, (event) => { events.push(event); },
+    new AbortController().signal);
   await vi.advanceTimersByTimeAsync(ms);
   await done;
   return events;
@@ -222,10 +224,10 @@ describe("the step port's check at Next", () => {
     expect(h.checks).toEqual([Q]);
   });
 
-  it("the check, then the lists for the same words: the lists' check event is the check's, byte for byte; one check; every charge on its try", async () => {
+  it("the check, then the lists posted with it: the lists' check event is the check's, byte for byte; one check; every charge on its try", async () => {
     const h = harness();
     const checked = checkOf(await checkToEnd(h, INPUT));
-    const lists = await listsToEnd(h, INPUT);
+    const lists = await listsToEnd(h, INPUT, checked.data.check_ref);
     expect(lists.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(JSON.stringify(checkOf(lists))).toBe(JSON.stringify(checked));
     expect(h.checks).toEqual([Q]);

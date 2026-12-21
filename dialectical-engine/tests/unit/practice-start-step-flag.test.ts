@@ -202,13 +202,17 @@ function fakeStep(key: ReturnType<typeof newStartStepKey>, menu: StartMenu): Sta
     originalQuestionLine: null, trace: { steps: [] }, recordCode: "PRACTICE", localReason: null };
   return {
     route: "PREVIEW",
-    // The practice drives the lists, which run the check themselves; the check alone (Task 5) is never asked here.
-    async check() { throw new Error("not reached: the practice drives the lists"); },
+    // Intent first (Task 6): the practice drives the check at Next, then the lists posted with its answer (echoed first, as the step does).
+    async check(input, emit) {
+      const binding = { ownerScope: input.ownerScope, questionLine: input.question_line, planKey: input.planKey, settingsVersion: input.settingsVersion };
+      emit({ event: "check", data: { check_ref: signStartCheck(key, { ...binding, lock: lock as never, originalQuestionLine: null }),
+        language: { code: "en", name: "English" }, seats: 2 } });
+      emit({ event: "end", data: { reason: "DONE" } });
+    },
     async lists(input, emit) {
       const binding = { ownerScope: input.ownerScope, questionLine: input.question_line, planKey: input.planKey, settingsVersion: input.settingsVersion };
       charge(3); // the planner
-      emit({ event: "check", data: { check_ref: signStartCheck(key, { ...binding, lock: lock as never, originalQuestionLine: null }),
-        language: { code: "en", name: "English" }, seats: 2 } });
+      emit({ event: "check", data: { check_ref: input.check, language: { code: "en", name: "English" }, seats: 2 } });
       for (const listNo of [1, 2]) {
         charge(5);
         const list = { list_no: listNo } as never;

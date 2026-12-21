@@ -188,9 +188,17 @@ export async function drivePracticeStartStep(input: Readonly<{ step: StartStepPo
   const mergeOf = (checkRef: string, signed: readonly SignedStartList[], prior?: SignedStartMenu): Promise<StartMergeResponse> =>
     step.merge({ ...context, question_line: questionLine, check_ref: checkRef, reading_level: readingLevel, lists: [...signed],
       ...(prior === undefined ? {} : { prior_menu: prior }) }, RUNS_ON);
-  // The practice tool publishes nothing: its question is judged as private text.
-  await step.lists({ ...context, country: null, textGoesPublic: false, question_line: questionLine, reading_level: readingLevel,
-    ...(input.siteLanguage === undefined ? {} : { site_language: input.siteLanguage }) }, (event) => {
+  // The practice tool publishes nothing: its question is judged as private text. Intent first (Task 6): the check at Next first, then
+  // the lists posted with its answer; the practice asks no clarifying questions, so the box holds the question alone and nothing is said.
+  const asked = { ...context, country: null, textGoesPublic: false, question_line: questionLine, reading_level: readingLevel,
+    ...(input.siteLanguage === undefined ? {} : { site_language: input.siteLanguage }) };
+  const checked: { ref: string | null } = { ref: null };
+  await step.check(asked, (event) => {
+    if (event.event === "check") checked.ref = event.data.check_ref;
+    else if (event.event === "none") seen.none = event.data.reason;
+    else if (event.event === "end") seen.end = event.data.reason;
+  }, RUNS_ON);
+  if (checked.ref !== null) await step.lists({ ...asked, check: checked.ref, box_line: questionLine, said: { answers: [] } }, (event) => {
     if (event.event === "check") seen.check = event.data.check_ref;
     else if (event.event === "list") lists.push(event.data.list);
     else if (event.event === "late_list") late.push(event.data.list);
