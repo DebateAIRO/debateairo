@@ -10,7 +10,7 @@ import {
   InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion, type RunProjection
 } from "../../packages/contract/src/index.js";
 import {
-  advance, buttonNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, settle, unmountMap, type MapWidth
+  advance, buttonNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, unmountMap, type MapWidth
 } from "./v4-debate-harness.js";
 
 const one = vi.hoisted(() => ({ company: false, reports: null as unknown }));
@@ -44,6 +44,9 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 
 import { V4DebateHead } from "../../apps/ui/components/v4/V4DebateHead.js";
+import { ShadeKey } from "../../apps/ui/components/ui/kit.js";
+import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
+import { wordsOfMap } from "../../apps/ui/lib/v4/trust.js";
 import { V4FailedScreen } from "../../apps/ui/components/v4/V4FailedScreen.js";
 import { V4DigNotes } from "../../apps/ui/components/v4/V4DigUndo.js";
 import { V4OneCompanyNotice } from "../../apps/ui/components/v4/V4OneCompanyNotice.js";
@@ -160,9 +163,24 @@ describe("the owner's debate page", () => {
       const head = page().querySelector("[data-debate-head]")!;
       const card = page().querySelector(".m4AnswerCard")!;
       const plainHead = sameIds(head.outerHTML);
-      const plainAnswer = sameIds(card.querySelector(".mp-ansL")!.outerHTML);
+      // The card without its trust words (the bar's line and the key), which the fact caps: compared whole below.
+      const plainRest = without(card, ".m4AnswerSure, .mp-ansR > .key");
       expect(page().querySelector("[data-one-company], [data-one-company-trust]")).toBeNull();
       await unmountMap();
+
+      // The capped expectation for the trust column: the same debate with every agreeing review a disputed one has exactly the counts the cap
+      // gives ("Sure" and "Sure, for the case named" counted as "Still argued"), so its bar and its line are what the fact must show.
+      const seeded = seededAnswer(runId);
+      harness.answer = { ...seeded, nodes: seeded.nodes.map((node) => node.review?.outcome === "agree"
+        ? { ...node, review: { ...node.review, outcome: "dispute" } } : node) } as typeof seeded;
+      await mountMap(width, runId);
+      const cappedSure = sameIds(page().querySelector(".m4AnswerCard .m4AnswerSure")!.outerHTML);
+      await unmountMap();
+      harness.answer = null;
+      // And its key: only the shades the capped map shows.
+      const cappedMap = buildV4Map({ runId, answer: seeded, story: harness.story, oneCompany: true });
+      const cappedKey = drawn(<ShadeKey sure={CATALOG["v4.trust.SURE"]!} cased={CATALOG["v4.trust.SURE_FOR_CASE"]!}
+        argued={CATALOG["v4.trust.STILL_ARGUED"]!} fell={CATALOG["v4.trust.DIDNT_HOLD"]!} only={wordsOfMap(cappedMap)} />).firstElementChild!.outerHTML;
 
       one.company = true;
       await mountMap(width, runId);
@@ -173,9 +191,11 @@ describe("the owner's debate page", () => {
       // Beside how sure the answer is: in the answer's trust column, after its words and shades.
       expect(factCard.querySelector(".mp-ansR [data-one-company-trust]")).not.toBeNull();
       expect(without(factHead, "[data-one-company]")).toBe(plainHead);
-      // The card's words are capped too (its bar, its shades and its key: tests/render/v4-one-company-words.test.tsx), so only its answer is
-      // compared here: the same words on the left side of the card.
-      expect(without(factCard.querySelector(".mp-ansL")!, "[data-one-company-trust]")).toBe(plainAnswer);
+      // The card's trust words are capped: its bar and its line are the capped expectation, its key shows only the shades it shows, and
+      // everything else in the card is the card without the fact.
+      expect(sameIds(factCard.querySelector(".m4AnswerSure")!.outerHTML)).toBe(cappedSure);
+      expect(factCard.querySelector(".mp-ansR > .key")?.outerHTML ?? "").toBe(cappedKey);
+      expect(without(factCard, "[data-one-company-trust], .m4AnswerSure, .mp-ansR > .key")).toBe(plainRest);
     });
 
     it(`a debate still running says S5 from its first screen; one without the fact says nothing (${width} px)`, async () => {

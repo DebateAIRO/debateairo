@@ -138,19 +138,19 @@ function withoutNodeIds(text: string): string {
 }
 
 /** A path's open questions: its still-argued points (row D decision 9, "everything is a question"). */
-function stillArgued(points: readonly V4Point[], pathId: string | null): V4OpenQuestion[] {
-  // A point is open because a second AI disputed it or could not check it (its basis says which). A one-company debate's point capped
-  // at "Still argued" has no such basis and is no open question: nobody disputed it, so "why open" would have nothing true to say.
+export function stillArgued(points: readonly V4Point[], pathId: string | null, oneCompany = false): V4OpenQuestion[] {
+  // `oneCompany`: a point capped at "Still argued" has no basis (nobody disputed it) and is no open question, since "why open" would have
+  // nothing true to say. Every other debate: every still-argued point, as always.
   return points
-    .filter((point) => point.trust === "STILL_ARGUED" && point.basis !== null)
+    .filter((point) => point.trust === "STILL_ARGUED" && !(oneCompany && point.basis === null))
     .map((point) => ({ id: `p:${point.id}`, kind: "STILL_ARGUED" as const, text: point.text, star: false, pathId }));
 }
 
 function pathOf(id: string, fate: V4Path["fate"], line: string, points: readonly V4Point[], web?: V4PathWeb,
-  suggestions: readonly DigSuggestion[] = [], suggestionsFailed = false): V4Path {
+  suggestions: readonly DigSuggestion[] = [], suggestionsFailed = false, oneCompany = false): V4Path {
   const { counts, unchecked } = countTrust(points);
   return {
-    id, fate, line, points, counts, unchecked, open: stillArgued(points, id),
+    id, fate, line, points, counts, unchecked, open: stillArgued(points, id, oneCompany),
     ...(web === undefined ? {} : { web }),
     ...(suggestions.length === 0 ? {} : { suggestions }),
     ...(suggestionsFailed ? { suggestionsFailed: true as const } : {})
@@ -369,7 +369,7 @@ function applyRewrites(answer: Answer, specs: readonly PathSpec[]): ReadonlyArra
 
 /** W2-6: each path gets its web part by the position that argued it (a repeated position: every copy the same). */
 function placePaths(answer: Answer, specs: ReadonlyArray<PathSpec & { rewrites?: V4PathRewrites }>,
-  byId: ReadonlyMap<string, V4Point>): V4Path[] {
+  byId: ReadonlyMap<string, V4Point>, oneCompany = false): V4Path[] {
   // W3-4: the deepest level's paths cannot be dug, so they offer no suggestions.
   const level = digLevelOf(answer);
   const diggable = level === null || canDigFromLevel(level);
@@ -383,7 +383,7 @@ function placePaths(answer: Answer, specs: ReadonlyArray<PathSpec & { rewrites?:
       points.push(point);
     }
     const path = pathOf(spec.id, spec.fate, spec.line, points, pathWebOf(answer, spec.positionRef),
-      diggable ? pathSuggestionsOf(answer, spec.positionRef) : [], diggable && pathSuggestionsFailed(answer, spec.positionRef));
+      diggable ? pathSuggestionsOf(answer, spec.positionRef) : [], diggable && pathSuggestionsFailed(answer, spec.positionRef), oneCompany);
     // W4-8 (owner Q-D3): a rewritten path counts the words the server worked out (its own points plus the dig's points
     // its newest rewrite rests on); a path no dig rewrote, or one served without them, keeps its own points' counts.
     const served = servedRewriteCounts(spec.rewrites?.history);
@@ -627,7 +627,7 @@ export function buildV4Map(input: Readonly<{
   // map-f4 (Task 60): no made-up path. With no story path and no chosen path there is none, and every point is the question's own.
   const turning = turningPoint(answer, body);
   const turn = turning.text;
-  const withAdded = withAddedPaths({ paths: placePaths(answer, specs, byId), open: rootOpen(answer, turn), more: branches === undefined ? undefined : moreOf(branches),
+  const withAdded = withAddedPaths({ paths: placePaths(answer, specs, byId, input.oneCompany === true), open: rootOpen(answer, turn), more: branches === undefined ? undefined : moreOf(branches),
     changes: input.publicChanges });
   // The cards a dig took leave the open ground, as on the public page (the paths the page added already took theirs above).
   const added = withoutDugCards(withAdded, dugCardPlaces(answer.dug_cards));
@@ -640,7 +640,7 @@ export function buildV4Map(input: Readonly<{
   let open = added.open;
   // DATA-6: a still-argued point no path cites still counts as open; it hangs under the question itself (all of them, with no path).
   const covered = new Set(paths.flatMap((path) => path.open.map((question) => question.id)));
-  open = [...open, ...stillArgued(allPoints, null).filter((question) => !covered.has(question.id))];
+  open = [...open, ...stillArgued(allPoints, null, input.oneCompany === true).filter((question) => !covered.has(question.id))];
   const star = pickStar(open, paths);
   if (star !== null) {
     if (star.pathIndex === null) open = starred(open, star.question);

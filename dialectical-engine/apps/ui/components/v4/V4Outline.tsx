@@ -254,18 +254,23 @@ export function V4Outline(props: MapPiecesProps) {
     const place = reasons.get(key);
     return place === undefined ? {} : { reason: place };
   };
+  // A one-company debate's map: only the shades it shows (lib/v4/trust.ts). Any other debate: null, every shade as always.
+  const shownShades = map.oneCompany === true ? wordsOfMap(map) : null;
   return (
     <nav className="stack g12 mp-out m4Out" aria-label={t(catalog, "v4.outline.label")}>
-      {/* The design's legend words (12-map.js), folded under "What the shades mean" (an inline fold, .mp-inl). */}
+      {/* The design's legend words (12-map.js), folded under "What the shades mean" (an inline fold, .mp-inl). A one-company page that shows no
+          trust word has no shade to explain: no fold at all. */}
+      {shownShades !== null && shownShades.size === 0 ? null : (
       <div className="mp-inl sm m4OutShades">
         <Fold head={t(catalog, "v4.outline.shades")}>
           <div className="mp-inB">
             <ul className="key mp-keyList m4MapLegend m4OutLegend">
-              <MapLegendItems catalog={catalog} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
+              <MapLegendItems catalog={catalog} {...(shownShades === null ? {} : { only: shownShades })} />
             </ul>
           </div>
         </Fold>
       </div>
+      )}
       {/* V4B-M1 (keyboard audit 2026-11-12): the outline's keys, shown while a row has the keyboard's ring (app/design/screens/12-map.css).
           Above the tree, so it is in view when focus enters at the top of a long outline. A read-only outline (a public
           debate) has no pick boxes: its line names only the keys that move. */}

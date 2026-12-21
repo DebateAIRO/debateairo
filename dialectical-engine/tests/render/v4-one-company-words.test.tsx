@@ -45,7 +45,13 @@ vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harn
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { CheckedSection, ReportVersion } from "../../apps/ui/components/v4/V4ReportClient.js";
 import { V4TrustBar } from "../../apps/ui/components/v4/V4TrustBar.js";
-import { V4PathCard } from "../../apps/ui/components/v4/V4MapTree.js";
+import { MapLegendItems, V4PathCard } from "../../apps/ui/components/v4/V4MapTree.js";
+import { V4Outline } from "../../apps/ui/components/v4/V4Outline.js";
+import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
+import { PublicHowSure } from "../../apps/ui/components/v4/V4PublicPanel.js";
+import { buildV4RunMap, stillArgued } from "../../apps/ui/lib/v4/mapModel.js";
+import { stillArguedUnder } from "../../apps/ui/lib/v4/publicMap.js";
+import { branchFixture, branchesFixture } from "../support/branchesFixture.js";
 import { buildInvestigationReportPdfModel } from "../../apps/ui/lib/report/investigationReportModel.js";
 import { loadReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
@@ -345,5 +351,87 @@ describe("a path debate's words (its answer's word and a chosen path's card)", (
     expect(card(false)).toContain(NONE_YET);
     expect(card(true)).not.toContain(NONE_YET);
     expect(card(true)).toContain(NONE);
+  });
+});
+
+describe("part 2, round 2", () => {
+  const html = (element: React.ReactElement): HTMLElement => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(element);
+    return host;
+  };
+  const shadesIn = (node: ParentNode): readonly string[] => [...node.querySelectorAll(".key i, .m4MapLegend i")]
+    .map((mark) => mark.className.split(" ").find((name) => name.startsWith("sh-")) ?? "").filter((name) => name !== "");
+
+  it("a running one-company map is capped: its findings' and its paths' words, from the run read's `one_company`", () => {
+    const run = {
+      run_ref: "11111111-1111-4111-8111-111111111111", question_line: "Should Harbour Town light the pier at night?", state: "RUNNING",
+      terminal_reason: null, hold_until: null, branches: branchesFixture([branchFixture(1)]),
+      path_progress: [{ path_id: "b1", step: null, points: [], findings: [{ node_ref: "n-1", text: "A made-up finding.", trust: "SURE" }] }]
+    } as never;
+    const plain = buildV4RunMap({ runId: "r", run })!;
+    const capped = buildV4RunMap({ runId: "r", run: { ...(run as object), one_company: true } as never })!;
+    expect(plain.points.map((point) => point.trust)).toEqual(["SURE"]);
+    expect(capped.points.map((point) => point.trust)).toEqual(["STILL_ARGUED"]);
+    expect(capped.paths.flatMap((path) => path.points.map((point) => point.trust))).toEqual(["STILL_ARGUED"]);
+    expect(capped.oneCompany).toBe(true);
+    expect(plain).not.toHaveProperty("oneCompany");
+  });
+
+  it("the public page's how-sure: nothing checked said without \"yet\" for a one-company path, with it otherwise", () => {
+    const counts = { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 };
+    expect(html(<PublicHowSure counts={counts} unchecked={3} catalog={CATALOG} />).textContent).toContain(NONE_YET);
+    const fact = html(<PublicHowSure counts={counts} unchecked={3} catalog={CATALOG} oneCompany />).textContent ?? "";
+    expect(fact).toContain(NONE);
+    expect(fact).not.toContain(NONE_YET);
+  });
+
+  it("a several-company debate showing fewer than four words keeps today's full key, legend, list and fold", () => {
+    // The seeded answer with no point checked: its map shows one word at most ("Didn't hold" on a path that fell).
+    const map = buildV4Map({ runId: "r-1", answer: uncheckedAnswer("r-1"), story: null });
+    expect(wordsOfMap(map).size).toBeLessThan(4);
+    const card = html(<V4AnswerCard map={map} mainAnswer={null} answeredAt={null} folded={false} onUnfold={() => undefined} catalog={CATALOG} locale="en" />);
+    expect(shadesIn(card.querySelector(".mp-ansR")!)).toEqual(["sh-sure", "sh-case", "sh-argued", "sh-fell"]);
+    expect(shadesIn(html(<ul className="m4MapLegend"><MapLegendItems catalog={CATALOG} /></ul>))).toHaveLength(4);
+    expect([...html(<CheckedSection free={false} catalog={CATALOG} />).querySelectorAll("[data-report-word]")]).toHaveLength(4);
+    // The public fold, on a several-company public debate that shows two of the four words: all four explained, under its own heading.
+    const body = html(<PublicDebateOverview debate={publicReadsDebate()} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en"
+      onDetails={() => undefined} onRead={() => undefined} />);
+    expect(wordsOfMap(publicMapOf(publicReadsDebate()).map).size).toBeLessThan(4);
+    expect(body.querySelectorAll("[data-public-words-mean] dt")).toHaveLength(4);
+    expect(body.querySelector(".pd-words")?.textContent).toContain(CATALOG["v4.public.wordsMean"]);
+    expect(shadesIn(body.querySelector("[data-public-answer]")!).slice(0, 4)).toEqual(["sh-sure", "sh-case", "sh-argued", "sh-fell"]);
+    // With the fact, the same card and legend show only what the map shows.
+    const capped = buildV4Map({ runId: "r-1", answer: uncheckedAnswer("r-1"), story: null, oneCompany: true });
+    const cappedCard = html(<V4AnswerCard map={capped} mainAnswer={null} answeredAt={null} folded={false} onUnfold={() => undefined} catalog={CATALOG} locale="en" />);
+    expect(shadesIn(cappedCard.querySelector(".mp-ansR")!).length).toBe(wordsOfMap(capped).size);
+  });
+
+  it("the outline: no \"What the shades mean\" fold on a one-company page that shows no word; the fold as always otherwise", () => {
+    const outline = (map: V4Map) => html(<V4Outline map={map} digs={[]} selected="root" changed={new Set()} picked={new Set()} onSelect={() => undefined}
+      onTogglePick={() => undefined} catalog={CATALOG} locale="en" readOnly />);
+    const plain = buildV4Map({ runId: "r-1", answer: uncheckedAnswer("r-1"), story: null });
+    const capped = buildV4Map({ runId: "r-1", answer: uncheckedAnswer("r-1"), story: null, oneCompany: true });
+    expect(wordsOfMap(plain).size).toBe(0);
+    expect(outline(plain).querySelector(".m4Out")).not.toBeNull();
+    expect(outline(plain).querySelector(".m4OutShades")).not.toBeNull();
+    expect(outline(capped).querySelector(".m4Out")).not.toBeNull();
+    expect(outline(capped).querySelector(".m4OutShades")).toBeNull();
+    // A one-company page that shows a word keeps the fold, with only that word's shade.
+    const fell = { ...capped, paths: [{ ...capped.paths[0] ?? { id: "x", fate: null, line: "x", points: [], counts: capped.counts, unchecked: 0, open: [] },
+      trust: "DIDNT_HOLD" as const }] } as V4Map;
+    expect(shadesIn(outline(fell).querySelector(".m4OutShades")!)).toEqual(["sh-fell"]);
+  });
+
+  it("a \"Still argued\" point with no reason line is an open question as always; only the fact takes it off (owner's map and public page)", () => {
+    const unbased = { id: "n1", text: "A made-up point.", trust: "STILL_ARGUED", basis: null, reasons: [], answeredBy: null, asOf: null } as const;
+    const disputed = { ...unbased, id: "n2", basis: "DISPUTED" } as const;
+    for (const rule of [stillArgued, stillArguedUnder]) {
+      expect(rule([unbased, disputed], "b1").map((question) => question.id)).toEqual(["p:n1", "p:n2"]);
+      expect(rule([unbased, disputed], "b1", false).map((question) => question.id)).toEqual(["p:n1", "p:n2"]);
+      expect(rule([unbased, disputed], "b1", true).map((question) => question.id)).toEqual(["p:n2"]);
+    }
+    const open = (map: V4Map) => [...map.open, ...map.paths.flatMap((path) => path.open)].filter((question) => question.kind === "STILL_ARGUED").length;
+    expect(open(buildV4Map({ runId: "r-1", answer: sureAnswer("r-1"), story: null, oneCompany: true }))).toBe(0);
   });
 });

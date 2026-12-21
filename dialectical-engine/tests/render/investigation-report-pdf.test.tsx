@@ -5,6 +5,7 @@ import { GET, HEAD } from "../../apps/ui/app/debates/[id]/report/pdf/route.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
 import { buildInvestigationReportPdfModel, type FinishedInvestigationReport } from "../../apps/ui/lib/report/investigationReportModel.js";
+import { oneCompanyReportPaths } from "../../apps/ui/lib/v4/trust.js";
 import { InvestigationReportDocument } from "../../apps/ui/lib/report/InvestigationReportDocument.js";
 import { loadReportCatalogs, REPORT_UNPRINTABLE_LOCALES, withTotalsWords, type ReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
 import { renderInvestigationReportPdf } from "../../apps/ui/lib/report/renderReport.js";
@@ -201,12 +202,14 @@ describe("what the report's PDF prints", () => {
     expect(buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: versionWith(words), catalogs: english, free: true,
       oneCompany: false })).toEqual(plain);
     expect(fact.oneCompany).toBe(S10);
-    // Every other part is as before; the paths' words are capped (never "Sure" nor "Sure, for the case named": v4-one-company-words).
-    const { oneCompany: _line, paths: cappedPaths, ...rest } = fact;
-    const { paths: plainPaths, ...plainRest } = plain;
-    expect(rest).toEqual(plainRest);
-    expect(cappedPaths!.items.map((item) => item.line)).toEqual(plainPaths!.items.map((item) => item.line));
-    expect(JSON.stringify(cappedPaths)).not.toMatch(/"Sure/u);
+    // Every other part is as before, and the paths are exactly those of the same version with its words capped (never "Sure" nor "Sure, for
+    // the case named": lib/v4/trust.ts oneCompanyReportPaths) printed without the fact.
+    const cappedVersion = { ...versionWith(words), paths: oneCompanyReportPaths(versionWith(words).paths) } as FinishedInvestigationReport;
+    const expected = buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: cappedVersion, catalogs: english, free: true });
+    const { oneCompany: _line, ...rest } = fact;
+    expect(rest).toEqual(expected);
+    expect(JSON.stringify(fact.paths)).not.toMatch(/"Sure/u);
+    expect(JSON.stringify(plain.paths)).toMatch(/"Sure/u);
     // The document draws it as a meta line, right after "Not checked on the web.".
     const texts: string[] = [];
     const walk = (node: unknown): void => {
