@@ -1,5 +1,5 @@
-import { trustOfPoint, type Answer, type AnswerStory, type PathRewrite, type PublicTrustCounts } from "@debateai/contract";
-import { TRUST_WORDS, type TrustCounts, type TrustWord, type V4Point } from "./types.js";
+import { trustOfPoint, type Answer, type AnswerStory, type InvestigationReportPath, type PathRewrite, type PublicTrustCounts } from "@debateai/contract";
+import { TRUST_WORDS, type TrustCounts, type TrustWord, type V4Map, type V4Path, type V4Point } from "./types.js";
 import { ranOnFree, sourcesOf } from "./web.js";
 
 /*
@@ -40,9 +40,10 @@ export function fellPositionsOf(story: AnswerStory | null): ReadonlySet<string> 
  * `story` (optional) adds Decision B: a FELL path's position does not hold, whatever its review said. W4-6: `fell`, when
  * given, names those positions instead (the map's own fates: a dig's paths, and a path a dig rewrote to fall or to stand).
  */
-export function pointsOf(answer: Answer, story: AnswerStory | null = null, fellPositions?: ReadonlySet<string>): ReadonlyMap<string, V4Point> {
+export function pointsOf(answer: Answer, story: AnswerStory | null = null, fellPositions?: ReadonlySet<string>, oneCompany = false)
+  : ReadonlyMap<string, V4Point> {
   const fell = fellPositions ?? fellPositionsOf(story);
-  return pointsOfNodes(answer.nodes, { free: ranOnFree(answer), fell });
+  return pointsOfNodes(answer.nodes, { free: ranOnFree(answer), fell, ...(oneCompany ? { oneCompany: true } : {}) });
 }
 
 /** A node as the trust rule and the page read it: an answer's node, or a public snapshot's (its review carries the same outcome and reasons). */
@@ -55,12 +56,14 @@ export type PointNode = Pick<Answer["nodes"][number],
  * answer above, and a public debate's published tree (public-d1 A, owner review 3 Nov), so both pages word a point by
  * one rule and show its sources the same way. `free`: the debate ran on Free; `fell`: the positions of paths that FELL.
  */
-export function pointsOfNodes(nodes: readonly PointNode[], where: Readonly<{ free: boolean; fell: ReadonlySet<string> }>): ReadonlyMap<string, V4Point> {
+export function pointsOfNodes(nodes: readonly PointNode[], where: Readonly<{ free: boolean; fell: ReadonlySet<string>; oneCompany?: boolean }>)
+  : ReadonlyMap<string, V4Point> {
   const points = new Map<string, V4Point>();
   for (const node of nodes) {
     if (points.has(node.node_id)) continue;
     const reasons = node.review === null ? [] : [...node.review.reasons];
-    const placed = trustOfPoint(node, { free: where.free, fell: where.fell.has(node.node_id) });
+    // `oneCompany`: the contract's cap, as the server words the same points: never "Sure" nor "Sure, for the case named", no basis line.
+    const placed = trustOfPoint(node, { free: where.free, fell: where.fell.has(node.node_id), ...(where.oneCompany === true ? { oneCompany: true } : {}) });
     points.set(node.node_id, {
       id: node.node_id,
       text: node.claim,
@@ -73,6 +76,92 @@ export function pointsOfNodes(nodes: readonly PointNode[], where: Readonly<{ fre
     });
   }
   return points;
+}
+
+/** The words a one-company debate may never show: no AI from another company checked anything in it. */
+const ONE_COMPANY_CAPPED: ReadonlySet<TrustWord> = new Set<TrustWord>(["SURE", "SURE_FOR_CASE"]);
+
+/** A word on a one-company debate's page: "Sure" and "Sure, for the case named" read "Still argued" (the runner's and the contract's cap). */
+export function oneCompanyWord(word: TrustWord | null): TrustWord | null {
+  return word !== null && ONE_COMPANY_CAPPED.has(word) ? "STILL_ARGUED" : word;
+}
+
+/** A point capped the same way; a capped point keeps no basis line, since every basis of those words says a second AI agreed. */
+function oneCompanyPoint(point: V4Point): V4Point {
+  return point.trust === null || !ONE_COMPANY_CAPPED.has(point.trust) ? point : { ...point, trust: "STILL_ARGUED", basis: null, asOf: null };
+}
+
+/** Counts with the capped words counted as "Still argued". */
+function oneCompanyCounts(counts: TrustCounts): TrustCounts {
+  return { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: counts.STILL_ARGUED + counts.SURE + counts.SURE_FOR_CASE, DIDNT_HOLD: counts.DIDNT_HOLD };
+}
+
+function oneCompanyPath(path: V4Path): V4Path {
+  const history = path.rewrites?.history;
+  return {
+    ...path,
+    points: path.points.map(oneCompanyPoint),
+    counts: oneCompanyCounts(path.counts),
+    ...(path.trust === undefined ? {} : { trust: oneCompanyWord(path.trust) }),
+    ...(path.branch === undefined ? {} : { branch: { ...path.branch, trust: oneCompanyWord(path.branch.trust) } }),
+    // A rewrite's words, worked out by the server for the points it rests on, read the same way.
+    ...(path.rewrites === undefined || history === undefined ? {} : { rewrites: { ...path.rewrites, history: history.map((rewrite) =>
+      !("trust" in rewrite) || rewrite.trust === undefined ? rewrite
+        : { ...rewrite, trust: rewrite.trust.map((point) => ({ ...point, word: oneCompanyWord(point.word) })) }) } }),
+    oneCompany: true
+  };
+}
+
+/**
+ * A one-company debate's map (the run read's or the public read's `one_company`): every word on it, the points', the paths', their
+ * rewrites' and the answer's, is never "Sure" nor "Sure, for the case named", whatever the stored marks say, and the map says it is one
+ * company's (`oneCompany`), so its lines can speak of it. A map of any other debate is never passed here.
+ */
+export function oneCompanyMap(map: V4Map): V4Map {
+  return {
+    ...map,
+    paths: map.paths.map(oneCompanyPath),
+    points: map.points.map(oneCompanyPoint),
+    counts: oneCompanyCounts(map.counts),
+    ...(map.mainTrust === undefined ? {} : { mainTrust: oneCompanyWord(map.mainTrust) }),
+    oneCompany: true
+  };
+}
+
+/**
+ * A report version's paths in a one-company debate: each path's own word and each point's word capped as on the map, whatever the stored
+ * version says (the report page, the public report and the PDF read them so). Absent paths stay absent.
+ */
+export function oneCompanyReportPaths<T extends InvestigationReportPath>(paths: readonly T[] | undefined): T[] | undefined {
+  return paths?.map((path) => ({
+    ...path,
+    ...(path.trust === undefined ? {} : { trust: oneCompanyWord(path.trust) }),
+    ...(path.points === undefined ? {} : { points: path.points.map((point) => ({ ...point, trust: oneCompanyWord(point.trust) })) })
+  }));
+}
+
+/** Every trust word a map shows: its points', its paths' and its answer's. */
+export function wordsOfMap(map: V4Map): ReadonlySet<TrustWord> {
+  const words = new Set<TrustWord>();
+  const add = (word: TrustWord | null | undefined): void => { if (word !== null && word !== undefined) words.add(word); };
+  for (const point of map.points) add(point.trust);
+  for (const path of map.paths) {
+    add(path.trust);
+    for (const point of path.points) add(point.trust);
+  }
+  add(map.mainTrust);
+  return words;
+}
+
+/** Every trust word a report version's paths show: each path's own word, its points' words, and a fell path's "Didn't hold". */
+export function wordsOfReportPaths(paths: readonly InvestigationReportPath[] | undefined): ReadonlySet<TrustWord> {
+  const words = new Set<TrustWord>();
+  for (const path of paths ?? []) {
+    if (path.trust !== undefined && path.trust !== null) words.add(path.trust);
+    if (path.fate === "FELL") words.add("DIDNT_HOLD");
+    for (const point of path.points ?? []) if (point.trust !== null) words.add(point.trust);
+  }
+  return words;
 }
 
 export function emptyCounts(): TrustCounts {

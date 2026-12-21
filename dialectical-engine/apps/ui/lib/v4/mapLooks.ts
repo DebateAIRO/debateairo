@@ -43,9 +43,10 @@ function mostOf(counts: TrustCounts, total: number): TrustWord | null {
  * hold, unless the main sentence already says it; then, with `unchecked`, that some points were not checked. Nothing
  * checked: one sentence saying so.
  */
-export function howSureKeys(counts: TrustCounts, unchecked = 0): readonly string[] {
+export function howSureKeys(counts: TrustCounts, unchecked = 0, oneCompany = false): readonly string[] {
   const present = TRUST_WORDS.filter((word) => counts[word] > 0);
-  if (present.length === 0) return ["v4.sure.none"];
+  // A one-company debate's points are never checked by a second AI, so "…yet" would be untrue: the same words without it.
+  if (present.length === 0) return [oneCompany ? "v4.trustCount.none" : "v4.sure.none"];
   const total = present.reduce((sum, word) => sum + counts[word], 0);
   const main = present.length === 1 ? present[0]! : mostOf(counts, total);
   const keys = [main === null ? "v4.sure.mixed" : present.length === 1 ? MAIN_KEYS[main].all : MAIN_KEYS[main].most];

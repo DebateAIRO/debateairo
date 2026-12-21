@@ -1076,6 +1076,11 @@ describe("only AIs from one company took part (the public read's one_company)", 
       chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
     expect(oneCompanyLine()?.textContent).toBe(HEAD_DONE);
     expect(host!.querySelector("[data-one-company-trust]")?.textContent).toBe(TRUST);
+    // Its words are capped as on the public page: no "Sure" and no "Sure, for the case named" anywhere on the copy.
+    const walker = document.createTreeWalker(host!, NodeFilter.SHOW_TEXT);
+    const sure: string[] = [];
+    for (let at = walker.nextNode(); at !== null; at = walker.nextNode()) if (/\bSure\b/u.test(at.textContent ?? "")) sure.push(at.textContent ?? "");
+    expect(sure).toEqual([]);
     await act(async () => root?.unmount());
     host?.remove();
     await copyPage("ONE_DIG");

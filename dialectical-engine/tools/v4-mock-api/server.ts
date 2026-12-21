@@ -275,6 +275,15 @@ let publicDigShareMode: (typeof PUBLIC_DIG_SHARE_MODES)[number] = choice("MOCK_P
  * says so (dig-check-seed.ts `digCheckNothingNewReadOf`). A dig with "#refuse" in the view is refused either way.
  */
 const PUBLIC_DIG_CHECK_MODES = ["CHECKED", "NOTHING_NEW"] as const;
+/**
+ * `onecompany=ALL`: every run read, public read and private copy's debate read says `one_company: true` (only AIs from one company took
+ * part), so the seeded debates, with their web sources and reports, show as one-company debates. `OFF` (default): only the runs started with
+ * `one_company_notice: true` (after `ask=ONE_COMPANY`'s notice) say it.
+ */
+const ONE_COMPANY_MODES = ["OFF", "ALL"] as const;
+let oneCompanyMode: (typeof ONE_COMPANY_MODES)[number] = choice("MOCK_ONE_COMPANY", process.env.MOCK_ONE_COMPANY, ONE_COMPANY_MODES, "OFF");
+/** The runs started with the person's sign that they saw the one-company notice: their reads say `one_company: true`. */
+const oneCompanyRuns = new Set<string>();
 let publicDigCheckMode: (typeof PUBLIC_DIG_CHECK_MODES)[number] = choice("MOCK_PUBLIC_DIG_CHECK", process.env.MOCK_PUBLIC_DIG_CHECK, PUBLIC_DIG_CHECK_MODES, "CHECKED");
 let sessionOut = false;
 /**
@@ -880,6 +889,9 @@ function runProjection(run: MockRun, now = Date.now()) {
     // argued, while the others still work), and the carry-on part; [] while the AIs still choose the paths.
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
       elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now) })),
+    // Only AIs from one company take part (the API reads it from the run's receipt): a run started after the notice, or every run with
+    // `onecompany=ALL`.
+    ...(oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef) ? { one_company: true } : {}),
     // Owner review 3 Nov; V4 start step, Task 57c (the contract's RunProjectionSchema.quota_used, last): what a failed run took from the quota.
     ...(state === "FAILED" && run.quotaUsed !== undefined ? { quota_used: run.quotaUsed } : {}),
     // V4 start step, Task 57g (the contract's RunProjectionSchema.continuable, last; Task 57e's `reusable`): Continue would continue it.
@@ -2059,6 +2071,8 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   const now = Date.now();
   const runRef = randomUUID();
   if (askedLevel !== undefined) askedLevels.set(runRef, askedLevel);
+  // The person saw the one-company notice and started anyway: this run's reads say so (`ask=ONE_COMPANY`).
+  if (ask.one_company_notice === true) oneCompanyRuns.add(runRef);
   const seq = nextSeq++;
   // A new question opens its own investigation; a dig with a parent joins (and reopens) its parent's, as the server
   // will once W3-2 lands. The page's after-start link (POST /v1/runs/{id}/dig-links) does the same.
@@ -2154,6 +2168,7 @@ function mockState() {
   return {
     room: roomMode,
     ask: askMode,
+    onecompany: oneCompanyMode,
     plan: planMode,
     brief: digBriefScene,
     usage: usageMode,
@@ -2338,6 +2353,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
         const publicPageSetting = url.searchParams.get("publicpage");
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
+        const oneCompanySetting = url.searchParams.get("onecompany");
+        if (oneCompanySetting !== null) oneCompanyMode = choice("onecompany", oneCompanySetting, ONE_COMPANY_MODES, oneCompanyMode);
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
         if (publicDigCheckSetting !== null) publicDigCheckMode = choice("publicdigcheck", publicDigCheckSetting, PUBLIC_DIG_CHECK_MODES, publicDigCheckMode);
         const publicDigShareSetting = url.searchParams.get("publicdigshare");
@@ -2361,7 +2378,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, onecompany, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2372,7 +2389,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&onecompany=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2450,7 +2467,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
     const body = method === "DELETE" ? await readJsonBody(req).catch(() => null) : null;
     const answer = privateCopyMock.route(method, parts.slice(2), body, (token, target) => takeGrant(token, "DELETE_PRIVATE_DEBATE", target));
-    if (answer !== null) return sendJson(req, res, answer.status, answer.body, answer.schema === undefined ? undefined : C[answer.schema]);
+    // `onecompany=ALL`: the copy's debate read says one company too, as the public read does.
+    const copyDebate = answer !== null && answer.status === 200 && parts[2] === "private-copies" && parts[4] === "debate" && oneCompanyMode === "ALL"
+      ? { ...(answer.body as { debate: object }), debate: { ...(answer.body as { debate: object }).debate, one_company: true } } : null;
+    if (answer !== null) return sendJson(req, res, answer.status, copyDebate ?? answer.body, answer.schema === undefined ? undefined : C[answer.schema]);
   }
   // Whether a public page is the mock's person's own: with `/__mock/set?publicstate=PUBLISHED` (and `publicpage` FIRST, the default) the first
   // public page is theirs, published from RUN_PUBLIC_OWN; every other page (another person's, one that does not exist, a malformed
@@ -2552,7 +2572,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // The page's upvote count (owner, 30 Nov 2026), added at each read as the API's read route adds it; never in the seeded page itself.
     const reviewed = mockReviewed(debate);
     // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
-    const page = { ...reviewed, vote_count: voteCountOf(parts[3]!),
+    const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(oneCompanyMode === "ALL" ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
       ...mockEditedPart(reviewed) };
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
@@ -2942,6 +2962,7 @@ server.listen(PORT, HOST, () => {
     seeded_bodies_checked: CHECKED,
     room: roomMode,
     ask: askMode,
+    onecompany: oneCompanyMode,
     plan: planMode,
     plans_tax: QUADERNO === null ? "TABLE" : "QUADERNO",
     draft_fields_sent: draftServed(C.AnswerSchema, runs.get(RUN_SETTLED)!.answer, stripAnswer),

@@ -4,6 +4,7 @@ import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
 import { v4ResultOf } from "../v4/resultModel.js";
 import { totalsLine } from "../v4/runTotals.js";
+import { oneCompanyReportPaths } from "../v4/trust.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
 
@@ -210,7 +211,8 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   const { question, version, catalogs } = input;
   const { publicCatalog, locale } = catalogs;
   const { story, answer, sources } = version;
-  const paths = version.paths ?? [];
+  // A one-company debate: every word it prints capped, as its pages show them (lib/v4/trust.ts), whatever the stored version says.
+  const paths = (input.oneCompany === true ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
   const { tree, question: onQuestion } = apartFromQuestion(paths);
   const questionRow: InvestigationReportPdfPath = Object.freeze({ level: 0, trustWords: null, line: question, summary: null, points: Object.freeze([]), dig: null });
   const items = [...tree.map((path) => pdfPathOf(path, catalogs)),

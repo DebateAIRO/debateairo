@@ -20,7 +20,7 @@ import {
 import { STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
 import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4CardResult } from "./digResult.js";
 import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
-import { countTrust, emptyCounts, pointsOf, servedRewriteCounts, servedRewriteWords } from "./trust.js";
+import { countTrust, emptyCounts, oneCompanyMap, pointsOf, servedRewriteCounts, servedRewriteWords } from "./trust.js";
 import type {
   RewriteState,
   TrustWord,
@@ -139,17 +139,19 @@ function withoutNodeIds(text: string): string {
 }
 
 /** A path's open questions: its still-argued points (row D decision 9, "everything is a question"). */
-function stillArgued(points: readonly V4Point[], pathId: string | null): V4OpenQuestion[] {
+export function stillArgued(points: readonly V4Point[], pathId: string | null, oneCompany = false): V4OpenQuestion[] {
+  // `oneCompany`: a point capped at "Still argued" has no basis (nobody disputed it) and is no open question, since "why open" would have
+  // nothing true to say. Every other debate: every still-argued point, as always.
   return points
-    .filter((point) => point.trust === "STILL_ARGUED")
+    .filter((point) => point.trust === "STILL_ARGUED" && !(oneCompany && point.basis === null))
     .map((point) => ({ id: `p:${point.id}`, kind: "STILL_ARGUED" as const, text: point.text, star: false, pathId }));
 }
 
 function pathOf(id: string, fate: V4Path["fate"], line: string, points: readonly V4Point[], web?: V4PathWeb,
-  suggestions: readonly DigSuggestion[] = [], suggestionsFailed = false): V4Path {
+  suggestions: readonly DigSuggestion[] = [], suggestionsFailed = false, oneCompany = false): V4Path {
   const { counts, unchecked } = countTrust(points);
   return {
-    id, fate, line, points, counts, unchecked, open: stillArgued(points, id),
+    id, fate, line, points, counts, unchecked, open: stillArgued(points, id, oneCompany),
     ...(web === undefined ? {} : { web }),
     ...(suggestions.length === 0 ? {} : { suggestions }),
     ...(suggestionsFailed ? { suggestionsFailed: true as const } : {})
@@ -368,7 +370,7 @@ function applyRewrites(answer: Answer, specs: readonly PathSpec[]): ReadonlyArra
 
 /** W2-6: each path gets its web part by the position that argued it (a repeated position: every copy the same). */
 function placePaths(answer: Answer, specs: ReadonlyArray<PathSpec & { rewrites?: V4PathRewrites }>,
-  byId: ReadonlyMap<string, V4Point>): V4Path[] {
+  byId: ReadonlyMap<string, V4Point>, oneCompany = false): V4Path[] {
   // W3-4: the deepest level's paths cannot be dug, so they offer no suggestions.
   const level = digLevelOf(answer);
   const diggable = level === null || canDigFromLevel(level);
@@ -382,7 +384,7 @@ function placePaths(answer: Answer, specs: ReadonlyArray<PathSpec & { rewrites?:
       points.push(point);
     }
     const path = pathOf(spec.id, spec.fate, spec.line, points, pathWebOf(answer, spec.positionRef),
-      diggable ? pathSuggestionsOf(answer, spec.positionRef) : [], diggable && pathSuggestionsFailed(answer, spec.positionRef));
+      diggable ? pathSuggestionsOf(answer, spec.positionRef) : [], diggable && pathSuggestionsFailed(answer, spec.positionRef), oneCompany);
     // W4-8 (owner Q-D3): a rewritten path counts the words the server worked out (its own points plus the dig's points
     // its newest rewrite rests on); a path no dig rewrote, or one served without them, keeps its own points' counts.
     const served = servedRewriteCounts(spec.rewrites?.history);
@@ -609,6 +611,8 @@ export function buildV4Map(input: Readonly<{
   publicChanges?: OwnerPublicChanges | null;
   /** The language the debate was argued in (a BCP-47 tag), put on its result's AI text; absent or null: the page does not know it. */
   language?: string | null;
+  /** Only AIs from one company took part (its run read's `one_company`): the map is capped (lib/v4/trust.ts oneCompanyMap). */
+  oneCompany?: boolean;
 }>): V4Map {
   const { answer } = input;
   // W4-6 (owner Q-D13): a dig writes no story, so its map never reads one, nor waits for one.
@@ -621,12 +625,12 @@ export function buildV4Map(input: Readonly<{
   const specs = applyRewrites(answer, branches !== undefined ? branchSpecs(answer, branches, body) : isDig ? digSpecs(answer) : storySpecs(body));
   // Decision B on the map's own fates: the story's, a dig's own, a chosen path's answer so far, and what a rewrite made of a path.
   const fell = new Set(specs.flatMap((spec) => (spec.fate === "FELL" && spec.node !== null ? [spec.node] : [])));
-  const byId = pointsOf(answer, story, fell);
+  const byId = pointsOf(answer, story, fell, input.oneCompany === true);
   const allPoints = [...byId.values()];
   // map-f4 (Task 60): no made-up path. With no story path and no chosen path there is none, and every point is the question's own.
   const turning = turningPoint(answer, body);
   const turn = turning.text;
-  const withAdded = withAddedPaths({ paths: placePaths(answer, specs, byId), open: rootOpen(answer, turn), more: branches === undefined ? undefined : moreOf(branches),
+  const withAdded = withAddedPaths({ paths: placePaths(answer, specs, byId, input.oneCompany === true), open: rootOpen(answer, turn), more: branches === undefined ? undefined : moreOf(branches),
     changes: input.publicChanges });
   // The cards a dig took leave the open ground, as on the public page (the paths the page added already took theirs above).
   const added = withoutDugCards(withAdded, dugCardPlaces(answer.dug_cards));
@@ -639,7 +643,7 @@ export function buildV4Map(input: Readonly<{
   let open = added.open;
   // DATA-6: a still-argued point no path cites still counts as open; it hangs under the question itself (all of them, with no path).
   const covered = new Set(paths.flatMap((path) => path.open.map((question) => question.id)));
-  open = [...open, ...stillArgued(allPoints, null).filter((question) => !covered.has(question.id))];
+  open = [...open, ...stillArgued(allPoints, null, input.oneCompany === true).filter((question) => !covered.has(question.id))];
   const star = pickStar(open, paths);
   if (star !== null) {
     if (star.pathIndex === null) open = starred(open, star.question);
@@ -652,7 +656,7 @@ export function buildV4Map(input: Readonly<{
   const numbers = story === null ? null : story.point_numbers;
   const cardResults = cardResultsOf(answer);
   const tokens = new Set(numbers === null ? [] : Object.values(numbers));
-  return {
+  const built: V4Map = {
     runId: input.runId,
     answerId: answer.answer_id,
     answerVersion: answer.answer_version,
@@ -698,6 +702,7 @@ export function buildV4Map(input: Readonly<{
     // Intent first, part 3b: the result the debate built, if any (null for every debate that asked for no thing).
     result: v4ResultOf(answer.result, input.language ?? undefined)
   };
+  return input.oneCompany === true ? oneCompanyMap(built) : built;
 }
 
 /**
@@ -744,7 +749,7 @@ export function buildV4RunMap(input: Readonly<{ runId: string; run: RunProjectio
     seen.add(point.id);
     points.push(point);
   }
-  return {
+  const built: V4Map = {
     ...runShape(input.runId, run.question_line, progress.length === 0),
     paths,
     points,
@@ -752,6 +757,8 @@ export function buildV4RunMap(input: Readonly<{ runId: string; run: RunProjectio
     alsoRaised: [...(run.branches?.also_raised ?? [])],
     carryOnToReport: run.branches === undefined ? run.carry_on_part !== undefined : run.branches.carry_on_to_report
   };
+  // A one-company debate still running: its findings' words capped as its finished map's are.
+  return run.one_company === true ? oneCompanyMap(built) : built;
 }
 
 /** Task 60: each tag's author, for the paths drawn during Start's 10 s (an AI's path when it has no tag or TOGETHER). */

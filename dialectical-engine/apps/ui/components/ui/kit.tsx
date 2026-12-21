@@ -109,7 +109,15 @@ export function Mix({ sure = 0, cased = 0, argued = 0, fell = 0 }: { sure?: numb
   );
 }
 /** What the four shades mean, in words (kit.key). */
-export function ShadeKey({ sure, cased, argued, fell }: { sure: ReactNode; cased: ReactNode; argued: ReactNode; fell: ReactNode }): JSX.Element {
+export function ShadeKey({ sure, cased, argued, fell, only }: { sure: ReactNode; cased: ReactNode; argued: ReactNode; fell: ReactNode;
+  /** Only these shades, in their order (a page that never shows the others); none: no key. Absent: all four, as always. */
+  only?: ReadonlySet<"SURE" | "SURE_FOR_CASE" | "STILL_ARGUED" | "DIDNT_HOLD"> }): JSX.Element | null {
+  if (only !== undefined) {
+    const shown = ([["SURE", "sh-sure", sure], ["SURE_FOR_CASE", "sh-case", cased], ["STILL_ARGUED", "sh-argued", argued], ["DIDNT_HOLD", "sh-fell", fell]] as const)
+      .filter(([word]) => only.has(word));
+    if (shown.length === 0) return null;
+    return <p className="key">{shown.map(([word, shade, words]) => <span key={word}><i className={shade} />{words}</span>)}</p>;
+  }
   return (
     <p className="key">
       <span><i className="sh-sure" />{sure}</span><span><i className="sh-case" />{cased}</span>

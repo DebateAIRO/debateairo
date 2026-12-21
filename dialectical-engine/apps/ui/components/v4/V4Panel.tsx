@@ -869,10 +869,11 @@ function usePinRoom(block: RefObject<HTMLElement | null>, shown: boolean): void 
  * The large four-shade bar with its "How sure" line. `answerWord`: the question's own word for its answer (a path debate's main trust), said
  * instead of the count over the points, as the answer card says it, so the screen says one word for the answer.
  */
-function PanelBar(props: Readonly<{ counts: TrustCounts; catalog: MessageCatalog; answerWord?: TrustWord | null }>) {
+function PanelBar(props: Readonly<{ counts: TrustCounts; catalog: MessageCatalog; answerWord?: TrustWord | null; oneCompany?: boolean }>) {
   return (
     <div className="m4PanelBar">
-      <V4TrustBar counts={props.counts} catalog={props.catalog} size="large" showCounts answerWord={props.answerWord ?? null} />
+      <V4TrustBar counts={props.counts} catalog={props.catalog} size="large" showCounts answerWord={props.answerWord ?? null}
+        {...(props.oneCompany === true ? { oneCompany: true } : {})} />
     </div>
   );
 }
@@ -897,7 +898,8 @@ function TrustSection(props: Readonly<{
   const found = props.points.some((point) => point.trust !== null && TRUST_WORDS.includes(point.trust));
   return (
     <>
-      {props.bar === false ? null : <PanelBar counts={props.counts} catalog={panel.catalog} answerWord={props.answerWord ?? null} />}
+      {props.bar === false ? null : <PanelBar counts={props.counts} catalog={panel.catalog} answerWord={props.answerWord ?? null}
+        oneCompany={panel.map.oneCompany === true} />}
       {/* The design closes "What we found" with the unchecked line; with no findings it stands alone. */}
       {found
         ? <PointGroups points={props.points} level={panel.readingLevel} catalog={panel.catalog} locale={panel.locale} after={unchecked} />
@@ -998,7 +1000,7 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
       {panel.answerOnTop === true ? null : (
         <Section title={t(catalog, "v4.panel.answerRoot")} className="m4PanelAnswer m4Hard">
           {firstAnswer}
-          <PanelBar counts={map.counts} catalog={catalog} answerWord={map.mainTrust ?? null} />
+          <PanelBar counts={map.counts} catalog={catalog} answerWord={map.mainTrust ?? null} oneCompany={map.oneCompany === true} />
         </Section>
       )}
       {picksTarget !== null ? <SkipToDig targetId={digId} catalog={catalog} /> : null}
@@ -1157,7 +1159,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
     ? panel
     : { ...panel, onDig: (target: DigTarget, brief?: DigBriefChoice) => (target.kind === "path" ? deeper(target.path.id, brief) : panel.onDig(target, brief)) };
   // Design Document v2: the path's bar and its "How sure" line close the card of "The answer here so far".
-  const answerBar = found ? <PanelBar counts={path.counts} catalog={panel.catalog} /> : null;
+  const answerBar = found ? <PanelBar counts={path.counts} catalog={panel.catalog} oneCompany={path.oneCompany === true} /> : null;
   // A chosen path's AI calls, one folded line, once the debate is done (the count still grows while it runs).
   const calls = useRunCalls(branch === undefined ? null : panel.map.runId, !run);
   return (
