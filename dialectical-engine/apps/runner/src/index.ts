@@ -228,8 +228,8 @@ import {
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 // Intent first, part 3a: a result debate's result, built once from what the paths settled and stored once.
 import {
-  PATHS_RESULT_SUBJECT, PATH_RESULT_UNREADABLE, answerWordsWithResult, pageLinkReaderOf, repairPathsResult, runPathsResult, storeBuiltPathResult,
-  type ResultMaterial
+  PATHS_RESULT_SUBJECT, PATH_RESULT_UNREADABLE, answerWordsWithResult, pageLinkReaderOf, repairPathsResult, resultTesterSeats, runPathsResult,
+  storeBuiltPathResult, testPathsResult, type ResultMaterial
 } from "./paths-result.js";
 import { purposeLinesHarm, resultBriefOf, type DebateResult } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
@@ -12998,6 +12998,8 @@ export class WalkingSkeletonRunner {
         /** The build's material and its gateway (replaying what an earlier copy's result calls got answered), for its repair. */
         let pathsResultMaterial: ResultMaterial | null = null;
         let pathsResultGateway: ProviderGateway | null = null;
+        /** The result's replay book (what an earlier copy's result calls got answered): who tests comes first by it. */
+        let pathsResultBook: ReplayBook | null = null;
         /** The refs the reply that wrote `pathsResultBuilt` rests on (the build's, then a repair's): what a repair is shown it rested on. */
         let pathsResultRestsOn: readonly string[] = [];
         const pathsResultEndsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
@@ -13030,6 +13032,7 @@ export class WalkingSkeletonRunner {
               pathsResultMaterial = built?.material ?? null;
               pathsResultRestsOn = built?.restsOn ?? [];
               pathsResultGateway = resultGateway;
+              pathsResultBook = resultBook;
             }
           } catch (error) {
             if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
@@ -13038,6 +13041,49 @@ export class WalkingSkeletonRunner {
             pathsResultBuilt = null;
             pathsResultSources = [];
             pathsResultMaterial = null;
+          }
+        }
+        /**
+         * Intent first, part 3a, Task 6 (plan decision 3): on a paid plan AIs of other companies test the result this copy built, before the
+         * main answer: as many as the debate's receipt holds (`result_testers`, the count its spending is checked against; a receipt
+         * without the result's members: none), each of a company other than the builder's and every one before it, those an earlier copy
+         * asked first (in their key's order, so tester n is asked at RESULT:TEST:<n> again and its recorded answer comes back), then
+         * cheapest first; all through the result's own gateway. With at least one finding the builder repairs the result once, at
+         * RESULT:REPAIR:1 (then the check's repair, RESULT:REPAIR:2, joins what testing changed after this one's). A repair that fails, or
+         * that its row would refuse, leaves the built result. A result read back from its row is final: no tester, no repair.
+         */
+        const resultTesters = pathsShape?.resultTesters ?? 0;
+        if (resultTesters > 0 && resultBrief !== null && pathsResultBuilt !== null && pathsResultMaterial !== null && pathsResultGateway !== null
+          && pathsResultBook !== null && pathsFinalSeats !== null) {
+          try {
+            const testerGateway = pathsResultGateway;
+            const book = pathsResultBook;
+            const askedBefore = Array.from({ length: resultTesters }, (_, at) => resultCallSiteKey("TEST", at + 1))
+              .flatMap((key) => book.answeredBy((callSiteKey) => callSiteKey === key));
+            const ordered = askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
+              (candidate) => pathsFinalMembers.find((entry) => entry.providerRef === candidate.providerRef)?.model, askedBefore);
+            const testers = resultTesterSeats(Object.freeze({ ...pathsCheckerBackups,
+              candidates: Object.freeze(ordered.map((candidate) => Object.freeze({ ...candidate, provider: testerGateway }))) }),
+            pathsFinalSeats.writer.providerRef, resultTesters);
+            const findings = await testPathsResult({ runId: run.runId, question: pathsQuestion, brief: resultBrief, result: pathsResultBuilt,
+              testers, send: (maker, request) => maker.provider.call(request), log: pathsLog, endsCopy: pathsResultEndsCopy });
+            pathsStops.throwIfStopped();
+            if (findings.length > 0) {
+              const repaired = await repairPathsResult({ runId: run.runId, callSiteKey: resultCallSiteKey("REPAIR", 1),
+                send: (maker, request) => maker.provider.call(request), material: pathsResultMaterial, result: pathsResultBuilt,
+                restsOn: pathsResultRestsOn, pageLinkOf: pathsResultPageLinkOf, findings,
+                builder: Object.freeze({ provider: testerGateway, providerRef: pathsFinalSeats.writer.providerRef }), log: pathsLog,
+                endsCopy: pathsResultEndsCopy });
+              pathsStops.throwIfStopped();
+              if (repaired !== null) {
+                pathsResult = repaired.result;
+                pathsResultBuilt = repaired.result;
+                pathsResultRestsOn = repaired.restsOn;
+              }
+            }
+          } catch (error) {
+            if (pathsResultEndsCopy(error)) throw error;
+            pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
           }
         }
         if (pathsFinalSeats !== null) {

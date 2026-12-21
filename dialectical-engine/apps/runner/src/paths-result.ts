@@ -7,7 +7,8 @@ import {
   type PathResultsStore, type Pool, type WebEvidenceRead
 } from "@debateai/db";
 import {
-  QUESTION_LANGUAGE_FIELD, READER_FIELD, TypedDomainError, cutOnWholeCharacters, proseWordCount, replyLanguageCheckFor, type CharactersPerWord
+  QUESTION_LANGUAGE_FIELD, READER_FIELD, TypedDomainError, cutOnWholeCharacters, proseWordCount, replyLanguageCheckFor, withQuestionLanguageField,
+  withReaderField, type CharactersPerWord
 } from "@debateai/kernel";
 import {
   ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, buildFramedRepairPrompt, decodeModelJson, decodedRepairsOf, parsedWithRepairs, rememberingAcceptedReply,
@@ -16,8 +17,10 @@ import {
 } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
-  RESULT_BUILD_PROMPT_CONTRACT, RESULT_PROSE, RESULT_REPAIR_PROMPT_CONTRACT, ResultBuildReplySchema, ResultRepairReplySchema, reportOrdinaryRefWordsOf,
-  resultCallSiteKey, resultCallSiteRole, resultReplyIssues, type ReportIndex, type ResultBuildReply, type ResultRepairReply, type StoryRoleMaker
+  ANSWER_RESULT_FIELD, RESULT_BUILD_PROMPT_CONTRACT, RESULT_PROSE, RESULT_REPAIR_PROMPT_CONTRACT, RESULT_TEST_PROMPT_CONTRACT, ResultBuildReplySchema,
+  ResultRepairReplySchema, ResultTestReplySchema, reportOrdinaryRefWordsOf, resultCallSiteKey, resultCallSiteRole, resultReplyIssues,
+  type ReportIndex, type ResultBuildReply, type ResultRepairReply, type ResultTestReply, type StoryBackupCandidate, type StoryCheckerBackups,
+  type StoryRoleMaker
 } from "@debateai/story";
 import { endsThisCopy } from "./engine-judging.js";
 import { engineContractHash } from "./engine-contracts.js";
@@ -284,13 +287,17 @@ function decide<R extends ResultBuildReply | ResultRepairReply = ResultBuildRepl
 /** The one build request, framed under `randomBytes` (a fresh fence when the material holds the seeded one, as the report's calls). */
 export function pathsResultRequest(input: Readonly<{ runId: string; providerRef: string; material: ResultMaterial;
   randomBytes: (size: number) => Buffer; classifyContent: (content: string, reply?: ModelReplyFacts) => ContentClassification }>): ProviderCallRequest {
-  return resultRequest({ ...input, contract: RESULT_BUILD_PROMPT_CONTRACT, fields: input.material.fields, callSiteKey: resultCallSiteKey("BUILD") });
+  return resultRequest({ ...input, contract: RESULT_BUILD_PROMPT_CONTRACT, fields: input.material.fields, callSiteKey: resultCallSiteKey("BUILD"),
+    sharedFieldCount: input.material.sharedFieldCount, bound: INVESTIGATION_REPORT_POLICY.answerBound });
 }
 
-/** One result call's request (the build's or a repair's): its contract over `fields`, at `callSiteKey`, by `providerRef`. */
-function resultRequest(input: Readonly<{ runId: string; providerRef: string; material: ResultMaterial; contract: PromptContract;
-  fields: readonly FramedMaterialField[]; callSiteKey: string; randomBytes: (size: number) => Buffer;
-  classifyContent: (content: string, reply?: ModelReplyFacts) => ContentClassification }>): ProviderCallRequest {
+/**
+ * One result call's request (the build's, a tester's or a repair's): its contract over `fields`, at `callSiteKey`, by `providerRef`,
+ * at `bound` (a writer's: the report's answer bound; a tester's: the first debate's checker bound).
+ */
+function resultRequest(input: Readonly<{ runId: string; providerRef: string; contract: PromptContract; fields: readonly FramedMaterialField[];
+  sharedFieldCount: number; bound: Readonly<{ maxAttempts: number; tokenCeiling: number; deadlineMs: number }>; callSiteKey: string;
+  randomBytes: (size: number) => Buffer; classifyContent: (content: string, reply?: ModelReplyFacts) => ContentClassification }>): ProviderCallRequest {
   const framed = (() => {
     try {
       return buildFramedPrompt({ contract: input.contract, material: input.fields, randomBytes: input.randomBytes });
@@ -300,7 +307,7 @@ function resultRequest(input: Readonly<{ runId: string; providerRef: string; mat
     }
   })();
   const callSiteKey = input.callSiteKey;
-  const bound = INVESTIGATION_REPORT_POLICY.answerBound;
+  const bound = input.bound;
   return Object.freeze({
     runId: input.runId,
     subjectItemId: PATHS_RESULT_SUBJECT,
@@ -313,7 +320,7 @@ function resultRequest(input: Readonly<{ runId: string; providerRef: string; mat
     contractHash: engineContractHash(),
     providerRef: input.providerRef,
     packet: framed.packet,
-    sharedFirstFieldCount: input.material.sharedFieldCount,
+    sharedFirstFieldCount: input.sharedFieldCount,
     // Decision 28: near the line the gateway asks the vendor's own count too, for each attempt as sent.
     sentInputTokensBelow: ANTHROPIC_TOKEN_COUNT.line,
     classifyContent: input.classifyContent,
@@ -529,8 +536,9 @@ export async function repairPathsResult(input: Readonly<{
     const read = (content: string, reply: ModelReplyFacts | undefined) =>
       decide(content, reply, material.index, material.languageCheck, ResultRepairReplySchema as unknown as ReplySchema<ResultRepairReply>);
     const reading = rememberingAcceptedReply((content, reply) => read(content, reply).classification);
-    const request = resultRequest({ runId: input.runId, providerRef: input.builder.providerRef, material, contract: RESULT_REPAIR_PROMPT_CONTRACT,
+    const request = resultRequest({ runId: input.runId, providerRef: input.builder.providerRef, contract: RESULT_REPAIR_PROMPT_CONTRACT,
       fields: repairFieldsOf(material.fields, input.result, input.restsOn, input.findings), callSiteKey: input.callSiteKey,
+      sharedFieldCount: material.sharedFieldCount, bound: INVESTIGATION_REPORT_POLICY.answerBound,
       randomBytes: closingRandomBytes(cryptoRandomBytes(32)), classifyContent: reading.classifyContent });
     const answered = await input.send(input.builder, request);
     const decided = read(answered.content, reading.acceptedAs(answered.content).reply);
@@ -559,6 +567,96 @@ export async function repairPathsResult(input: Readonly<{
     log(PATHS_RESULT_REPAIR_FAILED, { reason: error instanceof TypedDomainError ? error.code : "CALL_FAILED" });
     return null;
   }
+}
+
+/* ----------------------------------------------------------------- the testers (Task 6) */
+
+export const PATHS_RESULT_TESTED = "PATHS_RESULT_TESTED" as const;
+export const PATHS_RESULT_TEST_FAILED = "PATHS_RESULT_TEST_FAILED" as const;
+
+/**
+ * Plan decision 3: who tests the result: at most `count` (the receipt's `result_testers`) of `backups.candidates`, in the order given (the
+ * runner orders them `askedFirstThenCheapest` over the result's replay book, so a tester an earlier copy asked keeps its place and its
+ * recorded answer comes back), each of a company other than the builder's and than every one chosen before it. The checker's company may
+ * test. The builder's company is read as the backup writers' rule reads companies (`makers` before the sit-out filter, then the candidates).
+ */
+export function resultTesterSeats(backups: StoryCheckerBackups, builderRef: string, count: number): readonly StoryBackupCandidate[] {
+  const known = [...(backups.makers ?? []), ...backups.candidates];
+  const builderMaker = known.find((entry) => entry.providerRef === builderRef)?.maker;
+  const taken = new Set<string>(builderMaker === undefined ? [] : [builderMaker]);
+  const chosen: StoryBackupCandidate[] = [];
+  for (const candidate of backups.candidates) {
+    if (chosen.length >= count) break;
+    if (candidate.providerRef === builderRef || taken.has(candidate.maker)) continue;
+    taken.add(candidate.maker);
+    chosen.push(candidate);
+  }
+  return Object.freeze(chosen);
+}
+
+/** A tester's reply as code reads it: its three texts, or no finding. */
+function decideTest(content: string, reply: ModelReplyFacts | undefined): Decided<ResultTestReply> {
+  const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => ResultTestReplySchema.safeParse(value).success });
+  if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, value: null };
+  const parsed = ResultTestReplySchema.safeParse(decoded.value);
+  if (!parsed.success) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: parsed.error.message }, value: null };
+  return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: parsed.data };
+}
+
+/**
+ * Plan decision 3 and wording J: THE RESULT IS TESTED, on a paid plan, by AIs of other companies (`testers`, `resultTesterSeats`), all at
+ * once (the debate's call lane admits them under its limits): tester n at RESULT:TEST:<n> (EVALUATOR, the served lane, the debate's
+ * attempts, never walled), contract result.test.v1, over the person's question, what they said the answer should give them (`wanted`) and
+ * the result's text (`result`, `debateResultText`), then the reader and the locked language, at the first debate's checker bound, each
+ * under its own fence. Each reply is read by code (ResultTestReplySchema; a reply that fails is sent back with the gateway's repair). A
+ * tester that fails or is refused gives no finding. Returns the findings, in tester order. A stop that ends this copy leaves as it came
+ * (`endsCopy`; absent: the engine's and the month wall's). Logs codes, ids and counts only.
+ */
+export async function testPathsResult(input: Readonly<{
+  runId: string;
+  question: PathRewriteQuestion;
+  brief: string;
+  result: DebateResult;
+  testers: readonly StoryRoleMaker[];
+  send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
+  log: PathsResultInput["log"];
+  endsCopy?: (error: unknown) => boolean;
+}>): Promise<{ found: string; why: string; fix: string }[]> {
+  const log: PathsResultInput["log"] = (event, detail) => {
+    try {
+      input.log(event, { runId: input.runId, ...detail });
+    } catch {
+      // A failing log sink never costs the run its result.
+    }
+  };
+  const endsCopy = input.endsCopy ?? ((error: unknown) => endsThisCopy(error) || isMonthPausedStop(error));
+  if (input.testers.length === 0) return [];
+  const fields: readonly FramedMaterialField[] = Object.freeze(withQuestionLanguageField(withReaderField([
+    field("question", input.question.line), field("wanted", input.brief), field(ANSWER_RESULT_FIELD, debateResultText(input.result))
+  ], input.question.readingLevel), input.question.language));
+  const found = await Promise.all(input.testers.map(async (tester, at) => {
+    const callSiteKey = resultCallSiteKey("TEST", at + 1);
+    try {
+      const reading = rememberingAcceptedReply((content, reply) => decideTest(content, reply).classification);
+      const request = resultRequest({ runId: input.runId, providerRef: tester.providerRef, contract: RESULT_TEST_PROMPT_CONTRACT, fields,
+        sharedFieldCount: fields.length, bound: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound, callSiteKey,
+        randomBytes: closingRandomBytes(cryptoRandomBytes(32)), classifyContent: reading.classifyContent });
+      const answered = await input.send(tester, request);
+      const decided = decideTest(answered.content, reading.acceptedAs(answered.content).reply);
+      if (decided.value === null) {
+        log(PATHS_RESULT_TEST_FAILED, { callSiteKey, reason: decided.classification.parseStatus });
+        return null;
+      }
+      return Object.freeze({ found: decided.value.found, why: decided.value.why, fix: decided.value.fix });
+    } catch (error) {
+      if (endsCopy(error)) throw error;
+      log(PATHS_RESULT_TEST_FAILED, { callSiteKey, reason: error instanceof TypedDomainError ? error.code : "CALL_FAILED" });
+      return null;
+    }
+  }));
+  const findings = found.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  log(PATHS_RESULT_TESTED, { testers: input.testers.length, findings: findings.length });
+  return findings;
 }
 
 /**

@@ -112,6 +112,11 @@ export type PathsDebateOptions = Readonly<{
   source?: StartPathsSource;
   /** The companies on the panel (default 4). */
   makers?: number;
+  /**
+   * Intent first, part 3a: the receipt's result testers (`result_testers`, with its `result_sites`), as the admission mints them for an
+   * ask that wants a thing; absent, a receipt without the result's members (today's).
+   */
+  resultTesters?: number;
   depth?: number;
   question?: string;
   /** The run's own reading level (depth params); absent, none. */
@@ -173,7 +178,8 @@ export async function admittedPathsRun(harness: PathsHarness, pool: Pool, option
   const count = options.paths ?? 3;
   const source = options.source ?? "MENU";
   const makers = options.makers ?? PANEL_REFS.length;
-  const shape = pathsShapeOf(plan, count, source, makers);
+  const shape: DebateShapeV2Input = Object.freeze({ ...pathsShapeOf(plan, count, source, makers),
+    ...(options.resultTesters === undefined ? {} : { resultTesters: options.resultTesters }) });
   const { length, engine } = newGradingReceipt({ makers, mapOpening: false, plan, answerLength: PATHS_SETTINGS.answerLength });
   const debate = options.debate ?? await harness.admittedRun(options.label, {
     panelRefs: panelOf(makers), depth: options.depth ?? 1, shapeV2: shape, ...(options.pin === undefined ? {} : { pin: options.pin }),
