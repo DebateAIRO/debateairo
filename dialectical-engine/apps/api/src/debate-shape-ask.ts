@@ -44,8 +44,10 @@ export function debateShapeForPanel(
 /**
  * V4 start step, Task 34 (spec 2026-11-03 §4.2, §5): what shape receipt v2 needs from an admitted ask's paths: how many
  * there are and where they came from (the person's menu, a dig's picks, or the run's own list when the ask carried none).
+ * Intent first, part 3a, Task 7: `result` (true only, never written false) when the ask's final purpose lines ask for a thing and it
+ * is no dig (`startOfAsk`, readmission's `planReadmission`): receipt v2 then carries the result's calls.
  */
-export type AskStartShape = Readonly<{ paths: number; pathsSource: StartPathsSource }>;
+export type AskStartShape = Readonly<{ paths: number; pathsSource: StartPathsSource; result?: true }>;
 
 /**
  * V4 start step, Task 34: what decides whether the start step runs for one ask: the version's shape row in force (null:
@@ -127,7 +129,7 @@ export function askShapesForPanel(
   const row = policy ?? undefined;
   if (start !== null && row !== undefined && makers >= 2) {
     const shapeV2 = resolveDebateShapeV2(row, plan,
-      { ...debateShapeSettingsOf(depthParams), paths: start.paths, pathsSource: start.pathsSource }, makers);
+      { ...debateShapeSettingsOf(depthParams), paths: start.paths, pathsSource: start.pathsSource, result: start.result === true }, makers);
     return Object.freeze({ shape: null, shapeV2 });
   }
   return Object.freeze({ shape: debateShapeForPanel(row, depthParams, plan, makers), shapeV2: null });

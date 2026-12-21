@@ -192,7 +192,8 @@ function fixtureApplication(): AskApplication {
 type RouteRead = Readonly<{ status: number; body: string; questions: RoomQuestion[] }>;
 /** Task 30 made ApiOptions.startStep the step's port; the room reads only its route, so its calls are never reached here. */
 const unreached = async (): Promise<never> => { throw new Error("not reached: the room reads the route only"); };
-const stepOn = (route: "PREVIEW" | "NONE"): StartStepPort => Object.freeze({ route, lists: unreached, merge: unreached, combine: unreached, fit: unreached });
+const stepOn = (route: "PREVIEW" | "NONE"): StartStepPort => Object.freeze({ route, check: unreached, lists: unreached, merge: unreached, combine: unreached,
+  fit: unreached });
 async function readRoute(input: Readonly<{
   url: string; route?: "PREVIEW" | "NONE"; signedIn?: boolean; reader?: boolean;
   view?: Readonly<{ debateShapePolicy?: DebateShapePolicy; modelScorecardInForce?: boolean; previewProviderTestConfig?: PreviewProviderTestConfig }>;

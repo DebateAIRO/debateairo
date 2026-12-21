@@ -191,7 +191,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/runs/{id}/researched", auth: "user", resource: "run-owner", action: "add-researched" },
   { route: "POST /v1/asks/clarify", auth: "user", resource: "run-owner", action: "read-clarifying-questions" },
   { route: "POST /v1/asks/dig-brief", auth: "user", resource: "run-owner", action: "read-dig-brief" },
-  // V4 start step, Task 30: the four calls before Start.
+  // V4 start step, Task 30: the four calls before Start; intent first (plan 2026-12-21, Task 5): and the check at Next, its own call.
+  { route: "POST /v1/asks/paths/check", auth: "user", resource: "run-owner", action: "read-start-check" },
   { route: "POST /v1/asks/paths/lists", auth: "user", resource: "run-owner", action: "read-start-lists" },
   { route: "POST /v1/asks/paths/merge", auth: "user", resource: "run-owner", action: "read-start-menu" },
   { route: "POST /v1/asks/paths/combine", auth: "user", resource: "run-owner", action: "read-start-combine" },
@@ -529,7 +530,8 @@ describe("S7 deny-by-default authorization", () => {
     // GET /v1/account/private-copy-offer, DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry): 278.
     // The list of a person's private copies (0264), for "My questions" (GET /v1/account/private-copies): 279.
     // Apple's form-post return (POST /v1/auth/social/apple/callback) left with Apple sign-in; Google is the one company: 278.
-    expect(contractInventory.routes).toHaveLength(278);
+    // Intent first (plan 2026-12-21, Task 5): the check at Next as its own call (POST /v1/asks/paths/check): 279.
+    expect(contractInventory.routes).toHaveLength(279);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

@@ -5,13 +5,13 @@
 // file through the API's own parser, as main.ts composes it.
 import { describe, expect, it } from "vitest";
 import { buildApi, evaluateAskAdmission, PostgresAskApplication, type AskApplication, type RunCreationSettings } from "@debateai/api";
-import type { AskRequest, StartListsEvent } from "@debateai/contract";
+import type { AskRequest, StartCheckEvent, StartListsEvent } from "@debateai/contract";
 import { parsePreviewProviderTestConfig } from "@debateai/providers";
 import type { AdmissionLimiter } from "../../apps/api/src/admission.js";
 import type { CountryGate } from "../../apps/api/src/country-gate.js";
 import { SavedQuestionRefused, type SavedQuestionGate, type SavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
-import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
-import type { StartListsInput, StartStepPort } from "../../apps/api/src/start-step/step.js";
+import { newStartStepKey, signStartCheck } from "../../apps/api/src/start-step/signing.js";
+import type { StartCheckInput, StartListsInput, StartStepPort } from "../../apps/api/src/start-step/step.js";
 import { parseStartStepFrames } from "@debateai/contract";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "../support/httpSession.js";
 import { parsedPreviewApiEnvironment, previewApiOptionsOf } from "../support/previewAsksComposition.js";
@@ -126,8 +126,18 @@ describe("POST /v1/asks/paths/lists (the calls before Start)", () => {
     const key = newStartStepKey();
     const seen: StartListsInput[] = [];
     const unused = async () => { throw new Error("not reached"); };
+    const line = "Should the town build a second ferry pier before next summer?";
+    // Intent first (Task 6): the check at Next signs the check the lists are posted with (for the person's own binding).
+    const lock = { language: { code: "en", name: "English" }, source: "ELD_SITE", siteLanguage: "en", rewriteAccepted: false, originalQuestionLine: null,
+      trace: { eld: null, fast: null, contractHash: null }, recordCode: "ELD_SITE", localReason: null } as never;
     const port = Object.freeze({
       route: "PREVIEW" as const,
+      async check(input: StartCheckInput, emit: (event: StartCheckEvent) => void) {
+        emit({ event: "check", data: { check_ref: signStartCheck(key, { ownerScope: input.ownerScope, questionLine: input.question_line,
+          planKey: input.planKey, settingsVersion: input.settingsVersion, lock, originalQuestionLine: null, tryRef: "7a".repeat(32) }),
+          language: { code: "en", name: "English" }, seats: 1 } });
+        emit({ event: "end", data: { reason: "DONE" } });
+      },
       async lists(input: StartListsInput, emit: (event: StartListsEvent) => void) { seen.push(input); emit({ event: "end", data: { reason: "DONE" } }); },
       merge: unused, combine: unused, fit: unused
     }) as unknown as StartStepPort;
@@ -136,8 +146,15 @@ describe("POST /v1/asks/paths/lists (the calls before Start)", () => {
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN, startStep: port, startStepKey: key,
       admissionView: async () => Object.freeze({ registerVersion: 31, modelScorecardInForce: false }), ...previewOptions(mode) });
     try {
+      const checked = await api.inject({ method: "POST", url: "/v1/asks/paths/check", headers: testSessionHeaders(stranger, true),
+        payload: { question_line: line, reading_level: "plain" } });
+      const first = parseStartStepFrames(checked.body).events[0];
+      // A closed door answers the check none; the lists are then posted with a check of no one's, which the door refuses first.
+      const check = first?.event === "check" ? (first.data as { check_ref: string }).check_ref : signStartCheck(key, { ownerScope: "owner:nobody",
+        questionLine: line, planKey: "premium", settingsVersion: 31, lock, originalQuestionLine: null, tryRef: "7a".repeat(32) });
+      expect(first?.event === "check", mode).toBe(open);
       const response = await api.inject({ method: "POST", url: "/v1/asks/paths/lists", headers: testSessionHeaders(stranger, true),
-        payload: { question_line: "Should the town build a second ferry pier before next summer?", reading_level: "plain" } });
+        payload: { question_line: line, check, reading_level: "plain", box_line: line, said: { answers: [] } } });
       expect(response.statusCode).toBe(200);
       const events = parseStartStepFrames(response.body).events.map((one) => ({ event: one.event, data: one.data }));
       if (open) {

@@ -49,9 +49,9 @@ const STORY_ROUNDS = 2;
 
 /** A path debate's receipt as admission mints it (Task 34): engine 2 without a map opening, length guidance, web when given. */
 function pathBasis(plan: DebateShapePlanKey, paths: number, pathsSource: StartPathsSource,
-  options: Readonly<{ engine?: boolean; web?: WebSites; panel?: readonly PreviewPanelMember[] }> = {}): Readonly<Record<string, unknown>> {
+  options: Readonly<{ engine?: boolean; web?: WebSites; panel?: readonly PreviewPanelMember[]; result?: boolean }> = {}): Readonly<Record<string, unknown>> {
   const makers = (options.panel ?? PANEL).length;
-  const shapeV2 = resolveDebateShapeV2(POLICY, plan, { ...SETTINGS, paths, pathsSource }, makers);
+  const shapeV2 = resolveDebateShapeV2(POLICY, plan, { ...SETTINGS, paths, pathsSource, ...(options.result === true ? { result: true } : {}) }, makers);
   return computeStructuralCeilingBasis({ ...TERMS, panelSize: makers, depth: 1, shapeV2,
     length: resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan, answerLength: "standard" }),
     ...(options.engine === false ? {} : { engine: engineSettingsOf(engineVersionPolicyStartValues(), { makers, mapOpening: false }) }),
@@ -223,6 +223,58 @@ describe("the main answer, the story and every path's answer so far sit on the f
     const { shares } = previewCallShares({ basis, panel: twoCompanies, roleModels: ROLES, roleProviderRefs: [], storyRounds: STORY_ROUNDS,
       maxCooldownHoldsPerRun: 2, dearestFor });
     expect(ofType(shares, "PATH_OUTCOME_WRITER").map((share) => share.model)).toEqual([HAIKU]);
+  });
+});
+
+/**
+ * Intent first, part 3a, Task 7: a debate where the person asked for a thing builds it in the paths' serve step. Its build and its
+ * repairs (after the testers, after the answer's check) on the writer's seat; its testers, AIs of other companies than the writer's,
+ * on every gate at its dearest eligible member, as many as the gate's companies could make, as the answer's backups are priced.
+ */
+describe("a result debate's calls: the build and its repairs on the writer's seat, the testers on every gate", () => {
+  it("Plus, 5 paths: 1 build and 2 repairs on Haiku, 2 tests on the DeepInfra gate (MiMo), each with its unbilled retry", () => {
+    const basis = pathBasis("plus", 5, "MENU", { result: true });
+    expect(admittedShapeV2Of(basis)!.counts.resultSites).toBe(5);
+    const { denominator, shares } = sharesOf(basis);
+    expect(ofType(shares, "RESULT_BUILD")).toEqual([{ model: HAIKU, type: "RESULT_BUILD", numerator: denominator }]);
+    expect(ofType(shares, "RESULT_REPAIR")).toEqual([{ model: HAIKU, type: "RESULT_REPAIR", numerator: 2n * denominator }]);
+    expect(ofType(shares, "RESULT_TEST")).toEqual([{ model: MIMO, type: "RESULT_TEST", numerator: 2n * denominator }]);
+    for (const type of ["RESULT_BUILD", "RESULT_TEST", "RESULT_REPAIR"] as const) {
+      const at = shares.findIndex((share) => share.type === type);
+      expect(shares[at + 1]).toEqual({ ...shares[at]!, type: "UNBILLED_RETRY" });
+    }
+  });
+
+  it("the result's sites are the debate's own calls, out of the role split", () => {
+    const basis = pathBasis("plus", 5, "MENU", { result: true });
+    const roles = expectedCallsByRoleFromBasis(basis);
+    expect(roles).toEqual(expectedCallsByRoleFromBasis(pathBasis("plus", 5, "MENU")));
+    const calls = previewExpectedCalls({ basis, panel: PANEL, roleProviderRefs: [], storyRounds: STORY_ROUNDS, maxCooldownHoldsPerRun: 2 });
+    const split = Object.values(roles).reduce((sum, value) => sum + value, 0);
+    expect(calls.debate).toBe(split + admittedShapeV2Of(basis)!.counts.pathOutcomeSites + 5);
+  });
+
+  it("Free: the build and the check's repair on the writer's seat, no tester", () => {
+    const basis = pathBasis("free", 3, "MENU", { result: true });
+    expect(admittedShapeV2Of(basis)!.shape.resultTesters).toBe(0);
+    const { denominator, shares } = sharesOf(basis);
+    expect(ofType(shares, "RESULT_BUILD")).toEqual([{ model: HAIKU, type: "RESULT_BUILD", numerator: denominator }]);
+    expect(ofType(shares, "RESULT_REPAIR")).toEqual([{ model: HAIKU, type: "RESULT_REPAIR", numerator: denominator }]);
+    expect(ofType(shares, "RESULT_TEST")).toEqual([]);
+  });
+
+  it("a debate that asked for no thing has no result share", () => {
+    const { shares } = sharesOf(pathBasis("plus", 5, "MENU"));
+    expect(shares.filter((share) => share.type.startsWith("RESULT_"))).toEqual([]);
+  });
+
+  it("the build and its repairs are priced as the answer's writer, a tester as its checker", () => {
+    const outputs = previewOutputTokensForBasis(OUTPUT, pathBasis("plus", 5, "MENU", { result: true }));
+    const pricer = realisticWorstCasePricer(outputs, "high", { plan: "paid" });
+    expect(pricer(row(HAIKU), "RESULT_BUILD")).toBe(pricer(row(HAIKU), "ANSWER_WRITER"));
+    expect(pricer(row(HAIKU), "RESULT_REPAIR")).toBe(pricer(row(HAIKU), "ANSWER_WRITER"));
+    expect(pricer(row(MIMO), "RESULT_TEST")).toBe(pricer(row(MIMO), "ANSWER_CHECKER"));
+    expect(pricer(row(HAIKU), "RESULT_BUILD")).toBeGreaterThan(0n);
   });
 });
 

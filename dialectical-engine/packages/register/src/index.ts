@@ -29,7 +29,7 @@ import {
 } from "./debate-shape-ceiling.js";
 import type { DebateShapeCeilingInput } from "./debate-shape-policy.js";
 import {
-  DEBATE_SHAPE_V2_FORMULA_VERSION as SHAPE_V2_FORMULA, assertDebateShapeV2Input, debateShapeReceiptV2, debateShapeSiteCountsV2,
+  assertDebateShapeV2Input, debateShapeV2FormulaOf, debateShapeReceiptV2, debateShapeSiteCountsV2,
   type DebateShapeV2Input
 } from "./debate-shape-v2.js";
 import { lengthGuidanceReceipt, type LengthGuidance } from "./length-guidance-policy.js";
@@ -499,8 +499,10 @@ export function computeStructuralCeilingBasis(input: StructuralCeilingInput): Re
   // V4 start step, Task 13 (decided 3 Nov): a path debate's author sites are its map, its nodes and every path's answer
   // so far (the runner books those calls as the debate's own, so the serve reserve stays the answer's, whole); it has
   // no cross replies; its graders and reviewers sit on every node, as v1's.
+  // Intent first, part 3a, Task 7: a result debate's result sites (the build, its testers, their repair, the check's repair) are
+  // author sites too, booked as the debate's own calls (0 on every other debate, so its receipt keeps its bytes).
   const authorSites = shapedV2 !== null
-    ? shapedV2.counts.mapSites + shapedV2.counts.nodes + shapedV2.counts.pathOutcomeSites
+    ? shapedV2.counts.mapSites + shapedV2.counts.nodes + shapedV2.counts.pathOutcomeSites + shapedV2.counts.resultSites
     : shaped === null ? materializedNodes : shaped.counts.mapSites + shaped.counts.nodes;
   const crossExchangeAuthorSites = shapedV2 !== null ? 0 : shaped === null ? crossExchangeNodes : shaped.counts.crossNodes;
   const panelSites = shapedV2 !== null
@@ -596,7 +598,7 @@ export function computeStructuralCeilingBasis(input: StructuralCeilingInput): Re
     serve_reserve_attempts: serveSites * serveSiteAttempts,
     hold_cap: input.maxCooldownHoldsPerRun,
     final_retry_attempts: input.finalRetryAttempts,
-    formula_version: shapedV2 !== null ? SHAPE_V2_FORMULA
+    formula_version: shapedV2 !== null ? debateShapeV2FormulaOf(shapedV2.shape)
       : shaped !== null ? DEBATE_SHAPE_FORMULA_VERSION : backupSequences === 1 ? "DR-184-v5" : "DR-184-v4",
     bounds_source_ref: "engine-exports+register",
     // Debate shape: the run's frozen sizes, LAST and only when shaped, so a receipt minted without them keeps its bytes.
@@ -1410,11 +1412,17 @@ export {
   debateShapeStartStepOf,
   debateShapeStartStepStartValues,
   type DebateShapeStartStep,
-  type DebateShapeWidths
+  type DebateShapeWidths,
+  // Intent first, part 3a, Task 7: the testers of a result per plan.
+  RESULT_TESTERS_START,
+  resultTestersOf
 } from "./debate-shape-policy.js";
 // V4 start step, Task 12: shape receipt v2 (a path debate's frozen sizes).
 export {
   DEBATE_SHAPE_V2_FORMULA_VERSION,
+  // Intent first, part 3a, Task 7: a result debate's receipt formula, and the formula a receipt v2 is minted under.
+  DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION,
+  debateShapeV2FormulaOf,
   assertDebateShapeV2Input,
   debateShapeReceiptV2,
   debateShapeReceiptV2Schema,

@@ -51,14 +51,14 @@ import {
   questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
-import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
+import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
   privateCopyRefusedAnswer, privateCopyReserve, privateCopyRetry, type PrivateCopyBriefScope, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
-import type { AskClarifyPort } from "./ask-clarify.js";
+import { clarifyForAsk, type AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
 import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
@@ -93,6 +93,8 @@ import {
   DigBriefRequestSchema,
   DigBriefResponseSchema,
   AskClarifyResponseSchema,
+  assumedPurposeAnswersOf,
+  PurposeLinesSchema,
   DeploymentSchema,
   EventTypeSchema,
   InvestigationAcceptedSchema,
@@ -212,7 +214,8 @@ import {
   // V4 start step, Task 30: the four calls before Start.
   START_PATHS_EXPIRED, START_PATHS_INVALID, START_PATHS_STALE, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
   StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema,
-  type StartCombineResponse, type StartFitResponse, type StartListsEvent, type StartMergeResponse, type StartStepNoneReason,
+  StartCheckEventSchema, StartCheckRequestSchema, type PurposeAnswer,
+  type StartCombineResponse, type StartFitResponse, type StartMergeResponse, type StartStepNoneReason,
   // V4 start step, Task 36: Start's refusals of the paths, the Free notice lock and the route's own body limit.
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
 } from "@debateai/contract";
@@ -416,7 +419,7 @@ import {
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
-import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartListsCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
 import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
@@ -1683,6 +1686,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/asks/dig-brief", auth: "user", resource: "run-owner", action: "read-dig-brief" },
   // V4 start step
   // Task 30 (spec 2026-11-03 §4.1): the four calls before Start, each a signed-in person's read of their own question, as the clarify call.
+  // Intent first (plan 2026-12-21, Task 5): the check at Next, its own call; a signed-in person's read of their own question too.
+  { route: "POST /v1/asks/paths/check", auth: "user", resource: "run-owner", action: "read-start-check" },
   { route: "POST /v1/asks/paths/lists", auth: "user", resource: "run-owner", action: "read-start-lists" },
   { route: "POST /v1/asks/paths/merge", auth: "user", resource: "run-owner", action: "read-start-menu" },
   { route: "POST /v1/asks/paths/combine", auth: "user", resource: "run-owner", action: "read-start-combine" },
@@ -5352,6 +5357,31 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // check is relied on for text that will be public only when Next judged that line as public text (its signed check says so) and the
     // ask is a new question.
     const nextJudgedEnough = start !== null && start.lock !== null && (!textGoesPublic || (newQuestion && start.checkJudgedAsPublicText));
+    // Intent first (plan 2026-12-21, Task 10): "JUST ANSWER IT". A signed-in person's new question sent with no purpose lines and nothing
+    // of the start step (step 1's "Just answer it": no answers, no check from Next, no paths) gets the clarifying call here, once, so the
+    // debate still knows what the answer should give them: the answers it assumed (the outcome question's with its marks among them) and
+    // its harm mark become the ask's purpose lines, stored, checked and handed on as the page's would be. The route has made the
+    // clarifying route's own checks already (crisis, consent, the preview's team, the country); the pool is read here as there. A dig, a
+    // carry-on, an ask with lines or with either of the start step's members (even a check that did not verify, which leaves `start`
+    // null: the person came by step 2), never. Anything that fails (an empty pool, the person's limit, the call's deadline, a reply with
+    // no assumed answer) leaves the ask exactly as sent.
+    if (owner !== null && newQuestion && ask.start_check === undefined && ask.start_paths === undefined && ask.purpose_lines === undefined
+      && extras.principal?.carryOn === undefined && options.askClarify !== undefined) {
+      const reader = options.askClarify;
+      const assumed = await (async () => {
+        const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+          : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
+        if (pool.empty) return null;
+        // Task 10 follow-up: a page that goes away never cuts this wait short, since the Start goes on without it: the debate takes the
+        // answers it is charged for. The call's own deadline (8 s, retries included) is the only bound; the vendor call is never cancelled.
+        const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
+          signal: new AbortController().signal, port: reader });
+        if (answer === null || answer.source !== "AI") return null;
+        const lines = PurposeLinesSchema.safeParse({ answers: assumedPurposeAnswersOf(answer), ...(answer.harm === true ? { harm: true } : {}) });
+        return lines.success ? lines.data : null;
+      })().catch(() => null);
+      if (assumed !== null) ask = Object.freeze({ ...ask, purpose_lines: assumed });
+    }
     const wholeLine = questionWithPurposeLines(ask.question_line, ask.purpose_lines);
     // A dig on a public debate is judged text by text: what the person typed (each own view, each pick that is not a stored suggestion
     // word for word, each chosen path's words they wrote, and the dig's question line), apart from what they did not write (a suggestion
@@ -5587,7 +5617,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier)));
+    // Intent first (plan 2026-12-21, Task 3): a page that shows the outcome question asks for it; an older page never does, and its read is today's.
+    const reader = options.askClarify!;
+    const answer = body.data.with_outcome === true ? await reader.read(asker.ownerRef, question, pool.funding, earlier, true)
+      : await reader.read(asker.ownerRef, question, pool.funding, earlier);
+    return reply.send(AskClarifyResponseSchema.parse(answer));
   });
 
   /**
@@ -5890,6 +5924,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (error.code === START_PATHS_INVALID) return { status: 400, code: error.code };
     return error.code === START_PATHS_STALE || error.code === START_PATHS_EXPIRED ? { status: 409, code: error.code } : null;
   };
+  /**
+   * An answer's words as the person's own, for the front door's screen: the question as the page sent it (an outcome question's text is
+   * the page's), the answer, and a typed answer's brief (Task 6 fix round 1, finding 2).
+   */
+  const startAnswerWords = (answers: readonly PurposeAnswer[] | undefined): readonly string[] => (answers ?? []).flatMap((one) =>
+    [one.question, one.answer, ...(one.brief === undefined ? [] : [one.brief])]);
   const startMalformed = (reply: FastifyReply) => reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
   const startLineTooLong = (line: string): boolean => Buffer.byteLength(line, "utf8") > ASK_QUESTION_MAX_BYTES;
   /** A step that threw: one content-free line; the person is answered none TRANSPORT. */
@@ -5910,6 +5950,52 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     stream.write("none", { reason });
     stream.end("end", { reason: "NONE" });
   };
+  /**
+   * The check's and the lists' sender: every event, a kept reading's replayed ones too, is read by the contract before it is written; one
+   * it refuses: none TRANSPORT.
+   */
+  const startSenderOf = <E extends Readonly<{ event: string; data: unknown }>>(stream: StartStream, schema: z.ZodType<E>) => (event: E): void => {
+    const read = schema.safeParse(event);
+    if (!read.success) streamNone(stream, "TRANSPORT");
+    else if (read.data.event === "end") stream.end(read.data.event, read.data.data);
+    else stream.write(read.data.event, read.data.data);
+  };
+  /**
+   * Whether a question read before Start will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan this
+   * binding decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
+   * The check and the lists read it alike, so the check's signed judgement is the one the lists run under.
+   */
+  const startTextGoesPublic = (context: StartStepContext): boolean => askTextGoesPublic({ newQuestion: true,
+    publicPages: options.publicTree !== undefined, freePlan: context.planKey === "free", noticeShown: true, joinsPublicDebate: false,
+    serverCarryOn: false });
+
+  /**
+   * Intent first (plan 2026-12-21, Task 5): THE CHECK AT NEXT, its own call, before any list: the lists route's front door, admission and
+   * stream, and the step's check alone (the signed check, the language offer, the refusal or none, then one end). It writes no list.
+   */
+  api.post("/v1/asks/paths/check", routePolicy("POST /v1/asks/paths/check"), async (request, reply) => {
+    const asker = request.authenticatedSession;
+    if (asker === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    if (!startStepAdmitted(reply, "POST /v1/asks/paths/check", asker)) return reply;
+    const clientGone = startClientGoneOf(reply);
+    const body = StartCheckRequestSchema.safeParse(request.body);
+    if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
+    const asked = body.data;
+    const original = asked.question_language_choice?.original_question_line;
+    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original]);
+    const stream = startStreamOf(request, reply, clientGone, front, (cause, open) => {
+      if (cause === "DRAINING") open.end("end", { reason: "DRAINING" });
+      else streamNone(open, "DEADLINE");
+    });
+    if ("none" in front) return streamNone(stream, front.none);
+    try {
+      await front.port.check({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic: startTextGoesPublic(front.context) },
+        startSenderOf(stream, StartCheckEventSchema), stream.signal);
+    } catch {
+      startStepFailed("POST /v1/asks/paths/check");
+    }
+    if (!stream.ended()) streamNone(stream, "TRANSPORT");
+  });
 
   api.post("/v1/asks/paths/lists", routePolicy("POST /v1/asks/paths/lists"), async (request, reply) => {
     const asker = request.authenticatedSession;
@@ -5917,29 +6003,34 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!startStepAdmitted(reply, "POST /v1/asks/paths/lists", asker)) return reply;
     const clientGone = startClientGoneOf(reply);
     const body = StartListsRequestSchema.safeParse(request.body);
-    if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
+    if (!body.success || startLineTooLong(body.data.question_line) || startLineTooLong(body.data.box_line)) return startMalformed(reply);
     const asked = body.data;
     const original = asked.question_language_choice?.original_question_line;
-    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original]);
+    // Intent first (Task 6): the person's own words are the line, the box as it stands and their answers (each one's question and a typed
+    // one's brief too).
+    const front = await startFront(request, asker, [asked.question_line, ...(original === undefined ? [] : [original]), asked.box_line,
+      ...startAnswerWords(asked.said.answers)]);
+    // Task 6: the posted check verified before the stream opens, as the step will verify it: the line read at Next compared, the version
+    // not (answer Q8); a check for another line is 409 START_PATHS_STALE.
+    if (!("none" in front)) {
+      try {
+        verifyStartListsCheck(front.key, { ownerScope: front.context.ownerScope, questionLine: asked.question_line, planKey: front.context.planKey,
+          ref: asked.check });
+      } catch (error) {
+        const refused = startRefusalOf(error);
+        if (refused === null) throw error;
+        return reply.status(refused.status).send({ error: refused.code, message: refused.code });
+      }
+    }
     // Draining: the lists end DRAINING (the page reads again from the next process); past the stream's longest life: none DEADLINE.
     const stream = startStreamOf(request, reply, clientGone, front, (cause, open) => {
       if (cause === "DRAINING") open.end("end", { reason: "DRAINING" });
       else streamNone(open, "DEADLINE");
     });
     if ("none" in front) return streamNone(stream, front.none);
-    // Every event, a kept reading's replayed ones too, is read by the contract before it is written; one it refuses: none TRANSPORT.
-    const send = (event: StartListsEvent): void => {
-      const read = StartListsEventSchema.safeParse(event);
-      if (!read.success) streamNone(stream, "TRANSPORT");
-      else if (read.data.event === "end") stream.end(read.data.event, read.data.data);
-      else stream.write(read.data.event, read.data.data);
-    };
     try {
-      // Whether this question will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan this binding
-      // decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
-      const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
-        freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
-      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal);
+      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic: startTextGoesPublic(front.context) },
+        startSenderOf(stream, StartListsEventSchema), stream.signal);
     } catch {
       startStepFailed("POST /v1/asks/paths/lists");
     }
@@ -5954,8 +6045,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const body = StartMergeRequestSchema.safeParse(request.body);
     if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
     const asked = body.data;
-    // The person's own words: the line, their answers to the clarifying questions and what matters to them (the lists are the AIs').
-    const front = await startFront(request, asker, [asked.question_line, ...(asked.clarify?.answers ?? []).map((one) => one.answer),
+    // The person's own words: the line, their answers to the clarifying questions (each one's question and a typed one's brief too) and
+    // what matters to them (the lists are the AIs').
+    const front = await startFront(request, asker, [asked.question_line, ...startAnswerWords(asked.clarify?.answers),
       ...(asked.clarify?.matters === undefined ? [] : [asked.clarify.matters])]);
     // Verified before the stream opens, as the step will verify them: the line read at Next compared, the version not (answer Q8).
     if (!("none" in front)) {
@@ -9622,7 +9714,10 @@ export class PostgresAskApplication implements AskApplication {
       evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
       startPaths,
       startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
-        scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)
+        scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan),
+      // Intent first, part 3a, Task 7: the waiting run's lines (the ones the new run is given), so a result asked for is priced again.
+      ...(stored.contentEncrypted && run.ownerRef !== null && settings.purposeLines !== undefined
+        ? { readPurposeLines: () => readPurposeLinesOf(this.pool, run.ownerRef!, run.runId) } : {})
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
@@ -10274,7 +10369,9 @@ export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previe
     shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource },
     depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
   return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource,
-    digLevel: digRun ? digLevel ?? 1 : 1 });
+    digLevel: digRun ? digLevel ?? 1 : 1,
+    // Intent first, part 3a, Task 7: an ask that asked for a thing is expected with the result's calls (never a dig: `startOfAsk`).
+    ...(start.shape.result === true && !digRun ? { result: true as const } : {}) });
 }
 
 /**

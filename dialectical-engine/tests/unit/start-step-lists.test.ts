@@ -356,7 +356,7 @@ describe("the lists run", () => {
     expect(script.requests.map((request) => request.callSiteKey)).toEqual(["START:angles"]);
   });
 
-  it("angles planned elsewhere (at Next) are used as given", async () => {
+  it("angles planned elsewhere (by the lists call, before the writers) are used as given", async () => {
     const script = scripted({ a: 1_000, b: 1_000 });
     const planned = Promise.resolve({ angles: G(2), fallback: false, calls: [] });
     const run = mapRunStartLists({ ...BASE, seats: FOUR.slice(0, 2), caller: script.caller, signal: new AbortController().signal, cut: "STREAM",

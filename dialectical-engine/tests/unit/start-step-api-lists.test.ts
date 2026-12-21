@@ -1,13 +1,13 @@
 // tests/unit/start-step-api-lists.test.ts
 // V4 start step, Task 28 (spec 2026-11-03 §4.1; items ask-f7, ask-f9, read-f13; owner answers Q2 and Q8 of 4 Nov): THE STEP PORT AT NEXT.
-// At Next the question check, the language decision and the angle planner run together; the lists start once the check passes and the
-// language is settled, and stream (progress, list, cut, late_list) to one end. The same words from the same person, within ten minutes,
-// get the same reading back with no call and no charge (joined while it still runs), a reload included; a reading that answered nothing
-// is not kept. Fake timers, a scripted transport whose replies are TEXT read by each call's own spec, the real per-person charge seam
+// Intent first (plan 2026-12-21, Tasks 5 and 6): at Next the check call runs the question check and the language decision; the lists are
+// posted with the signed check, start the angle planner, and stream (the check, progress, list, cut, late_list) to one end. The same
+// post from the same person, within ten minutes, gets the same reading back with no call and no charge (joined while it still runs), a
+// reload included; a reading that answered nothing is not kept. Fake timers, a scripted transport whose replies are TEXT read by each call's own spec, the real per-person charge seam
 // over a recording writer, a scripted question check and language port. Prices and data are made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PreStartChargeEntry } from "@debateai/budget";
-import type { StartListsEvent } from "@debateai/contract";
+import type { StartCheckEvent, StartListsEvent } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import { START_CALL_SITES, START_STEP_TIMING, type MapCallOutcome, type MapCallRequest } from "@debateai/map";
 import {
@@ -21,10 +21,11 @@ import { QuestionLanguageChoiceNeeded, type QuestionLanguageLock, type QuestionL
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
-  newStartStepKey, startCheckJudgedAsPublicText, startTryRefOfCheck, verifyStartCheck, verifyStartList
+  newStartStepKey, newStartTryRef, signStartCheck, startCheckJudgedAsPublicText, startTryRefOfCheck, verifyStartCheck, verifyStartList,
+  type StartStepKey
 } from "../../apps/api/src/start-step/signing.js";
 import {
-  START_LISTS_REUSE, createStartStep, startStepRouteOf, type StartListsInput, type StartStepSettings
+  START_LISTS_REUSE, createStartStep, startStepRouteOf, type StartCheckInput, type StartListsInput, type StartStepSettings
 } from "../../apps/api/src/start-step/step.js";
 import { START_STEP_CALL_BOUNDS, preStartKindOfCallSite, type StartTransport } from "../../apps/api/src/start-step/transport.js";
 
@@ -162,18 +163,44 @@ function harness(options: Readonly<{
     settingsFor: async (version) => { versions.push(version); return settings(); },
     questionCheck: options.questionCheck === false ? undefined : questionCheck, transport: options.transport === false ? null : transport, charges,
     report: (line) => { reports.push(line); options.report?.(line); } });
-  const read = (input: StartListsInput, signal: AbortSignal = new AbortController().signal) => {
+  /** The check at Next alone, to its end (no timer runs in it). */
+  const checked = async (input: StartCheckInput): Promise<StartCheckEvent[]> => {
+    const events: StartCheckEvent[] = [];
+    await step.check(input, (event) => { events.push(event); }, new AbortController().signal);
+    return events;
+  };
+  /**
+   * Task 6: the lists as the page asks them, the check at Next first, then the lists posted with its answer (or with the `check` given),
+   * the box holding the question alone and nothing said unless given.
+   */
+  const read = (input: Ask, signal: AbortSignal = new AbortController().signal) => {
     const events: StartListsEvent[] = [];
-    const done = step.lists(input, (event) => { events.push(event); }, signal);
+    const done = (async () => {
+      const check = input.check ?? refOfCheck(await checked(input));
+      await step.lists({ ...input, check, box_line: input.box_line ?? input.question_line, said: input.said ?? { answers: [] } },
+        (event) => { events.push(event); }, signal);
+    })();
     return { events, done };
   };
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey.startsWith(callSite)).length;
-  return { step, key, requests, entries, reports, checks, checkArgs, decided, versions, read, count };
+  return { step, key, requests, entries, reports, checks, checkArgs, decided, versions, checked, read, count };
 }
 
-const INPUT: StartListsInput = Object.freeze({ question_line: Q, site_language: "en", reading_level: "plain", ownerRef: OWNER,
+/** What a test asks: the check's members, and the lists' own where a test gives them. */
+type Ask = StartCheckInput & Partial<Pick<StartListsInput, "check" | "box_line" | "said">>;
+const INPUT: StartCheckInput = Object.freeze({ question_line: Q, site_language: "en", reading_level: "plain", ownerRef: OWNER,
   ownerScope: `owner:${OWNER}`, funding: GRANT, planKey: "plus", settingsVersion: 30, country: "RO", textGoesPublic: false });
-const inputOf = (over: Partial<StartListsInput> = {}): StartListsInput => Object.freeze({ ...INPUT, ...over });
+const inputOf = (over: Partial<Ask> = {}): Ask => Object.freeze({ ...INPUT, ...over });
+const refOfCheck = (events: readonly StartCheckEvent[]): string => {
+  const found = events.find((event) => event.event === "check");
+  if (found?.event !== "check") throw new Error(`the check answered ${JSON.stringify(events)}`);
+  return found.data.check_ref;
+};
+/** A check signed as the check call signs one (a new random try), for a lists post whose step asks no check. */
+const signedCheck = (key: StartStepKey, line: string = Q): string => signStartCheck(key, { ownerScope: INPUT.ownerScope, questionLine: line,
+  planKey: "plus", settingsVersion: 30, lock: lockOf(), originalQuestionLine: null, tryRef: newStartTryRef() });
+/** Task 6: the lists' members for a lists post made straight on the port. */
+const listsOf = (check: string): StartListsInput => Object.freeze({ ...INPUT, check, box_line: Q, said: { answers: [] } });
 /** The order case: Plus's four seats in the speed order answer at 15 s, 20 s, 40 s and 200 s. */
 const ORDER_TIMES = Object.freeze({ [HAIKU]: 15_000, [DEEPSEEK]: 20_000, [QWEN]: 40_000, [GLM]: 200_000 });
 const kinds = (events: readonly StartListsEvent[]): string[] => events.map((event) => event.event);
@@ -181,20 +208,26 @@ const endOf = (events: readonly StartListsEvent[]) => events.at(-1);
 const timingLines = (h: Harness) => h.reports.filter((line) => line.event === "api.start_step.timing");
 const listRefs = (events: readonly StartListsEvent[]): string[] => events.flatMap((event) =>
   event.event === "list" || event.event === "late_list" ? [event.data.list.ref] : []);
-const checkOf = (events: readonly StartListsEvent[]) => {
+const checkOf = (events: readonly (StartCheckEvent | StartListsEvent)[]) => {
   const found = events.find((event) => event.event === "check");
   if (found?.event !== "check") throw new Error("no check event");
   return found.data;
 };
+/** The check at Next to its end. */
+async function checkToEnd(h: Harness, input: StartCheckInput): Promise<StartCheckEvent[]> {
+  const events = h.checked(input);
+  await vi.advanceTimersByTimeAsync(0);
+  return events;
+}
 /** Reads to its end: every scripted call ends within 200 s (the slowest is cut at the lists' bound). */
-async function readToEnd(h: Harness, input: StartListsInput, ms = 200_000): Promise<StartListsEvent[]> {
+async function readToEnd(h: Harness, input: Ask, ms = 200_000): Promise<StartListsEvent[]> {
   const reading = h.read(input);
   await vi.advanceTimersByTimeAsync(ms);
   await reading.done;
   return reading.events;
 }
 
-describe("the step port at Next: the lists stream", () => {
+describe("the step port: the check at Next, then the lists posted with it", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
   afterEach(() => { vi.useRealTimers(); });
 
@@ -215,8 +248,9 @@ describe("the step port at Next: the lists stream", () => {
     for (const one of signed) {
       expect(verifyStartList(h.key, { ownerScope: INPUT.ownerScope, questionLine: Q, planKey: "plus", settingsVersion: 30, signed: one })).toEqual(one.list);
     }
-    // The settings of the version the binding names; the lists written by Plus's seats in the speed order.
-    expect(h.versions).toEqual([30]);
+    // The settings of the version the binding names (read by the check, then by the lists); the lists written by Plus's seats in the
+    // speed order.
+    expect(h.versions).toEqual([30, 30]);
     expect(h.requests.map((request) => [request.callSiteKey, request.aiRef])).toEqual([["START:angles", HAIKU], ["START:list:1", HAIKU],
       ["START:list:2", DEEPSEEK], ["START:list:3", QWEN], ["START:list:4", GLM]]);
   });
@@ -224,12 +258,12 @@ describe("the step port at Next: the lists stream", () => {
   it("a refused question: exactly refused 422 and end REFUSED, and no list is asked", async () => {
     const outcome: QuestionCheckOutcome = { outcome: "REFUSE", kind: "made-up-subject", screen: "REFUSE", emergencyNumber: false };
     const h = harness({ outcome: () => outcome });
-    const events = await readToEnd(h, INPUT);
+    const events = await checkToEnd(h, INPUT);
     expect(events).toEqual([{ event: "refused", data: { status: 422, body: answerForOutcome(outcome, "RO")!.body } },
       { event: "end", data: { reason: "REFUSED" } }]);
     expect(h.count("START:list:")).toBe(0);
     const crisis = harness({ outcome: () => ({ outcome: "CRISIS" }) });
-    expect(await readToEnd(crisis, INPUT)).toEqual([{ event: "refused", data: { status: 422,
+    expect(await checkToEnd(crisis, INPUT)).toEqual([{ event: "refused", data: { status: 422,
       body: answerForOutcome({ outcome: "CRISIS" }, "RO")!.body } }, { event: "end", data: { reason: "REFUSED" } }]);
     expect(crisis.count("START:list:")).toBe(0);
   });
@@ -242,7 +276,7 @@ describe("the step port at Next: the lists stream", () => {
     expect(paid.checkArgs).toEqual([[Q]]);
     const personal: QuestionCheckOutcome = { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false };
     const free = harness({ outcome: () => personal });
-    const events = await readToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }));
+    const events = await checkToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }));
     expect(free.checkArgs).toEqual([[Q, { textGoesPublic: true }]]);
     expect(events).toEqual([{ event: "refused", data: { status: 422, body: answerForOutcome(personal, "RO")!.body } },
       { event: "end", data: { reason: "REFUSED" } }]);
@@ -253,51 +287,51 @@ describe("the step port at Next: the lists stream", () => {
     const offered: QuestionCheckOutcome = { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false,
       alternative: "A wording without the details?" };
     const one = harness({ outcome: () => offered });
-    expect((await readToEnd(one, inputOf({ planKey: "free", textGoesPublic: true })))[0]).toEqual({ event: "refused",
+    expect((await checkToEnd(one, inputOf({ planKey: "free", textGoesPublic: true })))[0]).toEqual({ event: "refused",
       data: { status: 422, body: answerForOutcome(offered, "RO")!.body } });
     expect(answerForOutcome(offered, "RO")!.body.alternative).toBe("A wording without the details?");
     const two = harness({ outcome: () => offered });
-    const [first] = await readToEnd(two, inputOf({ planKey: "free", textGoesPublic: true, question_line: `${Q}\n\nA second part.` }));
+    const [first] = await checkToEnd(two, inputOf({ planKey: "free", textGoesPublic: true, question_line: `${Q}\n\nA second part.` }));
     expect(first).toEqual({ event: "refused", data: { status: 422, body: answerForOutcome(withoutAlternative(offered), "RO")!.body } });
     expect((first!.data as { body: Record<string, unknown> }).body.alternative).toBeUndefined();
   });
 
   it("the signed check says how the line was judged: as public text for a question that will be public, else as every other line", async () => {
     const plain = harness();
-    expect(startCheckJudgedAsPublicText(plain.key, checkOf(await readToEnd(plain, INPUT)).check_ref)).toBe(false);
+    expect(startCheckJudgedAsPublicText(plain.key, checkOf(await checkToEnd(plain, INPUT)).check_ref)).toBe(false);
     const free = harness();
-    expect(startCheckJudgedAsPublicText(free.key, checkOf(await readToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }))).check_ref))
+    expect(startCheckJudgedAsPublicText(free.key, checkOf(await checkToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }))).check_ref))
       .toBe(true);
   });
 
   it("the same words judged one way are never reused for the other: each way is asked once, with its own arguments", async () => {
     const h = harness();
-    await readToEnd(h, INPUT, 2_000);
-    await readToEnd(h, inputOf({ textGoesPublic: true }), 2_000);
-    await readToEnd(h, inputOf({ textGoesPublic: true }), 2_000);
+    await checkToEnd(h, INPUT);
+    await checkToEnd(h, inputOf({ textGoesPublic: true }));
+    await checkToEnd(h, inputOf({ textGoesPublic: true }));
     expect(h.checkArgs).toEqual([[Q], [Q, { textGoesPublic: true }]]);
   });
 
 
   it("a check that cannot answer is none CHECK_UNAVAILABLE; no question check at all asks nothing", async () => {
     const down = harness({ outcome: () => ({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" }) });
-    expect(await readToEnd(down, INPUT)).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
+    expect(await checkToEnd(down, INPUT)).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
     expect(down.count("START:list:")).toBe(0);
     const absent = harness({ questionCheck: false });
-    expect(await readToEnd(absent, INPUT)).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
+    expect(await checkToEnd(absent, INPUT)).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
     expect(absent.requests).toEqual([]);
-    // Try again really tries again: the check that could not answer is asked again; the planner already asked is kept.
+    // Try again really tries again: the check that could not answer is asked again; the check starts no planner (Task 6).
     let answers = 0;
     const flaky = harness({ outcome: () => (answers++ === 0 ? { outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" } : { outcome: "PASS" }) });
-    expect(kinds(await readToEnd(flaky, INPUT, 2_000))).toEqual(["none", "end"]);
-    expect(endOf(await readToEnd(flaky, INPUT, 2_000))).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(kinds(await checkToEnd(flaky, INPUT))).toEqual(["none", "end"]);
+    expect(endOf(await checkToEnd(flaky, INPUT))).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(flaky.checks).toEqual([Q, Q]);
-    expect(flaky.count(START_CALL_SITES.angles)).toBe(1);
+    expect(flaky.count(START_CALL_SITES.angles)).toBe(0);
   });
 
   it("an offer, then the re-post with the rewrite: one planner call, one check of each line, and the check ref verifies with the rewritten line", async () => {
     const h = harness();
-    const offered = await readToEnd(h, inputOf({ question_line: MIXED }));
+    const offered = await checkToEnd(h, inputOf({ question_line: MIXED }));
     expect(offered).toEqual([{ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } }]);
     expect(h.count("START:list:")).toBe(0);
     const chosen = await readToEnd(h, inputOf({ question_line: REWRITE,
@@ -325,7 +359,7 @@ describe("the step port at Next: the lists stream", () => {
     expect(plain.entries.length).toBeGreaterThan(1);
     expect(plain.entries.map((entry) => entry.tryRef)).toEqual(plain.entries.map(() => made));
     const h = harness();
-    await readToEnd(h, inputOf({ question_line: MIXED }));
+    await checkToEnd(h, inputOf({ question_line: MIXED }));
     const chosen = await readToEnd(h, inputOf({ question_line: REWRITE,
       question_language_choice: { check_ref: OFFER_REF, choice: "USE_REWRITE", original_question_line: MIXED } }));
     const rewritten = startTryRefOfCheck(h.key, INPUT.ownerScope, checkOf(chosen).check_ref);
@@ -335,9 +369,9 @@ describe("the step port at Next: the lists stream", () => {
   });
 
   // Task 57d (the owner's 6 Nov answer, card "Privacy": "Random id"): nothing made from the question's words is a try. Within the ten
-  // minutes the same words share the planner, so a reading at another level is the same reading and keeps its try; past them the same
-  // words from the same person, under the same key, are a new reading with a new random try, and each charge names its own reading's.
-  it("two readings of the same words by the same person get two random tries; a reading kept for the ten minutes keeps its try", async () => {
+  // minutes the same words share the check, so a reading at another level keeps its try and its planner (Task 6 fix round 1); past them
+  // the same words from the same person, under the same key, are a new check with a new random try, and each charge names its own.
+  it("two checks of the same words by the same person get two random tries; a reading within the check's ten minutes keeps its try", async () => {
     const h = harness();
     const first = await readToEnd(h, INPUT, 2_000);
     const one = startTryRefOfCheck(h.key, INPUT.ownerScope, checkOf(first).check_ref);
@@ -359,7 +393,7 @@ describe("the step port at Next: the lists stream", () => {
 
   it("a choice the language step refuses is none NOT_ASKED, and no list is asked", async () => {
     const h = harness();
-    const events = await readToEnd(h, inputOf({ question_line: REWRITE,
+    const events = await checkToEnd(h, inputOf({ question_line: REWRITE,
       question_language_choice: { check_ref: "bm90.b3Vycw", choice: "USE_REWRITE", original_question_line: MIXED } }));
     expect(events).toEqual([{ event: "none", data: { reason: "NOT_ASKED" } }, { event: "end", data: { reason: "NONE" } }]);
     expect(h.count("START:list:")).toBe(0);
@@ -372,8 +406,8 @@ describe("the step port at Next: the lists stream", () => {
     // line the lists are written on and the check ref is signed for must have passed the check here.
     const refuse: QuestionCheckOutcome = { outcome: "REFUSE", kind: "made-up-subject", screen: "REFUSE", emergencyNumber: false };
     const h = harness({ outcome: (line) => (line === REWRITE ? refuse : { outcome: "PASS" }) });
-    expect(endOf(await readToEnd(h, inputOf({ question_line: MIXED })))).toEqual({ event: "end", data: { reason: "LANGUAGE_CHOICE" } });
-    const chosen = await readToEnd(h, inputOf({ question_line: REWRITE,
+    expect(endOf(await checkToEnd(h, inputOf({ question_line: MIXED })))).toEqual({ event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+    const chosen = await checkToEnd(h, inputOf({ question_line: REWRITE,
       question_language_choice: { check_ref: OFFER_REF, choice: "USE_REWRITE", original_question_line: MIXED } }));
     expect(chosen).toEqual([{ event: "refused", data: { status: 422, body: answerForOutcome(refuse, "RO")!.body } },
       { event: "end", data: { reason: "REFUSED" } }]);
@@ -392,8 +426,9 @@ describe("the step port at Next: the lists stream", () => {
     await vi.advanceTimersByTimeAsync(200_000);
     expect(h.count("START:list:")).toBe(0);
     expect(h.entries.map((entry) => entry.kind)).toEqual(["ANGLES"]);
-    // Not kept as a reading; the planner and the check already asked are kept for the same words.
-    const again = await readToEnd(h, INPUT, 2_000);
+    // Not kept as a reading; the check already asked is kept for the same words, and the planner's answer for the same try and text
+    // (Task 6 fix round 1): the reading asked afresh writes its lists on it.
+    const again = await readToEnd(h, INPUT, 10_000);
     expect(endOf(again)).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(h.count(START_CALL_SITES.angles)).toBe(1);
     expect(h.checks).toEqual([Q]);
@@ -442,7 +477,7 @@ describe("the step port at Next: the lists stream", () => {
   it("the switch off for the plan, route NONE, no transport, no settings line-up or no language port: none OFF and no call", async () => {
     for (const h of [harness({ policy: POLICY_OFF }), harness({ policy: null }), harness({ route: "NONE" }), harness({ transport: false }),
       harness({ lineUp: false }), harness({ language: false })]) {
-      expect(await readToEnd(h, INPUT)).toEqual([{ event: "none", data: { reason: "OFF" } }, { event: "end", data: { reason: "NONE" } }]);
+      expect(await readToEnd(h, inputOf({ check: signedCheck(h.key) }))).toEqual([{ event: "none", data: { reason: "OFF" } }, { event: "end", data: { reason: "NONE" } }]);
       expect(h.requests).toEqual([]);
       expect(h.checks).toEqual([]);
       expect(h.entries).toEqual([]);
@@ -456,22 +491,24 @@ describe("the step port at Next: the lists stream", () => {
     await seam.recordCall({ providerRef: targetOf(GLM)!.providerRef, usage: USAGE, projection: PROJECTION });
     expect(charges.recordDown()).toBe(true);
     const calls: string[] = [];
-    const step = createStartStep({ route: "PREVIEW", key: newStartStepKey(), charges, report: () => undefined, questionCheck: undefined,
+    const key = newStartStepKey();
+    const step = createStartStep({ route: "PREVIEW", key, charges, report: () => undefined, questionCheck: undefined,
       settingsFor: async () => ({ debateShapePolicy: POLICY_ON, previewConfig: CONFIG, questionLanguage: { decide: async () => lockOf() } }),
       transport: { targetOf, callerFor: () => ({ call: async (request) => { calls.push(request.callSiteKey); return { kind: "FAILED", code: "X" }; } }) } });
     const events: StartListsEvent[] = [];
-    await step.lists(INPUT, (event) => { events.push(event); }, new AbortController().signal);
+    await step.lists(listsOf(signedCheck(key)), (event) => { events.push(event); }, new AbortController().signal);
     expect(events).toEqual([{ event: "none", data: { reason: "RECORD_DOWN" } }, { event: "end", data: { reason: "NONE" } }]);
     expect(calls).toEqual([]);
   });
 
   it("no seat left (the line-up's models have no target): none NO_LISTS, no call", async () => {
-    const step = createStartStep({ route: "PREVIEW", key: newStartStepKey(), charges: createStartCharges({ record: async () => undefined, priceOf: () => PRICE,
+    const key = newStartStepKey();
+    const step = createStartStep({ route: "PREVIEW", key, charges: createStartCharges({ record: async () => undefined, priceOf: () => PRICE,
       clock: () => new Date(), report: () => undefined }), report: () => undefined, questionCheck: { check: async () => ({ outcome: "PASS" }) },
     settingsFor: async () => ({ debateShapePolicy: POLICY_ON, previewConfig: CONFIG, questionLanguage: { decide: async () => lockOf() } }),
     transport: { targetOf: () => null, callerFor: () => ({ call: async () => ({ kind: "FAILED", code: "X" }) }) } });
     const events: StartListsEvent[] = [];
-    await step.lists(INPUT, (event) => { events.push(event); }, new AbortController().signal);
+    await step.lists(listsOf(signedCheck(key)), (event) => { events.push(event); }, new AbortController().signal);
     expect(events).toEqual([{ event: "none", data: { reason: "NO_LISTS" } }, { event: "end", data: { reason: "NONE" } }]);
   });
 
@@ -495,7 +532,8 @@ describe("the step port at Next: the lists stream", () => {
     const h = harness({ times: ORDER_TIMES });
     await readToEnd(h, INPUT);
     const lines = timingLines(h);
-    expect(lines.map((line) => line.step)).toEqual(["STARTED", "CHECKED", "SEAT_IN", "SEAT_IN", "CUT", "SEAT_IN"]);
+    // The check's STARTED and CHECKED, then the lists' own STARTED and the rest.
+    expect(lines.map((line) => line.step)).toEqual(["STARTED", "CHECKED", "STARTED", "SEAT_IN", "SEAT_IN", "CUT", "SEAT_IN"]);
     for (const line of lines) {
       expect(Object.keys(line).sort()).toEqual(line.step === "SEAT_IN" ? ["event", "model", "ms", "step"] : ["event", "ms", "step"]);
     }
@@ -549,7 +587,7 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
     expect(h.entries).toHaveLength(charged);
     expect(timingLines(h).filter((line) => line.step === "REUSED")).toEqual([{ event: "api.start_step.timing", step: "REUSED", ms: 0 }]);
     // A fresh page load posts the same body: nothing tells the server it is a reload, so it is the stored stream again.
-    const reloaded = await readToEnd(h, JSON.parse(JSON.stringify(INPUT)) as StartListsInput, 0);
+    const reloaded = await readToEnd(h, JSON.parse(JSON.stringify(INPUT)) as StartCheckInput, 0);
     expect(reloaded).toEqual(first);
     expect(h.requests).toHaveLength(calls);
     expect(h.checks).toEqual([Q]);
@@ -591,7 +629,7 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
     expect(h.entries.map((entry) => entry.kind)).toEqual(["ANGLES", "LIST", "LIST", "LIST"]);
   });
 
-  it("another owner, other words, another reading level, another plan or another settings version: each its own run, charged", async () => {
+  it("another owner, other words, another reading level, other answers or another settings version: each its own run, charged", async () => {
     // Each seat answers in a second, so every reading here ends long within the ten minutes.
     const h = harness();
     await readToEnd(h, INPUT, 2_000);
@@ -602,6 +640,9 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
       ["another owner", inputOf({ ownerRef: OTHER_OWNER, ownerScope: `owner:${OTHER_OWNER}` })],
       ["other words", inputOf({ question_line: "Should the town close the old pier next winter?" })],
       ["another reading level", inputOf({ reading_level: "expert" })],
+      // Task 6: the box material is the reading's too.
+      ["other answers", inputOf({ box_line: `${Q} Where is the town? On an island.`,
+        said: { answers: [{ question: "Where is the town?", answer: "On an island" }] } })],
       ["another settings version (a site update: Next reads with the new one)", inputOf({ settingsVersion: 31 })]
     ] as const) {
       const events = await readToEnd(h, other, 2_000);
@@ -611,10 +652,13 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
       lists += 4;
       charged = h.entries.length;
     }
-    // The owner's planner and check are their own; the same words and owner share one planner and one check.
-    expect(h.count(START_CALL_SITES.angles)).toBe(3);
-    expect(h.checks).toEqual([Q, Q, "Should the town close the old pier next winter?"]);
-    expect(h.versions).toEqual([30, 30, 30, 30, 31]);
+    // Each reading plans its angles, but another reading level of the same try and text reuses the planner's answer (Task 6 fix round 1);
+    // the same words and owner share one check; the other answers are checked as the writers will read them.
+    expect(h.count(START_CALL_SITES.angles)).toBe(5);
+    expect(h.checks).toEqual([Q, Q, "Should the town close the old pier next winter?",
+      `${Q}\n\n${Q} Where is the town? On an island.\n\nWhere is the town? On an island.`]);
+    // Each read twice: by the check, then by the lists.
+    expect(h.versions).toEqual([30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 31, 31]);
   });
 
   it("the same words after the plan changes from Free to Premium: its own run on Premium's seats, charged", async () => {
@@ -626,7 +670,7 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
     expect(checkOf(premium).seats).toBe(5);
     expect(checkOf(premium).check_ref).not.toBe(checkOf(free).check_ref);
     expect(h.count("START:list:")).toBe(3 + 5);
-    expect(h.entries.slice(charged).map((entry) => entry.kind)).toEqual(["LIST", "LIST", "LIST", "LIST", "LIST"]);
+    expect(h.entries.slice(charged).map((entry) => entry.kind)).toEqual(["ANGLES", "LIST", "LIST", "LIST", "LIST", "LIST"]);
   });
 
   it("a reading that ended none NO_LISTS is not kept: the next post calls again", async () => {
@@ -639,10 +683,10 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
     expect(timingLines(h).filter((line) => line.step === "REUSED")).toEqual([]);
   });
 
-  it("an offer is kept and replayed; KEEP_MINE after it is its own reading, with no second planner call or check", async () => {
+  it("an offer is answered the same again; KEEP_MINE after it reads the lists, with one planner call and no second check", async () => {
     const h = harness();
-    const offered = await readToEnd(h, inputOf({ question_line: MIXED }));
-    expect(await readToEnd(h, inputOf({ question_line: MIXED }), 0)).toEqual(offered);
+    const offered = await checkToEnd(h, inputOf({ question_line: MIXED }));
+    expect(await checkToEnd(h, inputOf({ question_line: MIXED }))).toEqual(offered);
     const kept = await readToEnd(h, inputOf({ question_line: MIXED, question_language_choice: { check_ref: OFFER_REF, choice: "KEEP_MINE" } }));
     expect(kinds(kept)[0]).toBe("check");
     expect(endOf(kept)).toEqual({ event: "end", data: { reason: "DONE" } });
@@ -671,12 +715,15 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
   it("past START_LISTS_REUSE.entries kept readings the oldest is read again; the newest is still the stored stream", { timeout: 120_000 }, async () => {
     const h = harness({ times: Object.fromEntries([HAIKU, GLM, QWEN, DEEPSEEK].map((model) => [model, 0])) });
     const words = (at: number): string => `Should the town build pier number ${String(at)} before next summer?`;
-    for (let at = 0; at <= START_LISTS_REUSE.entries; at += 1) await readToEnd(h, inputOf({ question_line: words(at) }), 1);
+    // Each line's check signed once, as the check call signs one (the lists ask no check; Task 6).
+    const checks = Array.from({ length: START_LISTS_REUSE.entries + 1 }, (_unused, at) => signedCheck(h.key, words(at)));
+    const ask = (at: number): Ask => inputOf({ question_line: words(at), check: checks[at]! });
+    for (let at = 0; at <= START_LISTS_REUSE.entries; at += 1) await readToEnd(h, ask(at), 1);
     const lists = h.count("START:list:");
     expect(lists).toBe(4 * (START_LISTS_REUSE.entries + 1));
-    await readToEnd(h, inputOf({ question_line: words(START_LISTS_REUSE.entries) }), 0);
+    await readToEnd(h, ask(START_LISTS_REUSE.entries), 0);
     expect(h.count("START:list:")).toBe(lists);
-    const oldest = await readToEnd(h, inputOf({ question_line: words(0) }), 1);
+    const oldest = await readToEnd(h, ask(0), 1);
     expect(endOf(oldest)).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(h.count("START:list:")).toBe(lists + 4);
   });

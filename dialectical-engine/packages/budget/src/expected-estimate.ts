@@ -304,6 +304,11 @@ export type PlannedDebate = Readonly<{
   origin: "START" | "DIG";
   /** A dig's level (1 for a dig of the first debate): the paths above it its climb rewrites. 1 for a start. */
   digLevel: number;
+  /**
+   * Intent first, part 3a, Task 7: a debate where the person asked for a thing builds it; `testers` the AIs of other companies that
+   * test it (its receipt's `result_testers`, 0..3; 0 on Free). Absent: no result.
+   */
+  result?: Readonly<{ testers: number }>;
 }>;
 
 /**
@@ -317,13 +322,16 @@ export type PlannedDebate = Readonly<{
  *   the path it rewrote; its climb (a writer and a checker for each of the `digLevel - 1` paths above it); and the main answer's update
  *   (a writer and a checker);
  * - with a web part: its planner, every planned search, reader 1's batches, on a dig's Quick look the choice of pages each path reads
- *   whole, the pick and readers 2 and 3.
+ *   whole, the pick and readers 2 and 3;
+ * - a result asked for (`result`): its one build, each tester once and, when it has testers, the repair after them. The repair after
+ *   the answer's check (`RESULT:REPAIR:2`) is made only when the check objects to the result: left to the high figure.
  * A loop's later rounds, a repair, a backup and a retry are left to the high figure, and to the measured runs once there are five.
  */
 export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly PlannedCall[] {
   if (!wholeAtLeast(debate.depth, 1) || !wholeAtLeast(debate.comparingJudges, 0) || !wholeAtLeast(debate.investigations, 0)
     || (debate.origin !== "START" && debate.origin !== "DIG") || !wholeAtLeast(debate.digLevel, 1)
-    || !Array.isArray(debate.panelModels) || debate.panelModels.length === 0) invalid();
+    || !Array.isArray(debate.panelModels) || debate.panelModels.length === 0
+    || (debate.result !== undefined && (!wholeAtLeast(debate.result.testers, 0) || debate.result.testers > 3))) invalid();
   const counts = debateShapeSiteCountsV2(debate.shape, debate.depth);
   const panel = debate.panelModels;
   const plan: PlannedCall[] = [];
@@ -345,6 +353,11 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   add("VERDICT:investigate", debate.investigations, panel);
   add("PATH_OUTCOME:WRITER", paths);
   add("PATH_OUTCOME:CHECKER", paths);
+  if (debate.result !== undefined) {
+    add("RESULT:BUILD", 1);
+    add("RESULT:TEST", debate.result.testers);
+    add("RESULT:REPAIR", debate.result.testers > 0 ? 1 : 0);
+  }
   if (debate.origin === "START") {
     add("COMPOSER:SYNTHESIZER", 1);
     add("POST_COMPOSE_R9:EVALUATOR", 1);
@@ -412,12 +425,13 @@ export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatme
   "WEB_SEARCH": { counted: "WEB_SEARCH" },
   "PATH_OUTCOME:WRITER": { counted: "PATH_OUTCOME:WRITER" },
   "PATH_OUTCOME:CHECKER": { counted: "PATH_OUTCOME:CHECKER" },
-  // Intent first, part 3a, Task 2: the result a debate hands over is built in the paths' serve step. Its calls go on the receipt and
-  // into the first figure with its testers (Task 7); until then they are left out, as a call the ask does not yet plan.
+  // Intent first, part 3a: the result a debate hands over is built in the paths' serve step (Task 2). Task 7 counts its build, its
+  // testers and the repair after them; the repair after the answer's check (RESULT:REPAIR:2, the same family) is made only when the
+  // check objects to the result, so it is left to the high figure.
   "RESULT": { leftOut: NO_CALL },
-  "RESULT:BUILD": { leftOut: "the result's one build call, which the ask does not plan yet (part 3a's Task 7 counts it): left to the high figure" },
-  "RESULT:TEST": { leftOut: "the result's testers, which the ask does not plan yet (part 3a's Task 7 counts them): left to the high figure" },
-  "RESULT:REPAIR": { leftOut: "the result's repair after its testers, which the ask does not plan yet (part 3a's Task 7 counts it): left to the high figure" },
+  "RESULT:BUILD": { counted: "RESULT:BUILD" },
+  "RESULT:TEST": { counted: "RESULT:TEST" },
+  "RESULT:REPAIR": { counted: "RESULT:REPAIR" },
   "COMPOSER:SYNTHESIZER": { counted: "COMPOSER:SYNTHESIZER" },
   "POST_COMPOSE_R9:EVALUATOR": { counted: "POST_COMPOSE_R9:EVALUATOR" },
   "REPAIR:STRUCTURE": { leftOut: "a broken reply put back into its form, only after a broken reply: left to the high figure" },
@@ -489,6 +503,9 @@ export const EXPECTED_GATE_CALLS: Readonly<Record<string, Readonly<{ counted: re
   STRUCTURE_REPAIR: { leftOut: "a broken reply put back into its form, only after a broken reply: left to the high figure" },
   PATH_OUTCOME_WRITER: { counted: ["PATH_OUTCOME:WRITER"] },
   PATH_OUTCOME_CHECKER: { counted: ["PATH_OUTCOME:CHECKER"] },
+  RESULT_BUILD: { counted: ["RESULT:BUILD"] },
+  RESULT_TEST: { counted: ["RESULT:TEST"] },
+  RESULT_REPAIR: { counted: ["RESULT:REPAIR"] },
   PROBE: { leftOut: "a health check of an AI: never charged to a person's month" },
   UNBILLED_RETRY: { leftOut: "a call the gate proved unbilled, sent again: it costs nothing" },
   readerOne: { counted: ["WEB:read1"] },

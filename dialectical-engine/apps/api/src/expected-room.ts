@@ -67,6 +67,7 @@ export function expectedModelOfProviderRef(providerRef: string): string {
  * The question's planned calls on this version, or null where it is not a path debate (no shape row, fewer than two makers on the
  * plan's panel, or sizes the row refuses for it). Its sizes are admission's (`resolveDebateShapeV2` for the panel's makers), its web
  * part the receipt's (`webSitesOf`, a pack per path, from a start or a dig), engine 2's judges and look-ups the row's for those makers.
+ * Intent first, part 3a, Task 7: an ask that asked for a thing (`question.result`) plans its build, testers and repair too.
  */
 export function expectedPlanOf(input: Readonly<{
   question: ExpectedQuestion;
@@ -81,7 +82,7 @@ export function expectedPlanOf(input: Readonly<{
   let shape;
   try {
     shape = resolveDebateShapeV2(input.shapePolicy, settings.shape.plan, { depthMode: settings.shape.depthMode, scrutiny: settings.shape.scrutiny,
-      answerLength: settings.shape.answerLength, paths: question.paths, pathsSource: question.pathsSource }, makers);
+      answerLength: settings.shape.answerLength, paths: question.paths, pathsSource: question.pathsSource, result: question.result === true }, makers);
   } catch {
     return null;
   }
@@ -93,6 +94,8 @@ export function expectedPlanOf(input: Readonly<{
     // A paid path debate looks up at least one point a path; Free keeps the row's cap.
     investigations: settings.shape.plan === "free" ? engine.sites.investigations
       : pathRunInvestigations(engine.sites.investigations, question.paths),
-    web, origin: question.origin, digLevel: question.digLevel
+    web, origin: question.origin, digLevel: question.digLevel,
+    // Intent first, part 3a, Task 7: a result asked for, its testers as admission resolves them (the receipt's `result_testers`).
+    ...(shape.resultTesters === undefined ? {} : { result: { testers: shape.resultTesters } })
   });
 }

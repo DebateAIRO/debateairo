@@ -1071,6 +1071,38 @@ export function resultBriefOf(lines: PurposeLines | null | undefined): string | 
   return asked === undefined ? null : asked.brief ?? asked.answer;
 }
 
+/**
+ * Intent first (plan 2026-12-21, Task 10): the answers a clarifying reply assumed, as Start sends them for a person who answered none of
+ * its questions ("Just answer it", where the server itself asks the clarifying call). First the outcome question's own assumed answer
+ * (its `assumed`, counted from 1), with `result` and its brief when that brief is not null; then, in the sentence's order, the answer
+ * each part of the sentence assumes for its question (the purpose, the care question, the AI's own), once per question; the part for
+ * the outcome question is that question's answer already. Each marked `assumed`, never `cares`; each text one line within a purpose
+ * line's length. None for a NONE reply, an outcome question with no assumed answer (the harm rule may leave it none) or no sentence.
+ * They are the answers the page's Start sends for a person who changes nothing on step 2 (apps/ui/lib/v4/readRestatement.ts).
+ */
+export function assumedPurposeAnswersOf(reply: AskClarifyResponse): PurposeAnswer[] {
+  if (reply.source !== "AI") return [];
+  const line = (text: string): string => text.replace(/\s+/gu, " ").trim().slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars).trim();
+  const assumed: PurposeAnswer[] = [];
+  const seen = new Set<string>();
+  const add = (questionText: string, answerText: string | undefined, brief: string | null): void => {
+    const question = line(questionText);
+    const answer = line(answerText ?? "");
+    if (question.length === 0 || answer.length === 0 || seen.has(question)) return;
+    seen.add(question);
+    const briefLine = brief === null ? "" : line(brief);
+    assumed.push({ question, answer, assumed: true, ...(briefLine.length === 0 ? {} : { result: true as const, brief: briefLine }) });
+  };
+  const outcome = reply.outcome;
+  if (outcome?.assumed !== undefined) add(outcome.text, outcome.answers[outcome.assumed - 1], outcome.briefs[outcome.assumed - 1] ?? null);
+  for (const part of reply.restatement?.parts ?? []) {
+    if (!("about" in part) || part.about === "outcome") continue;
+    const asked = part.about === "purpose" ? reply.purpose : part.about === "cares" ? reply.cares : reply.questions[part.about];
+    if (asked !== undefined) add(asked.text, asked.answers[part.assumed], null);
+  }
+  return assumed.slice(0, WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax);
+}
+
 /** One answered question as the AIs and the person read it, added to the question: "Where? Bucharest." Its ending fits the script it is in. */
 export function purposeAnswerSentence(answer: PurposeAnswer): string {
   const said = answer.answer.trim();

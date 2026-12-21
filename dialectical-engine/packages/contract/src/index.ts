@@ -18,8 +18,8 @@ export * from "./question-language.js";
 // V4 start step, Task 9: the step before Start's ids, limits and wire shapes.
 export * from "./start-paths.js";
 import {
-  StartCheckSchema, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema,
-  StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, StartPathsSchema, StartRefSchema
+  StartCheckEventSchema, StartCheckRequestSchema, StartCheckSchema, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
+  StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema, StartPathsSchema, StartRefSchema
 } from "./start-paths.js";
 // V4 start step, Task 15: a path debate's results per path.
 export * from "./path-outcome.js";
@@ -2686,6 +2686,8 @@ export const contractInventory = Object.freeze({
     // The dig brief: what a dig will try to settle, before it starts.
     "POST /v1/asks/dig-brief",
     // V4 start step, Task 30: the four calls before Start (./start-paths.ts); the lists and the merge answer as an event stream.
+    // Intent first (plan 2026-12-21, Task 5): the check at Next, its own call, an event stream too.
+    "POST /v1/asks/paths/check",
     "POST /v1/asks/paths/lists",
     "POST /v1/asks/paths/merge",
     "POST /v1/asks/paths/combine",
@@ -2826,6 +2828,8 @@ export const contractInventory = Object.freeze({
     // V4 start step, Task 30: the four calls before Start, their requests and what each answers (an event of a stream, or JSON).
     StartListsRequestSchema, StartListsEventSchema, StartMergeRequestSchema, StartMergeEventSchema, StartCombineRequestSchema,
     StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,
+    // Intent first (plan 2026-12-21, Task 5): the check at Next.
+    StartCheckRequestSchema, StartCheckEventSchema,
     // V4 start step, Task 39e: the saved-question routes' requests (the first and later saves) and answers (the list, Pick up, a save).
     SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
     // V4 start step, Task 57f: Continue's refusals of a failed debate it cannot continue, or with no room left for the rest.
