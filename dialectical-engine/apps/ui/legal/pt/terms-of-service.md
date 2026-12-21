@@ -68,7 +68,7 @@ Qualquer pessoa pode ler um debate que tenha sido publicado. A leitura não exig
 
 ## 5. O que faz a Dialectical Engine e o que não é
 
-O utilizador envia uma pergunta ou uma alegação. A Dialectical Engine envia-a a vários modelos de IA de terceiros, que constroem em seu redor um grafo argumentativo: alegações, contra-alegações, críticas, referências a elementos de prova, pontuações e um veredito com uma faixa de confiança. Pode contestar alegações individuais, pedir que um ponto seja investigado mais aprofundadamente e decidir se pretende publicar o resultado.
+O utilizador envia uma pergunta ou uma alegação. A Dialectical Engine envia-a a modelos de IA de terceiros (normalmente vários, de empresas diferentes), que constroem em seu redor um grafo argumentativo: alegações, contra-alegações, críticas, referências a elementos de prova, pontuações e um veredito com uma faixa de confiança. Pode contestar alegações individuais, pedir que um ponto seja investigado mais aprofundadamente e decidir se pretende publicar o resultado.
 
 **Tudo num debate é gerado por IA.** Os argumentos, as críticas, as referências a elementos de prova, as pontuações, os vereditos e as respostas do assistente de apoio são gerados por máquina. Podem estar errados, incompletos ou desatualizados, ou apresentar erros com aparente segurança, e podem refletir enviesamentos dos modelos. Nenhuma pessoa os revê antes de lhe serem apresentados e nenhuma pessoa os revê antes de serem publicados, a menos que a nossa verificação sinalize um debate e o utilizador peça a nossa aprovação (secção 9); nenhuma pessoa identificada assume responsabilidade editorial pelos mesmos. O conteúdo gerado é identificado como gerado por IA no produto, nas páginas publicadas e nas exportações.
 

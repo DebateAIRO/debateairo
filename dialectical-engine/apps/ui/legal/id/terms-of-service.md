@@ -68,7 +68,7 @@ Siapa pun dapat membaca debat yang telah dipublikasikan. Membaca tidak memerluka
 
 ## 5. Hal yang dilakukan Dialectical Engine, dan hal yang bukan merupakan fungsinya
 
-Anda mengirimkan pertanyaan atau pernyataan. Dialectical Engine meneruskannya kepada beberapa model AI pihak ketiga, yang menyusun grafik argumen di seputarnya: klaim, klaim tandingan, kritik, referensi bukti, skor, dan putusan dengan rentang keyakinan. Anda dapat menantang klaim tertentu, meminta suatu poin diselidiki lebih lanjut, dan memutuskan apakah hasilnya akan dipublikasikan.
+Anda mengirimkan pertanyaan atau pernyataan. Dialectical Engine meneruskannya kepada model AI pihak ketiga (biasanya beberapa, dari perusahaan yang berbeda), yang menyusun grafik argumen di seputarnya: klaim, klaim tandingan, kritik, referensi bukti, skor, dan putusan dengan rentang keyakinan. Anda dapat menantang klaim tertentu, meminta suatu poin diselidiki lebih lanjut, dan memutuskan apakah hasilnya akan dipublikasikan.
 
 **Segala sesuatu dalam debat dihasilkan oleh AI.** Argumen, kritik, referensi bukti, skor, putusan, dan jawaban asisten dukungan dihasilkan oleh mesin. Semua itu mungkin salah, tidak lengkap, kedaluwarsa, atau disampaikan secara meyakinkan padahal keliru, serta mungkin mencerminkan bias dalam model. Tidak ada orang yang meninjaunya sebelum ditampilkan kepada Anda, dan tidak ada orang yang meninjaunya sebelum dipublikasikan kecuali pemeriksaan kami menandai suatu debat dan Anda meminta persetujuan kami (bagian 9); tidak ada orang tertentu yang memikul tanggung jawab editorial atasnya. Konten yang dihasilkan diberi label sebagai konten buatan AI dalam produk, pada halaman yang dipublikasikan, dan dalam ekspor.
 

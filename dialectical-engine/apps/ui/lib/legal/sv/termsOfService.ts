@@ -107,7 +107,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     title: "Vad Dialectical Engine gör och inte gör",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Du skickar in en fråga eller ett påstående. Dialectical Engine skickar det till flera AI-modeller från tredje part, vilka bygger en argumentgraf kring det: påståenden, motpåståenden, kritik, hänvisningar till belägg, poäng och ett utslag med en konfidensnivå. Du kan ifrågasätta enskilda påståenden, be att en punkt undersöks närmare och besluta om resultatet ska publiceras." },
+      { kind: "p", text: "Du skickar in en fråga eller ett påstående. Dialectical Engine skickar det till AI-modeller från tredje part (oftast flera, från olika företag), vilka bygger en argumentgraf kring det: påståenden, motpåståenden, kritik, hänvisningar till belägg, poäng och ett utslag med en konfidensnivå. Du kan ifrågasätta enskilda påståenden, be att en punkt undersöks närmare och besluta om resultatet ska publiceras." },
       { kind: "p", lead: "Allt i en debatt genereras av AI.", text: "Allt i en debatt genereras av AI. Argumenten, kritiken, hänvisningarna till belägg, poängen, utslagen och supportassistentens svar är maskingenererade. De kan vara felaktiga, ofullständiga eller inaktuella, också när de framförs med stor säkerhet, och de kan återspegla snedvridningar i modellerna. Ingen person granskar dem innan de visas för dig, och ingen person granskar dem innan de publiceras, om inte vår kontroll markerar en debatt och du ber om vårt godkännande (avsnitt 9); ingen namngiven person har redaktionellt ansvar för dem. Genererat innehåll märks som AI-genererat i produkten, på publicerade sidor och i exporter." },
       { kind: "p", lead: "Dialectical Engine är inte rådgivning.", text: "Dialectical Engine är inte rådgivning. Tjänsten utgör inte juridisk, medicinsk, finansiell, skattemässig, psykologisk, säkerhetsrelaterad eller annan professionell rådgivning, och ett utslag är inte ett fastställande av faktiska omständigheter. Använd inte en debatt som grund för ett beslut som är viktigt för din hälsa, säkerhet, ekonomi, rättsliga ställning eller andras välbefinnande utan att kontrollera primärkällor och, när det är lämpligt, rådfråga en kvalificerad yrkesperson. En hög konfidensnivå innebär att modellerna bedömde tolkningen som väl etablerad utifrån det material de såg; det är ingen garanti för att den är sann." },
       { kind: "p", lead: "Vad vi åtar oss.", text: "Vad vi åtar oss. Vi tillhandahåller tjänsten med skälig omsorg och sakkunskap samt i enlighet med den beskrivning som vi offentliggör. Om lagen ger dig en garanti för att tjänsten överensstämmer med beskrivningen och lämpar sig för sitt vanliga ändamål gäller den garantin, och ingenting i dessa villkor upphäver den. Vi utfäster däremot inte att ett visst resultat är korrekt: detta är en egenskap hos det genererade innehållet, inte en fråga om huruvida tjänsten fungerar." },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "46790977839cd902b68a43fbc9fdb33bdc871178aa5ed98a61e9e7ceeab49a07",
+  sha256: "54710ad2504c86dbfa39d5acc54a9f6ed1bc03b6409804dc1856fe52d099732f",
   eyebrow: "ANVÄNDARVILLKOR · v1.0 · GÄLLER FRÅN 16 DECEMBER 2026",
   title: "Vad du godkänner",
   lede: "Avtalet mellan dig och DMS Merchandise Shop S.R.L., på ett lättbegripligt språk. Nitton avsnitt och bilaga A — rulla till slutet.",

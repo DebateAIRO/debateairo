@@ -107,7 +107,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     title: "Kaj Dialectical Engine počne in kaj ni",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Pošljete vprašanje ali trditev. Dialectical Engine jo posreduje več modelom umetne inteligence tretjih oseb, ki okoli nje oblikujejo graf argumentov: trditve, nasprotne trditve, kritike, sklice na dokaze, ocene in razsodbo s pasom gotovosti. Posamezne trditve lahko izpodbijate, zahtevate nadaljnjo preučitev določene točke in se odločite, ali boste rezultat objavili." },
+      { kind: "p", text: "Pošljete vprašanje ali trditev. Dialectical Engine jo posreduje modelom umetne inteligence tretjih oseb (običajno več, od različnih družb), ki okoli nje oblikujejo graf argumentov: trditve, nasprotne trditve, kritike, sklice na dokaze, ocene in razsodbo s pasom gotovosti. Posamezne trditve lahko izpodbijate, zahtevate nadaljnjo preučitev določene točke in se odločite, ali boste rezultat objavili." },
       { kind: "p", lead: "Vse v razpravi ustvari umetna inteligenca.", text: "Vse v razpravi ustvari umetna inteligenca. Argumenti, kritike, sklici na dokaze, ocene, razsodbe in odgovori pomočnika za podporo so strojno ustvarjeni. Lahko so napačni, nepopolni, zastareli ali samozavestno zmotni in lahko odražajo pristranskosti modelov. Preden so prikazani vam, jih ne pregleda nobena oseba, pred objavo pa jih ne pregleda nobena oseba, razen če naše preverjanje razpravo označi in vi zaprosite za našo odobritev (razdelek 9); nobena imenovana oseba zanje ne prevzema uredniške odgovornosti. Ustvarjena vsebina je v izdelku, na objavljenih straneh in v izvoženih datotekah označena kot vsebina, ustvarjena z umetno inteligenco." },
       { kind: "p", lead: "Dialectical Engine ni nasvet.", text: "Dialectical Engine ni nasvet. Ne pomeni pravnega, zdravstvenega, finančnega, davčnega, psihološkega, varnostnega ali drugega strokovnega nasveta, razsodba pa ni ugotovitev dejstva. Razprave ne uporabljajte kot podlage za odločitev, ki je pomembna za vaše zdravje, varnost, denar, pravni položaj ali dobrobit drugih, ne da bi preverili primarne vire in se po potrebi posvetovali z usposobljenim strokovnjakom. Visok pas gotovosti pomeni, da so modeli na podlagi gradiva, ki so ga obravnavali, presodili, da je razlaga dobro uveljavljena; ne zagotavlja njene resničnosti." },
       { kind: "p", lead: "K čemu se zavezujemo.", text: "K čemu se zavezujemo. Storitev bomo zagotavljali z razumno skrbnostjo in strokovnostjo ter skladno z opisom, ki ga objavimo. Kadar vam zakon zagotavlja jamstvo, da storitev ustreza opisu in je primerna za običajni namen, to jamstvo velja in ga nič v teh Pogojih ne odpravlja. Ne obljubljamo pa, da je kateri koli posamezni rezultat točen: to je lastnost ustvarjene vsebine, ne vprašanje, ali storitev deluje." },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "65ee8459aadc8fe358e570bb36a80312f8bbf306d7d2888831ae555711103c81",
+  sha256: "04ef70092b269474dce458df7991559e4abbfe16f102653b21116a0d942aeff1",
   eyebrow: "POGOJI UPORABE · v1.0 · VELJAVNI OD 16. DECEMBRA 2026",
   title: "S čim soglašate",
   lede: "Pogodba med vami in družbo DMS Merchandise Shop S.R.L. v razumljivem jeziku. Devetnajst razdelkov in Priloga A — pomaknite se do konca.",

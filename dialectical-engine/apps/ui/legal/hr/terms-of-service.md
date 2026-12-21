@@ -68,7 +68,7 @@ Svatko može pročitati objavljenu raspravu. Za čitanje nije potreban račun, a
 
 ## 5. Što Dialectical Engine radi, a što nije
 
-Šaljete pitanje ili tvrdnju. Dialectical Engine ih prosljeđuje većem broju modela umjetne inteligencije trećih strana, koji oko njih izrađuju graf argumenata: tvrdnje, protutvrdnje, kritike, upućivanja na dokaze, rezultate te presudu s rasponom pouzdanosti. Možete osporiti pojedine tvrdnje, zatražiti dodatno istraživanje neke točke i odlučiti hoćete li objaviti ishod.
+Šaljete pitanje ili tvrdnju. Dialectical Engine ih prosljeđuje modelima umjetne inteligencije trećih strana (obično većem broju njih, iz različitih društava), koji oko njih izrađuju graf argumenata: tvrdnje, protutvrdnje, kritike, upućivanja na dokaze, rezultate te presudu s rasponom pouzdanosti. Možete osporiti pojedine tvrdnje, zatražiti dodatno istraživanje neke točke i odlučiti hoćete li objaviti ishod.
 
 **Sve u raspravi generira umjetna inteligencija.** Argumenti, kritike, upućivanja na dokaze, rezultati, presude i odgovori pomoćnika za podršku strojno su generirani. Mogu biti pogrešni, nepotpuni, zastarjeli ili izneseni s neopravdanim uvjerenjem te mogu odražavati pristranosti modela. Nijedna ih osoba ne pregledava prije nego što vam se prikažu, a prije objave ih ne pregledava nijedna osoba, osim ako naša provjera označi raspravu i vi zatražite naše odobrenje (odjeljak 9.); nijedna imenovana osoba ne snosi uredničku odgovornost za njih. Generirani sadržaj u proizvodu, na objavljenim stranicama i u izvezenim datotekama označen je kao sadržaj generiran umjetnom inteligencijom.
 

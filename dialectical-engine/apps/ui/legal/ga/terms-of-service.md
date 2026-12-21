@@ -68,7 +68,7 @@ Is féidir le duine ar bith díospóireacht a foilsíodh a léamh. Ní gá cunta
 
 ## 5. An méid a dhéanann Dialectical Engine, agus an rud nach é
 
-Cuireann tú ceist nó maíomh isteach. Seolann Dialectical Engine é chuig roinnt samhlacha IS tríú páirtí, a thógann graf argóna timpeall air: maímh, frithmhaímh, cáintí, tagairtí fianaise, scóir, agus breithiúnas le banda muiníne. Is féidir leat dúshlán a thabhairt do mhaímh aonair, iarraidh go ndéanfaí pointe a imscrúdú tuilleadh, agus socrú an bhfoilseofar an toradh.
+Cuireann tú ceist nó maíomh isteach. Seolann Dialectical Engine é chuig samhlacha IS tríú páirtí (roinnt acu de ghnáth, ó chuideachtaí éagsúla), a thógann graf argóna timpeall air: maímh, frithmhaímh, cáintí, tagairtí fianaise, scóir, agus breithiúnas le banda muiníne. Is féidir leat dúshlán a thabhairt do mhaímh aonair, iarraidh go ndéanfaí pointe a imscrúdú tuilleadh, agus socrú an bhfoilseofar an toradh.
 
 **Gineann IS gach rud i ndíospóireacht.** Is meaisínghinte iad na hargóintí, na cáintí, na tagairtí fianaise, na scóir, na breithiúnais agus freagraí an chúntóra thacaíochta. D'fhéadfaidís a bheith mícheart, neamhiomlán, as dáta, nó mícheart go muiníneach, agus d'fhéadfaidís laofachtaí sna samhlacha a léiriú. Ní dhéanann aon duine athbhreithniú orthu sula dtaispeántar duit iad, agus ní dhéanann aon duine athbhreithniú orthu sula bhfoilsítear iad ach amháin má mharcálann ár seiceáil díospóireacht agus má iarrann tú ár bhformheas (rannán 9); ní bhíonn freagracht eagarthóireachta astu ar aon duine ainmnithe. Lipéadaítear ábhar ginte mar ábhar arna ghiniúint ag IS sa táirge, ar leathanaigh fhoilsithe, agus in easpórtálacha.
 

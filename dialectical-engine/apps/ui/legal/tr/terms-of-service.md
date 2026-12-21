@@ -68,7 +68,7 @@ Yayımlanmış bir tartışmayı herkes okuyabilir. Okumak için hesap gerekmez;
 
 ## 5. Dialectical Engine ne yapar ve ne değildir
 
-Bir soru veya iddia gönderirsiniz. Dialectical Engine bunu, onun etrafında bir argüman grafiği kuran çeşitli üçüncü taraf yapay zekâ modellerine gönderir: iddialar, karşı iddialar, eleştiriler, kanıt atıfları, puanlar ve güven aralığıyla birlikte bir hüküm. Tek tek iddialara itiraz edebilir, bir hususun daha ayrıntılı incelenmesini isteyebilir ve sonucu yayımlayıp yayımlamamaya karar verebilirsiniz.
+Bir soru veya iddia gönderirsiniz. Dialectical Engine bunu, onun etrafında bir argüman grafiği kuran üçüncü taraf yapay zekâ modellerine (genellikle birkaç tane, farklı şirketlerden) gönderir: iddialar, karşı iddialar, eleştiriler, kanıt atıfları, puanlar ve güven aralığıyla birlikte bir hüküm. Tek tek iddialara itiraz edebilir, bir hususun daha ayrıntılı incelenmesini isteyebilir ve sonucu yayımlayıp yayımlamamaya karar verebilirsiniz.
 
 **Bir tartışmadaki her şey yapay zekâ tarafından üretilir.** Argümanlar, eleştiriler, kanıt atıfları, puanlar, hükümler ve destek asistanının yanıtları makine tarafından üretilir. Bunlar yanlış, eksik, güncelliğini yitirmiş veya kendinden emin biçimde hatalı olabilir ve modellerdeki önyargıları yansıtabilir. Size gösterilmeden önce hiçbir kişi bunları incelemez ve kontrolümüz bir tartışmayı işaretleyip siz de onayımızı istemedikçe yayımlanmadan önce de hiçbir kişi bunları incelemez (9. bölüm); adı belirtilmiş hiçbir kişi bunlar için editoryal sorumluluk taşımaz. Üretilen içerik; ürün içinde, yayımlanan sayfalarda ve dışa aktarımlarda yapay zekâ tarafından üretilmiş olarak etiketlenir.
 

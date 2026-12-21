@@ -68,7 +68,7 @@ Każdy może przeczytać opublikowaną debatę. Czytanie nie wymaga konta, lecz 
 
 ## 5. Co robi Dialectical Engine i czym nie jest
 
-Przesyłasz pytanie lub twierdzenie. Dialectical Engine przekazuje je kilku modelom AI dostarczanym przez podmioty trzecie, które tworzą wokół niego graf argumentów: twierdzenia, kontrtwierdzenia, krytyki, odwołania do dowodów, oceny oraz werdykt z przedziałem ufności. Możesz kwestionować poszczególne twierdzenia, prosić o dokładniejsze zbadanie danej kwestii oraz zdecydować, czy opublikować wynik.
+Przesyłasz pytanie lub twierdzenie. Dialectical Engine przekazuje je modelom AI dostarczanym przez podmioty trzecie (zwykle kilku, od różnych spółek), które tworzą wokół niego graf argumentów: twierdzenia, kontrtwierdzenia, krytyki, odwołania do dowodów, oceny oraz werdykt z przedziałem ufności. Możesz kwestionować poszczególne twierdzenia, prosić o dokładniejsze zbadanie danej kwestii oraz zdecydować, czy opublikować wynik.
 
 **Wszystko w debacie jest generowane przez AI.** Argumenty, krytyki, odwołania do dowodów, oceny, werdykty oraz odpowiedzi asystenta wsparcia są generowane maszynowo. Mogą być błędne, niepełne, nieaktualne lub przedstawiać błędne wnioski z dużą pewnością, a także odzwierciedlać uprzedzenia obecne w modelach. Żaden człowiek nie sprawdza ich przed wyświetleniem Tobie, a przed opublikowaniem nie sprawdza ich żaden człowiek, chyba że nasza kontrola oznaczy debatę i poprosisz o nasze zatwierdzenie (sekcja 9); żadna wskazana z imienia i nazwiska osoba nie ponosi za nie odpowiedzialności redakcyjnej. W produkcie, na opublikowanych stronach i w eksportowanych materiałach treści generowane są oznaczone jako wygenerowane przez AI.
 
