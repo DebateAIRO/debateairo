@@ -178,13 +178,76 @@ describe("the notice at Start", () => {
     expect((server.createDebate.mock.calls[1] as unknown[])[7]).toBeUndefined();
   });
 
-  it("held again after the sign was sent: the plain line that nothing started, never a second notice", async () => {
+  it("held again after the sign was sent: the plain line that nothing started, never a second notice; focus back on Start", async () => {
     await heldAtStart();
     server.createDebate.mockRejectedValueOnce(HELD());
-    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-start]")!);
+    const start = notice()!.querySelector<HTMLButtonElement>("[data-one-company-start]")!;
+    start.focus();
+    await click(start);
+    await sent();
     expect(server.createDebate).toHaveBeenCalledTimes(2);
     expect(notice()).toBeNull();
     expect(host!.querySelector(".a4AskRefusal")!.textContent).toBe(CATALOG["v4.ask.failed"]);
+    expect(document.activeElement).toBe(startButton());
+  });
+
+  it("the re-send failing on the way (no answer): the plain line, focus back on Start", async () => {
+    await heldAtStart();
+    server.createDebate.mockRejectedValueOnce(new Error("offline"));
+    const start = notice()!.querySelector<HTMLButtonElement>("[data-one-company-start]")!;
+    start.focus();
+    await click(start);
+    await sent();
+    expect(notice()).toBeNull();
+    expect(host!.querySelector(".a4AskRefusal")).not.toBeNull();
+    expect(document.activeElement).toBe(startButton());
+  });
+
+  it("any change after the notice drops it with the held ask: an edited question, Back; nothing is sent", async () => {
+    const editors: ReadonlyArray<readonly [string, () => Promise<void>]> = [
+      ["the question edited", async () => {
+        const box = host!.querySelector<HTMLTextAreaElement>("textarea")!;
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, `${box.value} In winter.`);
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await settle();
+      }],
+      ["Back to step 1", async () => {
+        // The page's own Back goes back in the history, and the page hears popstate (as tests/render/v4-ask-back.test.tsx presses it).
+        await act(async () => { host!.querySelector<HTMLButtonElement>(".a4AskBack")!.click(); });
+        await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+        await settle();
+        expect(onStepTwo()).toBe(false);
+      }]
+    ];
+    for (const [name, edit] of editors) {
+      await act(async () => root?.unmount());
+      host?.remove();
+      server.createDebate.mockReset();
+      server.createDebate.mockImplementation(async () => ({ id: "11111111-1111-4111-8111-111111111111" }));
+      await heldAtStart();
+      expect(notice(), name).not.toBeNull();
+      await edit();
+      expect(notice(), name).toBeNull();
+      expect(server.createDebate, name).toHaveBeenCalledTimes(1);
+      expect(router.push, name).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a later automatic pass of the same press keeps the sign: the one retry after a settings change carries it, with its new settings", async () => {
+    await heldAtStart();
+    server.roomAnswer = () => Promise.resolve({ ...room, settings_version: 8 });
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("UNPROCESSABLE", 409, "ASK_SETTINGS_CHANGED", "ASK_SETTINGS_CHANGED"));
+    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-start]")!);
+    expect(server.createDebate).toHaveBeenCalledTimes(3);
+    const [first, second, third] = server.createDebate.mock.calls as unknown[][];
+    // The held ask went first, exactly as it was sent; the retry was built again for the new version, and still carries the sign.
+    expect(second![1]).toBe(first![1]);
+    expect(third![1]).not.toBe(first![1]);
+    expect(third![0]).toBe(first![0]);
+    expect(third![7]).toMatchObject({ oneCompanyNotice: true });
+    expect(router.push).toHaveBeenCalledWith("/debates/11111111-1111-4111-8111-111111111111");
   });
 
   it("step 1's \"Just answer it\": the notice shows on step 1, and its Start sends the same ask with the sign", async () => {

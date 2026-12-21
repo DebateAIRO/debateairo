@@ -45,13 +45,14 @@ vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harn
 
 import { V4DebateHead } from "../../apps/ui/components/v4/V4DebateHead.js";
 import { V4FailedScreen } from "../../apps/ui/components/v4/V4FailedScreen.js";
+import { V4DigNotes } from "../../apps/ui/components/v4/V4DigUndo.js";
 import { V4OneCompanyNotice } from "../../apps/ui/components/v4/V4OneCompanyNotice.js";
 import { V4PublicPanel } from "../../apps/ui/components/v4/V4PublicPanel.js";
 import { CheckedSection, ReportVersion } from "../../apps/ui/components/v4/V4ReportClient.js";
 import { DebatesBuffer } from "../../apps/ui/components/DebatesBuffer.js";
 import type { DebateSummary } from "../../apps/ui/lib/types.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
-import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
+import { addDig, DIG_UNDO_MS, readDigUndo, resetDigUndo, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
 import type { OneCompanyAsk } from "../../apps/ui/lib/v4/oneCompany.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
@@ -367,6 +368,19 @@ describe("the notice's two buttons (V4OneCompanyNotice)", () => {
     return host;
   }
 
+  it("ask: laid out as the kit's note: its icon, then one column holding the title, the body and the buttons' row", () => {
+    const note = drawn(<V4OneCompanyNotice kind="ask" onStart={() => undefined} onLater={() => undefined} catalog={CATALOG} />)
+      .querySelector(".note[data-one-company-notice='ask']")!;
+    expect(note.classList.contains("stack")).toBe(false);
+    const children = [...note.children];
+    expect(children.map((child) => child.tagName.toLowerCase())).toEqual(["svg", "div"]);
+    const column = children[1]!;
+    expect(column.classList.contains("stack")).toBe(true);
+    expect(column.querySelector("[role='alert'] p.b")!.textContent).toBe(CATALOG["v4.oneCompany.ask.title"]);
+    expect(column.querySelector(".row [data-one-company-start]")).not.toBeNull();
+    expect(column.querySelector(".row [data-one-company-later]")).not.toBeNull();
+  });
+
   for (const kind of ["ask", "dig"] as const) {
     it(`${kind}: the title, its own body, and the two buttons, each doing only its own thing; a busy Start does nothing`, async () => {
       const onStart = vi.fn();
@@ -440,4 +454,57 @@ describe("a dig held for the one-company notice, in its note on the map", () => 
     expect(digNotice()).toBeNull();
     expect(harness.submit).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("the dig note that holds the notice (V4DigNotes)", () => {
+  let root: Root | null = null;
+  let host: HTMLDivElement | null = null;
+  const HELD: OneCompanyAsk = Object.freeze({ args: ["q", {} as never, "cookie"] as never });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetDigUndo();
+  });
+  afterEach(async () => {
+    await act(async () => root?.unmount());
+    host?.remove();
+    root = null;
+    resetDigUndo();
+    vi.useRealTimers();
+  });
+  const pending = (id: string) => ({ target: { kind: "path", path: { id, line: `Path ${id}` } } as never, mode: "quick" as const, sendsAt: Date.now() + DIG_UNDO_MS });
+  async function notes(answers: DigUndoResult[], returnTo: HTMLElement): Promise<HTMLDivElement> {
+    for (const [at, answer] of answers.entries()) {
+      addDig({ parentRunId: "r1", runIds: [], dig: pending(`p${String(at)}`), sharePercent: null, showMode: false, failedLine: "x", send: async () => answer });
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(DIG_UNDO_MS + 10); });
+    host = document.createElement("div");
+    document.body.append(host, returnTo);
+    root = createRoot(host);
+    await act(async () => root!.render(<V4DigNotes entries={readDigUndo()} catalog={CATALOG} locale="en" narrow returnFocus={() => returnTo} />));
+    return host;
+  }
+
+  it("on a phone an older note holding the notice is not folded (its buttons stay shown); a plain older note still folds", async () => {
+    const back = document.createElement("button");
+    const node = await notes([{ kind: "REFUSED", message: "m", oneCompany: HELD }, { kind: "REFUSED", message: "No." }], back);
+    const items = [...node.querySelectorAll(".m4Undo")];
+    expect(items).toHaveLength(2);
+    expect(items[0]!.querySelector("[data-one-company-notice='dig']")).not.toBeNull();
+    expect(items[0]!.classList.contains("m4UndoFolded")).toBe(false);
+    await act(async () => root!.render(<V4DigNotes entries={[...readDigUndo()].reverse()} catalog={CATALOG} locale="en" narrow returnFocus={() => back} />));
+    const reversed = [...node.querySelectorAll(".m4Undo")];
+    expect(reversed[0]!.querySelector("[data-one-company-notice]")).toBeNull();
+    expect(reversed[0]!.classList.contains("m4UndoFolded")).toBe(true);
+  });
+
+  for (const which of ["later", "start"] as const) {
+    it(`"${which === "later" ? "Try again later" : "Start with one company"}" pressed from the keyboard gives focus back where Close does`, async () => {
+      const back = document.createElement("button");
+      const node = await notes([{ kind: "REFUSED", message: "m", oneCompany: HELD }], back);
+      const button = node.querySelector<HTMLButtonElement>(`[data-one-company-${which}]`)!;
+      button.focus();
+      await act(async () => { button.click(); });
+      expect(document.activeElement).toBe(back);
+    });
+  }
 });

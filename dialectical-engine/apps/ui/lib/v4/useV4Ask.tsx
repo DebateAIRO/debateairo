@@ -472,7 +472,10 @@ export function useV4Ask(input: Readonly<{
           // Decision 13: a public page's dig, or that this new question showed the Free notice (the notice is never about a dig).
           const shownLane = parent !== null && "public_ref" in parent ? { publicParent: parent }
             : !dig && now.freePublicNotice ? { freePublicNotice: true as const } : undefined;
-          // The one-company notice's sign rides with every pass of a press that chose to start with one company.
+          // The one-company notice's sign rides with every pass of a press that chose to start with one company, on purpose: the first pass
+          // is the held ask itself, and a later automatic pass of the same press (the one retry after a settings change, with its new date,
+          // a language answer, the consent's retry) is the same question with the same choices, which the person agreed to start that way.
+          // The ask page drops the held ask on any change of the question or a choice, so the sign never outlives what it was given for.
           const publicLane = oneCompanyNotice ? { ...shownLane, oneCompanyNotice: true as const } : shownLane;
           // Task 68: Start's lane rides with every pass of the same press as the ninth argument; without one, today's calls.
           const sent = (language: Parameters<typeof createDebate>[4]): Parameters<typeof createDebate> => startLane === undefined

@@ -1000,6 +1000,12 @@ function V4AskForm({
   // Task 76 (read-d3): Start sends what the box says (ASK-5: or the rewrite accepted at a Start of exactly this line).
   const sentLine = accepted !== null && accepted.basis === boxWords ? accepted.text : boxWords;
   const quickLine = accepted !== null && accepted.basis === plain ? accepted.text : plain;
+  // The one-company notice holds the exact ask the server held: any change of what that ask was made of (the question in either step's
+  // box, the step, the answers and what the answer is for, the depth, the level, the paths and how wide, the carry-on box) drops it, the
+  // notice with it, so its "Start with one company" only ever sends what is on screen.
+  useEffect(() => {
+    setOneCompany(null);
+  }, [step, question, boxWords, goal, mode, level, plan, start.width, carryOn]);
   const tooLong = byteLength(sentLine) > askQuestionMaxBytes();
   // Design Document v2 (16b), "How we read your question": when the reply on screen says the question back in one sentence
   // (`restatement`), step 2 shows the person's question as its heading and that sentence in the card, where the box was; the
@@ -1396,23 +1402,36 @@ function V4AskForm({
       const outcome = await ask.submit(held.handOver?.questionLine ?? held.sending.line, held.sending.mode, "ask", null, held.sending.purposeLines,
         undefined, held.handOver, { oneCompany: held.ask });
       setOneCompany(null);
-      settleOutcome(outcome, held.sending, held.handOver, held.paths);
+      // Not started (refused again, or a screen took over): focus goes back to the button that was pressed, as after any refused Start.
+      if (!settleOutcome(outcome, held.sending, held.handOver, held.paths)) focusPressedSoon(held.sending.press);
     } catch {
       setOneCompany(null);
       setRefusal(t(catalog, "v4.ask.failed"));
       setRefusalWaits(false);
+      focusPressedSoon(held.sending.press);
     } finally {
       startFlight.current = false;
       setOneCompanyBusy(false);
     }
   }
+  /** The button a press came from, on its step (on a phone step 2's "Just answer it" sits in the Options sheet: Options, then Start). */
+  function focusPressed(press: StartPress): void {
+    const within = press === "quick" ? stepOne.current : stepTwo.current;
+    const pressed = press === "quick" ? within?.querySelector<HTMLElement>(".a4AskJust")
+      : press === "just" ? within?.querySelector<HTMLElement>(".a4StartBarJust") ?? within?.querySelector<HTMLElement>(".a4StartBarOptions")
+        ?? within?.querySelector<HTMLElement>(".a4StartBarStart")
+        : within?.querySelector<HTMLElement>(".a4StartBarStart");
+    pressed?.focus();
+  }
+  /** The same, once the notice that held focus is gone and the button is pressable again. */
+  function focusPressedSoon(press: StartPress): void {
+    window.setTimeout(() => { if (alive.current) focusPressed(press); }, 0);
+  }
   function dropOneCompany(): void {
     const held = oneCompany;
     if (held === null || oneCompanyBusy) return;
     setOneCompany(null);
-    const press = held.sending.press;
-    const within = press === "quick" ? stepOne.current : stepTwo.current;
-    within?.querySelector<HTMLElement>(press === "quick" ? ".a4AskJust" : press === "just" ? ".a4StartBarJust" : ".a4StartBarStart")?.focus();
+    focusPressed(held.sending.press);
   }
 
   // Task 76b, rules 3 and 6: the press is sent at its time, by the page as it is then; leaving the page (unmounting) before it

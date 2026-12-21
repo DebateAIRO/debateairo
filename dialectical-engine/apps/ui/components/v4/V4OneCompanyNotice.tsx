@@ -1,5 +1,6 @@
 "use client";
 
+import { I } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /*
@@ -33,16 +34,21 @@ export function V4OneCompanyNotice({ kind, busy = false, onStart, onLater, catal
       </span>
     );
   }
+  // The kit's note (an icon, then one column), as the month pause's note on the map holds its sentence, its line and its button: the
+  // title in bold and the body under it (the Free notice's two lines), then the two buttons in one row that wraps.
   return (
-    <div className="note tell stack g12 a4AskOneCompany" data-one-company-notice="ask">
-      <div className="stack g4" role="alert">
-        <p className="b">{title}</p>
-        <p className="t2">{body}</p>
-      </div>
-      <div className="row g8">
-        <button type="button" className="btn cta m4Btn m4BtnPrimary" data-one-company-start="" aria-busy={busy ? "true" : undefined}
-          aria-disabled={busy ? "true" : undefined} onClick={start}>{t(catalog, "v4.oneCompany.ask.start")}</button>
-        <button type="button" className="btn out m4Btn" data-one-company-later="" onClick={onLater}>{t(catalog, "v4.oneCompany.ask.later")}</button>
+    <div className="note tell a4AskOneCompany" data-one-company-notice="ask">
+      <I.info />
+      <div className="stack g8">
+        <div role="alert">
+          <p className="b">{title}</p>
+          <p className="t2">{body}</p>
+        </div>
+        <div className="row g8">
+          <button type="button" className="btn sm m4Btn m4BtnPrimary" data-one-company-start="" aria-busy={busy ? "true" : undefined}
+            aria-disabled={busy ? "true" : undefined} onClick={start}>{t(catalog, "v4.oneCompany.ask.start")}</button>
+          <button type="button" className="btn out sm m4Btn" data-one-company-later="" onClick={onLater}>{t(catalog, "v4.oneCompany.ask.later")}</button>
+        </div>
       </div>
     </div>
   );

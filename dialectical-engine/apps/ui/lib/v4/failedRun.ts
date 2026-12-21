@@ -146,8 +146,10 @@ export function askAgainQuestion(run: Pick<RunProjection, "question_line">, cata
  * continue where it stopped, as its run read says (`continuable`, Task 57f: exactly when POST /v1/runs/{id}/continue would continue it).
  * Never a dig (its question is the site's text for the AIs), nor a run with no words to fill in.
  */
-export function askAgainContinuable(run: Pick<RunProjection, "question_line" | "state" | "continuable">, catalog: MessageCatalog): boolean {
-  return run.state === "FAILED" && run.continuable === true && askAgainQuestion(run, catalog) !== null;
+export function askAgainContinuable(run: Pick<RunProjection, "question_line" | "state" | "continuable" | "terminal_reason">, catalog: MessageCatalog): boolean {
+  // A debate stopped at its first pickup because only one company's AIs could be reached is never continued, whatever the read says: the
+  // person asks it again.
+  return run.state === "FAILED" && run.continuable === true && !isOneCompanyAtPickup(run.terminal_reason) && askAgainQuestion(run, catalog) !== null;
 }
 
 /** Task 57g: the words on the ask page are the stopped question's own once both are trimmed (any other change is a new question). */

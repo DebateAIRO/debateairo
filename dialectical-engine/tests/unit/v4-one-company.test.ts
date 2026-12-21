@@ -4,7 +4,7 @@ import { ContractHttpError, type ContractClient } from "../../packages/contract/
 import { createDebate } from "../../apps/ui/lib/api.js";
 import { runFailureKind } from "../../apps/ui/lib/v3/runFailure.js";
 import { addDig, DIG_UNDO_MS, readDigUndo, resetDigUndo, startDigWithOneCompany, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
-import { ownFailureSentence, reasonSaysNothingUsed } from "../../apps/ui/lib/v4/failedRun.js";
+import { askAgainContinuable, ownFailureSentence, reasonSaysNothingUsed } from "../../apps/ui/lib/v4/failedRun.js";
 import {
   ASK_ONE_COMPANY_NOTICE_REQUIRED, isOneCompanyAtPickup, isOneCompanyNoticeRequired, ONE_COMPANY_AT_PICKUP, withOneCompanyNotice, type OneCompanyAsk
 } from "../../apps/ui/lib/v4/oneCompany.js";
@@ -39,6 +39,13 @@ describe("the API's fixed names", () => {
     for (const reason of [null, undefined, "", "RUN_SET_ASIDE:BACKSTOP", "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED", `${ONE_COMPANY_AT_PICKUP}:X`]) {
       expect(isOneCompanyAtPickup(reason), String(reason)).toBe(false);
     }
+  });
+
+  it("a pickup stop is never continued from the ask page's \"again\", even if a read says continuable", () => {
+    const failed = { run_ref: "r1", question_line: "Should Harbour Town light the pier at night?", state: "FAILED", hold_until: null, continuable: true } as const;
+    expect(askAgainContinuable({ ...failed, terminal_reason: ONE_COMPANY_AT_PICKUP }, {})).toBe(false);
+    expect(askAgainContinuable({ ...failed, terminal_reason: `RUNNER_EXECUTION_FAILED:${ONE_COMPANY_AT_PICKUP}` }, {})).toBe(false);
+    expect(askAgainContinuable({ ...failed, terminal_reason: "RUN_SET_ASIDE:SETTINGS_VERSION_UNSUPPORTED" }, {})).toBe(true);
   });
 
   it("the pickup stop's own sentence comes from the V4 words; any other cause, or words without it, keeps the shared one", () => {

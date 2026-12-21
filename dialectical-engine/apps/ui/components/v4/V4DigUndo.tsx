@@ -166,8 +166,13 @@ export function V4DigNotes(props: V4DigNotesProps) {
       // Only one company's AIs can be reached: the notice in place of the outcome, with "Start with one company" (the same dig again)
       // and "Try again later" (the note goes; nothing started).
       const oneCompany = result?.kind === "REFUSED" && result.oneCompany !== undefined;
+      // V4C-4, as Close: a press that takes the note's buttons away with focus on them gives focus back where the note's Undo would have.
+      const focusBack = (): void => {
+        if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) props.returnFocus?.()?.focus();
+      };
       const doneLine = oneCompany
-        ? <V4OneCompanyNotice kind="dig" onStart={() => startDigWithOneCompany(entry.id)} onLater={() => dismissDig(entry.id)} catalog={catalog} />
+        ? <V4OneCompanyNotice kind="dig" onStart={() => { focusBack(); startDigWithOneCompany(entry.id); }}
+          onLater={() => { focusBack(); dismissDig(entry.id); }} catalog={catalog} />
         : <>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}</>;
       return (
         <V4MapUndoNote
@@ -195,7 +200,8 @@ export function V4DigNotes(props: V4DigNotesProps) {
           // V4C-13: a started note's See it and Close do not time out while focus is in the note.
           onHold={(held) => holdDig(entry.id, held)}
           {...(props.returnFocus === undefined ? {} : { returnFocus: props.returnFocus })}
-          folded={folded}
+          // A note that holds the one-company notice is never folded: folded, its buttons would be hidden yet still in the tab order.
+          folded={oneCompany ? false : folded}
         />
       );
     }
