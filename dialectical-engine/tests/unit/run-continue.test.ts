@@ -181,8 +181,10 @@ describe("Task 57h: a debate's own call budget, and a path set that can never ru
  * site's, what runs after Continue is the person's (0168).
  */
 describe("Task 57j: a debate an update set aside continues where it stopped, only where Continue moves it to this release", () => {
+  // A debate admitted on the AIs of one company and set aside by a release that cannot run it is one too: Continue moves it only
+  // to a release that is current.
   const SET_ASIDE = ["RUN_SET_ASIDE:BACKSTOP", "RUN_SET_ASIDE:SETTINGS_VERSION_UNSUPPORTED", "RUN_SET_ASIDE:OWNER_STOPPED",
-    "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:BACKSTOP"] as const;
+    "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:BACKSTOP", "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED"] as const;
   const input = { ownerRef: OWNER.authenticated.ownerRef, runId: RUN, now: new Date("2026-11-07T08:00:00.000Z") };
   const destination = Object.freeze({ releaseKey: "r23-aaaaaaaaaaaa", registerVersion: 7 });
   const moving = { destinationOf: async () => destination, resumeInRelease: async () => "RECORDED" as const };

@@ -91,6 +91,7 @@ import {
   attemptCeilingForPhase,
   parseCostEnvelopeBasis,
   projectedCallCeilingMicros,
+  receiptIsOneCompany,
   RUN_COST_ENVELOPE_ROOM_KEPT,
   sharedWallReached,
   type BudgetPressureDecision,
@@ -6473,6 +6474,15 @@ export class WalkingSkeletonRunner {
     };
     /** The chain's place in the serial order now (empty in the serial engine's own loops), for a turn left out at its save. */
     const rankNow = (): readonly number[] => Object.freeze([...(chainStageScope.getStore()?.rank ?? [])]);
+    /**
+     * A debate admitted on the AIs of one company (its receipt's `one_company` member, the only record of that fact): this
+     * release cannot run it, so it is set aside before any probe or call, as a version this release cannot run is
+     * (ONE_COMPANY_NOT_SUPPORTED, below). Read from the raw receipt before its parse, so such a debate is always set aside, even
+     * with a receipt this release would not parse; it never fails for anything else.
+     */
+    if (receiptIsOneCompany(run.envelopeBasis)) {
+      throw new TypedDomainError("ONE_COMPANY_NOT_SUPPORTED", "This run was admitted on the AIs of one company");
+    }
     let envelopeBasis: ReturnType<typeof parseCostEnvelopeBasis>;
     try {
       envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);
@@ -14144,6 +14154,19 @@ export class WalkingSkeletonRunner {
         const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
           reason: "SETTINGS_VERSION_UNSUPPORTED", cause: "ENGINE_ONE_RETIRED", readyOnly: false });
         console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ENGINE_ONE_RETIRED", runId: claimedRunId, setAside }));
+        throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
+      }
+      if (error instanceof TypedDomainError && error.code === "ONE_COMPANY_NOT_SUPPORTED") {
+        /**
+         * A DEBATE ADMITTED ON THE AIS OF ONE COMPANY: this release cannot run it, so it is set aside as a version this release
+         * cannot run is, before any call: FAILED with `RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED` (the site reads SET_ASIDE's plain
+         * sentence) and the run's SETTINGS_VERSION_UNSUPPORTED waiver, on one transaction; none of the person's quota is used,
+         * and Continue moves it where a release that runs it is current. The task's catch then writes nothing over it.
+         */
+        keepAlive.stop();
+        const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
+          reason: "SETTINGS_VERSION_UNSUPPORTED", cause: "ONE_COMPANY_NOT_SUPPORTED", readyOnly: false });
+        console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ONE_COMPANY_NOT_SUPPORTED", runId: claimedRunId, setAside }));
         throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
       }
       if (!isMonthPausedStop(error)) throw error;
