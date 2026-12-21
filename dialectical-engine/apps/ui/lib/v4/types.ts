@@ -362,8 +362,11 @@ export type DigLink = Readonly<{
 /**
  * Decision 29: one clarifying question the person answered, as the AI (or, when no AI read the question, the page's generic purpose question)
  * asked it. `other`: the person pressed "Other", so `answer` is what they typed, blank until they do.
+ * Intent first (plan 2026-12-21, Task 4): on an answer to the outcome question ("What should the answer give you?") that asks for a
+ * thing, `result: true` and, for an offered answer, `brief`, the outcome question's brief for it (a typed "Other…" answer's brief is
+ * its own words, read when it is sent). Absent on every other answer.
  */
-export type V4GoalAnswer = Readonly<{ question: string; answer: string; other: boolean }>;
+export type V4GoalAnswer = Readonly<{ question: string; answer: string; other: boolean; result?: true; brief?: string }>;
 
 /** D2 "How we read your question": the optional parts a person may set. Every part is optional and starts unset. */
 export type V4Goal = Readonly<{

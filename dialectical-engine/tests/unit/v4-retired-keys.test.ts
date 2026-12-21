@@ -141,3 +141,54 @@ describe("Task 76: the sent-text box's label and Free's old cap sentence are ret
     expect(sources().filter(({ text }) => READS_STEP_TWO_RETIRED.test(text)).map(({ path }) => path)).toEqual([]);
   });
 });
+
+/*
+ * Intent first (plan 2026-12-21, Task 4; spec §5: "On every plan the person may answer every question shown"): Free's cap of 3
+ * answers is gone, so its cap line ("3 answers given. Clear one to change.", v4.read.capReached) retires, and Free's joined line
+ * ("Free: up to 3 answers above, up to 3 paths below.", v4.read.freeJoined) gives way to one that names only the paths
+ * (v4.read.freePaths).
+ */
+describe("intent first, Task 4: Free's answer cap line and its joined line are retired", () => {
+  const FREE_CAP_RETIRED = ["v4.read.capReached", "v4.read.freeJoined"] as const;
+  const READS_FREE_CAP_RETIRED = /v4\.read\.(capReached|freeJoined)\b/u;
+
+  it("no catalogue keeps them", () => {
+    const kept: string[] = [];
+    for (const locale of readdirSync(messages, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)) {
+      for (const file of readdirSync(join(messages, locale)).filter((name) => name.endsWith(".json"))) {
+        const catalog = JSON.parse(readFileSync(join(messages, locale, file), "utf8")) as Record<string, unknown>;
+        kept.push(...Object.keys(catalog).filter((key) => (FREE_CAP_RETIRED as readonly string[]).includes(key)).map((key) => `${locale}/${file}: ${key}`));
+      }
+    }
+    expect(kept).toEqual([]);
+  });
+
+  it("no source of the website reads them", () => {
+    expect(sources().filter(({ text }) => READS_FREE_CAP_RETIRED.test(text)).map(({ path }) => path)).toEqual([]);
+  });
+});
+
+/*
+ * Intent first (plan 2026-12-21, Task 7; owner: "the paths are not waiting for the clarifying questions"): the paths are asked for
+ * on step 2 with "Show me the paths", so step 1's line after Back ("Your paths are kept. Press Next to see them.", v4.ask.pathsKept)
+ * gives way to one that names the button (v4.ask.pathsKeptShow).
+ */
+describe("intent first, Task 7: step 1's 'Your paths are kept' line is retired", () => {
+  const PATHS_KEPT_RETIRED = ["v4.ask.pathsKept"] as const;
+  const READS_PATHS_KEPT_RETIRED = /v4\.ask\.pathsKept\b(?!Show)/u;
+
+  it("no catalogue keeps it", () => {
+    const kept: string[] = [];
+    for (const locale of readdirSync(messages, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)) {
+      for (const file of readdirSync(join(messages, locale)).filter((name) => name.endsWith(".json"))) {
+        const catalog = JSON.parse(readFileSync(join(messages, locale, file), "utf8")) as Record<string, unknown>;
+        kept.push(...Object.keys(catalog).filter((key) => (PATHS_KEPT_RETIRED as readonly string[]).includes(key)).map((key) => `${locale}/${file}: ${key}`));
+      }
+    }
+    expect(kept).toEqual([]);
+  });
+
+  it("no source of the website reads it", () => {
+    expect(sources().filter(({ text }) => READS_PATHS_KEPT_RETIRED.test(text)).map(({ path }) => path)).toEqual([]);
+  });
+});

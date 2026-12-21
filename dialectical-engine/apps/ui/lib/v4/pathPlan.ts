@@ -201,6 +201,43 @@ export function pathPlanFromMenu(menu: StartMenu, width: number, freePlan: boole
 }
 
 /**
+ * Intent first (plan 2026-12-21, Task 8 review; the controller's ruling "what the person typed is never lost"): the plan of a menu
+ * written again (`fresh`) with the paths the person typed on the old plan carried over. A path of their own words alone (every
+ * viewpoint theirs, their wording) comes as it was; their own words inside a path of the AI's come each as a path of their own
+ * (the AI's viewpoints beside them belong to the old menu). On the list stays on the list, in "+ N more" stays there, in the
+ * person's order, before the new menu's paths; the new menu's bottom paths go to the front of "+ N more" to keep How wide (a path
+ * the person made is never folded). What names the old menu's paths (picks, combines, the selection, suggestions applied, Undo)
+ * cannot carry and goes. New keys from the plan's own counter, so no key of the old plan is met again.
+ */
+export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlan {
+  const keys = keyCounter(Math.max(fresh.nextKey, old.nextKey));
+  const seen = new Set<string>();
+  const carried = (path: PlanPath): PlanPath[] => {
+    const own = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN");
+    if (own.length === 0) return [];
+    if (own.length === path.viewpoints.length && path.wording === "PERSON") {
+      const words = `${path.title}\u0000${path.question}`;
+      if (seen.has(words)) return [];
+      seen.add(words);
+      return [{ ...path, key: keys.next(), viewpoints: own.map((viewpoint) => ({ ...viewpoint, key: keys.own() })), combineRef: null,
+        menuPathRef: null, isNew: false, tag: "ADDED_BY_YOU", askReword: false }];
+    }
+    return own.flatMap((viewpoint) => {
+      if (seen.has(viewpoint.question)) return [];
+      seen.add(viewpoint.question);
+      return [inOwnWords(madePath(keys.next()), { ...viewpoint, key: keys.own() })];
+    });
+  };
+  const onList = old.paths.flatMap(carried);
+  const inMore = old.more.flatMap(carried);
+  if (onList.length === 0 && inMore.length === 0) return fresh;
+  const room = Math.max(0, fresh.width - onList.length);
+  const theirs = fresh.paths.slice(0, room);
+  const folded = fresh.paths.slice(room).map(intoMore);
+  return { ...fresh, paths: [...onList, ...theirs], more: [...inMore, ...folded, ...fresh.more], nextKey: keys.value };
+}
+
+/**
  * The angle kinds whose paths speak to what the person will do with the answer, most practical first: what to actually do
  * (PRACTICAL), then what the person is worried about or trying to decide (ASKER_WORRY).
  */

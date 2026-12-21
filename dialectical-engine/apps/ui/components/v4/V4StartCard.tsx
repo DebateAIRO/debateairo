@@ -502,6 +502,18 @@ export function V4StartCard(props: V4StartCardProps) {
     if (start.lateIdeas > before) setSpoken(t(catalog, "v4.start.lateIdeasAnnounce"));
   }, [start.lateIdeas]);
 
+  // Intent first (Task 8): "Write the paths again" goes with its press, and the line saying they are being written takes its place;
+  // focus goes there, and back to the line's button (or the first path) when the writing ends, never to the page's body.
+  const again = useRef<HTMLDivElement>(null);
+  const writingBefore = useRef(start.writingAgain);
+  useEffect(() => {
+    const before = writingBefore.current;
+    writingBefore.current = start.writingAgain;
+    if (before === start.writingAgain || !focusIsLost()) return;
+    if (start.writingAgain) again.current?.querySelector<HTMLElement>(".a4StartAgainWriting")?.focus();
+    else (again.current?.querySelector<HTMLElement>(".a4StartAgainBtn") ?? card.current?.querySelector<HTMLElement>(".a4StartList .a4StartRowButton"))?.focus();
+  }, [start.writingAgain]);
+
   // Ctrl/Cmd+Z undoes the last change while the list shows; in a text box it is the text's own undo.
   const undoKey = useRef<() => boolean>(() => false);
   undoKey.current = (): boolean => {
@@ -519,7 +531,8 @@ export function V4StartCard(props: V4StartCardProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  if (phase === "OFF" || phase === "IDLE") return null;
+  // Intent first (Task 7): CHECKED, no list asked yet ("Show me the paths" on the questions asks them): nothing is being written.
+  if (phase === "OFF" || phase === "IDLE" || phase === "CHECKED") return null;
   const waiting = WAITING.has(phase);
   const missing = missingLine(start, catalog, props.quotaLine);
   const undoCount = plan?.undo.length ?? 0;
@@ -597,6 +610,31 @@ export function V4StartCard(props: V4StartCardProps) {
           <V4StartSuggest {...parts} />
           <V4StartList {...parts} />
           {listShown && start.lateIdeas > 0 ? <p className="sm b a4StartLate">{t(catalog, "v4.start.lateIdeas")}</p> : null}
+          {/* Intent first (plan 2026-12-21, Task 8; spec §6 part 2): an answer changed after the list was written. The list stays
+              (and Start with it); the line offers to write the paths again, which counts again, so the quota line goes beside it. */}
+          {phase === "READY" && (start.writingAgain || start.answersChanged) ? (
+            <div ref={again} className="stack g4 a4StartAgain">
+              {start.writingAgain ? (
+                <p className="sm mut a4StartAgainWriting" role="status" tabIndex={-1}>{t(catalog, "v4.start.phase.READING")}</p>
+              ) : (
+                <>
+                  <p className="row g8 a4StartAgainLine">
+                    <button type="button" className="btn out sm a4StartAgainBtn" onClick={() => { start.writeAgain(); }}>
+                      {t(catalog, "v4.read.pathsAgain")}
+                    </button>
+                    <span className="sm mut a4StartAgainQuota">{t(catalog, "v4.ask.readingUsesQuota")}</span>
+                  </p>
+                  {/* Task 8 review: why the last write-again brought nothing, when an existing line says it truly (the old list stands). */}
+                  {start.againLine === null ? null : (
+                    <p className="sm a4StartAgainWhy" role="status">
+                      {start.againLine === "QUOTA" && props.quotaLine !== null
+                        ? t(catalog, props.quotaLine.key, props.quotaLine.values) : t(catalog, startNoneLineKey(start.againLine))}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          ) : null}
           {moreRow ? (
             <div className="row between a4StartTools">
               <V4StartMore {...parts} angles={start.menu?.menu.angles ?? []} fullChoice={fullChoice} />

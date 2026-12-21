@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useGo, markNavigationPending } from "@/lib/navigationPending";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
-  askQuestionMaxBytes, purposeAnswerSentence, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeLines,
+  askQuestionMaxBytes, purposeAnswerSentence, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeAnswer, type PurposeLines,
   type QuestionLanguageOffer, type SavedQuestionDoc, type SavedQuestionRead, type SavedQuestionSummary, type TypicalShare
 } from "@debateai/contract";
 import { BetaNote } from "@/components/BetaNotice";
@@ -40,8 +40,8 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
 import {
-  answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, FREE_GOAL_CHOICES_MAX, GOAL_ANSWERS_MAX,
-  goalChoiceCount, goalWithinPlan, ownWords, purposeLinesOfGoal, sameAnswerWords
+  answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, GOAL_ANSWERS_MAX,
+  goalChoiceCount, ownWords, purposeLinesOfGoal, sameAnswerWords
 } from "@/lib/v4/askText";
 import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
 import { siteCountryOf, withSiteCountryFirst } from "@/lib/v4/clarifyPlace";
@@ -56,7 +56,7 @@ import { isPicking, PATH_PLAN_LIMITS, pathPlanFromMenu, pathPlanFromPicks, pathP
 import {
   boxChanged, boxDropped, boxLine, boxOf, boxOwnWords, boxPlace, boxRekey, boxRemove, boxTyped, type QuestionBox
 } from "@/lib/v4/questionBox";
-import { assumedAnswersOf, readParts, withAssumedAnswers, type ReadAbout } from "@/lib/v4/readRestatement";
+import { assumedAnswersLeft, readParts, withAssumedAnswers, type ReadAbout } from "@/lib/v4/readRestatement";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "@/lib/v4/personalDetailsRefusal";
 import { keptOfSaved, savedDocOf, withoutPickUp } from "@/lib/v4/savedQuestion";
 import { readyLineOf, shareMeterOf } from "@/lib/v4/shareMeter";
@@ -196,8 +196,11 @@ function growToWords(field: HTMLTextAreaElement | null): void {
   field.style.height = `${field.scrollHeight + Math.max(0, borders)}px`;
 }
 
-/** Task 76 (spec §2 item 6, chat-start-waits-for-paths): the card's waiting phases, while Start reads "Paths coming…". */
-const PATHS_COMING_PHASES: ReadonlySet<string> = new Set(["CHECKING", "LANGUAGE_CHOICE", "READING", "MERGING"]);
+/**
+ * Task 76 (spec §2 item 6, chat-start-waits-for-paths): the card's waiting phases, while Start reads "Paths coming…". Intent first
+ * (Task 7): CHECKED too, the check passed and no list asked yet ("Show me the paths").
+ */
+const PATHS_COMING_PHASES: ReadonlySet<string> = new Set(["CHECKING", "LANGUAGE_CHOICE", "CHECKED", "READING", "MERGING"]);
 /** Task 76 (read-d3 B): the fly-in falls back to the 1-second highlight of the box with less motion or no animation API. */
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const BOX_HIGHLIGHT_MS = 1_000;
@@ -222,6 +225,8 @@ function answerSentence(given: V4GoalAnswer, questions: readonly ClarifyQuestion
  */
 type HeldSentence = Readonly<{ answer: string; other: boolean; text: string }>;
 const NO_HELD: ReadonlyMap<string, HeldSentence> = new Map();
+/** Intent first (Task 7): no answer to send with the lists. */
+const NO_ANSWERS: readonly PurposeAnswer[] = Object.freeze([]);
 
 /** Task 76g: the held sentences without these questions' (an answer the person changed, or whose sentence they typed over). */
 function withoutHeld(held: ReadonlyMap<string, HeldSentence>, keys: readonly string[]): ReadonlyMap<string, HeldSentence> {
@@ -248,6 +253,30 @@ function heldOfKept(box: QuestionBox, goal: V4Goal): ReadonlyMap<string, HeldSen
     if (placed !== undefined) held.set(given.question, { answer: given.answer, other: given.other, text: placed.text });
   }
   return held;
+}
+
+/**
+ * Intent first (plan 2026-12-21, Task 4): an answer as the page keeps it under `question`. Under the outcome question ("What should
+ * the answer give you?", the one question with a brief per answer) an offered answer whose brief is not null is marked `result` with
+ * that brief, and a typed "Other…" answer is marked `result` (its words are its brief when it is sent, purposeLinesOfGoal); any other
+ * answer carries no mark.
+ */
+function withOutcomeMarks(question: ClarifyQuestion, given: V4GoalAnswer): V4GoalAnswer {
+  const { result: _result, brief: _brief, ...plain } = given;
+  const briefs: unknown = "briefs" in question ? question.briefs : undefined;
+  if (!Array.isArray(briefs) || briefs.length !== question.answers.length) return plain;
+  if (given.other) return { ...plain, result: true };
+  const brief: unknown = briefs[question.answers.indexOf(given.answer)];
+  return typeof brief === "string" ? { ...plain, result: true, brief } : plain;
+}
+
+/**
+ * Intent first (Task 4): a question as the next new line's call is told it (`AskClarifyEarlierSchema` takes the plain question
+ * shape): the outcome question goes without its briefs and its assumed answer; every other question as it is.
+ */
+function askedAsPlain(question: ClarifyQuestion): ClarifyQuestion {
+  return { text: question.text, answers: question.answers, ...(question.sentences === undefined ? {} : { sentences: question.sentences }),
+    ...(question.about_place === undefined ? {} : { about_place: question.about_place }) };
 }
 
 /** Task 76e: a kept step 2 whose questions had not come yet opens with none, and asks for none. */
@@ -764,12 +793,12 @@ function V4AskForm({
     }
   }, []);
 
-  // Owner 2026-10-29 (Free plan shape): a Free ask carries at most FREE_GOAL_CHOICES_MAX choices; paid plans have no cap.
-  // Once Free's cap is reached, only the choices already set can still be changed (Task 76h: V4AskQuestions mutes the rest,
-  // read-f8). What is sent never carries more.
+  // Intent first (plan 2026-12-21, Task 4; spec §5: "On every plan the person may answer every question shown"): Free's cap of 3
+  // choices is gone, so what is sent is the goal itself on every plan (the answers stop at GOAL_ANSWERS_MAX, the wire's room,
+  // V4AskQuestions).
   // Task 76 (read-f3): Free-only things read planIsFree, so an unknown plan is never treated as Free.
   const freePlan = ask.planIsFree === true;
-  const sentGoal = useMemo(() => goalWithinPlan(goal, freePlan ? "free" : "premium"), [goal, freePlan]);
+  const sentGoal = goal;
   const trimmed = question.trim();
   const longEnough = trimmed.length >= QUESTION_MIN;
   // ASK-3: a crisis message may be very short; it must still reach the crisis help (V3 enables Start for it).
@@ -793,9 +822,10 @@ function V4AskForm({
   // the answers given, within the request's bounds.
   const earlier = useMemo((): AskClarifyEarlier | null => {
     if (shown.line === null || shown.line === clarifyLine || shown.earlier.length === 0) return null;
-    const most = WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2;
+    // Intent first (Task 4): room for the outcome question and its answer too, the outcome question in the plain question shape.
+    const most = WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax;
     const answers = purposeLinesOfGoal({ answers: sentGoal.answers, matters: "" })?.answers ?? [];
-    return { questions: shown.earlier.slice(0, most), answers: answers.slice(0, most) };
+    return { questions: shown.earlier.slice(0, most).map(askedAsPlain), answers: answers.slice(0, most) };
   }, [shown, clarifyLine, sentGoal]);
   // Task 76e (read-f23): a restored step 2's questions as shown come back without a call while its line is the one read.
   const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? NO_CLARIFY : undefined;
@@ -839,10 +869,12 @@ function V4AskForm({
         const was = before.find((one) => one.given === given)?.question;
         const sentence = sentenceIn(given, onScreen, held);
         // A typed answer stays under its own question's words: that question's block, or one of its own after the new ones.
-        const now: V4GoalAnswer = given.other ? given : {
+        // Intent first (Task 4): an offered answer takes the marks of the question it now sits under (withOutcomeMarks).
+        const under = after.find((one) => one.text === to);
+        const now: V4GoalAnswer = given.other ? given : withOutcomeMarks(under ?? { text: to, answers: [given.answer] }, {
           question: to, other: false,
-          answer: after.find((one) => one.text === to)?.answers.find((offered) => sameAnswerWords(offered, given.answer, questionLanguage)) ?? given.answer
-        };
+          answer: under?.answers.find((offered) => sameAnswerWords(offered, given.answer, questionLanguage)) ?? given.answer
+        });
         if (given.other && !asked.has(to) && was !== undefined) kept.push(was);
         if (given.question !== to) moves.push({ from: given.question, to });
         if (sentence !== null) nextHeld.set(to, { answer: now.answer, other: now.other, text: sentence });
@@ -869,10 +901,39 @@ function V4AskForm({
   useBrowserLayoutEffect(() => {
     setBox((current) => boxWithAnswers(current, sentGoal, questions, held));
   }, [sentGoal, questions, readLine, held]);
-  // Task 70b: the lists too are read once, for the read line (the hook asks nothing again for the same line and starts over
-  // for a new one). Task 76: what they hold shows on step 2's card. `active` stays tied to the step (Task 71's note: a later
-  // flip of the crisis patterns or of the length must never start read-f1's re-read of a stale card without Back and Next;
-  // step 2 opens only for words that passed both).
+  // Intent first (plan 2026-12-21, Task 7): what the box says and how step 2 reads it are worked out before the start step's hook,
+  // which takes the box material ("Show me the paths" posts it with the lists).
+  const clarifyReplyShown = clarify.line !== null && clarify.line === clarifyLine && !clarify.waiting ? clarify.reply : null;
+  // "Just answer it" sends the question alone, tidied the same way (so its title is the person's whole words); Next reads this line.
+  const plain = useMemo(() => composeQuestion(trimmed, EMPTY_GOAL, newDebateCatalog), [trimmed, newDebateCatalog]);
+  const boxLongEnough = boxWords.length >= QUESTION_MIN;
+  const boxCrisis = ask.flagsCrisis(boxWords);
+  // Task 76 (read-d3): Start sends what the box says (ASK-5: or the rewrite accepted at a Start of exactly this line).
+  const sentLine = accepted !== null && accepted.basis === boxWords ? accepted.text : boxWords;
+  const quickLine = accepted !== null && accepted.basis === plain ? accepted.text : plain;
+  const tooLong = byteLength(sentLine) > askQuestionMaxBytes();
+  // Design Document v2 (16b), "How we read your question": when the reply on screen says the question back in one sentence
+  // (`restatement`), step 2 shows the person's question as its heading and that sentence in the card, where the box was; the
+  // stretches that stand for an answer lead to their questions, whose assumed answers are drawn as assumptions. Start sends the
+  // box and the person's answers exactly as before and, with them, each assumption still showing, marked as assumed (pressStart).
+  // The box takes the sentence's place by "Use my words instead",
+  // and by itself whenever it has something to say that the sentence does not: words too short or too long to send, crisis
+  // words, a rewrite in force (whose own "Use my words instead" sits under the box), or anything in it the page did not put
+  // there (words typed in it, a card's question made the person's). The box's 1-second highlight needs no rule here: it is
+  // only ever put on a box that is on screen (answerQuestion). With no such reply, step 2 is as it was.
+  const readReply = clarifyReplyShown !== null && clarifyReplyShown.source === "AI" && clarifyReplyShown.restatement !== undefined
+    && shown.seen?.reply === clarifyReplyShown ? clarifyReplyShown : null;
+  const restated = readReply !== null;
+  // The box without the answers' sentences: the person's words, and anything they typed under them.
+  const bareBox = useMemo(() => box.placed.reduce((emptied, placed) => boxRemove(emptied, placed.key), box), [box]);
+  const boxAsRead = clarifyLine !== null && boxLine(bareBox) === boxLine(boxOwnWords(boxOf(""), clarifyLine));
+  const boxSays = !boxLongEnough || tooLong || boxCrisis || rewriteLine !== null || !boxAsRead;
+  const boxStands = !restated || ownBox || boxSays;
+  const readSentence = useMemo(() => (readReply === null ? [] : readParts(readReply, goal)), [readReply, goal]);
+  // Task 70b: the check is read once, for the read line (the hook asks nothing again for the same line and starts over
+  // for a new one); intent first (Task 7): the lists wait for "Show me the paths". Task 76: what they hold shows on step 2's
+  // card. `active` stays tied to the step (Task 71's note: a later flip of the crisis patterns or of the length must never
+  // start read-f1's re-read of a stale card without Back and Next; step 2 opens only for words that passed both).
   // Task 76e: the start step of the latest room read (a failed read of the update check keeps the one before; useSiteVersion).
   const startRoom = site.latestRoom?.start_step ?? null;
   const start = useStartPaths({
@@ -880,9 +941,14 @@ function V4AskForm({
     questionLine: readLine ?? "",
     siteLanguage: catalogLocale(isLocale(locale) ? locale : "en"),
     readingLevel: level,
-    clarify: purposeLinesOfGoal(sentGoal) ?? null,
+    // Intent first (Task 7): the box as it stands and the answers Start would send with it (the ticked ones, the assumed outcome
+    // answer, the sentence's assumptions; never `harm`, which the lists and the merge have no place for), read at the press.
+    box: { line: boxWords, answers: startPurposeLines()?.answers ?? NO_ANSWERS },
     room: startRoom,
     freePlan,
+    // Intent first (Task 8): while a Start is pressed (its Undo window, its send), a list written again waits, so the debate starts
+    // with the list the person saw.
+    holdMenu: pending !== null,
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
     ...(restored === null ? {} : { kept: restored })
   });
@@ -907,7 +973,6 @@ function V4AskForm({
   // The document: the reading the server signed (with the language and seats a saved reading carried, which a restored one has
   // not), and the page's own state: the box, the answers, the clarifying questions as shown, the plan, How wide, the mode and
   // the carry-on tick. A reading with no list keeps an empty plan.
-  const clarifyReplyShown = clarify.line !== null && clarify.line === clarifyLine && !clarify.waiting ? clarify.reply : null;
   const savedDoc = useMemo(() => {
     if (reading === null) return null;
     const extras = savedExtras !== null && savedExtras.ref === reading.check.ref ? savedExtras : null;
@@ -917,7 +982,9 @@ function V4AskForm({
       lateLists: reading.lateLists, end: reading.end, ...(reading.noneReason === undefined ? {} : { noneReason: reading.noneReason }),
       plan: plan ?? { ...pathPlanFromPicks([], freePlan), width: start.width }, width: start.width, mode, carryOn,
       // Task 76m (spec §3.2): the AI's combined words of the reading, also a combine undone before this save.
-      written: start.written
+      written: start.written,
+      // Intent first (Task 7): whether "Show me the paths" was pressed, and the material the lists were asked for.
+      listsAsked: reading.listsAsked, listsFor: reading.listsFor
     };
     return savedDocOf({ kept, reading: signed });
   }, [reading, savedExtras, box, sentGoal, clarifyReplyShown, plan, freePlan, start.width, mode, carryOn, start.written]);
@@ -979,32 +1046,6 @@ function V4AskForm({
   const heldSavedId = readLine === null ? null : savedId;
   const notStartedItems = useMemo(() => (savedList ?? [])
     .filter((one) => one.id !== heldSavedId && !waitingDeletes.some((waiting) => waiting.item.id === one.id)), [savedList, heldSavedId, waitingDeletes]);
-  // "Just answer it" sends the question alone, tidied the same way (so its title is the person's whole words); Next reads this line.
-  const plain = useMemo(() => composeQuestion(trimmed, EMPTY_GOAL, newDebateCatalog), [trimmed, newDebateCatalog]);
-  const boxLongEnough = boxWords.length >= QUESTION_MIN;
-  const boxCrisis = ask.flagsCrisis(boxWords);
-  // Task 76 (read-d3): Start sends what the box says (ASK-5: or the rewrite accepted at a Start of exactly this line).
-  const sentLine = accepted !== null && accepted.basis === boxWords ? accepted.text : boxWords;
-  const quickLine = accepted !== null && accepted.basis === plain ? accepted.text : plain;
-  const tooLong = byteLength(sentLine) > askQuestionMaxBytes();
-  // Design Document v2 (16b), "How we read your question": when the reply on screen says the question back in one sentence
-  // (`restatement`), step 2 shows the person's question as its heading and that sentence in the card, where the box was; the
-  // stretches that stand for an answer lead to their questions, whose assumed answers are drawn as assumptions. Start sends the
-  // box and the person's answers exactly as before and, with them, each assumption still showing, marked as assumed (pressStart).
-  // The box takes the sentence's place by "Use my words instead",
-  // and by itself whenever it has something to say that the sentence does not: words too short or too long to send, crisis
-  // words, a rewrite in force (whose own "Use my words instead" sits under the box), or anything in it the page did not put
-  // there (words typed in it, a card's question made the person's). The box's 1-second highlight needs no rule here: it is
-  // only ever put on a box that is on screen (answerQuestion). With no such reply, step 2 is as it was.
-  const readReply = clarifyReplyShown !== null && clarifyReplyShown.source === "AI" && clarifyReplyShown.restatement !== undefined
-    && shown.seen?.reply === clarifyReplyShown ? clarifyReplyShown : null;
-  const restated = readReply !== null;
-  // The box without the answers' sentences: the person's words, and anything they typed under them.
-  const bareBox = useMemo(() => box.placed.reduce((emptied, placed) => boxRemove(emptied, placed.key), box), [box]);
-  const boxAsRead = clarifyLine !== null && boxLine(bareBox) === boxLine(boxOwnWords(boxOf(""), clarifyLine));
-  const boxSays = !boxLongEnough || tooLong || boxCrisis || rewriteLine !== null || !boxAsRead;
-  const boxStands = !restated || ownBox || boxSays;
-  const readSentence = useMemo(() => (readReply === null ? [] : readParts(readReply, goal)), [readReply, goal]);
   const readGroupId = (about: ReadAbout): string => `${ids}-about-${about}`;
   // The questions draw the assumptions only while the sentence that explains them shows.
   const readAssumptions = boxStands ? undefined : new Map(readSentence.flatMap((part) => (part.kind === "ANSWER"
@@ -1534,7 +1575,8 @@ function V4AskForm({
    */
   function answerQuestion(question: ClarifyQuestion, next: V4GoalAnswer | null, from?: HTMLElement) {
     const others = goal.answers.filter((given) => given.question !== question.text);
-    const answers = next === null ? others : [...others, next];
+    // Intent first (Task 4): an answer to the outcome question carries its marks (withOutcomeMarks).
+    const answers = next === null ? others : [...others, withOutcomeMarks(question, next)];
     const place = (given: V4GoalAnswer): number => questions.findIndex((shown) => shown.text === given.question);
     setGoal({ ...goal, answers: [...answers].sort((a, b) => place(a) - place(b)) });
     // Task 76g: an answer the person changes is theirs now; no sentence is held for its question any more.
@@ -1570,11 +1612,27 @@ function V4AskForm({
           : "READY";
 
   /**
+   * Start's purpose lines: the person's answers (an answer to the care question marked `cares`, one to the outcome question with
+   * its marks), then the assumptions (Design Document v2, 16b: each one the sentence still shows, while it is on screen). Intent
+   * first (plan 2026-12-21, Task 4): the outcome question's own assumed answer goes first among them whenever that question is
+   * unanswered, whether or not the sentence shows (outcomeAssumedAnswerOf; the sentence's stretch for it is then not sent again),
+   * and the reply's `harm` mark rides lines that have something to carry it. Intent first (Task 8): the assumptions are the server's
+   * own reading of the reply (assumedAnswersLeft over assumedPurposeAnswersOf), so a person who changes nothing sends exactly the
+   * answers the server assumes for them.
+   */
+  function startPurposeLines(): PurposeLines | undefined {
+    const reply = clarifyReplyShown !== null && shown.seen?.reply === clarifyReplyShown ? clarifyReplyShown : null;
+    const lines = withAssumedAnswers(purposeLinesOfGoal(goal, caresAsked), assumedAnswersLeft(reply, goal, !boxStands));
+    return lines !== undefined && reply?.source === "AI" && reply.harm === true ? { ...lines, harm: true } : lines;
+  }
+
+  /**
    * Task 76: step 2's Start ("PERSON") and its "Just answer it" ("AIS"). Task 76b's rules: (1) crisis words in the box or the
    * person's own path words open the help screen, whatever the bar says (ask-f3), and nothing waits; then only from READY;
    * (2) the consent is ensured again (a no shows the declined line above the bar, ask-f8); (2b) a plan still unknown is read
-   * once more (read-f3); a read naming Free while more is chosen than Free allows leaves nothing waiting: Free's cap or the
-   * narrowed line shows and the press waits until the choices fit (never a silent drop; Thorough simply goes as a quick look);
+   * once more (read-f3); a read naming Free while more paths are chosen than Free allows leaves nothing waiting: the narrowed
+   * line shows and the press waits until the paths fit (never a silent drop; Thorough simply goes as a quick look; intent first,
+   * Task 4: Free answers every question, so its answers never hold the press);
    * (3) the Undo window, with the map (sendPending above takes the hand-over at the send).
    */
   async function pressStart(chosenBy: "PERSON" | "AIS"): Promise<void> {
@@ -1601,17 +1659,16 @@ function V4AskForm({
       const known = await planAtPress(press);
       if (known === null) return;
       const free = known.free;
-      // The choices were made while the plan was unknown (no cap shown): over Free's, they wait for the person, never dropped.
-      if (known.readNow && free && (goalChoiceCount(goal) > FREE_GOAL_CHOICES_MAX
-        || (chosenBy === "PERSON" && (plan?.paths.length ?? 0) > PATH_PLAN_LIMITS.freePathsMax))) return;
+      // The paths were chosen while the plan was unknown (no cap shown): over Free's, they wait for the person, never dropped.
+      if (known.readNow && free && chosenBy === "PERSON" && (plan?.paths.length ?? 0) > PATH_PLAN_LIMITS.freePathsMax) return;
       const menu = start.menu;
       beginPending({
         press, chosenBy, mode, carryOn: carryOnOffered && carryOn, line, basis: boxWords,
         // Design Document v2 (16b; owner answer of 17 Nov 2026): while the sentence is on screen, each assumption left unchanged goes
-        // with the answers, marked as assumed; with the person's own words in its place (boxStands), none does. On Free an
-        // assumption counts against the cap on choices as a choice does.
-        purposeLines: withAssumedAnswers(purposeLinesOfGoal(goalWithinPlan(goal, free ? "free" : "premium"), caresAsked),
-          boxStands ? [] : assumedAnswersOf(readSentence), free ? FREE_GOAL_CHOICES_MAX - goalChoiceCount(goalWithinPlan(goal, "free")) : undefined),
+        // with the answers, marked as assumed; with the person's own words in its place (boxStands), none does.
+        // Intent first (plan 2026-12-21, Task 4): the outcome question's own assumed answer always goes while it is unanswered,
+        // first among the assumptions, and the reply's `harm` mark rides the lines (never lines of its own).
+        purposeLines: startPurposeLines(),
         handsOver: startRoom !== null,
         topPaths: chosenBy === "AIS" && start.phase === "READY" && menu !== null ? pathPlanFromMenu(menu.menu, start.width, free) : null,
         share: startPathsShareLine(start.sharePercent, free)
@@ -1620,6 +1677,62 @@ function V4AskForm({
       startFlight.current = false;
     }
   }
+
+  /**
+   * Intent first (plan 2026-12-21, Task 7; spec §5 step 2): "Show me the paths" asks for the lists, posted with the box as it stands
+   * now and every answer Start would send (useStartPaths' requestLists). Crisis words in the box open the help screen instead, and
+   * nothing is asked (the same rule as Start's, ask-f3).
+   */
+  async function showPaths(): Promise<void> {
+    const inCrisis = ask.offerCrisisHelp([boxWords]);
+    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
+    // Task 7 review: the button goes with the press; focus then goes to step 2's heading (below), not to the page's body.
+    focusAfterShow.current = true;
+    start.requestLists();
+  }
+  const focusAfterShow = useRef(false);
+  useBrowserLayoutEffect(() => {
+    if (!focusAfterShow.current || start.phase === "CHECKED") return;
+    focusAfterShow.current = false;
+    if (step === "read" && focusIsLost()) readHeading.current?.focus();
+  }, [start.phase]);
+  // Pressable for a box Start could send, or for the help screen alone.
+  const showPathsReady = boxCrisis || (boxLongEnough && !tooLong);
+  // Intent first (Task 7): step 2's "Just answer it" before any list asks for the lists itself, and goes as soon as Start could (the
+  // menu landed, or none came and Start works without it); a refusal, a stale reading, Back or any other end lets the press go.
+  // Task 7 review: while the clarifying questions are still coming, the press waits for them (their assumed answers go with the
+  // lists); a clarifying call that fails or runs out of time ends the wait too, and the lists then go with no answers.
+  // Task 8 review: the press is WAITING (for the clarifying questions) or ASKED (the lists were asked once, for this press). A
+  // lists call is only ever asked by a press, once: a refusal or any end that brings the reading back to CHECKED lets the press go,
+  // so nothing asks the lists again by itself.
+  const [justAfterLists, setJustAfterLists] = useState<"WAITING" | "ASKED" | null>(null);
+  const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
+  const justAsksLists = justWaitsOnLists && !clarify.waiting;
+  function pressJustAnswer(): void {
+    if (justWaitsOnLists) {
+      if (justAsksLists) start.requestLists();
+      setJustAfterLists(justAsksLists ? "ASKED" : "WAITING");
+      return;
+    }
+    void pressStart("AIS");
+  }
+  useEffect(() => {
+    if (justAfterLists === null) return;
+    if (step === "read" && barState === "READY") {
+      setJustAfterLists(null);
+      void pressStart("AIS");
+      return;
+    }
+    if (justAfterLists === "WAITING" && justWaitsOnLists) {
+      if (justAsksLists) {
+        start.requestLists();
+        setJustAfterLists("ASKED");
+      }
+      return;
+    }
+    if (justAfterLists === "ASKED" && step === "read" && start.refusal === null && (start.phase === "READING" || start.phase === "MERGING")) return;
+    setJustAfterLists(null);
+  }, [justAfterLists, barState, start.phase, start.refusal, step, justWaitsOnLists, justAsksLists]);
 
   // Answer Q8: once the paths fit the site's new widest again, the narrowed refusal has nothing more to say.
   const wasNarrowed = useRef(false);
@@ -1673,13 +1786,17 @@ function V4AskForm({
     linesFor: personalDetailsLinesFor(catalog),
     alternativeFor: (refusal, dig) => !isPersonalDetailsRefusal(refusal) ? null
       : { ...personalDetailsAlternativeWords(catalog, dig), use: (text) => { setQuestion(text); focusAfterScreen(questionField); } } });
-  const streamRefusal = step === "read" && start.phase === "REFUSED" ? start.refusal : null;
+  // Intent first (Task 8): the lists call's own refusal of the question with its answers (at CHECKED after the first press, at READY
+  // after "write again") opens the same screen, and closing it leaves the person on step 2 with everything kept, to change an
+  // answer and ask again.
+  const streamRefusal = step === "read" && start.refusal !== null
+    && (start.phase === "REFUSED" || start.phase === "CHECKED" || start.phase === "READY") ? start.refusal : null;
   const refusalShown = useRef<unknown>(null);
   const refusalFromStream = useRef(false);
   useEffect(() => {
     if (streamRefusal === null || refusalShown.current === streamRefusal) return;
     refusalShown.current = streamRefusal;
-    if (refusalAtNext.offer(streamRefusal)) refusalFromStream.current = true;
+    if (refusalAtNext.offer(streamRefusal) && start.phase === "REFUSED") refusalFromStream.current = true;
   }, [streamRefusal]);
   const refusalAtNextOpen = refusalAtNext.dialog !== null;
   useEffect(() => {
@@ -1861,16 +1978,17 @@ function V4AskForm({
 
   /**
    * Task 76g (read-f1): "Put it back". The answer comes back under its own question's words, as a block of its own after the new
-   * questions, and its sentence goes back in the box as it was (answerSentenceOf). It is one more answer: while Free's cap is
-   * reached it waits (the button is muted). When a question on screen already has those very words, the answer goes there instead
+   * questions, and its sentence goes back in the box as it was (answerSentenceOf). It is one more answer: while the most answers an
+   * ask carries is reached it waits (the button is muted). When a question on screen already has those very words, the answer goes there instead
    * (one answer per question: as offered when it offers them, else as that question's "Other…" words), in place of its answer.
    */
   function putBack(aside: SetAsideAnswer): void {
-    // Review of Task 76g: never past the most answers an ask carries, on any plan (the button is muted then, as for Free's cap).
-    if (goalChoiceCount(goal) >= (freePlan ? FREE_GOAL_CHOICES_MAX : GOAL_ANSWERS_MAX)) return;
+    // Review of Task 76g: never past the most answers an ask carries, on any plan (the button is muted then).
+    if (goalChoiceCount(goal) >= GOAL_ANSWERS_MAX) return;
     const same = questions.find((one) => one.text === aside.question.text);
-    const given: V4GoalAnswer = same === undefined || aside.given.other || same.answers.includes(aside.given.answer) ? aside.given
-      : { ...aside.given, other: true };
+    // Intent first (Task 4): with the marks of the question it goes back under (withOutcomeMarks).
+    const given: V4GoalAnswer = withOutcomeMarks(same ?? aside.question,
+      same === undefined || aside.given.other || same.answers.includes(aside.given.answer) ? aside.given : { ...aside.given, other: true });
     const kept = same === undefined ? [...shown.kept, aside.question] : shown.kept;
     const order = [...shown.questions, ...kept].map((one) => one.text);
     const answers = [...goal.answers.filter((one) => one.question !== given.question), given];
@@ -2056,9 +2174,10 @@ function V4AskForm({
     markNavigationPending();
     loadPage(link.href);
   }
-  // Task 76c (read-f2): back on step 1 with the words read and a list held, one line under Next says the paths wait for them.
-  const pathsKeptLine = step === "ask" && readLine !== null && plain === readLine && plan !== null
-    ? <p className="sm t2 a4AskPathsKept" role="status">{t(catalog, "v4.ask.pathsKept")}</p>
+  // Task 76c (read-f2): back on step 1 with the words read, one line under Next says what waits for them. Intent first (Task 7):
+  // the question checked with no list asked yet; Next, then "Show me the paths" asks for them (the earlier "paths are kept" line is retired).
+  const pathsKeptLine = step === "ask" && readLine !== null && plain === readLine && start.phase === "CHECKED"
+    ? <p className="sm t2 a4AskPathsKept" role="status">{t(catalog, "v4.ask.pathsKeptShow")}</p>
     : null;
 
   // ask-d1 / ask-d6 A: the header knows the session from this page, so a signed-out visitor reads "Sign in" at its end (the
@@ -2524,6 +2643,17 @@ function V4AskForm({
                 newDebateCatalog={newDebateCatalog}
                 locale={locale}
               />
+              {/* Intent first (plan 2026-12-21, Task 7; spec §5 step 2): no path is written yet. At the bottom of the questions, once
+                  the check passed and they are on screen, "Show me the paths" asks for them from the question and the answers. */}
+              {(start.phase === "CHECKED" || (start.phase === "NONE" && start.noneReason === "CHECK_UNAVAILABLE" && start.listsFor !== null))
+                && !clarify.waiting ? (
+                <p className="a4ReadShowPaths">
+                  <button type="button" className="btn out a4ReadShowPathsBtn" disabled={!showPathsReady} onClick={() => void showPaths()}
+                    {...(showPathsReady || stepTwoWhy === undefined ? {} : { "aria-describedby": stepTwoWhy })}>
+                    {t(catalog, "v4.read.showPaths")}
+                  </button>
+                </p>
+              ) : null}
             </section>
 
             {/* Spec §2 item 2: "What we'll look into", beside the reading; none when the room has no start step. */}
@@ -2576,7 +2706,7 @@ function V4AskForm({
             )}
             state={barState}
             onStart={() => void pressStart("PERSON")}
-            justAnswer={{ shown: !start.shaped, ready: barState === "READY", onPress: () => void pressStart("AIS") }}
+            justAnswer={{ shown: !start.shaped, ready: barState === "READY" || justWaitsOnLists, onPress: pressJustAnswer }}
             carryOnOffered={carryOnOffered}
             carryOn={carryOn}
             onCarryOn={setCarryOn}

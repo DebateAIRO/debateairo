@@ -10,7 +10,8 @@ import {
 } from "@debateai/contract";
 import { startQuestionCheckText } from "../../apps/api/src/start-paths-at-ask.js";
 import { pathsGoalStated } from "../../apps/runner/src/paths-main-answer.js";
-import { assumedAnswersOf, withAssumedAnswers, type ReadPart } from "../../apps/ui/lib/v4/readRestatement.js";
+import { assumedAnswersOf, outcomeAssumedAnswerOf, readParts, withAssumedAnswers, type ReadPart } from "../../apps/ui/lib/v4/readRestatement.js";
+import { EMPTY_GOAL } from "../../apps/ui/lib/v4/types.js";
 
 const Q = "Should the town keep its old power plant open?";
 const NORTH: PurposeAnswer = { question: "Which region?", answer: "The north" };
@@ -118,13 +119,64 @@ describe("the page: which assumptions Start sends", () => {
     expect(withAssumedAnswers(own, [{ question: "Which region?", answer: "The south", assumed: true }])).toBe(own);
   });
 
-  it("keep within the room given (Free's cap) and within the contract's room for answers, the first in the sentence kept", () => {
+  it("keep within the room given and within the contract's room for answers, the first in the sentence kept", () => {
     expect(withAssumedAnswers({ answers: [NORTH] }, [SOON, BILLS], 1)).toEqual({ answers: [NORTH, SOON] });
     expect(withAssumedAnswers({ answers: [NORTH] }, [SOON, BILLS], 0)).toEqual({ answers: [NORTH] });
     expect(withAssumedAnswers({ answers: [NORTH] }, [SOON, BILLS], -2)).toEqual({ answers: [NORTH] });
-    const full = Array.from({ length: WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 1 }, (_, at) => ({ question: `Q${at}?`, answer: "A" }));
+    // Intent first (Task 4): the contract's room is clarifyAnswersGivenMax (room for the outcome question's answer too).
+    const full = Array.from({ length: WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax - 1 }, (_, at) => ({ question: `Q${at}?`, answer: "A" }));
     const sent = withAssumedAnswers({ answers: full }, [SOON, BILLS])!;
-    expect(sent.answers).toHaveLength(WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2);
+    expect(sent.answers).toHaveLength(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax);
     expect(PurposeLinesSchema.safeParse(sent).success).toBe(true);
+  });
+});
+
+/*
+ * Intent first (plan 2026-12-21, Task 4): the outcome question's own assumed answer ("What should the answer give you?") binds
+ * the run whenever the person leaves the question unanswered, whether or not the sentence that says the question back shows. It
+ * goes marked `assumed`, with `result` and its brief when that brief is not null. Its stretch of the sentence reads like any other.
+ */
+describe("the page: the outcome question's assumed answer", () => {
+  const OUTCOME = {
+    text: "What should the answer give you?",
+    answers: ["A complete recipe I can bake", "Which recipe is the best", "How to improve mine"],
+    sentences: ["I want a complete recipe.", "I want to know the best recipe.", "I want to improve mine."],
+    briefs: ["Every ingredient in grams, the schedule and the oven.", null, "Each change to the recipe, with its amount."],
+    assumed: 1
+  };
+  const REPLY = { source: "AI" as const, outcome: OUTCOME, questions: [{ text: "Which contest?", answers: ["The town fair", "The national one"] }] };
+  const RECIPE: PurposeAnswer = { question: OUTCOME.text, answer: "A complete recipe I can bake", assumed: true, result: true,
+    brief: "Every ingredient in grams, the schedule and the oven." };
+
+  it("unanswered: the assumed answer, marked `assumed` and `result`, with its brief; a contract answer", () => {
+    expect(outcomeAssumedAnswerOf(REPLY, EMPTY_GOAL)).toEqual(RECIPE);
+    expect(PurposeAnswerSchema.safeParse(RECIPE).success).toBe(true);
+    // An empty "Other…" says nothing, so the assumption still holds.
+    expect(outcomeAssumedAnswerOf(REPLY, { answers: [{ question: OUTCOME.text, answer: " ", other: true }], matters: "" })).toEqual(RECIPE);
+  });
+
+  it("an assumed answer whose brief is null goes with no `result`", () => {
+    expect(outcomeAssumedAnswerOf({ ...REPLY, outcome: { ...OUTCOME, assumed: 2 } }, EMPTY_GOAL))
+      .toEqual({ question: OUTCOME.text, answer: "Which recipe is the best", assumed: true });
+  });
+
+  it("none once the person answers, when the AI assumed none, with no outcome question, or with no AI", () => {
+    expect(outcomeAssumedAnswerOf(REPLY, { answers: [{ question: OUTCOME.text, answer: "How to improve mine", other: false }], matters: "" })).toBeNull();
+    expect(outcomeAssumedAnswerOf(REPLY, { answers: [{ question: OUTCOME.text, answer: "My own", other: true }], matters: "" })).toBeNull();
+    const { assumed: _none, ...noAssumption } = OUTCOME;
+    expect(outcomeAssumedAnswerOf({ ...REPLY, outcome: noAssumption }, EMPTY_GOAL)).toBeNull();
+    expect(outcomeAssumedAnswerOf({ source: "AI", questions: REPLY.questions }, EMPTY_GOAL)).toBeNull();
+    expect(outcomeAssumedAnswerOf({ source: "NONE" }, EMPTY_GOAL)).toBeNull();
+    expect(outcomeAssumedAnswerOf(null, EMPTY_GOAL)).toBeNull();
+  });
+
+  it("the sentence's stretch for the outcome question reads it like any other question's", () => {
+    const reply = { ...REPLY, restatement: { parts: [{ text: "You want " }, { about: "outcome" as const, assumed: 0, phrases: ["a recipe", "the best one", "a better one"] }] } };
+    expect(readParts(reply, EMPTY_GOAL)).toEqual([
+      { kind: "TEXT", text: "You want " },
+      { kind: "ANSWER", about: "outcome", question: OUTCOME.text, assumedAnswer: "A complete recipe I can bake", words: "a recipe", chosen: false, typed: false }
+    ]);
+    expect(readParts(reply, { answers: [{ question: OUTCOME.text, answer: "How to improve mine", other: false }], matters: "" })[1])
+      .toMatchObject({ about: "outcome", words: "a better one", chosen: true });
   });
 });

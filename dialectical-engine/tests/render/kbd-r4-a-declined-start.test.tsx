@@ -7,7 +7,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   warmCrisisCheck, type AskClarifyResponse, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
-  type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse
+  type StartCheckEvent, type StartCheckRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest,
+  type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
 /*
@@ -17,6 +18,7 @@ import {
  * and a second "I don't agree" gives focus back to it, as step 1's Next line does. The harness is v4-pick-up's, with the REAL
  * sensitive-data consent hook and screen over a stood-in consent client (a fresh mount: nothing given yet). Made-up figures.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -28,6 +30,7 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   clarified: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -97,6 +100,11 @@ vi.mock("@/lib/api", async () => {
         server.clarified.push(input.question_line);
         return server.clarifyAnswer(input.question_line);
       },
+      // Intent first (Task 7): Next posts the question check; the lists wait for "Show me the paths".
+      startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+        abortable(signal, reject);
+        server.checks.push({ input, onEvent });
+      }),
       startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
         abortable(signal, reject);
         server.lists.push({ input, onEvent });
@@ -146,7 +154,7 @@ const SAVED = "/v1/account/saved-questions";
 const PICKED = "5a1c0f3e-2b7d-4c9e-8f00-000000000c07";
 const SAVED_AT = "2026-10-22T09:00:00.000Z";
 const AI = { source: "AI", questions: [{ text: "Until when?", answers: ["Up to 2030.", "Up to 2050."] }] } as const satisfies AskClarifyResponse;
-const KEPT_LINE = "Your paths are kept. Press Next to see them.";
+// Intent first (Task 7): the line "Your paths are kept. Press Next to see them." is retired (a kept list shows no such line).
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const LEFT_EARLY = "The AIs had not finished when you left. Start still works: the debate will choose its own paths.";
 const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
@@ -214,6 +222,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.clarified = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -306,6 +315,7 @@ const callNames = (calls: readonly NetCall[]): string[] => calls.map((call) => `
 const pickUp = (): HTMLButtonElement => buttonNamed("Pick up", host!.querySelector(".a4NotStarted")!)!;
 function noAiCall(): void {
   expect(server.clarified).toEqual([]);
+  expect(server.checks).toEqual([]);
   expect(server.lists).toEqual([]);
   expect(server.merges).toEqual([]);
   expect(server.combines).toEqual([]);

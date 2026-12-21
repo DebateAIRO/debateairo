@@ -6,8 +6,9 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  warmCrisisCheck, type AskClarifyResponse, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
-  type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse, type StartStepRoom
+  warmCrisisCheck, type AskClarifyResponse, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse,
+  type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse,
+  type StartStepRoom
 } from "@debateai/contract";
 
 /*
@@ -18,7 +19,9 @@ import {
  * with no AI call, the seeded clarifying questions drawn at once (read-f23). The page, its hooks, the card and the bar are the
  * real ones; only the session, the consent, the header, the server and the page reload are stood in. Every figure and text
  * is made up.
+ * Intent first (plan 2026-12-21, Task 7): Next posts only the check; the lists wait for "Show me the paths".
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -29,6 +32,7 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   asked: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -72,6 +76,10 @@ vi.mock("@/lib/api", () => ({
       server.asked.push(input.question_line);
       return server.clarifyAnswer(input.question_line);
     },
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent });
+    }),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       abortable(signal, reject);
       server.lists.push({ input, onEvent });
@@ -133,7 +141,8 @@ async function focusWindow(): Promise<void> {
   await settle();
 }
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK: StartCheckEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 
@@ -174,6 +183,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.asked = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -247,12 +257,20 @@ const banner = (): HTMLElement | null => [...host!.querySelectorAll<HTMLElement>
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
+
 async function emit(...events: StartListsEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.lists.at(-1)!.onEvent(event); });
   await settle();
 }
 
+/** After Next: the check passes, "Show me the paths" asks the lists, and the menu lands. */
 async function toReady(): Promise<void> {
+  await emitCheck(CHECK, DONE);
+  await click(buttonNamed(CATALOG["v4.read.showPaths"]!, host!)!);
   await emit(CHECK, list(1), list(2), cut(2));
   await act(async () => { server.merges.at(-1)!.answer({ source: "AI", menu: signedMenu(NUCLEAR_MENU) }); });
   await settle();
@@ -297,6 +315,7 @@ describe("the update banner (owner answer Q8, splice ruling: either way)", () =>
     expect(textCount(RELOAD_LINE)).toBe(0);
     // The paths and the box stay as they were: nothing is read again.
     expect(rows()).toHaveLength(5);
+    expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(1);
     expect(server.asked).toEqual([Q]);
   });
@@ -351,7 +370,7 @@ describe("the update banner (owner answer Q8, splice ruling: either way)", () =>
     expect(banner()).toBeNull();
   });
 
-  it("on step 1 the banner sends nothing; Next posts as always, one lists request", async () => {
+  it("on step 1 the banner sends nothing; Next posts as always, one check request and no list", async () => {
     vi.useFakeTimers();
     await mount();
     server.roomAnswer = serving(32);
@@ -359,13 +378,15 @@ describe("the update banner (owner answer Q8, splice ruling: either way)", () =>
     expect(banner()).not.toBeNull();
     await wait(SITE_VERSION_POLL_MS);
     expect(server.asked).toEqual([]);
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(server.merges).toEqual([]);
     expect(server.createDebate).not.toHaveBeenCalled();
     await click(nextButton());
     expect(onStepTwo()).toBe(true);
-    expect(server.lists).toHaveLength(1);
-    expect(server.lists[0]!.input.question_line).toBe(Q);
+    expect(server.checks).toHaveLength(1);
+    expect(server.checks[0]!.input.question_line).toBe(Q);
+    expect(server.lists).toEqual([]);
     expect(banner()).not.toBeNull();
   });
 
@@ -389,6 +410,7 @@ describe("the update banner (owner answer Q8, splice ruling: either way)", () =>
     await focusWindow();
     await click(buttonNamed("Reload", banner()!)!);
     expect(reloads.count).toBe(1);
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(server.createDebate).not.toHaveBeenCalled();
   });
@@ -432,6 +454,7 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     expect(buttonNamed("The north.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(buttonNamed("The south.", host!)!.getAttribute("aria-pressed")).toBe("false");
     expect(server.asked).toEqual([]);
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(server.merges).toEqual([]);
     expect(server.combines).toEqual([]);
@@ -455,6 +478,8 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     expect(JSON.stringify(sent.startPaths)).toBe(JSON.stringify(expected));
     const paths = (sent.startPaths as { paths: Array<{ combine_ref?: string }> }).paths;
     expect(paths.filter((path) => path.combine_ref === "cmb.sig")).toHaveLength(1);
+    expect(server.checks).toEqual([]);
+    expect(server.lists).toEqual([]);
     expect(server.merges).toEqual([]);
   });
 
@@ -484,6 +509,7 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     await mount(noPlan);
     expect(onStepTwo()).toBe(false);
     expect(server.asked).toEqual([]);
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(startKeptOf(keptOf())).not.toBeNull();
     expect(startKeptOf({ ...keptOf(), v: 2 })).toBeNull();
@@ -497,7 +523,9 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
 describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
   const ROOM: StartStepRoom = { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [5, 8, 11, 15, 18, 22, 25] };
   type Input = Parameters<typeof useStartPaths>[0];
-  const BASE: Input = { active: true, questionLine: Q, siteLanguage: "en", readingLevel: "background", clarify: null, room: ROOM, freePlan: false };
+  const BASE: Input = {
+    active: true, questionLine: Q, siteLanguage: "en", readingLevel: "background", box: { line: Q, answers: [] }, room: ROOM, freePlan: false
+  };
   let card: V4StartCardState | null = null;
   function Probe(input: Readonly<{ input: Input }>): ReactNode {
     card = useStartPaths(input.input);
@@ -510,14 +538,22 @@ describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
     await act(async () => root!.render(<Probe input={input} />));
     await settle();
   }
+  async function requestLists(): Promise<void> {
+    await act(async () => { card!.requestLists(); });
+    await settle();
+  }
 
-  it("reading: null before the check; then the check, its language and seats, LEFT_EARLY until the list; READY with the menu", async () => {
+  it("reading: null before the check; then the check, its language and seats, LEFT_EARLY with no list asked; the box the lists were asked for; READY with the menu", async () => {
     await probe(BASE);
     expect(card!.reading).toBeNull();
-    await emit(CHECK);
+    await emitCheck(CHECK, DONE);
+    expect(card!.phase).toBe("CHECKED");
     expect(card!.reading).toEqual({ check: { ref: "chk.sig" }, menu: null, lateLists: [], end: "LEFT_EARLY", checkedLine: Q,
-      readingLevel: "background", language: { code: "en", name: "English" }, seats: 4 });
-    await emit(list(1), list(2), cut(2));
+      readingLevel: "background", language: { code: "en", name: "English" }, seats: 4, listsAsked: false, listsFor: null });
+    await requestLists();
+    expect(card!.reading).toEqual({ check: { ref: "chk.sig" }, menu: null, lateLists: [], end: "LEFT_EARLY", checkedLine: Q,
+      readingLevel: "background", language: { code: "en", name: "English" }, seats: 4, listsAsked: true, listsFor: { line: Q, answers: [] } });
+    await emit(CHECK, list(1), list(2), cut(2));
     await act(async () => { server.merges.at(-1)!.answer({ source: "AI", menu: signedMenu(NUCLEAR_MENU) }); });
     await settle();
     expect(card!.reading).toMatchObject({ end: "READY", menu: signedMenu(NUCLEAR_MENU), lateLists: [] });
@@ -526,6 +562,8 @@ describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
 
   it("reading: NONE with its reason", async () => {
     await probe(BASE);
+    await emitCheck(CHECK, DONE);
+    await requestLists();
     await emit(CHECK, { event: "none", data: { reason: "DEADLINE" } });
     expect(card!.phase).toBe("NONE");
     expect(card!.reading).toMatchObject({ end: "NONE", noneReason: "DEADLINE", menu: null });
@@ -536,6 +574,7 @@ describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
       { type: "COMBINE_SELECTED" }, { type: "SELECT", key: "kp03" });
     expect(writing.paths.some((path) => path.wording === "WRITING")).toBe(true);
     await probe({ ...BASE, kept: keptOf(writing) });
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(card!.phase).toBe("READY");
     expect(card!.plan!.paths.map((path) => path.key)).toEqual(writing.paths.map((path) => path.key));
@@ -589,7 +628,29 @@ describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
     expect(card!.startReady).toBe(true);
     expect(card!.plan).toBeNull();
     expect(card!.reading).toMatchObject({ end: "LEFT_EARLY", menu: null });
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
+  });
+
+  it("kept with no list asked (listsAsked false): CHECKED, Start waits and nothing is posted; requestLists asks the lists under the kept check", async () => {
+    const kept = keptOf(shapedPlan(), { menu: null, end: "LEFT_EARLY", lateLists: [], listsAsked: false });
+    const boxLine = `${Q}\n\nWhich region? The north.`;
+    await probe({ ...BASE, box: { line: boxLine, answers: [{ question: "Which region?", answer: "The north." }] }, kept });
+    expect(card!.phase).toBe("CHECKED");
+    expect(card!.startReady).toBe(false);
+    expect(card!.plan).toBeNull();
+    expect(card!.checkedLine).toBe(Q);
+    expect(card!.reading).toMatchObject({ check: { ref: "chk.sig" }, end: "LEFT_EARLY", listsAsked: false, listsFor: null });
+    await settle();
+    expect(server.checks).toEqual([]);
+    expect(server.lists).toEqual([]);
+    await requestLists();
+    expect(server.checks).toEqual([]);
+    expect(server.lists).toHaveLength(1);
+    expect(server.lists[0]!.input).toEqual({ question_line: Q, check: "chk.sig", site_language: "en", reading_level: "background",
+      box_line: boxLine, said: { answers: [{ question: "Which region?", answer: "The north." }] } });
+    expect(card!.phase).toBe("READING");
+    expect(card!.reading).toMatchObject({ listsAsked: true, listsFor: { line: boxLine, answers: [{ question: "Which region?", answer: "The north." }] } });
   });
 });
 
