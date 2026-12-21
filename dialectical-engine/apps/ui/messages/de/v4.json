@@ -672,6 +672,7 @@
   "v4.totals.label": "Was in diese Antwort eingeflossen ist:",
   "v4.totals.ais.one": "{n} KI-Modell",
   "v4.totals.ais.other": "{n} KI-Modelle, jedes von einem anderen Unternehmen",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} KI-Aufruf",
   "v4.totals.calls.other": "{n} KI-Aufrufe",
   "v4.totals.searches.one": "{n} Websuche",

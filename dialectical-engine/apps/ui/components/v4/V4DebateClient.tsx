@@ -157,6 +157,7 @@ import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { useDigProgress } from "@/lib/v4/useDigProgress";
 import { useDigsBelow, type DigsBelowReads } from "@/lib/v4/useDigsBelow";
 import { useRunCallsFollow } from "@/lib/v4/runCalls";
+import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
 import { useLeaveLinkGuard, useTypedWords } from "@/lib/v4/useLeaveGuard";
 import { usePicksUndo } from "@/lib/v4/usePicksUndo";
 import { useAddressPicks, useQuestionAddress } from "@/lib/v4/useQuestionAddress";
@@ -541,8 +542,12 @@ function V4Debate({
   });
 
   const servedLoad = load?.kind === "SERVED" ? load : null;
-  // Only AIs from one company take part in this debate (its run read's `one_company`): its head and its answer say so.
-  const oneCompany = load?.kind === "RUN" ? load.run.one_company === true : load?.kind === "SERVED" && load.oneCompany === true;
+  // The fact as read again since the debate was served (a dig landed while the page was open: lib/v4/oneCompanyFollow.ts).
+  const [followedOneCompany, setFollowedOneCompany] = useState<Readonly<{ runId: string; oneCompany: boolean }> | null>(null);
+  // Only AIs from one company take part in this debate (its run read's `one_company`, a fact of its tree): its head and its answer say so.
+  const oneCompany = load?.kind === "RUN" ? load.run.one_company === true
+    : servedLoad !== null && (followedOneCompany !== null && followedOneCompany.runId === servedLoad.runId
+      ? followedOneCompany.oneCompany : servedLoad.oneCompany === true);
   // W4-6: the answer as read again since (paths a dig rewrote), when it is still this debate's.
   const [freshAnswer, setFreshAnswer] = useState<Answer | null>(null);
   const served = useMemo(() => (servedLoad === null ? null
@@ -658,8 +663,8 @@ function V4Debate({
   // TIME-6/FIT-5: once the page stops waiting, the map says the summary is unavailable, not "still being written".
   const map = useMemo<V4Map | null>(
     () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges,
-      ...(served.oneCompany === true ? { oneCompany: true } : {}) })),
-    [served, story, storyGaveUp, publicChanges]
+      ...(oneCompany ? { oneCompany: true } : {}) })),
+    [served, story, storyGaveUp, publicChanges, oneCompany]
   );
   const servedRunId = served?.runId ?? null;
   const servedQuestionLine = served?.answer.question_line ?? null;
@@ -1111,6 +1116,13 @@ function V4Debate({
   // calls and totals are read again (lib/v4/runCalls.ts), so the totals line and each path's count follow without a reload.
   const callsSettledKey = `${digs.map((dig) => `${dig.link.childRunId}:${dig.state}`).join(",")}|${String(below.below.length)}:${below.busy ? "moving" : "still"}`;
   useRunCallsFollow(servedRunId, callsSettledKey);
+  // A dig finishing (here or below), or its change reaching the main answer (a newer version in the answer the page reads again), can end
+  // the debate being one company's (a dig of several companies served: its notes drop), so the debate's fact is read again at those
+  // moments, once the page knows its digs' states.
+  const doneKey = `${digs.filter((dig) => dig.state === "DONE").map((dig) => dig.link.childRunId).join(",")}|${below.busy ? "moving" : "still"}`
+    + `|${String(served?.answer.main_answer?.current?.version ?? 0)}`;
+  useOneCompanyFollow(servedRunId, digsSettled ? doneKey : null,
+    useCallback((runId: string, value: boolean) => setFollowedOneCompany({ runId, oneCompany: value }), []));
 
   // One loop per debate, one round of reads in flight; a new link "kicks" it instead of starting a second loop.
   const digLoop = useRef<Readonly<{ kick: () => void; seenKey: () => string }> | null>(null);

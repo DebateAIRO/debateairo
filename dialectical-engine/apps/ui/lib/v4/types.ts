@@ -321,6 +321,12 @@ export type V4Map = Readonly<{
    * several companies, as on every other debate.
    */
   oneCompany?: true;
+  /**
+   * The main answer as it stands was written and checked by the AIs of one company (the newest main-answer version's `one_company`, on a
+   * debate of several companies a one-company dig rewrote): its word is never "Sure" nor "Sure, for the case named" and it carries the
+   * one-company note (lib/v4/trust.ts answerOneCompanyMap). Only the answer: the paths and points keep their own words. Absent otherwise.
+   */
+  answerOneCompany?: true;
 }>;
 
 /** Row D / sieve 2026-10-26: the reading level is chosen once; ids follow the D1 prototype's three choices. */
@@ -482,6 +488,11 @@ export type DigView = Readonly<{
    * pick's words and who wrote them). Absent: not read yet, or a dig from before R22.
    */
   picks?: readonly Readonly<{ text: string; by: "AI_SUGGESTION" | "PERSON_EDITED" | "PERSON_OWN_VIEW" }>[];
+  /**
+   * Only AIs from one company wrote this dig (its own run read's `one_company`, whatever the debate above it is): its own points and counts
+   * are capped as a one-company debate's (lib/v4/trust.ts), and its parts say the one-company lines. Absent: several companies, or not read.
+   */
+  oneCompany?: true;
 }>;
 
 /**

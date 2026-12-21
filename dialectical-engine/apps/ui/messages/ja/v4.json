@@ -663,6 +663,7 @@
   "v4.totals.label": "この回答に使われたもの：",
   "v4.totals.ais.one": "AI {n} つ",
   "v4.totals.ais.other": "AI {n} つ（それぞれ異なる会社）",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "AI 呼び出し {n} 回",
   "v4.totals.calls.other": "AI 呼び出し {n} 回",
   "v4.totals.searches.one": "ウェブ検索 {n} 回",

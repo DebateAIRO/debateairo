@@ -682,6 +682,7 @@
   "v4.totals.ais.one": "{n} modello di IA",
   "v4.totals.ais.many": "{n} modelli di IA, ognuno di un’azienda diversa",
   "v4.totals.ais.other": "{n} modelli di IA, ognuno di un’azienda diversa",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} chiamata all’IA",
   "v4.totals.calls.many": "{n} chiamate all’IA",
   "v4.totals.calls.other": "{n} chiamate all’IA",

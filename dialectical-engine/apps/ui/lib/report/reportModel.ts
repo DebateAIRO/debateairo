@@ -2,6 +2,7 @@ import { STORY_NOT_CHECKED_RESERVATION, type Answer, type AnswerDisclosure, type
 import { formatDate, formatNumber, t, type MessageCatalog } from "../i18n/translate.js";
 import { contractNodesById, wayOfKnowingLabel } from "../v3/adapter.js";
 import { resolveFloor } from "../v3/floorAnswer.js";
+import { answerLabelOf } from "../v4/trust.js";
 import { countStoryPositions, morePathsWords, storyFateWords, storyLabelWords, type StoryFateValue } from "../v3/storyWords.js";
 import { orderedPoints, type NumberedPoint } from "./pointNumbers.js";
 import { buildReportCharts, type ReportChart } from "./reportCharts.js";
@@ -613,7 +614,8 @@ export function buildReportModel(
   // components-only answer can have a floor; the answer's own label always wins.
   const floor = resolveFloor({ terminal: answer.terminal, verdict: answer.verdict_state, nodes: answer.nodes }, disclosure?.floor);
   const storyLabel = answer.terminal === "COMPONENTS_ONLY" ? story.verdict_basis?.label ?? null : null;
-  const label = answer.verdict_state ?? floor?.label ?? storyLabel;
+  // A main answer one company's AIs rewrote is never "Clear answer" (lib/v4/trust.ts answerLabelOf).
+  const label = answerLabelOf(answer, answer.verdict_state ?? floor?.label ?? storyLabel);
   const charts = buildReportCharts({
     story, answer, numbers, locale, catalog: publicCatalog, listWords: (items) => listWords(locale, items)
   });

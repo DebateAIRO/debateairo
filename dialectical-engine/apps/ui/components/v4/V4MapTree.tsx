@@ -963,7 +963,8 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
       {dig.state === "DONE" && dig.headline !== null && dig.headline.trim().length > 0
         ? <span className="sm t2 m4MapDigHeadline" data-ai-generated="true">{dig.headline}</span>
         : null}
-      {dig.state === "DONE" && dig.counts !== null ? <V4TrustBar counts={dig.counts} catalog={catalog} /> : null}
+      {/* A dig of one company (its own run read) says so in its bar's words, whatever the debate above it is. */}
+      {dig.state === "DONE" && dig.counts !== null ? <V4TrustBar counts={dig.counts} catalog={catalog} {...(dig.oneCompany === true ? { oneCompany: true } : {})} /> : null}
     </>
   );
 }

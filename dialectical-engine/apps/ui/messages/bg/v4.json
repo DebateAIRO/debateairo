@@ -672,6 +672,7 @@
   "v4.totals.label": "Какво е вложено в този отговор:",
   "v4.totals.ais.one": "{n} модел с ИИ",
   "v4.totals.ais.other": "{n} модела с ИИ, всеки от различна компания",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} заявка към ИИ",
   "v4.totals.calls.other": "{n} заявки към ИИ",
   "v4.totals.searches.one": "{n} търсене в мрежата",

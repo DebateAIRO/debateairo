@@ -690,6 +690,7 @@
   "v4.totals.label": "Kas sudarė šį atsakymą:",
   "v4.totals.ais.one": "{n} DI modelis",
   "v4.totals.ais.other": "DI modelių: {n}, kiekvienas iš vis kitos įmonės",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} DI užklausa",
   "v4.totals.calls.other": "DI užklausų: {n}",
   "v4.totals.searches.one": "{n} paieška internete",

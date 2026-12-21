@@ -663,6 +663,7 @@
   "v4.totals.label": "这个答案背后的投入：",
   "v4.totals.ais.one": "{n} 个 AI",
   "v4.totals.ais.other": "{n} 个 AI，各来自不同公司",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} 次 AI 调用",
   "v4.totals.calls.other": "{n} 次 AI 调用",
   "v4.totals.searches.one": "{n} 次网络搜索",

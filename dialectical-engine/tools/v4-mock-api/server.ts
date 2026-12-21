@@ -34,6 +34,7 @@ import {
   ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, rootOpenNow, RUN_PAUSED, SEEDED_NEW_DIGS
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
+import type { AnswerMainAnswer, MainAnswerVersion } from "../../packages/contract/src/web.js";
 import { PUBLISH_OUTCOMES, publicationReviewOf, publishAnswer, publishPublishes, type PublishOutcome } from "./publish-mock.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
 import { COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue, countryRule } from "../../packages/register/src/country-policy.js";
@@ -284,6 +285,39 @@ const ONE_COMPANY_MODES = ["OFF", "ALL"] as const;
 let oneCompanyMode: (typeof ONE_COMPANY_MODES)[number] = choice("MOCK_ONE_COMPANY", process.env.MOCK_ONE_COMPANY, ONE_COMPANY_MODES, "OFF");
 /** The runs started with the person's sign that they saw the one-company notice: their reads say `one_company: true`. */
 const oneCompanyRuns = new Set<string>();
+/**
+ * `mixed=`: debates whose digs were written by AIs of a different number of companies than the debate itself (README "One company and
+ * several, mixed"). The first seeded debate's main answer is rewritten a little after the mock starts (MOCK_MAIN_ANSWER_SECONDS): that is the
+ * dig's change landing while its page is open.
+ *  - REVERSE: a debate of several companies whose main answer a one-company dig rewrote. Its newest main-answer version (the one that lands)
+ *    says `one_company`, as the dig d100 that wrote it does in its own run read; the first public page's main-answer update and its newest
+ *    contribution say it too, as does a private copy's debate read of that page.
+ *  - DROPPED: a debate of one company whose dig of several companies served: its run read says `one_company` until that dig's change lands,
+ *    then no longer (the notes drop); the dig's own read never says it.
+ *  - OFF (default): neither.
+ */
+const MIXED_MODES = ["OFF", "REVERSE", "DROPPED"] as const;
+let mixedMode: (typeof MIXED_MODES)[number] = choice("MOCK_MIXED", process.env.MOCK_MIXED, MIXED_MODES, "OFF");
+
+/** Whether a run's read says only AIs from one company took part, now (`onecompany=`, the notice's sign, `mixed=`). */
+function runOneCompanyNow(run: MockRun, now: number): boolean {
+  if (oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef)) return true;
+  if (mixedMode === "DROPPED" && run.runRef === RUN_SETTLED) return run.mainAnswerReadyAt === undefined || now < run.mainAnswerReadyAt;
+  return mixedMode === "REVERSE" && run.runRef === DIG_RUNS.ownView;
+}
+
+/**
+ * `mixed=REVERSE`: what a page reads differently, spread over it: its main-answer update and its newest dig of its own written by one company
+ * (the first public page's only). Nothing on any other page or setting.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mixedPagePart(debate: any): object {
+  if (mixedMode !== "REVERSE" || debate?.public_ref !== PUBLIC_REF || debate.main_answer_update === undefined) return {};
+  const contributions: object[] = Array.isArray(debate.contributions) ? debate.contributions : [];
+  const newest = contributions.map((one: { own_rewrite?: boolean }, at) => (one.own_rewrite === true ? at : -1)).filter((at) => at >= 0).at(-1);
+  return { main_answer_update: { ...debate.main_answer_update, one_company: true },
+    ...(newest === undefined ? {} : { contributions: contributions.map((one, at) => (at === newest ? { ...one, one_company: true } : one)) }) };
+}
 let publicDigCheckMode: (typeof PUBLIC_DIG_CHECK_MODES)[number] = choice("MOCK_PUBLIC_DIG_CHECK", process.env.MOCK_PUBLIC_DIG_CHECK, PUBLIC_DIG_CHECK_MODES, "CHECKED");
 let sessionOut = false;
 /**
@@ -435,11 +469,18 @@ function addRun(run: MockRun): MockRun {
   return run;
 }
 
+/** `mixed=REVERSE`: the first debate's newest main-answer version (the second, d100's) was written by one company. */
+function mixedMainAnswer(run: MockRun, main: AnswerMainAnswer): AnswerMainAnswer {
+  if (mixedMode !== "REVERSE" || run.runRef !== RUN_SETTLED || main.current === null || main.current.version < 2) return main;
+  const marked = (version: MainAnswerVersion): MainAnswerVersion => (version.version >= 2 ? { ...version, one_company: true } : version);
+  return { ...main, current: marked(main.current), history: main.history.map(marked) };
+}
+
 /** A run's answer as it stands now: dig-f1, the first debate's main answer is rewritten a little after the mock starts. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function answerNow(run: MockRun, now = Date.now(), playedAt: number | null = climbPlayedAt): any {
   const told = run.answer?.contribution === undefined ? run.answer : { ...run.answer, contribution: withMockRefusals(run.answer.contribution, refusalMode, keptOffMode) };
-  const main = run.mainAnswerReadyAt === undefined ? told : { ...told, main_answer: mainAnswerAt(now, run.mainAnswerReadyAt) };
+  const main = run.mainAnswerReadyAt === undefined ? told : { ...told, main_answer: mixedMainAnswer(run, mainAnswerAt(now, run.mainAnswerReadyAt)) };
   // V4 start step, Task 81 (branches.ts): a carry-on debate's answer names the part it is running now (the digs, then the report).
   const answer = run.paths === undefined ? main : { ...main, ...mockAnswerCarryOn({ run: run.paths, sinceAnswerMs: now - (run.settleAt ?? now) }) };
   return playedAt === null ? answer : withClimb(answer, run.runRef, climbAt(now, playedAt));
@@ -874,10 +915,10 @@ function runProjection(run: MockRun, now = Date.now()) {
     // A one-company run (as its `one_company` below) shows no checking step on any path, as the runner writes none for it.
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
       elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
-      ...(oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef) ? { oneCompany: true } : {}) })),
-    // Only AIs from one company take part (the API reads it from the run's receipt): a run started after the notice, or every run with
-    // `onecompany=ALL`.
-    ...(oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef) ? { one_company: true } : {}),
+      ...(runOneCompanyNow(run, now) ? { oneCompany: true } : {}) })),
+    // Only AIs from one company take part (the API reads it from the run's receipt and the tree): a run started after the notice, every run
+    // with `onecompany=ALL`, and the scenes of `mixed=`.
+    ...(runOneCompanyNow(run, now) ? { one_company: true } : {}),
     // Owner review 3 Nov; V4 start step, Task 57c (the contract's RunProjectionSchema.quota_used, last): what a failed run took from the quota.
     ...(state === "FAILED" && run.quotaUsed !== undefined ? { quota_used: run.quotaUsed } : {}),
     // V4 start step, Task 57g (the contract's RunProjectionSchema.continuable, last; Task 57e's `reusable`): Continue would continue it.
@@ -2161,6 +2202,7 @@ function mockState() {
     room: roomMode,
     ask: askMode,
     onecompany: oneCompanyMode,
+    mixed: mixedMode,
     plan: planMode,
     brief: digBriefScene,
     usage: usageMode,
@@ -2347,6 +2389,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
         const oneCompanySetting = url.searchParams.get("onecompany");
         if (oneCompanySetting !== null) oneCompanyMode = choice("onecompany", oneCompanySetting, ONE_COMPANY_MODES, oneCompanyMode);
+        const mixedSetting = url.searchParams.get("mixed");
+        if (mixedSetting !== null) mixedMode = choice("mixed", mixedSetting, MIXED_MODES, mixedMode);
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
         if (publicDigCheckSetting !== null) publicDigCheckMode = choice("publicdigcheck", publicDigCheckSetting, PUBLIC_DIG_CHECK_MODES, publicDigCheckMode);
         const publicDigShareSetting = url.searchParams.get("publicdigshare");
@@ -2370,7 +2414,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, onecompany, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, onecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2381,7 +2425,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&onecompany=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&onecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2460,8 +2504,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = method === "DELETE" ? await readJsonBody(req).catch(() => null) : null;
     const answer = privateCopyMock.route(method, parts.slice(2), body, (token, target) => takeGrant(token, "DELETE_PRIVATE_DEBATE", target));
     // `onecompany=ALL`: the copy's debate read says one company too, as the public read does.
-    const copyDebate = answer !== null && answer.status === 200 && parts[2] === "private-copies" && parts[4] === "debate" && oneCompanyMode === "ALL"
-      ? { ...(answer.body as { debate: object }), debate: { ...(answer.body as { debate: object }).debate, one_company: true } } : null;
+    const copyDebate = answer !== null && answer.status === 200 && parts[2] === "private-copies" && parts[4] === "debate"
+      && (oneCompanyMode === "ALL" || mixedMode === "REVERSE")
+      ? { ...(answer.body as { debate: object }), debate: { ...(answer.body as { debate: object }).debate,
+        ...(oneCompanyMode === "ALL" ? { one_company: true } : {}), ...mixedPagePart((answer.body as { debate: object }).debate) } } : null;
     if (answer !== null) return sendJson(req, res, answer.status, copyDebate ?? answer.body, answer.schema === undefined ? undefined : C[answer.schema]);
   }
   // Whether a public page is the mock's person's own: with `/__mock/set?publicstate=PUBLISHED` (and `publicpage` FIRST, the default) the first
@@ -2566,7 +2612,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
     const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(oneCompanyMode === "ALL" ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
-      ...mockEditedPart(reviewed) };
+      ...mockEditedPart(reviewed),
+      // `mixed=REVERSE`: the first page's main-answer update and its newest dig of its own were written by one company.
+      ...mixedPagePart(reviewed) };
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
     if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
     return sendJson(req, res, 200, page, C.PublicDebateSchema);
@@ -2952,6 +3000,7 @@ server.listen(PORT, HOST, () => {
     room: roomMode,
     ask: askMode,
     onecompany: oneCompanyMode,
+    mixed: mixedMode,
     plan: planMode,
     plans_tax: QUADERNO === null ? "TABLE" : "QUADERNO",
     draft_fields_sent: draftServed(C.AnswerSchema, runs.get(RUN_SETTLED)!.answer, stripAnswer),

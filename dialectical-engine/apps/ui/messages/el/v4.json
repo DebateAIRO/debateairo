@@ -672,6 +672,7 @@
   "v4.totals.label": "Τι χρειάστηκε αυτή η απάντηση:",
   "v4.totals.ais.one": "{n} μοντέλο ΤΝ",
   "v4.totals.ais.other": "{n} μοντέλα ΤΝ, το καθένα από διαφορετική εταιρεία",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} κλήση ΤΝ",
   "v4.totals.calls.other": "{n} κλήσεις ΤΝ",
   "v4.totals.searches.one": "{n} αναζήτηση στον ιστό",

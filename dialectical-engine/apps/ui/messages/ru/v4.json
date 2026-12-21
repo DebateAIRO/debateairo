@@ -690,6 +690,7 @@
   "v4.totals.label": "Что вошло в этот ответ:",
   "v4.totals.ais.one": "{n} модель ИИ",
   "v4.totals.ais.other": "моделей ИИ: {n}, каждая от другой компании",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} обращение к ИИ",
   "v4.totals.calls.other": "обращений к ИИ: {n}",
   "v4.totals.searches.one": "{n} поисковый запрос",

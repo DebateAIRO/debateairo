@@ -672,6 +672,7 @@
   "v4.totals.label": "Wat er in dit antwoord zit:",
   "v4.totals.ais.one": "{n} AI-model",
   "v4.totals.ais.other": "{n} AI’s, elk van een ander bedrijf",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} AI-aanroep",
   "v4.totals.calls.other": "{n} AI-aanroepen",
   "v4.totals.searches.one": "{n} zoekopdracht op het web",

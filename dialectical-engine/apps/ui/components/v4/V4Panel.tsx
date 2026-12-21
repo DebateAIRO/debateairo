@@ -1603,7 +1603,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
       {dig.state === "DONE" && dig.counts !== null
         ? (
           <div className="m4PanelBar">
-            <V4TrustBar counts={dig.counts} catalog={panel.catalog} size="large" showCounts />
+            <V4TrustBar counts={dig.counts} catalog={panel.catalog} size="large" showCounts {...(dig.oneCompany === true ? { oneCompany: true } : {})} />
           </div>
         )
         : null}

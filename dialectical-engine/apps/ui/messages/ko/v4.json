@@ -663,6 +663,7 @@
   "v4.totals.label": "이 답변에 들어간 것:",
   "v4.totals.ais.one": "AI {n}개",
   "v4.totals.ais.other": "AI {n}개, 각각 다른 회사",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "AI 호출 {n}회",
   "v4.totals.calls.other": "AI 호출 {n}회",
   "v4.totals.searches.one": "웹 검색 {n}회",

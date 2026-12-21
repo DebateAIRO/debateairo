@@ -663,6 +663,7 @@
   "v4.totals.label": "Yang masuk ke jawaban ini:",
   "v4.totals.ais.one": "{n} AI yang ikut serta",
   "v4.totals.ais.other": "{n} AI, masing-masing dari perusahaan yang berbeda",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} panggilan AI",
   "v4.totals.calls.other": "{n} panggilan AI",
   "v4.totals.searches.one": "{n} pencarian web",

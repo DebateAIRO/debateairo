@@ -527,7 +527,9 @@ export function V4AnswerCard(props: Readonly<{
                 />
               </>
             )}
-            {props.oneCompany === true ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
+            {/* The debate is one company's, or its main answer as it stands is (a one-company dig rewrote it): the note beside its word. */}
+            {props.oneCompany === true || map.answerOneCompany === true
+              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that
                 nothing open is left); else the first answer's own line (the story's), said without "now". An empty list on an answer with no
                 line of its own (the story is not written, or never will be) says nothing: what would change it is not known there. */}
