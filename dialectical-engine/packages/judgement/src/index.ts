@@ -139,6 +139,8 @@ export * from "./web-prompts.js";
 export * from "./path-root-prompts.js";
 // Intent first, part 2: the result debate's opening, attack and support (sealed by the engine seal).
 export * from "./result-leg-prompts.js";
+// Intent first, part 2: the result debate's path planner and page readers (sealed by the engine seal).
+export * from "./web-prompts-result.js";
 // Grouped panel scoring: one call per scoring model per path (sealed by the engine seal).
 export * from "./panel-path-prompts.js";
 export * from "./ask-clarify-prompt.js";

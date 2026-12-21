@@ -7,16 +7,21 @@
 // made-up figures and pages.
 import { describe, expect, it } from "vitest";
 import { questionWithPurposeLines, type PurposeLines } from "@debateai/contract";
-import { WEB_DIG_PLANNER_V4_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
+import {
+  WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT, WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_DIG_PLANNER_V4_PROMPT_CONTRACT,
+  WEB_PICK_V2_CONTRACT_ID, WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_PROMPT_CONTRACT, WEB_READ_ALL_V3_CONTRACT_ID,
+  WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_V2_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg
+} from "@debateai/judgement";
 import { LENGTH_GUIDANCE_START, type LengthGuide } from "@debateai/kernel";
 import { createPerplexitySearchPort, readPromptFrame, type PromptPacket } from "@debateai/providers";
+import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import { questionWithPurposeLines as apiQuestionWithPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { pathChosenText, type WebPathsPlannerPath } from "../../apps/runner/src/web-planner.js";
 import { debateWebPacks, legWithWebSources, pathsPackShares, webSourcesText, type WebPack } from "../../apps/runner/src/web-packs.js";
 import type { WebReuseSource } from "../../apps/runner/src/web-reuse.js";
 import { runWebStep, webStepRowId, type WebStepPathsMode } from "../../apps/runner/src/web-step.js";
-import { CANARY, RUN_ID, membersOf, memoryStore, stepInput, team } from "../support/web-step-world.js";
+import { CANARY, RUN_ID, membersOf, memoryStore, stepInput, team, type Team } from "../support/web-step-world.js";
 
 const Q = "Should Cluj build a second tram line?";
 /** The line as the v2 page sends it: the person's words, a blank line, then each answer as a sentence. */
@@ -293,5 +298,60 @@ describe("Task 48: every leg reads every path's pack, labelled by its path's tit
     const long = pathChosenText({ question: `${"a".repeat(1_998)}\u{1F68B}`, viewpoints: [{ title: "Riders" }] });
     expect(long).toBe(`${"a".repeat(1_998)}…`);
     expect(pathChosenText({ question: "b".repeat(2_500), viewpoints: [] })).toHaveLength(2_000);
+  });
+});
+
+describe("intent first, part 2, Task 3: a result debate's paths ask the result planner and readers (wordings F and G)", () => {
+  const TODAY_IDS = [WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_READ_ALL_V3_CONTRACT_ID, WEB_PICK_V2_CONTRACT_ID, WEB_READ_TOP_V2_CONTRACT_ID];
+  const RESULT_IDS = [WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_PICK_V2_CONTRACT_ID, WEB_READ_TOP_RESULT_CONTRACT_ID];
+  /** Every body any AI was sent, in a fixed order (the calls go out together). */
+  const bodiesOf = (ais: Team): readonly string[] => ais.all.flatMap((vendor) => vendor.bodies).sort();
+  /** A body with its frame's fence and canary masked (each framing draws fresh ones), so two runs' bodies compare as bytes. */
+  const canonical = (bodies: readonly string[]): readonly string[] => bodies.map((body) => {
+    const { messages, ...rest } = JSON.parse(body) as { messages: PromptPacket["messages"] };
+    return JSON.stringify({ ...rest, messages: canonicalPromptFingerprint(messages) });
+  }).sort();
+  const idsOf = (bodies: readonly string[]): ReadonlySet<string> => new Set(bodies.map((body) => frameOf(body).contractId));
+  const run = async (overrides: Partial<WebStepPathsMode>) => {
+    const ais = team({ haiku: { planner: englishPlans } });
+    const result = await runWebStep(stepInput({ members: membersOf(ais.all), search: perplexity().port, prepare: memoryStore().prepare,
+      question: LINE, pathsMode: modeOf(3, overrides) }));
+    return { ais, result, bodies: bodiesOf(ais) };
+  };
+
+  it("result: true: every planner asks web.plan-dig.result.v1, reader 1 web.read-all.result.v1, readers 2 and 3 web.read-top.result.v1", async () => {
+    const { result, bodies } = await run({ result: true });
+    expect(result.paths.map((path) => [path.pathRef, path.status])).toEqual(["b1", "b2", "b3"].map((ref) => [ref, "SEARCHED"]));
+    expect(idsOf(bodies)).toEqual(new Set(RESULT_IDS));
+    for (const id of [WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_READ_ALL_V3_CONTRACT_ID, WEB_READ_TOP_V2_CONTRACT_ID]) expect(idsOf(bodies).has(id)).toBe(false);
+    const count = (id: string) => bodies.filter((body) => frameOf(body).contractId === id).length;
+    expect(count(WEB_DIG_PLANNER_RESULT_CONTRACT_ID)).toBe(3);
+    expect(count(WEB_READ_ALL_RESULT_CONTRACT_ID)).toBeGreaterThanOrEqual(3);
+    expect(count(WEB_READ_TOP_RESULT_CONTRACT_ID)).toBeGreaterThanOrEqual(3);
+    // Each is sent its sealed words; the material is today's (the planner reads the question and the path's words as before).
+    const sent = (id: string) => bodies.filter((body) => frameOf(body).contractId === id).map((body) => JSON.stringify(JSON.parse(body)));
+    for (const [id, contract] of [[WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT],
+      [WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_PROMPT_CONTRACT], [WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_PROMPT_CONTRACT]] as const) {
+      for (const body of sent(id)) expect(body).toContain(JSON.stringify(contract.instruction).slice(1, -1));
+    }
+    for (const body of bodies.filter((body) => frameOf(body).contractId === WEB_DIG_PLANNER_RESULT_CONTRACT_ID)) {
+      expect(fieldOf(body, "question")).toBe(`${Q}\n\nIn the north.\n\nCluj, Romania`);
+    }
+  });
+
+  it("absent or false: today's four ids, and the same bytes either way", async () => {
+    const absent = await run({});
+    const off = await run({ result: false });
+    expect(idsOf(absent.bodies)).toEqual(new Set(TODAY_IDS));
+    expect(canonical(off.bodies)).toEqual(canonical(absent.bodies));
+    for (const body of absent.bodies.filter((entry) => frameOf(entry).contractId === WEB_DIG_PLANNER_V4_CONTRACT_ID)) {
+      expect(JSON.stringify(JSON.parse(body))).toContain(JSON.stringify(WEB_DIG_PLANNER_V4_PROMPT_CONTRACT.instruction).slice(1, -1));
+    }
+  });
+
+  it("a result step run again with the same flag sends the same bytes (a resumed result debate never mixes wordings)", async () => {
+    const first = await run({ result: true });
+    const again = await run({ result: true });
+    expect(canonical(again.bodies)).toEqual(canonical(first.bodies));
   });
 });
