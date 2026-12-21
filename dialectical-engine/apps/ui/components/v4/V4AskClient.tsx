@@ -1710,8 +1710,12 @@ function V4AskForm({
   const [justAfterLists, setJustAfterLists] = useState<"WAITING" | "ASKED" | null>(null);
   const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
   const justAsksLists = justWaitsOnLists && !clarify.waiting;
-  function pressJustAnswer(): void {
+  async function pressJustAnswer(): Promise<void> {
     if (justWaitsOnLists) {
+      // Final review A6: crisis words in the box open the help screen first and nothing is asked, as "Show me the paths" does
+      // (the keystroke-time test that greys nothing may not tell yet, while the check's patterns are still compiling).
+      const inCrisis = ask.offerCrisisHelp([boxWords]);
+      if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
       if (justAsksLists) start.requestLists();
       setJustAfterLists(justAsksLists ? "ASKED" : "WAITING");
       return;
@@ -2709,7 +2713,7 @@ function V4AskForm({
             )}
             state={barState}
             onStart={() => void pressStart("PERSON")}
-            justAnswer={{ shown: !start.shaped, ready: barState === "READY" || justWaitsOnLists, onPress: pressJustAnswer }}
+            justAnswer={{ shown: !start.shaped, ready: barState === "READY" || justWaitsOnLists, onPress: () => { void pressJustAnswer(); } }}
             carryOnOffered={carryOnOffered}
             carryOn={carryOn}
             onCarryOn={setCarryOn}
