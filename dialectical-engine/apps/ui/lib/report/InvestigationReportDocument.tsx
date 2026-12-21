@@ -6,7 +6,8 @@ import { REPORT_FONT_FAMILIES } from "./reportFonts.js";
 import { reportLineBreaker } from "./reportLineBreaks.js";
 import { reportLayout, reportPrintedText, type ReportLayout } from "./reportLayout.js";
 import { ReportGraphicBlock } from "./ReportGraphic.js";
-import type { InvestigationReportPdfModel, InvestigationReportPdfPath } from "./investigationReportModel.js";
+import { resultLeadOf } from "../v4/resultModel.js";
+import type { InvestigationReportPdfModel, InvestigationReportPdfPath, InvestigationReportPdfResult } from "./investigationReportModel.js";
 
 /**
  * The report's PDF (plan 2026-10-31 decision 17): a plain document over InvestigationReportPdfModel, one flow of pages. It follows
@@ -18,6 +19,11 @@ import type { InvestigationReportPdfModel, InvestigationReportPdfPath } from "./
  * Decision 27: a path carries its points, each with its trust word beside it; a dig's first path opens with what was dug. A big tree
  * flows across pages: a row may break between pages, each row keeps a little of itself ahead, and a deep path stops moving in at four steps.
  * Round 2 r2-20 (owner, 3 Nov 2026): the column beside a path holds its one trust word, never an outcome tag.
+ * Intent first, part 3b (plan decisions 3 to 7): the result prints first, under the notes and above what the debate points to. Each line is
+ * its own text: a row is its name at the line's start and its amount at its end, the amount always read left to right (its own text, set
+ * "ltr"), with one column for the "*" so the amounts line up. The direction of the rest is the report's, never a line's first character: in
+ * a right-to-left report a plain line that starts with an amount ("500 g קמח") is drawn as that amount, one left-to-right piece, and the rest,
+ * the same two pieces the page draws (lib/v4/resultModel.ts resultLeadOf), since textkit would read "500 g" as two runs and print "g 500".
  */
 const INK = "#121826";
 const STRONG = "#0B101B";
@@ -36,6 +42,9 @@ const TRUST_COLUMN = 76;
 const LEVEL_INDENT = 14;
 const LEVEL_INDENT_STEPS = 4;
 const NEVER_BREAK_BETWEEN_RUNS = 10000;
+/** The result's "*" column: one width on every line, so the amounts end on one edge whether or not a line is marked. */
+const RESULT_MARK_COLUMN = 8;
+const WARN = "#C2410C";
 
 const styles = StyleSheet.create({
   page: { paddingTop: 58, paddingBottom: 74, paddingHorizontal: 62, fontFamily: REPORT_FONT_FAMILIES.text, fontSize: BODY, color: INK },
@@ -71,6 +80,18 @@ const styles = StyleSheet.create({
   sourceQuote: { marginTop: 2, fontSize: 9.5, lineHeight: 1.5, fontStyle: "italic", color: TEXT_2 },
   sourceLinkLine: { marginTop: 2, fontSize: 8.5, lineHeight: 1.4 },
   sourceLink: { color: LINK, textDecoration: "underline" },
+  resultWarn: { marginTop: 18, paddingVertical: 7, paddingHorizontal: 11, borderWidth: 1, borderColor: LINE, borderLeftWidth: 3, borderLeftColor: WARN, borderRadius: 6 },
+  resultWarnText: { fontWeight: 700, fontSize: 9.5, lineHeight: 1.5, color: INK },
+  resultLabel: { fontSize: 9, lineHeight: 1.5, color: MUTED, marginBottom: 6 },
+  resultPart: { fontWeight: 700, fontSize: 11, lineHeight: 1.4, color: STRONG, marginTop: 8, marginBottom: 3 },
+  resultLine: { flexDirection: "row", alignItems: "flex-end", paddingVertical: 1.5 },
+  resultRow: { borderBottomWidth: 0.5, borderBottomColor: LINE, borderBottomStyle: "dotted" },
+  resultName: { flex: 1, fontSize: BODY, lineHeight: 1.5 },
+  resultAmount: { maxWidth: "60%", paddingLeft: 12, fontSize: BODY, lineHeight: 1.5 },
+  resultLead: { paddingLeft: 4, fontSize: BODY, lineHeight: 1.5 },
+  resultMark: { width: RESULT_MARK_COLUMN, paddingLeft: 2, fontSize: BODY, lineHeight: 1.5 },
+  resultListTitle: { fontWeight: 700, fontSize: 9.5, lineHeight: 1.4, color: TEXT_2, marginTop: 10, marginBottom: 3 },
+  resultText: { fontSize: BODY, lineHeight: 1.55, marginBottom: 6 },
   footerLeft: { position: "absolute", bottom: 32, left: 62, fontSize: 8, color: MUTED },
   footerRight: { position: "absolute", bottom: 32, right: 62, fontSize: 8, color: MUTED }
 });
@@ -89,6 +110,10 @@ type Look = Readonly<{
   fate: Style;
   /** The dig's rule and its inset run from the reading side. */
   digBox: Style;
+  /** The result's warning edge and its amounts sit on the side a line starts and ends on. */
+  resultWarn: Style;
+  resultAmount: Style;
+  resultMark: Style;
 }>;
 
 function lookOf(model: InvestigationReportPdfModel): Look {
@@ -103,7 +128,10 @@ function lookOf(model: InvestigationReportPdfModel): Look {
     text: rtl ? { direction: "rtl" } : {},
     row: layout.markerSide === "right" ? { flexDirection: "row-reverse" } : {},
     fate: layout.markerSide === "right" ? { paddingRight: 0, paddingLeft: FATE_GUTTER } : {},
-    digBox: layout.markerSide === "right" ? { paddingLeft: 0, paddingRight: 8, borderLeftWidth: 0, borderRightWidth: 1, borderRightColor: LINE } : {}
+    digBox: layout.markerSide === "right" ? { paddingLeft: 0, paddingRight: 8, borderLeftWidth: 0, borderRightWidth: 1, borderRightColor: LINE } : {},
+    resultWarn: layout.markerSide === "right" ? { borderLeftWidth: 1, borderLeftColor: LINE, borderRightWidth: 3, borderRightColor: WARN } : {},
+    resultAmount: layout.markerSide === "right" ? { paddingLeft: 0, paddingRight: 12, textAlign: "left" } : { textAlign: "right" },
+    resultMark: layout.markerSide === "right" ? { paddingLeft: 0, paddingRight: 2 } : {}
   };
 }
 
@@ -212,6 +240,78 @@ function Source({ look, source }: { look: Look; source: NonNullable<Investigatio
   );
 }
 
+/** An amount: one left-to-right piece in any report, so "500 g" never reads "g 500". */
+function Amount({ style, text }: { style: TextStyle; text: string }): JSX.Element {
+  return (
+    <Text style={[...(Array.isArray(style) ? style : [style]), { direction: "ltr" }]} hyphenationPenalty={NEVER_BREAK_BETWEEN_RUNS} hyphenationCallback={reportLineBreaker(text)}>
+      {text}
+    </Text>
+  );
+}
+
+function ResultLine({ look, line }: { look: Look; line: InvestigationReportPdfResult["parts"][number]["lines"][number] }): JSX.Element {
+  // Only a right-to-left report needs the amount a plain line starts with apart: left to right, the line reads in order as it is.
+  const lead = look.layout.direction === "rtl" && line.amount === null ? resultLeadOf(line.name) : null;
+  return (
+    <View style={[styles.resultLine, look.row, line.amount === null ? {} : styles.resultRow]} wrap={false}>
+      {lead === null ? null : <Amount style={styles.resultLead} text={lead.amount} />}
+      <Words look={look} style={styles.resultName} text={lead === null ? line.name : lead.rest.trimStart()} />
+      {line.amount === null ? null : <Amount style={[styles.resultAmount, look.resultAmount]} text={line.amount} />}
+      <View style={[styles.resultMark, look.resultMark]}>{line.mark ? <Words look={look} style={{}} text="*" /> : null}</View>
+    </View>
+  );
+}
+
+function ResultList({ look, list }: { look: Look; list: NonNullable<InvestigationReportPdfResult["stillArgued"]> }): JSX.Element {
+  return (
+    <>
+      {list.items.map((item, at) => (
+        <View key={at} wrap={false}>
+          {at > 0 ? null : <Words look={look} style={styles.resultListTitle} text={list.title} />}
+          <View style={[styles.listRow, look.row]}>
+            <Words look={look} style={styles.listMark} text="•" />
+            <Words look={look} style={styles.listText} text={item} />
+          </View>
+        </View>
+      ))}
+    </>
+  );
+}
+
+/** Plan decision 3's order: the warning, the heading with its label, the parts, the two lists, what testing changed, the note. */
+function Result({ look, result }: { look: Look; result: InvestigationReportPdfResult }): JSX.Element {
+  return (
+    <>
+      <View wrap={false}>
+        {result.warning === null ? null : (
+          <View style={[styles.resultWarn, look.resultWarn]}><Words look={look} style={styles.resultWarnText} text={result.warning} /></View>
+        )}
+        <Heading look={look} title={result.heading} />
+        {result.label === null ? null : <Words look={look} style={styles.resultLabel} text={result.label} />}
+      </View>
+      {result.parts.map((part, at) => (
+        <Fragment key={at}>
+          {/* A part's heading never ends a page alone: it stays with its first line. */}
+          <View wrap={false}>
+            {part.heading === null ? null : <Words look={look} style={styles.resultPart} text={part.heading} />}
+            {part.lines[0] === undefined ? null : <ResultLine look={look} line={part.lines[0]} />}
+          </View>
+          {part.lines.slice(1).map((line, index) => <ResultLine key={index} look={look} line={line} />)}
+        </Fragment>
+      ))}
+      {result.stillArgued === null ? null : <ResultList look={look} list={result.stillArgued} />}
+      {result.notArgued === null ? null : <ResultList look={look} list={result.notArgued} />}
+      {result.testingChanged === null ? null : (
+        <View wrap={false}>
+          <Words look={look} style={styles.resultListTitle} text={result.testingChanged.title} />
+          <Words look={look} style={styles.resultText} text={result.testingChanged.text} />
+        </View>
+      )}
+      {result.amountsNote === null ? null : <Words look={look} style={styles.note} text={result.amountsNote} />}
+    </>
+  );
+}
+
 function Graphic({ look, at }: { look: Look; at: number }): JSX.Element | null {
   const graphic = look.model.graphics[at];
   return graphic === undefined ? null : (
@@ -246,6 +346,7 @@ export function InvestigationReportDocument({ model }: { model: InvestigationRep
         <Words look={look} style={styles.meta} text={model.disclosure} />
         {model.webNote === null ? null : <Words look={look} style={styles.meta} text={model.webNote} />}
         {model.shortened === null ? null : <Words look={look} style={styles.meta} text={model.shortened} />}
+        {model.result === null ? null : <Result look={look} result={model.result} />}
 
         <Heading look={look} title={model.pointsTo.title} />
         {model.pointsTo.lead === null ? null : <Words look={look} style={styles.lead} text={model.pointsTo.lead} />}

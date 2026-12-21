@@ -144,7 +144,7 @@ When the person asked to be given a thing (a recipe, a plan), the debate builds 
 | `b5000000-0000-4000-8000-000000000002` | **A plan on a health question, asked on Free**: the warning "This is not professional advice…" first, then "Written from the AIs' own knowledge. No sources were checked."; no "Builds on", no link. Answer id `aaaab500-…-000000000002`. | Free |
 | `b5000000-0000-4000-8000-000000000003` | **A recipe in Hebrew** (its run read says the question is in Hebrew): the result reads right to left, its first line `500 g קמח` keeps "500 g" in one piece, a Hebrew row keeps its amount whole; pages were given and the result names none, so neither label shows. Answer id `aaaab500-…-000000000003`. | paid |
 
-Open them at `http://127.0.0.1:3011/debates/<run id>`. Their investigations are open (no report yet). `check.ts` reads each one through the website's client and draws it with the map builder in the debate's language.
+Open them at `http://127.0.0.1:3011/debates/<run id>`. The recipe and the Hebrew loaf have a finished report (Task 3, 21 Dec 2026; `seed.ts` `reportAt`): its version carries the same result, so the report page (`/debates/<run id>/report`) shows "Your result" under the cover and above the report's answer, and the PDF prints it first, under the notes (in Hebrew, right to left, `500 g` one piece). The Free plan's investigation is open (no report yet). `check.ts` reads each one through the website's client, draws it with the map builder in the debate's language, and checks that a report's version carries the result.
 
 ## Draft fields (web search, dig suggestions, investigations)
 

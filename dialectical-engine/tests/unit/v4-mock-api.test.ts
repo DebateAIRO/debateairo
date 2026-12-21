@@ -1180,11 +1180,31 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
     expect(server).toContain("import { createSeed, RESULT_SCENES, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from \"./seed.js\";");
     expect(server).toContain("run.answer.result = structuredClone(scene.result);");
     expect(server).toContain("if (scene.language !== null) run.language = Object.freeze({ ...scene.language });");
-    expect(server).toContain("for (const scene of RESULT_SCENES) openInvestigation(scene.runRef);");
+    expect(server).toContain("for (const scene of RESULT_SCENES) {\n  openInvestigation(scene.runRef,");
     expect(check).toContain('import { RESULT_SCENES } from "./seed.js";');
     expect(check).toContain('await step(`the debate with a result (${scene.key})`');
     expect(check).toContain("mapModel.buildV4Map({ runId: scene.runRef, answer, story, language })");
     for (const one of RESULT_SCENES) expect(readme, one.key).toContain(`\`${one.runRef}\``);
     expect(readme).toContain("## Debates with a result (intent first, part 3b)");
+  });
+
+  it("Task 3: the recipe and the Hebrew loaf have a finished report whose version carries the result, as the website reads it; the Free plan's has none", () => {
+    expect(RESULT_SCENES.map((one) => [one.key, one.reportAt !== null])).toEqual([["RECIPE", true], ["FREE_HEALTH", false], ["HEBREW", true]]);
+    for (const one of RESULT_SCENES.filter((each) => each.reportAt !== null)) {
+      const read = InvestigationReportsSchema.parse({
+        investigation_id: "1a1a1a1a-1111-4111-8111-111111111111", root_run_id: one.runRef, state: "CLOSED", digs: 0, current: 1,
+        versions: [reportVersionBody({ version: 1, closedAt: one.reportAt!, writtenAt: one.reportAt!, result: structuredClone(one.result) })]
+      });
+      expect(read.versions[0]!.state, one.key).toBe("READY");
+      expect((read.versions[0] as Readonly<{ result?: unknown }>).result, one.key).toEqual(one.result);
+      expect(Date.parse(one.reportAt!), one.key).toBeGreaterThan(Date.parse(one.settledAt));
+    }
+    // A version of a debate with no result carries none, as before.
+    expect(reportVersionBody({ version: 1, closedAt: "2026-10-28T09:00:00.000Z", writtenAt: "2026-10-28T09:00:00.000Z" })).not.toHaveProperty("result");
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("scene.reportAt === null ? [] : [{ report_version: 1, closed_at: scene.reportAt, report: \"READY\", answer_id: scene.answerId }]");
+    expect(server).toContain("result: root?.answer?.result");
+    const check = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/check.ts"), "utf8");
+    expect(check).toContain("the report version carries the result as seeded");
   });
 });

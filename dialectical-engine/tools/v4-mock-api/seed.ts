@@ -363,6 +363,8 @@ const RESERVATION =
  *  - FREE_HEALTH: a Free debate on a health question: the warning first, then the own-knowledge label (`builds_on: null`); no link.
  *  - HEBREW: a paid debate in Hebrew whose first line is `500 g קמח` (it reads right to left, its amount one piece), a Hebrew row, and
  *    pages given that the result names none of (`builds_on: []`: neither label).
+ * Task 3: `reportAt`, when the debate's report was written (its one version carries the result, so the report page and its PDF print it);
+ * null: its investigation is open, no report yet.
  */
 export const RESULT_SCENES = Object.freeze([
   {
@@ -375,6 +377,7 @@ export const RESULT_SCENES = Object.freeze([
     question: "How do I bake a panettone for a home baking contest? What I want to get is: a complete recipe I can bake.",
     askedAt: "2026-12-20T18:00:00.000Z",
     settledAt: "2026-12-20T18:30:00.000Z",
+    reportAt: "2026-12-20T18:40:00.000Z",
     result: {
       parts: [
         { heading: "First dough (evening, about 12 hours at 26-28 °C)",
@@ -407,6 +410,7 @@ export const RESULT_SCENES = Object.freeze([
     question: "How should I start walking to lower my blood pressure? What I want to get is: a plan I can follow.",
     askedAt: "2026-12-20T19:00:00.000Z",
     settledAt: "2026-12-20T19:20:00.000Z",
+    reportAt: null,
     result: {
       parts: [{ heading: null, lines: ["Weeks 1 and 2: 15 minutes a day", "Weeks 3 and 4: 25 minutes a day", "From week 5: 30 minutes on most days",
         "Stop and rest if you feel dizzy or short of breath"] }],
@@ -428,6 +432,7 @@ export const RESULT_SCENES = Object.freeze([
     question: "איך אופים לחם מחמצת בבית?",
     askedAt: "2026-12-20T20:00:00.000Z",
     settledAt: "2026-12-20T20:25:00.000Z",
+    reportAt: "2026-12-20T20:35:00.000Z",
     result: {
       parts: [
         { heading: "בצק", lines: ["500 g קמח", "מים: 350 g", "מחמצת: 100 g", "מלח: 10 g"] },

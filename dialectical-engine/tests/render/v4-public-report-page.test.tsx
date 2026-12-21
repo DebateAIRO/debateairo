@@ -3,10 +3,11 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PublicDebateSchema, type PublicDebate, type PublicReportVersion, type RunTotals } from "../../packages/contract/src/index.js";
+import { DebateResultSchema, PublicDebateSchema, type PublicDebate, type PublicReportVersion, type RunTotals } from "../../packages/contract/src/index.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
 
 /*
  * The full report of a public debate, for everyone: the newest report in full (the owner's report document: its answer, what would change
@@ -103,6 +104,34 @@ describe("the newest report, in full, for everyone", () => {
     // AI text is marked, the question is not.
     expect(node.querySelector(".rp-covH")!.getAttribute("data-ai-generated")).toBe("true");
     expect(node.querySelector("#v4-report-title [data-ai-generated]")).toBeNull();
+  });
+
+  it("intent first, part 3b: a report whose version carries a result shows it above the report's answer, open; one without shows none, the page unchanged", async () => {
+    const result = DebateResultSchema.parse(RESULT_SCENES[0].result);
+    const page2 = twoReports();
+    const node = await page(PublicDebateSchema.parse({ ...page2, reports: [page2.reports![0]!, { ...page2.reports![1]!, result }] }));
+    const blocks = node.querySelectorAll("section.m4Result");
+    expect(blocks).toHaveLength(1);
+    const block = blocks[0]!;
+    expect(flat(block.querySelector("h2"))).toBe(V4["v4.result.heading"]);
+    expect(block.querySelector("h2 button")).toBeNull();
+    expect([...block.querySelectorAll("h3.m4ResultPartTitle")].map((h3) => h3.textContent)).toEqual(result.parts.map((part) => part.heading));
+    const follows = (first: Node, second: Node): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(node.querySelector("#v4-report-title")!, block)).toBe(true);
+    expect(follows(block, node.querySelector("[data-report-answer-text]")!)).toBe(true);
+    // The question's dark cover holds the question and the short answer; the block stands on the page under it.
+    expect(block.closest(".rp-cov")).toBeNull();
+    const withBlock = node.innerHTML;
+    await act(async () => root?.unmount());
+    host?.remove();
+    const plain = await page(twoReports());
+    expect(plain.querySelector("section.m4Result")).toBeNull();
+    // The block is the only difference the result makes (React's ids held still).
+    const still = (markup: string) => markup.replace(/«r[0-9a-z]+»|:r[0-9a-z]+:|_r_[0-9a-z]+_/gu, "ID");
+    const without = document.createElement("div");
+    without.innerHTML = withBlock;
+    without.querySelector("section.m4Result")!.remove();
+    expect(still(without.innerHTML)).toBe(still(plain.innerHTML));
   });
 
   it("0259: a report whose story was served not checked says so right under its short answer, in our own words; a checked one says nothing", async () => {

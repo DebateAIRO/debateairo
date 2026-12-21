@@ -354,7 +354,9 @@ export const ARABIC_RUN = Object.freeze({
  * A finished report version, as `GET /v1/runs/{id}/investigation` serves it (R22 W5-1, decision 17): made-up words, with the tree of paths the PDF
  * prints. Free has no sources, as it never searches.
  */
-export function reportVersionBody(input: Readonly<{ version: number; closedAt: string; writtenAt: string; free?: boolean; arabic?: boolean }>): Record<string, unknown> {
+export function reportVersionBody(input: Readonly<{ version: number; closedAt: string; writtenAt: string; free?: boolean; arabic?: boolean; result?: unknown }>): Record<string, unknown> {
+  // Intent first, part 3b: the result the report's answer was told of, frozen in the version (last, as the contract has it); none: none.
+  const frozen = input.result === undefined ? {} : { result: input.result };
   const base = { report_version: input.version, closed_at: input.closedAt, state: "READY", written_at: input.writtenAt, shortened: false };
   if (input.arabic === true) {
     return {
@@ -367,7 +369,8 @@ export function reportVersionBody(input: Readonly<{ version: number; closedAt: s
         still_open: ["ما إذا كانت البطاريات ستغطي أيامًا عدة بلا رياح."]
       },
       sources: [],
-      paths: [{ line: "الطاقة المتجددة أولًا مع مصدر ثابت: صمد هذا الرأي.", summary: "تبقى الأرخص والأسرع، لكنها تحتاج إلى دعم في الشتاء.", fate: "HELD_UP", level: 0 }]
+      paths: [{ line: "الطاقة المتجددة أولًا مع مصدر ثابت: صمد هذا الرأي.", summary: "تبقى الأرخص والأسرع، لكنها تحتاج إلى دعم في الشتاء.", fate: "HELD_UP", level: 0 }],
+      ...frozen
     };
   }
   return {
@@ -398,6 +401,7 @@ export function reportVersionBody(input: Readonly<{ version: number; closedAt: s
         view: { outcome: "HELPED", reason: "The back-up you named turned out to be the cheaper way to cover winter." },
         changed: ["The path now says a winter back-up can stand in for much of the new nuclear."]
       } }
-    ]
+    ],
+    ...frozen
   };
 }

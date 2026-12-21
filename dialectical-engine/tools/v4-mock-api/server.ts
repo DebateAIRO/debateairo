@@ -799,7 +799,12 @@ openInvestigation(RUN_RUNNING);
 openInvestigation(RUN_WAITING);
 openInvestigation(RUN_PAUSED);
 openInvestigation(ARABIC_RUN.runRef, [{ report_version: 1, closed_at: "2026-10-30T10:00:00.000Z", report: "READY", answer_id: ARABIC_RUN.answerId }], "CLOSED");
-for (const scene of RESULT_SCENES) openInvestigation(scene.runRef);
+// Part 3b, Task 3: the recipe and the Hebrew loaf have their report, its one version frozen with the result (investigationReports), so the
+// report page and its PDF print it; the Free plan's investigation stays open.
+for (const scene of RESULT_SCENES) {
+  openInvestigation(scene.runRef, scene.reportAt === null ? [] : [{ report_version: 1, closed_at: scene.reportAt, report: "READY", answer_id: scene.answerId }],
+    scene.reportAt === null ? "OPEN" : "CLOSED");
+}
 // W2-7: the dig trail. Each dig joins the first debate's investigation (a dig of a dig too).
 for (const dig of SEEDED_NEW_DIGS) {
   const answer = DIG_ANSWERS[dig.runRef]!;
@@ -1443,7 +1448,9 @@ function investigationReports(investigation: Investigation) {
     const fields = { report_version: closing.report_version, closed_at: closing.closed_at };
     if (closing.report === "WRITING") return { ...fields, state: "WRITING", waiting_for_digs: 0 };
     if (closing.report === "FAILED") return { ...fields, state: "FAILED", written_at: closing.closed_at };
-    return reportVersionBody({ version: closing.report_version, closedAt: closing.closed_at, writtenAt: closing.closed_at, free: root?.web === "FREE", arabic: root?.language?.tag === "ar" });
+    return reportVersionBody({ version: closing.report_version, closedAt: closing.closed_at, writtenAt: closing.closed_at, free: root?.web === "FREE", arabic: root?.language?.tag === "ar",
+      // Intent first, part 3b: a debate that built a result has it frozen in each report version written over it.
+      result: root?.answer?.result });
   });
   const finished = investigation.closings.filter((closing) => closing.report === "READY").at(-1);
   return {

@@ -341,19 +341,165 @@ describe("what the report's PDF prints", () => {
   }, 120_000);
 
   it("holds nothing the version does not: no score, no number but its version and date", () => {
-    const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: english });
+    // Intent first, part 3b: a version with a result. Its parts are the one exemption (a recipe's amounts are its own words); every other
+    // string the result prints (the labels, the pages, the lists, what testing changed, the note) is held to the same rule.
+    const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, { result: NO_DIGIT_OUTSIDE_PARTS }), catalogs: english });
+    expect(model.result!.parts.flatMap((part) => part.lines).some((line) => /[0-9]/u.test(`${line.name}${line.amount ?? ""}`))).toBe(true);
     const strings: string[] = [];
     const visit = (value: unknown): void => {
       if (typeof value === "string") strings.push(value);
       else if (typeof value === "object" && value !== null) Object.values(value).forEach(visit);
     };
     // The only numbers beside the version and date: a point's sources' places in the list.
-    visit({ ...model, versionLine: null, footer: null, metadataSubject: null, sources: { ...model.sources, items: model.sources!.items.map((source) => ({ ...source, link: null, number: null })) },
+    visit({ ...model, versionLine: null, footer: null, metadataSubject: null, result: { ...model.result!, parts: null }, sources: { ...model.sources, items: model.sources!.items.map((source) => ({ ...source, link: null, number: null })) },
       paths: { ...model.paths, items: model.paths!.items.map((path) => ({ ...path, points: path.points.map((point) => ({ ...point, marks: null })) })) } });
     const printed = strings.join("\n");
     expect(printed).toContain(words.answer);
+    for (const shown of ["Your result", "Builds on: A home panettone and flourguild.example", "Still argued", "What testing changed"]) expect(printed).toContain(shown);
     expect(printed).not.toMatch(/[0-9%]/u);
     expect(printed).not.toMatch(/score|ladder|round|lineage|judge/iu);
+  });
+});
+
+/** A result with a digit only in its parts (the "no number" pin's one exemption); "Salt: 4 g" is the line no path argued. */
+const NO_DIGIT_OUTSIDE_PARTS = Object.freeze({
+  parts: [
+    { heading: "First dough, at 26 °C", lines: ["Strong flour ........ 250 g", "Salt: 4 g", "Mix the flour and the water"] },
+    { heading: null, lines: ["170 °C for about 50 minutes"] }
+  ],
+  still_argued: ["The yolk level; the lower figure is used."],
+  not_argued: ["The salt and the vanilla."],
+  testing_changed: "The butter was lowered after an objection.",
+  unargued_amount_lines: ["Salt: 4 g"],
+  builds_on: [
+    { title: "A home panettone", site: "bakery.example", link: "https://bakery.example/panettone" },
+    { title: null, site: "flourguild.example", link: null }
+  ],
+  harm: true
+});
+const LIST_P = Object.freeze({
+  heading: "Your result",
+  ownKnowledge: "Written from the AIs' own knowledge. No sources were checked.",
+  testingChanged: "What testing changed",
+  stillArgued: "Still argued",
+  notArgued: "Not argued in this debate",
+  amountsNote: "Some amounts come from the AI that wrote the result and were not argued in the debate.",
+  notAdvice: "This is not professional advice. Check it with a qualified person before you act."
+});
+
+type Drawn = Readonly<{ type: string; style: Record<string, unknown>; texts: string[]; children: Drawn[] }>;
+/** The document as react-pdf receives it: every component of ours called, down to its VIEWs and TEXTs, each with its style flattened. */
+function drawn(node: unknown): Drawn[] {
+  if (node === null || node === undefined || typeof node === "boolean") return [];
+  if (typeof node === "string" || typeof node === "number") return [{ type: "#text", style: {}, texts: [String(node)], children: [] }];
+  if (Array.isArray(node)) return node.flatMap(drawn);
+  const element = node as { type: unknown; props: Record<string, unknown> };
+  if (typeof element.type === "function") return drawn((element.type as (props: unknown) => unknown)(element.props));
+  if (typeof element.type !== "string") return drawn(element.props.children);
+  const flatStyle = (style: unknown): Record<string, unknown> => Array.isArray(style) ? Object.assign({}, ...style.map(flatStyle)) : (style ?? {}) as Record<string, unknown>;
+  const children = drawn(element.props.children);
+  return [{ type: element.type, style: flatStyle(element.props.style), texts: children.flatMap((child) => child.texts), children }];
+}
+const all = (nodes: Drawn[]): Drawn[] => nodes.flatMap((node) => [node, ...all(node.children)]);
+/** Every TEXT's words, in the order the page prints them. */
+const printedTexts = (nodes: Drawn[]): string[] => all(nodes).filter((node) => node.type === "TEXT" && node.texts.length > 0).map((node) => node.texts.join(""));
+
+describe("intent first, part 3b: the result prints first", () => {
+  let english: ReportCatalogs;
+  beforeAll(async () => { english = await catalogsOf("en"); });
+  const words = { answer: "The whole debate points to rush hour.", path: "Partly: it helps at rush hour.", note: "Winter ridership falls." };
+  const modelOf = (result: unknown, catalogs = english, text = words) =>
+    buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(text, result === undefined ? {} : { result } as never), catalogs });
+
+  it("the model holds the site's labels in the report's language and every line, a row as a name and an amount, the unargued one marked", async () => {
+    expect(modelOf(NO_DIGIT_OUTSIDE_PARTS).result).toEqual({
+      heading: LIST_P.heading,
+      warning: LIST_P.notAdvice,
+      label: "Builds on: A home panettone and flourguild.example",
+      parts: [
+        { heading: "First dough, at 26 °C", lines: [{ name: "Strong flour", amount: "250 g", mark: false }, { name: "Salt", amount: "4 g", mark: true },
+          { name: "Mix the flour and the water", amount: null, mark: false }] },
+        { heading: null, lines: [{ name: "170 °C for about 50 minutes", amount: null, mark: false }] }
+      ],
+      stillArgued: { title: LIST_P.stillArgued, items: NO_DIGIT_OUTSIDE_PARTS.still_argued },
+      notArgued: { title: LIST_P.notArgued, items: NO_DIGIT_OUTSIDE_PARTS.not_argued },
+      testingChanged: { title: LIST_P.testingChanged, text: NO_DIGIT_OUTSIDE_PARTS.testing_changed },
+      amountsNote: `* ${LIST_P.amountsNote}`
+    });
+    // Written from the AIs' own knowledge; no pages named; no harm, nothing unargued, no lists: no warning, no note, no empty heading.
+    const own = modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, builds_on: null, harm: false, unargued_amount_lines: [], still_argued: [], not_argued: [], testing_changed: null }).result!;
+    expect(own).toMatchObject({ label: LIST_P.ownKnowledge, warning: null, amountsNote: null, stillArgued: null, notArgued: null, testingChanged: null });
+    expect(modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, builds_on: [] }).result!.label).toBeNull();
+    // In the report's language: Romanian has its own words (the owner reads the Romanian report), the pages joined as Romanian joins a list.
+    expect(modelOf(NO_DIGIT_OUTSIDE_PARTS, await catalogsOf("ro")).result).toMatchObject({ heading: "Rezultatul dumneavoastră",
+      label: "Se bazează pe: A home panettone și flourguild.example", stillArgued: { title: "Încă disputat" } });
+    // The PDF links none of the pages: a printed link cannot be followed, and the only addresses printed are the sources'.
+    expect(JSON.stringify(modelOf(NO_DIGIT_OUTSIDE_PARTS).result)).not.toContain("https://");
+  });
+
+  it("a version without a result: result null, every other part of the model as before, and the pages print the same words", () => {
+    const without = modelOf(undefined);
+    const withResult = modelOf(NO_DIGIT_OUTSIDE_PARTS);
+    expect(without.result).toBeNull();
+    expect(Object.keys(without)).toEqual(["language", "documentTitle", "metadataSubject", "footer", "notAdvice", "eyebrow", "question", "versionLine", "disclosure",
+      "webNote", "shortened", "result", "pointsTo", "graphics", "totals", "wouldChange", "paths", "howItWent", "stillOpen", "sources"]);
+    const { result: _none, ...today } = without;
+    const { result: _some, ...rest } = withResult;
+    expect(rest).toEqual(today);
+    // On the page: the same words, the block's words left out; the block under the notes and above what the debate points to.
+    const before = printedTexts(drawn(InvestigationReportDocument({ model: without })));
+    const after = printedTexts(drawn(InvestigationReportDocument({ model: withResult })));
+    const blockStart = after.indexOf(LIST_P.notAdvice);
+    const blockEnd = after.indexOf(`* ${LIST_P.amountsNote}`);
+    expect(blockStart).toBe(after.indexOf(without.disclosure) + 1);
+    expect(after[blockEnd + 1]).toBe(without.pointsTo.title);
+    expect([...after.slice(0, blockStart), ...after.slice(blockEnd + 1)]).toEqual(before);
+    // Its order (plan decision 3), each line its own text, the AI's dots never printed.
+    expect(after.slice(blockStart, blockEnd + 1)).toEqual([
+      LIST_P.notAdvice, LIST_P.heading, "Builds on: A home panettone and flourguild.example",
+      "First dough, at 26 °C", "Strong flour", "250 g", "Salt", "4 g", "*", "Mix the flour and the water", "170 °C for about 50 minutes",
+      LIST_P.stillArgued, "•", NO_DIGIT_OUTSIDE_PARTS.still_argued[0], LIST_P.notArgued, "•", NO_DIGIT_OUTSIDE_PARTS.not_argued[0],
+      LIST_P.testingChanged, NO_DIGIT_OUTSIDE_PARTS.testing_changed, `* ${LIST_P.amountsNote}`
+    ]);
+    // A row is a name at the start and its amount at the end, the amount read left to right.
+    const row = all(drawn(InvestigationReportDocument({ model: withResult }))).find((node) => node.type === "VIEW" && node.texts.join("") === "Strong flour250 g")!;
+    expect(row.style.flexDirection).toBe("row");
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction ?? null]))
+      .toEqual([["Strong flour", null], ["250 g", "ltr"]]);
+  });
+
+  it("Hebrew: the line `500 g קמח` keeps its amount one left-to-right piece, its row runs from the right, and the whole PDF draws", async () => {
+    const hebrew = await catalogsOf("he");
+    const result = { parts: [{ heading: "בצק", lines: ["500 g קמח", "מים: 350 g"] }], still_argued: [], not_argued: ["כמות המלח."], testing_changed: null,
+      unargued_amount_lines: [], builds_on: [], harm: false };
+    const text = { answer: "הדיון כולו מצביע על שעות העומס.", path: "חלקית: עוזר בשעות העומס.", note: "בחורף מספר הנוסעים יורד בחצי." };
+    const model = modelOf(result, hebrew, text);
+    expect(model.result!.parts[0]!.lines).toEqual([{ name: "500 g קמח", amount: null, mark: false }, { name: "מים", amount: "350 g", mark: false }]);
+    const nodes = all(drawn(InvestigationReportDocument({ model })));
+    const line = nodes.find((node) => node.type === "VIEW" && node.texts.join("") === "500 gקמח")!;
+    // The base direction is the document's language, never the line's first character (a digit and a Latin unit).
+    expect(line.style.flexDirection).toBe("row-reverse");
+    expect(line.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]))
+      .toEqual([["500 g", "ltr"], ["קמח", "rtl"]]);
+    const row = nodes.find((node) => node.type === "VIEW" && node.texts.join("") === "מים350 g")!;
+    expect(row.style.flexDirection).toBe("row-reverse");
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]))
+      .toEqual([["מים", "rtl"], ["350 g", "ltr"]]);
+    const pdf = await renderInvestigationReportPdf({ question: "האם צריך מזח שני?", version: versionWith(text, { result } as never), catalogs: hebrew });
+    expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+  }, 120_000);
+
+  it("an English PDF with the whole result draws, no empty box, and links only its source", async () => {
+    const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words, { result: NO_DIGIT_OUTSIDE_PARTS } as never), catalogs: english });
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+    expect(pdf.toString("latin1").match(/\/URI \(/gu)).toHaveLength(1);
+  }, 120_000);
+
+  it("an Arabic report with a result is still refused", async () => {
+    const catalogs = { locale: "ar", publicCatalog: {}, composeCatalog: {}, metadataCatalog: {} } as unknown as ReportCatalogs;
+    await expect(renderInvestigationReportPdf({ question: "هل نحتاج إلى رصيف ثانٍ؟", version: versionWith(words, { result: NO_DIGIT_OUTSIDE_PARTS } as never), catalogs }))
+      .rejects.toThrow("REPORT_LOCALE_UNSUPPORTED");
   });
 });
 

@@ -197,6 +197,9 @@
 .rp-cov .rp-do .rp-acts{gap:14px 10px}
 .rp-cov .rp-do .rp-share{padding-top:7px}
 .rp-shareNote:empty{display:none}
+/* intent first, part 3b: the result a report's version holds stands under the cover and above the report's answer, spaced as the answer is */
+.rp-open > .m4Result{margin:48px 0 0}
+.rp-open > .m4Result + .rp-ch{margin-top:48px}
 /* the download is a key with weight: it stands on its edge, lifts under the pointer and goes down under the press */
 .rp-keyBox{--k:var(--ink);--kt:var(--surface);--ke:color-mix(in srgb,var(--ink) 55%,var(--surface));display:flex;flex-direction:column;align-items:flex-start;gap:12px;max-width:100%}
 .rp-cov .rp-keyBox{--k:var(--slab-ink);--kt:#121826;--ke:#97A3B9;margin-inline-end:6px}

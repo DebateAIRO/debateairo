@@ -41,6 +41,8 @@ import {
   loadDigView, loadInvestigation, loadStory, loadV4, reopenInvestigation, storyReadFailed, writeReport, type FinishedReportVersion
 } from "@/lib/v4/load";
 import { buildV4Map } from "@/lib/v4/mapModel";
+import { v4ResultOf } from "@/lib/v4/resultModel";
+import { V4ResultBlock } from "@/components/v4/V4ResultBlock";
 import { answerSureKey, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
@@ -456,7 +458,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // written" until the page gives up).
   const gaveUp = storyGaveUp || (load.kind === "SERVED" && load.readFailures >= STORY_POLLING.readFailureLimit);
   const map: V4Map | null = useMemo(
-    () => load.kind === "SERVED" ? buildV4Map({ runId: load.runId, answer: load.answer, story: load.story, storyGaveUp: gaveUp }) : null,
+    () => load.kind === "SERVED" ? buildV4Map({ runId: load.runId, answer: load.answer, story: load.story, storyGaveUp: gaveUp, language: load.language }) : null,
     [load, gaveUp]
   );
 
@@ -2000,6 +2002,9 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
   const answerWord = versionAnswerWord(version.paths);
   const footed = sure !== null || webNote === "FREE" || version.shortened;
+  // Intent first, part 3b (plan decisions 1 and 9): the result frozen in this version, under the question and above the report's answer,
+  // open. It stands under the dark cover (which holds the question and the short answer), never in it; none without a result.
+  const result = v4ResultOf(version.result, language ?? undefined);
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
       <div className="rp-open rise">
@@ -2039,6 +2044,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
             ) : null}
           </div>
         </section>
+        {result === null ? null : <V4ResultBlock result={result} catalog={catalog} locale={locale} folded={false} />}
         {versions}
         <section className="rp-row rp-ch" aria-labelledby="rp-whole-h" data-report-answer-text="">
           <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />

@@ -30,7 +30,8 @@
  * Upvotes (public-votes.ts): it reads the list's counts and casts and withdraws a vote twice each on the author-gone page, hides it (the list
  * leaves it out, a cast is not found, the vote is kept) and puts it back, and shows a stranger's three vote calls refused (SESSION_REQUIRED).
  * Intent first, part 3b (seed.ts RESULT_SCENES): it reads each debate with a result through the website's client (which parses the result
- * with the contract) and draws it with the map builder in the debate's language, as the debate page does.
+ * with the contract) and draws it with the map builder in the debate's language, as the debate page does; a debate with a report reads its
+ * investigation and checks that the report's version carries the same result (Task 3).
  */
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -960,6 +961,12 @@ for (const scene of RESULT_SCENES) {
     const map: Loose = mapModel.buildV4Map({ runId: scene.runRef, answer, story, language });
     must(map.result !== null && map.result.lang === language, "the map holds the result, marked with the debate's language");
     must((map.result.buildsOn === null) === (scene.result.builds_on === null) && map.result.harm === scene.result.harm, "its pages and its warning");
+    if (scene.reportAt !== null) {
+      // Task 3: its report's version carries the same result, for the report page and the PDF.
+      const reports: Loose = await client.readInvestigation(scene.runRef);
+      const current = reports.versions.find((one: Loose) => one.report_version === reports.current);
+      must(JSON.stringify(current?.result) === JSON.stringify(scene.result), "the report version carries the result as seeded");
+    }
     const rows = map.result.parts.flatMap((part: Loose) => part.lines).filter((line: Loose) => line.row !== null).length;
     return `${map.result.parts.length} parts, ${rows} rows, lang ${language}, `
       + `${map.result.buildsOn === null ? "own knowledge" : `builds on ${map.result.buildsOn.length}`}${map.result.harm ? ", the warning" : ""}`;
