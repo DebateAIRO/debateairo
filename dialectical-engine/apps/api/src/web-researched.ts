@@ -1,6 +1,8 @@
 import {
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type Answer, type ResearchedAdded, type ResearchedRefused
 } from "@debateai/contract";
+import type { Pool } from "pg";
+import { receiptIsOneCompany } from "@debateai/budget";
 import { exhaustive } from "@debateai/kernel";
 
 /**
@@ -34,6 +36,12 @@ export interface WebResearchedPorts {
   markActivity(ownerRef: string, runId: string): Promise<void>;
   /** Whether the debate's receipt says it runs on the AIs of one company (its `one_company` member). Absent: never. */
   readOneCompany?(runId: string): Promise<boolean>;
+}
+
+/** Whether the debate's stored receipt (core.run.envelope_basis) says one company: the `readOneCompany` port, on the request's own pool. */
+export async function readRunReceiptOneCompany(pool: Pick<Pool, "query">, runId: string): Promise<boolean> {
+  return receiptIsOneCompany((await pool.query<{ basis: unknown }>(
+    "SELECT envelope_basis AS basis FROM core.run WHERE run_id = $1", [runId])).rows[0]?.basis);
 }
 
 export type WebResearchedAnswer =
