@@ -78,7 +78,7 @@ import { handOffContinue, sameStoppedWords } from "@/lib/v4/failedRun";
 import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
 import { savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
-import { useStartPaths } from "@/lib/v4/useStartPaths";
+import { startListsAskAgain, useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask } from "@/lib/v4/useV4Ask";
 
 /*
@@ -2646,8 +2646,9 @@ function V4AskForm({
                 locale={locale}
               />
               {/* Intent first (plan 2026-12-21, Task 7; spec §5 step 2): no path is written yet. At the bottom of the questions, once
-                  the check passed and they are on screen, "Show me the paths" asks for them from the question and the answers. */}
-              {(start.phase === "CHECKED" || (start.phase === "NONE" && start.noneReason === "CHECK_UNAVAILABLE" && start.listsFor !== null))
+                  the check passed and they are on screen, "Show me the paths" asks for them from the question and the answers; again
+                  after a lists call that broke or whose check could not run (final review A5: useStartPaths' startListsAskAgain). */}
+              {(start.phase === "CHECKED" || startListsAskAgain(start.phase, start.noneReason, start.listsFor !== null))
                 && !clarify.waiting ? (
                 <p className="a4ReadShowPaths">
                   <button type="button" className="btn out a4ReadShowPathsBtn" disabled={!showPathsReady} onClick={() => void showPaths()}

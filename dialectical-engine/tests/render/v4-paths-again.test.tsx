@@ -22,7 +22,7 @@ import {
  * text is made up.
  */
 type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void; done: () => void };
-type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void; fail: (error: unknown) => void };
+type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void; fail: (error: unknown) => void; done: () => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void; fail: (error: unknown) => void };
 
 const server = vi.hoisted(() => ({
@@ -61,9 +61,9 @@ vi.mock("@/lib/api", () => ({
       abortable(signal, reject);
       server.checks.push({ input, onEvent, done });
     }),
-    startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_done, reject) => {
+    startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((done, reject) => {
       abortable(signal, reject);
-      server.lists.push({ input, onEvent, fail: reject });
+      server.lists.push({ input, onEvent, fail: reject, done });
     }),
     startPathMerge: (input: StartMergeRequest, signal?: AbortSignal) => new Promise<StartMergeResponse>((answer, reject) => {
       abortable(signal, reject);
@@ -514,5 +514,88 @@ describe("review of Task 8", () => {
     await emitLists({ event: "none", data: { reason: "NO_LISTS" } });
     oldListStands();
     expect(againWhy()).toBeNull();
+  });
+});
+
+describe("final review A5: a broken lists stream lets the person ask again, as a check that could not run does", () => {
+  const TOO_SLOW = CATALOG["v4.start.none.TOO_SLOW"]!;
+  const OFFLINE = CATALOG["v4.start.none.OFFLINE"]!;
+  /** How each break comes: the stream closing with no end (a restart), the network gone, the server draining, its own deadline. */
+  const BREAKS: ReadonlyArray<readonly [string, () => Promise<void>, string]> = [
+    ["the stream closes with no end (TRANSPORT)", async () => { await act(async () => { server.lists.at(-1)!.done(); }); await settle(); }, PASSING],
+    ["the network goes (TRANSPORT)", () => failLists(new TypeError("Failed to fetch")), OFFLINE],
+    ["the server drains for an upload (DRAINING)", () => emitLists({ event: "end", data: { reason: "DRAINING" } }), PASSING],
+    ["the server's own deadline (DEADLINE)", () => emitLists({ event: "none", data: { reason: "DEADLINE" } }), TOO_SLOW]
+  ];
+
+  for (const [name, broken, line] of BREAKS) {
+    it(`on the first press, ${name}: its line, Start works, and 'Show me the paths' asks again with the same check`, async () => {
+      await checked();
+      await click(north());
+      await click(showButton()!);
+      expect(showButton()).toBeUndefined();
+      await broken();
+      expect(host!.textContent).toContain(line);
+      expect(startButton().disabled).toBe(false);
+      expect(north().getAttribute("aria-pressed")).toBe("true");
+      expect(showButton()).toBeDefined();
+      await click(showButton()!);
+      expect(server.lists).toHaveLength(2);
+      expect(server.lists[1]!.input).toEqual(server.lists[0]!.input);
+      expect(server.lists[1]!.input.check).toBe("chk.sig");
+      expect(server.checks).toHaveLength(1);
+      // The second reading lands as the first would have.
+      await emitLists(list(1), cut(1));
+      await answerMerge();
+      expect(rows()).toHaveLength(5);
+    });
+
+    it(`on write again, ${name}: the old list and Start stay, the line comes back and asks again with the same check`, async () => {
+      await writingAgain();
+      await broken();
+      expect(rows()).toHaveLength(5);
+      expect(startButton().disabled).toBe(false);
+      expect(north().getAttribute("aria-pressed")).toBe("true");
+      await click(againButton()!);
+      expect(server.lists).toHaveLength(3);
+      expect(server.lists[2]!.input).toEqual(server.lists[1]!.input);
+      expect(server.checks).toHaveLength(1);
+    });
+  }
+
+  it("on the first press, the page's own give-up (DEADLINE, 215 s): the too-slow line, and 'Show me the paths' asks again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await checked();
+      await click(showButton()!);
+      await act(async () => { vi.advanceTimersByTime(215_000); });
+      await settle();
+      expect(host!.textContent).toContain(TOO_SLOW);
+      expect(startButton().disabled).toBe(false);
+      await click(showButton()!);
+      expect(server.lists).toHaveLength(2);
+      expect(server.lists[1]!.input).toEqual(server.lists[0]!.input);
+      // The give-up stopped the first reading's calls; the new post is not stopped with them.
+      await emitLists(list(1), cut(1));
+      expect(server.merges).toHaveLength(1);
+      await answerMerge();
+      expect(rows()).toHaveLength(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a refusal, the quota used up or nothing to offer still asks nothing again by itself, and offers no 'Show me the paths'", async () => {
+    for (const reason of ["POOL_EMPTY", "NO_LISTS", "OFF"] as const) {
+      await act(async () => root?.unmount());
+      host?.remove();
+      server.lists = [];
+      server.checks = [];
+      await checked();
+      await click(showButton()!);
+      await emitLists({ event: "none", data: { reason } });
+      expect(showButton(), reason).toBeUndefined();
+      expect(server.lists, reason).toHaveLength(1);
+    }
   });
 });

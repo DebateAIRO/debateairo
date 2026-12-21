@@ -567,11 +567,24 @@ const NO_LISTS: readonly SignedStartList[] = Object.freeze([]);
 type Given = Pick<V4StartPathsInput, "siteLanguage" | "readingLevel">;
 
 /**
+ * Intent first (Task 8; final review A5): the ends of a lists call after which "Show me the paths" may ask again, under the same check
+ * (still valid: checks have no lifetime, and a post again joins the server's kept reading): its own check could not run
+ * (CHECK_UNAVAILABLE), or the stream broke (TRANSPORT: offline, a server restart, a closed connection; DRAINING: an upload; DEADLINE:
+ * the server's or the page's own limit). A refusal, the quota and "nothing to offer" are not asked again.
+ */
+const LISTS_ASK_AGAIN: ReadonlySet<StartStepNoneReason> = new Set(["CHECK_UNAVAILABLE", "TRANSPORT", "DRAINING", "DEADLINE"]);
+
+/** Final review A5: the page's one rule for "Show me the paths" after a lists call ended with no list (V4AskClient shows it by this). */
+export function startListsAskAgain(phase: StartCardPhase, noneReason: StartStepNoneReason | null, listsAsked: boolean): boolean {
+  return phase === "NONE" && listsAsked && noneReason !== null && LISTS_ASK_AGAIN.has(noneReason);
+}
+
+/**
  * Intent first: "Show me the paths" may ask the lists at CHECKED (Task 7; also after the lists' own refusal, Task 8), and again
- * after a lists call whose own check could not run (NONE CHECK_UNAVAILABLE, Task 8).
+ * after a lists call that ended with no list for a reason worth asking again (startListsAskAgain).
  */
 function listsAskable(reading: Reading): boolean {
-  return reading.phase === "CHECKED" || (reading.phase === "NONE" && reading.listsAsked && reading.noneReason === "CHECK_UNAVAILABLE");
+  return reading.phase === "CHECKED" || startListsAskAgain(reading.phase, reading.noneReason, reading.listsAsked);
 }
 
 /** The lists post for `listsFor` under the reading's check, with the check's own language choice (Task 7; Task 8 writes again with it). */
@@ -648,6 +661,19 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     if (run.giveUp !== null) clearTimeout(run.giveUp);
     run.giveUp = null;
   }, []);
+
+  /**
+   * Final review A5: a stopped run (its controller aborted by the page's give-up) handed on to a fresh one for the same reading: its
+   * timers go, the check it posted and the AI's combined words come along. Only for a reading with no menu (NONE).
+   */
+  const renewRun = useCallback((old: Run): Run => {
+    stopTimers(old);
+    const run = freshRun();
+    run.checkRequest = old.checkRequest;
+    for (const [members, words] of old.written) run.written.set(members, words);
+    runRef.current = run;
+    return run;
+  }, [stopTimers]);
 
   /** The list is missing: one reason, one line. A missing list never waits for anything more. */
   const endNone = useCallback((run: Run, reason: StartStepNoneReason, line: StartNoneLine): void => {
@@ -1175,9 +1201,12 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
    * `listsFor` (a later change of the box resets nothing); the AIs' dots start from the check's seats.
    */
   const requestLists = useCallback((): void => {
-    const run = runRef.current;
+    const held = runRef.current;
     const current = readingRef.current;
-    if (run === null || current === null || !listsAskable(current) || current.line !== latest.current.questionLine) return;
+    if (held === null || current === null || !listsAskable(current) || current.line !== latest.current.questionLine) return;
+    // Final review A5: the page's own give-up (or its merge wait) stopped this reading's calls; asked again, the reading goes on under
+    // a run of its own with the same check (no menu stood, so nothing else of the stopped run is needed).
+    const run = held.controller.signal.aborted ? renewRun(held) : held;
     if (browserOffline()) {
       endNone(run, "TRANSPORT", "OFFLINE");
       return;
@@ -1186,7 +1215,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     commit(run, (now) => ({ ...now, phase: "READING", listsAsked: true, listsFor, refusal: null, noneReason: null, noneLine: null,
       lists: [], late: [], progress: now.seats === null ? null : { answered: 0, of: now.seats } }));
     postLists(run, false);
-  }, [commit, endNone, postLists]);
+  }, [commit, endNone, postLists, renewRun]);
 
   /**
    * Intent first (Task 8, "Write the paths again for your new answers"): at READY, with the box or the answers changed since the
