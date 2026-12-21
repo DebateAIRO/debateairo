@@ -68,7 +68,7 @@ Ikviens drīkst lasīt publicētas debates. Lasīšanai konts nav vajadzīgs, ta
 
 ## 5. Ko Dialectical Engine dara un kas tas nav
 
-Jūs iesniedzat jautājumu vai apgalvojumu. Dialectical Engine to nosūta vairākiem trešo personu MI modeļiem, kas ap to izveido argumentu grafu: apgalvojumus, pretargumentus, kritiku, atsauces uz pierādījumiem, vērtējumus un spriedumu ar ticamības pakāpi. Varat apstrīdēt atsevišķus apgalvojumus, lūgt kādu punktu izpētīt sīkāk un izlemt, vai rezultātu publicēt.
+Jūs iesniedzat jautājumu vai apgalvojumu. Dialectical Engine to nosūta trešo personu MI modeļiem (parasti vairākiem, no dažādiem uzņēmumiem), kas ap to izveido argumentu grafu: apgalvojumus, pretargumentus, kritiku, atsauces uz pierādījumiem, vērtējumus un spriedumu ar ticamības pakāpi. Varat apstrīdēt atsevišķus apgalvojumus, lūgt kādu punktu izpētīt sīkāk un izlemt, vai rezultātu publicēt.
 
 **Visu debašu saturu ģenerē MI.** Argumentus, kritiku, atsauces uz pierādījumiem, vērtējumus, spriedumus un atbalsta asistenta atbildes ģenerē mašīna. Tie var būt nepareizi, nepilnīgi, novecojuši vai pārliecinoši kļūdaini, un tajos var izpausties modeļu aizspriedumi. Neviena persona tos nepārskata, pirms tie tiek parādīti jums, un neviena persona tos nepārskata, pirms tie tiek publicēti, ja vien mūsu pārbaude neatzīmē debates un jūs nelūdzat mūsu apstiprinājumu (9. sadaļa); neviena vārdā nosaukta persona neuzņemas par tiem redakcionālu atbildību. Ģenerētais saturs produktā, publicētajās lapās un eksportētajos materiālos ir marķēts kā MI ģenerēts.
 

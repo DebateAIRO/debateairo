@@ -68,7 +68,7 @@ Zveřejněnou debatu může číst kdokoli. Čtení nevyžaduje účet, předsta
 
 ## 5. Co Dialectical Engine dělá a čím není
 
-Zadáte otázku nebo tvrzení. Dialectical Engine je odešle několika modelům AI třetích stran, které kolem nich vytvoří graf argumentů: tvrzení, protitvrzení, kritiky, odkazy na důkazy, hodnocení a závěr s intervalem spolehlivosti. Jednotlivá tvrzení můžete zpochybnit, požádat o další prověření určitého bodu a rozhodnout, zda výsledek zveřejníte.
+Zadáte otázku nebo tvrzení. Dialectical Engine je odešle modelům AI třetích stran (obvykle několika, od různých společností), které kolem nich vytvoří graf argumentů: tvrzení, protitvrzení, kritiky, odkazy na důkazy, hodnocení a závěr s intervalem spolehlivosti. Jednotlivá tvrzení můžete zpochybnit, požádat o další prověření určitého bodu a rozhodnout, zda výsledek zveřejníte.
 
 **Vše v debatě vytváří AI.** Argumenty, kritiky, odkazy na důkazy, hodnocení, závěry a odpovědi asistenta podpory jsou generovány strojově. Mohou být nesprávné, neúplné, zastaralé nebo sebejistě mylné a mohou odrážet zkreslení modelů. Před zobrazením je žádný člověk nekontroluje a před zveřejněním je žádný člověk nekontroluje, ledaže naše kontrola debatu označí a vy požádáte o naše schválení (oddíl 9); žádná konkrétní osoba za ně nenese redakční odpovědnost. Vygenerovaný obsah je v produktu, na zveřejněných stránkách a v exportech označen jako vytvořený AI.
 

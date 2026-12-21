@@ -107,7 +107,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     title: "Što Dialectical Engine radi, a što nije",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Šaljete pitanje ili tvrdnju. Dialectical Engine ih prosljeđuje većem broju modela umjetne inteligencije trećih strana, koji oko njih izrađuju graf argumenata: tvrdnje, protutvrdnje, kritike, upućivanja na dokaze, rezultate te presudu s rasponom pouzdanosti. Možete osporiti pojedine tvrdnje, zatražiti dodatno istraživanje neke točke i odlučiti hoćete li objaviti ishod." },
+      { kind: "p", text: "Šaljete pitanje ili tvrdnju. Dialectical Engine ih prosljeđuje modelima umjetne inteligencije trećih strana (obično većem broju njih, iz različitih društava), koji oko njih izrađuju graf argumenata: tvrdnje, protutvrdnje, kritike, upućivanja na dokaze, rezultate te presudu s rasponom pouzdanosti. Možete osporiti pojedine tvrdnje, zatražiti dodatno istraživanje neke točke i odlučiti hoćete li objaviti ishod." },
       { kind: "p", lead: "Sve u raspravi generira umjetna inteligencija.", text: "Sve u raspravi generira umjetna inteligencija. Argumenti, kritike, upućivanja na dokaze, rezultati, presude i odgovori pomoćnika za podršku strojno su generirani. Mogu biti pogrešni, nepotpuni, zastarjeli ili izneseni s neopravdanim uvjerenjem te mogu odražavati pristranosti modela. Nijedna ih osoba ne pregledava prije nego što vam se prikažu, a prije objave ih ne pregledava nijedna osoba, osim ako naša provjera označi raspravu i vi zatražite naše odobrenje (odjeljak 9.); nijedna imenovana osoba ne snosi uredničku odgovornost za njih. Generirani sadržaj u proizvodu, na objavljenim stranicama i u izvezenim datotekama označen je kao sadržaj generiran umjetnom inteligencijom." },
       { kind: "p", lead: "Dialectical Engine nije savjet.", text: "Dialectical Engine nije savjet. Nije pravni, medicinski, financijski, porezni, psihološki, sigurnosni ni drugi stručni savjet, a presuda nije utvrđenje činjenice. Nemojte raspravu upotrebljavati kao osnovu za odluku važnu za vaše zdravlje, sigurnost, novac, pravni položaj ili dobrobit drugih osoba bez provjere primarnih izvora i, prema potrebi, savjetovanja s kvalificiranim stručnjakom. Visok raspon pouzdanosti znači da su modeli na temelju materijala koji su vidjeli ocijenili tumačenje dobro utvrđenim; to nije jamstvo njegove istinitosti." },
       { kind: "p", lead: "Na što se obvezujemo.", text: "Na što se obvezujemo. Uslugu ćemo pružati uz razumnu pažnju i stručnost te u skladu s opisom koji objavljujemo. Kada vam zakon daje jamstvo da je usluga u skladu sa svojim opisom i prikladna za uobičajenu svrhu, to se jamstvo primjenjuje i ništa ga u ovim Uvjetima ne ukida. Ne jamčimo točnost bilo kojeg pojedinačnog izlaznog sadržaja: to je svojstvo generiranog sadržaja, a ne pitanje funkcionira li usluga." },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "e3773af54bd33eb8c9345ce4b83ca839dd3cc0f42d54753c505ae0de3325efe7",
+  sha256: "a61a344f40fa85b648bae8a119fe888c9ca4c0184597353cff74ba6d74523578",
   eyebrow: "UVJETI KORIŠTENJA · v1.0 · NA SNAZI OD 16. PROSINCA 2026.",
   title: "Na što pristajete",
   lede: "Ugovor između vas i društva DMS Merchandise Shop S.R.L., jednostavnim jezikom. Devetnaest odjeljaka i Prilog A — pomaknite se do kraja.",

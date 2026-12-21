@@ -107,7 +107,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     title: "Mida Dialectical Engine teeb ja mida see ei ole",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Esitate küsimuse või väite. Dialectical Engine saadab selle mitmele kolmanda isiku tehisintellektimudelile, mis koostavad selle ümber argumendigraafi: väited, vastuväited, kriitika, tõendiviited, hinded ning otsuse koos kindlusastmega. Saate üksikuid väiteid vaidlustada, paluda mõnd punkti põhjalikumalt uurida ja otsustada, kas tulemus avaldada." },
+      { kind: "p", text: "Esitate küsimuse või väite. Dialectical Engine saadab selle kolmanda isiku tehisintellektimudelitele (tavaliselt mitmele, eri ettevõtetelt), mis koostavad selle ümber argumendigraafi: väited, vastuväited, kriitika, tõendiviited, hinded ning otsuse koos kindlusastmega. Saate üksikuid väiteid vaidlustada, paluda mõnd punkti põhjalikumalt uurida ja otsustada, kas tulemus avaldada." },
       { kind: "p", lead: "Kõik väitluses sisalduv on tehisintellekti loodud.", text: "Kõik väitluses sisalduv on tehisintellekti loodud. Argumendid, kriitika, tõendiviited, hinded, otsused ja kasutajatoe assistendi vastused on masinloodud. Need võivad olla valed, puudulikud, aegunud või veendunult ekslikud ning võivad kajastada mudelite kallutatust. Ükski inimene ei vaata neid enne teile näitamist üle ega vaata neid enne avaldamist üle, välja arvatud juhul, kui meie kontroll märgistab väitluse ja te palute meie heakskiitu (jaotis 9); ükski nimetatud isik ei kanna nende eest toimetusvastutust. Loodud sisu märgistatakse tootes, avaldatud lehtedel ja eksporditud failides tehisintellekti loodud sisuna." },
       { kind: "p", lead: "Dialectical Engine ei anna nõu.", text: "Dialectical Engine ei anna nõu. See ei ole õigus-, meditsiini-, finants-, maksu-, psühholoogia-, ohutus- ega muu kutsealane nõuanne ning otsus ei ole faktilise asjaolu tuvastamine. Ärge kasutage väitlust oma tervise, ohutuse, raha, õigusliku seisundi või teiste heaolu seisukohast olulise otsuse alusena, kontrollimata algallikaid ja vajaduse korral kvalifitseeritud spetsialistiga konsulteerimata. Kõrge kindlusaste tähendab, et mudelid pidasid nähtud materjali põhjal tõlgendust kindlaks; see ei taga selle tõesust." },
       { kind: "p", lead: "Milleks me kohustume.", text: "Milleks me kohustume. Pakume teenust mõistliku hoolsuse ja oskusega ning kooskõlas meie avaldatud kirjeldusega. Kui seadus annab teile garantii, et teenus vastab kirjeldusele ja sobib oma tavapäraseks otstarbeks, kohaldatakse seda garantiid ning miski neis Tingimustes ei kõrvalda seda. Me ei luba aga ühegi konkreetse väljundi täpsust: see on loodud sisu omadus, mitte teenuse toimimise omadus." },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "f92b4db7e5b977d2077026937f06f63c71a910b091846eb62d98e7ab7dd5db84",
+  sha256: "1929404e7cbeb73eab9460bbc0e56249cfa5403bc86b5e887f34b3a79c07beb7",
   eyebrow: "TEENUSETINGIMUSED · v1.0 · KEHTIB ALATES 16. DETSEMBRIST 2026",
   title: "Millega te nõustute",
   lede: "Teie ja DMS Merchandise Shop S.R.L.-i vaheline leping lihtsas keeles. Üheksateist jaotist ja lisa A — kerige lõpuni.",
