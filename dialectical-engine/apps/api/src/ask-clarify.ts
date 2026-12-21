@@ -53,11 +53,17 @@ export const ASK_CLARIFY_MODEL_SETTINGS: QuestionLanguageFastCheck = Object.free
   model: "claude-haiku-5-5",
   effort: "low",
   timeoutMs: ASK_CLARIFY_DEADLINE_MS,
-  // Four questions with four answers at the contract's lengths, in a script of long tokens, with low thinking's room. Intent first
-  // (plan 2026-12-21, Task 3): and version 5's outcome question, whose answers each carry a brief of one sentence.
-  maxOutputTokens: 2_800,
+  // Four questions with four answers at the contract's lengths, in a script of long tokens, with low thinking's room.
+  maxOutputTokens: 2_000,
   priceMicrosUsdPerMillionTokens: Object.freeze({ input: 0, output: 0 })
 });
+
+/**
+ * Intent first (plan 2026-12-21, Task 3, fix round 1): what a call asked with version 5 is sent with: the same, with room for the outcome
+ * question, whose answers each carry a brief of one sentence. Only version 5 has it, so a call asked with an older version sends, and
+ * at most is charged for, what it did before.
+ */
+export const ASK_CLARIFY_V5_MODEL_SETTINGS: QuestionLanguageFastCheck = Object.freeze({ ...ASK_CLARIFY_MODEL_SETTINGS, maxOutputTokens: 2_800 });
 
 /** The ledger's code for the call: names no person. 0144's writer refuses any other shape. */
 export const ASK_CLARIFY_SPEND_REF = "ask-clarify:anthropic:claude-haiku-5-5" as const;
@@ -70,8 +76,11 @@ export const ASK_CLARIFY_ROUTE_POLICY: QuestionLanguagePolicy = Object.freeze({
   kind: "QUESTION_LANGUAGE_POLICY", version: 1, fastCheck: ASK_CLARIFY_MODEL_SETTINGS, instruction: "Not read: the route takes the model settings only."
 });
 
-/** A transport that reports one call's cost in tokens to `onUsage`. */
-export type AskClarifyTransportFor = (onUsage: (usage: FastCheckUsage) => Promise<void>) => FastCheckTransport;
+/**
+ * A transport that reports one call's cost in tokens to `onUsage`. `settings`: what the call is sent with, after the version it is asked
+ * with (ASK_CLARIFY_MODEL_SETTINGS when left out).
+ */
+export type AskClarifyTransportFor = (onUsage: (usage: FastCheckUsage) => Promise<void>, settings?: QuestionLanguageFastCheck) => FastCheckTransport;
 
 /**
  * The transports of a route. Local mode has no paid AI (NONE, reason LOCAL_MODE), so its page shows no questions, as the language check makes no call
@@ -81,10 +90,10 @@ export type AskClarifyTransportFor = (onUsage: (usage: FastCheckUsage) => Promis
 export function askClarifyTransportFor(route: QuestionLanguagePaidRoute): AskClarifyTransportFor | null {
   switch (route.kind) {
     case "NONE": return null;
-    case "PREVIEW": return (onUsage) => anthropicFastCheckTransport({ fetch: route.fetch, url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined,
-      settings: ASK_CLARIFY_MODEL_SETTINGS, onUsage: async (usage) => { if (!usage.projected) await onUsage(usage); } });
-    case "HOSTED": return (onUsage) => anthropicFastCheckTransport({ fetch, url: `${ANTHROPIC_MESSAGES_BASE_URL}${ANTHROPIC_MESSAGES_PATH}`,
-      credential: route.credential, settings: ASK_CLARIFY_MODEL_SETTINGS, onUsage, beforeSend: route.beforeSend });
+    case "PREVIEW": return (onUsage, settings = ASK_CLARIFY_MODEL_SETTINGS) => anthropicFastCheckTransport({ fetch: route.fetch,
+      url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings, onUsage: async (usage) => { if (!usage.projected) await onUsage(usage); } });
+    case "HOSTED": return (onUsage, settings = ASK_CLARIFY_MODEL_SETTINGS) => anthropicFastCheckTransport({ fetch,
+      url: `${ANTHROPIC_MESSAGES_BASE_URL}${ANTHROPIC_MESSAGES_PATH}`, credential: route.credential, settings, onUsage, beforeSend: route.beforeSend });
     default: return exhaustive(route);
   }
 }
@@ -375,8 +384,8 @@ async function readWithRecovery(questionLine: string, earlier: AskClarifyEarlier
   return second?.purpose !== null && second !== null ? second : second !== null && second.questions.length >= (first?.questions.length ?? 0) ? second : first;
 }
 
-/** The version a read is asked with: its sealed contract (null: version 1's packet) and how its reply is read. */
-type Asking = Readonly<{ later: PromptContract | null; version: AskClarifyVersion }>;
+/** The version a read is asked with: its sealed contract (null: version 1's packet), how its reply is read, and what the call is sent with. */
+type Asking = Readonly<{ later: PromptContract | null; version: AskClarifyVersion; settings: QuestionLanguageFastCheck }>;
 
 export function createAskClarify(deps: Readonly<{
   /** The register's abuseLimits row: enough for a person who edits their question, little for a page reloaded in a loop. */
@@ -407,10 +416,11 @@ export function createAskClarify(deps: Readonly<{
     ?? sealed.find((contract) => contract.contractId === ASK_CLARIFY_V3_CONTRACT_ID)
     ?? sealed.find((contract) => contract.contractId === ASK_CLARIFY_V2_CONTRACT_ID) ?? null;
   const today: Asking = Object.freeze({ later: latest, version: latest === null ? "v1"
-    : latest.contractId === ASK_CLARIFY_V3_CONTRACT_ID || latest.contractId === ASK_CLARIFY_V4_CONTRACT_ID ? "v3" : "v2" });
+    : latest.contractId === ASK_CLARIFY_V3_CONTRACT_ID || latest.contractId === ASK_CLARIFY_V4_CONTRACT_ID ? "v3" : "v2",
+  settings: ASK_CLARIFY_MODEL_SETTINGS });
   // Intent first (Task 3): version 5 (version 4's words and the outcome question), only for a page that asks for the outcome question.
   const fifth = sealed.find((contract) => contract.contractId === ASK_CLARIFY_V5_CONTRACT_ID);
-  const withOutcome: Asking = fifth === undefined ? today : Object.freeze({ later: fifth, version: "v5" });
+  const withOutcome: Asking = fifth === undefined ? today : Object.freeze({ later: fifth, version: "v5", settings: ASK_CLARIFY_V5_MODEL_SETTINGS });
   const cacheKey = randomBytes(32);
   const cache = new Map<string, Readonly<{ at: number; answer: AskClarifyResponse }>>();
   /**
@@ -483,7 +493,7 @@ export function createAskClarify(deps: Readonly<{
         }
         throw failure;
       }
-      return transportFor((usage) => charge(spendId, ownerRef, funding, usage))(input);
+      return transportFor((usage) => charge(spendId, ownerRef, funding, usage), asking.settings)(input);
     };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deadlineMs);
