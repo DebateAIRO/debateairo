@@ -26,10 +26,11 @@ export type JudgesVerdictTrigger = typeof ENGINE_VERDICT_TRIGGERS[number];
 /**
  * V4 start step, Task 44 (spec 2026-11-03 §4.3 "After Start", the main answer): a debate with chosen paths has no judge
  * picking a winner; its label comes from the main answer's trust word (`verdictDerivationOfPaths`), one trigger per word
- * and one for no word.
+ * and one for no word, and one more for a one-company debate whose word would have made it "Clear answer".
  */
 export const PATHS_VERDICT_TRIGGERS = Object.freeze([
-  "PATHS_MAIN_SURE", "PATHS_MAIN_SURE_FOR_CASE", "PATHS_MAIN_STILL_ARGUED", "PATHS_MAIN_DIDNT_HOLD", "PATHS_MAIN_UNSETTLED"
+  "PATHS_MAIN_SURE", "PATHS_MAIN_SURE_FOR_CASE", "PATHS_MAIN_STILL_ARGUED", "PATHS_MAIN_DIDNT_HOLD", "PATHS_MAIN_UNSETTLED",
+  "PATHS_ONE_COMPANY"
 ] as const);
 export type PathsVerdictTrigger = typeof PATHS_VERDICT_TRIGGERS[number];
 /** Every rung-5 trigger engine 2 records: the judges' six and, on a path run, the five path triggers. */
@@ -276,8 +277,11 @@ export function verdictDerivationOfJudges(verdict: JudgesVerdict): VerdictLabelD
  * sure for the case: "Clear answer" (SUPPORTED); still argued: "Close call" (CONTESTED); didn't hold: UNSUPPORTED; no
  * word could be set: "Close call" (PATHS_MAIN_UNSETTLED). Never SPLIT: no judge counted anything. Rung 5 like the
  * judges' record, with no basis absence and no mark. No new served-root rule (0121 untouched).
+ * `oneCompany`: only AIs from one company took part, so no AI from another company checked the answer: a word that would
+ * give "Clear answer" gives "Close call" instead (PATHS_ONE_COMPANY). Every other word keeps its own label and trigger.
+ * Absent or false: the rule as always.
  */
-export function verdictDerivationOfPaths(mainTrust: TrustWord | null): VerdictLabelDerivation {
+export function verdictDerivationOfPaths(mainTrust: TrustWord | null, oneCompany = false): VerdictLabelDerivation {
   const derived = (label: VerdictLabelDerivation["label"], trigger: PathsVerdictTrigger): VerdictLabelDerivation => Object.freeze({
     label,
     rung: 5,
@@ -286,6 +290,7 @@ export function verdictDerivationOfPaths(mainTrust: TrustWord | null): VerdictLa
     marks: Object.freeze([])
   });
   if (mainTrust === null) return derived("CONTESTED", "PATHS_MAIN_UNSETTLED");
+  if (oneCompany === true && (mainTrust === "SURE" || mainTrust === "SURE_FOR_CASE")) return derived("CONTESTED", "PATHS_ONE_COMPANY");
   switch (mainTrust) {
     case "SURE": return derived("SUPPORTED", "PATHS_MAIN_SURE");
     case "SURE_FOR_CASE": return derived("SUPPORTED", "PATHS_MAIN_SURE_FOR_CASE");
