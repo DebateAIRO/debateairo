@@ -290,6 +290,19 @@ describe('publish kit v3: the optional debateShapePolicy row and the sealed map 
   const shapeRow = (rows: readonly Row[]) => rows.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY);
   const edit = (rows: Row[], key: string, change: (value: any) => any) => rows.map(row => row.rowKey === key ? { ...row, valueJsonText: canonical(change(JSON.parse(row.valueJsonText))) } : row);
 
+  // Final review E2 (release guide round): kit v3 publishes the owner's off switch and own tester counts as kit v2 does, given or carried.
+  it('the owner\'s results: false and own tester counts survive a publish, given or carried', async () => {
+    const owned = { free: 0, plus: 1, pro: 1, max: 2, premium: 3 };
+    for (const chosen of [{ ...policy, results: false }, { ...policy, results: false, resultTesters: owned }, { ...policy, resultTesters: owned }]) {
+      const given = await v3(chosen);
+      expect(JSON.parse(shapeRow(given)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify(chosen)));
+      const f = await fixture();
+      const published = compose(given, f.v12);
+      const carried = compose(await v3(), [...published.rows] as Row[], '13');
+      expect(JSON.parse(shapeRow(carried.rows as readonly Row[])!.valueJsonText)).toEqual(JSON.parse(JSON.stringify(chosen)));
+      expect(carried.delta).toEqual([]);
+    }
+  });
   it('passes the policy through to kit v2: the same row as v2 builds; off = the start values disabled; null or nothing = no row', async () => {
     const given = await v3(policy);
     expect(shapeRow(given)).toEqual(shapeRow(await v2(policy)));

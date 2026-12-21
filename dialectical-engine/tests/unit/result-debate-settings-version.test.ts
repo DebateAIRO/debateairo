@@ -143,6 +143,28 @@ describe("final review B-I1: a result debate only under a settings version that 
     expect(await runnerOf(stored.basis, THING)).toBe(false);
   });
 
+  // Final review E2 (release guide round): the owner's off switch. Under it a thing asked is admitted, priced, started and run as today,
+  // byte for byte as under a version before this release, whatever testers the row names; a publish keeps the switch.
+  it("results: false is off for every reader: today's start, receipt, price and runner; a publish keeps it", async () => {
+    const OFF: DebateShapePolicy = { ...NEW_VERSION, results: false };
+    expect(policyBuildsResults(OFF)).toBe(false);
+    expect(askBuildsResult({ policy: OFF, dig: false, pathsSource: "MENU", lines: THING })).toBe(false);
+    expect(parseDebateShapePolicy(JSON.parse(JSON.stringify(OFF)))).toEqual(OFF);
+    expect(() => parseDebateShapePolicy({ ...JSON.parse(JSON.stringify(NEW_VERSION)), results: true })).toThrow("DEBATE_SHAPE_POLICY_INVALID:results");
+    const off = await admitted(OFF, THING);
+    const old = await admitted(OLD_VERSION, THING);
+    expect(off.start.shape).toEqual(old.start.shape);
+    expect(JSON.stringify(off.basis)).toBe(JSON.stringify(old.basis));
+    expect(await runnerOf(off.basis, THING)).toBe(false);
+    expect(resolveDebateShapeV2(OFF, "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 3,
+      pathsSource: "MENU", result: true }, 3)).not.toHaveProperty("resultTesters");
+    // A publish never overwrites it: given, or carried from the base.
+    expect(withResultPolicy(OFF)).toBe(OFF);
+    const offOnly: DebateShapePolicy = { ...OLD_VERSION, results: false };
+    expect(withResultPolicy(offOnly)).toBe(offOnly);
+    expect(sourceRowsWithResultPolicy([], [{ ...debateShapePolicyRow(offOnly, "the owner's setting") }])).toEqual([]);
+  });
+
   it("the price shown before Start follows the version: the result's calls only under this release's", () => {
     const settingsClass = { planTier: "premium", depth: 1, shape: { plan: "pro", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
       paths: 3 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
@@ -153,6 +175,8 @@ describe("final review B-I1: a result debate only under a settings version that 
       .map((call) => call.kind).filter((kind) => kind.startsWith("RESULT"));
     expect(kinds(OLD_VERSION)).toEqual([]);
     expect(kinds(NEW_VERSION)).toContain("RESULT:BUILD");
+    // Final review E2: the owner's off switch prices as a version before this release.
+    expect(kinds({ ...NEW_VERSION, results: false })).toEqual([]);
   });
 
   it("a readmission follows the version it is planned with, as the ask does", async () => {

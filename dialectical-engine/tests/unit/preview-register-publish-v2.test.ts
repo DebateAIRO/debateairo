@@ -513,6 +513,22 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
     expect(compose(f.source, [...off.rows] as Row[], '10').delta).toEqual([]);
     expect(JSON.parse(off.rows.find(entry => entry.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText).resultTesters).toBeUndefined();
   });
+  // Final review E2 (release guide round): the owner's off switch for results and the owner's own tester counts are never overwritten,
+  // given or carried; taking the switch out (a row given without it) switches results on again.
+  it('the owner\'s results: false and own tester counts survive a publish, given or carried', async () => {
+    const f = await fixture();
+    const shapeOf = (rows: readonly Row[]) => JSON.parse(rows.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText);
+    const owned = { free: 0, plus: 1, pro: 1, max: 2, premium: 3 };
+    for (const chosen of [{ ...policy, results: false }, { ...policy, results: false, resultTesters: owned }, { ...policy, resultTesters: owned }]) {
+      const given = await build(chosen);
+      expect(shapeOf(given)).toEqual(JSON.parse(JSON.stringify(chosen)));
+      const published = compose(given, f.v9);
+      const carried = compose(f.source, [...published.rows] as Row[], '10');
+      expect(carried.delta).toEqual([]);
+      expect(shapeOf(carried.rows)).toEqual(JSON.parse(JSON.stringify(chosen)));
+    }
+    expect(shapeOf(await build(policy))).toEqual(JSON.parse(JSON.stringify({ ...policy, resultTesters: RESULT_TESTERS_START })));
+  });
   it('"off" publishes the start values disabled, as one changed row; a policy object switches it back on (P2b Task 6)', async () => {
     const off = await build('off');
     expect(JSON.parse(off.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText))

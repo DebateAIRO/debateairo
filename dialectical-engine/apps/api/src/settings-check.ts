@@ -332,7 +332,10 @@ export function admissionSettingsCheckSteps(input: Readonly<{
       run: async () => {
         if (loaded === undefined) return [];
         const facts = loaded as Partial<AdmissionVersionSettings>;
-        if (!policyBuildsResults(debateShapeInForce(facts.debateShapePolicy ?? null))) input.onWarning?.(RESULTS_OFF_UNDER_THIS_VERSION);
+        // Final review E2: a version whose results the owner switched off (`results: false`) says so with its own note.
+        const inForce = debateShapeInForce(facts.debateShapePolicy ?? null);
+        if (inForce?.results === false) input.onWarning?.(RESULTS_OFF_BY_OWNER_SETTING);
+        else if (!policyBuildsResults(inForce)) input.onWarning?.(RESULTS_OFF_UNDER_THIS_VERSION);
         return [];
       }
     }
@@ -465,6 +468,8 @@ export const START_STEP_UNREACHABLE = "START_STEP_UNREACHABLE" as const;
  * the thing a person asked for (its debate shape row has no `resultTesters`, which every version this code publishes carries).
  */
 export const RESULTS_OFF_UNDER_THIS_VERSION = "RESULTS_OFF_UNDER_THIS_VERSION" as const;
+/** Final review E2: the note that results are off under the checked version by the owner's own setting (`results: false`). */
+export const RESULTS_OFF_BY_OWNER_SETTING = "RESULTS_OFF_BY_OWNER_SETTING" as const;
 
 /**
  * For every plan whose switch is on (`debateShapeStartStepOf`), the first reason Task 34's v2 rule would be off:

@@ -596,13 +596,16 @@ describe('the gate-code fingerprint and the live check for a switch (addition D2
       'GATE_POT_BELOW_ONE_DEBATE:anthropic:plus:question:d2:p7:web', 'GATE_POT_SPENT_TODAY:deepinfra', 'GATE_POT_UNREPORTED:anthropic',
       'GATE_POT_UNANSWERED:perplexity', 'START_STEP_UNREACHABLE:plus:SCORECARD',
       // The older grading is retired: a version without the engine row in force fails both halves' loaders.
-      'ENGINE_ROW_REQUIRED']) {
+      'ENGINE_ROW_REQUIRED',
+      // Final review B-I1 and E2/E3: the two result notes, each with its own plain hint, never the refusal's.
+      'RESULTS_OFF_UNDER_THIS_VERSION', 'RESULTS_OFF_BY_OWNER_SETTING']) {
       const hint = hintFor(code);
       expect(hint, code).not.toBe(CHECK_HINTS.DEFAULT);
       expect(hint, code).toMatch(/^[a-z][^\n]*[a-z)]$/u);
       // No figure in any hint (a pot or a price never reaches the operator's text).
       expect(hint, code).not.toMatch(/\$|\d[.,]\d/u);
     }
+    expect([CHECK_HINTS.RESULTS_OFF_UNDER_THIS_VERSION, CHECK_HINTS.RESULTS_OFF_BY_OWNER_SETTING].every((hint) => hint.startsWith('a note, not a failure: '))).toBe(true);
     expect([CHECK_HINTS.GATE_POT_BELOW_ONE_DEBATE, CHECK_HINTS.GATE_POT_SPENT_TODAY, CHECK_HINTS.GATE_POT_UNREPORTED, CHECK_HINTS.GATE_POT_UNANSWERED,
       CHECK_HINTS.START_STEP_UNREACHABLE]).toEqual([
       'one debate at this choice does not fit that spending gate\'s daily pot: raise that pot, or narrow How wide for that plan (the owner decides)',

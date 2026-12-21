@@ -72,6 +72,13 @@ export type DebateShapePolicy = Readonly<{
    * bytes; a row without it reads RESULT_TESTERS_START (`resultTestersOf`).
    */
   readonly resultTesters?: Readonly<Record<DebateShapePlanKey, number>>;
+  /**
+   * Final review E2 (release guide round): THE OWNER'S OFF SWITCH FOR RESULTS. `false` = no debate under this version builds a result
+   * (`policyBuildsResults`), whatever `resultTesters` says, which is kept for when the switch is taken out again. Only `false` is
+   * written (absent = the result policy decides, as before), and a publish never overwrites it (`withResultPolicy`), as `enabled`
+   * is the off switch of the whole shape.
+   */
+  readonly results?: false;
 }>;
 
 /** Intent first, part 3a, Task 7: the testers of a result per plan when the row names none (Free has none). */
@@ -89,7 +96,7 @@ export function resultTestersOf(policy: DebateShapePolicy, plan: DebateShapePlan
  * upload, or a run admitted under an older version, never meets a result debate).
  */
 export function policyBuildsResults(policy: DebateShapePolicy | null | undefined): boolean {
-  return policy?.resultTesters !== undefined;
+  return policy?.resultTesters !== undefined && policy.results !== false;
 }
 
 /**
@@ -97,10 +104,12 @@ export function policyBuildsResults(policy: DebateShapePolicy | null | undefined
  * supplies it (`policyBuildsResults`: a stored row without `resultTesters` builds no result), but every settings version this code
  * publishes carries it: a row in force that names no testers gains the start values (RESULT_TESTERS_START, plan decision 3), so a
  * version made after the upload builds results without a hand-written member. A row that names its own testers, and a row switched
- * off (`enabled: false`, no shape in force, so no result debate either way), are returned as they are.
+ * off (`enabled: false`, no shape in force, so no result debate either way), are returned as they are, and so is a row whose
+ * results the owner switched off (`results: false`, final review E2).
  */
 export function withResultPolicy(policy: DebateShapePolicy): DebateShapePolicy {
-  if (policyBuildsResults(policy) || debateShapeInForce(policy) === null) return policy;
+  // Final review E2: the owner's `results: false` is kept as it is, its testers (or none) too.
+  if (policy.results === false || policyBuildsResults(policy) || debateShapeInForce(policy) === null) return policy;
   return Object.freeze({ ...policy, resultTesters: RESULT_TESTERS_START });
 }
 
@@ -201,7 +210,9 @@ const policySchema = z.object({
   // V4 start step, Task 11: optional with NO default, as `enabled`.
   startStep: startStepSchema.optional(),
   // Intent first, part 3a, Task 7: optional with NO default, as `enabled`; each plan named, 0..3 testers.
-  resultTesters: z.object({ free: whole(0, 3), plus: whole(0, 3), pro: whole(0, 3), max: whole(0, 3), premium: whole(0, 3) }).strict().optional()
+  resultTesters: z.object({ free: whole(0, 3), plus: whole(0, 3), pro: whole(0, 3), max: whole(0, 3), premium: whole(0, 3) }).strict().optional(),
+  // Final review E2: the owner's off switch for results; optional with NO default, as `enabled`, and only ever `false`.
+  results: z.literal(false).optional()
 }).strict().superRefine((policy, ctx) => {
   const { short, standard, detailed } = policy.answerLength;
   if (!(short.words < standard.words && standard.words < detailed.words)) {

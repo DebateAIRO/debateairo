@@ -49,6 +49,7 @@ import {
 } from "../../apps/runner/src/settings-check.js";
 import {
   ADMISSION_CHECK_READERS,
+  RESULTS_OFF_BY_OWNER_SETTING,
   RESULTS_OFF_UNDER_THIS_VERSION,
   SETTINGS_WARNING_LINE,
   START_STEP_UNREACHABLE,
@@ -668,6 +669,19 @@ describe("V4 start step, Task 42: a start step that would never run, and the pot
       const readers = environment === previewEnv ? onPreview(loadedWith()).readers : apiReaders({ loadVersion: async () => loadedWith() }).readers;
       await checkAdmissionSettingsVersion({ pool: POOL, environment, version: VERSION, readers, onWarning: (code) => { notes.push(code); } });
       expect(notes).toEqual([]);
+    }
+  });
+
+  // Final review E2: a version whose results the owner switched off says so with its own note, on every site, never a report code.
+  it("a version whose results the owner switched off: the note RESULTS_OFF_BY_OWNER_SETTING, never a report code", async () => {
+    expect(RESULTS_OFF_BY_OWNER_SETTING).toBe("RESULTS_OFF_BY_OWNER_SETTING");
+    for (const environment of [previewEnv, apiEnvironment()]) {
+      const notes: string[] = [];
+      const loaded = loadedWith({ debateShapePolicy: { ...ON, results: false } });
+      const readers = environment === previewEnv ? onPreview(loaded).readers : apiReaders({ loadVersion: async () => loaded }).readers;
+      expect(await checkAdmissionSettingsVersion({ pool: POOL, environment, version: VERSION, readers, onWarning: (code) => { notes.push(code); } }))
+        .toMatchObject({ verdict: "PASS", codes: [] });
+      expect(notes).toEqual([RESULTS_OFF_BY_OWNER_SETTING]);
     }
   });
 

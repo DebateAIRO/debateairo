@@ -3725,7 +3725,7 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
   });
 
   it('reads the row from the proposal, else the active version\'s; on with the code\'s own values, off without a shape in force, else a stop', () => {
-    const run = (proposalRow: unknown, activeRow: unknown) => {
+    const run = (proposalRow: unknown, activeRow: unknown, database = true) => {
       const dir = mkdtempSync(join(tmpdir(), 'guide-resultpolicy-'));
       try {
         for (const folder of ['S', 'art', 'capi']) mkdirSync(join(dir, folder));
@@ -3736,7 +3736,7 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
           ...(proposalRow === null ? [] : [{ rowKey: 'debateShapePolicy', oldValueJsonText: JSON.stringify(BASE), newValueJsonText: JSON.stringify(proposalRow) }])] }));
         const body = lines.slice(2).map(line => line.replaceAll(NODE, process.execPath));
         const out = spawnSync('bash', ['-c', ['set -euo pipefail', `S='${dir}/S'; ART='${dir}/art'; CAPI='${dir}/capi'`,
-          `psqlq() { cat '${dir}/active-row.json'; }`, ...body].join('\n')], { encoding: 'utf8' });
+          database ? `psqlq() { cat '${dir}/active-row.json'; }` : 'psqlq() { return 2; }', ...body].join('\n')], { encoding: 'utf8' });
         return out.stdout.trim().split('\n');
       } finally { rmSync(dir, { recursive: true, force: true }); }
     };
@@ -3746,9 +3746,21 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
     expect(run(null, withResults).at(-2)).toMatch(/^results: on under the upload's version from the switch \(SB13 or DR6; .*from the version 23, carried\)$/);
     expect(run(null, null).at(-2)).toMatch(/^results: off under the upload's version \(no debate shape in force/);
     expect(run(null, { ...BASE, enabled: false }).at(-1)).toBe('RESULTPOLICY_DONE');
-    expect(run(BASE, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: the upload's debate shape row \(from the proposal\) does not carry this release's result policy/);
+    expect(run(BASE, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: the upload's debate shape row \(from the proposal\) carries no result policy, and no owner's setting switches results off/);
     expect(run(null, BASE).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: /);
-    expect(run({ ...BASE, resultTesters: { ...shape.RESULT_TESTERS_START, plus: 3 } }, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: /);
+    // Release guide round (E2, E3): the owner's own counts are printed and pass; the owner's off switch passes as off; a count out of
+    // range is a stop; a database that does not answer is a NOT_DONE line, never a bare exit.
+    const owned = run({ ...BASE, resultTesters: { ...shape.RESULT_TESTERS_START, plus: 3 } }, null);
+    expect(owned.at(-1)).toBe('RESULTPOLICY_DONE');
+    expect(owned.at(-2)).toMatch(/testers per plan Free 0, Plus 3, Pro 3, Max 3, Premium 3, the owner's own counts; from the proposal\)$/);
+    expect(run(withResults, null).at(-2)).toContain("Free 0, Plus 2, Pro 3, Max 3, Premium 3, this release's start values;");
+    for (const off of [run({ ...BASE, results: false }, null), run(null, { ...withResults, results: false })]) {
+      expect(off.at(-2)).toMatch(/^results: off by the owner's setting under the upload's version/);
+      expect(off.at(-1)).toBe('RESULTPOLICY_DONE');
+    }
+    expect(run({ ...BASE, resultTesters: { ...shape.RESULT_TESTERS_START, plus: 4 } }, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: .*one count per plan from 0 to 3/);
+    const down = run(null, withResults, false);
+    expect(down.at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: the active version 23's debate shape row could not be read \(the database did not answer\)/);
   }, 120_000);
 });
 
