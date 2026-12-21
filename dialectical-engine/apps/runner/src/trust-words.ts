@@ -51,10 +51,26 @@ export function trustWordsFrom(facts: readonly PointTrustFacts[], labels: Readon
  * whose receipt says one company never has "Sure" (the run's own record is read for it). Unread points have no word (the caller lets a
  * failed read cost the words, never the report). Never in a writer's material: a word can change with time.
  */
-export async function trustWordsOf(pool: Pool, runId: string, free: boolean, pointIds: readonly string[]): Promise<ReadonlyMap<string, TrustWord>> {
+export async function trustWordsOf(pool: Pool, runId: string, free: boolean, pointIds: readonly string[],
+  reads: TrustWordReads = postgresTrustWordReads(pool)): Promise<ReadonlyMap<string, TrustWord>> {
   if (pointIds.length === 0) return new Map();
-  const facts = await readPointTrustFacts(pool, runId, pointIds);
-  const quotes = await new PostgresPassageRetentionRepository(pool).readShownQuotes(runId);
-  const labels = new Set((quotes ?? []).map((quote) => quote.label));
-  return trustWordsFrom(facts, labels, free, await readRunOneCompany(pool, runId));
+  const facts = await reads.facts(runId, pointIds);
+  const labels = new Set(await reads.quoteLabels(runId));
+  return trustWordsFrom(facts, labels, free, await reads.oneCompany(runId));
+}
+
+/** What the report's words are read from: the points' facts, the run's kept quotes' codes, and whether its receipt says one company. */
+export type TrustWordReads = Readonly<{
+  facts: (runId: string, pointIds: readonly string[]) => Promise<readonly PointTrustFacts[]>;
+  quoteLabels: (runId: string) => Promise<readonly string[]>;
+  oneCompany: (runId: string) => Promise<boolean>;
+}>;
+
+/** The reads on the runner's pool. */
+export function postgresTrustWordReads(pool: Pool): TrustWordReads {
+  return Object.freeze({
+    facts: (runId: string, pointIds: readonly string[]) => readPointTrustFacts(pool, runId, pointIds),
+    quoteLabels: async (runId: string) => ((await new PostgresPassageRetentionRepository(pool).readShownQuotes(runId)) ?? []).map((quote) => quote.label),
+    oneCompany: (runId: string) => readRunOneCompany(pool, runId)
+  });
 }

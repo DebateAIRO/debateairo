@@ -96,13 +96,30 @@ export async function readCheckedSourcesOfRun(pool: Pool, runId: string): Promis
  * point is fresh. A Free dig never has one. A path with none is absent.
  */
 export async function readPublicDigChecked(pool: Pool, digRunId: string, free: boolean,
-  paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[]): Promise<ReadonlyMap<string, readonly PublicDigCheckedPoint[]>> {
+  paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[],
+  reads: PublicDigCheckedReads = postgresPublicDigCheckedReads(pool)): Promise<ReadonlyMap<string, readonly PublicDigCheckedPoint[]>> {
   const ids = paths.flatMap((path) => path.points.map((point) => point.id));
   if (ids.length === 0) return new Map();
-  const facts = await readPointTrustFacts(pool, digRunId, ids);
-  const served = await readCheckedSourcesOfRun(pool, digRunId);
+  const facts = await reads.facts(digRunId, ids);
+  const served = await reads.served(digRunId);
   // A dig run on the AIs of one company (its own receipt) has no "Sure" point, so nothing is marked checked.
-  return publicDigCheckedOf(paths, facts, served, free, await readRunOneCompany(pool, digRunId));
+  return publicDigCheckedOf(paths, facts, served, free, await reads.oneCompany(digRunId));
+}
+
+/** What a public dig's checked marks are read from: its points' facts, its served sources, and whether its receipt says one company. */
+export type PublicDigCheckedReads = Readonly<{
+  facts: (runId: string, pointIds: readonly string[]) => Promise<readonly PointTrustFacts[]>;
+  served: (runId: string) => Promise<ReadonlyMap<string, WebSource>>;
+  oneCompany: (runId: string) => Promise<boolean>;
+}>;
+
+/** The reads on the runner's pool. */
+export function postgresPublicDigCheckedReads(pool: Pool): PublicDigCheckedReads {
+  return Object.freeze({
+    facts: (runId: string, pointIds: readonly string[]) => readPointTrustFacts(pool, runId, pointIds),
+    served: (runId: string) => readCheckedSourcesOfRun(pool, runId),
+    oneCompany: (runId: string) => readRunOneCompany(pool, runId)
+  });
 }
 
 /** The checked points of each path, from the points' facts and the dig's served sources, within the page's number of points. */

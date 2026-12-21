@@ -10,8 +10,8 @@ import { describe, expect, it } from "vitest";
 import { pathTrustWordOf, publicTrustCounts, type TrustRulePoint, type TrustWord, type WebSource } from "@debateai/contract";
 import { rewriteTrustOf, verdictDerivationOfPaths, type DebatePoints } from "@debateai/serve";
 import { oneCompanyTrustWord } from "../../apps/runner/src/path-outcomes.js";
-import { publicDigCheckedOf } from "../../apps/runner/src/public-dig-sources.js";
-import { trustWordsFrom, type PointTrustFacts } from "../../apps/runner/src/trust-words.js";
+import { publicDigCheckedOf, readPublicDigChecked } from "../../apps/runner/src/public-dig-sources.js";
+import { trustWordsFrom, trustWordsOf, type PointTrustFacts } from "../../apps/runner/src/trust-words.js";
 
 const STRONG: ReadonlySet<TrustWord | null> = new Set<TrustWord | null>(["SURE", "SURE_FOR_CASE"]);
 /** A reasoned point a second AI agreed with (Sure for the case named) and a looked-up one checked on the web (Sure), fresh. */
@@ -30,6 +30,19 @@ describe("every reader of the quality limit, several companies and one", () => {
     const labels = new Set(["S1-1"]);
     expect([...trustWordsFrom(facts, labels, false, false).values()]).toEqual(["SURE_FOR_CASE", "SURE"]);
     expect([...trustWordsFrom(facts, labels, false, true).values()]).toEqual(["STILL_ARGUED", "STILL_ARGUED"]);
+  });
+
+  it("the report's words as the closing reads them (trustWordsOf): the run's own receipt decides", async () => {
+    const reads = (oneCompany: boolean) => ({ facts: async () => facts, quoteLabels: async () => ["S1-1"], oneCompany: async () => oneCompany });
+    expect([...(await trustWordsOf({} as never, "run-1", false, ["n-reasoned", "n-looked-up"], reads(false))).values()]).toEqual(["SURE_FOR_CASE", "SURE"]);
+    expect([...(await trustWordsOf({} as never, "run-1", false, ["n-reasoned", "n-looked-up"], reads(true))).values()]).toEqual(["STILL_ARGUED", "STILL_ARGUED"]);
+  });
+
+  it("a public dig's checked marks as the page's copy reads them (readPublicDigChecked): the dig's own receipt decides", async () => {
+    const paths = [{ positionRef: "b1", points: [{ id: "n-reasoned" }, { id: "n-looked-up" }] }];
+    const reads = (oneCompany: boolean) => ({ facts: async () => facts, served: async () => new Map([["S1-1", source]]), oneCompany: async () => oneCompany });
+    expect([...await readPublicDigChecked({} as never, "dig-1", false, paths, reads(false))]).toEqual([["b1", [{ place: 2, extract_id: "S1-1" }]]]);
+    expect([...await readPublicDigChecked({} as never, "dig-1", false, paths, reads(true))]).toEqual([]);
   });
 
   it("a public dig's checked marks: the looked-up point is marked for several companies; nothing for one", () => {
@@ -116,7 +129,7 @@ describe("the source: every call of the trust rule passes the fact", () => {
   it("the runner's label is derived with the fact", () => {
     const runner = readFileSync(join(ROOT, "apps/runner/src/index.ts"), "utf8");
     expect(callsOf(runner, "verdictDerivationOfPaths")).toEqual(["verdictDerivationOfPaths(pathsMainTrust, oneCompany)"]);
-    expect(runner).toContain("oneCompanyTrustWord(mainAnswerTrustWordOf(");
+    expect(runner).toContain("oneCompanyTrustWord(mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null)), oneCompany);");
     expect(runner).toContain("{ free: pathsFree, fell: false, oneCompany }");
   });
 });

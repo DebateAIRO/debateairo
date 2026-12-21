@@ -128,6 +128,11 @@ describe("a one-company path debate runs with that company's AIs in every seat",
     expect(seats.checkers.size).toBe(1);
     expect([...seats.writers][0]).not.toBe([...seats.checkers][0]);
     expect(new Set([...seats.writers, ...seats.checkers])).toEqual(new Set([DS, DS_OLDER]));
+    // No grader of the company was even planned: every point rests on its author's own grade (no panel record).
+    const graded = await q(database.pool, "SELECT count(*)::int AS n, count(*) FILTER (WHERE disagreement ? 'panel')::int AS paneled FROM ledger.reduced_judgement WHERE run_id=$1",
+      run.debate.runId);
+    expect(graded[0]!.n).toBeGreaterThan(0);
+    expect(graded[0]!.paneled).toBe(0);
   }, 900_000);
 });
 

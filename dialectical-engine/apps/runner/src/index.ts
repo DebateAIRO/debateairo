@@ -7198,16 +7198,13 @@ export class WalkingSkeletonRunner {
     }
     const effectiveMakerCount = seatBook.position.length;
     /**
-     * The companies the seated members come from (two models of one company are one). The rules that mean companies, not members,
-     * read this: whether another company is left to grade, review or look up a point, and how many companies are left to argue.
+     * No company other than a point's own takes part: a one-company debate (its receipt's member, and only that), whatever its
+     * members, or today's run with one member. Its points rest on their authors' own grades (disclosed as today), and no AI grades,
+     * reviews or investigates anything (no company checks its own AI's work). A debate of several companies that is left with one
+     * company's members takes no shortcut here: it keeps every rule of today, its recorded reviews and disputes included, and stops
+     * arguing through "too few left to argue" (below).
      */
-    const panelCompanies = new Set(seatBook.position.map((seat) => seat.main.maker)).size;
-    /**
-     * No company other than a point's own is left to grade, review or look up its points: a one-company debate always, or a debate of
-     * several companies with one company's members left. Its points then rest on their authors' own grades (disclosed as today), and
-     * no AI grades, reviews or investigates anything (no company checks its own AI's work).
-     */
-    const noOtherCompany = oneCompany || panelCompanies <= 1;
+    const noOtherCompany = oneCompany || effectiveMakerCount <= 1;
     /**
      * Debate shape (spec §3.3 step 1): the run's shape context — its frozen sizes, its settings and the sealed map
      * hash — or null. A v1 shaped run left with one maker at claim keeps today's single-position path (null). A path debate (v2) is
@@ -7687,7 +7684,7 @@ export class WalkingSkeletonRunner {
       // the author); today's run keeps today's cap.
       const panelCallCap = shapeRun === null
         ? Math.max(effectiveMakerCount, envelopeBasis.panelSize) - 1
-        : Math.min(shapeRun.shape.graders, panelCompanies - 1);
+        : Math.min(shapeRun.shape.graders, effectiveMakerCount - 1);
       const panelKeyFor = (member: SeatMember): string => `${input.callSiteKey}:${member.providerRef}`;
       // Run resilience (spec 2026-10-12, fix (d)): a member that sits out the rest of the run has no panel seat; it
       // is disclosed once, on the answer (RUN_PANEL_REVISED), not as a failed seat on every node.
@@ -8391,15 +8388,16 @@ export class WalkingSkeletonRunner {
      * positions, so a shaped run counts the distinct MAKERS of the seats that do not sit out (`shapeDistinctMakers`,
      * what P is sized with) — a seat counted twice is still one maker. Row absent: today's count of seats.
      */
-    const membersLeftToArgue = (): number => shapeDistinctMakers(rootSeats, seatSitsOut);
+    const membersLeftToArgue = (): number => shapeRun !== null ? shapeDistinctMakers(rootSeats, seatSitsOut)
+      : rootSeats.filter((_seat, rootIndex) => !rootSitsOut(rootIndex)).length;
     /**
-     * Fewer companies left than this ends the arguing. A debate of several companies needs two (a point is never checked by its own
-     * company): left with one company's members, on the preview or off it, at the claim or later, it stops arguing as when its other
-     * members sat out, and never reaches a review by the same company. A one-company debate argues while one of its members is left.
-     * A run that was never argued by more than one member (today's single position) never asks.
+     * Who is counted, and from how many on the arguing goes on. Today's rule (the sit-out book, more than one member) for every run
+     * but a path debate. A path debate of several companies also counts off the preview and at the claim: left with one company's
+     * members (two models of one company are one, `shapeDistinctMakers`), it stops arguing as when its other members sat out, and
+     * never reaches a review by its own company. A one-company debate argues while one of its members is left.
      */
     const fewestToArgue = oneCompany ? 1 : 2;
-    const countsWhoIsLeft = oneCompany || pathsShape !== null || effectiveMakerCount > 1;
+    const countsWhoIsLeft = oneCompany || pathsShape !== null || (sitOut !== null && effectiveMakerCount > 1);
     const tooFewLeftToArgue = (): boolean => {
       if (countsWhoIsLeft && !membersSatOutStop) {
         membersSatOutStop = membersLeftToArgue() < fewestToArgue;
@@ -10950,7 +10948,7 @@ export class WalkingSkeletonRunner {
         // Controller ruling T15-S (owner principle: positions argued by different AIs): after a SHARE hand-over two
         // positions can have one maker, and a maker never replies to itself — that cross-reply is skipped, never sent
         // (so it stays within the price). Read from who REALLY wrote each root (`answeredMakers`).
-        if (!oneCompany && answeredMakers[shapeLeg.rootIndex] !== undefined && answeredMakers[shapeLeg.rootIndex] === answeredMakers[target]) return;
+        if (answeredMakers[shapeLeg.rootIndex] !== undefined && answeredMakers[shapeLeg.rootIndex] === answeredMakers[target]) return;
         // Pre-flight PF-B42: keyed by root index in a shaped run.
         const writer = positionAnswerers.get(shapeLeg.rootIndex);
         if (writer === undefined) {
@@ -10961,7 +10959,7 @@ export class WalkingSkeletonRunner {
         // attempt ceiling is exact only under that precondition, packages/register/src/index.ts).
         const recorded = recordedSlotBySite.get(shapeLeg.callSiteKey);
         // Final review M-1: a backup or a moved call never answers as the maker of the position it replies to.
-        const crossBar = oneCompany ? undefined : shapeMakerBar([answeredMakers[target]]);
+        const crossBar = shapeMakerBar([answeredMakers[target]]);
         const call = {
           authorIndex: shapeLeg.rootIndex,
           seat: Object.freeze({
@@ -11884,7 +11882,7 @@ export class WalkingSkeletonRunner {
     const { materialised, snapshot: operatorResolvedSnapshot } =
       await this.#resolveOperatorResolvedSnapshot(run.runId, settings.scoringOperator);
     let snapshot: EvaluationSnapshot = operatorResolvedSnapshot;
-    const monoMakerConditionMarks = oneCompany || panelCompanies === 1
+    const monoMakerConditionMarks = oneCompany || effectiveMakerCount === 1
       ? ["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE"] as const
       : [] as const;
     /**
@@ -11913,7 +11911,7 @@ export class WalkingSkeletonRunner {
                 `CLAIM_PANEL_REVISED:${absentAtClaim.map(({ member, failureCode }) => `${member.provider_ref}=${failureCode}`).join(",")}`
               ]),
               // A path debate run on one company's AIs is argued to its depth: what it lacks is only another company's check.
-              pathsRunPaths === null ? `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}` : "MONO_MAKER_RUN"
+              oneCompany ? "MONO_MAKER_RUN" : `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}`
             ].join("|"),
             liftPath: "RUN_DIFFERENT_MAKER_CRITIQUE",
             servedRootRule: null,
@@ -11936,6 +11934,9 @@ export class WalkingSkeletonRunner {
      * merged into the CRITIQUE-UNAVAILABLE record below); null on every other run.
      */
     const panelRevisedDuringRun = runPanelRevisedReason(sitOut, configuredMakers.map((maker) => maker.providerRef));
+    /** The claim's revision of the panel (the members absent at the claim, by ref and code), as the answer's records write it; none: null. */
+    const claimPanelRevisedReason = absentAtClaim.length === 0 ? null
+      : `CLAIM_PANEL_REVISED:${absentAtClaim.map(({ member, failureCode }) => `${member.provider_ref}=${failureCode}`).join(",")}`;
     /**
      * A10's PointInvestigationRecord is nested (`investigator`, `standings`); this is the one mapping. A row that never
      * reached a reply (UNAVAILABLE, a money stop included) names the planned member's model id, as B5 does for a failed
@@ -12037,7 +12038,9 @@ export class WalkingSkeletonRunner {
       monoMakerConditionMarks,
       monoMakerRecords,
       // Fix (d): the arguing that ended because too few members were left is not money, and says why.
-      ...(tooFewLeftToArgue() ? { membersSatOut: panelRevisedDuringRun } : {}),
+      // A path debate of several companies left with one company's members at the claim (none sat out during the run) names the
+      // members the claim found absent, so its points stand on the same footing as when they sat out later.
+      ...(tooFewLeftToArgue() ? { membersSatOut: panelRevisedDuringRun ?? claimPanelRevisedReason } : {}),
       // V4 start step, Task 53: a path debate's one served root (one path) is no lost lineage.
       ...(pathsRunPaths === null ? {} : { pathsRun: true })
     });
@@ -12954,7 +12957,7 @@ export class WalkingSkeletonRunner {
      * one, which is a behaviour change this task did not ask for.
      */
     const servedCandidateConfidenceBand = async (): Promise<string> => {
-      const monoCapped = oneCompany || panelCompanies === 1
+      const monoCapped = oneCompany || effectiveMakerCount === 1
         ? applySingleLineageBandCap(servePolicy.candidateConfidenceBand, servePolicy.bandCeiling)
         : servePolicy.candidateConfidenceBand;
       /**

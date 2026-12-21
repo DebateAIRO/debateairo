@@ -123,11 +123,11 @@ describe("one company left at the first pickup: stopped before any AI is asked, 
 });
 
 /** A first copy, every company up, lost (its time limit) once a few AI calls were answered; the work item's claim then lapses. */
-async function lostAfterSomeCalls(debate: AdmittedRun, opts: PathsDebateOptions): Promise<void> {
+async function lostAfterSomeCalls(debate: AdmittedRun, opts: PathsDebateOptions, after = 6): Promise<void> {
   const abort = new AbortController();
   let asked = 0;
   const first = await composedPathsRunner(harness, debate, { ...opts, before: (request) => {
-    if (request.kind !== "PROBE" && (asked += 1) > 6) abort.abort();
+    if (request.kind !== "PROBE" && (asked += 1) > after) abort.abort();
     return null;
   } });
   const lost = await first.composed.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal })
@@ -158,20 +158,74 @@ describe("only at the first pickup, and only one company", () => {
     expect(claimed.waivers).toEqual([]);
   }, 900_000);
 
-  it("several companies, left later with two models of one company: too few left to argue, as on the preview, never a same-company review", async () => {
-    // Off the preview (no sit-out book), two members of one company used to count as two: the run reached a review by its own company
-    // and failed (DIFFERENT_MAKER_REVIEWER_UNAVAILABLE). Companies are counted now: the arguing ends with too few left, as on the preview.
-    const opts: PathsDebateOptions = { label: "two-of-one-later", owner: owner!, question: "preview-one-company-pickup-two-of-one-later",
-      panelRefs: [DS, DS_OLDER, MIMO_REF, "preview:qwen-3-8-flash"], enabledModels: WITH_OLDER_DEEPSEEK };
-    const { debate } = await admittedPathsRun(harness, database.pool, opts);
-    await lostAfterSomeCalls(debate, opts);
-    const reviewsBefore = (await rows("SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id=$1", debate.runId))[0]!.n;
-    const claimed = await claimedOnce(debate, { ...opts, probeScripts: { [MIMO]: GONE, [QWEN]: GONE } });
-    expect(claimed.code).not.toBe("DIFFERENT_MAKER_REVIEWER_UNAVAILABLE");
-    expect(String(claimed.item!.terminal_reason ?? "")).not.toMatch(/ONE_COMPANY_AT_PICKUP|DIFFERENT_MAKER_REVIEWER_UNAVAILABLE/u);
+  /**
+   * A path debate of several companies left with two models of ONE company at a later pickup. Before, off the preview it reached a review
+   * by its own company and failed (DIFFERENT_MAKER_REVIEWER_UNAVAILABLE); on the preview it stopped arguing but served nothing
+   * (NO_SERVABLE_MAKER_POSITION_AFTER_REVIEW: its points stood on the reviewed footing with no review). Now it stops arguing as too few
+   * left, on or off the preview, keeps every review an earlier copy recorded, stands its points on the "members sat out" footing (the
+   * members the claim found absent), and serves an answer. The work item is done.
+   */
+  for (const [variant, resilience, after] of [["off the preview, lost early", false, 6], ["on the preview, lost early", true, 6],
+    ["off the preview, lost after reviews", false, 60], ["on the preview, lost after reviews", true, 60]] as const) {
+    it(`several companies, left later with two models of one company (${variant}): too few left to argue, an answer served`, async () => {
+      const opts: PathsDebateOptions = { label: `two-of-one-later-${String(after)}-${String(resilience)}`, owner: owner!,
+        question: `preview-one-company-pickup-two-of-one-later-${String(after)}-${String(resilience)}`,
+        panelRefs: [DS, DS_OLDER, MIMO_REF, "preview:qwen-3-8-flash"], enabledModels: WITH_OLDER_DEEPSEEK, ...(resilience ? { resilience: true } : {}) };
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(debate, opts, after);
+      const reviewsBefore = (await rows("SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id=$1", debate.runId))[0]!.n as number;
+      if (after > 6) expect(reviewsBefore, "reviews recorded before the loss").toBeGreaterThan(0);
+      const claimed = await claimedOnce(debate, { ...opts, probeScripts: { [MIMO]: GONE, [QWEN]: GONE } });
+      expect(claimed.code).toBeNull();
+      expect(claimed.item).toMatchObject({ state: "DONE", terminal_reason: null });
+      expect(claimed.waivers).toEqual([]);
+      const answers = await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", debate.runId);
+      expect(answers.length).toBeGreaterThan(0);
+      // Nothing an earlier copy recorded is dropped, and no review is asked once only one company is left.
+      expect((await rows("SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id=$1", debate.runId))[0]!.n).toBe(reviewsBefore);
+    }, 900_000);
+  }
+
+  it("a classic debate (no paths) left with one company at its first pickup is never stopped this way", async () => {
+    const debate = await harness.admittedRun("classic-one-left", { panelRefs: [DS, MIMO_REF], owner: owner!, depth: 1, noRotation: true });
+    const claimed = await claimedOnce(debate, { ...options("classic-one-left"), probeScripts: MIMO_ABSENT });
+    expect(String(claimed.item!.terminal_reason ?? "")).not.toContain("ONE_COMPANY_AT_PICKUP");
     expect(claimed.waivers).toEqual([]);
-    // No review was asked once only one company was left.
-    expect((await rows("SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id=$1", debate.runId))[0]!.n).toBe(reviewsBefore);
+  }, 900_000);
+
+  it("a debate whose only record is a prompt sent and never answered (a lost copy) is never stopped this way", async () => {
+    const opts = options("prompt-only", { probeScripts: MIMO_ABSENT });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    const client = await database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query("INSERT INTO ledger.call_prompt (attempt_id, run_id, prompt_text) VALUES (gen_random_uuid(), $1, 'a prompt sent')", [debate.runId]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+    expect(await harness.modelCalls(debate.runId)).toEqual([]);
+    expect(await runHasRecordedAiCall(database.pool, debate.runId)).toBe(true);
+    const claimed = await claimedOnce(debate, opts);
+    expect(String(claimed.item!.terminal_reason ?? "")).not.toContain("ONE_COMPANY_AT_PICKUP");
+    expect(claimed.waivers).toEqual([]);
+  }, 900_000);
+
+  it("a receipt that says one company and that this release cannot read is set aside, never a stop of ours", async () => {
+    const opts = options("one-company-unread");
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    // The member beside the graders as minted: a receipt of several companies cannot also say one company, so the parse refuses it.
+    const client = await database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query(`UPDATE core.run SET envelope_basis = envelope_basis || '{"one_company": true}'::jsonb WHERE run_id = $1`, [debate.runId]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+    const claimed = await claimedOnce(debate, opts);
+    expect(claimed.code).toBe("SETTINGS_VERSION_UNSUPPORTED");
+    expect(claimed.item).toEqual({ state: "FAILED", terminal_reason: "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED", claimed_by: null });
+    expect(claimed.waivers).toEqual([{ reason: "SETTINGS_VERSION_UNSUPPORTED" }]);
+    expect([claimed.asked, claimed.calls]).toEqual([0, 0]);
   }, 900_000);
 
   it("every member absent: unchanged, RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM, no waiver", async () => {
