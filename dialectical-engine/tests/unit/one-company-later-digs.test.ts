@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, type PublicDebate } from "@debateai/contract";
 import type { PublicPageUpdateRead } from "@debateai/db";
 import { oneCompanyShownOf } from "../../apps/api/src/one-company-tree.js";
-import { mainAnswerWithCompanies } from "../../apps/api/src/index.js";
+import { mainAnswerWithCompanies } from "@debateai/serve";
 import { mergedPublicPage } from "../../apps/api/src/public-tree.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 

@@ -21,6 +21,18 @@ export type OneCompanyTree = Readonly<{
   digs: readonly Readonly<{ member: boolean; served: boolean }>[];
 }>;
 
+/**
+ * The digs below ($1), each with its receipt's member and whether it served, of those the root's ($2) current owner owns now, by the same
+ * question the own list asks (`core.run_is_owned_by`). The root's owner is its latest ownership event, readable wherever its receipt is.
+ */
+const DIGS_OF_THE_OWNER_SQL = `WITH root AS (SELECT (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = $2::uuid
+                                         ORDER BY event.at_seq DESC LIMIT 1) AS owner_ref)
+  SELECT COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS member,
+         EXISTS (SELECT 1 FROM serve.answer AS answer WHERE answer.run_id = run.run_id) AS served
+    FROM core.run AS run, root
+   WHERE run.run_id = ANY($1::uuid[]) AND root.owner_ref IS NOT NULL
+     AND COALESCE(core.run_is_owned_by(run.run_id, root.owner_ref, 'owner:' || root.owner_ref::text), false)`;
+
 /** The rule, pure: a dig keeps its own fact; a first debate loses it once a several-company dig below it has served. */
 export function oneCompanyShownOf(tree: OneCompanyTree): boolean {
   if (!tree.ownMember) return false;
@@ -31,6 +43,11 @@ export function oneCompanyShownOf(tree: OneCompanyTree): boolean {
 /**
  * The fact for one run, read on the API's own pool after the caller's own check that the run is the reader's (the run read, the report
  * for mail, the dig brief). A run whose own receipt has no member is not read further.
+ *
+ * Only the run owner's own digs count (`DIGS_OF_THE_OWNER_SQL`): the digs the owner's own page shows. An investigation can hold another
+ * account's dig (the owner dug under a visitor's public dig); that dig never moves the owner's fact, whether the read runs inside a request
+ * (where row rules would hide it anyway) or outside one (the report mail), so the page and the mail agree. The public page keeps its own
+ * rule: it drops on any copy it shows without the mark, a visitor's included.
  */
 export async function readOneCompanyShown(pool: Pick<Pool, "query">, runId: string): Promise<boolean> {
   if (!(await readRunReceiptOneCompany(pool, runId))) return false;
@@ -38,9 +55,6 @@ export async function readOneCompanyShown(pool: Pick<Pool, "query">, runId: stri
   const id = runId.toLowerCase();
   const isDig = members.some((member) => member.run_id.toLowerCase() === id && member.parent_run_id !== null);
   const below = isDig ? [] : runAndDigsBelow(runId, members).slice(1);
-  const digs = below.length === 0 ? [] : (await pool.query<{ member: boolean; served: boolean }>(
-    `SELECT COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS member,
-            EXISTS (SELECT 1 FROM serve.answer AS answer WHERE answer.run_id = run.run_id) AS served
-       FROM core.run AS run WHERE run.run_id = ANY($1::uuid[])`, [[...below]])).rows;
+  const digs = below.length === 0 ? [] : (await pool.query<{ member: boolean; served: boolean }>(DIGS_OF_THE_OWNER_SQL, [[...below], runId])).rows;
   return oneCompanyShownOf({ ownMember: true, isDig, digs });
 }

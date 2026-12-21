@@ -39,6 +39,7 @@ import {
   withRunContentLease,
   type CryptoEnvelope,
   type DigPicksRead,
+  type MainAnswerUpdateRead,
   type PathLineEntry,
   type PathRewriteEntry,
   type PathRewritesRead,
@@ -64,7 +65,7 @@ import {
 } from "./web-sources.js";
 import {
   digSuggestionsOf, debateOpenNowOf,
-  changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, ownWordsOf, pathHistoryOf, restsOnOf, serveDig, serveMainAnswer,
+  changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, mainAnswerWithCompanies, ownWordsOf, pathHistoryOf, restsOnOf, serveDig, serveMainAnswer,
   servePathRewrites, storyPathLinesOf, turnsOnTheLine, storyPathPointsOf, type DebatePoints, type PathTrustSources, type RewriteTurn,
   type StoryPathPoints
 } from "./path-rewrites.js";
@@ -121,7 +122,7 @@ export * from "./run-calls.js";
 export * from "./run-call-rows.js";
 export * from "./run-totals.js";
 import { readRunCalls } from "./run-calls.js";
-import { readOwnRunListFacts, readRunTotals, type OwnRunListFacts } from "./run-totals.js";
+import { readOneCompanyReceipts, readOwnRunListFacts, readRunTotals, type OwnRunListFacts } from "./run-totals.js";
 // V4 start step, Task 57: a path debate's paths and each path's progress, read from the stored paths, roots, outcomes and marks.
 export * from "./branches.js";
 
@@ -3967,7 +3968,8 @@ export class ServeRepository {
             decryptLeasedContentForRun<unknown>(cipher, RUN_PURPOSE_LINES_CARRIER, runId, sealedLines, null));
           await cipher.assertLive();
           const main = serveMainAnswer(rows, writing);
-          return { ...(main === null ? {} : { main_answer: main }), ...(lines?.success === true ? { purpose_lines: lines.data } : {}) };
+          return { ...(main === null ? {} : { main_answer: await this.#withMainAnswerCompanies(main, versions ?? []) }),
+            ...(lines?.success === true ? { purpose_lines: lines.data } : {}) };
         } finally {
           await cipher.close();
         }
@@ -3976,6 +3978,20 @@ export class ServeRepository {
       if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return {};
       throw error;
     }
+  }
+
+  /**
+   * Each version of the main answer a dig of one company wrote says so (`one_company`): the runner wrote and checked that version within
+   * the dig's company, whatever the debate's own. The trigger runs come from the versions this read already has; their receipts are one
+   * query, and only when a version is shown. A receipt read that fails marks every version, the cautious way: each then reads as written
+   * by one company, with its note, rather than claiming a check by several companies it may not have had.
+   */
+  async #withMainAnswerCompanies(main: NonNullable<Answer["main_answer"]>, versions: readonly MainAnswerUpdateRead[]): Promise<NonNullable<Answer["main_answer"]>> {
+    if (main.history.length === 0) return main;
+    const triggers = new Map(versions.map((row) => [row.answer_seq, row.trigger_run_id.toLowerCase()] as const));
+    const asked = [...new Set(triggers.values())];
+    const oneCompany = await readOneCompanyReceipts(this.pool, asked).catch((): ReadonlySet<string> => new Set(asked));
+    return mainAnswerWithCompanies(main, triggers, oneCompany);
   }
 
   async #readPathRewrites(runId: string): Promise<Pick<Answer, "path_rewrites" | "dig">> {

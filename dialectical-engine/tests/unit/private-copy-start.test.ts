@@ -702,6 +702,32 @@ describe("the copy's rows as the page's own copies read", () => {
     const read = await privateCopyDebateOf(ports, OWNER, PUBLIC_REF);
     expect(read).toMatchObject({ kind: "DEBATE", ownRefs: [updateId] });
   });
+  it("a row and the answer of the person's one-company dig carry the mark, from one receipt read for the whole copy; a read that fails marks them too", async () => {
+    const good = { text: { line: "Climbed line.", summary: "S.", fate: "HELD_UP" }, what_changed: [] };
+    const updateId = "a0000000-0000-4000-8000-000000000002";
+    const line = (id: string, at: string) => ({ update_id: id, run_id: HELD_RUN, parent_run_id: PUBLIC_ROOT, position_ref: "b1", kind: "CLIMB" as const, climb_step: 1,
+      attempt: 1, cause_kind: "PATH_UPDATE" as const, cause_id: null, copy_version: 1, taken_at: at, state: "READY" as const, changed: true, based_on_kind: "HELD" as const,
+      based_on_id: null, fate_before: "HELD_UP", fate_after: "HELD_UP", failure_code: null, writer_lineage: {}, checker_lineage: {}, rounds: 1, artifact_refs: [],
+      recorded_at: at, content: { sealed: { runId: HELD_RUN, carrier: "held_copy.line_update", id, content: good } } as never });
+    const copy = copyOf({ line: [line(updateId, "2026-12-10T11:00:00.000Z"), line("a0000000-0000-4000-8000-000000000003", "2026-12-10T11:30:00.000Z")],
+      answers: [{ update_id: "b0000000-0000-4000-8000-000000000001", run_id: HELD_RUN, answer_seq: 1, based_on_update_id: null, trigger_kind: "PATH_UPDATE",
+        trigger_id: updateId, outcome: "READY", failure_code: null, copy_version: 1, recorded_at: "2026-12-10T12:00:00.000Z",
+        content: { sealed: { runId: HELD_RUN, carrier: "held_copy.answer", id: "b0000000-0000-4000-8000-000000000001", content: { segments: ["A."] } } } as never }] });
+    const pool = (answer: () => Promise<{ rows: unknown[] }>) => {
+      const asked: unknown[] = [];
+      return { asked, pool: { query: async (sql: string, values: unknown[]) => { asked.push([sql, values]); return answer(); } } as never };
+    };
+    const one = pool(async () => ({ rows: [{ run_id: HELD_RUN }] }));
+    const marked = await privateCopyRowsOf(one.pool, copy);
+    expect(marked).toHaveLength(3);
+    for (const row of marked) expect(row.value, row.update.kind).toMatchObject({ one_company: true });
+    expect(one.asked).toHaveLength(1);
+    expect(one.asked[0]).toEqual([expect.stringContaining("one_company"), [[HELD_RUN]]]);
+    // Several companies: no row says one company.
+    for (const row of await privateCopyRowsOf(NO_RECEIPT_POOL, copy)) expect(row.value).not.toHaveProperty("one_company");
+    // The read fails: the copy still reads, and its rows keep the one-company notes rather than drop them on a fact unread.
+    for (const row of await privateCopyRowsOf(pool(async () => { throw new Error("down"); }).pool, copy)) expect(row.value).toMatchObject({ one_company: true });
+  });
 });
 
 describe("the server's switch, PRIVATE_COPY_OFFERED", () => {

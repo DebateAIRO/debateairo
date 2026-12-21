@@ -40,8 +40,8 @@ import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
 import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
-import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError, PostgresTreeUpdateRunnerRepository } from "@debateai/db";
-import { DIG_CHECK_LIMITS, type MainAnswerVersion } from "@debateai/contract";
+import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { DIG_CHECK_LIMITS } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
@@ -8329,18 +8329,6 @@ function missingModelsSitOut(
 export const ASK_ONE_COMPANY_NOTICE_REQUIRED = "ASK_ONE_COMPANY_NOTICE_REQUIRED" as const;
 
 /**
- * The main answer with each version a dig of one company wrote marked `one_company` (`triggers`: each version's trigger run by its number,
- * as identity.main_answer_update keeps it; `oneCompanyRuns`: the trigger runs whose own receipt has the member). The same object when none is.
- */
-export function mainAnswerWithCompanies(main: NonNullable<Answer["main_answer"]>, triggers: ReadonlyMap<number, string>,
-  oneCompanyRuns: ReadonlySet<string>): NonNullable<Answer["main_answer"]> {
-  const ofOne = (version: MainAnswerVersion): boolean => oneCompanyRuns.has(triggers.get(version.version) ?? "");
-  if (!main.history.some(ofOne)) return main;
-  const marked = (version: MainAnswerVersion): MainAnswerVersion => (ofOne(version) ? { ...version, one_company: true } : version);
-  return { ...main, current: main.current === null ? null : marked(main.current), history: main.history.map(marked) };
-}
-
-/**
  * Whether an ask is a one-company debate: the start step runs for it (`start`, a path debate) and every model of its admitted panel
  * (the plan's models that answered) comes from one company. Companies are counted, not models: two models of one company are one.
  * An empty panel is no company at all (today's refusal), and an ask without a start is today's debate whatever its panel.
@@ -9936,7 +9924,7 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   async readRunAnswer(runId: string, _session: Session, ownership: RunOwnershipAccess): Promise<Answer | null> {
-    const answer = await this.#withMainAnswerCompanies(await this.#serve.readRunAnswerProjection(runId, ownership));
+    const answer = await this.#serve.readRunAnswerProjection(runId, ownership);
     // V4 start step, Task 58 (item wait-f16): the part a ticked carry-on debate is running once its answer is served (the digs, then the
     // report), so the line under the question stays on the map until the report is ready. Never on an R22 answer (no branches).
     if (answer === null || answer.branches?.carry_on_to_report !== true) return answer;
@@ -9989,23 +9977,6 @@ export class PostgresAskApplication implements AskApplication {
   /** Whether a run's own receipt says one company (its `one_company` member); false for a run with no such member, or no row. */
   readRunOneCompany(runId: string): Promise<boolean> {
     return readRunReceiptOneCompany(this.pool, runId);
-  }
-
-  /**
-   * Each version of the main answer a dig of one company wrote (its trigger run's own receipt has the `one_company` member) says so
-   * (`one_company`), read at each read: the runner wrote and checked that version within the dig's company, whatever the debate's own.
-   * An answer with no version is as read.
-   */
-  async #withMainAnswerCompanies(answer: Answer | null): Promise<Answer | null> {
-    const versions = answer?.main_answer?.history ?? [];
-    if (answer === null || versions.length === 0) return answer;
-    const rows = await new PostgresTreeUpdateRunnerRepository(this.pool).readMainAnswers(answer.run_ref) ?? [];
-    const triggers = new Map(rows.map((row) => [row.answer_seq, row.trigger_run_id.toLowerCase()] as const));
-    const asked = [...new Set([...triggers.values()])];
-    const oneCompany = new Set(asked.length === 0 ? [] : (await this.pool.query<{ run_id: string }>(
-      "SELECT run_id::text AS run_id FROM core.run WHERE run_id = ANY($1::uuid[]) AND envelope_basis->'one_company' = 'true'::jsonb",
-      [asked])).rows.map((row) => row.run_id.toLowerCase()));
-    return { ...answer, main_answer: mainAnswerWithCompanies(answer.main_answer!, triggers, oneCompany) };
   }
 
   /** The one-company fact as the run's page shows it (`readOneCompanyShown`): a first debate's notes drop once a several-company dig served. */
