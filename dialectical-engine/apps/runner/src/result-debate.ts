@@ -1,8 +1,36 @@
+import { purposeLinesAskForResult, type PurposeLines, type StartPathsSource } from "@debateai/contract";
 import type { ShapeLegKind } from "./shape-plan.js";
 
 /**
+ * The ask contract's dig member: submit writes `{ dig_run: true }` on every dig's run (an ask with a parent or a public parent,
+ * apps/api/src/start-paths-at-ask.ts `digAskContractMember`), and re-admission carries it. A dig's start shape does not say it is one
+ * (a dig that names no pick builds its own list, RUN_BUILT, as a first debate does), and the database's own dig mark (0171's
+ * identity.dig_run) is not the runner's to read; the run's own stored ask is.
+ */
+export const DIG_RUN_ASK_CONTRACT_MEMBER = "dig_run";
+
+/** Whether a run's stored ask contract marks it a dig: only when the member is exactly true. */
+export function digRunOfAskContract(askContract: unknown): boolean {
+  return typeof askContract === "object" && askContract !== null
+    && (askContract as Readonly<Record<string, unknown>>)[DIG_RUN_ASK_CONTRACT_MEMBER] === true;
+}
+
+/**
+ * Intent first, part 2 (review of Task 5) — IS THIS RUN A RESULT DEBATE, pure, read once per run from what the run itself stores: its
+ * ask contract (`readStoredAsk`) and its step-2 lines (`purposeLinesOf`), so a copy that resumes gets the same value. True only for a
+ * start-step path debate that is not a dig and whose lines ask for a result. A dig never is: a dig's lines may be its first debate's
+ * copy, `result` mark included (start-paths-at-ask.ts `sealStartPathsAtSetup`), and a dig keeps today's contract ids, packets and
+ * charges. A dig of picks (DIG_PICKS) is refused by its source as well; a run whose stored ask is not read is not one.
+ */
+export function resultDebateOf(input: Readonly<{ pathsSource: StartPathsSource; askContract: unknown;
+  lines: PurposeLines | null }>): boolean {
+  if (input.pathsSource === "DIG_PICKS" || input.askContract === null || input.askContract === undefined) return false;
+  return !digRunOfAskContract(input.askContract) && purposeLinesAskForResult(input.lines);
+}
+
+/**
  * Intent first, part 2 (plan decision 2) — WHICH ARGUING LEG OF A RESULT DEBATE TAKES THE RESULT WORDING, pure. A result debate is one
- * whose person asked to be given a thing (`purposeLinesAskForResult` over its stored step-2 lines, read once per run). Only a round-1
+ * whose person asked to be given a thing (`resultDebateOf`, read once per run). Only a round-1
  * point of a path debate argues about "the answer" itself, so only it is marked (wording D or E in place of the directive); a reply, a
  * defence, a scrutiny leg or a cross-reply argues about an earlier objection and keeps today's directive. Undefined: today's leg, byte
  * for byte (the mark is never written as false).

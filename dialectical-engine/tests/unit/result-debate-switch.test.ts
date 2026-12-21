@@ -11,10 +11,14 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
-import { resultLegMark } from "../../apps/runner/src/result-debate.js";
+import { DIG_RUN_ASK_CONTRACT_MEMBER, digRunOfAskContract, resultDebateOf, resultLegMark } from "../../apps/runner/src/result-debate.js";
+import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
+import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
+import type { PurposeLines } from "@debateai/contract";
 import type { ShapeLegKind } from "../../apps/runner/src/shape-plan.js";
 
 const RUNNER = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
+const API = readFileSync(new URL("../../apps/api/src/index.ts", import.meta.url), "utf8");
 /** The text of the runner from `start` to the first `end` after it. */
 const sliceOf = (start: string, end: string): string => {
   const at = RUNNER.indexOf(start);
@@ -40,11 +44,14 @@ describe("resultLegMark: only a result debate's round-1 point of a path takes th
 });
 
 describe("the runner reads the flag once, from the stored lines, and hands it to every path call site", () => {
-  it("one source of truth: false by default, set once right after the stored lines are read, never for a dig", () => {
+  it("one source of truth: false by default, set once right after the stored lines are read, from the run's own stored ask and lines", () => {
     expect(RUNNER.split("let resultDebate = false;")).toHaveLength(2);
     expect(RUNNER.split(/\bresultDebate = (?!false)/u)).toHaveLength(2);
     expect(RUNNER).toContain(["      pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);",
-      "      resultDebate = pathsShape.pathsSource !== \"DIG_PICKS\" && purposeLinesAskForResult(pathsPurposeLines);"].join("\n"));
+      "      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource, askContract: (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,",
+      "        lines: pathsPurposeLines });"].join("\n"));
+    // The flawed guard (a dig is not always DIG_PICKS: one that names no pick is RUN_BUILT) is gone.
+    expect(RUNNER).not.toContain("pathsShape.pathsSource !== \"DIG_PICKS\" && purposeLinesAskForResult(");
     // The flag is declared beside the stored lines, before the paths block: every closure below reads the one value.
     expect(RUNNER.indexOf("let resultDebate = false;")).toBeLessThan(RUNNER.indexOf("if (pathsShape !== null && shapeRun !== null) {"));
     expect(RUNNER.indexOf("let resultDebate = false;")).toBeGreaterThan(RUNNER.indexOf("let pathsPurposeLines: PurposeLines | null = null;"));
@@ -81,6 +88,67 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
   it("the flag reaches exactly these five sites and its one assignment", () => {
     // Declaration, assignment, menu, web step, opening, leg mark, answer so far.
     expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(7);
+  });
+});
+
+describe("a dig never becomes a result debate (review of Task 5): the run's own stored ask says it is a dig", () => {
+  const RESULT_LINES = { answers: [{ question: "What should it give you?", answer: "A recipe", result: true }] } as unknown as PurposeLines;
+  const PLAIN_LINES = { place: "Cluj" } as unknown as PurposeLines;
+  const START_ASK = Object.freeze({ decision_scope: "personal", critic_unavailable_cap: { applied: false } });
+  const DIG_ASK = Object.freeze({ ...START_ASK, ...digAskContractMember({ parent: { parent_run_id: "11111111-1111-4111-8111-111111111111" } as never }) });
+
+  it("the API marks every dig's ask contract, a private dig's (parent) and a public one's (public_parent); a new question has no mark", () => {
+    expect(digAskContractMember({ parent: { parent_run_id: "11111111-1111-4111-8111-111111111111" } as never })).toEqual({ [DIG_RUN_ASK_CONTRACT_MEMBER]: true });
+    expect(digAskContractMember({ public_parent: { public_ref: "22222222-2222-4222-8222-222222222222" } as never })).toEqual({ [DIG_RUN_ASK_CONTRACT_MEMBER]: true });
+    expect(digAskContractMember({})).toEqual({});
+    expect(DIG_RUN_ASK_CONTRACT_MEMBER).toBe("dig_run");
+    // Both ways submit writes a run (the direct path and the room) spread the mark beside the carry-on member.
+    expect(API.split("...digAskContractMember(")).toHaveLength(3);
+    expect(API).toContain("...digAskContractMember(ask)\n          },");
+    expect(API).toContain("...digAskContractMember(runAsk)\n            },");
+  });
+
+  it("a re-admitted dig keeps its mark; a re-admitted first debate gets none", () => {
+    const planOf = (askContract: Readonly<Record<string, unknown>>) => ({ kind: "READMIT", stored: { askContract },
+      ask: { decision_scope: "personal", steering_presets: [], steering_annotations: [] },
+      evaluation: { envelopeBasis: {}, criticUnavailableCap: { applied: false } } }) as unknown as Extract<ReadmissionPlan, { kind: "READMIT" }>;
+    expect(readmittedAskContract(planOf(DIG_ASK))).toMatchObject({ dig_run: true });
+    expect(readmittedAskContract(planOf(START_ASK))).not.toHaveProperty("dig_run");
+    expect(readmittedAskContract(planOf({ ...START_ASK, dig_run: "yes" }))).not.toHaveProperty("dig_run");
+  });
+
+  it("the mark is read only when exactly true", () => {
+    expect(digRunOfAskContract(DIG_ASK)).toBe(true);
+    expect(digRunOfAskContract(START_ASK)).toBe(false);
+    expect(digRunOfAskContract({ dig_run: "true" })).toBe(false);
+    expect(digRunOfAskContract(null)).toBe(false);
+  });
+
+  it("a dig that names no pick (RUN_BUILT) whose copied lines ask for a result: today's wording", () => {
+    expect(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES })).toBe(false);
+    // Through the sites the flag reaches: no leg is marked, as today.
+    expect(resultLegMark(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES }), true, "POINT")).toBeUndefined();
+  });
+
+  it("a dig of picks (DIG_PICKS): today's wording, with or without its mark", () => {
+    expect(resultDebateOf({ pathsSource: "DIG_PICKS", askContract: DIG_ASK, lines: RESULT_LINES })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "DIG_PICKS", askContract: START_ASK, lines: RESULT_LINES })).toBe(false);
+  });
+
+  it("a start-step path debate whose lines ask for a result takes the result wording; without such lines, or without a stored ask, it does not", () => {
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: RESULT_LINES })).toBe(true);
+    expect(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: START_ASK, lines: RESULT_LINES })).toBe(true);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: PLAIN_LINES })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: null })).toBe(false);
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: null, lines: RESULT_LINES })).toBe(false);
+  });
+
+  it("a copy that resumes reads the same stored ask and lines, so it gets the same value", () => {
+    for (const [pathsSource, askContract] of [["RUN_BUILT", DIG_ASK], ["DIG_PICKS", DIG_ASK], ["MENU", START_ASK], ["RUN_BUILT", START_ASK]] as const) {
+      const first = resultDebateOf({ pathsSource, askContract, lines: RESULT_LINES });
+      const resumed = resultDebateOf({ pathsSource, askContract: structuredClone(askContract), lines: structuredClone(RESULT_LINES) });
+      expect(resumed, `${pathsSource} ${String(askContract === DIG_ASK)}`).toBe(first);
+    }
   });
 });
 

@@ -212,7 +212,7 @@ import {
   verdictDerivationOfJudges
 } from "@debateai/serve";
 import {
-  EXPANSION_DEPTH_MAX, EXPANSION_DEPTH_MIN, START_STEP_LIMITS, debateShapeSettingsOf, purposeLinesAskForResult, purposeLinesUnsaid,
+  EXPANSION_DEPTH_MAX, EXPANSION_DEPTH_MIN, START_STEP_LIMITS, debateShapeSettingsOf, purposeLinesUnsaid,
   questionWithPurposeLines, readingLevelOf, type PathId, type PathGapRound, type PurposeLines
 } from "@debateai/contract";
 // V4 start step, Task 54: each path's answer so far, the main answer's trust word and label, and the points' trust words.
@@ -352,7 +352,7 @@ import {
 } from "./path-plan.js";
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
-import { resultLegMark } from "./result-debate.js";
+import { resultDebateOf, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
@@ -8478,8 +8478,9 @@ export class WalkingSkeletonRunner {
     /**
      * Intent first, part 2: a result debate, one whose person asked to be given a thing (a stored answer marked `result`). Read once per
      * run from its stored step-2 lines, so a copy that resumes reads the same value; it picks the result wording of the list writers, the
-     * paths' web step, each path's opening and round-1 points, and each path's answer so far. A dig (no lines of its own, its paths
-     * DIG_PICKS) and every run without paths keep false: today's wording, byte for byte.
+     * paths' web step, each path's opening and round-1 points, and each path's answer so far (`resultDebateOf`). A dig keeps false
+     * whatever its lines say (they may be its first debate's copy, `result` mark included; a dig that names no pick is RUN_BUILT like a
+     * first debate, so its run's stored ask marks it, `dig_run`), and so does every run without paths: today's wording, byte for byte.
      */
     let resultDebate = false;
     let pathsSetStored: StoredStartPathSet | null = null;
@@ -8495,7 +8496,8 @@ export class WalkingSkeletonRunner {
       };
       const terminalCodes: readonly string[] = [PATHS_RUN_CODES.noSet, PATHS_RUN_CODES.menuInvalid];
       pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);
-      resultDebate = pathsShape.pathsSource !== "DIG_PICKS" && purposeLinesAskForResult(pathsPurposeLines);
+      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource, askContract: (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,
+        lines: pathsPurposeLines });
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */

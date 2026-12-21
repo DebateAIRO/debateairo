@@ -285,7 +285,8 @@ function outcomeOf(state: "READY" | "READY_WITH_RESERVATION", draft: PathOutcome
     view: draft.view === null ? null : { ...draft.view, own_words: [...path.ownWords] },
     trust,
     rests_on: restsOn,
-    // A result debate's draft only (outside one the reply's settled is dropped unread): as written, line breaks kept.
+    // A result debate's draft only (outside one today's strict reply refuses a settled member, packages/story path-outcome.ts): as
+    // written, line breaks kept.
     ...(draft.settled === undefined ? {} : { settled: draft.settled })
   });
 }
