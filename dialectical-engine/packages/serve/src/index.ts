@@ -4068,12 +4068,8 @@ export class ServeRepository {
             // The lease's scope names each debate in lower case.
             const served = await this.#readServedWeb(key);
             const nodes = withWebSources(await this.readNodesForRun(key), served);
-            // A debate run on the AIs of one company (its receipt's `one_company` member, as packages/budget receiptIsOneCompany reads
-            // it) has no "Sure" point.
-            const oneCompany = (await this.pool.query<{ one_company: boolean }>(
-              "SELECT (envelope_basis -> 'one_company') = 'true'::jsonb AS one_company FROM core.run WHERE run_id = $1", [key])).rows[0]?.one_company === true;
             pointsRead.set(key, { points: new Map(nodes.map((node) => [node.node_id.toLowerCase(), node] as const)),
-              free: webRanOnFree(served?.web), oneCompany });
+              free: webRanOnFree(served?.web) });
           };
           /** W4-8: what the trust words of `debateRunId`'s paths are counted from, when `pathTurns` has a finished rewrite. */
           const trustSourcesOf = async (debateRunId: string, pathTurns: readonly RewriteTurn[]):

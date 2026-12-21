@@ -102,7 +102,8 @@ export type WrittenReport = Readonly<{ version: number; writtenAt: string; cover
 
 /**
  * W4-8: one debate's points as the trust rule reads them, by node id in lower case, whether it ran on Free, and whether its receipt
- * says it ran on the AIs of one company (no point is then ever "Sure"; absent: several companies).
+ * says it ran on the AIs of one company (no point is then ever "Sure"; absent: several companies). The serve read that builds these
+ * (index.ts `trustSourcesOf`) does not set it yet: that file's text is the serve seal, so setting it there is a new settings version.
  */
 export type DebatePoints = Readonly<{ points: ReadonlyMap<string, TrustRulePoint>; free: boolean; oneCompany?: boolean }>;
 
