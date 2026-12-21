@@ -1398,14 +1398,17 @@ export class PostgresPublicationApplication implements PublicationApplication {
   /** The published run's one-company fact, in the same cross-account frame as its release key; a read that fails says nothing. */
   async #runOneCompany(runId: string): Promise<boolean> {
     const read = this.releases?.readRunOneCompany;
-    if (read === undefined) return false;
-    return Promise.resolve().then(() => crossAccount("X10", () => read(runId))).catch(() => false);
+    return read === undefined ? false : this.#runRead(() => read(runId), false);
   }
 
   async #runReleaseKey(runId: string): Promise<string | null> {
     const releases = this.releases;
-    if (releases === null) return null;
-    return Promise.resolve().then(() => crossAccount("X10", () => releases.readRunReleaseKey(runId))).catch(() => null);
+    return releases === null ? null : this.#runRead(() => releases.readRunReleaseKey(runId), null);
+  }
+
+  /** One read of the published run's own row (its release key, its one-company fact), in the X10 frame; a read that fails gives `none`. */
+  async #runRead<T>(read: () => Promise<T>, none: T): Promise<T> {
+    return Promise.resolve().then(() => crossAccount("X10", read)).catch(() => none);
   }
 
   async list(limit: number, offset: number, languages?: readonly string[]): Promise<Readonly<{
