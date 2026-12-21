@@ -73,19 +73,26 @@ export function debateShapeSiteCountsV2(shape: DebateShapeV2Input, depth: number
   });
 }
 
-/** Admission's v2 shape must fit the panel it was resolved for and its own rules; paths are not bounded by the panel. */
-export function assertDebateShapeV2Input(shape: DebateShapeV2Input, panelSize: number): void {
+/**
+ * Admission's v2 shape must fit the panel it was resolved for and its own rules; paths are not bounded by the panel.
+ * `oneCompany`: the panel's AIs all come from one company. Then one AI (or more, of that company) is enough, and the shape
+ * has no grader at all, because no company grades its own AI's work. Without it, today's rule: two AIs at least and one
+ * grader at least.
+ */
+export function assertDebateShapeV2Input(shape: DebateShapeV2Input, panelSize: number, oneCompany = false): void {
   const refuse = (what: string): never => {
     throw new TypedDomainError("STRUCTURAL_CEILING_SHAPE_INVALID", `The debate shape's ${what} does not fit the admitted panel`);
   };
   const whole = (value: number, min: number, max = Number.MAX_SAFE_INTEGER): boolean => Number.isSafeInteger(value) && value >= min && value <= max;
-  if (!whole(panelSize, 2)) refuse("panel");
+  const single = oneCompany === true;
+  if (!whole(panelSize, single ? 1 : 2)) refuse("panel");
   if (!whole(shape.paths, 1, 8)) refuse("paths");
   if (!(START_PATHS_SOURCES as readonly string[]).includes(shape.pathsSource)) refuse("paths source");
   const builtByRun = shape.pathsSource === "RUN_BUILT";
   if (!whole(shape.runListWriters, builtByRun ? 1 : 0, builtByRun ? 9 : 0)) refuse("list writers");
-  if (!whole(shape.graders, 1) || !whole(shape.closeCallExtraGraders, 0)
-    || shape.graders + shape.closeCallExtraGraders > panelSize - 1) refuse("graders");
+  if (single ? shape.graders !== 0 || shape.closeCallExtraGraders !== 0
+    : !whole(shape.graders, 1) || !whole(shape.closeCallExtraGraders, 0)
+      || shape.graders + shape.closeCallExtraGraders > panelSize - 1) refuse("graders");
   if (!whole(shape.pointsPerPath, 1) || !whole(shape.deeperTopPoints, 1) || !whole(shape.gapRounds, 0)) refuse("points");
   if ((shape.plan === "free" || shape.pathsSource === "DIG_PICKS") && shape.gapRounds !== 0) refuse("gap rounds");
   const noScrutiny = shape.scrutinyRoundsPerPoint === 0;
@@ -103,7 +110,11 @@ const share = (name: string) => {
   const error = `${name} must be a share from 0 to 1`;
   return z.number({ error }).min(0, { error }).max(1, { error });
 };
-/** The receipt's `shape` member, version 2: the run's frozen sizes and the site counts it was billed for. */
+/**
+ * The receipt's `shape` member, version 2: the run's frozen sizes and the site counts it was billed for. `graders` may be 0
+ * here only because a one-company debate has none: the whole receipt's parser (`@debateai/budget`) refuses 0 unless the
+ * receipt also says one company, so a receipt of several companies still needs one grader at least.
+ */
 export const debateShapeReceiptV2Schema = z.object({
   version: z.literal(2),
   plan: z.enum(DEBATE_SHAPE_PLAN_KEYS),
@@ -113,7 +124,7 @@ export const debateShapeReceiptV2Schema = z.object({
   paths: z.number().int().min(1).max(8),
   paths_source: z.enum(START_PATHS_SOURCES),
   run_list_writers: z.number().int().min(0).max(9),
-  graders: z.number().int().min(1),
+  graders: z.number().int().min(0),
   points_per_path: z.number().int().min(1),
   deeper_top_points: z.number().int().min(1),
   gap_rounds: z.number().int().min(0),
@@ -202,11 +213,13 @@ export function isShapeReceiptV2(basis: Readonly<Record<string, unknown>>): bool
  * The sizes of one path debate for `makers` distinct makers: graders <= makers - 1, the close-call extras only from
  * makers not already grading; the list writers (RUN_BUILT only) are the plan's, never capped by the makers; no gap
  * round on Free or for a dig. The settings must already be normalised for `plan`.
+ * `oneCompany`: the debate runs on the AIs of one company, so `makers` is exactly 1 and the sizes have no grader and no
+ * close-call extra. Without it, two makers at least, as always.
  */
 export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShapePlanKey,
   ask: Readonly<{ depthMode: DepthMode; scrutiny: Scrutiny; answerLength: AnswerLength; paths: number; pathsSource: StartPathsSource }>,
-  makers: number): DebateShapeV2Input {
-  if (!Number.isSafeInteger(makers) || makers < 2) throw new TypeError("DEBATE_SHAPE_MAKERS_INVALID");
+  makers: number, oneCompany = false): DebateShapeV2Input {
+  if (!Number.isSafeInteger(makers) || (oneCompany === true ? makers !== 1 : makers < 2)) throw new TypeError("DEBATE_SHAPE_MAKERS_INVALID");
   if (!Number.isSafeInteger(ask.paths) || ask.paths < 1 || ask.paths > 8) throw new TypeError("DEBATE_SHAPE_PATHS_INVALID");
   const rules = policy.plans[plan];
   if (ask.depthMode === "fixed" && !rules.fixedDepthAllowed) return notNormalised("depthMode");

@@ -45,6 +45,25 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(RUNNER).not.toMatch(/settings\.engine[!?]\./u);
   });
 
+  it("a receipt that says one company is set aside before its parse and before any call: its own cause, the same waiver", () => {
+    // This release cannot run a debate admitted on the AIs of one company: the claim reads the raw receipt's member before it
+    // parses the receipt, so no other claim-time refusal of the receipt comes first, and the task's catch sets it aside
+    // (RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED with the SETTINGS_VERSION_UNSUPPORTED waiver).
+    const oneCompanyAt = RUNNER.indexOf("if (receiptIsOneCompany(run.envelopeBasis)) {");
+    expect(oneCompanyAt).toBeGreaterThan(0);
+    expect(RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_NOT_SUPPORTED\", \"This run was admitted on the AIs of one company\");",
+      oneCompanyAt)).toBe(oneCompanyAt + "if (receiptIsOneCompany(run.envelopeBasis)) {\n      ".length);
+    expect(oneCompanyAt).toBeLessThan(RUNNER.indexOf("envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);"));
+    expect(oneCompanyAt).toBeLessThan(RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);"));
+    expect(RUNNER.split("receiptIsOneCompany(")).toHaveLength(2);
+    expect(RUNNER).toContain("reason: \"SETTINGS_VERSION_UNSUPPORTED\", cause: \"ONE_COMPANY_NOT_SUPPORTED\", readyOnly: false });");
+    // The catch's branch ends the task as a version this release cannot run, so nothing is written over the set-aside.
+    const branchAt = RUNNER.indexOf("if (error instanceof TypedDomainError && error.code === \"ONE_COMPANY_NOT_SUPPORTED\") {");
+    expect(branchAt).toBeGreaterThan(oneCompanyAt);
+    expect(RUNNER.indexOf("throw new TypedDomainError(\"SETTINGS_VERSION_UNSUPPORTED\", \"SETTINGS_VERSION_UNSUPPORTED\");", branchAt))
+      .toBeLessThan(RUNNER.indexOf("if (!isMonthPausedStop(error)) throw error;", branchAt));
+  });
+
   it("no runner source reads the engine row except the boot read", () => {
     const dir = new URL("../../apps/runner/src/", import.meta.url);
     for (const name of readdirSync(dir).filter((file) => file.endsWith(".ts"))) {

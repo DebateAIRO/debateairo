@@ -412,6 +412,19 @@ export function receiptRefusesStructureRepair(basis: unknown): boolean {
     && (basis as Readonly<Record<string, unknown>>)[NO_STRUCTURE_REPAIR_RECEIPT_MEMBER] === true;
 }
 
+/**
+ * The receipt member a path debate is admitted with when every AI that can take part comes from one company, and the person
+ * was told so before Start. Such a debate has no grader (no company grades its own AI's work), so its shape has 0 graders.
+ * The API writes it at admission; nobody ever changes it.
+ */
+export const ONE_COMPANY_RECEIPT_MEMBER = "one_company" as const;
+
+/** Whether a stored or freshly minted receipt says its debate runs on the AIs of one company. Reads the raw receipt. */
+export function receiptIsOneCompany(basis: unknown): boolean {
+  return typeof basis === "object" && basis !== null && !Array.isArray(basis)
+    && (basis as Readonly<Record<string, unknown>>)[ONE_COMPANY_RECEIPT_MEMBER] === true;
+}
+
 const costEnvelopeBasisSchema = z.object({
   kind: z.literal("COMPUTED_STRUCTURAL_CEILING"),
   max_model_attempts: z.number().int().positive(),
@@ -480,7 +493,12 @@ const costEnvelopeBasisSchema = z.object({
    * Present (and true) exactly when the run was admitted while the structure-repair model's gate was shut and none of
    * its seats was on that gate (`receiptRefusesStructureRepair`). Absent: today's receipt.
    */
-  [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: z.literal(true).optional()
+  [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: z.literal(true).optional(),
+  /**
+   * Present (and true) exactly when the path debate was admitted on the AIs of one company (`receiptIsOneCompany`). Absent:
+   * today's receipt, several companies.
+   */
+  [ONE_COMPANY_RECEIPT_MEMBER]: z.literal(true).optional()
 }).strict().superRefine((basis, ctx) => {
   /**
    * S09B: the serve leg is disclosed TWICE — once as the billed site count
@@ -606,9 +624,23 @@ const costEnvelopeBasisSchema = z.object({
     if (shape.graders + shape.close_call_extra_graders > basis.panel_size - 1) {
       ctx.addIssue({ code: "custom", path: ["shape", "graders"], message: `the shape's graders exceed ${basis.panel_size} debaters` });
     }
+    // A path debate with no grader is a one-company debate, and only that: a debate of several companies keeps one grader at
+    // least, and a one-company debate has none at all (no company grades its own AI's work), close-call extras included.
+    if (basis[ONE_COMPANY_RECEIPT_MEMBER] === true) {
+      if (shape.graders !== 0 || shape.close_call_extra_graders !== 0) {
+        ctx.addIssue({ code: "custom", path: ["shape", "graders"],
+          message: `a one-company debate has no grader, not ${shape.graders} and ${shape.close_call_extra_graders} close-call extras` });
+      }
+    } else if (shape.graders < 1) {
+      ctx.addIssue({ code: "custom", path: ["shape", "graders"], message: "a debate of several companies has one grader at least" });
+    }
     if (basis.per_site_attempts.cross_exchange_site !== undefined) {
       ctx.addIssue({ code: "custom", path: ["shape", "backup_sequences"], message: "a path debate provisions no backup sequence" });
     }
+  }
+  // Only a path debate (shape receipt v2) is ever admitted on one company: on any other receipt the member is refused.
+  if (basis[ONE_COMPANY_RECEIPT_MEMBER] === true && (anyShape === undefined || anyShape.version !== 2)) {
+    ctx.addIssue({ code: "custom", path: [ONE_COMPANY_RECEIPT_MEMBER], message: "only a path debate is ever admitted on one company" });
   }
   const shape = anyShape !== undefined && anyShape.version === 1 ? anyShape : undefined;
   if (shape !== undefined) {
