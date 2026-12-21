@@ -419,9 +419,11 @@ const RETIRED_PLAN_LINES = {
 // questions are public. The other languages were translated again on 24 November 2026: their paid line names the same
 // choice in the words of their own v4.digMode.*, and offers no model strength either.
 const V4_PLAN_LINES = {
-  en: ["3 AIs from 3 companies, carefully chosen low-cost models, no web search, fixed settings. Free questions and their debates are public.",
-    "5+ AIs from different companies, web search with a link to every page quoted, 3, 5 or 7 paths, and a choice of Quick look or Thorough for each question",
+  en: ["3 AIs from 3 companies when they can be reached, carefully chosen low-cost models, no web search, fixed settings. Free questions and their debates are public.",
+    "5+ AIs from different companies when they can be reached, web search with a link to every page quoted, 3, 5 or 7 paths, and a choice of Quick look or Thorough for each question",
     ["Quick look", "Thorough"]],
+  // Older than the English: it does not yet say "when they can be reached". It is translated with the other languages
+  // before a release, and then this pin follows it.
   ro: ["3 modele IA de la 3 companii, alese cu grijă dintre cele cu cost redus, fără căutare pe web, setări fixe. Întrebările din planul Gratuit și dezbaterile lor sunt publice.",
     "5+ modele IA de la companii diferite, căutare pe web cu link către fiecare pagină citată, 3, 5 sau 7 căi și, pentru fiecare întrebare, alegerea între „Privire rapidă” și „Analiză amănunțită”",
     ["Privire rapidă", "Analiză amănunțită"]],

@@ -1335,7 +1335,7 @@
   "v4.start.reloadLine": "Reloading this page reads your question again.",
   "v4.start.phase.CHECKING": "Checking your question…",
   "v4.start.phase.LANGUAGE_CHOICE": "Choose how to write your question, and the AIs will start reading it.",
-  "v4.start.phase.READING": "AIs from different companies are reading your question…",
+  "v4.start.phase.READING": "The AIs are reading your question…",
   "v4.start.phase.MERGING": "Putting their ideas together…",
   "v4.start.answered": "{answered} of {of} have answered",
   "v4.start.morePlaces": "and {count} more",
