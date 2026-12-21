@@ -5,9 +5,10 @@ import type { DebateResult } from "@debateai/contract";
  * draws it. Pure: nothing here fetches, stores or words anything; the labels are the block's (components/v4/V4ResultBlock.tsx).
  *
  *  - Rows: code, never the dots the AI typed, makes the amount column. A line is a row when a leader (three or more dots, a run of
- *    ellipses, or a tab) stands between a non-empty name and an amount side that starts with a digit (or a dot and a digit) and is at most
- *    32 characters, or when it is "name: tail" with a digit in a tail of at most 32 characters; the name goes left, the amount right. Every other line is one plain line. Line order is the
- *    result's own.
+ *    ellipses, or a tab) or "name:" stands between a non-empty name and an amount side that starts as an amount does (a digit, a dot and
+ *    a digit, or "~" or "≈" before them) and is at most 32 characters; the name goes left, the amount right. Every other line is one plain
+ *    line ("Step 2: bake 20 min" is an instruction, not an amount; final review C-M1). Line order is the result's own. This is the view's
+ *    layout only: which lines the amounts check lists is the runner's own rule (apps/runner/src/result-amounts.ts, any digit anywhere).
  *  - A plain line that starts with an amount ("500 g קמח": digits, their marks and one short Latin unit) keeps that amount as one
  *    left-to-right piece, the rest of the line as it is, so a right-to-left line never reads "g 500" (the review of Task 1; decision 2
  *    kept: the line stays a plain line). The PDF can draw the same two pieces.
@@ -19,13 +20,14 @@ import type { DebateResult } from "@debateai/contract";
 const COLON_TAIL_MAX = 32;
 /** A leader: three or more dots, a run of ellipses, or a tab, with the spaces, dots and tabs around it (a dot before a digit is the amount's). */
 const LEADER = /^(.*?)[ \t]*(?:\.{3,}|…+|\t)(?:[ \t…]|\.(?!\p{Nd}))*(.*)$/u;
-/** The amount a line starts with: digits and their marks, then at most one short Latin unit ("g", "kg", "°C", "%"), before a space or the end. */
-const LEAD = /^\p{Nd}[\p{Nd}.,]*(?:\s?[\p{Script=Latin}°%]{1,4})?(?=\s|$)/u;
+/** The amount a line starts with: "~" or "≈" if any, digits and their marks, then at most one short Latin unit ("g", "kg", "°C", "%"),
+ *  before a space or the end. */
+const LEAD = /^[~≈]?\p{Nd}[\p{Nd}.,]*(?:\s?[\p{Script=Latin}°%]{1,4})?(?=\s|$)/u;
 /** "name: tail", the colon followed by a space (so a time such as 18:00 is never cut). */
 const COLON = /^([^:]*?)[ \t]*:[ \t]+(.*)$/u;
-const DIGIT = /\p{Nd}/u;
-/** A leader row's amount starts as an amount does: a digit, or a dot and a digit (".5 g"); "then rest 2 hours" is a sentence. */
-const AMOUNT_START = /^\.?\p{Nd}/u;
+/** An amount side starts as an amount does: a digit, a dot and a digit (".5 g"), "~" or "≈" before them ("~200 g"); "then rest 2 hours"
+ *  and "older pupils start at 9:30" are sentences. One rule for the leader and the colon (final review C-M1). */
+const AMOUNT_START = /^[~≈]?\.?\p{Nd}/u;
 
 /** A line as a name and an amount (plan decision 2), or null when it is one plain line. */
 export function resultRowOf(line: string): { name: string; amount: string } | null {
@@ -39,7 +41,7 @@ export function resultRowOf(line: string): { name: string; amount: string } | nu
   if (colon === null) return null;
   const name = colon[1]!.trim();
   const amount = colon[2]!.trim();
-  return name.length > 0 && DIGIT.test(amount) && [...amount].length <= COLON_TAIL_MAX ? { name, amount } : null;
+  return name.length > 0 && AMOUNT_START.test(amount) && [...amount].length <= COLON_TAIL_MAX ? { name, amount } : null;
 }
 
 /** The amount a plain line starts with and the rest of the line (amount + rest is the line), or null when it starts with none. */

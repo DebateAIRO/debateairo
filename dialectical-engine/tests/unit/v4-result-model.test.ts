@@ -59,6 +59,30 @@ describe("resultRowOf: which lines are a name and an amount", () => {
   });
 });
 
+describe("resultRowOf: the colon rule's tail starts as an amount does (final review C-M1)", () => {
+  it("an instruction or a sentence after a colon is one plain line, whatever digits it holds", () => {
+    expect(resultRowOf("Step 2: bake 20 min")).toBeNull();
+    expect(resultRowOf("Autumn term: older pupils start at 9:30")).toBeNull();
+    expect(resultRowOf("Note: rest 2 hours")).toBeNull();
+    expect(resultRowOf("הערה: לאפות 20 דקות")).toBeNull();
+  });
+
+  it("a tail that starts with a digit, a dot and a digit, or an approximate sign and a digit stays a row", () => {
+    expect(resultRowOf("Flour: 500 g")).toEqual({ name: "Flour", amount: "500 g" });
+    expect(resultRowOf("Butter: ~200 g")).toEqual({ name: "Butter", amount: "~200 g" });
+    expect(resultRowOf("Eggs: 3")).toEqual({ name: "Eggs", amount: "3" });
+    expect(resultRowOf("Yeast: .5 g")).toEqual({ name: "Yeast", amount: ".5 g" });
+    expect(resultRowOf("Weeks 1 and 2: 15 minutes a day")).toEqual({ name: "Weeks 1 and 2", amount: "15 minutes a day" });
+    // The leader rule and the colon rule are one rule for the amount side.
+    expect(resultRowOf("Butter ..... ~200 g")).toEqual({ name: "Butter", amount: "~200 g" });
+  });
+
+  it("an approximate amount's number and unit are one piece too", () => {
+    expect(resultLeadOf("~200 g")).toEqual({ amount: "~200 g", rest: "" });
+    expect(resultLeadOf("≈350 גרם")).toEqual({ amount: "≈350", rest: " גרם" });
+  });
+});
+
 describe("resultLeadOf: the amount a plain line starts with (Task 1 fix)", () => {
   it("digits, their marks and one short Latin unit, before a space or the end", () => {
     expect(resultLeadOf("500 g קמח")).toEqual({ amount: "500 g", rest: " קמח" });

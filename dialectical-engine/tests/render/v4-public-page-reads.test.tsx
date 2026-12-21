@@ -218,9 +218,13 @@ describe("the result on a public page", () => {
     expect(page.querySelectorAll(".m4Result")).toHaveLength(1);
     expect(block.querySelector("h2")!.textContent).toBe(V4["v4.result.heading"]);
     expect(block.querySelector(".m4ResultFold")).toBeNull();
-    // "name: amount" is a row: its two halves are drawn apart.
     expect(block.textContent).toContain("Spring: ask families and staff");
     expect(block.textContent).toContain("older pupils start at 9:30");
+    // Final review C-M1: "Autumn term: older pupils start at 9:30" is an instruction, not "name: amount": one plain line, no amount column.
+    const autumn = [...block.querySelectorAll<HTMLElement>("li.m4ResultLine")].find((one) => one.textContent?.includes("Autumn term"))!;
+    expect(autumn.textContent).toBe("Autumn term: older pupils start at 9:30");
+    expect(autumn.querySelector(".m4ResultAmount")).toBeNull();
+    expect(block.querySelector(".m4ResultRow")).toBeNull();
     expect(block.textContent).toContain(V4["v4.result.stillArgued"]);
     const line = [...block.querySelectorAll<HTMLElement>("[data-ai-generated]")].find((one) => one.textContent?.includes("Spring: ask families"));
     expect(line?.getAttribute("lang")).toBe("en");

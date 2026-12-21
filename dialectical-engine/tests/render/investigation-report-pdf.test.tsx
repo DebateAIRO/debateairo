@@ -1,6 +1,6 @@
 import { inflateSync } from "node:zlib";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, InvestigationReportVersionSchema, REPORT_GRAPHIC_KIND_NAMES, type Answer, type InvestigationReports, type ReportGraphic, type ReportGraphicKind, type RunTotals, type Session } from "@debateai/contract";
+import { ContractHttpError, DebateResultSchema, InvestigationReportVersionSchema, REPORT_GRAPHIC_KIND_NAMES, type Answer, type InvestigationReports, type ReportGraphic, type ReportGraphicKind, type RunTotals, type Session } from "@debateai/contract";
 import { GET, HEAD } from "../../apps/ui/app/debates/[id]/report/pdf/route.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
@@ -8,6 +8,7 @@ import { buildInvestigationReportPdfModel, type FinishedInvestigationReport } fr
 import { InvestigationReportDocument } from "../../apps/ui/lib/report/InvestigationReportDocument.js";
 import { loadReportCatalogs, REPORT_UNPRINTABLE_LOCALES, withTotalsWords, type ReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
 import { renderInvestigationReportPdf } from "../../apps/ui/lib/report/renderReport.js";
+import { v4ResultOf } from "../../apps/ui/lib/v4/resultModel.js";
 import {
   handleInvestigationReportHeadRequest, handleInvestigationReportRequest, type InvestigationReportReader, type InvestigationReportRequestInput
 } from "../../apps/ui/lib/report/reportRoute.js";
@@ -514,6 +515,21 @@ describe("intent first, part 3b: the result prints first", () => {
     expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
     expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
   }, 120_000);
+
+  it("C-M1: the PDF lays out rows by the page's own rule: an instruction after a colon is one line, an amount after a colon a row", () => {
+    const lines = ["Step 2: bake 20 min", "Autumn term: older pupils start at 9:30", "Flour: 500 g", "Butter: ~200 g", "Eggs: 3"];
+    const model = modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines }], unargued_amount_lines: [] });
+    expect(model.result!.parts[0]!.lines).toEqual([
+      { name: "Step 2: bake 20 min", amount: null, mark: false },
+      { name: "Autumn term: older pupils start at 9:30", amount: null, mark: false },
+      { name: "Flour", amount: "500 g", mark: false },
+      { name: "Butter", amount: "~200 g", mark: false },
+      { name: "Eggs", amount: "3", mark: false }
+    ]);
+    // The same lines on the page: the same rows (one function, lib/v4/resultModel.ts resultRowOf).
+    const page = v4ResultOf(DebateResultSchema.parse({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines }], unargued_amount_lines: [] }), "en")!;
+    expect(page.parts[0]!.lines.map((line) => line.row === null ? null : line.row.amount)).toEqual([null, null, "500 g", "~200 g", "3"]);
+  });
 
   it("C-I2: an English row whose amount has words after its number prints as before, one left-to-right text", () => {
     const model = modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines: ["Eggs ..... 2 large, beaten"] }], unargued_amount_lines: [] });
