@@ -214,7 +214,7 @@ import {
   // V4 start step, Task 30: the four calls before Start.
   START_PATHS_EXPIRED, START_PATHS_INVALID, START_PATHS_STALE, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
   StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema,
-  StartCheckEventSchema, StartCheckRequestSchema,
+  StartCheckEventSchema, StartCheckRequestSchema, type PurposeAnswer,
   type StartCombineResponse, type StartFitResponse, type StartMergeResponse, type StartStepNoneReason,
   // V4 start step, Task 36: Start's refusals of the paths, the Free notice lock and the route's own body limit.
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
@@ -5923,6 +5923,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (error.code === START_PATHS_INVALID) return { status: 400, code: error.code };
     return error.code === START_PATHS_STALE || error.code === START_PATHS_EXPIRED ? { status: 409, code: error.code } : null;
   };
+  /**
+   * An answer's words as the person's own, for the front door's screen: the question as the page sent it (an outcome question's text is
+   * the page's), the answer, and a typed answer's brief (Task 6 fix round 1, finding 2).
+   */
+  const startAnswerWords = (answers: readonly PurposeAnswer[] | undefined): readonly string[] => (answers ?? []).flatMap((one) =>
+    [one.question, one.answer, ...(one.brief === undefined ? [] : [one.brief])]);
   const startMalformed = (reply: FastifyReply) => reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
   const startLineTooLong = (line: string): boolean => Buffer.byteLength(line, "utf8") > ASK_QUESTION_MAX_BYTES;
   /** A step that threw: one content-free line; the person is answered none TRANSPORT. */
@@ -5999,9 +6005,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!body.success || startLineTooLong(body.data.question_line) || startLineTooLong(body.data.box_line)) return startMalformed(reply);
     const asked = body.data;
     const original = asked.question_language_choice?.original_question_line;
-    // Intent first (Task 6): the person's own words are the line, the box as it stands and their answers (a typed one's brief too).
+    // Intent first (Task 6): the person's own words are the line, the box as it stands and their answers (each one's question and a typed
+    // one's brief too).
     const front = await startFront(request, asker, [asked.question_line, ...(original === undefined ? [] : [original]), asked.box_line,
-      ...asked.said.answers.flatMap((one) => one.brief === undefined ? [one.answer] : [one.answer, one.brief])]);
+      ...startAnswerWords(asked.said.answers)]);
     // Task 6: the posted check verified before the stream opens, as the step will verify it: the line read at Next compared, the version
     // not (answer Q8); a check for another line is 409 START_PATHS_STALE.
     if (!("none" in front)) {
@@ -6037,8 +6044,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const body = StartMergeRequestSchema.safeParse(request.body);
     if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
     const asked = body.data;
-    // The person's own words: the line, their answers to the clarifying questions and what matters to them (the lists are the AIs').
-    const front = await startFront(request, asker, [asked.question_line, ...(asked.clarify?.answers ?? []).map((one) => one.answer),
+    // The person's own words: the line, their answers to the clarifying questions (each one's question and a typed one's brief too) and
+    // what matters to them (the lists are the AIs').
+    const front = await startFront(request, asker, [asked.question_line, ...startAnswerWords(asked.clarify?.answers),
       ...(asked.clarify?.matters === undefined ? [] : [asked.clarify.matters])]);
     // Verified before the stream opens, as the step will verify them: the line read at Next compared, the version not (answer Q8).
     if (!("none" in front)) {

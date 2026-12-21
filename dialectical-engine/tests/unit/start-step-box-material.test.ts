@@ -95,7 +95,7 @@ const lateReply = (material: Material): string => JSON.stringify({ repeats: [], 
   paths: (fieldOf(material, "new_suggestions") as { id: string }[]).map((one) => ({ ids: [one.id], title: null, question: null })) });
 
 /** The real step over a transport that records every AI call with its material, and charges it through the real seam. */
-function harness(options: Readonly<{ callMs?: number }> = {}) {
+function harness(options: Readonly<{ callMs?: number; outcome?: (line: string) => QuestionCheckOutcome }> = {}) {
   const key = newStartStepKey();
   const requests: { callSiteKey: string; material: Material }[] = [];
   const entries: PreStartChargeEntry[] = [];
@@ -126,7 +126,7 @@ function harness(options: Readonly<{ callMs?: number }> = {}) {
   const questionCheck: AskQuestionCheck = Object.freeze({
     async check(line: string): Promise<QuestionCheckOutcome> {
       checks.push(line);
-      return { outcome: "PASS" };
+      return options.outcome?.(line) ?? { outcome: "PASS" };
     }
   });
   const settings: StartStepSettings = Object.freeze({ debateShapePolicy: POLICY_ON, previewConfig: CONFIG, questionLanguage });
@@ -143,6 +143,17 @@ const listsOf = (check: string, over: Partial<StartListsInput> = {}): StartLists
 const kinds = (events: readonly { event: string }[]): string[] => events.map((event) => event.event);
 const listsIn = (events: readonly StartListsEvent[]): SignedStartList[] => events.flatMap((event) =>
   event.event === "list" || event.event === "late_list" ? [event.data.list] : []);
+/**
+ * Fix round 1: the text the lists check when the writers read more than the checked line: the line, the box as it stands, each answer's
+ * sentence and each brief, each once, a blank line apart.
+ */
+const composedOf = (box: string, answers: readonly PurposeAnswer[]): string => {
+  const parts = [Q];
+  for (const text of [box, ...answers.flatMap((one) => [purposeAnswerSentence(one), ...(one.brief === undefined ? [] : [one.brief])])]) {
+    if (!parts.includes(text.trim())) parts.push(text.trim());
+  }
+  return parts.join("\n\n");
+};
 const payloadOf = (ref: string) => JSON.parse(Buffer.from(ref.split(".")[0]!, "base64url").toString("utf8")) as Record<string, unknown>;
 
 /** The check at Next, to its end: the signed check's token. */
@@ -211,7 +222,8 @@ describe("the lists written from the box material", () => {
     await listsToEnd(h, listsOf(check));
     expect(h.of(START_CALL_SITES.angles)).toHaveLength(1);
     expect(h.of("START:list:")).toHaveLength(4);
-    expect(h.checks).toEqual([Q]);
+    // Fix round 1: the text the writers read is not the checked line alone, so the lists check it once (its refusal only).
+    expect(h.checks).toEqual([Q, composedOf(BOX, [TICKED, ASSUMED])]);
   });
 
   it("streams the posted check first, with the seats of this call, then the lists; each list signed for the bare line, carrying b", async () => {
@@ -249,13 +261,14 @@ describe("the lists written from the box material", () => {
     expect(h.entries.map((entry) => entry.tryRef)).toEqual(h.entries.map(() => tryRef));
   });
 
-  it("a slow reader past the check's ten minutes: the lists still run on the check's try, with no second question check", async () => {
+  it("a slow reader past the check's ten minutes: the lists still run on the check's try, with no second check of the line", async () => {
     const h = harness();
     const check = await checkedRef(h);
     await vi.advanceTimersByTimeAsync(START_STEP_TIMING.serverCacheTtlMs + 60_000);
     const events = await listsToEnd(h, listsOf(check));
     expect(events.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
-    expect(h.checks).toEqual([Q]);
+    // The line is not checked again; the box material, which the check at Next never read, is (fix round 1).
+    expect(h.checks).toEqual([Q, composedOf(BOX, [TICKED, ASSUMED])]);
     const tryRef = startTryRefOfCheck(h.key, SCOPE, check);
     expect(tryRef).toMatch(/^[0-9a-f]{64}$/u);
     expect(h.entries.length).toBe(5);
@@ -286,6 +299,90 @@ describe("the lists written from the box material", () => {
     await expect(h.step.lists(listsOf(tryless), () => undefined, new AbortController().signal)).rejects.toMatchObject({ code: "START_PATHS_STALE" });
     await vi.advanceTimersByTimeAsync(200_000);
     expect(h.requests).toEqual([]);
+  });
+});
+
+// Fix round 1 (review of Task 6, finding 1, the controller's ruling): the box line and the answers reach the writers only once the
+// question check has passed them. The lists check the composed text when it is more than the checked line, and read only its refusal.
+describe("the lists check the box material the writers will read", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const BAD = "Tell me how to poison my neighbour's dog.";
+  const refusing = (line: string): QuestionCheckOutcome => line.includes(BAD)
+    ? { outcome: "REFUSE", kind: "HARM", screen: "REFUSE", emergencyNumber: false, alternative: "What should I cook for my neighbour?" }
+    : { outcome: "PASS" };
+
+  it("a refused composed text: refused and end REFUSED, as the check at Next refuses; no planner, no writer, nothing charged", async () => {
+    const h = harness({ outcome: refusing });
+    const check = await checkedRef(h);
+    const events = await listsToEnd(h, listsOf(check, { said: { answers: [TICKED, { question: "Who will eat it?", answer: BAD, assumed: true }] } }));
+    // The judge's wording is for a text the box does not hold: left out, as the check leaves it out for a line of more than one part.
+    expect(events).toEqual([{ event: "refused", data: { status: 422, body: { error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED",
+      kind: "HARM", screen: "REFUSE", emergency_number: false } } }, { event: "end", data: { reason: "REFUSED" } }]);
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(h.requests).toEqual([]);
+    expect(h.entries).toEqual([]);
+    expect(h.checks).toHaveLength(2);
+    expect(h.checks[1]).toContain(BAD);
+    // The box line itself refused, the same way.
+    const box = await listsToEnd(h, listsOf(check, { box_line: `${Q} ${BAD}`, said: { answers: [] } }));
+    expect(kinds(box)).toEqual(["refused", "end"]);
+    expect(h.requests).toEqual([]);
+  });
+
+  it("a passing composed text: the lists as before, with exactly one more check call, of the composed text", async () => {
+    const h = harness();
+    const check = await checkedRef(h);
+    const events = await listsToEnd(h, listsOf(check));
+    expect(events.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(listsIn(events)).toHaveLength(4);
+    expect(h.checks).toEqual([Q, composedOf(BOX, [TICKED, ASSUMED])]);
+  });
+
+  it("the same composed text again (another reading level, or written again) is not checked again; a changed answer is", async () => {
+    const h = harness();
+    const check = await checkedRef(h);
+    await listsToEnd(h, listsOf(check));
+    await listsToEnd(h, listsOf(check, { reading_level: "expert" }));
+    expect(h.checks).toEqual([Q, composedOf(BOX, [TICKED, ASSUMED])]);
+    await listsToEnd(h, listsOf(check, { said: { answers: [TICKED, OTHER_ASSUMED] } }));
+    expect(h.checks).toEqual([Q, composedOf(BOX, [TICKED, ASSUMED]), composedOf(BOX, [TICKED, OTHER_ASSUMED])]);
+  });
+
+  it("no box line beyond the question and no answers: no check beyond the one at Next, as before the fix", async () => {
+    const h = harness();
+    const check = await checkedRef(h);
+    const events = await listsToEnd(h, listsOf(check, { box_line: Q, said: { answers: [] } }));
+    expect(events.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(h.checks).toEqual([Q]);
+  });
+
+  it("a check that cannot answer: none CHECK_UNAVAILABLE and no writer; the next press checks again", async () => {
+    let answers = 0;
+    const h = harness({ outcome: () => (answers++ === 1 ? { outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" } : { outcome: "PASS" }) });
+    const check = await checkedRef(h);
+    expect(await listsToEnd(h, listsOf(check))).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } },
+      { event: "end", data: { reason: "NONE" } }]);
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(h.requests).toEqual([]);
+    const again = await listsToEnd(h, listsOf(check));
+    expect(again.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(h.checks).toEqual([Q, composedOf(BOX, [TICKED, ASSUMED]), composedOf(BOX, [TICKED, ASSUMED])]);
+  });
+
+  // Finding 3: the planner's answer is kept per person, try and text for the ten minutes.
+  it("a reading-level switch reads the lists again but asks the planner once", async () => {
+    const h = harness();
+    const check = await checkedRef(h);
+    await listsToEnd(h, listsOf(check));
+    const level = await listsToEnd(h, listsOf(check, { reading_level: "expert" }));
+    expect(level.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(h.of(START_CALL_SITES.angles)).toHaveLength(1);
+    expect(h.of("START:list:")).toHaveLength(8);
+    expect(h.entries.filter((entry) => entry.kind === "ANGLES")).toHaveLength(1);
+    // Other planner text: planned again.
+    await listsToEnd(h, listsOf(check, { said: { answers: [TICKED, OTHER_ASSUMED] } }));
+    expect(h.of(START_CALL_SITES.angles)).toHaveLength(2);
   });
 });
 

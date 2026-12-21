@@ -369,7 +369,7 @@ describe("the step port: the check at Next, then the lists posted with it", () =
   });
 
   // Task 57d (the owner's 6 Nov answer, card "Privacy": "Random id"): nothing made from the question's words is a try. Within the ten
-  // minutes the same words share the check, so a reading at another level keeps its try (Task 6: it plans its own angles); past them
+  // minutes the same words share the check, so a reading at another level keeps its try and its planner (Task 6 fix round 1); past them
   // the same words from the same person, under the same key, are a new check with a new random try, and each charge names its own.
   it("two checks of the same words by the same person get two random tries; a reading within the check's ten minutes keeps its try", async () => {
     const h = harness();
@@ -377,13 +377,13 @@ describe("the step port: the check at Next, then the lists posted with it", () =
     const one = startTryRefOfCheck(h.key, INPUT.ownerScope, checkOf(first).check_ref);
     expect(one).toMatch(/^[0-9a-f]{64}$/u);
     const level = await readToEnd(h, inputOf({ reading_level: "expert" }), 2_000);
-    expect(h.count(START_CALL_SITES.angles)).toBe(2);
+    expect(h.count(START_CALL_SITES.angles)).toBe(1);
     expect(startTryRefOfCheck(h.key, INPUT.ownerScope, checkOf(level).check_ref)).toBe(one);
     const charged = h.entries.length;
     expect(h.entries.map((entry) => entry.tryRef)).toEqual(h.entries.map(() => one));
     await vi.advanceTimersByTimeAsync(START_STEP_TIMING.serverCacheTtlMs);
     const second = await readToEnd(h, INPUT, 2_000);
-    expect(h.count(START_CALL_SITES.angles)).toBe(3);
+    expect(h.count(START_CALL_SITES.angles)).toBe(2);
     const two = startTryRefOfCheck(h.key, INPUT.ownerScope, checkOf(second).check_ref);
     expect(two).toMatch(/^[0-9a-f]{64}$/u);
     expect(two).not.toBe(one);
@@ -426,11 +426,11 @@ describe("the step port: the check at Next, then the lists posted with it", () =
     await vi.advanceTimersByTimeAsync(200_000);
     expect(h.count("START:list:")).toBe(0);
     expect(h.entries.map((entry) => entry.kind)).toEqual(["ANGLES"]);
-    // Not kept as a reading; the check already asked is kept for the same words. The planner is the lists call's own (Task 6): the
-    // reading asked afresh plans again (5 s), then writes its lists.
+    // Not kept as a reading; the check already asked is kept for the same words, and the planner's answer for the same try and text
+    // (Task 6 fix round 1): the reading asked afresh writes its lists on it.
     const again = await readToEnd(h, INPUT, 10_000);
     expect(endOf(again)).toEqual({ event: "end", data: { reason: "DONE" } });
-    expect(h.count(START_CALL_SITES.angles)).toBe(2);
+    expect(h.count(START_CALL_SITES.angles)).toBe(1);
     expect(h.checks).toEqual([Q]);
     expect(h.count("START:list:")).toBe(4);
   });
@@ -652,9 +652,11 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
       lists += 4;
       charged = h.entries.length;
     }
-    // Each reading plans its own angles (Task 6); the same words and owner share one check.
-    expect(h.count(START_CALL_SITES.angles)).toBe(6);
-    expect(h.checks).toEqual([Q, Q, "Should the town close the old pier next winter?"]);
+    // Each reading plans its angles, but another reading level of the same try and text reuses the planner's answer (Task 6 fix round 1);
+    // the same words and owner share one check; the other answers are checked as the writers will read them.
+    expect(h.count(START_CALL_SITES.angles)).toBe(5);
+    expect(h.checks).toEqual([Q, Q, "Should the town close the old pier next winter?",
+      `${Q}\n\n${Q} Where is the town? On an island.\n\nWhere is the town? On an island.`]);
     // Each read twice: by the check, then by the lists.
     expect(h.versions).toEqual([30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 31, 31]);
   });

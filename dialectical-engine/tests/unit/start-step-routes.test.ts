@@ -234,6 +234,8 @@ describe("POST /v1/asks/paths/lists", () => {
     // Intent first (Task 6): the box as it stands and the person's answers are their words too.
     ["the box line in crisis", {}, { box_line: `${Q} ${CRISIS}` }],
     ["an answer in crisis", {}, { said: { answers: [{ question: "Who is asking?", answer: CRISIS }] } }],
+    // Fix round 1 (finding 2): the outcome question's text, as the page sent it, is read too.
+    ["an answer's question in crisis", {}, { said: { answers: [{ question: CRISIS, answer: "A plan" }] } }],
     ["a typed answer's brief in crisis", {}, { said: { answers: [{ question: "What should the answer give you?", answer: "A plan", result: true,
       brief: CRISIS }] } }],
     ["before the sensitive-data consent", { consent: "required" as const }, {}],
@@ -510,6 +512,12 @@ describe("POST /v1/asks/paths/merge", () => {
     try {
       expect(framesOf((await post(crisis, "merge", mergeBody(key, { matters: CRISIS }))).body))
         .toEqual([{ event: "none", data: { reason: "NOT_ASKED" } }, { event: "end", data: { reason: "NONE" } }]);
+      // Fix round 1 (finding 2): an answer's question and a typed answer's brief are the person's words too.
+      for (const answers of [[{ question: CRISIS, answer: "A plan" }], [{ question: "What should the answer give you?", answer: "A plan", result: true,
+        brief: CRISIS }]]) {
+        expect(framesOf((await post(crisis, "merge", { ...mergeBody(key), clarify: { answers } })).body))
+          .toEqual([{ event: "none", data: { reason: "NOT_ASKED" } }, { event: "end", data: { reason: "NONE" } }]);
+      }
       const forged = { ...mergeBody(key), check_ref: checkRefOf(newStartStepKey()) };
       expect(framesOf((await post(empty, "merge", forged)).body))
         .toEqual([{ event: "none", data: { reason: "POOL_EMPTY" } }, { event: "end", data: { reason: "NONE" } }]);
