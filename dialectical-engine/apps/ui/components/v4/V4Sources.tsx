@@ -151,7 +151,9 @@ function PreviewOnly(props: Readonly<{ page: PageLike; catalog: MessageCatalog }
  * The sources under one point: reader 1's line, the quote (at most 120 characters), the link, the code the AIs' text cites it by and the site, then
  * marks. `anchorScope` (the point's own) gives each item an id the codes in the point's words link to (`sourceItemId`).
  */
-export function V4SourceList(props: Readonly<{ sources: readonly WebSource[] | undefined; catalog: MessageCatalog; locale: string; anchorScope?: string }>) {
+export function V4SourceList(props: Readonly<{ sources: readonly WebSource[] | undefined; catalog: MessageCatalog; locale: string; anchorScope?: string;
+  /** Only AIs from one company took part: a quote one AI read says so plainly (`v4.web.oneReader`). Absent: as always. */
+  oneCompany?: boolean }>) {
   const sources = props.sources ?? [];
   if (sources.length === 0) return null;
   return (
@@ -165,7 +167,8 @@ export function V4SourceList(props: Readonly<{ sources: readonly WebSource[] | u
           </blockquote>
           <PageLine page={source} date={source.published_on} locale={props.locale} code={source.extract_id} quote={cutQuoteAtWordEdge(source.quote)} />
           <PreviewOnly page={source} catalog={props.catalog} />
-          {source.fewer_readers === true ? <p className="sm mut m4SourceFlag">{t(props.catalog, "v4.web.fewerReaders")}</p> : null}
+          {source.fewer_readers === true
+            ? <p className="sm mut m4SourceFlag">{t(props.catalog, props.oneCompany === true ? "v4.web.oneReader" : "v4.web.fewerReaders")}</p> : null}
         </li>
       ))}
     </ul>
@@ -192,12 +195,14 @@ export function sourcesLine(sources: readonly WebSource[], catalog: MessageCatal
  * shows each page as V4SourceList does (reader 1's line, the quote, the link). Evidence stays one tap away, so the panel
  * is short enough that the dig button is never far. Nothing when the point has no sources.
  */
-export function V4SourcesFold(props: Readonly<{ sources: readonly WebSource[] | undefined; catalog: MessageCatalog; locale: string; anchorScope?: string }>) {
+export function V4SourcesFold(props: Readonly<{ sources: readonly WebSource[] | undefined; catalog: MessageCatalog; locale: string; anchorScope?: string;
+  oneCompany?: boolean }>) {
   const sources = props.sources ?? [];
   if (sources.length === 0) return null;
   return (
     <PanelFold inline="sm" className="m4SourcesFold" headClassName="m4SourcesFoldLine" head={sourcesLine(sources, props.catalog, props.locale)}>
-      <V4SourceList sources={sources} catalog={props.catalog} locale={props.locale} {...(props.anchorScope === undefined ? {} : { anchorScope: props.anchorScope })} />
+      <V4SourceList sources={sources} catalog={props.catalog} locale={props.locale} {...(props.anchorScope === undefined ? {} : { anchorScope: props.anchorScope })}
+        {...(props.oneCompany === true ? { oneCompany: true } : {})} />
     </PanelFold>
   );
 }

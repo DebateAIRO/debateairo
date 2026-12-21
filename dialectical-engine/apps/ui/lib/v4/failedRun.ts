@@ -99,6 +99,8 @@ export function failedQuotaKey(run: RunProjection, isDig: boolean): string | nul
  * again in a while.", so the two lines do not disagree (a drafted line). Absent or false: the line as before.
  */
 export function digFailureMessage(reason: string | null | undefined, catalog: MessageCatalog, keepsFailing = false): string {
+  // A dig stopped just before it started because only one company's AIs could be reached: its own sentence, never the update's.
+  if (isOneCompanyAtPickup(reason)) return t(catalog, "v4.digFailed.reason.oneCompanyAtPickup");
   const kind = runFailureKind(reason);
   if (keepsFailing && kind === "MODELS_UNAVAILABLE") return t(catalog, "v4.digFailed.unavailableKeepsFailing");
   return t(catalog, `v4.digFailed.reason.${kind}`);
