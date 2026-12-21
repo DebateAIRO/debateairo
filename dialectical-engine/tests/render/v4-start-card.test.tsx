@@ -314,7 +314,7 @@ describe("the waiting band (read-d4, choose-d1, owner answer Q6)", () => {
     await act(async () => control!.stage({ phase: "LANGUAGE_CHOICE" }));
     expect(status()).toBe("Choose how to write your question, and the AIs will start reading it.");
     await act(async () => control!.stage({ phase: "READING", progress: { answered: 0, of: 4 } }));
-    expect(line().querySelector(".a4StartBandWords")?.textContent).toBe("AIs from different companies are reading your question…");
+    expect(line().querySelector(".a4StartBandWords")?.textContent).toBe("The AIs are reading your question…");
     expect(line().querySelector(".a4StartBandCount")?.textContent).toBe("0 of 4 have answered");
     await act(async () => control!.stage({ phase: "MERGING", progress: { answered: 4, of: 4 } }));
     expect(status()).toBe("Putting their ideas together…");
