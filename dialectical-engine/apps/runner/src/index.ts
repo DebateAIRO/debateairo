@@ -13046,9 +13046,10 @@ export class WalkingSkeletonRunner {
         /**
          * Intent first, part 3a, Task 6 (plan decision 3): on a paid plan AIs of other companies test the result this copy built, before the
          * main answer: as many as the debate's receipt holds (`result_testers`, the count its spending is checked against; a receipt
-         * without the result's members: none), each of a company other than the builder's and every one before it, those an earlier copy
-         * asked first (in their key's order, so tester n is asked at RESULT:TEST:<n> again and its recorded answer comes back), then
-         * cheapest first; all through the result's own gateway. With at least one finding the builder repairs the result once, at
+         * without the result's members: none), each of a company other than the builder's and every one before it, seated before any
+         * call (`resultTesterSeats`): seat n keeps the AI an earlier copy's record answered at RESULT:TEST:<n>, so it is asked at that key
+         * again and its recorded answer comes back; the empty seats are filled asked-first-then-cheapest; all through the result's own
+         * gateway. With at least one finding the builder repairs the result once, at
          * RESULT:REPAIR:1 (then the check's repair, RESULT:REPAIR:2, joins what testing changed after this one's). A repair that fails, or
          * that its row would refuse, leaves the built result. A result read back from its row is final: no tester, no repair.
          */
@@ -13058,13 +13059,15 @@ export class WalkingSkeletonRunner {
           try {
             const testerGateway = pathsResultGateway;
             const book = pathsResultBook;
-            const askedBefore = Array.from({ length: resultTesters }, (_, at) => resultCallSiteKey("TEST", at + 1))
-              .flatMap((key) => book.answeredBy((callSiteKey) => callSiteKey === key));
+            // Fix round 1 of Task 6's review: each seat's key is fixed before any call. Seat n keeps whom an earlier copy's record
+            // answered at RESULT:TEST:<n>, so that answer is replayed at its own key; the empty seats take the rest in today's order.
+            const recordedAt = (n: number): readonly string[] => book.answeredBy((callSiteKey) => callSiteKey === resultCallSiteKey("TEST", n));
+            const askedBefore = Array.from({ length: resultTesters }, (_, at) => recordedAt(at + 1)).flat();
             const ordered = askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
               (candidate) => pathsFinalMembers.find((entry) => entry.providerRef === candidate.providerRef)?.model, askedBefore);
             const testers = resultTesterSeats(Object.freeze({ ...pathsCheckerBackups,
               candidates: Object.freeze(ordered.map((candidate) => Object.freeze({ ...candidate, provider: testerGateway }))) }),
-            pathsFinalSeats.writer.providerRef, resultTesters);
+            pathsFinalSeats.writer.providerRef, resultTesters, recordedAt);
             const findings = await testPathsResult({ runId: run.runId, question: pathsQuestion, brief: resultBrief, result: pathsResultBuilt,
               testers, send: (maker, request) => maker.provider.call(request), log: pathsLog, endsCopy: pathsResultEndsCopy });
             pathsStops.throwIfStopped();

@@ -1467,6 +1467,53 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     expect((await storedResult(debate.runId))!.parts).toEqual(REPAIRED_PARTS);
   }, 900_000);
 
+  it("Task 6 fix round 1: seat 1 refused, seat 2 answered, the copy lost before the row: the next copy asks only seat 1's AI at RESULT:TEST:1 and replays seat 2", async () => {
+    // Seat 1 of the first copy: the cheapest member of another company than the builder's (Haiku writes; each model is its own company).
+    const order = cheapestFirst(PANEL_REFS.filter((ref) => PREVIEW_PROVIDER_REF_MODELS[ref] !== HAIKU), (ref) => PREVIEW_PROVIDER_REF_MODELS[ref]);
+    const seatOne = order[0]!;
+    const seatOneModel = PREVIEW_PROVIDER_REF_MODELS[seatOne]!;
+    let copy = 1;
+    const options: PathsDebateOptions = { label: "paths-result-tester-seats", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+      before: (request) => {
+        if (request.kind === "RESULT_REPAIR") return repairedReply();
+        if (request.kind !== "RESULT_TEST") return null;
+        return copy === 1 && request.model === seatOneModel ? { content: "not a finding" } : testerReply(request);
+      } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const losing: PathResultsStore = new (class extends PostgresPathResultsRepository {
+      override async recordPathResult(): ReturnType<PathResultsStore["recordPathResult"]> {
+        throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      }
+    })(database.pool);
+    const lost = await composedPathsRunner(harness, debate, { ...options, pathResults: losing });
+    const ended = await lost.composed.runner.executeWorkItem(debate.workItemId).then((result) => result, (error: unknown) => error);
+    expect(ended, "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    const testRows = async () => (await harness.modelCalls(debate.runId)).filter((call) => call.call_site_key.startsWith("RESULT:TEST:"));
+    // The first copy: seat 1 (the cheapest other company) refused at RESULT:TEST:1, seat 2 answered at RESULT:TEST:2.
+    const first = await testRows();
+    expect(first.filter((call) => call.call_site_key === "RESULT:TEST:1").every((call) => call.actor_ref === seatOne && call.outcome !== "OK")).toBe(true);
+    const seatTwo = first.find((call) => call.call_site_key === "RESULT:TEST:2")!;
+    expect(seatTwo).toMatchObject({ outcome: "OK" });
+    expect(seatTwo.actor_ref).not.toBe(seatOne);
+    expect(await resultRows(debate.runId)).toEqual([]);
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    copy = 2;
+    const next = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(next.composed, debate, next.gates)).kind).toBe("COMPLETED");
+    // The second copy asks only seat 1's AI, at seat 1's key; seat 2's answer comes back from the record and is never bought again.
+    expect(next.gates.requests.filter((request) => request.kind === "RESULT_TEST").map((request) => request.model)).toEqual([seatOneModel]);
+    const second = await testRows();
+    expect(second.filter((call) => call.call_site_key === "RESULT:TEST:2")).toEqual([seatTwo]);
+    expect(second.filter((call) => call.call_site_key === "RESULT:TEST:1" && call.outcome === "OK").map((call) => call.actor_ref)).toEqual([seatOne]);
+    expect(second.filter((call) => call.outcome === "OK")).toHaveLength(2);
+    // The repair's findings in seat order: seat 1's, then seat 2's.
+    const repair = next.gates.requests.find((request) => request.kind === "RESULT_REPAIR")!;
+    expect(JSON.parse(materialOf(repair).fields.find((entry) => entry.name === "findings")!.content))
+      .toEqual([testerFinding(seatOneModel), testerFinding(PREVIEW_PROVIDER_REF_MODELS[seatTwo.actor_ref]!)]);
+    expect((await storedResult(debate.runId))!.parts).toEqual(REPAIRED_PARTS);
+  }, 900_000);
+
   it("Task 5: a result read back from its row is final: the check's objection to it asks no repair, and the row stays", async () => {
     const STORED: DebateResult = Object.freeze({ parts: [{ heading: "Dough", lines: ["Flour and butter, folded in three stages."] }], still_argued: [],
       not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false });

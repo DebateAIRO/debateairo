@@ -574,24 +574,41 @@ export async function repairPathsResult(input: Readonly<{
 export const PATHS_RESULT_TESTED = "PATHS_RESULT_TESTED" as const;
 export const PATHS_RESULT_TEST_FAILED = "PATHS_RESULT_TEST_FAILED" as const;
 
+/** One tester's seat: tester `n` is asked at RESULT:TEST:<n>, whichever copy asks it. */
+export type ResultTesterSeat<T extends StoryRoleMaker = StoryBackupCandidate> = Readonly<{ n: number; seat: T }>;
+
 /**
- * Plan decision 3: who tests the result: at most `count` (the receipt's `result_testers`) of `backups.candidates`, in the order given (the
- * runner orders them `askedFirstThenCheapest` over the result's replay book, so a tester an earlier copy asked keeps its place and its
- * recorded answer comes back), each of a company other than the builder's and than every one chosen before it. The checker's company may
- * test. The builder's company is read as the backup writers' rule reads companies (`makers` before the sit-out filter, then the candidates).
+ * Plan decision 3: who tests the result: at most `count` (the receipt's `result_testers`) seats, each of a company other than the builder's
+ * and than every seat before it (the checker's company may test). The builder's company is read as the backup writers' rule reads
+ * companies (`makers` before the sit-out filter, then the candidates). Fix round 1 of Task 6's review: A TESTER'S CALL KEY IS ITS SEAT,
+ * decided before any call. For n from 1 to `count`, seat n first keeps the AI an earlier copy's record holds at RESULT:TEST:<n>
+ * (`recordedAt(n)`, the replay book's answered routes at that key) while it is still a candidate, not the builder and of a company still
+ * free; the seats still empty are then filled in order with the next candidate (`backups.candidates`, which the runner orders
+ * asked-first-then-cheapest) of a company not yet seated. So a recorded answer is always asked again at its own key and replayed, never
+ * bought again at another seat's. Returned in seat order.
  */
-export function resultTesterSeats(backups: StoryCheckerBackups, builderRef: string, count: number): readonly StoryBackupCandidate[] {
+export function resultTesterSeats(backups: StoryCheckerBackups, builderRef: string, count: number,
+  recordedAt: (n: number) => readonly string[] = () => []): readonly ResultTesterSeat[] {
   const known = [...(backups.makers ?? []), ...backups.candidates];
   const builderMaker = known.find((entry) => entry.providerRef === builderRef)?.maker;
   const taken = new Set<string>(builderMaker === undefined ? [] : [builderMaker]);
-  const chosen: StoryBackupCandidate[] = [];
-  for (const candidate of backups.candidates) {
-    if (chosen.length >= count) break;
-    if (candidate.providerRef === builderRef || taken.has(candidate.maker)) continue;
-    taken.add(candidate.maker);
-    chosen.push(candidate);
+  const free = (candidate: StoryBackupCandidate): boolean => candidate.providerRef !== builderRef && !taken.has(candidate.maker);
+  const seats: (StoryBackupCandidate | null)[] = [];
+  for (let n = 1; n <= count; n += 1) {
+    const kept = recordedAt(n).map((ref) => backups.candidates.find((candidate) => candidate.providerRef === ref))
+      .find((candidate): candidate is StoryBackupCandidate => candidate !== undefined && free(candidate)) ?? null;
+    if (kept !== null) taken.add(kept.maker);
+    seats.push(kept);
   }
-  return Object.freeze(chosen);
+  const rest = backups.candidates.filter((candidate) => !seats.includes(candidate));
+  for (let at = 0; at < seats.length; at += 1) {
+    if (seats[at] !== null) continue;
+    const next = rest.find(free);
+    if (next === undefined) continue;
+    taken.add(next.maker);
+    seats[at] = next;
+  }
+  return Object.freeze(seats.flatMap((seat, at) => (seat === null ? [] : [Object.freeze({ n: at + 1, seat })])));
 }
 
 /** A tester's reply as code reads it: its three texts, or no finding. */
@@ -605,19 +622,19 @@ function decideTest(content: string, reply: ModelReplyFacts | undefined): Decide
 
 /**
  * Plan decision 3 and wording J: THE RESULT IS TESTED, on a paid plan, by AIs of other companies (`testers`, `resultTesterSeats`), all at
- * once (the debate's call lane admits them under its limits): tester n at RESULT:TEST:<n> (EVALUATOR, the served lane, the debate's
- * attempts, never walled), contract result.test.v1, over the person's question, what they said the answer should give them (`wanted`) and
- * the result's text (`result`, `debateResultText`), then the reader and the locked language, at the first debate's checker bound, each
- * under its own fence. Each reply is read by code (ResultTestReplySchema; a reply that fails is sent back with the gateway's repair). A
- * tester that fails or is refused gives no finding. Returns the findings, in tester order. A stop that ends this copy leaves as it came
- * (`endsCopy`; absent: the engine's and the month wall's). Logs codes, ids and counts only.
+ * once (the debate's call lane admits them under its limits): the tester of seat n at RESULT:TEST:<n>, its seat's own n (EVALUATOR, the
+ * served lane, the debate's attempts, never walled), contract result.test.v1, over the person's question, what they said the answer
+ * should give them (`wanted`) and the result's text (`result`, `debateResultText`), then the reader and the locked language, at the first
+ * debate's checker bound, each under its own fence. Each reply is read by code (ResultTestReplySchema; a reply that fails is sent back
+ * with the gateway's repair). A tester that fails or is refused gives no finding. Returns the findings, in seat order. A stop that ends
+ * this copy leaves as it came (`endsCopy`; absent: the engine's and the month wall's). Logs codes, ids and counts only.
  */
 export async function testPathsResult(input: Readonly<{
   runId: string;
   question: PathRewriteQuestion;
   brief: string;
   result: DebateResult;
-  testers: readonly StoryRoleMaker[];
+  testers: readonly ResultTesterSeat<StoryRoleMaker>[];
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
   log: PathsResultInput["log"];
   endsCopy?: (error: unknown) => boolean;
@@ -634,8 +651,9 @@ export async function testPathsResult(input: Readonly<{
   const fields: readonly FramedMaterialField[] = Object.freeze(withQuestionLanguageField(withReaderField([
     field("question", input.question.line), field("wanted", input.brief), field(ANSWER_RESULT_FIELD, debateResultText(input.result))
   ], input.question.readingLevel), input.question.language));
-  const found = await Promise.all(input.testers.map(async (tester, at) => {
-    const callSiteKey = resultCallSiteKey("TEST", at + 1);
+  const seated = [...input.testers].sort((left, right) => left.n - right.n);
+  const found = await Promise.all(seated.map(async ({ n, seat: tester }) => {
+    const callSiteKey = resultCallSiteKey("TEST", n);
     try {
       const reading = rememberingAcceptedReply((content, reply) => decideTest(content, reply).classification);
       const request = resultRequest({ runId: input.runId, providerRef: tester.providerRef, contract: RESULT_TEST_PROMPT_CONTRACT, fields,

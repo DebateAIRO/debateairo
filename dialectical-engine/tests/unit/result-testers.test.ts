@@ -1,9 +1,10 @@
 // tests/unit/result-testers.test.ts
 // Intent first, part 3a, Task 6 (plan decisions 3, 4 and 11): OTHER COMPANIES TEST THE RESULT. On a paid plan the debate's receipt names how
 // many testers there are (`result_testers`); each is an AI of a company other than the builder's and than every tester chosen before it
-// (the checker's company may test), asked in the order given (the runner orders them asked-first-then-cheapest over the result's replay
-// book), tester n at RESULT:TEST:<n>, all at once, contract result.test.v1 over the question, what the person wanted and the result's text
-// (then the reader and language fields), at the first debate's checker bound. A tester that fails or is refused gives no finding. Their
+// (the checker's company may test). Fix round 1 of Task 6's review: a tester's call key is its SEAT, decided before any call: seat n keeps
+// the AI an earlier copy's record holds at RESULT:TEST:<n> while it is still a candidate of a free company; the empty seats are filled in
+// the order given (the runner orders them asked-first-then-cheapest); each tester is asked at its own seat's key, all at once, contract
+// result.test.v1 over the question, what the person wanted and the result's text (then the reader and language fields), at the first debate's checker bound. A tester that fails or is refused gives no finding. Their
 // money is the debate's attempts (BODY), never walled. Data made up.
 import { describe, expect, it } from "vitest";
 import { debateResultText, type DebateResult } from "@debateai/contract";
@@ -42,31 +43,58 @@ const QWEN = member("ref-qwen", "Alibaba");
 
 /* ----------------------------------------------------------------- who tests */
 
+const refsOf = (seats: ReturnType<typeof resultTesterSeats>): string[] => seats.map((entry) => entry.seat.providerRef);
+
 describe("resultTesterSeats: at most the receipt's count, each of another company than the builder's and every one before it", () => {
   const backups: StoryCheckerBackups = Object.freeze({ candidates: [HAIKU, SONNET, GLM, DEEPSEEK, DEEPSEEK_2, MIMO, QWEN] });
 
   it("Plus with four other companies and two testers: the first two in order, two companies, never the builder's (the checker's may test)", () => {
     const seats = resultTesterSeats(backups, HAIKU.providerRef, 2);
-    expect(seats.map((seat) => seat.providerRef)).toEqual([GLM.providerRef, DEEPSEEK.providerRef]);
-    expect(new Set(seats.map((seat) => seat.maker)).size).toBe(2);
-    expect(seats.map((seat) => seat.maker)).not.toContain("Anthropic");
+    expect(seats.map((entry) => entry.n)).toEqual([1, 2]);
+    expect(refsOf(seats)).toEqual([GLM.providerRef, DEEPSEEK.providerRef]);
+    expect(new Set(seats.map((entry) => entry.seat.maker)).size).toBe(2);
+    expect(seats.map((entry) => entry.seat.maker)).not.toContain("Anthropic");
   });
 
   it("three testers skip a company already chosen; never more than the companies there are", () => {
-    expect(resultTesterSeats(backups, HAIKU.providerRef, 3).map((seat) => seat.providerRef)).toEqual(["ref-glm", "ref-deepseek", "ref-mimo"]);
+    expect(refsOf(resultTesterSeats(backups, HAIKU.providerRef, 3))).toEqual(["ref-glm", "ref-deepseek", "ref-mimo"]);
     const two = Object.freeze({ candidates: [HAIKU, SONNET, DEEPSEEK, DEEPSEEK_2, GLM] });
-    expect(resultTesterSeats(two, HAIKU.providerRef, 3).map((seat) => seat.providerRef)).toEqual(["ref-deepseek", "ref-glm"]);
+    expect(resultTesterSeats(two, HAIKU.providerRef, 3).map((entry) => [entry.n, entry.seat.providerRef])).toEqual([[1, "ref-deepseek"], [2, "ref-glm"]]);
   });
 
   it("Free (a count of 0): none; a builder's company known only from the makers list is still left out", () => {
     expect(resultTesterSeats(backups, HAIKU.providerRef, 0)).toEqual([]);
+    expect(resultTesterSeats(backups, HAIKU.providerRef, 0, () => ["ref-glm"])).toEqual([]);
     const benched = Object.freeze({ candidates: [SONNET, GLM], makers: [{ providerRef: "ref-haiku", maker: "Anthropic" }] });
-    expect(resultTesterSeats(benched, "ref-haiku", 2).map((seat) => seat.providerRef)).toEqual(["ref-glm"]);
+    expect(refsOf(resultTesterSeats(benched, "ref-haiku", 2))).toEqual(["ref-glm"]);
   });
 
-  it("asked first, then cheapest: a tester an earlier copy asked keeps its place, so its recorded answer comes back", () => {
+  it("a recorded seat keeps its AI at its own n: B at seat 2 and nothing at seat 1 → seat 1 the first other company that is not B, seat 2 B", () => {
+    const recorded = (n: number): readonly string[] => (n === 2 ? ["ref-glm"] : []);
+    expect(resultTesterSeats(backups, HAIKU.providerRef, 2, recorded).map((entry) => [entry.n, entry.seat.providerRef]))
+      .toEqual([[1, "ref-deepseek"], [2, "ref-glm"]]);
+  });
+
+  it("a seat whose recorded AI is no longer a candidate (or is the builder) is filled again in order", () => {
+    const gone = (n: number): readonly string[] => (n === 1 ? ["ref-gone"] : n === 2 ? ["ref-haiku"] : []);
+    expect(resultTesterSeats(backups, HAIKU.providerRef, 2, gone).map((entry) => [entry.n, entry.seat.providerRef]))
+      .toEqual([[1, "ref-glm"], [2, "ref-deepseek"]]);
+  });
+
+  it("two recorded seats of the same company: only the first keeps its AI; the second is filled with a new company", () => {
+    const same = (n: number): readonly string[] => (n === 1 ? ["ref-deepseek"] : n === 2 ? ["ref-deepseek-2"] : []);
+    expect(resultTesterSeats(backups, HAIKU.providerRef, 2, same).map((entry) => [entry.n, entry.seat.providerRef]))
+      .toEqual([[1, "ref-deepseek"], [2, "ref-glm"]]);
+  });
+
+  it("a recorded seat beyond the receipt's count is never a seat", () => {
+    const beyond = (n: number): readonly string[] => (n === 3 ? ["ref-mimo"] : []);
+    expect(refsOf(resultTesterSeats(backups, HAIKU.providerRef, 2, beyond))).toEqual(["ref-glm", "ref-deepseek"]);
+  });
+
+  it("asked first, then cheapest: the empty seats are filled in the order given", () => {
     const ordered = askedFirstThenCheapest(backups.candidates, (candidate) => candidate.providerRef, () => undefined, ["ref-mimo"]);
-    expect(resultTesterSeats({ candidates: ordered }, HAIKU.providerRef, 2).map((seat) => seat.providerRef)).toEqual(["ref-mimo", "ref-glm"]);
+    expect(refsOf(resultTesterSeats({ candidates: ordered }, HAIKU.providerRef, 2))).toEqual(["ref-mimo", "ref-glm"]);
   });
 });
 
@@ -98,8 +126,8 @@ function scripted(answer: Answer) {
 const finding = (n: number) => Object.freeze({ found: `The oven heat is missing (${String(n)}).`, why: "The person cannot bake it.",
   fix: "Bake at 170 °C for 50 minutes." });
 const frameOf = (packet: PromptPacket) => readPromptFrame({ messages: packet.messages.slice(0, 2) });
-const testersOf = (gateway: ProviderGateway, refs: readonly string[]): StoryRoleMaker[] =>
-  refs.map((providerRef) => Object.freeze({ provider: gateway, providerRef }));
+const testersOf = (gateway: ProviderGateway, refs: readonly string[]): { n: number; seat: StoryRoleMaker }[] =>
+  refs.map((providerRef, at) => Object.freeze({ n: at + 1, seat: Object.freeze({ provider: gateway, providerRef }) }));
 const run = (gateway: ProviderGateway, refs: readonly string[], over: Partial<Parameters<typeof testPathsResult>[0]> = {}) =>
   testPathsResult({ runId: RUN, question: QUESTION, brief: BRIEF, result: RESULT, testers: testersOf(gateway, refs),
     send: (maker, request) => maker.provider.call(request), log: () => undefined, ...over });
@@ -156,6 +184,14 @@ describe("testPathsResult: each tester once, at RESULT:TEST:<n>, result.test.v1 
     } };
     expect(await run(failing, ["ref-glm", "ref-deepseek"])).toEqual([finding(1)]);
     expect(await run(scripted(() => JSON.stringify({ found: "x" })).gateway, ["ref-glm", "ref-deepseek"])).toEqual([]);
+  });
+
+  it("each tester is asked at its own seat's key, and the findings come in seat order", async () => {
+    const team = scripted((request) => JSON.stringify(finding(Number(request.callSiteKey.split(":")[2]))));
+    const seats = [{ n: 2, seat: { provider: team.gateway, providerRef: "ref-glm" } }, { n: 1, seat: { provider: team.gateway, providerRef: "ref-deepseek" } }];
+    const findings = await run(team.gateway, [], { testers: seats });
+    expect(team.requests.map((request) => [request.callSiteKey, request.providerRef]).sort()).toEqual([["RESULT:TEST:1", "ref-deepseek"], ["RESULT:TEST:2", "ref-glm"]]);
+    expect(findings).toEqual([finding(1), finding(2)]);
   });
 
   it("no tester: no call, no finding", async () => {
