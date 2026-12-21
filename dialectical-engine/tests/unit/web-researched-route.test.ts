@@ -50,6 +50,19 @@ describe("addToResearched", () => {
     expect(await run(full)).toMatchObject({ kind: "REFUSED", body: { error: "WEB_RESEARCHED_WAITS_FOR_RESET" } });
     for (const p of [free, full]) { expect(p.record).not.toHaveBeenCalled(); expect(p.markActivity).not.toHaveBeenCalled(); }
   });
+  it("a debate run on the AIs of one company: the closed 404, before the room is read or anything is kept; any other debate as before", async () => {
+    const readRoom = vi.fn(async () => ({ planId: "PLUS", waitsForReset: false }));
+    const asked: string[] = [];
+    const one = ports({ readRoom, readOneCompany: async (runId) => { asked.push(runId); return true; } });
+    expect(await run(one)).toEqual({ kind: "NOT_FOUND" });
+    expect(asked).toEqual([RUN]);
+    expect(readRoom).not.toHaveBeenCalled();
+    expect(one.record).not.toHaveBeenCalled();
+    expect(one.markActivity).not.toHaveBeenCalled();
+    const several = ports({ readOneCompany: async () => false });
+    expect(await run(several)).toEqual({ kind: "ADDED", body: { state: "READING" } });
+    expect(several.record).toHaveBeenCalledOnce();
+  });
   it("while the debate runs: NOT_NOW; a debate this account cannot read: not found", async () => {
     expect(await run(ports({ readAnswer: async () => null }))).toMatchObject({ kind: "REFUSED", body: { error: "WEB_RESEARCHED_NOT_NOW" } });
     expect(await run(ports({ readAnswer: async () => null, readRunExists: async () => false }))).toEqual({ kind: "NOT_FOUND" });
@@ -70,7 +83,7 @@ describe("addToResearched", () => {
 });
 
 describe("POST /v1/runs/{id}/researched", () => {
-  function apiWith() {
+  function apiWith(oneCompany?: boolean) {
     const record = vi.fn(async () => "RECORDED" as const);
     const markActivity = vi.fn(async () => undefined);
     const api = buildApi({
@@ -83,7 +96,7 @@ describe("POST /v1/runs/{id}/researched", () => {
       } as unknown as AskApplication,
       sessions: testSessionApplication([OWNER, OTHER]),
       allowedOrigin: TEST_APP_ORIGIN,
-      webResearched: { record, markActivity }
+      webResearched: { record, markActivity, ...(oneCompany === undefined ? {} : { readOneCompany: async () => oneCompany }) }
     });
     return { api, record, markActivity };
   }
@@ -97,6 +110,15 @@ describe("POST /v1/runs/{id}/researched", () => {
     expect(ResearchedAddedSchema.parse(response.json())).toEqual({ state: "READING" });
     expect(record).toHaveBeenCalledOnce();
     expect(markActivity).toHaveBeenCalledOnce();
+  });
+  it("a debate run on the AIs of one company: the owner gets the closed 404, nothing kept or charged; a debate of several: 202", async () => {
+    const one = apiWith(true);
+    const response = await post(one.api, OWNER);
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: "RUN_NOT_FOUND" });
+    expect(one.record).not.toHaveBeenCalled();
+    expect(one.markActivity).not.toHaveBeenCalled();
+    expect((await post(apiWith(false).api, OWNER)).statusCode).toBe(202);
   });
   it("a stranger gets the closed 404, nothing kept", async () => {
     const { api, record } = apiWith();

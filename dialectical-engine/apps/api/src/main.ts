@@ -172,7 +172,8 @@ import {
   costEnvelopeDay,
   PostgresExpectedReadySampleSource,
   PostgresOwnRunReadyKindSource,
-  RecentRunsReadyEstimator
+  RecentRunsReadyEstimator,
+  receiptIsOneCompany
 } from "@debateai/budget";
 import { BillingPersonAllowanceSource } from "@debateai/billing-core";
 import { FundingAwarePersonAllowanceSource } from "@debateai/billing-core";
@@ -2451,7 +2452,10 @@ const api = buildApi({
     record: (ownerRef, runId, pageId) => new PostgresWebResearchedRepository(pool).record(ownerRef, runId, pageId),
     markActivity: async (ownerRef, runId) => {
       if (await investigations.open(ownerRef, runId) !== null) await investigations.touch(ownerRef, runId);
-    }
+    },
+    // A debate run on the AIs of one company (its receipt's member) offers no page to add.
+    readOneCompany: async (runId) => receiptIsOneCompany((await pool.query<{ basis: unknown }>(
+      "SELECT envelope_basis AS basis FROM core.run WHERE run_id = $1", [runId])).rows[0]?.basis)
   },
   // W3-7 (0135): a dig's picks, kept at start for its path rewrite, each text sealed under the dig's run key on this pool.
   digPicks: new PostgresDigPicksRepository(pool),
