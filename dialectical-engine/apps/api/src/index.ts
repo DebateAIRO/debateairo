@@ -1944,7 +1944,8 @@ export interface AskApplication {
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
   readRunFound?(runId: string): Promise<readonly RunFoundPage[]>;
-  readRun(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<RunProjection | null>;
+  /** `withOneCompany: false`: a caller that only asks whether the run is the reader's reads no one-company fact (a list's row check). */
+  readRun(runId: string, session: Session, ownership: RunOwnershipAccess, read?: Readonly<{ withOneCompany?: false }>): Promise<RunProjection | null>;
   readAnswerIndex(session: Session, limit: number, offset: number, ownership: RunOwnershipAccess): Promise<AnswerIndex>;
   readSynthesisChecks?(answerId: string, session: Session, ownership: RunOwnershipAccess): Promise<readonly {
     answer_version: number; verdict: SynthesisVerdict; categories: readonly SynthesisCheckCategory[]; checked_at: string
@@ -6257,7 +6258,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const roots = new Map<string, Promise<boolean>>();
     const rootIsTheirs = (rootRunId: string): Promise<boolean> => {
       const key = rootRunId.toLowerCase();
-      const known = roots.get(key) ?? options.application.readRun(rootRunId, request.session, ownershipFor(request)).then((run) => run !== null);
+      // Whether the root is theirs only: no one-company fact, so the list asks nothing more per root for it.
+      const known = roots.get(key) ?? options.application.readRun(rootRunId, request.session, ownershipFor(request), { withOneCompany: false })
+        .then((run) => run !== null);
       roots.set(key, known);
       return known;
     };
@@ -9932,7 +9935,7 @@ export class PostgresAskApplication implements AskApplication {
     return part === null ? answer : { ...answer, carry_on_part: part };
   }
 
-  async readRun(runId: string, _session: Session, ownership: RunOwnershipAccess): Promise<RunProjection | null> {
+  async readRun(runId: string, _session: Session, ownership: RunOwnershipAccess, read?: Readonly<{ withOneCompany?: false }>): Promise<RunProjection | null> {
     const run = await this.#runs.readLoadingProjection(runId, ownership);
     if (run === null) return null;
     // Budget spec §2.7: a waiting run's expected start. The room keeps it per run for a short window (thirty
@@ -9970,7 +9973,7 @@ export class PostgresAskApplication implements AskApplication {
       ...await this.#readingLevelOf(runId),
       // Only AIs from one company take part, as the page shows it (the owner's rule for later digs, `readOneCompanyShown`): a first
       // debate's from its receipt and its digs that served, a dig's from its own receipt; read at each read, never stored.
-      ...(await readOneCompanyShown(this.pool, runId) ? { one_company: true as const } : {})
+      ...(read?.withOneCompany !== false && await readOneCompanyShown(this.pool, runId) ? { one_company: true as const } : {})
     });
   }
 

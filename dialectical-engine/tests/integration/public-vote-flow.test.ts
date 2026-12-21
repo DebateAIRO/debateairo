@@ -289,9 +289,11 @@ describe("upvotes on public debates, over the API's routes on real PostgreSQL", 
 // The one-company fact on the public read, on the product's own logins: read from the published run's own receipt in the X10 frame,
 // as main.ts wires it (the application's receipt read on the request pool, whose cross-account target is the system login).
 describe("the public read's one-company fact, on real PostgreSQL", () => {
+  let receiptReads = 0;
   const withFact = () => new PostgresPublicationApplication(new PostgresPublicationRepository(pools.runtime, { hash: () => "sha256:0" } as never),
     publicationCipher, undefined, undefined, undefined, undefined,
-    { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: (runId) => readRunReceiptOneCompany(pools.runtime, runId) });
+    { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
+      readRunOneCompany: (runId) => { receiptReads += 1; return readRunReceiptOneCompany(pools.runtime, runId); } });
   const markOneCompany = (runId: string) => seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [runId]]]);
 
   it("a published one-company run: one_company; a published several-company run: none; nothing is ever stored in the copy", async () => {
@@ -301,9 +303,12 @@ describe("the public read's one-company fact, on real PostgreSQL", () => {
     const reads = withFact();
     expect(await reads.readPublicDebate(one.ref)).toMatchObject({ public_ref: one.ref, one_company: true });
     expect(await reads.readPublicDebate(several.ref)).not.toHaveProperty("one_company");
-    // The list's rows are counted from the same read.
+    // The list's rows are counted from the same read, but carry no one-company fact: no receipt is read for them.
+    receiptReads = 0;
     const listed = await reads.list(100, 0);
     expect(listed.items.map((item) => item.public_ref)).toEqual(expect.arrayContaining([one.ref, several.ref]));
+    expect(receiptReads).toBe(0);
+    expect(JSON.stringify(listed)).not.toContain("one_company");
     const stored = (await database.pool.query<{ content: unknown }>("SELECT content_ciphertext AS content FROM serve.publication_snapshot WHERE publication_ref = $1", [one.ref])).rows[0]!.content;
     expect(JSON.stringify(stored)).not.toContain("one_company");
   });

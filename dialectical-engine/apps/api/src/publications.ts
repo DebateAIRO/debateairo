@@ -1326,7 +1326,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
     return this.#readPublicDebate(publicationRef, { asOf, added });
   }
 
-  async #readPublicDebate(publicationRef: string, view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null): Promise<PublicDebate | null> {
+  async #readPublicDebate(publicationRef: string, view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null,
+    withOneCompany = true): Promise<PublicDebate | null> {
     if (this.publicReadsHeld()) return null;
     return this.repository.withContentLease(publicationRef,async (client) => {
       const snapshot = await this.repository.readPublic(publicationRef, client);
@@ -1359,7 +1360,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
         if (page === null) return null;
         // Only AIs from one company took part, as the page shows it (the owner's rule for later digs, "drop the notes"): the published
         // run's own receipt, read at each read and never sealed in a copy, while the page shows no copy of a several-company dig.
-        return page.severalCompanyDigShown || !(await this.#runOneCompany(snapshot.runId)) ? page.debate
+        return !withOneCompany || page.severalCompanyDigShown || !(await this.#runOneCompany(snapshot.runId)) ? page.debate
           : PublicDebateSchema.parse({ ...page.debate, one_company: true });
       }
       const releaseKey = await this.#runReleaseKey(snapshot.runId);
@@ -1457,7 +1458,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
         const place = next;
         next += 1;
         // Side-by-side C14: a newer release's snapshot is skipped here like an unreadable one; `total` stays the count.
-        debates[place] = await this.readPublicDebate(page.refs[place]!).catch((error: unknown) => {
+        // The list's rows carry no one-company fact, so its receipt is not read for them (no query per row for it).
+        debates[place] = await this.#readPublicDebate(page.refs[place]!, null, false).catch((error: unknown) => {
           if (error instanceof MadeByNewerReleaseError) return null;
           failed = true;
           throw error;
