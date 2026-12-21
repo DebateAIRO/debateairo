@@ -58,7 +58,7 @@ import {
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
   privateCopyRefusedAnswer, privateCopyReserve, privateCopyRetry, type PrivateCopyBriefScope, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
-import type { AskClarifyPort } from "./ask-clarify.js";
+import { clarifyForAsk, type AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
 import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
@@ -93,6 +93,8 @@ import {
   DigBriefRequestSchema,
   DigBriefResponseSchema,
   AskClarifyResponseSchema,
+  assumedPurposeAnswersOf,
+  PurposeLinesSchema,
   DeploymentSchema,
   EventTypeSchema,
   InvestigationAcceptedSchema,
@@ -5067,7 +5069,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // V4 start step, Task 56: everything after the body's checks is the person's own question and dig step (askAsOwner, below,
     // shared with the carry-on); the route sends what it answers.
     const answered = await askAsOwner(asker, ask, { ...(savedQuestionId === undefined ? {} : { savedQuestionId }),
-      ...(digBriefRef === undefined ? {} : { digBriefRef }), ...(readsTypedTexts === true ? { readsTypedTexts: true } : {}) });
+      ...(digBriefRef === undefined ? {} : { digBriefRef }), ...(readsTypedTexts === true ? { readsTypedTexts: true } : {}),
+      signal: startClientGoneOf(reply) });
     // EU AI Act Art. 50(2): a refusal that offers the AI judge's wording instead of the person's text carries AI-written words: marked.
     if (answered.kind === "REFUSED" && (typeof answered.body.alternative === "string" || (Array.isArray(answered.body.typed_texts)
       && (answered.body.typed_texts as readonly QuestionCheckTypedText[]).some((typed) => typed.rewrite !== undefined)))) markAiGenerated(reply);
@@ -5100,7 +5103,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * A give-back that fails is logged with its code (the reservation then holds the Delete back for an hour at most). Once the run is made
    * the reservation is the join's, and is never given back.
    */
-  const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
+  const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true; signal?: AbortSignal;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }> = {}): Promise<AskAsOwnerOutcome> => {
     const reservation: AskReservation = { held: null };
     try {
@@ -5123,7 +5126,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
     }
   };
-  const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
+  const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true; signal?: AbortSignal;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }>, reservation: AskReservation): Promise<AskAsOwnerOutcome> => {
     const owner = asker.owner;
     const request: AskerOfRequest = owner === null ? Object.freeze({ session: asker.session }) : Object.freeze({ session: asker.session, authenticatedSession: owner });
@@ -5355,6 +5358,29 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // check is relied on for text that will be public only when Next judged that line as public text (its signed check says so) and the
     // ask is a new question.
     const nextJudgedEnough = start !== null && start.lock !== null && (!textGoesPublic || (newQuestion && start.checkJudgedAsPublicText));
+    // Intent first (plan 2026-12-21, Task 10): "JUST ANSWER IT". A signed-in person's new question sent with no purpose lines and nothing
+    // of the start step (step 1's "Just answer it": no answers, no check from Next, no paths) gets the clarifying call here, once, so the
+    // debate still knows what the answer should give them: the answers it assumed (the outcome question's with its marks among them) and
+    // its harm mark become the ask's purpose lines, stored, checked and handed on as the page's would be. The route has made the
+    // clarifying route's own checks already (crisis, consent, the preview's team, the country); the pool is read here as there. A dig, a
+    // carry-on, an ask with lines or with either of the start step's members (even a check that did not verify, which leaves `start`
+    // null: the person came by step 2), never. Anything that fails (an empty pool, the person's limit, the call's deadline, a reply with
+    // no assumed answer) leaves the ask exactly as sent.
+    if (owner !== null && newQuestion && ask.start_check === undefined && ask.start_paths === undefined && ask.purpose_lines === undefined
+      && extras.principal?.carryOn === undefined && options.askClarify !== undefined) {
+      const reader = options.askClarify;
+      const assumed = await (async () => {
+        const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+          : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
+        if (pool.empty) return null;
+        const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
+          signal: extras.signal ?? new AbortController().signal, port: reader });
+        if (answer === null || answer.source !== "AI") return null;
+        const lines = PurposeLinesSchema.safeParse({ answers: assumedPurposeAnswersOf(answer), ...(answer.harm === true ? { harm: true } : {}) });
+        return lines.success ? lines.data : null;
+      })().catch(() => null);
+      if (assumed !== null) ask = Object.freeze({ ...ask, purpose_lines: assumed });
+    }
     const wholeLine = questionWithPurposeLines(ask.question_line, ask.purpose_lines);
     // A dig on a public debate is judged text by text: what the person typed (each own view, each pick that is not a stored suggestion
     // word for word, each chosen path's words they wrote, and the dig's question line), apart from what they did not write (a suggestion
