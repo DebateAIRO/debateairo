@@ -1,6 +1,7 @@
 import { TRUST_WORDS, type OpenNow, type TrustWord } from "@debateai/contract";
 import type { V4CardResult, V4DigResultView } from "./digResult.js";
 import type { PublicAddedFrom } from "./publicPage.js";
+import type { V4Result } from "./resultModel.js";
 import type {
   AnswerBranchViewpoint,
   AnswerDig,
@@ -312,6 +313,12 @@ export type V4Map = Readonly<{
    * dig when the read names it. Absent: no such dig gave back a result.
    */
   cardResults?: readonly V4CardResult[];
+  /**
+   * Intent first, part 3b (lib/v4/resultModel.ts): the result the person asked to be given, as the page's "Your result" block draws it,
+   * its AI text marked with the debate's language; null when the debate built none (every debate that asked for no thing), and on the
+   * maps drawn while a debate runs.
+   */
+  result: V4Result | null;
 }>;
 
 /** Row D / sieve 2026-10-26: the reading level is chosen once; ids follow the D1 prototype's three choices. */

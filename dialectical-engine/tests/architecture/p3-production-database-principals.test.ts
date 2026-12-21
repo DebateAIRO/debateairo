@@ -2529,6 +2529,18 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_runtime",
   "source": "migrations/0275_path_result.sql",
   "grants": ["EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result(uuid)"]
+},
+// 0276: the result on a public page: its writer and its reader, the API runtime's, as 0147's page copy and its reader.
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0276_public_debate_result.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb)", "EXECUTE ON FUNCTION identity.read_public_debate_result(uuid)"]
+},
+// 0276: decision 36's purge of the result beside a purged first copy, the cross-account marker's alone, as 0171 made 0151's purge.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0276_public_debate_result.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4436,6 +4448,21 @@ it("discloses exactly 0275's grants and takes none back: the result's writer and
   expect(actual).toEqual(declared);
   expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION core.read_path_result(uuid) TO debateai_runtime;",
     "GRANT EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea) TO debateai_runtime;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0276's grants and takes none back: the public page's result's writer and reader to the API's runtime, its purge to the marker", async () => {
+  const SOURCE = "migrations/0276_public_debate_result.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION identity.purge_public_debate_results(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_public_debate_result(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb) TO debateai_runtime;"]);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

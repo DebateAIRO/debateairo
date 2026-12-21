@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { ContractHttpError, PublicDebateSchema, type PublicDebate, type RunTotals } from "@debateai/contract";
+import { ContractHttpError, DebateResultSchema, PublicDebateSchema, type PublicDebate, type RunTotals } from "@debateai/contract";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
 import type { FinishedInvestigationReport } from "../../apps/ui/lib/report/investigationReportModel.js";
@@ -18,6 +18,7 @@ import { clientIpNetworkScope as apiNetworkScope } from "../../apps/api/src/clie
 import { publicReportWebChecked } from "../../apps/ui/lib/v4/publicReport.js";
 import { asFinishedReport, newestPublicReport, publicReportButtonState, publicReportHref, publicReportPdfHref, reportVersionParam } from "../../apps/ui/lib/v4/publicReport.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
 
 /*
  * The report is for everyone: a public debate's report has a full page of its own and a PDF any visitor can download, signed in or
@@ -77,6 +78,10 @@ describe("the report button's state and its addresses", () => {
       answer: report.answer, story: report.story, sources: report.sources, shortened: false });
     // Nothing of the public copy's own is carried over: no writer, nothing the owner's report does not have.
     expect(Object.keys(finished)).not.toContain("writer");
+    // Intent first, part 3b: without a result the finished report has none (as before); with one, it carries it to the page and the PDF.
+    expect(Object.keys(finished)).not.toContain("result");
+    const result = DebateResultSchema.parse(RESULT_SCENES[0].result);
+    expect(asFinishedReport({ ...report, result }).result).toEqual(result);
   });
 });
 
@@ -95,6 +100,21 @@ describe("GET and HEAD /public/debate/{public_ref}/report/pdf", () => {
     expect(made!.free).toBe(false);
     expect(made!.totals).toEqual(TOTALS);
     expect(made!.catalogs.totalsCatalog).toBeDefined();
+  });
+
+  it("intent first, part 3b: a report whose version carries a result prints it first; one without prints none", async () => {
+    const result = DebateResultSchema.parse(RESULT_SCENES[0].result);
+    const page = twoReports();
+    const withResult = { ...page, reports: [page.reports![0]!, { ...page.reports![1]!, result }] };
+    let made: Made | null = null;
+    expect((await handlePublicReportRequest(input({ render: async (given) => { made = given; return Buffer.from("%PDF-"); } }, withResult))).status).toBe(200);
+    expect(made!.version.result).toEqual(result);
+    const model = buildInvestigationReportPdfModel(made!);
+    expect(model.result!.heading).toBe("Your result");
+    expect(model.result!.parts.map((part) => part.heading)).toEqual(result.parts.map((part) => part.heading));
+    made = null;
+    await handlePublicReportRequest(input({ render: async (given) => { made = given; return Buffer.from("%PDF-"); } }));
+    expect(buildInvestigationReportPdfModel(made!).result).toBeNull();
   });
 
   it("an earlier report by its version, without the totals of now (it was written with fewer digs)", async () => {
@@ -210,6 +230,26 @@ describe("the kept documents (one drawing per report, language and totals line)"
     await handlePublicReportRequest(input({ cache, render }, twoReports({ calls: { paths: [], totals: { ...TOTALS, digs: 2 } } })));
     await handlePublicReportRequest(input({ cache, render, version: 1 }));
     expect(render).toHaveBeenCalledTimes(4);
+  });
+
+  // Intent first, part 3b (Decision 9): a public report prints the page's result at this read, which a dig can build again; a new result
+  // is a new document, the same one is the one kept.
+  it("the result the report prints is in the key: two different results are two drawings, the same result is the kept one", async () => {
+    const cache = new PublicReportPdfCache();
+    const render = vi.fn(async () => Buffer.from("%PDF-one"));
+    const first = DebateResultSchema.parse(RESULT_SCENES[0].result);
+    const second = DebateResultSchema.parse({ ...first, parts: [{ heading: null, lines: ["Strong flour: 300 g"] }], unargued_amount_lines: [] });
+    const withResult = (result: typeof first): PublicDebate => {
+      const page = twoReports();
+      return { ...page, result, reports: page.reports!.map((report) => ({ ...report, result })) };
+    };
+    for (const page of [twoReports(), withResult(first), withResult(first), withResult(second), twoReports()]) {
+      expect((await handlePublicReportRequest(input({ cache, render }, page))).status).toBe(200);
+    }
+    expect(render).toHaveBeenCalledTimes(3);
+    const made: Made[] = [];
+    await handlePublicReportRequest(input({ render: async (given) => { made.push(given); return Buffer.from("%PDF-"); } }, withResult(second)));
+    expect(made[0]!.version.result).toEqual(second);
   });
 
   it("two visitors asking at once share one drawing", async () => {

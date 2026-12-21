@@ -75,6 +75,13 @@ export class PostgresPublicFlagRepository {
     return await this.one("SELECT identity.public_review_purge($1::uuid,$2,$3::uuid,$4,$5,$6::jsonb,$7) AS value",
       [input.publicationRef, input.pieceKind, input.pieceId, input.mode, input.upToRevision, JSON.stringify(input.content), input.originalSha256]) as "PURGED" | "ALREADY" | "NOT_DUE";
   }
+  /**
+   * Migration 0276: decision 36 reaches the result beside the page's first copy. Deletes the result row of every page whose first copy 0151's
+   * purge took (at most `limit`, 1 to 100) and says how many went; 0 when none is left. The cross-account marker's alone, as the purge is.
+   */
+  async purgeResults(limit: number): Promise<number> {
+    return await this.one("SELECT identity.purge_public_debate_results($1) AS value", [limit]) as number;
+  }
   /** The first-run measure: what one AI check of a public row used. */
   async recordCheckUsage(input: Readonly<{ subjectKind: "RUN" | "PUBLIC_REPORT"; subjectId: string; attemptedAt: Date; calls: number; inputTokens: number | null; outputTokens: number | null; costUsd: number | null }>): Promise<void> {
     await this.pool.query("SELECT identity.record_public_check_usage($1,$2::uuid,$3,$4,$5,$6,$7)", [input.subjectKind, input.subjectId, input.attemptedAt, input.calls, input.inputTokens, input.outputTokens, input.costUsd]);

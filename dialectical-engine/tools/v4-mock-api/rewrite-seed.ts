@@ -350,11 +350,29 @@ export const ARABIC_RUN = Object.freeze({
   question: "هل ينبغي للدول بناء محطات نووية جديدة أم توجيه المال إلى الطاقة المتجددة والتخزين؟"
 });
 
+/** One closing of an investigation, as the stand-in keeps it (server.ts). */
+export type MockClosing = Readonly<{ report_version: number; closed_at: string; report: "WRITING" | "READY" | "FAILED" }>;
+
+/**
+ * One closing as `GET /v1/runs/{id}/investigation` serves it (server.ts investigationReports): being written, failed, or the finished
+ * version, made from what its debate holds. Intent first, part 3b, Task 3: a debate that built a result has it frozen in each finished
+ * version written over it.
+ */
+export function servedReportVersion(closing: MockClosing, debate: Readonly<{ free: boolean; arabic: boolean; result: unknown }>): Record<string, unknown> {
+  const fields = { report_version: closing.report_version, closed_at: closing.closed_at };
+  if (closing.report === "WRITING") return { ...fields, state: "WRITING", waiting_for_digs: 0 };
+  if (closing.report === "FAILED") return { ...fields, state: "FAILED", written_at: closing.closed_at };
+  return reportVersionBody({ version: closing.report_version, closedAt: closing.closed_at, writtenAt: closing.closed_at, free: debate.free, arabic: debate.arabic,
+    ...(debate.result === undefined ? {} : { result: debate.result }) });
+}
+
 /**
  * A finished report version, as `GET /v1/runs/{id}/investigation` serves it (R22 W5-1, decision 17): made-up words, with the tree of paths the PDF
  * prints. Free has no sources, as it never searches.
  */
-export function reportVersionBody(input: Readonly<{ version: number; closedAt: string; writtenAt: string; free?: boolean; arabic?: boolean }>): Record<string, unknown> {
+export function reportVersionBody(input: Readonly<{ version: number; closedAt: string; writtenAt: string; free?: boolean; arabic?: boolean; result?: unknown }>): Record<string, unknown> {
+  // Intent first, part 3b: the result the report's answer was told of, frozen in the version (last, as the contract has it); none: none.
+  const frozen = input.result === undefined ? {} : { result: input.result };
   const base = { report_version: input.version, closed_at: input.closedAt, state: "READY", written_at: input.writtenAt, shortened: false };
   if (input.arabic === true) {
     return {
@@ -367,7 +385,8 @@ export function reportVersionBody(input: Readonly<{ version: number; closedAt: s
         still_open: ["ما إذا كانت البطاريات ستغطي أيامًا عدة بلا رياح."]
       },
       sources: [],
-      paths: [{ line: "الطاقة المتجددة أولًا مع مصدر ثابت: صمد هذا الرأي.", summary: "تبقى الأرخص والأسرع، لكنها تحتاج إلى دعم في الشتاء.", fate: "HELD_UP", level: 0 }]
+      paths: [{ line: "الطاقة المتجددة أولًا مع مصدر ثابت: صمد هذا الرأي.", summary: "تبقى الأرخص والأسرع، لكنها تحتاج إلى دعم في الشتاء.", fate: "HELD_UP", level: 0 }],
+      ...frozen
     };
   }
   return {
@@ -398,6 +417,7 @@ export function reportVersionBody(input: Readonly<{ version: number; closedAt: s
         view: { outcome: "HELPED", reason: "The back-up you named turned out to be the cheaper way to cover winter." },
         changed: ["The path now says a winter back-up can stand in for much of the new nuclear."]
       } }
-    ]
+    ],
+    ...frozen
   };
 }

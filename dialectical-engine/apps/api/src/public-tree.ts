@@ -3,7 +3,7 @@ import {
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
-  type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit
+  type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit, DebateResultSchema, type DebateResult
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
@@ -72,8 +72,13 @@ export type PublicPathCopy = Readonly<{
    */
   not_checked?: true;
 }>;
-/** A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). */
-export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string }>;
+/**
+ * A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before);
+ * `result` (intent first, part 3b), the result the version was built again with, when it reads as the contract's (absent on one without).
+ * The release before picks a copy's members one by one, so it reads a copy with a result as one without.
+ */
+export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string;
+  result?: DebateResult }>;
 
 /** 0250: a copy's marks of the texts its owner's version changed, each kept only when it reads as the contract's. */
 function editedOfCopy(value: Readonly<Record<string, unknown>>): Readonly<{ edited?: readonly PublicDigTextEdit[] }> {
@@ -154,9 +159,11 @@ const AUTHOR_GONE = "a contributor";
 /**
  * What is stored for a public debate: the debate without its first author's name. The name is read from the account at each read
  * (`publicDebateOfStoredCopy`), as a contribution's and a report's are, so erasing the account leaves no name in any stored copy.
+ * Nor its result (intent first, part 3b): the release before parses this copy strictly, so the result goes in its own row beside it
+ * (migration 0276) and the page merges it in (`mergedPublicDebate`'s `firstResult`).
  */
-export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone"> {
-  const { author_pseudonym: _name, author_name_gone: _gone, ...stored } = debate;
+export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone" | "result"> {
+  const { author_pseudonym: _name, author_name_gone: _gone, result: _result, ...stored } = debate;
   return stored;
 }
 
@@ -188,6 +195,11 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
    * (`story_not_checked`, `answer_not_checked`), which the page and its PDF then say; a row without them says nothing of them.
    */
   reportOutcomes?: readonly PublicReportOutcomeRead[];
+  /**
+   * Migration 0276: the result the debate had when it went public, opened from its row beside the first copy. The page's result is the
+   * newest main-answer copy it shows that carries one, else this, each only when DebateResultSchema accepts it; else the page has none.
+   */
+  firstResult?: unknown;
 }>): PublicDebate {
   const opened = (input.overlay?.corrections ?? []).map((correction) => {
     const text = input.open(correction.content);
@@ -198,6 +210,8 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   const snapshot = PublicDebateSchema.parse(correctedPiece(firstSnapshot, correctionsOf("SNAPSHOT", null)));
   const contributions: PublicContribution[] = [];
   let main: PublicMainAnswer | null = null;
+  // Intent first, part 3b: the result of the newest main-answer copy the page shows that carries one.
+  let mainResult: DebateResult | null = null;
   // The counts of each copy the page shows (./public-page-counts.ts): every contribution, and the main answer it shows.
   const shownCounts: Array<PageCounts | null> = [];
   let mainCounts: Readonly<{ seq: number; counts: PageCounts | null }> | null = null;
@@ -220,6 +234,8 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
         segments: Array.isArray(opened.segments) ? opened.segments.map((text) => ({ text })) : [], ...(moved === undefined ? {} : { moved }) });
       if (parsed.success && parsed.data !== undefined) {
         main = parsed.data;
+        const carried = opened.result === undefined ? null : DebateResultSchema.safeParse(opened.result);
+        if (carried !== null && carried.success) mainResult = carried.data;
         mainCounts = { seq: update.update_seq, counts: pageCountsIn(opened) };
         shownAt.push(Date.parse(update.recorded_at));
       }
@@ -258,12 +274,17 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   });
   const { totals: _published, ...publishedCalls } = snapshot.calls ?? { paths: [] };
   const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
+  const first = input.firstResult === undefined ? null : DebateResultSchema.safeParse(input.firstResult);
+  const result = mainResult ?? (first !== null && first.success ? first.data : null);
   const reports: PublicReportVersion[] = [];
   let newestReport: PublicReportCopyRead | null = null;
   for (const report of input.reports) {
     let opened: unknown;
     try { opened = correctedPiece(input.open(report.content), correctionsOf("REPORT", String(report.report_version))); } catch { continue; }
-    const parsed = PublicReportVersionSchema.safeParse({ ...(isRecord(opened) ? opened : {}), report_version: report.report_version, written_at: new Date(report.recorded_at).toISOString(), writer: report.writer });
+    // Decision 9: a report shows the page's result at this read, never one stored in its copy.
+    const { result: _stored, ...copy } = isRecord(opened) ? opened : {};
+    const parsed = PublicReportVersionSchema.safeParse({ ...copy, report_version: report.report_version, written_at: new Date(report.recorded_at).toISOString(), writer: report.writer,
+      ...(result === null ? {} : { result }) });
     if (parsed.success) {
       const row = input.reportOutcomes?.find((entry) => entry.report_version === report.report_version);
       const outcome = row?.outcome;
@@ -281,7 +302,8 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
   const reportAsked = newestReport === null ? Number.NaN : Date.parse(newestReport.requested_at);
   const reportOlder = shownAt.some((at) => at > reportAsked);
   const results = publicDigResultsOf(snapshot, contributions);
-  return PublicDebateSchema.parse({ ...snapshot,
+  const { result: _snapshotResult, ...shown } = snapshot;
+  return PublicDebateSchema.parse({ ...shown,
     ...(input.overlay?.changed === true ? { changed_after_review: true } : {}),
     ...results,
     // The author's name is the account's, never a correction's: a copy stored with a name in it may carry a correction on that name.
@@ -290,7 +312,8 @@ export function mergedPublicDebate(firstSnapshot: PublicDebate, input: Readonly<
     ...(main === null ? {} : { main_answer_update: main }),
     ...(reports.length === 0 ? {} : { reports }),
     ...(calls === undefined ? {} : { calls }),
-    ...(reportOlder ? { report_older: true } : {}) });
+    ...(reportOlder ? { report_older: true } : {}),
+    ...(result === null ? {} : { result }) });
 }
 
 /**
@@ -886,8 +909,10 @@ function checkedPathSnapshot(copy: PublicPathCopy, positionRef: string): PublicD
     // What the dig gave back goes public with its path, so the check reads it too.
     ...(copy.settled === undefined ? {} : { settled: copy.settled }), ...(copy.still_open === undefined ? {} : { still_open: copy.still_open }) }] } as unknown as PublicDebate;
 }
-function checkedAnswerSnapshot(segments: readonly string[], moved?: string): PublicDebate {
-  return { main_answer_update: { updated_at: "2000-01-01T00:00:00.000Z", segments: segments.map((text) => ({ text })), ...(moved === undefined ? {} : { moved }) } } as unknown as PublicDebate;
+function checkedAnswerSnapshot(segments: readonly string[], moved?: string, result?: DebateResult): PublicDebate {
+  // The result goes public with the version, so the check reads it too (material.ts's `result` lists).
+  return { main_answer_update: { updated_at: "2000-01-01T00:00:00.000Z", segments: segments.map((text) => ({ text })), ...(moved === undefined ? {} : { moved }) },
+    ...(result === undefined ? {} : { result }) } as unknown as PublicDebate;
 }
 
 /** A sealed rewrite or climb row as it goes on the page: only what the page shows, the person's verdict line and the suggestions left behind. */
@@ -964,11 +989,16 @@ export function editedOfRow(value: Readonly<Record<string, unknown>>, placeOf: R
   return edited.length === 0 ? {} : { edited: Object.freeze(edited) };
 }
 
-/** A sealed main-answer version as it goes on the page: its segments and what moved. Null: it holds no segments the page can show. */
+/**
+ * A sealed main-answer version as it goes on the page: its segments, what moved, and the result it was built again with when that reads
+ * as the contract's (a value that does not is left out, the version kept). Null: it holds no segments the page can show.
+ */
 export function publicAnswerCopyOf(value: unknown, writtenAt: string): PublicAnswerCopy | null {
   if (!isRecord(value) || !Array.isArray(value.segments) || !value.segments.every((segment) => typeof segment === "string")) return null;
   const moved = movedOf(value);
-  return Object.freeze({ v: 1 as const, segments: value.segments as readonly string[], written_at: writtenAt, ...(moved === undefined ? {} : { moved }) });
+  const result = value.result === undefined ? null : DebateResultSchema.safeParse(value.result);
+  return Object.freeze({ v: 1 as const, segments: value.segments as readonly string[], written_at: writtenAt, ...(moved === undefined ? {} : { moved }),
+    ...(result !== null && result.success ? { result: result.data } : {}) });
 }
 
 /**
@@ -1049,7 +1079,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       if (!(owed.kind === "PATH" && owed.step === 0) && !unchecked) {
         const result = await deps.contentCheck.check({ runId: owed.dig_run_id, turnKey: `${PAGE_UPDATE_TURN_PREFIX}${owed.source_id}`, snapshot: owed.kind === "PATH"
           ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)
-          : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved) });
+          : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved, (content as PublicAnswerCopy).result) });
         if (refused(result)) {
           await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "REFUSED");
           skipped += 1;

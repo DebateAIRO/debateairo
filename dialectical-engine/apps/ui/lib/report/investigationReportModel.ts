@@ -2,6 +2,7 @@ import type { InvestigationReportVersion, ReportGraphic, RunTotals } from "@deba
 import { formatDate, formatNumber, t } from "../i18n/translate.js";
 import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
+import { v4ResultOf } from "../v4/resultModel.js";
 import { totalsLine } from "../v4/runTotals.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
@@ -22,6 +23,10 @@ import type { ReportCatalogs } from "./reportLanguage.js";
  * V4 start step, Task 55f: the digs on the main question print after every path, under a row that is the question itself, so they sit
  * one step in as every follow-up debate does, never under the last path (lib/v4/reportPaths.ts apartFromQuestion, the page's split).
  * A version written before the mark prints as it always did.
+ * Intent first, part 3b (plan decisions 2 to 7): the result the report's answer was told of, frozen in the version, prints first, under the
+ * notes and above what the debate points to, laid out by the page's own view-model (lib/v4/resultModel.ts): each line a name and an amount,
+ * or one plain line; the site's labels in the report's language; "Builds on" names its pages but links none. A version without it prints
+ * as before.
  * Pure data, so it is tested without drawing a PDF; InvestigationReportDocument turns it into pages.
  */
 export type FinishedInvestigationReport = Extract<InvestigationReportVersion, { state: "READY" | "READY_WITH_RESERVATION" }>;
@@ -42,6 +47,22 @@ export type InvestigationReportPdfPath = Readonly<{
   dig: InvestigationReportPdfDig | null;
 }>;
 
+/**
+ * The result block (plan decision 3's order: the warning, the heading with "Builds on" or the own-knowledge label, the parts, the two lists,
+ * what testing changed, the amounts note). A line is a row (its `amount` set) or one plain line (`amount` null, its whole text in `name`);
+ * `mark`: no path argued its amounts, so a "*" follows it, tied to the note. The note carries the "*" it explains.
+ */
+export type InvestigationReportPdfResult = Readonly<{
+  heading: string;
+  warning: string | null;
+  label: string | null;
+  parts: readonly Readonly<{ heading: string | null; lines: readonly Readonly<{ name: string; amount: string | null; mark: boolean }>[] }>[];
+  stillArgued: Readonly<{ title: string; items: readonly string[] }> | null;
+  notArgued: Readonly<{ title: string; items: readonly string[] }> | null;
+  testingChanged: Readonly<{ title: string; text: string }> | null;
+  amountsNote: string | null;
+}>;
+
 export type InvestigationReportPdfModel = Readonly<{
   language: LocaleCode;
   documentTitle: string;
@@ -56,6 +77,8 @@ export type InvestigationReportPdfModel = Readonly<{
   /** r2-13: on Free, "Not checked on the web."; null on a paid plan. */
   webNote: string | null;
   shortened: string | null;
+  /** Intent first, part 3b: the result frozen in the version, printed first; null when it holds none. */
+  result: InvestigationReportPdfResult | null;
   /**
    * `storyNotChecked`: "A second AI could not check this summary." under the short answer, when the story was served with no check
    * (migration 0259: its checker could never be asked); null otherwise.
@@ -131,6 +154,40 @@ function pdfPathOf(path: StoredPath, catalogs: ReportCatalogs): InvestigationRep
   });
 }
 
+/** The pages a result builds on, named in the report's language ("A and B"); joined with commas where the language has no list form. */
+function pagesList(locale: LocaleCode, labels: readonly string[]): string {
+  try {
+    return new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(labels);
+  } catch {
+    return labels.join(", ");
+  }
+}
+
+function pdfResultOf(result: FinishedInvestigationReport["result"], catalogs: ReportCatalogs): InvestigationReportPdfResult | null {
+  const view = v4ResultOf(result, undefined);
+  if (view === null) return null;
+  const { publicCatalog, locale } = catalogs;
+  const listed = (title: string, items: readonly string[]) => items.length === 0 ? null : Object.freeze({ title, items: Object.freeze([...items]) });
+  return Object.freeze({
+    heading: t(publicCatalog, "public.report.result.heading"),
+    warning: view.harm ? t(publicCatalog, "public.report.result.notAdvice") : null,
+    label: view.buildsOn === null ? t(publicCatalog, "public.report.result.ownKnowledge")
+      : view.buildsOn.length === 0 ? null
+      : t(publicCatalog, "public.report.result.buildsOn", { pages: pagesList(locale, view.buildsOn.map((page) => page.label)) }),
+    parts: Object.freeze(view.parts.map((part) => Object.freeze({
+      heading: part.heading,
+      lines: Object.freeze(part.lines.map((line) => Object.freeze(line.row === null
+        ? { name: line.text, amount: null, mark: line.unargued }
+        : { name: line.row.name, amount: line.row.amount, mark: line.unargued })))
+    }))),
+    stillArgued: listed(t(publicCatalog, "public.report.result.stillArgued"), view.stillArgued),
+    notArgued: listed(t(publicCatalog, "public.report.result.notArgued"), view.notArgued),
+    testingChanged: view.testingChanged === null ? null
+      : Object.freeze({ title: t(publicCatalog, "public.report.result.testingChanged"), text: view.testingChanged }),
+    amountsNote: view.anyUnargued ? `* ${t(publicCatalog, "public.report.result.amountsNote")}` : null
+  });
+}
+
 export function buildInvestigationReportPdfModel(input: Readonly<{
   question: string;
   version: FinishedInvestigationReport;
@@ -164,6 +221,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
     disclosure: t(publicCatalog, "public.report.disclosure"),
     webNote: input.free === true ? t(publicCatalog, "public.report.investigation.notOnWeb") : null,
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
+    result: pdfResultOf(version.result, catalogs),
     pointsTo: Object.freeze({
       title: t(publicCatalog, "public.report.investigation.pointsTo"),
       lead: story?.short_answer ?? null,

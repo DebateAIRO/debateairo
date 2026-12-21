@@ -21,7 +21,7 @@ const PATH: V4Path = { id: "path-1", fate: "HELD_UP", line: "Nuclear power keeps
 const MAP: V4Map = {
   runId: "run-parent", answerId: "ans-1", answerVersion: 1, question: "Should Romania build more nuclear plants?", headline: null,
   summary: null, confidence: null, why: [], sections: [], paths: [PATH], points: [], open: [OBJECTION], counts: ZERO, unchecked: 0,
-  wouldChange: null, wouldChangeAlt: null, objections: [OBJECTION.text], storyState: "READY", fallbackText: null, reservation: false
+  wouldChange: null, wouldChangeAlt: null, objections: [OBJECTION.text], storyState: "READY", fallbackText: null, reservation: false, result: null
 };
 const PARENT = "11111111-1111-4111-8111-111111111111";
 const OLD_DIG = "22222222-2222-4222-8222-222222222222";

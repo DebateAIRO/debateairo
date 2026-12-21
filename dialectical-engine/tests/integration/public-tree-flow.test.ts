@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
+import { AnswerSchema, DebateResultSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
-  ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type RunContentKeyStore
+  ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type CryptoEnvelope, type RunContentKeyStore
 } from "../../packages/crypto/src/index.js";
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, RUN_PURPOSE_LINES_CARRIER, PostgresTreeUpdateRunnerRepository, encryptAttestedContentForRun, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository,
@@ -350,9 +350,24 @@ function application(): PostgresPublicationApplication {
     readReports: (ref) => new PostgresPublicPageRepository(api).readReports(ref),
     readReportOutcomes: (ref) => new PostgresPublicPageRepository(api).readReportOutcomes(ref),
     readOverlay: (ref) => new PostgresPublicReviewRepository(api).readOverlay(ref),
-    isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref)
+    isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref),
+    // Migration 0276, as main.ts wires it: the result beside the page's first copy.
+    readResult: (ref) => new PostgresPublicPageRepository(api).readResult(ref),
+    recordResult: (ref, ownerRef, content) => new PostgresPublicPageRepository(api).recordResult(ref, ownerRef, content)
   });
 }
+/** Intent first, part 3b: a result a published debate hands over, made up. */
+const PAGE_RESULT = DebateResultSchema.parse({
+  parts: [{ heading: "A second pier", lines: ["Build it on the east quay", "Open it for the summer timetable"] }],
+  still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false
+});
+/** 0276: the result written beside a published debate's first copy, as the publish writes it (the API's system login holds the marker). */
+async function recordPageResult(ref: string, root: string, ownerRef: string): Promise<void> {
+  const sealed = await application().withReviewKey(ref, root, (cipher) => cipher.encrypt(PAGE_RESULT));
+  expect(await new PostgresPublicPageRepository(api).recordResult(ref, ownerRef, sealed)).toBe("RECORDED");
+}
+const storedResultOf = async (ref: string) =>
+  (await database.pool.query<{ content_ciphertext: CryptoEnvelope }>("SELECT content_ciphertext FROM identity.public_debate_result WHERE publication_ref=$1", [ref])).rows[0]?.content_ciphertext;
 /** Each page copy's counts, as main.ts reads them: the published debate and the copy's dig, on the sweep's own login. */
 const pageCounts = async ({ publicationRef, digRunId }: Readonly<{ publicationRef: string; digRunId: string }>) => {
   const publication = await application().readPublicationRun(publicationRef);
@@ -2928,6 +2943,39 @@ describe("a debate already public when the end-of-debate check asks for its dele
     expect(await checks().removalNoticeExists(author.ownerRef)).toBe(true);
   });
 
+  it("0276: its result goes with it: never shown once it comes down, and its row's envelope opens no more once the erasure destroyed the publication's key", async () => {
+    const author = await account();
+    const { root, ref } = await publishedDebate(author);
+    await recordPageResult(ref, root, author.ownerRef);
+    expect((await page(ref)).result).toEqual(PAGE_RESULT);
+    const stored = (await storedResultOf(ref))!;
+    // The row is sealed under this publication's own key, the key the erasure's cleanup destroys.
+    expect(stored.keyId).toBe(`publication-snapshot:${ref}:v1`);
+    expect(await verdict(root, 1, DELETE)).toBe("INSERTED");
+    const lines: string[] = [];
+    expect(await outcomesFor(lines, root)).toEqual([{ runId: root, outcome: "TAKEN_DOWN" }]);
+    expect(await new PostgresPublicPageRepository(api).readResult(ref)).toBeNull();
+    expect(await outcomesFor(lines, root)).toEqual([{ runId: root, outcome: "CONTENDED" }]);
+    expect(await keyCleanup()).toBeGreaterThanOrEqual(1);
+    // The erasure itself: its cleanup (the publications its prepare names, from the run's snapshots) destroys this publication's key too.
+    const destroyed: string[] = [];
+    const watched = { destroy: async (publicationRef: string) => { destroyed.push(publicationRef); return publicationCipher.destroy(publicationRef); },
+      exists: (publicationRef: string) => publicationCipher.exists(publicationRef) };
+    const erased = await new SynthesisCheckErasureCoordinator(new PostgresSynthesisCheckErasureRepository(erasure), runKeys, watched as never,
+      (line) => lines.push(line), new PostgresCheckDeletedPublicPageRepository(api)).reconcile(100);
+    expect(erased.filter((outcome) => outcome.runId === root)).toEqual([{ runId: root, outcome: "CLEANED" }]);
+    expect(destroyed).toContain(ref);
+    expect((await database.pool.query("SELECT 1 FROM serve.private_run_erasure_tombstone WHERE run_id=$1", [root])).rowCount).toBe(1);
+    // Never shown, and what is left of the row cannot be opened: the key is gone.
+    expect(await new PostgresPublicPageRepository(api).readResult(ref)).toBeNull();
+    expect(await application().readPublicDebate(ref)).toBeNull();
+    expect(await publicationCipher.exists(ref)).toBe(false);
+    await expect((async () => {
+      const opened = await publicationCipher.open(ref, root);
+      try { return opened.decrypt((await storedResultOf(ref)) ?? stored); } finally { opened.close(); }
+    })()).rejects.toBeDefined();
+  });
+
   it("only a final deletion verdict takes a page down: never a flag that needs a staff approval, an unavailable answer or one that came too late", async () => {
     const author = await account();
     const [flagged, unavailable, late] = [await publishedDebate(author), await publishedDebate(author), await publishedDebate(author)];
@@ -4347,6 +4395,9 @@ async function delegate(): Promise<Actor> {
   it("six months: an original and a report's words go, the digest stays, the page keeps reading; a day sooner nothing goes, however it is asked; the export of a debate's author holds no closed row", async () => {
     const [ana, xena, rea] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
+    // 0276: the result beside the first copy is shown until that copy's purge.
+    await recordPageResult(debate.ref, debate.root, ana.ownerRef);
+    expect((await page(debate.ref)).result).toEqual(PAGE_RESULT);
     const REMOVED = "PURGED-DIG-TEXT";
     const world = vendors({ writeWith: REMOVED });
     const xRun = await dig(xena, debate, world);
@@ -4383,6 +4434,10 @@ async function delegate(): Promise<Actor> {
     await q().query("ALTER TABLE identity.public_material ENABLE TRIGGER guard_public_tree_record");
     const pass = await sweep();
     expect(pass.purged).toBeGreaterThan(0);
+    // 0276: the same pass took the result beside the purged first copy; the page shows none from now on.
+    expect(pass.results).toBe(1);
+    expect(await storedResultOf(debate.ref)).toBeUndefined();
+    expect(await new PostgresPublicPageRepository(api).readResult(debate.ref)).toBeNull();
     // The snapshot now holds what the page shows; the original is gone, its digest kept. The dig's copies are empty.
     const stored = (await new PostgresPublicReviewRepository(api).read(owner.context as never, hash(owner.sessionId), debate.ref))!;
     const first = await application().withReviewKey(debate.ref, debate.root, (cipher) => cipher.decrypt(stored.snapshot.content)) as PublicDebate;
@@ -4403,6 +4458,7 @@ async function delegate(): Promise<Actor> {
     const shown = await page(debate.ref);
     expect(shown.story_short?.paths[0]?.line).toBe("Second words.");
     expect(JSON.stringify(shown)).not.toContain(REMOVED);
+    expect(shown.result).toBeUndefined();
     // A report's words: six months after it closed, and an open one keeps them.
     expect(await press(rea, debate.ref, undefined, null)).toBe("WITH_A_PERSON");
     const openFlag = (await flagsOf(debate.ref))[0]!;

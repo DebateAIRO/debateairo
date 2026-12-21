@@ -59,6 +59,7 @@ import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
 import { digLinkOnMap, openNowSelection } from "@/lib/v4/openNow";
 import { answerPathName, V4AnswerCard } from "@/components/v4/V4AnswerCard";
+import { V4ResultBlock } from "@/components/v4/V4ResultBlock";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
 import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
@@ -653,10 +654,13 @@ function V4Debate({
   // The owner's map of a public debate: what its page shows that the answer does not (read below, once the debate is known to be public).
   const [publicRead, setPublicRead] = useState<Readonly<{ runId: string; changes: OwnerPublicChanges }> | null>(null);
   const publicChanges = served !== null && publicRead !== null && publicRead.runId === served.runId ? publicRead.changes : null;
+  // Intent first, part 3b: the language the debate was argued in goes on its result's AI text (the run read's, else the story's).
+  const debateLanguage = served?.language ?? served?.story?.language ?? null;
   // TIME-6/FIT-5: once the page stops waiting, the map says the summary is unavailable, not "still being written".
   const map = useMemo<V4Map | null>(
-    () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges })),
-    [served, story, storyGaveUp, publicChanges]
+    () => (served === null ? null
+      : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges, language: debateLanguage })),
+    [served, story, storyGaveUp, publicChanges, debateLanguage]
   );
   const servedRunId = served?.runId ?? null;
   const servedQuestionLine = served?.answer.question_line ?? null;
@@ -2714,6 +2718,12 @@ function V4Debate({
               <p className="q big m4DebStatusQuestion">{firstCardQuestion(view)}</p>
             </section>
           ) : null}
+          {/* Intent first, part 3b (decisions 1 and 8): the result the debate built, directly under the question and above the answer,
+              outside the map; hidden while the debate runs and while its short answer is written; on a phone with a path selected,
+              folded to its heading, as the answer card folds. A debate with no result draws nothing here. */}
+          {runPhase || storyWait || view.result === null || view.result === undefined ? null : (
+            <V4ResultBlock result={view.result} catalog={catalog} locale={locale} folded={answerFolded} />
+          )}
           {/* Task 62: the answer card waits for the answer (during the run the map's first card is the question). */}
           {runPhase ? null : answerCard}
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
