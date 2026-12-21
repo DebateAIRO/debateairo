@@ -38,6 +38,8 @@ describe("the ask's question-language fields (question-language spec 2026-10-13)
       "public_parent",
       "purpose_lines",
       "free_public_notice",
+      // The one-company notice the person saw before Start, a later optional key beside the Free notice.
+      "one_company_notice",
       // V4 start step, Task 14: the checked question, the chosen paths and the carry-on box, later optional keys.
       "start_check",
       "start_paths",

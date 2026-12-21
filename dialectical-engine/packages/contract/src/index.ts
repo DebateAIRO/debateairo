@@ -326,6 +326,9 @@ export const AskRequestSchema = z.object({
   purpose_lines: PurposeLinesSchema.optional(),
   // Decision 13: this Free ask showed the notice that its question and debate are public. Only such a debate ever goes public.
   free_public_notice: z.literal(true).optional(),
+  // This ask showed the notice that only one company's AIs can be reached now, and the person chose to start anyway. Only such
+  // an ask may ever be admitted on one company. Absent: the ask is as before.
+  one_company_notice: z.literal(true).optional(),
   // V4 start step, Task 14 (spec 2026-11-03 §4.2), last: the proof that this line is the one checked at Next, the chosen
   // paths, and the carry-on box ("Let the AIs carry on to the report", owner answer 9; only ever true). Absent: R22's ask.
   start_check: StartCheckSchema.optional(),
@@ -1176,6 +1179,10 @@ export const RunProjectionSchema = z.object({
   // are still choosing the paths), and the part a carry-on debate is running. Both absent on every R22 run.
   path_progress: z.array(RunPathProgressSchema).max(ANSWER_BRANCH_LIMITS.pathsMax).optional(),
   carry_on_part: z.enum(CARRY_ON_PARTS).optional(),
+  // True when only AIs from one company take part in this debate, so no AI from another company checks it. Read by the API from
+  // the run's receipt at each read, never stored with the read. Absent: AIs from several companies, as on every debate so far, so
+  // an older reader still parses.
+  one_company: z.literal(true).optional(),
   // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up), last: whether a FAILED debate used any of the person's
   // quota. NONE: nothing was taken (its path-list charge was given back, 0165, and nothing else ran); SOME: some was. Absent on every
   // other run, and where the server cannot say, so an older reader still parses.
@@ -2274,6 +2281,10 @@ export const PublicDebateSchema = z.object({
   // Each path's AI calls, counted when the owner published (./run-calls.ts): counts only. Last and optional: every snapshot
   // published before it parses, and a page shows no calls line for one without it.
   calls: PublicRunCallsSchema.optional(),
+  // True when only AIs from one company took part in this debate, so no AI from another company checked it. Added by the API at
+  // each read from the debate's first run's receipt, never sealed in the snapshot, so every snapshot keeps its bytes. Absent: AIs
+  // from several companies, as on every debate published so far.
+  one_company: z.literal(true).optional(),
   // The newest report was asked for before a change that reached the page since: the report no longer covers the whole debate. Worked
   // out by the API at each read from the times of the page's copies, never sealed in the snapshot. Absent: no report, or none older.
   report_older: z.literal(true).optional(),
