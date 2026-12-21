@@ -5,7 +5,6 @@
 // when at least one of its runs is in none of the sources: the question line and the person's answers, every path's settled, line and
 // summary, the root statements, the points and the page extracts given to the build. The stored result's list is computed last, at the
 // store point, on the result as it is stored. Data made up.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEBATE_RESULT_LIMITS, DebateResultSchema, type DebateResult, type PathOutcome } from "@debateai/contract";
 import type { PathId } from "@debateai/kernel";
@@ -53,6 +52,11 @@ describe("unarguedAmountLines: the part lines with an amount nobody argued", () 
   it("compares whole runs: 1500 is not found in a source holding only 500, nor 500 in one holding only 1500", () => {
     expect(unarguedAmountLines(resultOf(["Flour: 1500 g"]), ["Use 500 g of flour."])).toEqual(["Flour: 1500 g"]);
     expect(unarguedAmountLines(resultOf(["Flour: 500 g"]), ["Use 1500 g of flour."])).toEqual(["Flour: 500 g"]);
+  });
+
+  it("compares runs as written, leading zeros included: 05:30 is listed against a source holding only 5:30", () => {
+    expect(unarguedAmountLines(resultOf(["Bake at 05:30"]), ["Bake at 5:30."])).toEqual(["Bake at 05:30"]);
+    expect(unarguedAmountLines(resultOf(["Bake at 05:30"]), ["Bake at 05:30."])).toEqual([]);
   });
 
   it("finds 26 and 28 of a range in sources that hold them apart", () => {
@@ -153,12 +157,5 @@ describe("the store point: the list is computed last, on the result as it is sto
     const stored = await storeBuiltPathResult({ runId: RUN, built, amountSources: ["The path settled 500 g of flour."], store, log: () => undefined });
     expect(written).toEqual([{ ...built, unargued_amount_lines: ["Butter: 180 g"] }]);
     expect(stored).toEqual(written[0]);
-  });
-
-  it("the runner stores what it built through it, with the build's sources; a result read back is never checked again", () => {
-    const index = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
-    expect(index).toContain("pathsResult = await storeBuiltPathResult({ runId: run.runId, built: pathsResultBuilt, amountSources: pathsResultSources,");
-    expect(index).toContain("pathsResultSources = built?.material.amountSources ?? [];");
-    expect(index).not.toContain("unarguedAmountLines(");
   });
 });

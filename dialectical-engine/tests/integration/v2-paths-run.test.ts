@@ -1199,7 +1199,15 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   const resultRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("RESULT_"));
 
   it("a result debate ends with one sealed result row, built by one RESULT:BUILD call before the main answer", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-built", owner: own(), purposeLines: RESULT_LINES };
+    // Decision 7, by behaviour: the person's brief says "6"; the build writes one line with that amount and one with an amount that is
+    // nowhere in the debate's material, so the stored row lists exactly the second line.
+    const brief = "A full panettone recipe for 6 people with amounts, steps and times.";
+    const purposeLines = Object.freeze({ answers: [{ ...RESULT_LINES.answers![0]!, brief }] }) as PurposeLines;
+    const ARGUED = "Serves 6";
+    const UNARGUED = "Flour: 7319 g";
+    const options: PathsDebateOptions = { label: "paths-result-built", owner: own(), purposeLines,
+      before: (request) => request.kind !== "RESULT_BUILD" ? null : { content: JSON.stringify({
+        parts: [{ heading: null, lines: [ARGUED, UNARGUED] }], not_argued: [], still_argued: [], rests_on: [] }) } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const { gates, composed } = await composedPathsRunner(harness, debate, options);
     expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
@@ -1208,11 +1216,11 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     const built = gates.requests.findIndex((request) => request.kind === "RESULT_BUILD");
     expect(built).toBeLessThan(gates.requests.findIndex((request) => request.kind === "REPORT_ANSWER"));
     expect(await resultRows(debate.runId)).toHaveLength(1);
-    // The row opens under the run's own key to the result the build wrote (the stand-in's one line), no page given.
+    // The row opens under the run's own key to the result the build wrote, no page given, with the one line whose amount nobody argued.
     const stored = await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId);
-    expect(stored).toMatchObject({ still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], harm: false });
-    expect(stored!.parts).toHaveLength(1);
-    expect(stored!.parts[0]!.lines).toHaveLength(1);
+    expect(stored).toMatchObject({ still_argued: [], not_argued: [], testing_changed: null, builds_on: null, harm: false });
+    expect(stored!.parts).toEqual([{ heading: null, lines: [ARGUED, UNARGUED] }]);
+    expect(stored!.unargued_amount_lines).toEqual([UNARGUED]);
   }, 900_000);
 
   it("a second copy of the same run, after the first was lost past its build: the build is read back, never bought again, and stored once", async () => {

@@ -41,7 +41,8 @@ export function amountRunsOf(text: string): string[] {
 
 /**
  * The lines of the result's parts, in order and each once, with at least one run found as a whole run in no source; at most every line
- * of every part. Headings are not checked.
+ * of every part. Headings are not checked. Runs are compared as written, leading zeros included: `05` is not `5`, so a line saying
+ * `05:30` is listed against a source that says only `5:30`.
  */
 export function unarguedAmountLines(result: Pick<DebateResult, "parts">, sources: readonly string[]): string[] {
   const argued = new Set(sources.flatMap(amountRunsOf));

@@ -5,7 +5,6 @@
 // The recorded packet holds no extract text. Code reads the reply before anyone sees it; a reply that fails is sent back with the
 // report's follow-up sentence. No result on a refusal or when the material fits no cut. `builds_on`: null without pages, else the pages
 // the reply rests on. Its money is the debate's attempts (BODY), never walled; its steps are the answer's. Data made up.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEBATE_RESULT_LIMITS, DebateResultSchema, type DebateResult, type PathOutcome } from "@debateai/contract";
 import type { PathResultRow } from "@debateai/db";
@@ -413,14 +412,6 @@ describe("Task 2 follow-ups 1, 2 and 6: the write step (storeBuiltPathResult)", 
     const team = storeOf("RUN_ERASED");
     expect(await storeBuiltPathResult({ runId: RUN, built: BUILT, amountSources: [], store: team.store, log: () => undefined })).toBeNull();
     expect(team.reads).toEqual([]);
-  });
-
-  it("the runner adopts what the write step returns, and never builds over a row that does not parse", () => {
-    const index = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
-    expect(index).toContain("pathsResult = await storeBuiltPathResult({");
-    const read = index.slice(index.indexOf("const storedRow = await pathsStops.store.readPathResultRow(run.runId);"));
-    expect(read.slice(0, 600)).toMatch(/if \(storedRow\.kind === "UNPARSED"\) \{\s*throw new TypedDomainError\(PATH_RESULT_UNREADABLE,/u);
-    expect(read.slice(0, 900)).toContain('if (storedRow.kind === "NONE") {');
   });
 
   it("the copy's store port passes the three-way read through", async () => {

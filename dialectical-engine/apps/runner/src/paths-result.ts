@@ -196,7 +196,10 @@ function amountSourcesOf(input: Omit<PathsResultInput, "seats" | "gateway" | "pa
   ]);
 }
 
-/** The cuts in order: the paths' points (all, six, none), then whether the pages go. */
+/**
+ * The cuts in order: the paths' points (all, six, none), then whether the pages go. Today the dossier's own ladder trims points first, so
+ * the cut to six points a path is a guard that current inputs do not reach.
+ */
 const CUTS: readonly Readonly<{ pointCap: number; pages: boolean }>[] = Object.freeze([
   { pointCap: Number.POSITIVE_INFINITY, pages: true }, { pointCap: RESULT_POINTS_FIRST_CUT, pages: true }, { pointCap: 0, pages: true },
   { pointCap: 0, pages: false }
