@@ -456,7 +456,7 @@ export type ResultScene = (typeof RESULT_SCENES)[number];
  * same plain plan for every question; Free's written from the AIs' own knowledge, a paid one's from one page (no link). It passes
  * DebateResultSchema (tests/unit/v4-mock-api.test.ts). Null when no answer asks for a thing: that debate builds none, as on the API.
  */
-export function askedResultOf(lines: Readonly<{ answers?: readonly Readonly<{ result?: boolean }>[]; harm?: boolean }> | undefined, web: WebCase) {
+export function askedResultOf(lines: Readonly<{ answers?: readonly Readonly<{ answer: string; result?: boolean }>[]; harm?: boolean }> | undefined, web: WebCase) {
   if (!(lines?.answers ?? []).some((answer) => answer.result === true)) return null;
   return {
     parts: [{ heading: "Step by step", lines: [

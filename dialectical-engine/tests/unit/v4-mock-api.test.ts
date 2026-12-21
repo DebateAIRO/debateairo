@@ -1259,7 +1259,8 @@ describe("final review A9: a new question whose answers ask for a thing builds t
     expect(DebateResultSchema.safeParse(free).success).toBe(true);
     expect(free.builds_on).toBeNull();
     expect(free.harm).toBe(true);
-    expect(askedResultOf({ answers: [{ question: "Which region?", answer: "The north." }] }, "PAID")).toBeNull();
+    const noThing = { answers: [{ question: "Which region?", answer: "The north." }] };
+    expect(askedResultOf(noThing, "PAID")).toBeNull();
     expect(askedResultOf(undefined, "PAID")).toBeNull();
     // An answer with the result is what the mock's AI assumes under #thing (start-step.ts), so changing nothing gives a result.
     const answer = AnswerSchema.parse({ ...seed.answer({ answerId: "aaaab500-0000-4000-8000-0000000000ff", runRef: "b5000000-0000-4000-8000-0000000000ff",
