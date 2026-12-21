@@ -240,6 +240,24 @@ describe("runPathsMainAnswer with a result", () => {
     expect(main.written.resultObjection).toBe(RESULT_PROBLEM);
     expect(main.segments).toHaveLength(1);
   });
+
+  // Final review B-M4: as a main-answer update does, a dossier that cannot hold the result's text is fitted once more without it: the
+  // answer is written and checked under today's contracts (the result still shows above it), never FAILED for the result's size.
+  it("a result too large for the dossier: fitted again without it, today's contracts, logged, never FAILED", async () => {
+    const huge = DebateResultSchema.parse({ ...RESULT, parts: Array.from({ length: DEBATE_RESULT_LIMITS.partsMax }, (_, part) => ({ heading: null,
+      lines: Array.from({ length: DEBATE_RESULT_LIMITS.linesPerPartMax }, (_, line) => `${String(part)}-${String(line)} ${"x".repeat(DEBATE_RESULT_LIMITS.lineMaxChars - 12)}`) })) });
+    expect(buildInvestigationDossier(withResult(debateResultText(huge))).kind).toBe("TOO_LARGE");
+    const { gateway, requests } = team(() => SATISFIED);
+    const logged: string[] = [];
+    const main = await runPathsMainAnswer({ runId: RUN, free: true, answerWords: 200, question: QUESTION, paths: PATHS, seats: { writer: HAIKU, checker: GLM },
+      gateway, tokenCount: undefined, log: (event) => { logged.push(event); }, result: huge });
+    expect(logged).toContain("PATHS_MAIN_ANSWER_RESULT_LEFT_OUT");
+    expect(requests.map((request) => frameOf(request.packet).contractId)).toEqual(["report.answer.v6", "report.answer-check.v5"]);
+    expect(requests.some((request) => fieldOf(request, "result") !== undefined)).toBe(false);
+    expect(main.written.outcome.outcome).toBe("READY");
+    expect(main.segments).toHaveLength(1);
+    expect(main.resultObjection).toBeNull();
+  });
 });
 
 /* ----------------------------------------------------------------- Free's words (decision 8) */
