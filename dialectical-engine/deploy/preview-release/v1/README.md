@@ -5090,7 +5090,7 @@ version it publishes, with its own start values (Free 0, Plus 2, Pro 3, Max 3, P
 SB3's proposal shows `debateShapePolicy` among `changedKeys` with `resultTesters` added, on the first upload with
 this release (and on every later one whose active version still lacks it); A9's watch line names it. A version
 sealed before this release is never changed: under it, results stay off, and every debate is as before. Results
-come on for new asks at DR6, when the upload's own version becomes the active one. The settings check
+come on for new asks at the switch (SB13; on the drained path, DR6), when the upload's own version becomes the active one. The settings check
 (`check-version`) says `RESULTS_OFF_UNDER_THIS_VERSION` on a `DEBATEAI_SETTINGS_WARNING` line for a version with
 no result policy: a note, never a failure.
 
@@ -5116,11 +5116,11 @@ NEW=$(jq -c '[.delta[] | select(.rowKey == "debateShapePolicy")][0].newValueJson
 if [ -n "$NEW" ]; then ROW=$(jq -r . <<<"$NEW"); FROMWHERE=proposal; else ROW=$(psqlq "SELECT value_json::text FROM register.register_row WHERE register_version = $AV AND row_key = 'debateShapePolicy'"); FROMWHERE="version $AV, carried"; fi
 if [ -z "$ROW" ] || ! jq -e '(has("enabled") | not) or .enabled == true' <<<"$ROW" > /dev/null; then echo "results: off under the upload's version (no debate shape in force; from the $FROMWHERE)"; echo RESULTPOLICY_DONE; exit 0; fi
 [ "$(jq -cS '.resultTesters // empty' <<<"$ROW")" = "$(jq -cS . <<<"$RV")" ] || { echo "RESULTPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) does not carry this release's result policy: ask"; exit 1; }
-echo "results: on under the upload's version from DR6 (testers per plan as the code prints them; from the $FROMWHERE)"
+echo "results: on under the upload's version from the switch (SB13 or DR6; testers per plan as the code prints them; from the $FROMWHERE)"
 echo RESULTPOLICY_DONE
 ```
 
-What to expect: `results: on under the upload's version from DR6 …`, then `RESULTPOLICY_DONE`. `results: off` is no
+What to expect: `results: on under the upload's version from the switch …`, then `RESULTPOLICY_DONE`. `results: off` is no
 stop (the debate shape itself is off). `RESULTPOLICY_NOT_DONE` changed nothing.
 
 **Its way back.** Results go off again only with a new settings version whose debate shape row has no `resultTesters`,

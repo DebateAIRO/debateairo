@@ -3737,8 +3737,8 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
     };
     const withResults = { ...BASE, resultTesters: shape.RESULT_TESTERS_START };
     expect(run(withResults, null).at(-1)).toBe('RESULTPOLICY_DONE');
-    expect(run(withResults, null).at(-2)).toMatch(/^results: on under the upload's version from DR6 .*from the proposal\)$/);
-    expect(run(null, withResults).at(-2)).toMatch(/^results: on under the upload's version from DR6 .*from the version 23, carried\)$/);
+    expect(run(withResults, null).at(-2)).toMatch(/^results: on under the upload's version from the switch \(SB13 or DR6; .*from the proposal\)$/);
+    expect(run(null, withResults).at(-2)).toMatch(/^results: on under the upload's version from the switch \(SB13 or DR6; .*from the version 23, carried\)$/);
     expect(run(null, null).at(-2)).toMatch(/^results: off under the upload's version \(no debate shape in force/);
     expect(run(null, { ...BASE, enabled: false }).at(-1)).toBe('RESULTPOLICY_DONE');
     expect(run(BASE, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: the upload's debate shape row \(from the proposal\) does not carry this release's result policy/);
