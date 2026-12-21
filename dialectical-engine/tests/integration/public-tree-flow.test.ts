@@ -29,6 +29,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { StoryRepository, type StoryWriteInput } from "@debateai/story";
 import { PostgresAskApplication, buildApi, contributionStateOf, type ApiOptions } from "../../apps/api/src/index.js";
 import { testReleaseKey } from "../support/releaseKey.js";
+import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { withRefusals } from "../../apps/api/src/refusal-reasons.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
@@ -738,6 +739,27 @@ describe("a stranger's dig on a public debate", () => {
       expect(JSON.stringify(read)).not.toContain(dansDig);
       expect(JSON.stringify(read)).not.toContain(evesDig);
     }
+    // Outside a request (the report mail's path) the reader's login sees every run, so the first read's owner key is what sends the
+    // visitors' runs to the second read: one more statement, naming exactly the versions' runs that are not Ana's, and answering only
+    // the one whose receipt says one company. With the key or that read's narrowing made always true, this fails.
+    // Another one-company run of the visitor's, in no version: the second read never names it.
+    await oneCompanyReceipt(await createEncryptedStoryRun(database.pool, dan, QUESTION));
+    const runtime = logins!.apiPools().runtime;
+    const answerId = (await database.pool.query<{ answer_id: string }>("SELECT answer_id FROM serve.answer WHERE run_id=$1 LIMIT 1", [debate.root])).rows[0]!.answer_id;
+    const ownership = { ownerRef: ana.ownerRef, legacyAskerId: null };
+    const plain = AnswerSchema.parse(await new ServeRepository(runtime).readAnswerProjection(answerId, ownership));
+    const statements: { values: unknown; rows: unknown[] }[] = [];
+    const counted = { query: async (sql: string, values: unknown[]) => {
+      const result = await runtime.query(sql, values);
+      statements.push({ values, rows: result.rows });
+      return result;
+    } } as unknown as Pool;
+    const marked = await withMainAnswerCompanies(counted, debate.root, ownership, plain);
+    expect(marked?.main_answer?.current).toMatchObject({ one_company: true });
+    expect(statements).toHaveLength(2);
+    expect(statements[1]!.values).toEqual([expect.arrayContaining([evesDig, dansDig])]);
+    expect((statements[1]!.values as string[][])[0]).toHaveLength(2);
+    expect(statements[1]!.rows).toEqual([{ run_id: dansDig }]);
     // The page says the same of its copy, and the public list's row says it of the answer the page shows now, from that same read.
     expect((await page(debate.ref)).main_answer_update).toMatchObject({ one_company: true });
     expect((await application().list(100, 0)).items.find((item) => item.public_ref === debate.ref)).toMatchObject({ main_answer_one_company: true });

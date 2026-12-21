@@ -240,8 +240,10 @@ describe("Accounts S8 publication architecture", () => {
     expect(summarySchema).toContain("totals: RunTotalsSchema.optional()");
     // The Debates library's languages (11 Dec 2026): the debate's language, a language code only, last.
     expect(summarySchema).toContain("language: PublicDebateLanguageSchema.optional()");
+    // Whether the answer its page shows now was rewritten by a dig of one company: a yes alone, from the page, last.
+    expect(summarySchema).toContain("main_answer_one_company: z.literal(true).optional()");
     expect([...summarySchema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals", "language"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals", "language", "main_answer_one_company"]);
     for (const forbidden of [...ownerOnly, "leading_node_id", "basis_incomplete", "floor_reason"]) {
       expect(summarySchema).not.toContain(forbidden);
     }
