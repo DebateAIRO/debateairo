@@ -683,6 +683,7 @@ export interface PublicationApplication {
       trust_counts?: PublicTrustCounts;
       totals?: RunTotals;
       language?: string;
+      main_answer_one_company?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -1435,6 +1436,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       trust_counts?: PublicTrustCounts;
       totals?: RunTotals;
       language?: string;
+      main_answer_one_company?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -1492,7 +1494,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
         ...(trust === null ? {} : { trust_counts: Object.freeze(trust) }),
         // The page's own totals line, from the page just read (its digs counted in as their copies counted them): nothing more is read.
         ...(debate.calls?.totals === undefined ? {} : { totals: debate.calls.totals }),
-        ...(page.languageOf?.[publicationRef] === undefined ? {} : { language: page.languageOf[publicationRef] })
+        ...(page.languageOf?.[publicationRef] === undefined ? {} : { language: page.languageOf[publicationRef] }),
+        // The answer the page shows now was rewritten by a dig of one company: from the copy just read, so nothing more is read.
+        ...(debate.main_answer_update?.one_company === true ? { main_answer_one_company: true as const } : {})
       }));
     }
     return Object.freeze({
