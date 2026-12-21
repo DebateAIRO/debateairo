@@ -107,7 +107,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     title: "Ko Dialectical Engine dara un kas tas nav",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Jūs iesniedzat jautājumu vai apgalvojumu. Dialectical Engine to nosūta vairākiem trešo personu MI modeļiem, kas ap to izveido argumentu grafu: apgalvojumus, pretargumentus, kritiku, atsauces uz pierādījumiem, vērtējumus un spriedumu ar ticamības pakāpi. Varat apstrīdēt atsevišķus apgalvojumus, lūgt kādu punktu izpētīt sīkāk un izlemt, vai rezultātu publicēt." },
+      { kind: "p", text: "Jūs iesniedzat jautājumu vai apgalvojumu. Dialectical Engine to nosūta trešo personu MI modeļiem (parasti vairākiem, no dažādiem uzņēmumiem), kas ap to izveido argumentu grafu: apgalvojumus, pretargumentus, kritiku, atsauces uz pierādījumiem, vērtējumus un spriedumu ar ticamības pakāpi. Varat apstrīdēt atsevišķus apgalvojumus, lūgt kādu punktu izpētīt sīkāk un izlemt, vai rezultātu publicēt." },
       { kind: "p", lead: "Visu debašu saturu ģenerē MI.", text: "Visu debašu saturu ģenerē MI. Argumentus, kritiku, atsauces uz pierādījumiem, vērtējumus, spriedumus un atbalsta asistenta atbildes ģenerē mašīna. Tie var būt nepareizi, nepilnīgi, novecojuši vai pārliecinoši kļūdaini, un tajos var izpausties modeļu aizspriedumi. Neviena persona tos nepārskata, pirms tie tiek parādīti jums, un neviena persona tos nepārskata, pirms tie tiek publicēti, ja vien mūsu pārbaude neatzīmē debates un jūs nelūdzat mūsu apstiprinājumu (9. sadaļa); neviena vārdā nosaukta persona neuzņemas par tiem redakcionālu atbildību. Ģenerētais saturs produktā, publicētajās lapās un eksportētajos materiālos ir marķēts kā MI ģenerēts." },
       { kind: "p", lead: "Dialectical Engine nav konsultācija.", text: "Dialectical Engine nav konsultācija. Tā nav juridiska, medicīniska, finanšu, nodokļu, psiholoģiska, drošības vai cita profesionāla konsultācija, un spriedums nav fakta konstatējums. Neizmantojiet debates kā pamatu lēmumam, kas ir būtisks jūsu veselībai, drošībai, naudai, tiesiskajam stāvoklim vai citu personu labklājībai, nepārbaudot pirmavotus un attiecīgā gadījumā nekonsultējoties ar kvalificētu speciālistu. Augsta ticamības pakāpe nozīmē, ka modeļi, pamatojoties uz apskatīto materiālu, uzskatīja interpretāciju par labi nostiprinātu; tas negarantē tās patiesumu." },
       { kind: "p", lead: "Ko mēs apņemamies.", text: "Ko mēs apņemamies. Mēs sniegsim pakalpojumu ar pienācīgu rūpību un prasmi un atbilstoši mūsu publicētajam aprakstam. Ja tiesību akti jums piešķir garantiju, ka pakalpojums atbilst tā aprakstam un ir piemērots parastajam nolūkam, šī garantija ir spēkā un nekas šajos Noteikumos to neatceļ. Mēs neapsolām, ka konkrēts rezultāts būs precīzs: tā ir ģenerētā satura īpašība, nevis pakalpojuma darbības rādītājs." },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "c371c3ac043af8b2f47a608c6844a97695070153e66ca8bdf9093270beab14a6",
+  sha256: "a0ac9d543a8521df433bcca51624ba926b3ff777c8e6f1e8c99d78265a25c4da",
   eyebrow: "PAKALPOJUMA NOTEIKUMI · v1.0 · SPĒKĀ NO 2026. GADA 16. DECEMBRA",
   title: "Kam jūs piekrītat",
   lede: "Līgums starp jums un DMS Merchandise Shop S.R.L., izklāstīts vienkāršā valodā. Deviņpadsmit sadaļas un A pielikums — ritiniet līdz beigām.",

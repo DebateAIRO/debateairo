@@ -68,7 +68,7 @@ Alle kan læse en debat, der er blevet offentliggjort. Læsning kræver ikke en 
 
 ## 5. Hvad Dialectical Engine gør, og hvad tjenesten ikke er
 
-Du indsender et spørgsmål eller en påstand. Dialectical Engine sender det til flere AI-modeller fra tredjeparter, som opbygger en argumentationsgraf omkring det: påstande, modpåstande, kritik, kildehenvisninger, bedømmelser og en konklusion med et konfidensinterval. Du kan anfægte enkelte påstande, bede om, at et punkt undersøges nærmere, og beslutte, om resultatet skal offentliggøres.
+Du indsender et spørgsmål eller en påstand. Dialectical Engine sender det til AI-modeller fra tredjeparter (som regel flere, fra forskellige virksomheder), som opbygger en argumentationsgraf omkring det: påstande, modpåstande, kritik, kildehenvisninger, bedømmelser og en konklusion med et konfidensinterval. Du kan anfægte enkelte påstande, bede om, at et punkt undersøges nærmere, og beslutte, om resultatet skal offentliggøres.
 
 **Alt i en debat genereres af AI.** Argumenterne, kritikken, kildehenvisningerne, bedømmelserne, konklusionerne og supportassistentens svar er maskingenererede. De kan være forkerte, ufuldstændige, forældede eller fremført med uberettiget sikkerhed, og de kan afspejle skævheder i modellerne. Ingen person gennemgår dem, før de vises for dig, og ingen person gennemgår dem, før de offentliggøres, medmindre vores kontrol markerer en debat, og du beder om vores godkendelse (afsnit 9); ingen navngiven person har redaktionelt ansvar for dem. Genereret indhold mærkes som AI-genereret i produktet, på offentliggjorte sider og i eksporter.
 

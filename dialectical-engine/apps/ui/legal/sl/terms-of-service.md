@@ -68,7 +68,7 @@ Objavljeno razpravo lahko prebere vsakdo. Za branje račun ni potreben, vendar g
 
 ## 5. Kaj Dialectical Engine počne in kaj ni
 
-Pošljete vprašanje ali trditev. Dialectical Engine jo posreduje več modelom umetne inteligence tretjih oseb, ki okoli nje oblikujejo graf argumentov: trditve, nasprotne trditve, kritike, sklice na dokaze, ocene in razsodbo s pasom gotovosti. Posamezne trditve lahko izpodbijate, zahtevate nadaljnjo preučitev določene točke in se odločite, ali boste rezultat objavili.
+Pošljete vprašanje ali trditev. Dialectical Engine jo posreduje modelom umetne inteligence tretjih oseb (običajno več, od različnih družb), ki okoli nje oblikujejo graf argumentov: trditve, nasprotne trditve, kritike, sklice na dokaze, ocene in razsodbo s pasom gotovosti. Posamezne trditve lahko izpodbijate, zahtevate nadaljnjo preučitev določene točke in se odločite, ali boste rezultat objavili.
 
 **Vse v razpravi ustvari umetna inteligenca.** Argumenti, kritike, sklici na dokaze, ocene, razsodbe in odgovori pomočnika za podporo so strojno ustvarjeni. Lahko so napačni, nepopolni, zastareli ali samozavestno zmotni in lahko odražajo pristranskosti modelov. Preden so prikazani vam, jih ne pregleda nobena oseba, pred objavo pa jih ne pregleda nobena oseba, razen če naše preverjanje razpravo označi in vi zaprosite za našo odobritev (razdelek 9); nobena imenovana oseba zanje ne prevzema uredniške odgovornosti. Ustvarjena vsebina je v izdelku, na objavljenih straneh in v izvoženih datotekah označena kot vsebina, ustvarjena z umetno inteligenco.
 

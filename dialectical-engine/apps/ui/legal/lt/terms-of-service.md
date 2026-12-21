@@ -68,7 +68,7 @@ Paskelbtus debatus gali skaityti bet kas. Norint juos skaityti paskyros nereikia
 
 ## 5. Ką Dialectical Engine daro ir ko ji nedaro
 
-Jūs pateikiate klausimą arba teiginį. Dialectical Engine siunčia jį keliems trečiųjų šalių DI modeliams, kurie aplink jį sudaro argumentų schemą: teiginius, kontrargumentus, kritiką, nuorodas į įrodymus, įverčius ir verdiktą su pasitikėjimo lygiu. Galite ginčyti atskirus teiginius, prašyti išsamiau ištirti konkretų punktą ir nuspręsti, ar paskelbti rezultatą.
+Jūs pateikiate klausimą arba teiginį. Dialectical Engine siunčia jį trečiųjų šalių DI modeliams (paprastai keliems, skirtingų bendrovių), kurie aplink jį sudaro argumentų schemą: teiginius, kontrargumentus, kritiką, nuorodas į įrodymus, įverčius ir verdiktą su pasitikėjimo lygiu. Galite ginčyti atskirus teiginius, prašyti išsamiau ištirti konkretų punktą ir nuspręsti, ar paskelbti rezultatą.
 
 **Visas debatų turinys sugeneruotas DI.** Argumentai, kritika, nuorodos į įrodymus, įverčiai, verdiktai ir pagalbos asistento atsakymai sugeneruoti mašinos. Jie gali būti neteisingi, neišsamūs ar pasenę, taip pat klaidingi, nors ir pateikti užtikrintai, be to, gali atspindėti modelių šališkumą. Prieš parodant jums jų neperžiūri joks žmogus, o prieš paskelbiant jų neperžiūri joks žmogus, nebent mūsų patikra pažymi debatus ir paprašote mūsų pritarimo (9 skyrius); joks įvardytas asmuo už juos neprisiima redakcinės atsakomybės. Sugeneruotas turinys produkte, paskelbtuose puslapiuose ir eksportuotuose duomenyse pažymimas kaip sugeneruotas DI.
 
