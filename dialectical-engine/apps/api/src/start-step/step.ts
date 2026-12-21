@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  START_STEP_LIMITS, StartCombineResponseSchema, StartMenuSchema, purposeAnswerSentence, type QuestionLanguageOffer,
-  type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent,
+  START_STEP_LIMITS, StartCombineResponseSchema, StartMenuSchema, purposeAnswerSentence, type QuestionLanguageOffer, type StartCheckEvent,
+  type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent,
   type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse, type StartStepNoneReason
 } from "@debateai/contract";
 import type { FundingBasis, QuestionLanguage } from "@debateai/kernel";
@@ -52,6 +52,13 @@ import type { StartCallEnd, StartTransport } from "./transport.js";
  * per-process key (32 random bytes, never logged), so a key can never be read back as words and never answers one person with another's
  * reading. No signed reference is ever a key (a ref's MAC has more than one spelling): a merge is keyed by what its references verified.
  * Nothing here logs the question, a list or a person: the timing lines carry a step, a time and a model.
+ *
+ * Intent first (plan 2026-12-21, Task 5): THE CHECK AT NEXT AS ITS OWN CALL. `check` runs the question check, the language decision and
+ * an accepted rewrite's check and answers the signed check, exactly the lists stream's `check` event; it starts no planner and no list.
+ * One implementation of the check (`checked`) serves both: the lists stream still runs it itself, beside its planner, until the lists
+ * are posted with the check's answer (Task 6). The check makes the prepared words and their try, so a lists post of the same words within
+ * the ten minutes shares the check (asked once) and the try (every charge on it); the try also rides in the signed check, for
+ * startTryRefOfCheck to read back.
  */
 type NamedLanguage = QuestionLanguage;
 
@@ -62,6 +69,7 @@ export type StartStepContext = Readonly<{ ownerRef: string; ownerScope: string; 
  * `textGoesPublic`: the question will be public once it finishes (askTextGoesPublic, the rule Start reads too), so its line is judged
  * with the subjects kept for public text and its signed check says so.
  */
+export type StartCheckInput = StartCheckRequest & StartStepContext & Readonly<{ country: string | null; textGoesPublic: boolean }>;
 export type StartListsInput = StartListsRequest & StartStepContext & Readonly<{ country: string | null; textGoesPublic: boolean }>;
 export type StartMergeInput = StartMergeRequest & StartStepContext;
 export type StartCombineInput = StartCombineRequest & StartStepContext & Readonly<{
@@ -75,6 +83,8 @@ export type StartStepSettings = Readonly<{
 
 export interface StartStepPort {
   readonly route: "PREVIEW" | "NONE";
+  /** Task 5: the check at Next alone: the signed check, the language offer, the refusal or none, then one end; no planner, no list. */
+  check(input: StartCheckInput, emit: (e: StartCheckEvent) => void, signal: AbortSignal): Promise<void>;
   lists(input: StartListsInput, emit: (e: StartListsEvent) => void, signal: AbortSignal): Promise<void>;
   merge(input: StartMergeInput, signal: AbortSignal): Promise<StartMergeResponse>;
   combine(input: StartCombineInput, signal: AbortSignal): Promise<StartCombineResponse>;
@@ -114,13 +124,17 @@ export async function startStepBindingOf(input: Readonly<{ ownerRef: string; ask
 type Decided = Readonly<{ kind: "LOCK"; lock: QuestionLanguageLock }> | Readonly<{ kind: "OFFER"; offer: QuestionLanguageOffer }>
   | Readonly<{ kind: "REFUSED" }>;
 /**
- * Step 4: started together at the first Next of these words; an offer and its re-post share one planner and the words' check. `checks`
+ * Step 4: made at the first Next of these words; an offer and its re-post share one planner and the words' check. `checks`
  * holds each line's check once (the words', and an accepted rewrite's: wave-4 review); one that could not answer is forgotten. Task 57d
- * (owner, 6 Nov: "Random id"): `tryRef`, the reading's try, a random id minted with the planner; every reading that shares the planner
- * shares it, and its check carries it (signing.ts).
+ * (owner, 6 Nov: "Random id"): `tryRef`, the reading's try, a random id minted with the prepared words; every reading that shares them
+ * shares it, and its check carries it (signing.ts). Task 5: `planned`, the angle planner, started by the first lists stream of these
+ * words (null until then: the check alone starts none).
  */
-type Prepared = { readonly at: number; readonly tryRef: string; readonly planned: Promise<StartPlanned>;
+type Prepared = { readonly at: number; readonly tryRef: string; planned: Promise<StartPlanned> | null;
   readonly checks: Map<string, Promise<QuestionCheckOutcome | null>>; decided: Promise<Decided> | null };
+/** Steps 1 to 3 passed: what the check and the lists run on. */
+type SetUp = Readonly<{ transport: StartTransport; config: PreviewProviderTestConfig; language: QuestionLanguagePort; seats: readonly MapSeat[];
+  planner: MapSeat; questionCheck: AskQuestionCheck }>;
 /** Step 4b: one reading's events, in order, from its first to its end, and who is listening while it runs. */
 type Reading = { readonly key: string; readonly createdAt: number; firstAt: number | null; readonly events: StartListsEvent[]; bytes: number;
   answeredNone: boolean; ended: boolean; inBook: boolean; readonly listeners: Set<(event: StartListsEvent) => void> };
@@ -128,11 +142,11 @@ type Reading = { readonly key: string; readonly createdAt: number; firstAt: numb
 /** The reading's own signal: a listener's abort never reaches the calls (Calls item 8). */
 const RUNS_ON: AbortSignal = new AbortController().signal;
 /** A kept event is shared by every listener: frozen where it is made (each is a fresh object), so none can change another's. */
-const frozen = (event: StartListsEvent): StartListsEvent => {
+const frozen = <E extends StartListsEvent>(event: E): E => {
   Object.freeze(event.data);
   return Object.freeze(event);
 };
-const none = (reason: StartStepNoneReason): readonly StartListsEvent[] => [frozen({ event: "none", data: { reason } }),
+const none = (reason: StartStepNoneReason): readonly StartCheckEvent[] => [frozen({ event: "none", data: { reason } }),
   frozen({ event: "end", data: { reason: "NONE" } })];
 
 const L = START_STEP_LIMITS;
@@ -381,7 +395,7 @@ export function createStartStep(deps: Readonly<{
   };
 
   /** The language step: a lock, the offer to answer (an `end LANGUAGE_CHOICE`), or a refused choice. It never throws. */
-  const decide = async (language: QuestionLanguagePort, input: StartListsInput): Promise<Decided> => {
+  const decide = async (language: QuestionLanguagePort, input: StartCheckInput): Promise<Decided> => {
     const ask: QuestionLanguageAsk = { question_line: input.question_line,
       ...(input.site_language === undefined ? {} : { site_language: input.site_language }),
       ...(input.question_language_choice === undefined ? {} : { question_language_choice: input.question_language_choice }) };
@@ -405,30 +419,55 @@ export function createStartStep(deps: Readonly<{
   };
 
   /**
-   * A new reading's run, from step 4 to its end. Anything unforeseen ends it `none TRANSPORT`, so it always ends once. Task 57d: `callerFor`
-   * charges each call to a try; the planner's and every list's are the prepared words' try, which the check carries.
+   * Steps 1 to 3, the same for the check and the lists: the step switched on for this plan (else OFF), the record up (never spend
+   * unrecorded), the plan's list seats in the speed order with the planner first (Haiku where the plan's line-up has it), and a question
+   * check (Task 28 ruling: with none nothing can pass it, so nothing is asked). GONE: the page left while the settings were read.
    */
-  const read = async (reading: Reading, run: Readonly<{ input: StartListsInput; seats: readonly MapSeat[]; planner: MapSeat;
-    callerFor: (tryRef: string) => MapCaller; questionCheck: AskQuestionCheck; language: QuestionLanguagePort }>): Promise<void> => {
-    const { input, seats, planner } = run;
-    const startedAt = now();
-    timed("STARTED", startedAt);
-    // Step 4: the person's words as they typed them (an accepted rewrite's original), so an offer and its re-post share one planner and
-    // one check. The planner reads the words before the language is settled, under today's directive (Task 23).
-    const original = input.question_language_choice?.original_question_line;
-    const words = original ?? input.question_line;
+  const setUp = async (input: StartCheckInput, signal: AbortSignal): Promise<SetUp | StartStepNoneReason | "GONE"> => {
+    const transport = deps.transport;
+    if (deps.route === "NONE" || transport === null) return "OFF";
+    const settings = await deps.settingsFor(input.settingsVersion);
+    if (signal.aborted) return "GONE";
+    const on = switchedOn(settings, input.planKey);
+    if (on === null) return "OFF";
+    const { policy, config, language } = on;
+    if (deps.charges.recordDown()) return "RECORD_DOWN";
+    const { seats } = startSeatsFor({ roster: input.planKey === "free" ? config.free_model_ids : config.premium_model_ids,
+      targetOf: transport.targetOf, count: policy.plans[input.planKey].mapAIs, busy: busy.busy() });
+    const planner = seats[0];
+    if (planner === undefined) return "NO_LISTS";
+    const questionCheck = deps.questionCheck;
+    if (questionCheck === undefined) return "CHECK_UNAVAILABLE";
+    return Object.freeze({ transport, config, language, seats, planner, questionCheck });
+  };
+
+  /**
+   * Step 4: the person's words as they typed them (an accepted rewrite's original), so an offer and its re-post share one check and one
+   * try (and, on the lists, one planner); made afresh, with a new random try, past the ten minutes.
+   */
+  const preparedFor = (input: StartCheckInput, at: number): Readonly<{ words: string; entry: Prepared }> => {
+    const words = input.question_language_choice?.original_question_line ?? input.question_line;
     const preparedKey = keyOf([input.ownerScope, words]);
     let ready = prepared.get(preparedKey);
-    if (ready === undefined || startedAt - ready.at >= timing.serverCacheTtlMs) {
+    if (ready === undefined || at - ready.at >= timing.serverCacheTtlMs) {
       prepared.delete(preparedKey);
-      const tryRef = newStartTryRef();
-      ready = { at: startedAt, tryRef, planned: mapPlanStartAngles({ questionLine: words, planner, caller: run.callerFor(tryRef), ...withClock,
-        signal: RUNS_ON }), checks: new Map(), decided: null };
+      ready = { at, tryRef: newStartTryRef(), planned: null, checks: new Map(), decided: null };
       prepared.set(preparedKey, ready);
       while (prepared.size > START_PREPARED.entries) prepared.delete(prepared.keys().next().value!);
     }
-    const entry = ready;
-    const caller = run.callerFor(entry.tryRef);
+    return Object.freeze({ words, entry: ready });
+  };
+
+  /**
+   * THE CHECK, steps 5 to 7, the one implementation the check call and the lists stream share: the words' check, the language, an
+   * accepted rewrite's check, then the signed check, published. Null when it ended the reading (refused, an offer, none: its last
+   * events published); else the lock and the binding the lists are written under.
+   */
+  const checked = async (entry: Prepared, words: string, run: Readonly<{ input: StartCheckInput; seats: readonly MapSeat[];
+    questionCheck: AskQuestionCheck; language: QuestionLanguagePort }>, publish: (event: StartCheckEvent) => void, startedAt: number):
+    Promise<Readonly<{ lock: QuestionLanguageLock; binding: Readonly<{ ownerScope: string; questionLine: string; planKey: DebateShapePlanKey;
+      settingsVersion: number }> }> | null> => {
+    const { input, seats } = run;
     // A question that will be public is judged with the subjects for public text too. A line's check is kept per the way it was judged
     // (the judgement's kind and the line, as two members, so no line can spell another's key), so a plan that changed never reuses
     // the other.
@@ -443,7 +482,7 @@ export function createStartStep(deps: Readonly<{
       return asked;
     };
     /** A line's check: null when it passed, else the reading's last events. One that could not answer is forgotten, so Try again checks again. */
-    const refusalOf = async (line: string): Promise<readonly StartListsEvent[] | null> => {
+    const refusalOf = async (line: string): Promise<readonly StartCheckEvent[] | null> => {
       const asked = checkedOnce(line);
       const outcome = await asked;
       if (outcome === null || outcome.outcome === "UNAVAILABLE") {
@@ -460,22 +499,22 @@ export function createStartStep(deps: Readonly<{
     const decided = input.question_language_choice === undefined ? entry.decided ?? (entry.decided = decide(run.language, input))
       : decide(run.language, input);
 
-    // Step 5: the check first (the planner is kept whatever it says).
+    // Step 5: the check first (the planner, where one runs, is kept whatever it says).
     const refusedWords = await refusalOf(words);
     if (refusedWords !== null) {
-      for (const event of refusedWords) publish(reading, event);
-      return;
+      for (const event of refusedWords) publish(event);
+      return null;
     }
     // Step 6: the language. The lists wait for the person's choice when a rewrite is offered.
     const decision = await decided;
     if (decision.kind === "OFFER") {
-      publish(reading, { event: "language_offer", data: { offer: decision.offer } });
-      publish(reading, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
-      return;
+      publish({ event: "language_offer", data: { offer: decision.offer } });
+      publish({ event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+      return null;
     }
     if (decision.kind === "REFUSED") {
-      for (const event of none("NOT_ASKED")) publish(reading, event);
-      return;
+      for (const event of none("NOT_ASKED")) publish(event);
+      return null;
     }
     // Step 6b (wave-4 review): the line the lists are written on and the check is signed for has passed the check. After an accepted
     // rewrite that is the rewrite too, asked once its choice verified: R22 checks the re-post's line at POST /v1/asks, and Start checks a
@@ -483,8 +522,8 @@ export function createStartStep(deps: Readonly<{
     if (input.question_line !== words) {
       const refusedLine = await refusalOf(input.question_line);
       if (refusedLine !== null) {
-        for (const event of refusedLine) publish(reading, event);
-        return;
+        for (const event of refusedLine) publish(event);
+        return null;
       }
     }
     // Step 7: the check the lists are written under, signed for this line, plan and version (the lock less its original, Task 26), with
@@ -492,14 +531,34 @@ export function createStartStep(deps: Readonly<{
     const lock = decision.lock;
     const binding = Object.freeze({ ownerScope: input.ownerScope, questionLine: input.question_line, planKey: input.planKey,
       settingsVersion: input.settingsVersion });
-    publish(reading, { event: "check", data: { check_ref: signStartCheck(deps.key, { ...binding, lock, originalQuestionLine: lock.originalQuestionLine,
+    publish({ event: "check", data: { check_ref: signStartCheck(deps.key, { ...binding, lock, originalQuestionLine: lock.originalQuestionLine,
       tryRef: entry.tryRef, judgedAsPublicText: textGoesPublic }),
       language: { code: lock.language.code, name: lock.language.name }, seats: seats.length } });
     timed("CHECKED", startedAt);
+    return Object.freeze({ lock, binding });
+  };
+
+  /**
+   * A new reading's run, from step 4 to its end. Anything unforeseen ends it `none TRANSPORT`, so it always ends once. Task 57d: `callerFor`
+   * charges each call to a try; the planner's and every list's are the prepared words' try, which the check carries.
+   */
+  const read = async (reading: Reading, run: Readonly<{ input: StartListsInput; seats: readonly MapSeat[]; planner: MapSeat;
+    callerFor: (tryRef: string) => MapCaller; questionCheck: AskQuestionCheck; language: QuestionLanguagePort }>): Promise<void> => {
+    const { input, seats, planner } = run;
+    const startedAt = now();
+    timed("STARTED", startedAt);
+    const { words, entry } = preparedFor(input, startedAt);
+    const caller = run.callerFor(entry.tryRef);
+    // The planner reads the words before the language is settled, under today's directive (Task 23), beside the check; the first
+    // lists stream of these words starts it, and every later one (an offer's re-post, another level) shares it.
+    const planned = entry.planned ??= mapPlanStartAngles({ questionLine: words, planner, caller, ...withClock, signal: RUNS_ON });
+    const passed = await checked(entry, words, run, (event) => { publish(reading, event); }, startedAt);
+    if (passed === null) return;
+    const { lock, binding } = passed;
     // The decision record of 3 Nov and Calls item 8 (wave-4 review): when everyone has gone before the lists start (Back to new words,
     // the page closed while the planner reads), the calls already started finish and count, and nothing new starts. The reading ends
     // none, so it is not kept; the planner and the check stay for the same words.
-    await entry.planned;
+    await planned;
     if (reading.listeners.size === 0) {
       for (const event of none("NOT_ASKED")) publish(reading, event);
       return;
@@ -507,7 +566,7 @@ export function createStartStep(deps: Readonly<{
     // Step 8: the lists, streamed. The planner's record is the run's own (result.calls); nothing here records it again. In STREAM a run
     // with no list tells its cut (0) at its return: no cut frame is ever sent before `none NO_LISTS`.
     const result = await mapRunStartLists({ questionLine: input.question_line, languageName: lock.language.name, languageTag: lock.language.code,
-      readingLevel: input.reading_level, seats, planner, caller, ...withClock, signal: RUNS_ON, cut: "STREAM", planned: entry.planned,
+      readingLevel: input.reading_level, seats, planner, caller, ...withClock, signal: RUNS_ON, cut: "STREAM", planned,
       onSeatDone: (answered, of) => { publish(reading, { event: "progress", data: { answered, of } }); },
       onList: (list, late) => {
         const signed = Object.freeze({ list, ref: signStartList(deps.key, { ...binding, list }) });
@@ -525,27 +584,50 @@ export function createStartStep(deps: Readonly<{
 
   const port: StartStepPort = {
     route: deps.route,
+    // Task 5: the check alone, sent to this caller as it comes (the page gone: it runs on and is kept for the same words; nothing new
+    // starts). An `emit` that throws is the route's failure and rejects the call; anything else unforeseen ends it none TRANSPORT.
+    async check(input, emit, signal) {
+      if (signal.aborted) return;
+      let emitFailed = false;
+      const send = (event: StartCheckEvent): void => {
+        if (signal.aborted) return;
+        try {
+          emit(event);
+        } catch (failure) {
+          emitFailed = true;
+          throw failure;
+        }
+      };
+      const ready = await setUp(input, signal);
+      if (ready === "GONE") return;
+      if (typeof ready === "string") {
+        for (const event of none(ready)) send(event);
+        return;
+      }
+      const startedAt = now();
+      timed("STARTED", startedAt);
+      prune(startedAt);
+      const { words, entry } = preparedFor(input, startedAt);
+      try {
+        const passed = await checked(entry, words, { input, seats: ready.seats, questionCheck: ready.questionCheck, language: ready.language },
+          send, startedAt);
+        if (passed !== null) send({ event: "end", data: { reason: "DONE" } });
+      } catch (failure) {
+        if (emitFailed) throw failure;
+        for (const event of none("TRANSPORT")) send(event);
+      }
+    },
+
     async lists(input, emit, signal) {
       if (signal.aborted) return;
-      const answer = (events: readonly StartListsEvent[]): void => { for (const event of events) emit(event); };
-      // Step 1: the step is off here, or for this plan.
-      const transport = deps.transport;
-      if (deps.route === "NONE" || transport === null) return answer(none("OFF"));
-      const settings = await deps.settingsFor(input.settingsVersion);
-      if (signal.aborted) return;
-      const on = switchedOn(settings, input.planKey);
-      if (on === null) return answer(none("OFF"));
-      const { policy, config, language } = on;
-      // Step 2: never spend unrecorded.
-      if (deps.charges.recordDown()) return answer(none("RECORD_DOWN"));
-      // Step 3: the plan's list seats in the speed order; the planner is the first (Haiku where the plan's line-up has it).
-      const { seats } = startSeatsFor({ roster: input.planKey === "free" ? config.free_model_ids : config.premium_model_ids,
-        targetOf: transport.targetOf, count: policy.plans[input.planKey].mapAIs, busy: busy.busy() });
-      const planner = seats[0];
-      if (planner === undefined) return answer(none("NO_LISTS"));
-      // Task 28 ruling: with no question check nothing can pass it (submit answers 503 QUESTION_CHECK_UNAVAILABLE), so nothing is asked.
-      const questionCheck = deps.questionCheck;
-      if (questionCheck === undefined) return answer(none("CHECK_UNAVAILABLE"));
+      // Steps 1 to 3: the step on for this plan, the record up, the seats and the planner, a question check.
+      const ready = await setUp(input, signal);
+      if (ready === "GONE") return;
+      if (typeof ready === "string") {
+        for (const event of none(ready)) emit(event);
+        return;
+      }
+      const { transport, config, language, seats, planner, questionCheck } = ready;
       // Step 4b: the reading book. These words from this person, on this plan, version, level, language choice and way of judging
       // (as text that will be public or not), read once.
       const at = now();

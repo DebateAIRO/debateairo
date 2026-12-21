@@ -212,6 +212,7 @@ import {
   // V4 start step, Task 30: the four calls before Start.
   START_PATHS_EXPIRED, START_PATHS_INVALID, START_PATHS_STALE, StartCombineRequestSchema, StartCombineResponseSchema, StartFitRequestSchema,
   StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartMergeRequestSchema,
+  StartCheckEventSchema, StartCheckRequestSchema, type StartCheckEvent,
   type StartCombineResponse, type StartFitResponse, type StartListsEvent, type StartMergeResponse, type StartStepNoneReason,
   // V4 start step, Task 36: Start's refusals of the paths, the Free notice lock and the route's own body limit.
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
@@ -1683,6 +1684,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/asks/dig-brief", auth: "user", resource: "run-owner", action: "read-dig-brief" },
   // V4 start step
   // Task 30 (spec 2026-11-03 §4.1): the four calls before Start, each a signed-in person's read of their own question, as the clarify call.
+  // Intent first (plan 2026-12-21, Task 5): the check at Next, its own call; a signed-in person's read of their own question too.
+  { route: "POST /v1/asks/paths/check", auth: "user", resource: "run-owner", action: "read-start-check" },
   { route: "POST /v1/asks/paths/lists", auth: "user", resource: "run-owner", action: "read-start-lists" },
   { route: "POST /v1/asks/paths/merge", auth: "user", resource: "run-owner", action: "read-start-menu" },
   { route: "POST /v1/asks/paths/combine", auth: "user", resource: "run-owner", action: "read-start-combine" },
@@ -5914,6 +5917,43 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     stream.write("none", { reason });
     stream.end("end", { reason: "NONE" });
   };
+
+  /**
+   * Intent first (plan 2026-12-21, Task 5): THE CHECK AT NEXT, its own call, before any list: the lists route's front door, admission and
+   * stream, and the step's check alone (the signed check, the language offer, the refusal or none, then one end). It writes no list.
+   */
+  api.post("/v1/asks/paths/check", routePolicy("POST /v1/asks/paths/check"), async (request, reply) => {
+    const asker = request.authenticatedSession;
+    if (asker === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    if (!startStepAdmitted(reply, "POST /v1/asks/paths/check", asker)) return reply;
+    const clientGone = startClientGoneOf(reply);
+    const body = StartCheckRequestSchema.safeParse(request.body);
+    if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
+    const asked = body.data;
+    const original = asked.question_language_choice?.original_question_line;
+    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original]);
+    const stream = startStreamOf(request, reply, clientGone, front, (cause, open) => {
+      if (cause === "DRAINING") open.end("end", { reason: "DRAINING" });
+      else streamNone(open, "DEADLINE");
+    });
+    if ("none" in front) return streamNone(stream, front.none);
+    // Every event is read by the contract before it is written; one it refuses: none TRANSPORT.
+    const send = (event: StartCheckEvent): void => {
+      const read = StartCheckEventSchema.safeParse(event);
+      if (!read.success) streamNone(stream, "TRANSPORT");
+      else if (read.data.event === "end") stream.end(read.data.event, read.data.data);
+      else stream.write(read.data.event, read.data.data);
+    };
+    try {
+      // Judged as the lists' check is (askTextGoesPublic, the rule Start reads), so its signed check is the one the lists would sign.
+      const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
+        freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
+      await front.port.check({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal);
+    } catch {
+      startStepFailed("POST /v1/asks/paths/check");
+    }
+    if (!stream.ended()) streamNone(stream, "TRANSPORT");
+  });
 
   api.post("/v1/asks/paths/lists", routePolicy("POST /v1/asks/paths/lists"), async (request, reply) => {
     const asker = request.authenticatedSession;

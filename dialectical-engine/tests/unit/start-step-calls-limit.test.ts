@@ -26,7 +26,8 @@ import { TEST_HOSTED_BILLING_ON, hostedPreviewSourceRows } from "../support/host
 
 const START_CALLS = Object.freeze({ key: "owner" as const, limit: 2, window_ms: 60_000, capacity: 1_024 });
 const REFUSED = Object.freeze({ error: "ADMISSION_RATE_LIMITED", message: "ADMISSION_RATE_LIMITED" });
-const START_ROUTES = Object.freeze(["lists", "merge", "combine", "fit"].map((name) => `/v1/asks/paths/${name}`));
+// Intent first (plan 2026-12-21, Task 5): the check at Next, its own call, is admitted as the lists are.
+const START_ROUTES = Object.freeze(["check", "lists", "merge", "combine", "fit"].map((name) => `/v1/asks/paths/${name}`));
 
 /** The admission refusals the API logged, whatever else went to the error log. */
 function refusals(log: { mock: { calls: unknown[][] } }): Record<string, unknown>[] {

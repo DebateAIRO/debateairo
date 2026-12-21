@@ -202,6 +202,8 @@ function fakeStep(key: ReturnType<typeof newStartStepKey>, menu: StartMenu): Sta
     originalQuestionLine: null, trace: { steps: [] }, recordCode: "PRACTICE", localReason: null };
   return {
     route: "PREVIEW",
+    // The practice drives the lists, which run the check themselves; the check alone (Task 5) is never asked here.
+    async check() { throw new Error("not reached: the practice drives the lists"); },
     async lists(input, emit) {
       const binding = { ownerScope: input.ownerScope, questionLine: input.question_line, planKey: input.planKey, settingsVersion: input.settingsVersion };
       charge(3); // the planner

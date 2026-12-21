@@ -11,7 +11,8 @@ import type { FastifyReply } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authorizationPolicyInventory, buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import {
-  START_PATHS_EXPIRED, START_PATHS_INVALID, START_PATHS_STALE, parseStartStepFrames, type RunProjection, type StartList, type StartListsEvent
+  START_PATHS_EXPIRED, START_PATHS_INVALID, START_PATHS_STALE, parseStartStepFrames, type RunProjection, type StartCheckEvent, type StartList,
+  type StartListsEvent
 } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import { startCodeMenu } from "@debateai/map";
@@ -24,7 +25,7 @@ import {
   newStartStepKey, signStartCheck, signStartCombine, signStartList, signStartMenu, startMembersHash, type StartStepKey
 } from "../../apps/api/src/start-step/signing.js";
 import {
-  startStepBindingOf, type StartCombineInput, type StartFitInput, type StartListsInput, type StartMergeInput, type StartStepPort
+  startStepBindingOf, type StartCheckInput, type StartCombineInput, type StartFitInput, type StartListsInput, type StartMergeInput, type StartStepPort
 } from "../../apps/api/src/start-step/step.js";
 import { START_STREAM_DRAIN_POLL_MS, openStartStream, type StartStream } from "../../apps/api/src/start-step/stream.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -65,13 +66,24 @@ const signedMenu = (key: StartStepKey, no: number, over: Bound = {}) => {
   return { menu, ref: signStartMenu(key, { ...binding(over), menu }) };
 };
 
-type Seen = { lists: StartListsInput[]; merges: StartMergeInput[]; combines: StartCombineInput[]; fits: StartFitInput[]; signals: AbortSignal[] };
-type Script = Partial<Pick<StartStepPort, "lists" | "merge" | "combine" | "fit">>;
-/** A scripted step: by default the lists send check, list and end; the merge a code menu; the combine and the fit an AI answer. */
+type Seen = { checks: StartCheckInput[]; lists: StartListsInput[]; merges: StartMergeInput[]; combines: StartCombineInput[]; fits: StartFitInput[];
+  signals: AbortSignal[] };
+type Script = Partial<Pick<StartStepPort, "check" | "lists" | "merge" | "combine" | "fit">>;
+/**
+ * A scripted step: by default the check sends check and end, the lists check, list and end; the merge a code menu; the combine and the
+ * fit an AI answer.
+ */
 function portOf(key: StartStepKey, script: Script = {}): Readonly<{ port: StartStepPort; seen: Seen }> {
-  const seen: Seen = { lists: [], merges: [], combines: [], fits: [], signals: [] };
+  const seen: Seen = { checks: [], lists: [], merges: [], combines: [], fits: [], signals: [] };
   const port: StartStepPort = Object.freeze({
     route: "PREVIEW" as const,
+    async check(input: StartCheckInput, emit: (event: StartCheckEvent) => void, signal: AbortSignal) {
+      seen.checks.push(input);
+      seen.signals.push(signal);
+      if (script.check !== undefined) return script.check(input, emit, signal);
+      emit({ event: "check", data: { check_ref: checkRefOf(key), language: EN, seats: 4 } });
+      emit({ event: "end", data: { reason: "DONE" } });
+    },
     async lists(input: StartListsInput, emit: (event: StartListsEvent) => void, signal: AbortSignal) {
       seen.lists.push(input);
       seen.signals.push(signal);
@@ -604,9 +616,11 @@ describe("POST /v1/asks/paths/combine and …/fit", () => {
   });
 });
 
-describe("the four routes' policy rows", () => {
+describe("the five routes' policy rows", () => {
   it("each is a signed-in person's call on their own questions", () => {
     expect(authorizationPolicyInventory.filter((row) => row.route.startsWith("POST /v1/asks/paths/"))).toEqual([
+      // Intent first (plan 2026-12-21, Task 5): the check at Next, its own call.
+      { route: "POST /v1/asks/paths/check", auth: "user", resource: "run-owner", action: "read-start-check" },
       { route: "POST /v1/asks/paths/lists", auth: "user", resource: "run-owner", action: "read-start-lists" },
       { route: "POST /v1/asks/paths/merge", auth: "user", resource: "run-owner", action: "read-start-menu" },
       { route: "POST /v1/asks/paths/combine", auth: "user", resource: "run-owner", action: "read-start-combine" },

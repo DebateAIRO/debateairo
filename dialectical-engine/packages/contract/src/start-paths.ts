@@ -207,29 +207,45 @@ export function startListNosOfMenu(menu: StartMenu): readonly number[] {
   return Object.freeze([...numbers].sort((a, b) => a - b));
 }
 
-/** POST of the lists stream: the three ask members the language step reads, plus the person's reading level. */
-export const StartListsRequestSchema = z.object({
+/**
+ * POST of the check at Next (POST /v1/asks/paths/check; intent first, plan 2026-12-21, Task 5): the three ask members the language
+ * step reads, plus the person's reading level.
+ */
+export const StartCheckRequestSchema = z.object({
   question_line: z.string().trim().min(1),
   site_language: SiteLanguageSchema.optional(),
   reading_level: AccountReadingLevelSchema,
   question_language_choice: QuestionLanguageChoiceSchema.optional()
 }).strict();
+export type StartCheckRequest = z.infer<typeof StartCheckRequestSchema>;
+/** POST of the lists stream: the check's own members (the lists still run the check themselves until they are posted with its answer). */
+export const StartListsRequestSchema = StartCheckRequestSchema;
 export type StartListsRequest = z.infer<typeof StartListsRequestSchema>;
 
 const NoneReasonSchema = z.enum(START_STEP_NONE_REASONS);
 const event = <Name extends string, Data extends z.ZodTypeAny>(name: Name, data: Data) =>
   z.object({ event: z.literal(name), data }).strict();
+// The events the check and the lists stream share, one schema each, so the check's signed `check` is the lists stream's own.
+const CheckEvent = event("check", z.object({ check_ref: StartRefSchema, language: NamedLanguageSchema, seats: z.number().int().min(1).max(L.listsMax) })
+  .strict());
+const LanguageOfferEvent = event("language_offer", z.object({ offer: QuestionLanguageOfferSchema }).strict());
+const RefusedEvent = event("refused", z.object({ status: z.literal(422), body: z.record(z.string(), z.unknown()) }).strict());
+const NoneEvent = event("none", z.object({ reason: NoneReasonSchema }).strict());
+const EndEvent = event("end", z.object({ reason: z.enum(START_LISTS_END_REASONS) }).strict());
+/** The check's events (Task 5): the signed check, the language offer, the refusal, or none, and exactly one end, last. */
+export const StartCheckEventSchema = z.discriminatedUnion("event", [CheckEvent, LanguageOfferEvent, RefusedEvent, NoneEvent, EndEvent]);
+export type StartCheckEvent = z.infer<typeof StartCheckEventSchema>;
 /** The lists stream's events, each as its SSE name and its data. */
 export const StartListsEventSchema = z.discriminatedUnion("event", [
-  event("check", z.object({ check_ref: StartRefSchema, language: NamedLanguageSchema, seats: z.number().int().min(1).max(L.listsMax) }).strict()),
-  event("language_offer", z.object({ offer: QuestionLanguageOfferSchema }).strict()),
-  event("refused", z.object({ status: z.literal(422), body: z.record(z.string(), z.unknown()) }).strict()),
+  CheckEvent,
+  LanguageOfferEvent,
+  RefusedEvent,
   event("progress", z.object({ answered: z.number().int().min(0).max(L.listsMax), of: z.number().int().min(1).max(L.listsMax) }).strict()),
   event("list", z.object({ list: SignedStartListSchema }).strict()),
   event("cut", z.object({ lists_in: z.number().int().min(0).max(L.listsMax) }).strict()),
   event("late_list", z.object({ list: SignedStartListSchema }).strict()),
-  event("none", z.object({ reason: NoneReasonSchema }).strict()),
-  event("end", z.object({ reason: z.enum(START_LISTS_END_REASONS) }).strict())
+  NoneEvent,
+  EndEvent
 ]);
 export type StartListsEvent = z.infer<typeof StartListsEventSchema>;
 
