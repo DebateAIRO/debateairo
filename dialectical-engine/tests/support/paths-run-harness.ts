@@ -244,7 +244,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
  * reason, and every model call it made first (none, for a refusal before any call).
  */
 export async function refusedPathsRun(harness: PathsHarness, pool: Pool, options: PathsDebateOptions): Promise<Readonly<{
-  code: string | null; state: string; terminalReason: string | null; calls: Awaited<ReturnType<PathsHarness["modelCalls"]>>; gates: PreviewGates }>> {
+  code: string | null; state: string; terminalReason: string | null; calls: Awaited<ReturnType<PathsHarness["modelCalls"]>>; gates: PreviewGates; runId: string }>> {
   const { debate } = await admittedPathsRun(harness, pool, options);
   const { gates, composed } = await composedPathsRunner(harness, debate, options);
   let code: string | null = null;
@@ -257,7 +257,7 @@ export async function refusedPathsRun(harness: PathsHarness, pool: Pool, options
   }
   const row = (await pool.query<{ state: string; terminal_reason: string | null }>(
     `SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1`, [debate.workItemId])).rows[0]!;
-  return { code, state: row.state, terminalReason: row.terminal_reason, calls: await harness.modelCalls(debate.runId), gates };
+  return { code, state: row.state, terminalReason: row.terminal_reason, calls: await harness.modelCalls(debate.runId), gates, runId: debate.runId };
 }
 
 /** One path debate, admitted (or given), argued against the scripted gates by a runner composed as main.ts, to its answer. */

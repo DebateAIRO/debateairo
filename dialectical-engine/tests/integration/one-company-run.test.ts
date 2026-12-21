@@ -15,7 +15,9 @@ import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/bu
 import { PostgresPathResultsRepository, migrate, type Pool } from "@debateai/db";
 import { ServeRepository } from "@debateai/serve";
 import { StoryRepository } from "@debateai/story";
-import { trustWordsOf } from "../../apps/runner/src/trust-words.js";
+import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-sources.js";
+import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
+import { postgresTrustWordReads, trustWordsOf } from "../../apps/runner/src/trust-words.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
 import { admittedPathsRun, composedPathsRunner, refusedPathsRun, runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -118,6 +120,11 @@ describe("a one-company path debate runs with that company's AIs in every seat",
     expect(finalSeats(run.calls)).toEqual({ writers: new Set([DS]), checkers: new Set([DS]), story: new Set([DS]) });
     // No probe and no call of the register's own roles (GLM, Haiku): a one-company debate holds none.
     expect(run.gates.requests.filter((request) => request.model === GLM || request.model === HAIKU)).toEqual([]);
+    // The runner's own reads of the stored receipt, on its pool, find the member: the report's words, a public dig's checked marks, and
+    // the structure repair's refusal (no copy into form by the fixed repair model, which is no AI of the company).
+    expect(await postgresTrustWordReads(database.pool).oneCompany(run.debate.runId)).toBe(true);
+    expect(await postgresPublicDigCheckedReads(database.pool).oneCompany(run.debate.runId)).toBe(true);
+    expect(await runReceiptRefusesStructureRepair(database.pool)(run.debate.runId)).toBe(true);
   }, 900_000);
 
   it("two models of one company: the writer and the checker are its two different models", async () => {
@@ -145,6 +152,9 @@ describe("the register's off-panel roles", () => {
     expect(several.code).toBe("SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM");
     expect(several.terminalReason).toBe("SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM:SYNTHESIZER");
     expect(several.calls).toEqual([]);
+    // A receipt of several companies: the same reads say so.
+    expect(await postgresTrustWordReads(database.pool).oneCompany(several.runId)).toBe(false);
+    expect(await postgresPublicDigCheckedReads(database.pool).oneCompany(several.runId)).toBe(false);
     const one = await runPathsDebate(harness, database.pool, options("off-panel-one", { panelRefs: [DS],
       probeScripts: { [GLM]: ["UNBILLED", "UNBILLED", "UNBILLED"] } }));
     expect(one.result.kind).toBe("COMPLETED");
