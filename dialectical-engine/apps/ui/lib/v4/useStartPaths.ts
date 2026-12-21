@@ -194,8 +194,9 @@ export type V4StartCardState = Readonly<{
    */
   againLine: StartNoneLine | null;
   /**
-   * Task 8 review, round 2: how many of the person's own paths the last list written again could not carry (the plan's widest
-   * holds them all otherwise); the last ones are left out. No line says it yet (none fits): 0 almost always.
+   * Task 8 review, rounds 2 and 3: how many of the person's own paths the last list written again carried as nothing because their
+   * own words were all carried already in another (a true duplicate: Start sends the same own words once). Room never leaves one
+   * out. No line says it (none fits).
    */
   ownLeftOut: number;
 }>;
@@ -274,7 +275,7 @@ type Reading = Readonly<{
   again: Again | null;
   /** Intent first (Task 8 review): the line for the last write-again that brought nothing (`againLineOf`), else null. */
   againLine: StartNoneLine | null;
-  /** Task 8 review, round 2: the person's own paths the last write-again could not carry within the plan's limits. */
+  /** Task 8 review, rounds 2 and 3: the person's own paths the last write-again carried as nothing, being true duplicates. */
   ownLeftOut: number;
 }>;
 /**

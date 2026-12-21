@@ -1900,15 +1900,27 @@ describe("intent first, Task 8 review, round 2", () => {
     expect(StartPathsSchema.safeParse(body).success).toBe(true);
   });
 
-  it("an own path asking what a path of the new menu asks is not carried twice", () => {
+  it("round 3: an own path on the list asking what a path of the new menu in \"+ N more\" asks stays chosen; the menu path stays off the list", () => {
     const fresh = pathPlanFromMenu(MENU_B, 5, false);
     const menuQuestion = fresh.more[0]!.question;
     const old = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 5, false), [` ${menuQuestion} `, "Something else?"]);
     const { plan, leftOut } = pathPlanWithOwnFrom(fresh, old);
     expect(leftOut).toBe(0);
-    const all = [...plan.paths, ...plan.more].map((path) => path.question.trim());
-    expect(all.filter((question) => question === menuQuestion)).toHaveLength(1);
-    expect(plan.paths[0]!.question).toBe("Something else?");
+    expect(plan.paths.slice(0, 2).map((path) => [path.question, path.wording])).toEqual([[menuQuestion, "PERSON"], ["Something else?", "PERSON"]]);
+    expect(plan.paths).toHaveLength(5);
+    expect(plan.more.filter((path) => path.question === menuQuestion).map((path) => path.wording)).toEqual(["AI"]);
+    expect(pathPlanToStartPaths(plan)[0]!.members).toEqual([{ own_text: menuQuestion }]);
+  });
+
+  it("round 3: a path of the new menu that would land on the list asking a carried own path's words waits in \"+ N more\"", () => {
+    const fresh = pathPlanFromMenu(MENU_B, 5, false);
+    const onListQuestion = fresh.paths[3]!.question;
+    const old = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 5, false), ["Mine first?", onListQuestion]);
+    const { plan } = pathPlanWithOwnFrom(fresh, old);
+    const listed = plan.paths.map((path) => path.question);
+    expect(listed.filter((question) => question === onListQuestion)).toHaveLength(1);
+    expect(plan.paths.find((path) => path.question === onListQuestion)!.wording).toBe("PERSON");
+    expect(plan.paths).toHaveLength(5);
   });
 
   it("the same words as an own path and as own words inside a path of the AI's come over once; a rewritten path's words come too", () => {
@@ -1917,25 +1929,25 @@ describe("intent first, Task 8 review, round 2", () => {
     old = pathPlanReduce(old, { type: "ADD_OWN", text: "The same words?", intoPathKey: ai.key }).plan;
     const other = old.paths.find((path) => path.wording === "AI" && path.key !== ai.key)!;
     old = pathPlanReduce(old, { type: "REWRITE", key: other.key, title: "My title", question: "My rewritten question?" }).plan;
-    const { plan } = pathPlanWithOwnFrom(pathPlanFromMenu(MENU_B, 5, false), old);
+    const { plan, leftOut } = pathPlanWithOwnFrom(pathPlanFromMenu(MENU_B, 5, false), old);
     const all = [...plan.paths, ...plan.more].map((path) => path.question);
     expect(all.filter((question) => question === "The same words?")).toHaveLength(1);
     expect(all.filter((question) => question === "My rewritten question?")).toHaveLength(1);
     expect(plan.paths.length).toBeLessThanOrEqual(plan.width);
+    // Round 3: the own words in the AI's path were all carried already (a true duplicate), and that is what leftOut counts.
+    expect(leftOut).toBe(1);
   });
 
-  it("more own paths than the widest list: never past it, the last ones left out and counted", () => {
+  it("round 3: own paths past How wide are all kept: the list holds How wide, the rest wait in \"+ N more\" (never sent at Start)", () => {
     const texts = Array.from({ length: 7 }, (_, at) => `Own path ${at + 1}?`);
     const full = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 7, false), texts);
     expect(full.paths.every((path) => path.wording === "PERSON")).toBe(true);
     const extra = withOwn(pathPlanFromMenu(NUCLEAR_MENU, 7, false), ["Own path 8?", "Own path 9?"]).paths.filter((path) => path.wording === "PERSON");
     const old = { ...full, more: [...extra, ...full.more] };
     const { plan, leftOut } = pathPlanWithOwnFrom(pathPlanFromMenu(MENU_B, 5, false), old);
-    expect(leftOut).toBe(2);
-    const own = [...plan.paths, ...plan.more].filter((path) => path.wording === "PERSON").map((path) => path.question);
-    expect(own).toEqual(texts);
-    expect(plan.paths).toHaveLength(5);
-    expect(plan.paths.length).toBeLessThanOrEqual(7);
+    expect(leftOut).toBe(0);
+    expect(plan.paths.map((path) => path.question)).toEqual(texts.slice(0, 5));
+    expect(plan.more.slice(0, 4).map((path) => path.question)).toEqual([...texts.slice(5), "Own path 8?", "Own path 9?"]);
     const body = { source: "MENU", menu: signedMenu(MENU_B), paths: [...pathPlanToStartPaths(plan)], width: plan.width, chosen_by: "PERSON" };
     expect(StartPathsSchema.safeParse(body).success).toBe(true);
   });
