@@ -119,6 +119,7 @@
   "mail.reportReady.noPdfLanguage": "PDF henüz bu dilde mevcut değil, bu yüzden bu e-posta yalnızca raporunuzun bağlantısını içeriyor.",
   "mail.reportReady.noPdfSize": "PDF e-postayla gönderilemeyecek kadar büyük, bu yüzden bu e-posta yalnızca raporunuzun bağlantısını içeriyor.",
   "mail.reportReady.noPdf": "Bu sefer PDF’i oluşturamadık, bu yüzden bu e-posta yalnızca raporunuzun bağlantısını içeriyor.",
+  "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
   "mail.reportReady.aiWritten": "Bu rapor, tartışmanın argümanlarından yola çıkılarak yapay zekâ modelleri tarafından yazılmıştır ve hatalı bilgiler içerebilir.",
   "mail.reportReady.notAdvice": "Tıbbi, psikolojik, hukuki veya finansal tavsiye ya da başka herhangi bir profesyonel tavsiye değildir.",
   "mail.reportReady.why": "Bu e-postayı, raporunuzu isterken raporu e-postayla almak için kutuyu işaretlediğiniz için alıyorsunuz.",
