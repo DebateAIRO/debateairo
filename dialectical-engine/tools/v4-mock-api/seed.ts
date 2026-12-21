@@ -449,6 +449,17 @@ export const RESULT_SCENES = Object.freeze([
 ] as const);
 export type ResultScene = (typeof RESULT_SCENES)[number];
 
+/**
+ * How a result scene's investigation opens (server.ts; Task 3): with its report written at `reportAt`, one finished closing over its answer,
+ * CLOSED; with none, OPEN and no closing.
+ */
+export function resultSceneInvestigation(scene: ResultScene): Readonly<{
+  state: "OPEN" | "CLOSED"; closings: readonly Readonly<{ report_version: number; closed_at: string; report: "READY"; answer_id: string }>[];
+}> {
+  return scene.reportAt === null ? { state: "OPEN", closings: [] }
+    : { state: "CLOSED", closings: [{ report_version: 1, closed_at: scene.reportAt, report: "READY", answer_id: scene.answerId }] };
+}
+
 export type SeedAnswerInput = Readonly<{
   answerId: string;
   runRef: string;

@@ -8,7 +8,7 @@ import {
   InvestigationReportsSchema, MonthPauseSchema, NodeSchema, PathRewriteSchema, RunProjectionSchema, UsageBorrowSchema, WebOtherPageSchema, WebPathSchema,
   WebSourceSchema
 } from "../../packages/contract/src/index.js";
-import { createSeed, RESULT_SCENES, SEED_NODE_IDS } from "../../tools/v4-mock-api/seed.js";
+import { createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS } from "../../tools/v4-mock-api/seed.js";
 import { resultRowOf } from "../../apps/ui/lib/v4/resultModel.js";
 import {
   answerDraftProblems, contractOrDraft, cutQuote, DraftAnswerWebSchema, DraftAskParentSchema, DraftDigSuggestionSchema,
@@ -19,7 +19,7 @@ import {
   DraftShareScopeSchema
 } from "../../tools/v4-mock-api/web-draft.js";
 import {
-  borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_FINISHED_AT, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, SEEDED_NEW_DIGS
+  borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_FINISHED_AT, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, SEEDED_NEW_DIGS, servedReportVersion
 } from "../../tools/v4-mock-api/rewrite-seed.js";
 import { WEB_CASES, type WebCase } from "../../tools/v4-mock-api/web-seed.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, LIVE_STEPS_NO_WEB, LIVE_STEPS_WEB } from "../../tools/v4-mock-api/live-seed.js";
@@ -1177,10 +1177,10 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     const check = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/check.ts"), "utf8");
     const readme = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/README.md"), "utf8");
-    expect(server).toContain("import { createSeed, RESULT_SCENES, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from \"./seed.js\";");
+    expect(server).toContain("import { createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from \"./seed.js\";");
     expect(server).toContain("run.answer.result = structuredClone(scene.result);");
     expect(server).toContain("if (scene.language !== null) run.language = Object.freeze({ ...scene.language });");
-    expect(server).toContain("for (const scene of RESULT_SCENES) {\n  openInvestigation(scene.runRef,");
+    expect(server).toContain("for (const scene of RESULT_SCENES) {\n  const opened = resultSceneInvestigation(scene);");
     expect(check).toContain('import { RESULT_SCENES } from "./seed.js";');
     expect(check).toContain('await step(`the debate with a result (${scene.key})`');
     expect(check).toContain("mapModel.buildV4Map({ runId: scene.runRef, answer, story, language })");
@@ -1188,23 +1188,36 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
     expect(readme).toContain("## Debates with a result (intent first, part 3b)");
   });
 
-  it("Task 3: the recipe and the Hebrew loaf have a finished report whose version carries the result, as the website reads it; the Free plan's has none", () => {
-    expect(RESULT_SCENES.map((one) => [one.key, one.reportAt !== null])).toEqual([["RECIPE", true], ["FREE_HEALTH", false], ["HEBREW", true]]);
-    for (const one of RESULT_SCENES.filter((each) => each.reportAt !== null)) {
-      const read = InvestigationReportsSchema.parse({
-        investigation_id: "1a1a1a1a-1111-4111-8111-111111111111", root_run_id: one.runRef, state: "CLOSED", digs: 0, current: 1,
-        versions: [reportVersionBody({ version: 1, closedAt: one.reportAt!, writtenAt: one.reportAt!, result: structuredClone(one.result) })]
+  it("Task 3: the recipe and the Hebrew loaf are served a finished report whose version carries the result; the Free plan's has none", () => {
+    // What GET /v1/runs/{id}/investigation serves for each scene, made by the stand-in's own helpers (server.ts opens each scene's
+    // investigation with resultSceneInvestigation and serves each closing with servedReportVersion, from the run it seeded: its plan,
+    // its language and the answer's result).
+    const served = (one: (typeof RESULT_SCENES)[number]) => {
+      const opened = resultSceneInvestigation(one);
+      const versions = opened.closings.map((closing) => servedReportVersion(closing, { free: one.web === "FREE", arabic: false, result: structuredClone(one.result) }));
+      return InvestigationReportsSchema.parse({
+        investigation_id: "1a1a1a1a-1111-4111-8111-111111111111", root_run_id: one.runRef, state: opened.state, digs: 0, versions,
+        current: opened.closings.filter((closing) => closing.report === "READY").at(-1)?.report_version ?? null
       });
-      expect(read.versions[0]!.state, one.key).toBe("READY");
-      expect((read.versions[0] as Readonly<{ result?: unknown }>).result, one.key).toEqual(one.result);
-      expect(Date.parse(one.reportAt!), one.key).toBeGreaterThan(Date.parse(one.settledAt));
+    };
+    for (const key of ["RECIPE", "HEBREW"]) {
+      const read = served(scene(key));
+      expect(read.state, key).toBe("CLOSED");
+      expect(read.current, key).toBe(1);
+      expect(read.versions).toHaveLength(1);
+      expect(read.versions[0]!.state, key).toBe("READY");
+      expect((read.versions[0] as Readonly<{ result?: unknown }>).result, key).toEqual(scene(key).result);
+      expect(Date.parse((read.versions[0] as Readonly<{ written_at: string }>).written_at), key).toBeGreaterThan(Date.parse(scene(key).settledAt));
     }
-    // A version of a debate with no result carries none, as before.
-    expect(reportVersionBody({ version: 1, closedAt: "2026-10-28T09:00:00.000Z", writtenAt: "2026-10-28T09:00:00.000Z" })).not.toHaveProperty("result");
-    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
-    expect(server).toContain("scene.reportAt === null ? [] : [{ report_version: 1, closed_at: scene.reportAt, report: \"READY\", answer_id: scene.answerId }]");
-    expect(server).toContain("result: root?.answer?.result");
-    const check = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/check.ts"), "utf8");
-    expect(check).toContain("the report version carries the result as seeded");
+    const free = served(scene("FREE_HEALTH"));
+    expect(free).toMatchObject({ state: "OPEN", current: null, versions: [] });
+    // A debate with no result is served its report as before: no `result` in the version; a closing being written or failed carries none.
+    const plain = servedReportVersion({ report_version: 1, closed_at: "2026-10-28T09:00:00.000Z", report: "READY" }, { free: false, arabic: false, result: undefined });
+    expect(plain).toEqual(reportVersionBody({ version: 1, closedAt: "2026-10-28T09:00:00.000Z", writtenAt: "2026-10-28T09:00:00.000Z", free: false, arabic: false }));
+    expect(plain).not.toHaveProperty("result");
+    for (const report of ["WRITING", "FAILED"] as const) {
+      expect(servedReportVersion({ report_version: 2, closed_at: "2026-10-28T09:00:00.000Z", report }, { free: false, arabic: false, result: scene("RECIPE").result }), report)
+        .not.toHaveProperty("result");
+    }
   });
 });

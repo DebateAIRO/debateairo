@@ -197,9 +197,13 @@
 .rp-cov .rp-do .rp-acts{gap:14px 10px}
 .rp-cov .rp-do .rp-share{padding-top:7px}
 .rp-shareNote:empty{display:none}
-/* intent first, part 3b: the result a report's version holds stands under the cover and above the report's answer, spaced as the answer is */
-.rp-open > .m4Result{margin:48px 0 0}
-.rp-open > .m4Result + .rp-ch{margin-top:48px}
+/* intent first, part 3b: the result a report's version holds stands in the cover, under the question and above the short answer, as a
+   light card (the page's surface, line, radius and depth), so the block's own page colours read on the dark cover; the cover's light-text
+   rules (.slab .h-sec, .slab .link, .slab .mut) give way to the page's inside it */
+.rp-cov .m4Result{margin:0;padding:20px 22px;border:1px solid var(--line);border-radius:var(--in,20px);background-color:var(--surface);color:var(--ink);box-shadow:var(--depth)}
+.rp-cov .m4Result .h-sec,.rp-cov .m4Result .link{color:var(--ink)}
+.rp-cov .m4Result .mut{color:var(--muted)}
+@media (max-width:759px){.rp-cov .m4Result{padding:18px}}
 /* the download is a key with weight: it stands on its edge, lifts under the pointer and goes down under the press */
 .rp-keyBox{--k:var(--ink);--kt:var(--surface);--ke:color-mix(in srgb,var(--ink) 55%,var(--surface));display:flex;flex-direction:column;align-items:flex-start;gap:12px;max-width:100%}
 .rp-cov .rp-keyBox{--k:var(--slab-ink);--kt:#121826;--ke:#97A3B9;margin-inline-end:6px}

@@ -350,6 +350,22 @@ export const ARABIC_RUN = Object.freeze({
   question: "هل ينبغي للدول بناء محطات نووية جديدة أم توجيه المال إلى الطاقة المتجددة والتخزين؟"
 });
 
+/** One closing of an investigation, as the stand-in keeps it (server.ts). */
+export type MockClosing = Readonly<{ report_version: number; closed_at: string; report: "WRITING" | "READY" | "FAILED" }>;
+
+/**
+ * One closing as `GET /v1/runs/{id}/investigation` serves it (server.ts investigationReports): being written, failed, or the finished
+ * version, made from what its debate holds. Intent first, part 3b, Task 3: a debate that built a result has it frozen in each finished
+ * version written over it.
+ */
+export function servedReportVersion(closing: MockClosing, debate: Readonly<{ free: boolean; arabic: boolean; result: unknown }>): Record<string, unknown> {
+  const fields = { report_version: closing.report_version, closed_at: closing.closed_at };
+  if (closing.report === "WRITING") return { ...fields, state: "WRITING", waiting_for_digs: 0 };
+  if (closing.report === "FAILED") return { ...fields, state: "FAILED", written_at: closing.closed_at };
+  return reportVersionBody({ version: closing.report_version, closedAt: closing.closed_at, writtenAt: closing.closed_at, free: debate.free, arabic: debate.arabic,
+    ...(debate.result === undefined ? {} : { result: debate.result }) });
+}
+
 /**
  * A finished report version, as `GET /v1/runs/{id}/investigation` serves it (R22 W5-1, decision 17): made-up words, with the tree of paths the PDF
  * prints. Free has no sources, as it never searches.

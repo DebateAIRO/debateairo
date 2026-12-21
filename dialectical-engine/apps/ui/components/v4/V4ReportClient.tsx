@@ -2002,8 +2002,9 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
   const answerWord = versionAnswerWord(version.paths);
   const footed = sure !== null || webNote === "FREE" || version.shortened;
-  // Intent first, part 3b (plan decisions 1 and 9): the result frozen in this version, under the question and above the report's answer,
-  // open. It stands under the dark cover (which holds the question and the short answer), never in it; none without a result.
+  // Intent first, part 3b (plan decisions 1 and 9; spec §5 "directly under the question, above the story"): the result frozen in this
+  // version, open, inside the cover between the question and the short answer, as the PDF prints it before "What the debate points to".
+  // It is drawn there as a light card (22-report.css), so its page colours stay readable on the dark cover; none without a result.
   const result = v4ResultOf(version.result, language ?? undefined);
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
@@ -2017,6 +2018,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
               </p>
               {byline}
             </div>
+            {result === null ? null : <V4ResultBlock result={result} catalog={catalog} locale={locale} folded={false} />}
             <div>
               <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
               {story !== null
@@ -2044,7 +2046,6 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
             ) : null}
           </div>
         </section>
-        {result === null ? null : <V4ResultBlock result={result} catalog={catalog} locale={locale} folded={false} />}
         {versions}
         <section className="rp-row rp-ch" aria-labelledby="rp-whole-h" data-report-answer-text="">
           <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />

@@ -35,7 +35,7 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 
 /*
  * Intent first, part 3b, Task 3 (plan decisions 1, 3, 7 and 9): the owner's report page prints the result frozen in the report's version
- * above the report's answer, open (no fold on a report), its AI text marked with the debate's language and read in its direction. A version
+ * in its cover, under the question and above the short answer, open (no fold on a report), its AI text marked with the debate's language and read in its direction. A version
  * without a result draws the page it drew before. The versions are the mock's own (tools/v4-mock-api: the recipe and the Hebrew loaf have a
  * finished report that carries the result). Made-up words only.
  */
@@ -86,7 +86,7 @@ afterEach(async () => {
 });
 
 describe("the report page prints the result first", () => {
-  it("the version's result stands under the question and above the report's answer, open, outside the dark cover", async () => {
+  it("the version's result stands in the cover, under the question and above the short answer, open", async () => {
     const runId = crypto.randomUUID();
     const result = DebateResultSchema.parse(RECIPE.result);
     reports.load = vi.fn(async () => investigation(runId, result));
@@ -99,9 +99,15 @@ describe("the report page prints the result first", () => {
     expect(block.querySelector("h2 button")).toBeNull();
     expect([...block.querySelectorAll("h3.m4ResultPartTitle")].map((h3) => h3.textContent)).toEqual(result.parts.map((part) => part.heading));
     expect(block.querySelector(".m4ResultBasis")!.textContent).toBe("Builds on: A home panettone, step by step and flourguild.example");
+    // Fix round 1 (spec §5, "directly under the question, above the story"; the PDF's order): the question, the result, the short answer.
+    const cover = body.querySelector("section#rp-answer .rp-cov")!;
+    expect(block.closest(".rp-cov")).toBe(cover);
     expect(follows(body.querySelector("#v4-report-title")!, block)).toBe(true);
+    expect(follows(block, cover.querySelector(".rp-covH")!)).toBe(true);
     expect(follows(block, body.querySelector("[data-report-answer-text]")!)).toBe(true);
-    expect(block.closest(".rp-cov")).toBeNull();
+    // It is the cover's own part, between the question's row and the short answer's: the totals and the actions stay below the short answer.
+    expect(block.previousElementSibling!.classList.contains("rp-covTop")).toBe(true);
+    expect(block.nextElementSibling!.querySelector(".rp-covH")).not.toBeNull();
     // The run read names no language here, so the page takes the story's (English): the AI text is marked with it and reads left to right.
     const line = block.querySelector("li.m4ResultLine")!;
     expect(line.getAttribute("data-ai-generated")).toBe("true");

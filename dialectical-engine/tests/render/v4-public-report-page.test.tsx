@@ -106,7 +106,7 @@ describe("the newest report, in full, for everyone", () => {
     expect(node.querySelector("#v4-report-title [data-ai-generated]")).toBeNull();
   });
 
-  it("intent first, part 3b: a report whose version carries a result shows it above the report's answer, open; one without shows none, the page unchanged", async () => {
+  it("intent first, part 3b: a report whose version carries a result shows it under the question, above the short answer, open; one without shows none, the page unchanged", async () => {
     const result = DebateResultSchema.parse(RESULT_SCENES[0].result);
     const page2 = twoReports();
     const node = await page(PublicDebateSchema.parse({ ...page2, reports: [page2.reports![0]!, { ...page2.reports![1]!, result }] }));
@@ -117,10 +117,11 @@ describe("the newest report, in full, for everyone", () => {
     expect(block.querySelector("h2 button")).toBeNull();
     expect([...block.querySelectorAll("h3.m4ResultPartTitle")].map((h3) => h3.textContent)).toEqual(result.parts.map((part) => part.heading));
     const follows = (first: Node, second: Node): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    // In the cover, as on the owner's report page and in the PDF: the question, the result, the short answer.
+    expect(block.closest(".rp-cov")).toBe(node.querySelector("section#rp-answer .rp-cov"));
     expect(follows(node.querySelector("#v4-report-title")!, block)).toBe(true);
+    expect(follows(block, node.querySelector(".rp-covH")!)).toBe(true);
     expect(follows(block, node.querySelector("[data-report-answer-text]")!)).toBe(true);
-    // The question's dark cover holds the question and the short answer; the block stands on the page under it.
-    expect(block.closest(".rp-cov")).toBeNull();
     const withBlock = node.innerHTML;
     await act(async () => root?.unmount());
     host?.remove();
