@@ -118,7 +118,7 @@ describe("the report by email: the sweep", () => {
     expect(mail.params).toMatchObject({ oneCompany: "true" });
     expect(textOf(mail)).toContain("Only AIs from one company took part in this debate.");
     const other = repositoryOf();
-    const plain = vi.fn(async () => PDF);
+    const plain = vi.fn(async (_input: Parameters<ReportPdfMaker>[0]) => PDF);
     const sweep = sweepOf({ repository: other.repository, makePdf: plain });
     await sweep.reconciler.reconcile();
     expect(plain.mock.calls[0]![0]).not.toHaveProperty("oneCompany");
