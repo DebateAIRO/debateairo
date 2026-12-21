@@ -37,6 +37,11 @@ export interface DigAdmissionPorts {
   readDigLevel(ownerRef: string, runId: string): Promise<number | null>;
   /** The parent's story paths; null when the parent has no story (yet). */
   readPathIndex?(ownerRef: string, parentRunId: string): Promise<DigPathIndex | null>;
+  /**
+   * Intent first, part 3a (Task 8 review, fix 1): whether the debate the dig digs into has a result (its root's stored row), so the
+   * expected figure plans the result's rebuild (`ExpectedQuestion.rootResult`). Absent: never said (no rebuild planned).
+   */
+  readDigRootHasResult?(parentRunId: string): Promise<boolean>;
 }
 
 export type DigAdmission =

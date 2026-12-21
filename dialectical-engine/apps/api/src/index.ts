@@ -1943,7 +1943,7 @@ export interface AskApplication {
    * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
    */
   submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string }>): Promise<AskAccepted>;
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -2228,7 +2228,7 @@ export interface ApiOptions {
    * (`PostgresDigModelRepository`). Absent: an ask's `parent` is not read (as before W3-2: the page's after-start dig
    * link is the only one) and no run read carries `month_pause`.
    */
-  readonly digModel?: Pick<DigAdmissionPorts, "readDigLevel"> & MonthPausePort;
+  readonly digModel?: Pick<DigAdmissionPorts, "readDigLevel" | "readDigRootHasResult"> & MonthPausePort;
   /** W3-2 (0133, 0134): at start, a dig joins its parent's investigation (`PostgresInvestigationRepository.join`). */
   readonly investigations?: DigJoinPort;
   /** W3-7 (0135): once a dig joined, what it was made of is kept for its path rewrite (`PostgresDigPicksRepository`). */
@@ -5250,6 +5250,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     const digParent = options.digModel === undefined || publicAdmission !== null || heldParent !== null ? undefined : ask.parent;
     let digPositionRef: string | null = null;
+    let digRootResult = false;
     // The dig's level, as the room read counts it for its share: the own dig's admission reads it, a public dig's admission names it.
     let digLevel: number | undefined = publicAdmission?.level ?? heldLevel;
     if (digParent !== undefined) {
@@ -5259,6 +5260,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if ("refused" in admitted) return refusedWith(admitted.refused);
       digPositionRef = admitted.positionRef;
       digLevel = admitted.level;
+      // Intent first, part 3a (Task 8 review, fix 1): an own dig of a debate that has a result rebuilds it, so its figure plans that call. A dig
+      // on a public page or a held copy rebuilds nothing (the runner passes no result there) and is never asked.
+      digRootResult = await options.digModel?.readDigRootHasResult?.(digParent.parent_run_id) === true;
     }
     // V4 start step, Task 75c (owner answer Q15, 5 Nov): a dig, own or public, is written at its parent debate's reading level,
     // whatever this request names (another is ignored, never refused); a parent asked without one gives the dig none. Read from the
@@ -5486,10 +5490,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal });
     // A dig's level, and a reserved dig's run id, come fifth, after the hand-over (undefined in its place when there is none); an ask that is
     // no dig is submitted as before.
-    const admittedTail = digLevel === undefined && heldRunId === undefined ? undefined
-      : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }) });
+    const admittedTail = digLevel === undefined && heldRunId === undefined && !digRootResult ? undefined
+      : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }),
+        ...(digRootResult ? { rootResult: true as const } : {}) });
     const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
-      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string }>];
+      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>];
     const submitted = await options.application.submit(ask, request.session, principal, ...tail);
     // The run is made: the reservation is now the join's (below), never given back. A join that does not happen here (it fails, or the API
     // stops first) is finished by the runner's sweep, which finds the run by the reservation.
@@ -6160,13 +6165,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const parent = ask.parent;
     if (parent === undefined) throw new TypedDomainError("CARRY_ON_DIG_INVALID", "A carry-on dig names its debate");
     const level = options.digModel === undefined ? null : await options.digModel.readDigLevel(asker.ownerRef, parent.parent_run_id);
+    // Task 8 review, fix 1: a dig of a debate that has a result plans the result built again.
+    const rootResult = await options.digModel?.readDigRootHasResult?.(parent.parent_run_id) === true;
     const view = await admissionView();
     const decided = await decideRoomSettingsAndPlan({ plan_tier: ask.plan_tier, composition_budget_tier: ask.composition_budget_tier,
       depth_params: ask.depth_params }, asker.ownerRef, options.askBilling);
     return roomQuestionOf({ access: Object.freeze({ ownerRef: asker.ownerRef, legacyAskerId: null }), view, settings: decided.settings,
       roomPlanKey: debateShapePlanKeyOf(decided.planId, decided.settings.plan_tier),
       dig: Object.freeze({ parentRunId: parent.parent_run_id, mode: parent.mode, picks: parent.picks?.length ?? null,
-        ...(level === null ? {} : { level: level + 1 }) }), paths: undefined });
+        ...(level === null ? {} : { level: level + 1 }), ...(rootResult ? { rootResult: true as const } : {}) }), paths: undefined });
   };
   api.get<{ Querystring: Record<string, unknown> }>("/v1/asks/room", routePolicy("GET /v1/asks/room"), async (request, reply) => {
     // Paid plans P4-G (go-live row 31): the room read is the estimator and the room's reads on every call, so it
@@ -6182,6 +6189,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // check it (the person's, below the deepest level), and the answer gives the dig's share of today.
     let digParent = query.data.dig_parent;
     let digLevel: number | undefined;
+    let digRootResult = false;
     if (digParent !== undefined && options.digModel !== undefined) {
       const level = access.ownerRef === null ? null : await options.digModel.readDigLevel(access.ownerRef, digParent);
       if (level === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
@@ -6189,6 +6197,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(409).send(DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }));
       }
       digLevel = level + 1;
+      // Task 8 review, fix 1: an own dig of a debate that has a result plans the result built again (a public page's dig never does).
+      digRootResult = await options.digModel.readDigRootHasResult?.(digParent) === true;
     }
     // A dig on a public page names the page, not a run: the debate it digs and its level are read from the public tree, as its ask's
     // admission reads them (`admitPublicDig`), and its share is then a dig's like any other.
@@ -6201,10 +6211,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
       digParent = read.parent_run_id;
       digLevel = read.level;
+      digRootResult = false;
     }
     const digMember = digParent === undefined ? {} : {
       dig: Object.freeze({ parentRunId: digParent, mode: query.data.dig_mode ?? "quick" as const, picks: query.data.dig_picks ?? null,
-        ...(digLevel === undefined ? {} : { level: digLevel }) })
+        ...(digLevel === undefined ? {} : { level: digLevel }), ...(digRootResult ? { rootResult: true as const } : {}) })
     };
     // Side-by-side spec §13 (S10): the active version's rows, read once for this request; the room estimates with it.
     const view = await admissionView();
@@ -8813,7 +8824,7 @@ export class PostgresAskApplication implements AskApplication {
     session: Session,
     principal: AskPrincipal,
     startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string }>
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -8951,7 +8962,7 @@ export class PostgresAskApplication implements AskApplication {
     if (settings.room !== undefined) {
       const accepted = await this.#submitWithRoom(
         settings, ask, plannedAsk, session, principal, ownership, settings.room, substitutedAt, shapePlan, questionLanguageLock,
-        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId
+        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId, admitted?.rootResult
       );
       return Object.freeze({ ...accepted, ...appliedField });
     }
@@ -9223,7 +9234,8 @@ export class PostgresAskApplication implements AskApplication {
     start: AskStart | null,
     fundingBasis?: FundingBasis,
     digLevel?: number,
-    chosenRunId?: string
+    chosenRunId?: string,
+    rootResult?: true
   ): Promise<AskAccepted> {
     if (!Object.hasOwn(PLAN_TIER_ROSTERS, ask.plan_tier as string)) {
       throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_INVALID", "The plan tier must be free or premium"));
@@ -9234,7 +9246,7 @@ export class PostgresAskApplication implements AskApplication {
     const unavailable = settingsUnavailable ? { settingsUnavailable: true as const } : {};
     // The expected figure's choices for this ask, as GET /v1/asks/room derives them for the same choices: a debate's start or a dig,
     // the web depth its receipt would read at (`webSitesForAsk`, this site's search gate), and where its paths come from.
-    const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun, digLevel) };
+    const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun, digLevel, rootResult) };
     // V4 start step, Task 37: the room estimates a path debate for the start's paths (the person's, or the default width).
     const question = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(ask,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
     const admissionPool = principal.kind === "server"
@@ -10363,7 +10375,7 @@ export class PostgresAskApplication implements AskApplication {
  */
 export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">,
   ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">, shapePlan: DebateShapePlanKey, start: Pick<AskStart, "shape">,
-  digRun: boolean, digLevel?: number): NonNullable<RoomQuestion["expected"]> {
+  digRun: boolean, digLevel?: number, rootResult?: true): NonNullable<RoomQuestion["expected"]> {
   const config = settings.previewProviderTestConfig;
   const web = webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape: null,
     shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource },
@@ -10371,7 +10383,9 @@ export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previe
   return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource,
     digLevel: digRun ? digLevel ?? 1 : 1,
     // Intent first, part 3a, Task 7: an ask that asked for a thing is expected with the result's calls (never a dig: `startOfAsk`).
-    ...(start.shape.result === true && !digRun ? { result: true as const } : {}) });
+    ...(start.shape.result === true && !digRun ? { result: true as const } : {}),
+    // Task 8 review, fix 1: a dig of a debate that has a result (the route's read of its root) plans the result built again.
+    ...(digRun && rootResult === true ? { rootResult: true as const } : {}) });
 }
 
 /**

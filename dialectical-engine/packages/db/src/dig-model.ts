@@ -122,6 +122,17 @@ export class PostgresDigModelRepository {
       .rows[0]?.level ?? null;
   }
 
+  /**
+   * Intent first, part 3a (Task 8 review, fix 1): whether the debate a dig of `runId` digs into stored a result (0275's
+   * `core.read_path_result` of its investigation's root, else of `runId` itself, a first debate not yet in one). Only whether the row
+   * is there is read; nothing is opened. Asked after the dig's admission found the parent the person's own.
+   */
+  async readDigRootHasResult(runId: string): Promise<boolean> {
+    return (await this.pool.query<{ has: boolean }>(
+      "SELECT core.read_path_result(COALESCE((identity.read_investigation_of_run($1)->>'root_run_id')::uuid, $1)) IS NOT NULL AS has",
+      [runId])).rows[0]?.has === true;
+  }
+
   /** The person pressed Continue; the room code has already found room. */
   async resume(ownerRef: string, runId: string): Promise<"RECORDED" | "NOT_PAUSED" | "NOT_OWNED"> {
     return (await this.pool.query<{ outcome: "RECORDED" | "NOT_PAUSED" | "NOT_OWNED" }>(

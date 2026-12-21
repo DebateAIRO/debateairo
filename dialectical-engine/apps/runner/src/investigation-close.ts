@@ -78,11 +78,12 @@ export type InvestigationCloseInput = Readonly<{
   /**
    * Intent first, part 3a, Task 8: the ROOT debate's newest result (the newest finished main-answer version that carries one, else the
    * first result's row, `readPathResult`). The report's answer is told of it (decision 10) and its version keeps it; a main-answer update
-   * after a dig builds it again (`rebuildResult`). Absent or null: no result, every byte as before.
+   * after a dig builds it again (`rebuildResult`). Null: no result, every byte as before. Required (Task 8 review, fix 3), so a reader that
+   * gives none says so.
    */
-  result?: DebateResult | null;
-  /** With `result`: what it is built again from after a dig (the brief and what each first-level path settles). Absent: no rebuild. */
-  resultBasis?: ResultBasis;
+  result: DebateResult | null;
+  /** With `result`: what it is built again from after a dig (the brief and what each first-level path settles). Null: no rebuild. */
+  resultBasis: ResultBasis | null;
 }>;
 
 export type InvestigationCloseSources = Readonly<{

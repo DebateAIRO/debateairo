@@ -358,7 +358,7 @@ import {
 } from "./path-plan.js";
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
-import { resultDebateOf, resultLegMark } from "./result-debate.js";
+import { resultDebateOfRun, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
@@ -8502,10 +8502,9 @@ export class WalkingSkeletonRunner {
       };
       const terminalCodes: readonly string[] = [PATHS_RUN_CODES.noSet, PATHS_RUN_CODES.menuInvalid];
       pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);
-      // A dig of picks is never a result debate (`resultDebateOf` refuses its source first): its stored ask is not read.
-      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource,
-        askContract: pathsShape.pathsSource === "DIG_PICKS" ? null : (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,
-        lines: pathsPurposeLines });
+      // A dig of picks is never a result debate (`resultDebateOfRun` refuses its source first): its stored ask is not read.
+      resultDebate = await resultDebateOfRun({ pathsSource: pathsShape.pathsSource,
+        readAskContract: async () => (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null, lines: pathsPurposeLines });
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */

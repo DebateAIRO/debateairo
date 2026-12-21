@@ -788,7 +788,9 @@ export function composePublicReport(input: Readonly<{
         const material = await openPublicMaterial(pool, closing.investigationId);
         if (material === null) return null;
         const row = rows.get(closing.investigationId.toLowerCase());
-        return Object.freeze({ input: publicReportDossierOf(material), free: row?.free ?? true, questionLine: material.question });
+        // A public debate's report is written over the page's material: no result is told to it (part 3a keeps the private report's only).
+        return Object.freeze({ input: publicReportDossierOf(material), free: row?.free ?? true, questionLine: material.question,
+          result: null, resultBasis: null });
       }
     }),
     seal: (carrierRunId: string, reportId: string, content: InvestigationReportContent): Promise<WebSealed> => withRunContentLease(pool, [carrierRunId], async () => {

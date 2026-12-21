@@ -593,7 +593,9 @@ export async function repairPathsResult(input: Readonly<{
  * said the answer should give them (the brief) and, by each first-level path's map id (`DossierPath.ref`), what it settles now: its
  * stored `settled`, or for a path a dig rewrote since, its current line and summary in its place. A path that settles nothing is left out.
  */
-export type ResultBasis = Readonly<{ brief: string; settled: readonly Readonly<{ ref: string; settled: string }>[] }>;
+export type ResultBasis = Readonly<{ brief: string; settled: readonly Readonly<{ ref: string; settled: string }>[];
+  /** Decision 7 (Task 8 review, fix 4): each chosen path's root statement, as the root argued it; a source of the amounts check only. */
+  roots: readonly string[] }>;
 
 export const RESULT_REBUILT = "RESULT_REBUILT" as const;
 export const RESULT_REBUILD_FAILED = "RESULT_REBUILD_FAILED" as const;
@@ -602,7 +604,7 @@ export const RESULT_REBUILD_TOO_LARGE = "RESULT_REBUILD_TOO_LARGE" as const;
 /**
  * Decision 7 after a dig: what the amounts check looks the rebuilt result's amounts up in, from the update's own material: the question
  * line and the person's answers (place, time, purpose, the brief), what each path settles, every first-level path's line and summary as
- * the story and its newest text give them, the person's own words, its points and their quoted extracts, then each dig's picks, its
+ * the story and its newest text give them, the roots' own statements, the person's own words, its points and their quoted extracts, then each dig's picks, its
  * rewrite's texts, what it changed, what it settled, its own paths' statements, their points and quotes. Not the pages a person added
  * (no page is given to the rebuild), and not the earlier result (an amount it wrote is no source of itself).
  */
@@ -611,7 +613,7 @@ function rebuildAmountSourcesOf(input: DossierInput, basis: ResultBasis): readon
   const said = (text: string | null | undefined): string[] => (text === null || text === undefined ? [] : [text]);
   return Object.freeze([
     question.line, ...said(question.place), ...said(question.time), ...said(question.purpose), basis.brief,
-    ...basis.settled.map((entry) => entry.settled),
+    ...basis.settled.map((entry) => entry.settled), ...basis.roots,
     ...input.first.paths.flatMap((path) => [path.storyLine, ...said(path.current?.line), ...said(path.current?.summary), ...(path.ownWords ?? []),
       ...path.points.map((entry) => entry.text), ...path.sources.map((source) => source.quote)]),
     ...input.digs.flatMap((dig) => [

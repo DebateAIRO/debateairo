@@ -1021,7 +1021,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     // Task 8 (decisions 9 and 12): the result is built again from the update's own material, through the update's own send and book, before
     // its writer; the writer is told of the new one, or of the earlier one when the rebuild gave none or the material cannot hold the new.
     let rebuilt: Awaited<ReturnType<typeof rebuildResult>> = null;
-    if (earlierResult !== null && resultText !== null && read.resultBasis !== undefined) {
+    if (earlierResult !== null && resultText !== null && read.resultBasis !== null) {
       rebuilt = await rebuildResult({ runId, subjectItemId: subject, input: read.input, dossier, earlier: earlierResult, basis: read.resultBasis, writer, send,
         log: (event, detail) => log(event, { runId, ...detail }) });
       const text = rebuilt === null ? resultText : debateResultText(rebuilt.result);

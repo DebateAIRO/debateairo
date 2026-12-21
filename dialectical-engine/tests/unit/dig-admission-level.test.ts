@@ -58,21 +58,26 @@ function memoryOf(calls: string[], joinOutcome: DigJoinOutcome) {
   return { accountMemory, links };
 }
 
-function apiWith(level: number | null, askRoom?: AskRoomReader, joinOutcome: DigJoinOutcome = "JOINED") {
+function apiWith(level: number | null, askRoom?: AskRoomReader, joinOutcome: DigJoinOutcome = "JOINED", rootResult?: boolean) {
   const submitted: AskRequest[] = [];
+  /** What each submit was handed after the ask (the hand-over, then what the route's admission read of a dig). */
+  const tails: unknown[][] = [];
+  const resultReads: string[] = [];
   const checked: string[] = [];
   const joins: Parameters<DigJoinPort["join"]>[0][] = [];
   const calls: string[] = [];
   const { accountMemory, links } = memoryOf(calls, joinOutcome);
   const application = {
-    submit: async (ask: AskRequest) => { submitted.push(ask); calls.push("submit"); return { run_ref: CHILD, status: "QUEUED" as const }; }
+    submit: async (ask: AskRequest, ...rest: unknown[]) => { submitted.push(ask); tails.push(rest.slice(2)); calls.push("submit");
+      return { run_ref: CHILD, status: "QUEUED" as const }; }
   } as unknown as AskApplication;
   const api = buildApi({
     application, sessions: testSessionApplication([IDENTITY]), allowedOrigin: TEST_APP_ORIGIN, ...(askRoom === undefined ? {} : { askRoom }),
     questionCheck: { check: async (question: string) => { checked.push(question); return { outcome: "PASS" as const }; } },
     digModel: {
       readDigLevel: async (ownerRef: string, runId: string) => ownerRef === OWNER_REF && runId === PARENT ? level : null,
-      readPause: async () => null, resume: async () => "NOT_OWNED" as const
+      readPause: async () => null, resume: async () => "NOT_OWNED" as const,
+      ...(rootResult === undefined ? {} : { readDigRootHasResult: async (runId: string) => { resultReads.push(runId); return rootResult; } })
     },
     investigations: {
       join: async (input) => { joins.push(input); calls.push("join"); return { outcome: joinOutcome, investigationId: "inv-1", digLevel: (level ?? 0) + 1 }; },
@@ -80,7 +85,7 @@ function apiWith(level: number | null, askRoom?: AskRoomReader, joinOutcome: Dig
     },
     accountMemory
   });
-  return { api, submitted, checked, joins, links, calls };
+  return { api, submitted, checked, joins, links, calls, tails, resultReads };
 }
 
 const PUBLIC_REF = "44444444-4444-4444-8444-444444444444";
@@ -221,6 +226,31 @@ describe("the dig level at the asks route", () => {
     expect(response.statusCode).toBe(200);
     expect(asked[0]!.dig).toEqual({ parentRunId: PARENT, mode: "quick", picks: 1, level: 3 });
     await api.close();
+  });
+
+  // Intent first, part 3a (Task 8 review, fix 1): a dig of a debate that has a result rebuilds it after the dig, so the route reads, once the dig
+  // is admitted, whether its debate has one, and hands that to the submit and to the room read (the expected figure then plans the rebuild).
+  it("a dig of a debate that has a result: the submit and the room read are told so; without one, both are as before", async () => {
+    const room = (asked: RoomQuestion[]): AskRoomReader => ({ readRoom: async (question) => { asked.push(question);
+      return Object.freeze({ room: "FITS" as const, scope: null, resetsAt: null, waitingRunRef: null, planId: null }); } });
+    const roomUrl = `/v1/asks/room?plan_tier=premium&composition_budget_tier=low&depth=1&dig_parent=${PARENT}&dig_mode=quick&dig_picks=1`;
+    for (const has of [true, false] as const) {
+      const ask = apiWith(2, undefined, "JOINED", has);
+      expect((await ask.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: askOf(parentOf()) })).statusCode).toBe(202);
+      expect(ask.tails[0]![1], String(has)).toEqual(has ? { digLevel: 3, rootResult: true } : { digLevel: 3 });
+      expect(ask.resultReads).toEqual([PARENT]);
+      await ask.api.close();
+      const asked: RoomQuestion[] = [];
+      const read = apiWith(2, room(asked), "JOINED", has);
+      expect((await read.api.inject({ method: "GET", headers: testSessionHeaders(IDENTITY), url: roomUrl })).statusCode).toBe(200);
+      expect(asked[0]!.dig, String(has)).toEqual({ parentRunId: PARENT, mode: "quick", picks: 1, level: 3, ...(has ? { rootResult: true } : {}) });
+      await read.api.close();
+    }
+    // An API built without the reader hands none.
+    const none = apiWith(2);
+    expect((await none.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: askOf(parentOf()) })).statusCode).toBe(202);
+    expect(none.tails[0]![1]).toEqual({ digLevel: 3 });
+    await none.api.close();
   });
 
   it("the room read for a dig is refused the same way at level 10", async () => {

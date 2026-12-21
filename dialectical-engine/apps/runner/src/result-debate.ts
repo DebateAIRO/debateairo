@@ -29,6 +29,17 @@ export function resultDebateOf(input: Readonly<{ pathsSource: StartPathsSource; 
 }
 
 /**
+ * `resultDebateOf` for a run, its stored ask read through `readAskContract` only when the run's paths are not a dig's picks: a dig of picks
+ * is never a result debate, so its stored ask is never read and a read that would fail cannot stop it (Task 8, leftover a; Task 8 review,
+ * fix 7 pins this by behaviour, not by the runner's text). A read that answers nothing reads as no ask.
+ */
+export async function resultDebateOfRun(input: Readonly<{ pathsSource: StartPathsSource; readAskContract: () => Promise<unknown>;
+  lines: PurposeLines | null }>): Promise<boolean> {
+  const askContract = input.pathsSource === "DIG_PICKS" ? null : await input.readAskContract() ?? null;
+  return resultDebateOf({ pathsSource: input.pathsSource, askContract, lines: input.lines });
+}
+
+/**
  * Intent first, part 2 (plan decision 2) — WHICH ARGUING LEG OF A RESULT DEBATE TAKES THE RESULT WORDING, pure. A result debate is one
  * whose person asked to be given a thing (`resultDebateOf`, read once per run). Only a round-1
  * point of a path debate argues about "the answer" itself, so only it is marked (wording D or E in place of the directive); a reply, a

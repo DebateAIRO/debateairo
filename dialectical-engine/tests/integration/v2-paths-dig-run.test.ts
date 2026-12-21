@@ -21,6 +21,7 @@ import { engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyS
 import type { PerplexitySearchRequest } from "@debateai/providers";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { pointsOf, postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
+import { postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
 import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { signBriefCandidatePaths, storedSetOf, verifyStartPathsAtAsk } from "../../apps/api/src/start-paths-at-ask.js";
@@ -469,4 +470,44 @@ describe("a dig of a result debate builds the result again (intent first, part 3
     // The first result's row is as it was: insert-once, never changed by a dig.
     expect(await new PostgresPathResultsRepository(database.pool).readPathResult(parentId)).toEqual(first);
   }, 1_800_000);
+
+  /** A card dig of `parentId` under the main question, its rebuild answering one plan line of its own (`line`). */
+  async function cardDigOf(parentId: string, label: string, line: string) {
+    const key = newStartStepKey();
+    const ownerScope = `owner:${own().ownerRef}`;
+    const goal = "Which kind of winter queue is the most likely, and what follows from it?";
+    const signed = signBriefCandidatePaths(key, { ownerScope, parentRunId: parentId, place: "w" }, CANDIDATES);
+    const startPaths: StartPaths = { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
+      paths: signed.map((path, at) => ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) };
+    const ask = AskRequestSchema.parse({ question_line: goal, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:brief",
+      composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "brief", as_of: "2026-12-03T00:00:00.000Z", steering_presets: [],
+      plan_tier: "premium", steering_annotations: [], parent: { parent_run_id: parentId, places: ["w"], mode: "quick" }, start_paths: startPaths });
+    const verified = verifyStartPathsAtAsk({ key, ownerScope, ask, planKey: "plus", settingsVersion: 1, widths: { options: [3, 5, 7], default: 5 },
+      dig: { parentRunId: parentId, picks: [], pickAuthors: [], place: "w" }, now: new Date() });
+    return runOnFive(label, { plan: "plus", count: 3, set: (runId) => storedSetOf(runId, verified), card: { parentRunId: parentId, place: "w" },
+      question: goal, before: (request) => request.kind === "RESULT_BUILD"
+        ? { content: JSON.stringify({ parts: [{ heading: null, lines: [line] }], not_argued: [], still_argued: [], rests_on: [] }) } : null });
+  }
+
+  // Task 8 review, fix 6: the root's newest result is the newest finished version that carries one, not the first result's row.
+  it("after two digs the root's result read is the second dig's version's, over the first row and the first dig's version", async () => {
+    const parent = await runOnFive("v2-dig-result-twice-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES });
+    const parentId = parent.debate.runId;
+    const first = (await new PostgresPathResultsRepository(database.pool).readPathResult(parentId))!;
+    expect(first).not.toBeNull();
+    const one = await cardDigOf(parentId, "v2-dig-result-twice-one", "First lay out the quay, then the queue lanes.");
+    const two = await cardDigOf(parentId, "v2-dig-result-twice-two", "Mark the queue lanes first, then widen the quay.");
+    const versions = ((await new PostgresTreeUpdateRunnerRepository(database.pool).readMainAnswers(parentId)) ?? [])
+      .filter((row) => row.trigger_kind === "PATH_ADDED");
+    expect(versions.map((row) => [row.trigger_run_id.toLowerCase(), row.outcome])).toEqual([[one.debate.runId.toLowerCase(), "READY"],
+      [two.debate.runId.toLowerCase(), "READY"]]);
+    const read = await postgresInvestigationCloseSources(database.pool).investigationInputOf(parentId, null);
+    expect(read?.result?.parts).toEqual([{ heading: null, lines: ["Mark the queue lanes first, then widen the quay."] }]);
+    expect(read?.resultBasis?.brief).toBe("A plan for the quay with each step in order.");
+    // The row is still the first result, and the first dig's version still holds its own.
+    expect(await new PostgresPathResultsRepository(database.pool).readPathResult(parentId)).toEqual(first);
+    const opened = await withRunContentLease(database.pool, [parentId], () => decryptContentForRun<unknown>(database.pool, parentId,
+      MAIN_ANSWER_UPDATE_CARRIER, versions[0]!.update_id, versions[0]!.content as CryptoEnvelope, null)) as { result?: unknown };
+    expect(DebateResultSchema.parse(opened.result).parts).toEqual([{ heading: null, lines: ["First lay out the quay, then the queue lanes."] }]);
+  }, 2_400_000);
 });

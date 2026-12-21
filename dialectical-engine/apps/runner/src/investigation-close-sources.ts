@@ -31,6 +31,12 @@ import { settleLateSiteShare } from "./late-work-sources.js";
 import type { LateReportPorts } from "./late-work.js";
 import { addedPagesOf } from "./web-researched-read.js";
 import type { ResultBasis } from "./paths-result.js";
+import { logCodeOf, typedFailureCodeOf } from "./failure-site.js";
+
+/** Task 8 review, fix 5: the log lines of a root result read that failed (by its recorded code only; the next source is tried). */
+const ROOT_RESULT_ROW_UNREAD = "ROOT_RESULT_ROW_UNREAD" as const;
+const ROOT_RESULT_VERSIONS_UNREAD = "ROOT_RESULT_VERSIONS_UNREAD" as const;
+const ROOT_RESULT_VERSION_UNREAD = "ROOT_RESULT_VERSION_UNREAD" as const;
 
 // The report's trust words, read by ./trust-words.ts; kept importable from here, where the report's sources are read.
 export { trustWordsOf };
@@ -410,17 +416,26 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
    * Intent first, part 3a, Task 8: the ROOT debate's newest result: the newest finished main-answer version whose opened content carries
    * one that reads as the contract's (a version that does not open is passed over), else the first result's row (`readPathResult`). Null
    * when it has none, or neither can be read: the report and the update are then written as for a debate with none.
+   * Task 8 review, fix 5: the row is read FIRST. With no row no version can carry a result (a rebuild needs one), so a debate without a
+   * result opens no version. A read that fails is logged by its recorded code alone (never a text) before the next source is tried.
    */
   const rootResultOf = async (root: string): Promise<DebateResult | null> => {
-    const versions = await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root).catch(() => null) ?? [];
+    const unread = (event: string) => (error: unknown): null => {
+      log?.(event, { runId: root, code: error instanceof TypedDomainError ? typedFailureCodeOf(error) ?? "UNRECOGNIZED_DOMAIN_ERROR" : logCodeOf(error) });
+      return null;
+    };
+    const row = await pathResults.readPathResultRow(root).catch(unread(ROOT_RESULT_ROW_UNREAD));
+    if (row?.kind === "NONE") return null;
+    const first = row?.kind === "RESULT" ? row.result : null;
+    const versions = await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root).catch(unread(ROOT_RESULT_VERSIONS_UNREAD)) ?? [];
     for (const version of [...versions].reverse()) {
       if ((version.outcome !== "READY" && version.outcome !== "READY_WITH_RESERVATION") || version.content === null) continue;
       const opened = await withRunContentLease(pool, [root], () => decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, version.update_id,
-        version.content!, null)).catch(() => null);
+        version.content!, null)).catch(unread(ROOT_RESULT_VERSION_UNREAD));
       const result = isRecord(opened) ? DebateResultSchema.safeParse(opened.result) : null;
       if (result?.success === true) return result.data;
     }
-    return pathResults.readPathResult(root).catch(() => null);
+    return first;
   };
 
   const readInput = async (root: string, earlierAnswer: Parameters<InvestigationInputReader>[1], forReport: boolean): Promise<InvestigationCloseInput | null> => {
@@ -542,12 +557,17 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
     let cards: readonly DossierDig[] = digs;
     /** Task 8: what each first-level path of a path debate settles now, by its map id (`ResultBasis.settled`). */
     const settledNow: Array<Readonly<{ ref: string; settled: string }>> = [];
+    /** Task 8 review, fix 4: the root node of each chosen path (its statement is a source of the rebuild's amounts check). */
+    const chosenRootNodes: string[] = [];
     if (chosen === null) {
       firstPointRuns.push([root, paths.flatMap((path) => path.points.map((point) => point.id))]);
     } else {
       // V4 start step, Task 55b (Task 50's dossier path rule): the paths the person chose, each by its path id, at its newest text.
       const rootNewest = newestOfPaths(rootLine, digs);
-      const ofRoot = await v2FirstPathsOf({ set: chosen.set, roots: await pathResults.readPathRoots(root), outcomes: chosen.outcomes,
+      const rootRoots = await pathResults.readPathRoots(root);
+      const rootNodeOf = new Map(rootRoots.filter((entry) => !entry.stale).map((entry) => [entry.pathId as string, entry.rootNodeId] as const));
+      for (const path of chosen.set.paths) { const node = rootNodeOf.get(path.pathId); if (node !== undefined) chosenRootNodes.push(node); }
+      const ofRoot = await v2FirstPathsOf({ set: chosen.set, roots: rootRoots, outcomes: chosen.outcomes,
         newest: rootNewest, pointsOf: (rootNodeId) => pointsUnderRoot(pool, root, rootNodeId) });
       for (const path of ofRoot) {
         paths.push(Object.freeze({ ...path, sources: await sourcesOfPoints(pool, root, path.points) }));
@@ -599,8 +619,11 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
     const purpose = await purposeLinesOf(pool, root, ask.questionLine);
     // Task 8: a path debate's result (none for any other root), and what it is built again from after a dig.
     const rootResult = chosen === null ? null : await rootResultOf(root);
+    // Decision 7 (Task 8 review, fix 4): the roots' own statements are a source of the rebuild's amounts check, as of the first build's;
+    // read only for a debate that has a result.
+    const rootStatements = rootResult === null ? [] : (await pointsOf(pool, root, chosenRootNodes)).map((point) => point.text);
     const resultBasis: ResultBasis | null = rootResult === null ? null
-      : Object.freeze({ brief: resultBriefOf(purpose.lines) ?? "", settled: Object.freeze([...settledNow]) });
+      : Object.freeze({ brief: resultBriefOf(purpose.lines) ?? "", settled: Object.freeze([...settledNow]), roots: Object.freeze(rootStatements) });
     const trustWords = new Map<string, TrustWord>();
     if (forReport) {
       const free = ask.planTier === "free";
@@ -621,8 +644,8 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       // V4 start step, Task 50c: the ROOT's purpose lines carry the person's marked care answer, so the report's answer and every main-answer
       // update say how that goal fares. Absent when not, so a read without a goal keeps its members (and every byte sent) as before.
       ...(purpose.goalStated ? { goalStated: true } : {}),
-      // Task 8: absent when the root has no result, so a read without one keeps its members (and every byte sent) as before.
-      ...(rootResult === null || resultBasis === null ? {} : { result: rootResult, resultBasis }),
+      // Task 8: null when the root has no result, so every byte sent stays as before.
+      result: rootResult, resultBasis,
       input: Object.freeze({
         question: Object.freeze({ line: ask.questionLine, place: purpose.place, time: purpose.time, purpose: purpose.purpose,
           readingLevel: readingLevelOf(ask.depthParams), language: null }),

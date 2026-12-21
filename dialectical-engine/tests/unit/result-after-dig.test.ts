@@ -22,7 +22,9 @@ import {
 } from "@debateai/story";
 import { readInvestigationReports, type InvestigationReportPorts } from "../../apps/api/src/investigation-report.js";
 import { publicReportCopyOf } from "../../apps/api/src/public-tree.js";
-import { closeInvestigation, type InvestigationCloseInput } from "../../apps/runner/src/investigation-close.js";
+import {
+  closeInvestigation, fittedReportContent, type InvestigationCloseInput, type InvestigationReportContent
+} from "../../apps/runner/src/investigation-close.js";
 import {
   advanceTree, mainAnswerSubjectOf, mainAnswerUpdateIdOf, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings
 } from "../../apps/runner/src/path-climb.js";
@@ -98,7 +100,7 @@ function treeOf(input: Readonly<{ extra?: AnswerInputExtra; vendors?: ReturnType
     },
     openMainAnswer: async () => ["The answer before."],
     answerInputOf: async (_rootRunId, earlier) => Object.freeze({ input: investigationInput({ earlier }), free: false, questionLine: QUESTION,
-      ...(input.extra ?? {}) }),
+      result: null, resultBasis: null, ...(input.extra ?? {}) }),
     payerOf: async () => "owner-ref",
     answerSpentMicros: async () => 0,
     addedPathOf: async (runId: string) => (runId === MORE_DIG ? Object.freeze({ rootRunId: ROOT, positionRef: "more-kp07", free: false }) : null),
@@ -158,7 +160,8 @@ function earlierResult(over: Partial<DebateResult> = {}): DebateResult {
   return DebateResultSchema.parse({ parts: [{ heading: null, lines: ["Plan the pier for rush hour only."] }], still_argued: [], not_argued: [],
     testing_changed: "A tester found a missing step; it was added.", unargued_amount_lines: [], builds_on: [PANETTONE_PAGE], harm: false, ...over });
 }
-const BASIS = Object.freeze({ brief: "A plan the council can vote on.", settled: Object.freeze([Object.freeze({ ref: PATH_YES, settled: "Rush hour needs a second pier." })]) });
+const BASIS = Object.freeze({ brief: "A plan the council can vote on.", settled: Object.freeze([Object.freeze({ ref: PATH_YES, settled: "Rush hour needs a second pier." })]),
+  roots: Object.freeze([] as string[]) });
 
 /** The rebuild's reply: the result again, resting on the dossier's first source (W1, the city's ridership page). */
 const REBUILT = JSON.stringify({ parts: [{ heading: "The plan", lines: ["Build the second pier for the 8:00 rush hour.", "Leave winter service as it is."] }],
@@ -177,8 +180,8 @@ function writing(build: () => string = () => REBUILT, repair: () => string = () 
   };
 }
 const resultTree = (over: Readonly<{ result?: DebateResult; build?: () => string; glm?: Script; book?: ReturnType<typeof createReplayBook>;
-  vendors?: ReturnType<typeof team> }> = {}) =>
-  treeOf({ extra: { result: over.result ?? earlierResult(), resultBasis: BASIS },
+  vendors?: ReturnType<typeof team>; basis?: typeof BASIS }> = {}) =>
+  treeOf({ extra: { result: over.result ?? earlierResult(), resultBasis: over.basis ?? BASIS },
     vendors: over.vendors ?? team({ haiku: writing(over.build), ...(over.glm === undefined ? {} : { glm: over.glm }) }),
     ...(over.book === undefined ? {} : { book: over.book }) });
 const callOf = (tree: ReturnType<typeof treeOf>, key: string) => tree.sent.find((call) => call.request.callSiteKey === key);
@@ -287,6 +290,37 @@ describe("Task 8: a dig on a root with a result builds the result again", () => 
     expect(replayed.sealed[0]!.content.result?.testing_changed).toBe("The plan now says when winter service is looked at again.");
   });
 
+  // Task 8 review, fix 4 (decision 7): the roots' own statements are a source of the rebuild's amounts check, as of the first build's.
+  it("an amount argued only in a root's statement is not listed as unargued after the rebuild", async () => {
+    const tree = resultTree({ basis: { ...BASIS, roots: Object.freeze(["Ferries leave at 8:00 and need room."]) } });
+    await advanceTree(tree.settings, MORE_DIG);
+    expect(tree.sealed[0]!.content.result!.unargued_amount_lines).toEqual([]);
+    // Without that root, the same line is listed (the test above).
+  });
+
+  // Task 8 review, fix 6.
+  it("the check names the result but the rebuild failed: no repair call, the version has no result, the update is READY", async () => {
+    let checks = 0;
+    const tree = resultTree({ build: () => "not a result",
+      glm: (packet) => { checks += 1; return checks === 1 ? RESULT_OBJECTION : satisfiedCheck(packet, checks); } });
+    expect(await advanceTree(tree.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
+    expect(tree.sent.map((call) => call.request.callSiteKey)).toEqual(["ANSWER_UPDATE:RESULT:1", "ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1"]);
+    expect("result" in tree.sealed[0]!.content).toBe(false);
+    expect(tree.recorded[0]!.outcome).toBe("READY");
+  });
+
+  it("a rebuilt result too large for the row is dropped before the writer: the update is told of the earlier one, and the version holds none", async () => {
+    const line = (part: number, at: number) => `Part ${String(part + 1)}, step ${String(at + 1)}: ` + "walk the pier from end to end and note what you see. ".repeat(7);
+    const huge = JSON.stringify({ parts: Array.from({ length: 12 }, (_, part) => ({ heading: `Part ${String(part + 1)}`,
+      lines: Array.from({ length: 60 }, (_, at) => line(part, at).trim().slice(0, 400)) })), not_argued: [], still_argued: [], rests_on: ["A1"] });
+    const tree = resultTree({ build: () => huge });
+    expect(await advanceTree(tree.settings, MORE_DIG)).toBe("ANSWER_UPDATED");
+    expect(tree.logged.map((entry) => entry.event)).toContain("RESULT_REBUILD_TOO_LARGE");
+    expect(fieldsOf(callOf(tree, "ANSWER_UPDATE:ANSWER:1")!.request.packet).get(ANSWER_RESULT_FIELD)).toBe(debateResultText(earlierResult()));
+    expect("result" in tree.sealed[0]!.content).toBe(false);
+    expect(tree.recorded[0]!.outcome).toBe("READY");
+  });
+
   it("a version written before this change (no result member) is served as before, and one with a result serves the same answer", () => {
     const row = (seq: number): MainAnswerUpdateRead => ({ update_id: `00000000-0000-4000-8000-00000000000${String(seq)}`, answer_seq: seq,
       based_on_update_id: null, trigger_kind: "PATH_ADDED", trigger_id: MORE_DIG, trigger_run_id: MORE_DIG, paid_by_owner_ref: null, outcome: "READY",
@@ -313,6 +347,20 @@ describe("Task 8: the final report of a result debate", () => {
     // The story is told as today: no result in its material.
     const story = vendors.haiku.requests.find((request) => request.callSiteKey === "INVESTIGATION_REPORT:STORY:1")!;
     expect(fieldsOf(story.packet).has(ANSWER_RESULT_FIELD)).toBe(false);
+  });
+
+  // Task 8 review, fix 6: a report too large for its row is shortened, and the result it was written over is never what is cut.
+  it("fittedReportContent keeps the result whole while it shrinks the rest", () => {
+    const paths = Array.from({ length: 300 }, (_, at) => ({ line: `Path ${String(at)}`, summary: null, fate: "HELD_UP" as const, level: at % 5,
+      points: [{ text: "p".repeat(3000), trust: "SURE" as const, side: "for" as const, sources: [] }],
+      dig: { picks: ["what"], own_words: [], view: null, changed: ["c".repeat(500)] } }));
+    const content: InvestigationReportContent = { v: 1, answer: { segments: ["A."] }, story: null, sources: [], paths, shortened: false, result: earlierResult() };
+    const fitted = fittedReportContent(content);
+    expect(fitted.shortened).toBe(true);
+    expect(fitted.result).toEqual(earlierResult());
+    expect(Buffer.byteLength(JSON.stringify(fitted), "utf8")).toBeLessThanOrEqual(700 * 1024);
+    // Cut to the bone: the result still stands.
+    expect(fittedReportContent(content, 50 * 1024).result).toEqual(earlierResult());
   });
 
   it("the version keeps that result, and the page's copy of a public report never holds it", async () => {
