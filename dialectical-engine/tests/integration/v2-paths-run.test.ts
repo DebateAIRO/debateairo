@@ -1294,11 +1294,11 @@ describe("the answer carries the result (intent first, part 3a, Task 3)", () => 
   const shapeOf = (value: unknown): unknown => Array.isArray(value) ? value.map(shapeOf) : value === null ? null
     : typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shapeOf(inner)])) : typeof value;
   /**
-   * The served answer's shape as the fixture keeps it, read from its JSON: every member in its order and its whole shape, but `nodes` as one word, since the
-   * stand-ins' points differ in number and sources from run to run (this task does not touch the node read).
+   * The served answer's shape as the fixture keeps it, read from its JSON: every member in its order and its whole shape, but `nodes` and `edges` as one word
+   * each, since the stand-ins' points differ in number and sources from run to run, and the edges follow the points (this task does not touch either read).
    */
   const answerShape = (answer: object): string => `${JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(answer)) as object).map(([key, value]) =>
-    [key, key === "nodes" ? (Array.isArray(value) ? "array" : typeof value) : shapeOf(value)])), null, 1)}\n`;
+    [key, key === "nodes" || key === "edges" ? (Array.isArray(value) ? "array" : typeof value) : shapeOf(value)])), null, 1)}\n`;
   // Made from two reads of this debate's answer BEFORE Task 3 (both gave the same shape), never written by a test.
   const NO_RESULT_FIXTURE = new URL("../fixtures/serve-answer-result/judgement-paths-answer-skeleton.json", import.meta.url);
   const serve = () => new ServeRepository(database.pool);

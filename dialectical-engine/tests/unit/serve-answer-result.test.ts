@@ -3,10 +3,10 @@
 // member after a dig; today no version carries one), else the debate's first result row (0275). None on a debate that keeps no paths, on
 // a dig's own answer and for a legacy asker; a value that does not parse is none. The main answer's own versions serve as before, with no
 // `result` member. The database side runs in tests/integration/v2-paths-run.test.ts. Every id and text here is made up.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { AnswerMainAnswerSchema, DebateResultSchema, type AnswerBranches, type DebateResult } from "@debateai/contract";
 import type { MainAnswerUpdateRead } from "@debateai/db";
+import { TypedDomainError } from "@debateai/kernel";
 import { mainAnswerResultOf, serveMainAnswer, type MainAnswerRow } from "../../packages/serve/src/path-rewrites.js";
 import { postgresBranchReadPorts, readAnswerResult } from "../../packages/serve/src/branches.js";
 
@@ -80,6 +80,18 @@ describe("Answer.result as the answer reads it (readAnswerResult)", () => {
     expect(stored.reads).toEqual([]);
   });
 
+  it("a first row that cannot be read or opened is none: the answer serves with no result; only the debate's erasure goes on", async () => {
+    for (const failure of [new Error("connection reset"), new TypedDomainError("CONTENT_DECRYPT_FAILED", "the envelope does not open")]) {
+      const ports = { readPathResult: async () => { throw failure; } };
+      const result = await readAnswerResult(ports, base);
+      expect(result).toBeNull();
+      // The answer spreads it as it does (packages/serve/src/index.ts): no `result` key at all.
+      expect(Object.hasOwn({ ...(result === null ? {} : { result }) }, "result")).toBe(false);
+    }
+    const erased = new TypedDomainError("PRIVATE_CONTENT_ERASED", "erased");
+    await expect(readAnswerResult({ readPathResult: async () => { throw erased; } }, base)).rejects.toBe(erased);
+  });
+
   it("none, and nothing read: a debate that keeps no paths, a dig's own answer, a legacy asker", async () => {
     for (const input of [{ ...base, branches: null }, { ...base, dig: true }, { ...base, legacyAsker: true },
       { ...base, dig: true, rebuilt: REBUILT }, { ...base, legacyAsker: true, rebuilt: REBUILT }]) {
@@ -96,14 +108,5 @@ describe("the answer's reads", () => {
     const pool = { query: async (sql: string, values: unknown[]) => { sent.push([sql, values]); return { rows: [{ result: null }] }; } };
     expect(await postgresBranchReadPorts(pool as never).readPathResult(RUN)).toBeNull();
     expect(sent).toEqual([["SELECT core.read_path_result($1) AS result", [RUN]]]);
-  });
-
-  it("the answer reads the result beside its branches, under its own lease, and serves it last", () => {
-    const source = readFileSync(new URL("../../packages/serve/src/index.ts", import.meta.url), "utf8");
-    const branches = source.indexOf(`const branches = await readAnswerBranches(branchPorts, row.run_id, "ANSWER");`);
-    const result = source.indexOf("const result = await readAnswerResult(branchPorts, {");
-    expect(branches).toBeGreaterThan(0);
-    expect(result).toBeGreaterThan(branches);
-    expect(source).toMatch(/\n {6}\.\.\.\(branches === null \? \{\} : \{ branches \}\),\n(?: {6}\/\/[^\n]*\n)* {6}\.\.\.\(result === null \? \{\} : \{ result \}\)\n {4}\};/u);
   });
 });

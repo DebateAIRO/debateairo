@@ -90,12 +90,18 @@ export async function readAnswerBranches(ports: BranchReadPorts, runId: string, 
  * Intent first, part 3a (plan decision 2): `Answer.result`, read beside the branches under the answer's own lease. `rebuilt`: the newest
  * finished main-answer version's result (./path-rewrites.ts `mainAnswerResultOf`), which wins; else the debate's first result row (0275;
  * a value that does not parse reads as none, an erased debate reads none). None, and nothing read, on a debate that keeps no paths (every
- * R22 answer), on a dig's own answer and for a legacy asker.
+ * R22 answer), on a dig's own answer and for a legacy asker. A row that cannot be read or opened is none as well, as the story's line is
+ * (index.ts `#wouldChangeOf`): a broken result never costs the person the answer. Only the debate's erasure (the lease's
+ * PRIVATE_CONTENT_ERASED) goes on, as every other read of this answer does.
  */
 export async function readAnswerResult(ports: Pick<BranchReadPorts, "readPathResult">, input: Readonly<{ runId: string;
   branches: AnswerBranches | null; rebuilt: DebateResult | null; legacyAsker: boolean; dig: boolean }>): Promise<DebateResult | null> {
   if (input.branches === null || input.legacyAsker || input.dig) return null;
-  return input.rebuilt ?? await ports.readPathResult(input.runId);
+  if (input.rebuilt !== null) return input.rebuilt;
+  return ports.readPathResult(input.runId).catch((error: unknown) => {
+    if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") throw error;
+    return null;
+  });
 }
 
 /** A path debate's web paths are stored and served by path id: the path id is the position everywhere (`webPathsAtRoots`). */
