@@ -245,6 +245,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       "apps/runner/src/path-climb-sources.ts",
       "apps/runner/src/path-rewrite-composition.ts",
       "apps/runner/src/path-rewrite-sources.ts",
+      // Intent first, part 3a (0275's result): a page the result builds on is named by its address, its sealed web row opened under the
+      // debate's own key inside withRunContentLease (pageLinkReaderOf).
+      "apps/runner/src/paths-result.ts",
       // The public tree (0147): a dig's or a report's material opened, and a dig's paths and a report sealed, under the dig's or the carrier's key inside withRunContentLease.
       "apps/runner/src/public-contribution.ts",
       // A public dig's sources: its checked extracts, its pages and reader 1's notes opened under the dig's own key through
@@ -353,6 +356,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // job hands it (Task 54: the run's leased gateway) on the served lane, naming the run. It opens no lease and reads no
       // content of its own; its dossier is built by code from the paths' stored outcomes.
       "apps/runner/src/paths-main-answer.ts",
+      // Intent first, part 3a: a result debate's one build call goes through the gateway the paths' serve step hands it (the run's
+      // leased gateway, replaying its own subject's record), on the served lane, naming the run; the pages it builds on are opened above.
+      "apps/runner/src/paths-result.ts",
       // The public tree (0147): the AI check on a contribution goes through the gateway the settled dig's snapshot hands it, naming the dig's run.
       "apps/runner/src/public-contribution.ts",
       // L4-F9 repair: the keep-alive hands each runner call, unchanged, to the

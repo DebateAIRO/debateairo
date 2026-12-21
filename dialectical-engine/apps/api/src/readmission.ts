@@ -176,7 +176,8 @@ export async function planReadmission(input: Readonly<{
  * steering from the re-admitted ask, the critic cap of the new evaluation, and — ruling L-SHAPED-ONLY — the stored
  * question-language lock only when the new evaluation minted a shape receipt. The language is never decided again.
  * V4 start step, Task 39: the carry-on box (`carry_on_to_report`, Task 35's member) only when the waiting run asked and
- * the new evaluation minted receipt v2, as submit writes it (`startAskContractMember`).
+ * the new evaluation minted receipt v2, as submit writes it (`startAskContractMember`). Intent first, part 2: a dig's mark (`dig_run`)
+ * whenever the waiting run had it.
  */
 export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "READMIT" }>): Readonly<Record<string, unknown>> {
   const language = plan.stored.askContract.question_language;
@@ -188,7 +189,9 @@ export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "RE
     steering_annotations: plan.ask.steering_annotations,
     critic_unavailable_cap: plan.evaluation.criticUnavailableCap,
     ...(shaped && language !== undefined ? { question_language: language } : {}),
-    ...(carryOn ? { carry_on_to_report: true } : {})
+    ...(carryOn ? { carry_on_to_report: true } : {}),
+    // Intent first, part 2: a re-admitted dig stays marked a dig (start-paths-at-ask.ts `digAskContractMember`).
+    ...(plan.stored.askContract.dig_run === true ? { dig_run: true } : {})
   });
 }
 

@@ -20,6 +20,10 @@ import { createDigBrief, readDigBriefReply } from "../../apps/api/src/dig-brief.
 import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
+// Intent first, part 2: a result debate's wordings, one block at the end of the seal.
+import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debateai/judgement";
+import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
+import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
 import { briefLineHash, digBriefLineHashes, newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
@@ -76,7 +80,11 @@ describe("the sealed contract", () => {
     // debate's story v7 and, last, the report's graphics.
     const after = [...PATH_REWRITE_V4_SEALED_CONTRACTS, ...DIG_RESULT_REPORT_SEALED_CONTRACTS, DIG_BRIEF_PROMPT_CONTRACT,
       ...PATH_OUTCOME_V2_SEALED_CONTRACTS, ...PATH_REWRITE_V5_SEALED_CONTRACTS, ...PUBLIC_DIG_CHECK_SEALED_CONTRACTS, ...PATH_FINAL_V7_SEALED_CONTRACTS, ...REPORT_GRAPHIC_SEALED_CONTRACTS,
-      ...REPORT_STORY_V4_SEALED_CONTRACTS, ...RESULT_SEALED_CONTRACTS];
+      ...REPORT_STORY_V4_SEALED_CONTRACTS,
+      // Intent first, part 2, last: a result debate's wordings, one block.
+      ...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS, ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
+      // Intent first, part 3a, after it: the result's fourteen, last.
+      ...RESULT_SEALED_CONTRACTS];
     expect(sealed.at(-after.length - 1)).toBe(DIG_BRIEF_V1_PROMPT_CONTRACT);
     expect(sealed.slice(-after.length)).toEqual(after);
     expect(sealed.filter((contract) => contract.contractId === DIG_BRIEF_CONTRACT_ID)).toHaveLength(1);

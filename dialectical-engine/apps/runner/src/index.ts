@@ -212,8 +212,8 @@ import {
   verdictDerivationOfJudges
 } from "@debateai/serve";
 import {
-  EXPANSION_DEPTH_MAX, EXPANSION_DEPTH_MIN, START_STEP_LIMITS, debateShapeSettingsOf, purposeLinesUnsaid, questionWithPurposeLines, readingLevelOf,
-  type PathId, type PathGapRound, type PurposeLines
+  EXPANSION_DEPTH_MAX, EXPANSION_DEPTH_MIN, START_STEP_LIMITS, debateShapeSettingsOf, purposeLinesUnsaid,
+  questionWithPurposeLines, readingLevelOf, type PathId, type PathGapRound, type PurposeLines
 } from "@debateai/contract";
 // V4 start step, Task 54: each path's answer so far, the main answer's trust word and label, and the points' trust words.
 import {
@@ -226,6 +226,9 @@ import {
   runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
+// Intent first, part 3a: a result debate's result, built once from what the paths settled and stored once.
+import { PATHS_RESULT_SUBJECT, pageLinkReaderOf, runPathsResult } from "./paths-result.js";
+import { purposeLinesHarm, resultBriefOf, type DebateResult } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
 // (Named for the paths here: the debate's own body never names the dig's rewrite, tests/unit/dig-no-story.test.ts.)
@@ -351,6 +354,8 @@ import {
   type PathsRunPath
 } from "./path-plan.js";
 import { purposeLinesOf } from "./path-rewrite-sources.js";
+// Intent first, part 2: which arguing leg of a result debate takes the result wording.
+import { resultDebateOf, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
@@ -370,7 +375,7 @@ import {
   pathClimbCallSiteRole, pathRewriteCallSiteRole
 } from "./path-rewrite-scope.js";
 // V4 start step, Task 49: PATH_OUTCOME_CALL_SITE_PREFIX, each path's answer so far, booked on the debate's attempts and never walled.
-import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX, investigationReportCallSiteRole, pathOutcomeCallSiteKey } from "@debateai/story";
+import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX, RESULT_CALL_SITE_PREFIX, investigationReportCallSiteRole, pathOutcomeCallSiteKey } from "@debateai/story";
 // Side-by-side spec §13 (S6): the per-version settings types (type-only: run-settings.ts imports this module) and the one
 // debate-member mapping, from its own module so this one never loads the loader.
 import type { RunFinalWriterTerms, RunnerSettingsResolution, RunSettingsVersions } from "./run-settings.js";
@@ -8473,6 +8478,14 @@ export class WalkingSkeletonRunner {
      */
     let pathsQuestionLine = run.questionLine;
     let pathsPurposeLines: PurposeLines | null = null;
+    /**
+     * Intent first, part 2: a result debate, one whose person asked to be given a thing (a stored answer marked `result`). Read once per
+     * run from its stored step-2 lines, so a copy that resumes reads the same value; it picks the result wording of the list writers, the
+     * paths' web step, each path's opening and round-1 points, and each path's answer so far (`resultDebateOf`). A dig keeps false
+     * whatever its lines say (they may be its first debate's copy, `result` mark included; a dig that names no pick is RUN_BUILT like a
+     * first debate, so its run's stored ask marks it, `dig_run`), and so does every run without paths: today's wording, byte for byte.
+     */
+    let resultDebate = false;
     let pathsSetStored: StoredStartPathSet | null = null;
     /** V4 start step, Task 54: the gap round kept (paid plans), read for the story's "also raised"; null without one. */
     let pathsGapRound: PathGapRound | null = null;
@@ -8486,6 +8499,8 @@ export class WalkingSkeletonRunner {
       };
       const terminalCodes: readonly string[] = [PATHS_RUN_CODES.noSet, PATHS_RUN_CODES.menuInvalid];
       pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);
+      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource, askContract: (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,
+        lines: pathsPurposeLines });
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */
@@ -8534,7 +8549,9 @@ export class WalkingSkeletonRunner {
                 seats: runBuiltListSeats(mapSeats, pathsShape.runListWriters),
                 haiku: haikuMember === undefined ? null : Object.freeze({ aiRef: haikuMember.providerRef, maker: haikuMember.maker }), caller: startCaller,
                 // Review of Task 88: a stop met by the start steps (the month wall's pause, a lost claim) leaves here, sealing nothing.
-                abandoned: startCaller.abandoned });
+                abandoned: startCaller.abandoned,
+                // Intent first, part 2: a result debate's list writers suggest what must be settled (start.list.result.v1).
+                result: resultDebate });
               const startStop = startCaller.spendStop();
               if (startStop !== null) mapSpendStop ??= startStop;
               const ask = await this.#runs.readStoredAsk(run.runId);
@@ -8580,7 +8597,9 @@ export class WalkingSkeletonRunner {
           origin: webPlan.origin,
           cap: webPlan.cap,
           paths: plannerPaths.map((path) => Object.freeze({ pathNo: path.pathNo, pathRef: path.pathId, chosen: pathChosenText(path) })),
-          alreadyInvestigated: "", reuse: null, purposeLines: lines
+          alreadyInvestigated: "", reuse: null, purposeLines: lines,
+          // Intent first, part 2: a result debate's planner and page readers (asked only for a START path step, web-step.ts).
+          result: resultDebate
         }),
         members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,
           providerRef: maker.providerRef, maker: maker.maker, model: callSubjects?.subjectOf(maker.providerRef).model ?? maker.providerRef })),
@@ -8852,7 +8871,9 @@ export class WalkingSkeletonRunner {
       // pack (Task 48's shares); no pack, the leg alone.
       const path = pathsRunPaths?.[rootIndex];
       if (path !== undefined) {
-        return legWithWebSources({ kind: "path-root", ...pathRootLegMaterial(path), readingLevel }, webPacks, { own: path.pathId });
+        // Intent first, part 2: a result debate's opening settles the path's question for what the person wants (wording C).
+        return legWithWebSources({ kind: "path-root", ...pathRootLegMaterial(path), readingLevel, ...(resultDebate ? { result: true as const } : {}) },
+          webPacks, { own: path.pathId });
       }
       const position = shapePositions?.[rootIndex];
       if (position === undefined || position.statement === null || position.mapPoints === null) {
@@ -10769,15 +10790,16 @@ export class WalkingSkeletonRunner {
         // Task 13 fix round 1 (spec §3.3 step 3): the maker this leg answers never writes it — not the seat's backup,
         // not a call moved to a cheaper maker.
         const makerBar = shapeLeg === null ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);
+        // Intent first, part 2 (plan decision 2): a result debate's round-1 point of a path takes wording D or E; every other leg, today's.
+        const resultMark = resultLegMark(resultDebate, pathsRunPaths !== null, shapeLeg?.kind);
         const call = {
           authorIndex: shapeLeg === null ? leg.authorIndex : seat.seatIndex,
           seat,
           // DL4-F4: the parent's statement is material, in its own fenced field; a shape point's chosen point too.
           // W4-1: a defender or critic reads the pack of the path its chain is under; none, today's leg to the byte.
-          leg: legWithWebSources(shapeLeg?.consideration != null
-            ? { kind: leg.polarity === "support" ? "support" as const : "attack" as const, positionUnderDebate: parentStatement,
-              consideration: shapeLeg.consideration }
-            : { kind: leg.polarity === "support" ? "support" as const : "attack" as const, positionUnderDebate: parentStatement },
+          leg: legWithWebSources({ kind: leg.polarity === "support" ? "support" as const : "attack" as const, positionUnderDebate: parentStatement,
+            ...(shapeLeg?.consideration != null ? { consideration: shapeLeg.consideration } : {}),
+            ...(resultMark === undefined ? {} : { result: resultMark }) },
           webPacks, { own: webPathOfRoot(leg.rootIndex) }),
           callSiteKey: shapeLeg?.callSiteKey ?? `JUDGE:${role}:root${leg.rootIndex}:r${leg.round}:p${leg.parentIndex}`,
           ...(makerBar === undefined ? {} : { makerBar }),
@@ -11326,11 +11348,16 @@ export class WalkingSkeletonRunner {
      * record: every call an earlier copy got answered is replayed, so nothing is bought twice. A FAILED a path earns on its own,
      * while the arguing is sound, is stored as before.
      */
-    const pathsOutcomeStore: PathOutcomesJob["store"] = Object.freeze({
+    const pathsOutcomeStore: PathOutcomesJob["store"] & Pick<PathResultsStore, "readPathResult" | "recordPathResult"> = Object.freeze({
       readPathOutcomes: (runId: string) => settings.pathResults!.readPathOutcomes(runId),
       recordPathOutcome: (input: Parameters<PathOutcomesJob["store"]["recordPathOutcome"]>[0]) => arguingHasFailed()
         ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path's answer so far is stored"))
-        : settings.pathResults!.recordPathOutcome(input)
+        : settings.pathResults!.recordPathOutcome(input),
+      // Intent first, part 3a: the debate's result, by the same rule: a copy whose arguing failed stores none.
+      readPathResult: (runId: string) => settings.pathResults!.readPathResult(runId),
+      recordPathResult: (input: Parameters<PathResultsStore["recordPathResult"]>[0]) => arguingHasFailed()
+        ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no result is stored"))
+        : settings.pathResults!.recordPathResult(input)
     });
     /** Each path's investigations (its rows and the facts they settled), for the debate's record after the serve decision. */
     const pathInvestigations = new Map<PathId, Awaited<ReturnType<typeof investigatePointsIn>>>();
@@ -11406,7 +11433,9 @@ export class WalkingSkeletonRunner {
       language: Object.freeze({ name: run.argumentLanguageName, tag: shapeLanguage === null ? "und" : run.argumentLanguageTag }),
       seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store, checkerBackups: pathsCheckerBackups,
       // R22 decision 28, as the closing's: the Haiku target's free count near the line (`pathsTokenCount`); none: the byte guard alone.
-      tokenCount: pathsTokenCount, log: pathsLog
+      tokenCount: pathsTokenCount, log: pathsLog,
+      // Intent first, part 2: a result debate's answer so far also says what the path settles (path.outcome.result.v1 and its check).
+      result: resultDebate
     });
     /** A path's saved nodes: its root, then each saved leg of its chains (scrutiny legs too), in plan order. */
     const pathNodesOf = (rootIndex: number): readonly AuthoredDebateNode[] => {
@@ -12951,6 +12980,37 @@ export class WalkingSkeletonRunner {
             ownWords: path.ownWords, outcome: outcomes.get(path.pathId) ?? null, points: jobPath?.points ?? [], sources: jobPath?.sources ?? [] });
         });
         let main: Awaited<ReturnType<typeof runPathsMainAnswer>> | null = null;
+        /**
+         * Intent first, part 3a: a result debate's result. The one a copy already stored is read back and never built again; else it is
+         * built here (`runPathsResult`, its own subject, so an earlier copy's answered build comes back from the record), before the
+         * main answer, and kept in `pathsResult`; it is stored once, at the end of the result's work below (`pathsResultBuilt`).
+         */
+        let pathsResult: DebateResult | null = null;
+        let pathsResultBuilt: DebateResult | null = null;
+        const resultBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
+        if (pathsFinalSeats !== null && resultBrief !== null) {
+          try {
+            pathsResult = await pathsStops.store.readPathResult(run.runId);
+            if (pathsResult === null) {
+              const resultBook = await readReplayBook(this.pool, run.runId, PATHS_RESULT_SUBJECT);
+              const resultGateway: ProviderGateway = resultBook.pending === 0 && (resultBook.redoCredits ?? 0) === 0 ? pathsGateway
+                : replayingGateway(resultBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+              const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+              const built = await runPathsResult({ runId: run.runId, question: pathsQuestion, paths,
+                answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords, brief: resultBrief,
+                harm: purposeLinesHarm(pathsPurposeLines), packs: webPacks, pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
+                seats: pathsFinalSeats, gateway: resultGateway, tokenCount: pathsTokenCount, log: pathsLog, endsCopy });
+              pathsStops.throwIfStopped();
+              pathsResult = built?.result ?? null;
+              pathsResultBuilt = pathsResult;
+            }
+          } catch (error) {
+            if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
+            pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
+            pathsResult = null;
+            pathsResultBuilt = null;
+          }
+        }
         if (pathsFinalSeats !== null) {
           try {
             // A resumed copy: what an earlier copy's main-answer calls got answered (their own subject, counted across copies) comes
@@ -12982,6 +13042,17 @@ export class WalkingSkeletonRunner {
             // Task 50: bad input throws rather than ending FAILED; a stop that ends the run still ends it.
             if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
             pathsLog("PATHS_MAIN_ANSWER_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
+          }
+        }
+        // Intent first, part 3a: the end of the result's work. A result this copy built is stored once, through the paths' store (refused
+        // after a stop this copy kept, and when its arguing failed); the first stored stays.
+        if (pathsResultBuilt !== null) {
+          try {
+            const recorded = await pathsStops.store.recordPathResult({ runId: run.runId, result: pathsResultBuilt });
+            if (recorded !== "RECORDED") pathsLog("PATHS_RESULT_NOT_RECORDED", { runId: run.runId, outcome: recorded });
+          } catch (error) {
+            if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
+            pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
           }
         }
         const written = main?.written.outcome ?? null;
@@ -15737,7 +15808,10 @@ export function providerCallCostEnvelopePhase(
   // V4 start step, Task 49 (decided 3 Nov): a path's answer so far is the writer and the checker on the served lane, but it draws on
   // the debate's attempts (the receipt counts it among the author sites), so the answer's reserve stays whole for the main answer.
   // LG-A: a structure-repair call is its original's. A request without a key keeps today's answer.
-  if (structureRepairOriginalKey(request.callSiteKey ?? "").startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "BODY";
+  // Intent first, part 3a (plan decision 3): the result's build, testers and repairs draw on the debate's attempts as a path's answer so far
+  // does: the answer's reserve stays whole for the main answer.
+  const originalKey = structureRepairOriginalKey(request.callSiteKey ?? "");
+  if (originalKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) || originalKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "BODY";
   return (request.role === "SYNTHESIZER" || request.role === "EVALUATOR") && request.lane === "served"
     ? "SERVE"
     : "BODY";
@@ -15775,7 +15849,9 @@ export function providerCallSharedWall(
   // V4 start step, Task 49 (decided 3 Nov): a path's answer so far is answer writing, never the debate's arguing, so neither the
   // shared wall nor the person's month ever refuses it mid-debate, while its phase stays BODY (the owner's rule that the budget never
   // hard-stops a debate), as the dig rewrite's never-walled seam is.
-  if (structureRepairOriginalKey(request.callSiteKey).startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "EXEMPT";
+  // Intent first, part 3a: the result's calls are answer writing too, never walled.
+  const originalKey = structureRepairOriginalKey(request.callSiteKey);
+  if (originalKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) || originalKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "EXEMPT";
   if (request.lane !== "served" || providerCallCostEnvelopePhase(request) !== "BODY") return "EXEMPT";
   // Paid plans S1a: an assigned run's first call carries its seat marker. LG-A: a structure-repair call is its original's.
   return seatBaseCallSiteKey(structureRepairOriginalKey(request.callSiteKey)) === FIRST_POSITION_CALL_SITE_KEY ? "EXEMPT" : "APPLY";

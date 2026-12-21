@@ -128,6 +128,10 @@ function thinkingStepOfKey(callSiteKey: string, lane: string | undefined): Previ
   // is written and checked like a dig's rewrite, so it runs at the rewrite's two steps, the writer's and the checker's.
   const outcomeSite = /^PATH_OUTCOME:(WRITER|CHECKER):[1-8]:[1-2]$/u.exec(request.callSiteKey);
   if (outcomeSite !== null) return outcomeSite[1] === "WRITER" ? "path_rewrite_writer" : "path_rewrite_checker";
+  // Intent first, part 3a (packages/story RESULT_CALL_SITE_PREFIX, on the served lane): the result's build and repairs are answer writing,
+  // its testers check, so they run at the answer's two steps.
+  const resultSite = /^RESULT:(?:(BUILD)|(TEST):[1-3]|(REPAIR):[1-2])$/u.exec(request.callSiteKey);
+  if (resultSite !== null) return resultSite[2] === "TEST" ? "answer_checker" : "answer_writer";
   // Debate shape (merge of dev into Phase 2, 2026-10-13): the map's calls (MAP:angles, MAP:list:N, MAP:merge, MAP:gap:N,
   // MAP:choose; packages/map) build the debate's opening, so they run at the owner's `opening` level, the closest step.
   if (/^MAP:/u.test(request.callSiteKey)) return "opening";

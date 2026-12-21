@@ -43,6 +43,9 @@ import { stubJudgement } from "../support/preview-gate-stubs.js";
 // Task 54d: the path story's charts and tables, through the runner.
 import { STORY_CHARTS_CALL_SITE_KEY } from "@debateai/story";
 import { laterStepContent } from "../support/gate-later-steps.js";
+// Intent first, part 3a, Task 2: the result a debate hands over, built once from what the paths settled and stored once.
+import { TypedDomainError } from "@debateai/kernel";
+import type { ProviderCallRequest } from "@debateai/providers";
 
 let database: TestDatabase;
 let owner: StoryEncryptedOwner | undefined;
@@ -1180,3 +1183,96 @@ describe("each path's answer so far as soon as its own checks end, then the main
         { text: FIGURES.get(title)!.riders, node_ref: roots[at] }] })) }]);
   }, 900_000);
 });
+
+/*
+ * Intent first, part 3a, Task 2 (plan decisions 1 and 3): THE RESULT IS BUILT AND STORED ONCE. A debate whose person asked for a usable
+ * thing (an answer with `result`, a brief) ends with one sealed core.path_result row, built by one RESULT:BUILD call in the paths' serve
+ * step before the main answer; a copy of the same run that claims it again reads the build back from the record and never buys it
+ * twice; a judgement debate has no row and makes no RESULT: call; a copy whose arguing failed makes none and stores none.
+ */
+describe("the result a debate hands over (intent first, part 3a, Task 2)", () => {
+  const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+    result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+  const resultRows = (runId: string) => q(database.pool, `SELECT run_id FROM core.path_result WHERE run_id=$1`, runId);
+  const resultCalls = (runId: string) => q(database.pool, `SELECT call_site_key, outcome FROM ledger.ledger_entry WHERE run_id=$1
+    AND action_kind='MODEL_CALL' AND call_site_key LIKE 'RESULT:%' ORDER BY sequence`, runId);
+  const resultRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("RESULT_"));
+
+  it("a result debate ends with one sealed result row, built by one RESULT:BUILD call before the main answer", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-built", owner: own(), purposeLines: RESULT_LINES };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(resultRequests(gates.requests).map((request) => [request.kind, request.answer])).toEqual([["RESULT_BUILD", "OK"]]);
+    expect(await resultCalls(debate.runId)).toEqual([{ call_site_key: "RESULT:BUILD", outcome: "OK" }]);
+    const built = gates.requests.findIndex((request) => request.kind === "RESULT_BUILD");
+    expect(built).toBeLessThan(gates.requests.findIndex((request) => request.kind === "REPORT_ANSWER"));
+    expect(await resultRows(debate.runId)).toHaveLength(1);
+    // The row opens under the run's own key to the result the build wrote (the stand-in's one line), no page given.
+    const stored = await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId);
+    expect(stored).toMatchObject({ still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], harm: false });
+    expect(stored!.parts).toHaveLength(1);
+    expect(stored!.parts[0]!.lines).toHaveLength(1);
+  }, 900_000);
+
+  it("a second copy of the same run, after the first was lost past its build: the build is read back, never bought again, and stored once", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-second-copy", owner: own(), purposeLines: RESULT_LINES };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    // The first copy is lost at its first call after the main answer's writer was asked (after the build answered, before its row).
+    const abort = new AbortController();
+    const lost = await composedPathsRunner(harness, debate, { ...options, before: (request) => {
+      if (!abort.signal.aborted && request.kind === "REPORT_ANSWER") abort.abort();
+      return null;
+    } });
+    const ended = await lost.composed.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal })
+      .then((result) => result, (error: unknown) => error);
+    expect(ended, "the copy was lost").toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+    for (const until = Date.now() + 30_000; !lost.gates.arrivals.every((arrival) => arrival.answeredAt !== null);) {
+      if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    expect(resultRequests(lost.gates.requests).map((request) => request.kind)).toEqual(["RESULT_BUILD"]);
+    expect(await resultRows(debate.runId)).toEqual([]);
+    await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`,
+      [debate.workItemId]);
+    // The next copy finishes: it sends no build, and the one charge stays the first copy's.
+    const next = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(next.composed, debate, next.gates)).kind).toBe("COMPLETED");
+    expect(resultRequests(next.gates.requests)).toEqual([]);
+    expect(await resultCalls(debate.runId)).toEqual([{ call_site_key: "RESULT:BUILD", outcome: "OK" }]);
+    expect(await resultRows(debate.runId)).toHaveLength(1);
+    expect(await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId)).not.toBeNull();
+  }, 900_000);
+
+  it("a judgement debate (no answer asks for a result) has no result row and makes no RESULT: call", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-judgement", owner: own(),
+      purposeLines: { answers: [{ question: "What matters most?", answer: "Keeping bills low" }] } as PurposeLines };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(resultRequests(gates.requests)).toEqual([]);
+    expect(await resultCalls(debate.runId)).toEqual([]);
+    expect(await resultRows(debate.runId)).toEqual([]);
+  }, 900_000);
+
+  it("a copy whose arguing ended in a failure makes no RESULT: call and stores no result", async () => {
+    const options: PathsDebateOptions = { label: "paths-result-arguing-failed", owner: own(), purposeLines: RESULT_LINES,
+      // A failure that ends a debate, met by every reply of the arguing before the call reaches the vendor.
+      reword: (request: ProviderCallRequest) => {
+        if (/^JUDGE:(defender|critic|cross-root):/u.test(request.callSiteKey)) {
+          throw new TypedDomainError("DATABASE_POOL_FAILED", "test-layer: the arguing fails here");
+        }
+        return request;
+      } };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const { gates, composed } = await composedPathsRunner(harness, debate, options);
+    const ended = await composed.runner.executeWorkItem(debate.workItemId)
+      .then((result) => result.kind, (error: unknown) => String((error as { code?: unknown }).code));
+    expect(ended).toBe("DATABASE_POOL_FAILED");
+    expect(resultRequests(gates.requests)).toEqual([]);
+    expect(await resultCalls(debate.runId)).toEqual([]);
+    expect(await resultRows(debate.runId)).toEqual([]);
+  }, 900_000);
+});
+
