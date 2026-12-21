@@ -69,8 +69,22 @@ describe("the result's three calls", () => {
       "One item to a line; an item with an amount is written `name: amount`. The items the instruction names under \"Not argued in this "
         + "debate\" go in not_argued and those under \"Still argued\" in still_argued, never in a part."
     ].join("\n"));
-    expect(RESULT_REPAIR_FORM).toBe(RESULT_BUILD_FORM.replace("  \"rests_on\": [a ref given in the material, ...]\n",
-      "  \"rests_on\": [a ref given in the material, ...],\n  \"testing_changed\": non-empty string\n"));
+    // Integration step 1, fix B: the repair's form names only what its instruction (K) names: "Still argued", never "Not argued in this
+    // debate", which K does not name. The sentence is the build's with that clause taken out, no new word.
+    expect(RESULT_REPAIR_FORM).toBe([
+      "Return only one JSON object with exactly this schema and no additional keys:",
+      "{",
+      "  \"parts\": [{ \"heading\": string | null, \"lines\": [string, ...] }, ...],",
+      "  \"not_argued\": [string, ...],",
+      "  \"still_argued\": [string, ...],",
+      "  \"rests_on\": [a ref given in the material, ...],",
+      "  \"testing_changed\": non-empty string",
+      "}",
+      "One item to a line; an item with an amount is written `name: amount`. The items the instruction names under \"Still argued\" go in "
+        + "still_argued, never in a part."
+    ].join("\n"));
+    expect(K).not.toContain("Not argued in this debate");
+    expect(K).toContain("\"Still argued\"");
     expect(RESULT_TEST_FORM).toBe([
       "Return only one JSON object with exactly this schema and no additional keys:",
       "{",

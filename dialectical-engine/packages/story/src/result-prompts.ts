@@ -57,8 +57,15 @@ export const RESULT_ANSWER_CHECK_PARAGRAPH = "When the material holds a result, 
 /* ----------------------------------------------------------------- the forms (code's) */
 
 const STRICT = "Return only one JSON object with exactly this schema and no additional keys:";
-const RESULT_FORM_LINES = "One item to a line; an item with an amount is written `name: amount`. The items the instruction names under "
+const RESULT_FORM_ITEM_LINE = "One item to a line; an item with an amount is written `name: amount`.";
+const RESULT_FORM_LINES = `${RESULT_FORM_ITEM_LINE} The items the instruction names under `
   + "\"Not argued in this debate\" go in not_argued and those under \"Still argued\" in still_argued, never in a part.";
+/**
+ * The repair's last line: the build's with the "Not argued in this debate" clause taken out, no new word, since the repair's instruction
+ * (wording K) names only "Still argued" (integration step 1, fix B).
+ */
+const RESULT_REPAIR_FORM_LINES = `${RESULT_FORM_ITEM_LINE} The items the instruction names under "Still argued" go in still_argued, `
+  + "never in a part.";
 const resultForm = (repair: boolean): string => [
   STRICT,
   "{",
@@ -68,7 +75,7 @@ const resultForm = (repair: boolean): string => [
   `  "rests_on": [a ref given in the material, ...]${repair ? "," : ""}`,
   ...(repair ? ["  \"testing_changed\": non-empty string"] : []),
   "}",
-  RESULT_FORM_LINES
+  repair ? RESULT_REPAIR_FORM_LINES : RESULT_FORM_LINES
 ].join("\n");
 /** The build's form: the result's parts and its two lists, and the refs it rests on. */
 export const RESULT_BUILD_FORM = resultForm(false);
