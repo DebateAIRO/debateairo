@@ -9927,7 +9927,7 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   async readRunAnswer(runId: string, _session: Session, ownership: RunOwnershipAccess): Promise<Answer | null> {
-    const answer = await withMainAnswerCompanies(this.pool, runId, await this.#serve.readRunAnswerProjection(runId, ownership));
+    const answer = await withMainAnswerCompanies(this.pool, runId, ownership, await this.#serve.readRunAnswerProjection(runId, ownership));
     // V4 start step, Task 58 (item wait-f16): the part a ticked carry-on debate is running once its answer is served (the digs, then the
     // report), so the line under the question stays on the map until the report is ready. Never on an R22 answer (no branches).
     if (answer === null || answer.branches?.carry_on_to_report !== true) return answer;

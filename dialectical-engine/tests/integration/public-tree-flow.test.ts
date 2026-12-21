@@ -403,7 +403,7 @@ async function ownersMap(who: StoryEncryptedOwner, root: string, companies = fal
   // With `companies`, as the API's own answer read gives it: each main-answer version a one-company dig wrote says so.
   return AnswerSchema.parse(await inAccountRequest(token, async () => {
     const answer = await new ServeRepository(runtime).readAnswerProjection(answerId, { ownerRef: who.ownerRef, legacyAskerId: null });
-    return companies ? withMainAnswerCompanies(runtime, root, answer) : answer;
+    return companies ? withMainAnswerCompanies(runtime, root, { ownerRef: who.ownerRef, legacyAskerId: null }, answer) : answer;
   }));
 }
 /** A dig's own calls as the page should show them: its total and its calls by kind, its paths' and its own together. */

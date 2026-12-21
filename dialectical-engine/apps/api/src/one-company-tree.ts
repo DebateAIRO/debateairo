@@ -60,11 +60,16 @@ export async function readOneCompanyShown(pool: Pick<Pool, "query">, runId: stri
   return oneCompanyShownOf({ ownMember: true, isDig, digs });
 }
 
-/** Each main-answer version of a run (by its number) with its trigger run and whether that run's own receipt says one company. */
+/**
+ * Each main-answer version of a run (by its number) with its trigger run and whether that run's own receipt says one company, read
+ * only for a trigger run the reader owns ($2, $3: `core.run_is_owned_by`), the same answer inside a request and outside one; another
+ * account's run gives no yes.
+ */
 const MAIN_ANSWER_COMPANIES_SQL = `SELECT (version->>'answer_seq')::int AS answer_seq, lower(version->>'trigger_run_id') AS trigger_run_id,
     COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS one_company
   FROM jsonb_array_elements(COALESCE(identity.read_main_answer_updates_of_run($1), '[]'::jsonb)) AS version
-  LEFT JOIN core.run AS run ON run.run_id = (version->>'trigger_run_id')::uuid`;
+  LEFT JOIN core.run AS run ON run.run_id = (version->>'trigger_run_id')::uuid
+    AND COALESCE(core.run_is_owned_by(run.run_id, $2::uuid, $3), false)`;
 
 /**
  * The owner's answer with each version of its main answer a dig of one company wrote saying so (`one_company`): the runner wrote and
@@ -73,10 +78,12 @@ const MAIN_ANSWER_COMPANIES_SQL = `SELECT (version->>'answer_seq')::int AS answe
  * the cautious way: each then reads as written by one company, with its note, rather than claiming a check by several companies it may
  * not have had. Read after the caller's own check that the run is the reader's.
  */
-export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: string, answer: Answer | null): Promise<Answer | null> {
+export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: string,
+  ownership: Readonly<{ ownerRef: string | null; legacyAskerId: string | null }>, answer: Answer | null): Promise<Answer | null> {
   const main = answer?.main_answer;
   if (answer === null || main === undefined || main.history.length === 0) return answer;
-  const rows = await pool.query<{ answer_seq: number; trigger_run_id: string; one_company: boolean }>(MAIN_ANSWER_COMPANIES_SQL, [runId])
+  const rows = await pool.query<{ answer_seq: number; trigger_run_id: string; one_company: boolean }>(MAIN_ANSWER_COMPANIES_SQL,
+    [runId, ownership.ownerRef, ownership.legacyAskerId])
     .then((read) => read.rows, () => null);
   const triggers = new Map(rows === null ? main.history.map((version) => [version.version, "unread"] as const)
     : rows.map((row) => [row.answer_seq, row.trigger_run_id] as const));

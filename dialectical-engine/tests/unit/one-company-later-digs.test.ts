@@ -96,16 +96,19 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
     expect(mainAnswerWithCompanies(main, triggers, new Set())).toBe(main);
   });
 
+  const OWNER = { ownerRef: "a0000000-0000-4000-8000-000000000001", legacyAskerId: null };
   it("the API's read: one query, none for an answer with no version; a read that fails marks every version, the cautious way", async () => {
     const answer = { run_ref: "run-1", main_answer: main } as unknown as Answer;
     const asked: unknown[] = [];
     const rows = [{ answer_seq: 1, trigger_run_id: "dig-several", one_company: false }, { answer_seq: 2, trigger_run_id: "dig-one", one_company: true }];
-    const read = await withMainAnswerCompanies({ query: async (...args: unknown[]) => { asked.push(args); return { rows }; } } as never, "run-1", answer);
+    const read = await withMainAnswerCompanies({ query: async (...args: unknown[]) => { asked.push(args); return { rows }; } } as never, "run-1", OWNER, answer);
     expect(asked).toHaveLength(1);
+    // Keyed to the reader: only a trigger run the reader owns gives its yes.
+    expect(asked[0]).toEqual([expect.stringContaining("core.run_is_owned_by(run.run_id, $2::uuid, $3)"), ["run-1", OWNER.ownerRef, null]]);
     expect(read?.main_answer?.history.map((each) => each.one_company)).toEqual([undefined, true]);
     const none = { run_ref: "run-1" } as unknown as Answer;
-    expect(await withMainAnswerCompanies({ query: async () => { throw new Error("asked"); } } as never, "run-1", none)).toBe(none);
-    const failed = await withMainAnswerCompanies({ query: async () => { throw new Error("down"); } } as never, "run-1", answer);
+    expect(await withMainAnswerCompanies({ query: async () => { throw new Error("asked"); } } as never, "run-1", OWNER, none)).toBe(none);
+    const failed = await withMainAnswerCompanies({ query: async () => { throw new Error("down"); } } as never, "run-1", OWNER, answer);
     expect(failed?.main_answer?.history.map((each) => each.one_company)).toEqual([true, true]);
     expect(failed?.main_answer?.current).toMatchObject({ one_company: true });
   });
@@ -113,6 +116,6 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
   it("the owner's answer read goes through it (the real database case is in public-tree-flow, through the same function)", async () => {
     const { readFile } = await import("node:fs/promises");
     const api = await readFile(new URL("../../apps/api/src/index.ts", import.meta.url), "utf8");
-    expect(api.match(/const answer = await withMainAnswerCompanies\(this\.pool, runId, await this\.#serve\.readRunAnswerProjection\(runId, ownership\)\);/gu)).toHaveLength(1);
+    expect(api.match(/const answer = await withMainAnswerCompanies\(this\.pool, runId, ownership, await this\.#serve\.readRunAnswerProjection\(runId, ownership\)\);/gu)).toHaveLength(1);
   });
 });
