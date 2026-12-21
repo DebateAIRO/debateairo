@@ -99,6 +99,49 @@ describe("resultLeadOf: the amount a plain line starts with (Task 1 fix)", () =>
   });
 });
 
+/** Final review C-I2, completion round: the Hebrew amounts whose leading number is not plain digits. [amount, its number, the rest] */
+const RTL_NUMBERS: ReadonlyArray<readonly [string, string, string]> = [
+  ["20-25 דקות", "20-25", " דקות"], ["20–25 דקות", "20–25", " דקות"], ["1½ כוס", "1½", " כוס"], ["1/2 כוס", "1/2", " כוס"],
+  ["½ כוס", "½", " כוס"], ["9:30 בבוקר", "9:30", " בבוקר"], [".5 קג", ".5", " קג"], ["1,5 ק״ג", "1,5", " ק״ג"], ["~200 גרם", "~200", " גרם"]
+];
+
+describe("resultLeadOf in a right-to-left block: the leading number may be a range, a time, a fraction or a decimal (final review C-I2)", () => {
+  it.each(RTL_NUMBERS)("%s: only %s is the left-to-right piece", (amount, number, rest) => {
+    expect(resultLeadOf(amount, true)).toEqual({ amount: number, rest });
+  });
+
+  it("the other signs before a number, ×, a multiplier and an attached % or ° are the number's too; a Latin unit joins it as before", () => {
+    expect(resultLeadOf("<5 דקות", true)).toEqual({ amount: "<5", rest: " דקות" });
+    expect(resultLeadOf("±2 מעלות", true)).toEqual({ amount: "±2", rest: " מעלות" });
+    expect(resultLeadOf("2×3 מטר", true)).toEqual({ amount: "2×3", rest: " מטר" });
+    expect(resultLeadOf("2x3 מטר", true)).toEqual({ amount: "2x3", rest: " מטר" });
+    expect(resultLeadOf("15% שומן", true)).toEqual({ amount: "15%", rest: " שומן" });
+    expect(resultLeadOf("180° בתנור", true)).toEqual({ amount: "180°", rest: " בתנור" });
+    expect(resultLeadOf("500 g קמח", true)).toEqual({ amount: "500 g", rest: " קמח" });
+    expect(resultLeadOf("1/2 cup", true)).toEqual({ amount: "1/2 cup", rest: "" });
+    expect(resultLeadOf("קמח 500 g", true)).toBeNull();
+    expect(resultLeadOf("20- דקות", true)).toBeNull();
+  });
+
+  it("any other block keeps the narrower rule, so its markup is as it was", () => {
+    expect(resultLeadOf("20-25 דקות")).toBeNull();
+    expect(resultLeadOf("½ כוס")).toBeNull();
+    expect(resultLeadOf("18:00 the second dough")).toBeNull();
+    expect(resultLeadOf("500 g קמח")).toEqual({ amount: "500 g", rest: " קמח" });
+  });
+
+  it("every one of those amounts after a colon is a row; an instruction or a sentence still is not", () => {
+    for (const [amount] of RTL_NUMBERS) expect(resultRowOf(`חלב: ${amount}`), amount).toEqual({ name: "חלב", amount });
+    // An amount that starts with a fraction sign or a decimal point is an amount, in any language.
+    expect(resultRowOf("Milk: ½ cup")).toEqual({ name: "Milk", amount: "½ cup" });
+    expect(resultRowOf("Sugar: .5 kg")).toEqual({ name: "Sugar", amount: ".5 kg" });
+    expect(resultRowOf("Proof: <2 hours")).toEqual({ name: "Proof", amount: "<2 hours" });
+    expect(resultRowOf("Step 2: bake 20 min")).toBeNull();
+    expect(resultRowOf("Autumn term: older pupils start at 9:30")).toBeNull();
+    expect(resultRowOf("Salt: a pinch")).toBeNull();
+  });
+});
+
 describe("v4ResultOf: the result as the page draws it", () => {
   it("no result: nothing", () => {
     expect(v4ResultOf(undefined, "en")).toBeNull();

@@ -516,6 +516,42 @@ describe("intent first, part 3b: the result prints first", () => {
     expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
   }, 120_000);
 
+  it("C-I2 (completion): in a Hebrew PDF a range, a fraction, a time or a decimal keeps only its number left to right, in a row and a plain line", async () => {
+    const hebrew = await catalogsOf("he");
+    const cases = [
+      ["20-25 דקות", "20-25", "דקות"], ["20–25 דקות", "20–25", "דקות"], ["1½ כוס", "1½", "כוס"], ["1/2 כוס", "1/2", "כוס"],
+      ["½ כוס", "½", "כוס"], ["9:30 בבוקר", "9:30", "בבוקר"], [".5 קג", ".5", "קג"], ["1,5 ק״ג", "1,5", "ק״ג"], ["~200 גרם", "~200", "גרם"]
+    ] as const;
+    const lines = cases.flatMap(([amount], at) => [`שורה${String(at)}: ${amount}`, `${amount} לפי הטעם${String(at)}`]);
+    const result = { parts: [{ heading: "בצק", lines }], still_argued: [], not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: [], harm: false };
+    const text = { answer: "הדיון כולו מצביע על שעות העומס.", path: "חלקית: עוזר בשעות העומס.", note: "בחורף מספר הנוסעים יורד בחצי." };
+    const nodes = all(drawn(InvestigationReportDocument({ model: modelOf(result, hebrew, text) })));
+    const texts = (node: Drawn) => node.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]);
+    cases.forEach(([amount, number, rest], at) => {
+      const name = `שורה${String(at)}`;
+      const row = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === `${name}${number}${rest}`).at(-1)!;
+      expect(row, amount).toBeDefined();
+      expect(texts(row), amount).toEqual([[name, "rtl"]]);
+      const cell = row.children.find((child) => child.type === "VIEW" && child.texts.join("") === `${number}${rest}`)!;
+      expect(cell.style.flexDirection, amount).toBe("row-reverse");
+      expect(texts(cell), amount).toEqual([[number, "ltr"], [rest, "rtl"]]);
+      const words = `${rest} לפי הטעם${String(at)}`;
+      const plain = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === `${number}${words}`).at(-1)!;
+      expect(plain, amount).toBeDefined();
+      expect(texts(plain), amount).toEqual([[number, "ltr"], [words, "rtl"]]);
+    });
+  });
+
+  it("C-I2 (completion): an English PDF keeps these amounts one left-to-right text and its plain lines as before", () => {
+    const model = modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines: ["Bake: 20-25 minutes", "20–25 minutes in the oven"] }], unargued_amount_lines: [] });
+    const nodes = all(drawn(InvestigationReportDocument({ model })));
+    const row = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === "Bake20-25 minutes").at(-1)!;
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction ?? null]))
+      .toEqual([["Bake", null], ["20-25 minutes", "ltr"]]);
+    const plain = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === "20–25 minutes in the oven").at(-1)!;
+    expect(plain.children.filter((child) => child.type === "TEXT").map((child) => child.texts.join(""))).toEqual(["20–25 minutes in the oven"]);
+  });
+
   it("C-M1: the PDF lays out rows by the page's own rule: an instruction after a colon is one line, an amount after a colon a row", () => {
     const lines = ["Step 2: bake 20 min", "Autumn term: older pupils start at 9:30", "Flour: 500 g", "Butter: ~200 g", "Eggs: 3"];
     const model = modelOf({ ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading: null, lines }], unargued_amount_lines: [] });

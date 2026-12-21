@@ -256,10 +256,11 @@ function Amount({ style, text }: { style: TextStyle; text: string }): JSX.Elemen
 function ResultLine({ look, line }: { look: Look; line: InvestigationReportPdfResult["parts"][number]["lines"][number] }): JSX.Element {
   // Only a right-to-left report needs the amount a plain line starts with apart: left to right, the line reads in order as it is.
   const rtl = look.layout.direction === "rtl";
-  const lead = rtl && line.amount === null ? resultLeadOf(line.name) : null;
+  const lead = rtl && line.amount === null ? resultLeadOf(line.name, true) : null;
   // Final review C-I2: in a right-to-left report only a row amount's leading number is a left-to-right piece; a unit in the report's
-  // script ("350 גרם") or words after the number read in the report's direction, so the amount never reads "grams 350".
-  const amountLead = rtl && line.amount !== null ? resultLeadOf(line.amount) : null;
+  // script ("350 גרם") or words after the number read in the report's direction, so the amount never reads "grams 350". The number may
+  // be a range, a time, a fraction or a decimal there ("20–25", "9:30", "½"): resultLeadOf's right-to-left rule, the page's own.
+  const amountLead = rtl && line.amount !== null ? resultLeadOf(line.amount, true) : null;
   const amountRest = amountLead === null ? "" : amountLead.rest.trimStart();
   return (
     <View style={[styles.resultLine, look.row, line.amount === null ? {} : styles.resultRow]} wrap={false}>
