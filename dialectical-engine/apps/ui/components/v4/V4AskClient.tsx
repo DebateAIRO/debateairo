@@ -1684,18 +1684,29 @@ function V4AskForm({
   async function showPaths(): Promise<void> {
     const inCrisis = ask.offerCrisisHelp([boxWords]);
     if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
+    // Task 7 review: the button goes with the press; focus then goes to step 2's heading (below), not to the page's body.
+    focusAfterShow.current = true;
     start.requestLists();
   }
+  const focusAfterShow = useRef(false);
+  useBrowserLayoutEffect(() => {
+    if (!focusAfterShow.current || start.phase === "CHECKED") return;
+    focusAfterShow.current = false;
+    if (step === "read" && focusIsLost()) readHeading.current?.focus();
+  }, [start.phase]);
   // Pressable for a box Start could send, or for the help screen alone.
   const showPathsReady = boxCrisis || (boxLongEnough && !tooLong);
   // Intent first (Task 7): step 2's "Just answer it" before any list asks for the lists itself, and goes as soon as Start could (the
   // menu landed, or none came and Start works without it); a refusal, a stale reading, Back or any other end lets the press go.
+  // Task 7 review: while the clarifying questions are still coming, the press waits for them (their assumed answers go with the
+  // lists); a clarifying call that fails or runs out of time ends the wait too, and the lists then go with no answers.
   const [justAfterLists, setJustAfterLists] = useState(false);
-  const justAsksLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
+  const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
+  const justAsksLists = justWaitsOnLists && !clarify.waiting;
   function pressJustAnswer(): void {
-    if (justAsksLists) {
+    if (justWaitsOnLists) {
       setJustAfterLists(true);
-      start.requestLists();
+      if (justAsksLists) start.requestLists();
       return;
     }
     void pressStart("AIS");
@@ -1707,8 +1718,12 @@ function V4AskForm({
       void pressStart("AIS");
       return;
     }
+    if (justWaitsOnLists) {
+      if (justAsksLists) start.requestLists();
+      return;
+    }
     if (step !== "read" || (start.phase !== "READING" && start.phase !== "MERGING")) setJustAfterLists(false);
-  }, [justAfterLists, barState, start.phase, step]);
+  }, [justAfterLists, barState, start.phase, step, justWaitsOnLists, justAsksLists]);
 
   // Answer Q8: once the paths fit the site's new widest again, the narrowed refusal has nothing more to say.
   const wasNarrowed = useRef(false);
@@ -2619,7 +2634,8 @@ function V4AskForm({
                   the check passed and they are on screen, "Show me the paths" asks for them from the question and the answers. */}
               {start.phase === "CHECKED" && !clarify.waiting ? (
                 <p className="a4ReadShowPaths">
-                  <button type="button" className="btn out a4ReadShowPathsBtn" disabled={!showPathsReady} onClick={() => void showPaths()}>
+                  <button type="button" className="btn out a4ReadShowPathsBtn" disabled={!showPathsReady} onClick={() => void showPaths()}
+                    {...(showPathsReady || stepTwoWhy === undefined ? {} : { "aria-describedby": stepTwoWhy })}>
                     {t(catalog, "v4.read.showPaths")}
                   </button>
                 </p>
@@ -2676,7 +2692,7 @@ function V4AskForm({
             )}
             state={barState}
             onStart={() => void pressStart("PERSON")}
-            justAnswer={{ shown: !start.shaped, ready: barState === "READY" || justAsksLists, onPress: pressJustAnswer }}
+            justAnswer={{ shown: !start.shaped, ready: barState === "READY" || justWaitsOnLists, onPress: pressJustAnswer }}
             carryOnOffered={carryOnOffered}
             carryOn={carryOn}
             onCarryOn={setCarryOn}

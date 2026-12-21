@@ -333,3 +333,118 @@ describe("a kept step 2 remembers whether the lists were asked", () => {
     expect(server.merges).toHaveLength(0);
   });
 });
+
+describe("review of Task 7", () => {
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+  };
+  const STALE_409 = () => new ContractHttpError("SERVER_FAILURE", 409, "START_PATHS_STALE", "START_PATHS_STALE");
+
+  it("a reopened question read under an accepted rewrite, its check gone stale: no silent check without the choice; it is read again", async () => {
+    const kept: V4StartKept = {
+      v: 1, readLine: REWRITE, box: boxOf(REWRITE), sentGoal: { answers: [], matters: "" }, clarify: AI as V4StartKept["clarify"],
+      check: { ref: "chk.sig", original_question_line: Q }, menu: null, lists: [], lateLists: [], end: "LEFT_EARLY",
+      plan: { ...pathPlanFromPicks([], false), width: 5 }, width: 5, mode: "thorough", carryOn: false, listsAsked: false, listsFor: null
+    };
+    await mount(kept);
+    await click(showButton()!);
+    expect(server.lists).toHaveLength(1);
+    expect(server.lists[0]!.input).toMatchObject({ question_line: REWRITE, check: "chk.sig" });
+    await act(async () => { server.lists[0]!.fail(STALE_409()); });
+    await settle();
+    // No check was posted with the rewrite and no choice (its new check would hold no original line, which Start sends).
+    expect(server.checks).toHaveLength(0);
+    expect(host!.textContent).toContain("We need to read your question again. Press Back, then Next.");
+    expect(startButton().disabled).toBe(true);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    // Back, then Next: the person's own words are read afresh, so the language choice is asked as it should be.
+    await click(host!.querySelector<HTMLButtonElement>(".a4AskBack")!);
+    await click(nextButton());
+    expect(server.checks).toHaveLength(1);
+    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain" });
+  });
+
+  it("'Just answer it' while the questions are still coming: nothing is asked until they come, then the lists go with their assumed answer", async () => {
+    const reply = deferred<unknown>();
+    server.clarifyAnswer = () => reply.promise;
+    await mount();
+    await click(nextButton());
+    await emitCheck(CHECK, DONE);
+    expect(showButton()).toBeUndefined();
+    await click(justLink());
+    expect(server.lists).toHaveLength(0);
+    await act(async () => { reply.resolve(AI); });
+    await settle();
+    expect(server.lists).toHaveLength(1);
+    expect(server.lists[0]!.input.said).toEqual({ answers: [ASSUMED_PLAN] });
+  });
+
+  it("'Just answer it' while the questions are still coming, and the clarifying call fails: the lists go with no answers", async () => {
+    const reply = deferred<unknown>();
+    server.clarifyAnswer = () => reply.promise;
+    await mount();
+    await click(nextButton());
+    await emitCheck(CHECK, DONE);
+    await click(justLink());
+    expect(server.lists).toHaveLength(0);
+    await act(async () => { reply.reject(new TypeError("Failed to fetch")); });
+    await settle();
+    expect(server.lists).toHaveLength(1);
+    expect(server.lists[0]!.input).toMatchObject({ box_line: Q, said: { answers: [] } });
+  });
+
+  it("a failed clarifying call (or one with no questions) still shows the button, and the lists go with no answers", async () => {
+    for (const fails of [true, false]) {
+      server.clarifyAnswer = () => fails ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve({ source: "NONE" });
+      server.checks = [];
+      server.lists = [];
+      await checked();
+      expect(showButton()).toBeDefined();
+      await click(showButton()!);
+      expect(server.lists).toHaveLength(1);
+      expect(server.lists[0]!.input).toMatchObject({ box_line: Q, said: { answers: [] } });
+      await act(async () => root?.unmount());
+      host?.remove();
+      root = null;
+      host = null;
+    }
+  });
+
+  it("'Just answer it' before any list, the lists ending with none: the debate still starts (it chooses its own paths)", async () => {
+    await checked();
+    await click(justLink());
+    expect(server.lists).toHaveLength(1);
+    await emitLists({ event: "none", data: { reason: "TRANSPORT" } });
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+  });
+
+  it("pressing the button puts focus on step 2's heading, not on the page's body", async () => {
+    await checked();
+    showButton()!.focus();
+    await click(showButton()!);
+    expect(showButton()).toBeUndefined();
+    expect(document.activeElement).toBe(host!.querySelector(".a4ReadAskedTitle"));
+  });
+
+  it("an old saved draft written without lists_asked opens as asked: its menu, no button, nothing posted", async () => {
+    const plan = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
+    const kept: V4StartKept = {
+      v: 1, readLine: Q, box: boxOf(Q), sentGoal: { answers: [], matters: "" }, clarify: AI as V4StartKept["clarify"], check: { ref: "chk.sig" },
+      menu: signedMenu(NUCLEAR_MENU), lists: [], lateLists: [], end: "READY", plan, width: 5, mode: "thorough", carryOn: false
+    };
+    const doc = savedDocOf({ kept, reading: { check: { ref: "chk.sig" }, menu: signedMenu(NUCLEAR_MENU), lateLists: [], end: "READY",
+      checkedLine: Q, readingLevel: "plain", language: null, seats: null, listsAsked: true, listsFor: null } });
+    expect(doc.page).not.toHaveProperty("lists_asked");
+    expect(doc.page).not.toHaveProperty("lists_for");
+    await mount(keptOfSaved(doc)!);
+    expect(rows()).toHaveLength(5);
+    expect(showButton()).toBeUndefined();
+    expect(server.checks).toHaveLength(0);
+    expect(server.lists).toHaveLength(0);
+  });
+});

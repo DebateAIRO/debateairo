@@ -13,7 +13,7 @@ import {
 } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { keptOfSaved, SAVE_PAUSE_MS, savedDocOf, withUndoTrimmed } from "../../apps/ui/lib/v4/savedQuestion.js";
-import { startKeptOf, type V4StartKept, type V4StartReading, type V4StartWritten } from "../../apps/ui/lib/v4/startKept.js";
+import { startKeptOf, type V4StartKept, type V4StartListsFor, type V4StartReading, type V4StartWritten } from "../../apps/ui/lib/v4/startKept.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 /*
@@ -266,5 +266,28 @@ describe("withUndoTrimmed (saved-questions spec §3.14: the oldest Undo steps go
     const rest = { ...REST, box: { text: "y".repeat(PAGE_MAX), placed: [] } };
     expect(withUndoTrimmed(base, PAGE_MAX, rest)).toBeNull();
     expect(withUndoTrimmed({ ...base, undo: [bigStep("CHANGE", 1_000, base)] }, PAGE_MAX, rest)).toBeNull();
+  });
+});
+
+describe("the material the lists were asked for (intent first, Task 7 review)", () => {
+  const ANSWER = { question: "Until when?", answer: "Up to 2050." };
+
+  it("a kept step 2 with whole material opens as asked, with it", () => {
+    const back = startKeptOf(keptOf(shapedPlan(), { listsAsked: true, listsFor: { line: Q, answers: [ANSWER] } }))!;
+    expect(back.listsAsked).toBe(true);
+    expect(back.listsFor).toEqual({ line: Q, answers: [ANSWER] });
+    expect(back.menu).not.toBeNull();
+  });
+
+  it("damaged answers in it: the step 2 opens as not asked yet (so the button asks again), with no menu or lists of that material", () => {
+    for (const answers of [[{ question: "Until when?" }], [{ ...ANSWER, brief: "A brief with no result." }], [null], [{ ...ANSWER, extra: 1 }]]) {
+      const back = startKeptOf(keptOf(shapedPlan(), { listsAsked: true, listsFor: { line: Q, answers } as unknown as V4StartListsFor }));
+      expect(back).not.toBeNull();
+      expect(back!.listsAsked).toBe(false);
+      expect(back!.listsFor).toBeNull();
+      expect(back!.menu).toBeNull();
+      expect(back!.lateLists).toEqual([]);
+      expect(back!.end).toBe("LEFT_EARLY");
+    }
   });
 });

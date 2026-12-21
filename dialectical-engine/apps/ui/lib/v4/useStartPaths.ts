@@ -801,6 +801,13 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       if (run.controller.signal.aborted || isAbort(error) || now === null || runRef.current !== run || run.posts !== postNo) return;
       if (!WAITING.has(now.phase) || now.merging) return;
       if (!again && isStale(error) && now.checkedLine !== null) {
+        // Task 7 review: a kept step 2 read under an accepted rewrite keeps no offer, so a silent check could not carry the person's
+        // choice; its new check would have no original line, and Start (which sends the original) would be refused. The reading is
+        // read again instead (Back, then Next), where the language choice is asked as it should be.
+        if (run.checkRequest === null && now.originalLine !== null) {
+          endStale(run);
+          return;
+        }
         const asked = run.checkRequest ?? { question_line: now.checkedLine, site_language: latest.current.siteLanguage,
           reading_level: latest.current.readingLevel };
         postCheck(run, asked, () => { postLists(run, true); });
@@ -808,7 +815,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       }
       endFailed(run, error);
     });
-  }, [armPost, endFailed, endNone, onEvent, postCheck, settleEnd]);
+  }, [armPost, endFailed, endNone, endStale, onEvent, postCheck, settleEnd]);
 
   /** A new reading of `line`; with `choice` ("Use my words instead"), the language choice goes with its one check post. */
   const begin = useCallback((line: string, choice?: QuestionLanguageChoice): void => {

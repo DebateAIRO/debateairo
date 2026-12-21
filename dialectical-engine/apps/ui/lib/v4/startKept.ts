@@ -1,4 +1,5 @@
 import {
+  PurposeAnswerSchema,
   START_STEP_NONE_REASONS,
   type AskClarifyResponse,
   type PurposeAnswer,
@@ -135,14 +136,19 @@ export function startKeptOf(value: unknown): V4StartKept | null {
   if (!MODES.has(kept.mode) || typeof kept.carryOn !== "boolean") return null;
   if (kept.written !== undefined && (!Array.isArray(kept.written) || !kept.written.every(writtenWords))) return null;
   if (kept.listsAsked !== undefined && typeof kept.listsAsked !== "boolean") return null;
-  if (kept.listsFor !== undefined && kept.listsFor !== null && !listsForWords(kept.listsFor)) return null;
+  // Intent first (Task 7 review): damaged material the lists were asked for is a step 2 whose lists were not asked yet: it opens at
+  // "Show me the paths" (a new press asks them again) instead of failing later at a merge that cannot read its answers.
+  if (kept.listsFor !== undefined && kept.listsFor !== null && !listsForWords(kept.listsFor)) {
+    return { ...(value as V4StartKept), menu: null, lists: [], lateLists: [], end: "LEFT_EARLY", listsAsked: false, listsFor: null };
+  }
   return value as V4StartKept;
 }
 
-/** Intent first (Task 7): the material the lists were asked for, its line words and its answers a list. */
+/** Intent first (Task 7): the material the lists were asked for, its line words and each answer one the contract reads. */
 function listsForWords(value: unknown): boolean {
   const held = recordOf(value);
-  return held !== null && words(held.line) && Array.isArray(held.answers);
+  return held !== null && words(held.line) && Array.isArray(held.answers)
+    && held.answers.every((answer: unknown) => PurposeAnswerSchema.safeParse(answer).success);
 }
 
 /** Task 76m: one entry of the AI's combined words, every member a text. */
