@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  AskClarifyResponseSchema, AskRequestSchema, FREE_PUBLIC_NOTICE_REQUIRED, PurposeAnswerSchema, SignedStartMenuSchema, START_PATHS_INVALID,
+  AskClarifyResponseSchema, AskRequestSchema, askQuestionMaxBytes, FREE_PUBLIC_NOTICE_REQUIRED, PurposeAnswerSchema, SignedStartMenuSchema, START_PATHS_INVALID,
   START_PATHS_NARROWED, START_PATHS_STALE, StartCheckEventSchema, StartCheckRequestSchema, StartCombineResponseSchema, StartFitResponseSchema,
   StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema, StartStepRoomSchema,
   type AskRequest, type SignedStartList, type SignedStartMenu, type StartCheckEvent, type StartListsEvent, type StartListsRequest
@@ -422,6 +422,115 @@ describe("V4 mock API: the step's routes (Task 80)", () => {
     const res = new FakeResponse();
     expect(await mock.routeStartStep(fakeRequest({}), res as unknown as ServerResponse, "/v1/asks/room", "GET")).toBe(false);
     expect(res.headersSent).toBe(false);
+  });
+
+  it("the merged menu gives the viewpoint that says the first answer back a path of its own", async () => {
+    const check = await checkOf(QUESTION);
+    const said = listEventsOf(await post(LISTS, listsBody(QUESTION, check,
+      { said: { answers: [{ question: "What do you want the answer for?", answer: "To decide how to vote" }] } }), 13_000));
+    const lists = said.flatMap((one) => (one.event === "list" ? [one.data.list] : []));
+    const frames = framesOf(await post("/v1/asks/paths/merge", { question_line: QUESTION, check_ref: check, reading_level: "plain", lists }, 5_000))
+      .map((frame) => StartMergeEventSchema.parse(frame));
+    const menu = frames[0]!.event === "menu" ? frames[0]!.data.menu.menu : null;
+    const echoed = menu!.paths.filter((path) => path.viewpoint_ids.includes("pt16"));
+    expect(echoed).toEqual([expect.objectContaining({ viewpoint_ids: ["pt16"], put_together: false, is_new: false })]);
+    expect(echoed[0]!.title).toContain("To decide how to vote");
+  });
+});
+
+/*
+ * Fix round 1 (Task 9): the merge and the combine read their references back as the API's do (signing.ts verifyStartMergeRequest and
+ * verifyStartCheck), before anything is counted: the status and the reason the API answers.
+ */
+describe("V4 mock API: the merge and combine verify the check as the API does (Task 9, fix round 1)", () => {
+  const MERGE = "/v1/asks/paths/merge";
+  const COMBINE = "/v1/asks/paths/combine";
+  const invalid = [400, { error: START_PATHS_INVALID, message: START_PATHS_INVALID }];
+  const stale = [409, { error: START_PATHS_STALE, message: START_PATHS_STALE }];
+  const answered = (res: FakeResponse) => [res.statusCode, jsonOf(res)];
+  /** A reading as the page has it: its check and the lists in by the cut, from the mock's own routes. */
+  async function reading(line = QUESTION): Promise<Readonly<{ check: string; lists: SignedStartList[] }>> {
+    const check = await checkOf(line);
+    const events = listEventsOf(await post(LISTS, listsBody(line, check), 13_000));
+    return { check, lists: events.flatMap((one) => (one.event === "list" ? [one.data.list] : [])) };
+  }
+  const mergeOf = (check: string, lists: readonly SignedStartList[], extra: Readonly<Record<string, unknown>> = {}) =>
+    ({ question_line: QUESTION, check_ref: check, reading_level: "plain", lists, ...extra });
+  const nothingCounted = () => expect([mock.startStepCounters().merges, mock.startStepCounters().combines]).toEqual([0, 0]);
+
+  it("a merge whose check the mock never wrote, or that is not a check, is INVALID (400)", async () => {
+    const { check, lists } = await reading();
+    expect(answered(await post(MERGE, mergeOf("AAAA.other", lists), 5_000))).toEqual(invalid);
+    expect(answered(await post(MERGE, mergeOf(lists[0]!.ref, lists), 5_000))).toEqual(invalid);
+    // A list whose reference is the check's is not a list.
+    expect(answered(await post(MERGE, mergeOf(check, [{ ...lists[0]!, ref: check }]), 5_000))).toEqual(invalid);
+    nothingCounted();
+  });
+
+  it("a merge whose check is for another line, or another plan, is STALE (409)", async () => {
+    const { check, lists } = await reading();
+    expect(answered(await post(MERGE, mergeOf(check, lists, { question_line: `${QUESTION} Really?` }), 5_000))).toEqual(stale);
+    expect(answered(await post(MERGE, mergeOf(check, lists), 5_000, "FREE"))).toEqual(stale);
+    // Lists of another line's reading beside this line's check.
+    const other = await reading(`${QUESTION} Really?`);
+    expect(answered(await post(MERGE, mergeOf(check, other.lists), 5_000))).toEqual(stale);
+    nothingCounted();
+  });
+
+  it("lists, or a menu so far, of another settings version than the check's are STALE (409)", async () => {
+    const { check, lists } = await reading();
+    // The site moves to the next version (#siteupdated, long ago); lists written now carry it, the check does not.
+    mock.setStartRoomScene("SITEUPDATED", T0 - 60_000);
+    const newer = mock.mockStartListsScript(QUESTION, "PLUS");
+    expect(mock.mockStartRefOf(listsOf(newer, "list")[0]!.ref)!.version).toBe(21);
+    expect(answered(await post(MERGE, mergeOf(check, listsOf(newer, "list")), 5_000))).toEqual(stale);
+    const newerMenu = mock.mockStartMenu(listsOf(newer, "list"), null).menu;
+    expect(answered(await post(MERGE, mergeOf(check, lists.slice(0, 1), { prior_menu: newerMenu }), 5_000))).toEqual(stale);
+    nothingCounted();
+  });
+
+  it("a list number sent twice is INVALID (400)", async () => {
+    const { check, lists } = await reading();
+    expect(answered(await post(MERGE, mergeOf(check, [lists[0]!, lists[0]!]), 5_000))).toEqual(invalid);
+    nothingCounted();
+  });
+
+  it("a late list the menu so far already holds is INVALID (400); one it does not hold is merged", async () => {
+    const { check, lists } = await reading();
+    const first = framesOf(await post(MERGE, mergeOf(check, lists.slice(0, 2)), 5_000)).map((frame) => StartMergeEventSchema.parse(frame));
+    const menu = first[0]!.event === "menu" ? first[0]!.data.menu : null;
+    expect(answered(await post(MERGE, mergeOf(check, [lists[1]!], { prior_menu: menu }), 5_000))).toEqual(invalid);
+    expect(mock.startStepCounters().merges).toBe(1);
+    const late = framesOf(await post(MERGE, mergeOf(check, [lists[2]!], { prior_menu: menu }), 5_000)).map((frame) => StartMergeEventSchema.parse(frame));
+    expect(late[0]).toMatchObject({ event: "menu", data: { menu: { menu: { revision: 2 } } } });
+    expect(mock.startStepCounters().merges).toBe(2);
+  });
+
+  it("a combine on the menu reads its check: one the mock never wrote is INVALID (400), another line's or plan's STALE (409); a dig's points carry none", async () => {
+    const { check } = await reading();
+    const members = [{ viewpoint_id: "pt12", pick_no: null, title: "Who gains and who loses", question: "Who gains?" },
+      { viewpoint_id: "pt14", pick_no: null, title: "What the evidence says so far", question: "What do studies say?" }];
+    const combineOf = (checkRef: string, line = QUESTION) => ({ context: { kind: "MENU", question_line: line, check_ref: checkRef, menu_id: "A".repeat(22) },
+      reading_level: "plain", members });
+    expect(answered(await post(COMBINE, combineOf("AAAA.other"), 5_000))).toEqual(invalid);
+    expect(answered(await post(COMBINE, combineOf(check, `${QUESTION} Really?`), 5_000))).toEqual(stale);
+    expect(answered(await post(COMBINE, combineOf(check), 5_000, "FREE"))).toEqual(stale);
+    nothingCounted();
+    expect(StartCombineResponseSchema.parse(jsonOf(await post(COMBINE, combineOf(check), 5_000))).source).toBe("AI");
+    const dig = await post(COMBINE, { context: { kind: "DIG", parent_run_id: "33333333-3333-4333-8333-333333333333" }, reading_level: "plain", members }, 5_000);
+    expect(StartCombineResponseSchema.parse(jsonOf(dig)).source).toBe("AI");
+    expect(mock.startStepCounters().combines).toBe(2);
+  });
+
+  it("a question line or box line past the API's size is refused 400 MALFORMED_REQUEST at the check and at the lists", async () => {
+    const long = `Should towns ${"close ".repeat(1_400)}their centres?`;
+    expect(Buffer.byteLength(long, "utf8")).toBeGreaterThan(askQuestionMaxBytes());
+    const malformed = [400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" }];
+    expect(answered(await post(CHECK, { question_line: long, reading_level: "plain" }, 2_000))).toEqual(malformed);
+    const check = await checkOf(QUESTION);
+    expect(answered(await post(LISTS, listsBody(QUESTION, check, { box_line: long }), 2_000))).toEqual(malformed);
+    expect(answered(await post(LISTS, listsBody(long, check), 2_000))).toEqual(malformed);
+    expect(mock.startStepCounters().lists).toBe(0);
   });
 });
 

@@ -27,7 +27,7 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   AskClarifyRequestSchema, AskClarifyResponseSchema, FREE_PUBLIC_NOTICE_REQUIRED, SignedStartMenuSchema, START_PATHS_INVALID,
-  START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema,
+  START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, askQuestionMaxBytes, StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema,
   StartMergeRequestSchema, startListNosOfMenu, StartStepRoomSchema, type AskClarifyRequest, type AskClarifyResponse, type AskRequest,
   type ClarifyOutcomeQuestion, type ClarifyQuestion, type ClarifyRestatement, type PurposeAnswer, type SignedStartList, type SignedStartMenu,
@@ -766,6 +766,45 @@ const refusedJson = (res: ServerResponse, path: string, status: 400 | 409, code:
   sendJson(res, path, status, { error: code, message: code });
 };
 
+type RefRefusal = Readonly<{ status: 400 | 409; code: string }>;
+const INVALID: RefRefusal = Object.freeze({ status: 400, code: START_PATHS_INVALID });
+const STALE: RefRefusal = Object.freeze({ status: 409, code: START_PATHS_STALE });
+/** The real routes' size rule (startLineTooLong): a line past askQuestionMaxBytes() UTF-8 bytes is 400 MALFORMED_REQUEST. */
+const tooLong = (line: string): boolean => Buffer.byteLength(line, "utf8") > askQuestionMaxBytes();
+
+/**
+ * Fix round 1 (Task 9): a reference read back as the API's assertBound reads it, for the line read at Next and the mock's plan: one the
+ * mock never wrote, or of another kind, is INVALID (400); one of another plan, or for another line, is STALE (409). The settings version
+ * is not compared here (answer Q8); null: it holds.
+ */
+function refRefusalOf(ref: string, kind: "check" | "list" | "menu", line: string, plan: StartMockPlan): RefRefusal | null {
+  const read = mockStartRefOf(ref);
+  if (read === null || read.kind !== kind) return INVALID;
+  return read.plan !== plan || read.question !== lineHash(line) ? STALE : null;
+}
+
+/**
+ * A merge's request as the API's verifyStartMergeRequest reads it, in its order: the check, each list and the menu so far (refRefusalOf);
+ * every one of them of the check's settings version, then of one box material (STALE); a list number sent twice, or a late list the
+ * menu so far already holds (INVALID). The mock's references carry no content hash, so a list's words are not compared.
+ */
+function mergeRefusalOf(asked: StartMergeRequest, plan: StartMockPlan): RefRefusal | null {
+  const line = asked.question_line;
+  const signed = [...asked.lists.map((one) => ({ ref: one.ref, kind: "list" as const })),
+    ...(asked.prior_menu === undefined ? [] : [{ ref: asked.prior_menu.ref, kind: "menu" as const }])];
+  for (const one of [{ ref: asked.check_ref, kind: "check" as const }, ...signed]) {
+    const refused = refRefusalOf(one.ref, one.kind, line, plan);
+    if (refused !== null) return refused;
+  }
+  const version = mockStartRefOf(asked.check_ref)!.version;
+  if (signed.some((one) => mockStartRefOf(one.ref)!.version !== version)) return STALE;
+  if (new Set(signed.map((one) => boxOfRef(one.ref))).size > 1) return STALE;
+  const numbers = asked.lists.map((one) => one.list.list_no);
+  if (new Set(numbers).size !== numbers.length) return INVALID;
+  const held = new Set(asked.prior_menu === undefined ? [] : startListNosOfMenu(asked.prior_menu.menu));
+  return numbers.some((no) => held.has(no)) ? INVALID : null;
+}
+
 /**
  * Intent first (Task 9): THE CHECK AT NEXT, its own call (POST /v1/asks/paths/check, StartCheckRequestSchema), as the API's: the
  * question check, the language offer and the signed check, then one end; it writes no list and counts nothing. For a Free person's
@@ -775,7 +814,7 @@ const refusedJson = (res: ServerResponse, path: string, status: 400 | 409, code:
  */
 async function checkAtNext(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
   const parsed = StartCheckRequestSchema.safeParse(await readBody(req).catch(() => undefined));
-  if (!parsed.success) return malformed(res, path);
+  if (!parsed.success || tooLong(parsed.data.question_line)) return malformed(res, path);
   const asked = parsed.data;
   const now = Date.now();
   const words = asked.question_language_choice?.original_question_line ?? asked.question_line;
@@ -799,15 +838,16 @@ async function checkAtNext(req: IncomingMessage, res: ServerResponse, path: stri
  * the mock never wrote, or not a check: 400 START_PATHS_INVALID; another line's or another plan's: 409 START_PATHS_STALE). A Free
  * person's text the writers would read (the line, the box line, each answer's question, answer and brief) saying `#personal` is refused
  * as the check refuses it, with no check first and no wording offered. Else the check echoed, then the lists under the check's version,
- * each signed with the box material; the first list holds one viewpoint that says the first answer back.
+ * each signed with the box material; the first list holds one viewpoint that says the first answer back. A question line or box line past
+ * askQuestionMaxBytes() is 400 MALFORMED_REQUEST, as the API's.
  */
 async function lists(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
   const parsed = StartListsRequestSchema.safeParse(await readBody(req).catch(() => undefined));
-  if (!parsed.success) return malformed(res, path);
+  if (!parsed.success || tooLong(parsed.data.question_line) || tooLong(parsed.data.box_line)) return malformed(res, path);
   const asked = parsed.data;
-  const checked = mockStartRefOf(asked.check);
-  if (checked === null || checked.kind !== "check") return refusedJson(res, path, 400, START_PATHS_INVALID);
-  if (checked.question !== lineHash(asked.question_line) || checked.plan !== plan) return refusedJson(res, path, 409, START_PATHS_STALE);
+  const refused = refRefusalOf(asked.check, "check", asked.question_line, plan);
+  if (refused !== null) return refusedJson(res, path, refused.status, refused.code);
+  const checked = mockStartRefOf(asked.check)!;
   const now = Date.now();
   const read = [asked.question_line, asked.box_line, ...asked.said.answers.flatMap((one) => [one.question, one.answer, ...(one.brief === undefined ? [] : [one.brief])])];
   if (plan === "FREE" && read.some((text) => PERSONAL_DETAILS_MARKER.test(text))) {
@@ -832,13 +872,13 @@ function mergeAnswerOf(request: StartMergeRequest): StartMergeEvent {
   return { event: "menu", data: { source: made.source, menu: made.menu } };
 }
 
-async function merge(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+async function merge(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
   const parsed = StartMergeRequestSchema.safeParse(await readBody(req).catch(() => undefined));
   if (!parsed.success) return malformed(res, path);
   const asked = parsed.data;
-  // Intent first (Task 9): lists (and a late merge's menu) written from other box material are not merged together, as the API refuses them.
-  const boxes = new Set([...asked.lists.map((one) => boxOfRef(one.ref)), ...(asked.prior_menu === undefined ? [] : [boxOfRef(asked.prior_menu.ref)])]);
-  if (boxes.size > 1) return refusedJson(res, path, 409, START_PATHS_STALE);
+  // Intent first (Task 9, fix round 1): the references read back as the API reads them, before anything is counted.
+  const refused = mergeRefusalOf(asked, plan);
+  if (refused !== null) return refusedJson(res, path, refused.status, refused.code);
   const key = JSON.stringify([asked.lists.map((one) => one.ref), asked.prior_menu?.ref ?? null, asked.clarify ?? null]);
   let kept = merges.get(key);
   if (kept === undefined) {
@@ -854,6 +894,10 @@ async function merge(req: IncomingMessage, res: ServerResponse, path: string): P
 async function combine(req: IncomingMessage, res: ServerResponse, path: string, plan: StartMockPlan): Promise<void> {
   const parsed = StartCombineRequestSchema.safeParse(await readBody(req).catch(() => undefined));
   if (!parsed.success) return malformed(res, path);
+  // Fix round 1 (Task 9): on the menu, its check read back as the API's combine reads it (a dig's points carry none).
+  const context = parsed.data.context;
+  const refused = context.kind === "MENU" ? refRefusalOf(context.check_ref, "check", context.question_line, plan) : null;
+  if (refused !== null) return refusedJson(res, path, refused.status, refused.code);
   counters.combines += 1;
   await wait(res, COMBINE_MS);
   if (!gone(res)) sendJson(res, path, 200, mockStartCombine(parsed.data, plan), StartCombineResponseSchema);
@@ -887,7 +931,7 @@ export async function routeStartStep(req: IncomingMessage, res: ServerResponse, 
   if (path === "/v1/asks/clarify") await clarify(req, res, path);
   else if (path === "/v1/asks/paths/check") await checkAtNext(req, res, path, context.plan);
   else if (path === "/v1/asks/paths/lists") await lists(req, res, path, context.plan);
-  else if (path === "/v1/asks/paths/merge") await merge(req, res, path);
+  else if (path === "/v1/asks/paths/merge") await merge(req, res, path, context.plan);
   else if (path === "/v1/asks/paths/combine") await combine(req, res, path, context.plan);
   else if (path === "/v1/asks/paths/fit") await fit(req, res, path);
   else return false;
