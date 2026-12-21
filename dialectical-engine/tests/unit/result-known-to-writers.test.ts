@@ -203,6 +203,23 @@ describe("writeOverallAnswer with a result", () => {
     expect(once.resultObjection).toBeNull();
   });
 
+  it("Task 5 fix round 1: paid, round 1 objects to the segments, round 2 names the part result: READY as round 2 wrote it, its problem handed on", async () => {
+    const material = dossierOf(withResult()).material;
+    let checked = 0;
+    const { gateway, requests } = team(() => { checked += 1; return checked === 1 ? ON_SEGMENTS : ON_RESULT; });
+    const written = await writeOverallAnswer(overall(gateway, material, { result: true, maxRounds: 2 }));
+    expect(requests.map((request) => request.role)).toEqual(["SYNTHESIZER", "EVALUATOR", "SYNTHESIZER", "EVALUATOR"]);
+    expect(written.outcome).toMatchObject({ outcome: "READY", body: ANSWER, servedRound: 2 });
+    expect(written.resultObjection).toBe(RESULT_PROBLEM);
+  });
+
+  it("Task 5 fix round 1: a check naming the part result with no problem text never hands on an empty problem", async () => {
+    const material = dossierOf(withResult()).material;
+    const { gateway } = team(() => JSON.stringify({ satisfied: false, problem: "   ", part: "result" }));
+    const written = await writeOverallAnswer(overall(gateway, material, { result: true, maxRounds: 1 }));
+    expect(written.resultObjection).toBeNull();
+  });
+
   it("with no result the check may not name the part result: its reply is refused as today", async () => {
     const { gateway, requests } = team(() => ON_RESULT);
     const written = await writeOverallAnswer(overall(gateway, dossierOf(withResult(null)).material, { maxRounds: 1 }));
@@ -280,14 +297,14 @@ describe("repairPathsResult: one call by the builder, result.repair.v1, at the k
     const material = (await materialP) as ResultMaterial;
     const { gateway, requests } = scripted(answer);
     const events: string[] = [];
-    const repaired = await repairPathsResult({ runId: RUN, callSiteKey: "RESULT:REPAIR:2", send: (maker, request) => maker.provider.call(request),
-      material, result: RESULT, findings: [finding], builder: Object.freeze({ provider: gateway, providerRef: HAIKU.providerRef }),
-      log: (event) => { events.push(event); }, ...over });
-    return { repaired, requests, material, events };
+    const done = await repairPathsResult({ runId: RUN, callSiteKey: "RESULT:REPAIR:2", send: (maker, request) => maker.provider.call(request),
+      material, result: RESULT, restsOn: ["A1"], pageLinkOf: async () => null, findings: [finding],
+      builder: Object.freeze({ provider: gateway, providerRef: HAIKU.providerRef }), log: (event) => { events.push(event); }, ...over });
+    return { repaired: done?.result ?? null, restsOn: done?.restsOn ?? null, requests, material, events };
   };
 
   it("asks the builder at the key, over the build's material then the result and the findings; the repaired result replaces it", async () => {
-    const { repaired, requests, material } = await repair(() => JSON.stringify(REPAIRED));
+    const { repaired, restsOn, requests, material } = await repair(() => JSON.stringify(REPAIRED));
     expect(requests).toHaveLength(1);
     const [request] = requests;
     expect(request).toMatchObject({ runId: RUN, subjectItemId: "paths-result", callSiteKey: "RESULT:REPAIR:2", role: "SYNTHESIZER", lane: "served",
@@ -296,10 +313,14 @@ describe("repairPathsResult: one call by the builder, result.repair.v1, at the k
     const fields = frameOf(request!.packet).fields;
     expect(fields.slice(0, material.fields.length)).toEqual(material.fields);
     expect(fields.slice(material.fields.length).map((entry) => entry.name)).toEqual(["result", "findings"]);
-    expect(JSON.parse(fieldOf(request!, "result")!)).toEqual({ parts: RESULT.parts, not_argued: RESULT.not_argued, still_argued: RESULT.still_argued });
+    // Fix round 1: the repair is shown what the result rested on (the reply's own refs).
+    expect(JSON.parse(fieldOf(request!, "result")!)).toEqual({ parts: RESULT.parts, not_argued: RESULT.not_argued, still_argued: RESULT.still_argued,
+      rests_on: ["A1"] });
     expect(JSON.parse(fieldOf(request!, "findings")!)).toEqual([{ found: RESULT_PROBLEM, why: null, fix: null }]);
     expect(repaired).toEqual({ parts: REPAIRED.parts, still_argued: REPAIRED.still_argued, not_argued: [], testing_changed: REPAIRED.testing_changed,
-      unargued_amount_lines: [], builds_on: RESULT.builds_on, harm: RESULT.harm });
+      // Fix round 1: no page was given to the build (no packs), so the repaired result builds on no page either.
+      unargued_amount_lines: [], builds_on: null, harm: RESULT.harm });
+    expect(restsOn).toEqual(REPAIRED.rests_on);
     expect(DebateResultSchema.safeParse(repaired).success).toBe(true);
   });
 

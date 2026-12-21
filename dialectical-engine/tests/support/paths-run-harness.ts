@@ -7,7 +7,9 @@
 // (`scriptedShapeAnswers`, the later steps' defaults), each path's web planner planning a search on Plus when asked; and the
 // runner composed as main.ts composes it, to a completed answer. Every name, question and page is made up.
 import { StartMenuSchema, type PurposeLines, type StartMenu, type StartPathsSource } from "@debateai/contract";
-import { PostgresStartPathsStore, type PathProgressStore, type Pool, type StoredStartPath, type StoredStartPathSet } from "@debateai/db";
+import {
+  PostgresStartPathsStore, type PathProgressStore, type PathResultsStore, type Pool, type StoredStartPath, type StoredStartPathSet
+} from "@debateai/db";
 import type { PreviewGateRemaining, ProviderCallRequest } from "@debateai/providers";
 import type { RotatedRoles } from "@debateai/scorecard";
 import { mapPromptContractHash } from "@debateai/map";
@@ -122,6 +124,8 @@ export type PathsDebateOptions = Readonly<{
   before?: (request: GateRequest, chat: string) => GateOverride | null;
   /** The runner's progress store (default 0161's on the runner's pool). */
   pathProgress?: PathProgressStore;
+  /** Intent first, part 3a: the runner's answers-so-far and result store (default the runner's pool's). */
+  pathResults?: PathResultsStore;
   /** The admitted run, given; absent, a new one. */
   debate?: AdmittedRun;
   /** Review Focus 2: the Anthropic gate offers the FINAL_WRITER tier (its `/remaining` names final-writer room), as on the preview. */
@@ -213,6 +217,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     engine: NEW_GRADING_RUNNER,
     ...(web === null ? {} : { webSearch: web.settings }),
     ...(options.pathProgress === undefined ? {} : { pathProgress: options.pathProgress }),
+    ...(options.pathResults === undefined ? {} : { pathResults: options.pathResults }),
     ...(options.finalWriterTier === true ? { gateRemaining: { anthropic: async () => FINAL_WRITER_ROOM } } : {}),
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.reword === undefined ? {} : { reword: options.reword })

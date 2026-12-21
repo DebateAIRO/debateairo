@@ -12998,6 +12998,11 @@ export class WalkingSkeletonRunner {
         /** The build's material and its gateway (replaying what an earlier copy's result calls got answered), for its repair. */
         let pathsResultMaterial: ResultMaterial | null = null;
         let pathsResultGateway: ProviderGateway | null = null;
+        /** The refs the reply that wrote `pathsResultBuilt` rests on (the build's, then a repair's): what a repair is shown it rested on. */
+        let pathsResultRestsOn: readonly string[] = [];
+        const pathsResultEndsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+        /** A page's address from its sealed row (the debate's web evidence read once, on first use): the build's and its repairs' `builds_on`. */
+        const pathsResultPageLinkOf = pageLinkReaderOf(this.pool, run.runId, pathsResultEndsCopy);
         const resultBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
         if (pathsFinalSeats !== null && resultBrief !== null) {
           try {
@@ -13011,11 +13016,10 @@ export class WalkingSkeletonRunner {
               const resultBook = await readReplayBook(this.pool, run.runId, PATHS_RESULT_SUBJECT);
               const resultGateway: ProviderGateway = resultBook.pending === 0 && (resultBook.redoCredits ?? 0) === 0 ? pathsGateway
                 : replayingGateway(resultBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
-              const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
               const built = await runPathsResult({ runId: run.runId, question: pathsQuestion, paths,
                 answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords, brief: resultBrief,
-                harm: purposeLinesHarm(pathsPurposeLines), packs: webPacks, pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
-                seats: pathsFinalSeats, gateway: resultGateway, tokenCount: pathsTokenCount, log: pathsLog, endsCopy,
+                harm: purposeLinesHarm(pathsPurposeLines), packs: webPacks, pageLinkOf: pathsResultPageLinkOf,
+                seats: pathsFinalSeats, gateway: resultGateway, tokenCount: pathsTokenCount, log: pathsLog, endsCopy: pathsResultEndsCopy,
                 // Decision 7: the roots' own answers, a source of the amounts check (the material does not carry them).
                 rootStatements: paths.flatMap((path) => { const statement = pathJobPaths.get(path.pathId)?.statement;
                   return statement === undefined ? [] : [statement]; }) });
@@ -13024,6 +13028,7 @@ export class WalkingSkeletonRunner {
               pathsResultBuilt = pathsResult;
               pathsResultSources = built?.material.amountSources ?? [];
               pathsResultMaterial = built?.material ?? null;
+              pathsResultRestsOn = built?.restsOn ?? [];
               pathsResultGateway = resultGateway;
             }
           } catch (error) {
@@ -13082,13 +13087,14 @@ export class WalkingSkeletonRunner {
           try {
             const repaired = await repairPathsResult({ runId: run.runId, callSiteKey: resultCallSiteKey("REPAIR", 2),
               send: (maker, request) => maker.provider.call(request), material: pathsResultMaterial, result: pathsResultBuilt,
-              findings: [{ found: resultObjection, why: null, fix: null }],
+              restsOn: pathsResultRestsOn, pageLinkOf: pathsResultPageLinkOf, findings: [{ found: resultObjection, why: null, fix: null }],
               builder: Object.freeze({ provider: pathsResultGateway, providerRef: pathsFinalSeats.writer.providerRef }), log: pathsLog,
-              endsCopy: (error) => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error) });
+              endsCopy: pathsResultEndsCopy });
             pathsStops.throwIfStopped();
             if (repaired !== null) {
-              pathsResult = repaired;
-              pathsResultBuilt = repaired;
+              pathsResult = repaired.result;
+              pathsResultBuilt = repaired.result;
+              pathsResultRestsOn = repaired.restsOn;
             }
           } catch (error) {
             if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;

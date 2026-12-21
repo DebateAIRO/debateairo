@@ -16,7 +16,7 @@ import { createInitialBatteryRows, WorkItemRepository } from "@debateai/battery"
 import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER } from "@debateai/budget";
 import {
   PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, insertRunRoleRotation,
-  type DiscoveredPanelMember, type PathProgressStore, type Pool
+  type DiscoveredPanelMember, type PathProgressStore, type PathResultsStore, type Pool
 } from "@debateai/db";
 import {
   assertPreviewProviderTargets,
@@ -418,6 +418,8 @@ export function previewDebateHarness(input: Readonly<{
       webSearch?: WebStepRunnerSettings;
       /** V4 start step, Task 53: a path debate's progress store; absent, 0161's on the runner's pool, as main.ts composes it. */
       pathProgress?: PathProgressStore;
+      /** Intent first, part 3a: a path debate's answers-so-far and result store; absent, the runner's pool's, as main.ts composes it. */
+      pathResults?: PathResultsStore;
       /**
        * V4 start step, Task 53 (Review Focus 2): each gate's read-only `/remaining`, as main.ts passes `previewGateRemaining` to the
        * call policy, so a final writer may get the FINAL_WRITER tier; absent, none (a final writer asks at the row's own bound).
@@ -634,7 +636,7 @@ export function previewDebateHarness(input: Readonly<{
       // V4 start step, Task 53, as main.ts: the run → final-writer terms map, and a path debate's stores on the runner's pool.
       runFinalWriterTerms,
       startPaths: new PostgresStartPathsStore(own),
-      pathResults: new PostgresPathResultsRepository(own),
+      pathResults: options.pathResults ?? new PostgresPathResultsRepository(own),
       pathProgress: options.pathProgress ?? new PostgresPathProgressRepository(own),
       ...(options.webSearch === undefined ? {} : { webSearch: options.webSearch }),
       ...(pathRewrite === undefined ? {} : { pathRewrite: pathRewrite.settings }),

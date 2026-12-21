@@ -23,8 +23,8 @@ import { holdRunPassages, passageRecordedPacket, releaseRunPassages } from "../.
 import type { PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import { pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import {
-  PATHS_RESULT_SUBJECT, PATHS_RESULT_TOO_LARGE, PATH_RESULT_PLAIN_MAX, pathResultFitsRow, pathsResultMaterial, runPathsResult, storeBuiltPathResult,
-  type PathResultStorePort, type PathsResultInput
+  PATHS_RESULT_SUBJECT, PATHS_RESULT_TOO_LARGE, PATH_RESULT_PLAIN_MAX, pathResultFitsRow, pathsResultMaterial, repairPathsResult, runPathsResult,
+  storeBuiltPathResult, type PathResultStorePort, type PathsResultInput
 } from "../../apps/runner/src/paths-result.js";
 import { debateWebPacks, type WebPack } from "../../apps/runner/src/web-packs.js";
 
@@ -461,5 +461,51 @@ describe("Task 2 follow-up 6: the size cuts", () => {
       packs: debateWebPacks([big], [], RUN) });
     expect(kept!.cut).toBe(0);
     expect(kept!.fields.map((entry) => entry.name)).toContain("pages");
+  });
+});
+
+/* ----------------------------------------------------------------- Task 5 fix round 1: a repaired result names its own pages */
+
+describe("Task 5 fix round 1: a repair is shown what the result rested on, and the repaired result names the pages it rests on itself", () => {
+  const REPAIRED = Object.freeze({ parts: [{ heading: "Ingredients", lines: ["Flour: 500 g", "Butter: 180 g"] },
+    { heading: "Steps", lines: ["Mix the dough and let it rise for 12 hours.", "Bake at 170 °C for 50 minutes."] }], not_argued: [], still_argued: [],
+    testing_changed: "The recipe now says how hot the oven is." });
+  const repairOf = async (built: NonNullable<Awaited<ReturnType<typeof runPathsResult>>>, repairRestsOn: readonly string[]) => {
+    const team = scripted(() => JSON.stringify({ ...REPAIRED, rests_on: repairRestsOn }));
+    const repaired = await repairPathsResult({ runId: RUN, callSiteKey: "RESULT:REPAIR:1", send: (maker, request) => maker.provider.call(request),
+      material: built.material, result: built.result, restsOn: built.restsOn, pageLinkOf,
+      findings: [{ found: "The oven heat is missing.", why: null, fix: null }],
+      builder: Object.freeze({ provider: team.gateway, providerRef: HAIKU.providerRef }), log: () => undefined });
+    return { repaired, request: team.requests[0]! };
+  };
+
+  it("with pages: the repair's packet holds the build's rests_on; a repair resting on another page names that page only", async () => {
+    // The build rests on the bread page (W3) and on path 1's source (W1); the repair on W1 alone.
+    const built = await runPathsResult(inputOf({ gateway: scripted(() => reply({ rests_on: ["W3", "W1"] })).gateway, packs: debateWebPacks([PACK], [], RUN) }));
+    expect(built!.restsOn).toEqual(["W3", "W1"]);
+    expect(built!.result.builds_on).toEqual([
+      { title: "Panettone at home", site: "bread.example", link: "https://bread.example/panettone" },
+      { title: "Butter in stages", site: "bakery.example", link: "https://bakery.example/butter" }]);
+    const { repaired, request } = await repairOf(built!, ["W1"]);
+    const told = frameOf(request.packet).fields.find((entry) => entry.name === "result")!.content;
+    expect(JSON.parse(told)).toEqual({ parts: REPLY.parts, not_argued: REPLY.not_argued, still_argued: REPLY.still_argued, rests_on: ["W3", "W1"] });
+    expect(repaired!.restsOn).toEqual(["W1"]);
+    // A replacement, not a union: the bread page the build named is gone.
+    expect(repaired!.result.builds_on).toEqual([{ title: "Butter in stages", site: "bakery.example", link: "https://bakery.example/butter" }]);
+    expect(repaired!.result.parts).toEqual(REPAIRED.parts);
+  });
+
+  it("with pages and a repair that rests on no page: builds_on is empty, not the build's", async () => {
+    const built = await runPathsResult(inputOf({ gateway: scripted(() => reply({ rests_on: ["W3"] })).gateway, packs: debateWebPacks([PACK], [], RUN) }));
+    const { repaired } = await repairOf(built!, ["A1"]);
+    expect(repaired!.result.builds_on).toEqual([]);
+  });
+
+  it("without pages: builds_on is null before the repair and after it, whatever the repair rests on", async () => {
+    const built = await runPathsResult(inputOf({ gateway: scripted(() => reply({ rests_on: ["A1", "W1"] })).gateway }));
+    expect(built!.result.builds_on).toBeNull();
+    const { repaired } = await repairOf(built!, ["W1", "A1"]);
+    expect(repaired!.result.builds_on).toBeNull();
+    expect(repaired!.result.harm).toBe(built!.result.harm);
   });
 });

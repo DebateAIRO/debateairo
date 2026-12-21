@@ -337,12 +337,12 @@ function resultSourceOf(source: Readonly<{ title: string | null; site: string; l
  * by its id; and one page named twice (a pack's page that is also a point's source, with and without its address, or the same
  * address) by its site and title, the entry that has an address kept, in the place the page was first named.
  */
-async function buildsOnOf(reply: ResultBuildReply, material: ResultMaterial, pageLinkOf: PathsResultInput["pageLinkOf"])
+async function buildsOnOf(restsOn: readonly string[], material: ResultMaterial, pageLinkOf: PathsResultInput["pageLinkOf"])
   : Promise<DebateResult["builds_on"]> {
   if (!material.pages) return null;
   const named: DebateResultSource[] = [];
   const pageIds = new Set<string>();
-  for (const ref of new Set(reply.rests_on)) {
+  for (const ref of new Set(restsOn)) {
     const source = material.sources.get(ref);
     if (source === undefined) continue;
     if (source.pageId !== undefined) {
@@ -390,8 +390,12 @@ export async function storeBuiltPathResult(input: Readonly<{ runId: string; buil
   return row.kind === "RESULT" ? row.result : null;
 }
 
-/** The result the paths settled, built by one call; null when the material fits no cut, the call fails or the reply cannot be used. */
-export async function runPathsResult(input: PathsResultInput): Promise<Readonly<{ result: DebateResult; material: ResultMaterial }> | null> {
+/**
+ * The result the paths settled, built by one call, with its material and the refs the reply rests on (`restsOn`, what a repair is shown
+ * the result rested on); null when the material fits no cut, the call fails or the reply cannot be used.
+ */
+export async function runPathsResult(input: PathsResultInput)
+  : Promise<Readonly<{ result: DebateResult; material: ResultMaterial; restsOn: readonly string[] }> | null> {
   const log: PathsResultInput["log"] = (event, detail) => {
     try {
       input.log(event, { runId: input.runId, ...detail });
@@ -418,7 +422,7 @@ export async function runPathsResult(input: PathsResultInput): Promise<Readonly<
     }
     const parsed = DebateResultSchema.safeParse({
       parts: decided.value.parts, still_argued: decided.value.still_argued, not_argued: decided.value.not_argued, testing_changed: null,
-      unargued_amount_lines: [], builds_on: await buildsOnOf(decided.value, material, input.pageLinkOf), harm: input.harm
+      unargued_amount_lines: [], builds_on: await buildsOnOf(decided.value.rests_on, material, input.pageLinkOf), harm: input.harm
     });
     if (!parsed.success) {
       log(PATHS_RESULT_FAILED, { reason: "RESULT_INVALID" });
@@ -431,7 +435,7 @@ export async function runPathsResult(input: PathsResultInput): Promise<Readonly<
     }
     log("PATHS_RESULT_BUILT", { parts: parsed.data.parts.length, pages: material.pages, cut: material.cut,
       buildsOn: parsed.data.builds_on?.length ?? null });
-    return Object.freeze({ result: parsed.data, material });
+    return Object.freeze({ result: parsed.data, material, restsOn: Object.freeze([...decided.value.rests_on]) });
   } catch (error) {
     if (endsCopy(error)) throw error;
     log(PATHS_RESULT_FAILED, { reason: error instanceof TypedDomainError ? error.code : "CALL_FAILED" });
@@ -473,23 +477,29 @@ export const PATHS_RESULT_REPAIR_FAILED = "PATHS_RESULT_REPAIR_FAILED" as const;
 /** The fields every step's material ends with (the reader's, then the locked language's): a repair's own fields go before them. */
 const CLOSING_FIELDS: ReadonlySet<string> = new Set([READER_FIELD, QUESTION_LANGUAGE_FIELD]);
 
-/** The build's material, then the result as the build's reply wrote it (its parts and its two lists) and the findings, then the closing fields. */
-function repairFieldsOf(fields: readonly FramedMaterialField[], result: DebateResult, findings: readonly ResultFinding[]): readonly FramedMaterialField[] {
+/**
+ * The build's material, then the result as the reply that wrote it gave it (its parts, its two lists and the refs it rests on) and the
+ * findings, then the closing fields.
+ */
+function repairFieldsOf(fields: readonly FramedMaterialField[], result: DebateResult, restsOn: readonly string[],
+  findings: readonly ResultFinding[]): readonly FramedMaterialField[] {
   let at = fields.length;
   while (at > 0 && CLOSING_FIELDS.has(fields[at - 1]!.name)) at -= 1;
   return Object.freeze([...fields.slice(0, at),
-    field("result", JSON.stringify({ parts: result.parts, not_argued: result.not_argued, still_argued: result.still_argued })),
+    field("result", JSON.stringify({ parts: result.parts, not_argued: result.not_argued, still_argued: result.still_argued, rests_on: restsOn })),
     field("findings", JSON.stringify(findings.map((finding) => ({ found: finding.found, why: finding.why, fix: finding.fix })))),
     ...fields.slice(at)]);
 }
 
 /**
- * Plan decisions 4 and 11: THE RESULT IS REPAIRED, by one call: the builder (`builder`, called through `send`) at `callSiteKey`, contract
- * result.repair.v1 (wording K), over the build's own material, then `result` (the result as the build's reply wrote it) and `findings`.
- * Its reply is read as the build's is (ResultRepairReplySchema, resultReplyIssues, the question's language), and the repaired result keeps
- * the earlier one's pages (`builds_on`) and harm; what testing changed is joined after the earlier's (`joinTestingChanged`); the amounts'
- * list is left to the store point, which computes it last. Null on any failure (a refusal, a provider failure, a result its row would
- * refuse): the result stays as it was. A stop that ends this copy leaves as it came (`endsCopy`; absent: the engine's and the month wall's).
+ * Plan decisions 1, 4 and 11: THE RESULT IS REPAIRED, by one call: the builder (`builder`, called through `send`) at `callSiteKey`,
+ * contract result.repair.v1 (wording K), over the build's own material, then `result` (the result as the reply that wrote it gave it, the
+ * refs it rests on, `restsOn`, included) and `findings`. Its reply is read as the build's is (ResultRepairReplySchema, resultReplyIssues,
+ * the question's language). The repaired result names the pages ITS reply rests on, resolved as the build resolves them (`buildsOnOf`, a
+ * replacement, never a union; null when the build was given no page); harm stays the purpose lines'; what testing changed is joined after
+ * the earlier's (`joinTestingChanged`); the amounts' list is left to the store point, which computes it last. Returned with the refs the
+ * repair rests on, for a later repair. Null on any failure (a refusal, a provider failure, a result its row would refuse): the result stays
+ * as it was. A stop that ends this copy leaves as it came (`endsCopy`; absent: the engine's and the month wall's).
  */
 export async function repairPathsResult(input: Readonly<{
   runId: string;
@@ -497,11 +507,15 @@ export async function repairPathsResult(input: Readonly<{
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
   material: ResultMaterial;
   result: DebateResult;
+  /** The refs the reply that wrote `result` rests on (the build's, or an earlier repair's). */
+  restsOn: readonly string[];
+  /** A page's address, as the build reads it (`PathsResultInput.pageLinkOf`). */
+  pageLinkOf: PathsResultInput["pageLinkOf"];
   findings: readonly ResultFinding[];
   builder: StoryRoleMaker;
   log: PathsResultInput["log"];
   endsCopy?: (error: unknown) => boolean;
-}>): Promise<DebateResult | null> {
+}>): Promise<Readonly<{ result: DebateResult; restsOn: readonly string[] }> | null> {
   const log: PathsResultInput["log"] = (event, detail) => {
     try {
       input.log(event, { runId: input.runId, callSiteKey: input.callSiteKey, ...detail });
@@ -516,7 +530,7 @@ export async function repairPathsResult(input: Readonly<{
       decide(content, reply, material.index, material.languageCheck, ResultRepairReplySchema as unknown as ReplySchema<ResultRepairReply>);
     const reading = rememberingAcceptedReply((content, reply) => read(content, reply).classification);
     const request = resultRequest({ runId: input.runId, providerRef: input.builder.providerRef, material, contract: RESULT_REPAIR_PROMPT_CONTRACT,
-      fields: repairFieldsOf(material.fields, input.result, input.findings), callSiteKey: input.callSiteKey,
+      fields: repairFieldsOf(material.fields, input.result, input.restsOn, input.findings), callSiteKey: input.callSiteKey,
       randomBytes: closingRandomBytes(cryptoRandomBytes(32)), classifyContent: reading.classifyContent });
     const answered = await input.send(input.builder, request);
     const decided = read(answered.content, reading.acceptedAs(answered.content).reply);
@@ -527,7 +541,7 @@ export async function repairPathsResult(input: Readonly<{
     const parsed = DebateResultSchema.safeParse({
       parts: decided.value.parts, still_argued: decided.value.still_argued, not_argued: decided.value.not_argued,
       testing_changed: joinTestingChanged(input.result.testing_changed, decided.value.testing_changed), unargued_amount_lines: [],
-      builds_on: input.result.builds_on, harm: input.result.harm
+      builds_on: await buildsOnOf(decided.value.rests_on, material, input.pageLinkOf), harm: input.result.harm
     });
     if (!parsed.success) {
       log(PATHS_RESULT_REPAIR_FAILED, { reason: "RESULT_INVALID" });
@@ -538,8 +552,8 @@ export async function repairPathsResult(input: Readonly<{
       log(PATHS_RESULT_TOO_LARGE, { parts: parsed.data.parts.length });
       return null;
     }
-    log(PATHS_RESULT_REPAIRED, { parts: parsed.data.parts.length });
-    return Object.freeze(parsed.data);
+    log(PATHS_RESULT_REPAIRED, { parts: parsed.data.parts.length, buildsOn: parsed.data.builds_on?.length ?? null });
+    return Object.freeze({ result: parsed.data, restsOn: Object.freeze([...decided.value.rests_on]) });
   } catch (error) {
     if (endsCopy(error)) throw error;
     log(PATHS_RESULT_REPAIR_FAILED, { reason: error instanceof TypedDomainError ? error.code : "CALL_FAILED" });

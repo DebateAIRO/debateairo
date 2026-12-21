@@ -1377,8 +1377,11 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
     const decided = decide(result.content, accepted.reply, step.rules.checker, () => [], undefined);
     if (decided.value === null) throw new TypedDomainError("INVESTIGATION_REPORT_CHECKER_CONTENT_INVALID", decided.classification.parseStatus);
     const verdict = decided.value;
-    if (!verdict.satisfied && verdict.part === ANSWER_RESULT_PART && step.onResultObjection !== undefined) {
-      step.onResultObjection(verdict.problem ?? "");
+    // A verdict naming the part "result" with no problem text (the reply form never lets one through) is no objection to hand to the
+    // result's repair: it is read as any other objection, so the repair is never asked with an empty finding.
+    const resultProblem = verdict.problem?.trim() ?? "";
+    if (!verdict.satisfied && verdict.part === ANSWER_RESULT_PART && step.onResultObjection !== undefined && resultProblem !== "") {
+      step.onResultObjection(resultProblem);
       return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, maker.providerRef),
         verdict: Object.freeze({ satisfied: true, objection: null, misleading: false }) };
     }
