@@ -1415,6 +1415,8 @@ export {
   type DebateShapeWidths,
   // Intent first, part 3a, Task 7: the testers of a result per plan.
   RESULT_TESTERS_START,
+  askBuildsResult,
+  policyBuildsResults,
   resultTestersOf
 } from "./debate-shape-policy.js";
 // V4 start step, Task 12: shape receipt v2 (a path debate's frozen sizes).

@@ -89,8 +89,10 @@ describe("shape receipt v2", () => {
  */
 describe("a result debate's receipt (intent first, part 3a)", () => {
   const plusMenu = resolveDebateShapeV2(POLICY, "plus", { ...S, paths: 5, pathsSource: "MENU" }, 4);
+  // Final review B-I1: only a version with the result policy builds results.
+  const BUILDS_RESULTS = { ...POLICY, resultTesters: RESULT_TESTERS_START };
   const result = (plan: "free" | "plus" | "pro", makers: number) =>
-    resolveDebateShapeV2(POLICY, plan, { ...S, paths: 3, pathsSource: "MENU", result: true }, makers);
+    resolveDebateShapeV2(BUILDS_RESULTS, plan, { ...S, paths: 3, pathsSource: "MENU", result: true }, makers);
 
   it("the policy's testers: the start values unless a row says otherwise; never written by the start values", () => {
     expect(RESULT_TESTERS_START).toEqual({ free: 0, plus: 2, pro: 3, max: 3, premium: 3 });
@@ -125,6 +127,8 @@ describe("a result debate's receipt (intent first, part 3a)", () => {
     expect("resultTesters" in plain).toBe(false);
     expect(resolveDebateShapeV2(POLICY, "plus", { ...S, paths: 3, pathsSource: "MENU", result: false }, 4)).toEqual(plain);
     expect(Object.keys(resolveDebateShapeV2(POLICY, "plus", { ...S, paths: 3, pathsSource: "MENU", result: false }, 4))).toEqual(Object.keys(plain));
+    // Under a version without the result policy a result ask adds nothing: today's shape, key for key.
+    expect(resolveDebateShapeV2(POLICY, "plus", { ...S, paths: 3, pathsSource: "MENU", result: true }, 4)).toEqual(plain);
   });
 
   it("counts the result's sites: the build, each tester, their repair and the check's repair", () => {

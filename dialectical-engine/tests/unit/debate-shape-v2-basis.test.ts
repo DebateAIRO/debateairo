@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { parseCostEnvelopeBasis } from "@debateai/budget";
 import {
   DEBATE_SHAPE_V2_FORMULA_VERSION, DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION, computeStructuralCeilingBasis, debateShapePolicyStartValues,
-  engineSettingsOf, engineVersionPolicyStartValues, isShapeReceiptV2, lengthGuidancePolicyStartValues, resolveDebateShape, resolveDebateShapeV2,
+  engineSettingsOf, engineVersionPolicyStartValues, isShapeReceiptV2, lengthGuidancePolicyStartValues, resolveDebateShape, RESULT_TESTERS_START, resolveDebateShapeV2,
   resolveLengthGuidance, webSitesOf, type DebateShapeV2Input, type StructuralCeilingInput
 } from "@debateai/register";
 
@@ -76,7 +76,9 @@ describe("the strict parser reads v2 beside v1", () => {
  * both re-checks read author = map + nodes + path outcomes + result sites. Every other debate keeps today's bytes.
  */
 describe("a result debate's receipt and its re-checks", () => {
-  const plusResult: DebateShapeV2Input = resolveDebateShapeV2(POLICY, "plus", { ...S, paths: 5, pathsSource: "MENU", result: true }, 4);
+  // Final review B-I1: a version with the result policy (only such a version builds results).
+  const plusResult: DebateShapeV2Input = resolveDebateShapeV2({ ...POLICY, resultTesters: RESULT_TESTERS_START }, "plus",
+    { ...S, paths: 5, pathsSource: "MENU", result: true }, 4);
   const result = v2({ shapeV2: plusResult });
   const refusals = (basis: unknown): string => refusalOf(basis);
 

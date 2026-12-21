@@ -17,7 +17,7 @@ import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@deb
 import { PREVIEW_V2_FINAL_SEATS, previewModelRow, type PreviewGateRemaining, type PreviewModelRow } from "@debateai/providers";
 import {
   computeStructuralCeilingBasis, debateShapePolicyStartValues, engineSettingsOf, engineVersionPolicyStartValues,
-  lengthGuidancePolicyStartValues, resolveDebateShape, resolveDebateShapeV2, resolveLengthGuidance, webSitesOf,
+  lengthGuidancePolicyStartValues, resolveDebateShape, RESULT_TESTERS_START, resolveDebateShapeV2, resolveLengthGuidance, webSitesOf,
   type DebateShapePlanKey, type WebSites
 } from "@debateai/register";
 import type { StartPathsSource } from "@debateai/contract";
@@ -51,7 +51,9 @@ const STORY_ROUNDS = 2;
 function pathBasis(plan: DebateShapePlanKey, paths: number, pathsSource: StartPathsSource,
   options: Readonly<{ engine?: boolean; web?: WebSites; panel?: readonly PreviewPanelMember[]; result?: boolean }> = {}): Readonly<Record<string, unknown>> {
   const makers = (options.panel ?? PANEL).length;
-  const shapeV2 = resolveDebateShapeV2(POLICY, plan, { ...SETTINGS, paths, pathsSource, ...(options.result === true ? { result: true } : {}) }, makers);
+  // Final review B-I1: a result is built only under a version with the result policy.
+  const shapeV2 = resolveDebateShapeV2(options.result === true ? { ...POLICY, resultTesters: RESULT_TESTERS_START } : POLICY, plan,
+    { ...SETTINGS, paths, pathsSource, ...(options.result === true ? { result: true } : {}) }, makers);
   return computeStructuralCeilingBasis({ ...TERMS, panelSize: makers, depth: 1, shapeV2,
     length: resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan, answerLength: "standard" }),
     ...(options.engine === false ? {} : { engine: engineSettingsOf(engineVersionPolicyStartValues(), { makers, mapOpening: false }) }),

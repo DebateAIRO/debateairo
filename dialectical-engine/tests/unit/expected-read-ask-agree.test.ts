@@ -86,7 +86,7 @@ function askQuestionOf(row: Row): RoomQuestion {
       handOver = { binding: { planKey: PLAN, settingsVersion: VERSION }, verified, lock: null } as unknown as AskStartHandOver;
     }
   }
-  const start = startOfAsk({ widths: WIDTHS, plan: PLAN, registerVersion: VERSION, ask: request, handOver })!;
+  const start = startOfAsk({ widths: WIDTHS, plan: PLAN, registerVersion: VERSION, ask: request, handOver, policy: null })!;
   const digRun = row.dig !== undefined;
   return Object.freeze({ access: ACCESS, settingsClass: runSettingsClassOfAsk(request, undefined, PLAN, start.shape.paths),
     expected: expectedChoicesOfAsk(VIEW, request, PLAN, start, digRun, row.dig?.level) });

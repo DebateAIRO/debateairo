@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AnswerLengthSchema, DepthModeSchema, ScrutinySchema, START_PATHS_SOURCES, type StartPathsSource } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  DEBATE_SHAPE_PLAN_KEYS, notNormalised, resultTestersOf, scrutinyBudgetOf, type DebateShapePlanKey, type DebateShapePolicy
+  DEBATE_SHAPE_PLAN_KEYS, notNormalised, policyBuildsResults, resultTestersOf, scrutinyBudgetOf, type DebateShapePlanKey, type DebateShapePolicy
 } from "./debate-shape-policy.js";
 import { PATH_REWRITE_POLICY } from "./story-policy.js";
 import type { AnswerLength, DepthMode, Scrutiny } from "@debateai/contract";
@@ -249,7 +249,8 @@ export function isShapeReceiptV2(basis: Readonly<Record<string, unknown>>): bool
  * makers not already grading; the list writers (RUN_BUILT only) are the plan's, never capped by the makers; no gap
  * round on Free or for a dig. The settings must already be normalised for `plan`.
  * Intent first, part 3a, Task 7: `ask.result` true (the ask's final purpose lines ask for a thing, and it is no dig) adds the
- * result's testers, the plan's (`resultTestersOf`) capped by the makers other than the writer's; absent or false adds nothing.
+ * result's testers, the plan's (`resultTestersOf`) capped by the makers other than the writer's; absent or false adds nothing, and so
+ * does a settings version that builds no result (final review B-I1, `policyBuildsResults`): its receipt is today's, byte for byte.
  */
 export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShapePlanKey,
   ask: Readonly<{ depthMode: DepthMode; scrutiny: Scrutiny; answerLength: AnswerLength; paths: number; pathsSource: StartPathsSource;
@@ -282,6 +283,6 @@ export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShap
     answerWords: length.words,
     writerBound: length.writerBound,
     mapMergeBound: policy.mapStepBounds.merge,
-    ...(ask.result === true ? { resultTesters: Math.min(resultTestersOf(policy, plan), makers - 1) } : {})
+    ...(ask.result === true && policyBuildsResults(policy) ? { resultTesters: Math.min(resultTestersOf(policy, plan), makers - 1) } : {})
   });
 }

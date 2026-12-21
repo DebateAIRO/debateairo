@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import { AskRequestSchema, purposeLinesAskForResult, type AskRequest, type PurposeLines } from "@debateai/contract";
+import { AskRequestSchema, type AskRequest, type PurposeLines } from "@debateai/contract";
 import type { RunSettingsClass } from "@debateai/budget";
 import type { StartPathsStore, StoredAsk, StoredStartPathSet } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  debateShapePlanKeyOf, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapeWidths, type PlanId
+  askBuildsResult, debateShapePlanKeyOf, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapeWidths, type PlanId
 } from "@debateai/register";
 import type { Pool } from "pg";
 import { admittedShapeV2Of } from "./ask-model-picker.js";
@@ -157,7 +157,9 @@ export async function planReadmission(input: Readonly<{
   const readLines = kept !== null && kept.pathsSource !== "DIG_PICKS" && input.stored.askContract.dig_run !== true
     && input.readPurposeLines !== undefined;
   const lines = readLines ? await input.readPurposeLines!() : null;
-  const start = kept === null || !purposeLinesAskForResult(lines) ? kept : Object.freeze({ ...kept, result: true as const });
+  // Final review B-I1: the one definition the ask follows, under the settings version this readmission is planned with.
+  const start = kept === null || !askBuildsResult({ policy: input.settings.debateShapePolicy ?? null, dig: input.stored.askContract.dig_run === true,
+    pathsSource: kept.pathsSource, lines }) ? kept : Object.freeze({ ...kept, result: true as const });
   const evaluation = start === null ? await input.evaluate(ask, shapePlan) : await input.evaluate(ask, shapePlan, start);
   if (evaluation instanceof AskRefusal) {
     return READMISSION_CHOICE_REFUSALS.has(evaluation.code) || READMISSION_PERMANENT_REFUSALS.has(evaluation.code)

@@ -21,9 +21,13 @@ export function digRunOfAskContract(askContract: unknown): boolean {
  * start-step path debate that is not a dig and whose lines ask for a result. A dig never is: a dig's lines may be its first debate's
  * copy, `result` mark included (start-paths-at-ask.ts `sealStartPathsAtSetup`), and a dig keeps today's contract ids, packets and
  * charges. A dig of picks (DIG_PICKS) is refused by its source as well; a run whose stored ask is not read is not one.
+ * Final review B-I1: and only a run whose receipt was minted for a result (`receiptResult`: its shape carries the result's testers,
+ * which register `askBuildsResult` gives only under a settings version that builds results). A run admitted under any other version, or
+ * by the release before, is argued, charged and stored as today, whatever its lines ask.
  */
 export function resultDebateOf(input: Readonly<{ pathsSource: StartPathsSource; askContract: unknown;
-  lines: PurposeLines | null }>): boolean {
+  lines: PurposeLines | null; receiptResult: boolean }>): boolean {
+  if (!input.receiptResult) return false;
   if (input.pathsSource === "DIG_PICKS" || input.askContract === null || input.askContract === undefined) return false;
   return !digRunOfAskContract(input.askContract) && purposeLinesAskForResult(input.lines);
 }
@@ -34,9 +38,9 @@ export function resultDebateOf(input: Readonly<{ pathsSource: StartPathsSource; 
  * fix 7 pins this by behaviour, not by the runner's text). A read that answers nothing reads as no ask.
  */
 export async function resultDebateOfRun(input: Readonly<{ pathsSource: StartPathsSource; readAskContract: () => Promise<unknown>;
-  lines: PurposeLines | null }>): Promise<boolean> {
-  const askContract = input.pathsSource === "DIG_PICKS" ? null : await input.readAskContract() ?? null;
-  return resultDebateOf({ pathsSource: input.pathsSource, askContract, lines: input.lines });
+  lines: PurposeLines | null; receiptResult: boolean }>): Promise<boolean> {
+  const askContract = input.pathsSource === "DIG_PICKS" || !input.receiptResult ? null : await input.readAskContract() ?? null;
+  return resultDebateOf({ pathsSource: input.pathsSource, askContract, lines: input.lines, receiptResult: input.receiptResult });
 }
 
 /**

@@ -38,7 +38,7 @@ import {
   type WaitingRun
 } from "@debateai/db";
 import {
-  computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
+  RESULT_TESTERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   isShapeReceiptV2, lengthGuidancePolicyStartValues, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths
 } from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
@@ -59,6 +59,8 @@ const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, 
   synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5 });
 /** The switch on (Task 11). */
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+/** Final review B-I1: this release's version, with the result policy (only such a version builds results). */
+const POLICY_RESULT: DebateShapePolicy = { ...POLICY_ON, resultTesters: RESULT_TESTERS_START };
 const FREE: DebateShapeWidths = Object.freeze({ options: Object.freeze([3]), default: 3 });
 const PAID: DebateShapeWidths = Object.freeze({ options: Object.freeze([3, 5, 7]), default: 5 });
 
@@ -398,7 +400,7 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
   it("v2 whose lines ask for a thing: the new receipt is a result debate's, the lines read once and kept", async () => {
     const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
       result: true as const, brief: "A full panettone recipe" })] });
-    const { application, started, recordedLines } = arrangeWaker();
+    const { application, started, recordedLines } = arrangeWaker({ policy: POLICY_RESULT });
     parent.lines = recipe;
     await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
     expect(parent.reads).toEqual([{ ownerRef: OWNER_REF, runId: OLD_RUN }]);
@@ -408,13 +410,28 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
       shape: { plan: "free", paths: 2, paths_source: "MENU", result_testers: 0, result_sites: 2 } });
   });
 
+  // Final review B-I1: the same waiting run woken under a settings version without the result policy is readmitted as today; its lines
+  // are still read once and kept.
+  it("v2 whose lines ask for a thing, woken under a version that builds no result: today's receipt, the lines kept", async () => {
+    const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
+      result: true as const, brief: "A full panettone recipe" })] });
+    const { application, started, recordedLines } = arrangeWaker({ policy: POLICY_ON });
+    parent.lines = recipe;
+    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(recordedLines).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: recipe }]);
+    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", shape: { plan: "free", paths: 2, paths_source: "MENU" } });
+    const shape = (started[0]!.envelopeBasis as { shape: Readonly<Record<string, unknown>> }).shape;
+    expect(shape).not.toHaveProperty("result_testers");
+    expect(shape).not.toHaveProperty("result_sites");
+  });
+
   // Part 3a, Task 7, fix round 1: a dig is never a result debate, so a waiting run marked as a dig keeps today's receipt formula even when
   // its lines ask for a thing; the same run without the mark gets the result formula.
   it("v2 marked as a dig whose lines ask for a thing: readmitted with today's receipt (no result members); unmarked, the result's", async () => {
     const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
       result: true as const, brief: "A full panettone recipe" })] });
     const asDig = stored({ askContract: { ...stored().askContract, dig_run: true } });
-    const dig = arrangeWaker({ stored: asDig });
+    const dig = arrangeWaker({ stored: asDig, policy: POLICY_RESULT });
     parent.lines = recipe;
     await expect(dig.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
     expect(isShapeReceiptV2(dig.started[0]!.envelopeBasis)).toBe(true);
@@ -423,7 +440,7 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     expect(digShape).not.toHaveProperty("result_testers");
     expect(digShape).not.toHaveProperty("result_sites");
     vi.restoreAllMocks();
-    const question = arrangeWaker();
+    const question = arrangeWaker({ policy: POLICY_RESULT });
     parent.lines = recipe;
     await expect(question.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
     expect(question.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result",

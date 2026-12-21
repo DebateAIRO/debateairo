@@ -8955,7 +8955,7 @@ export class PostgresAskApplication implements AskApplication {
       start = startOfAsk({
         widths: startStepWidthsFor({ policy: shapePolicy, scorecardInForce: settings.modelPicker?.scorecard.state === "VALID",
           serverPrincipal: principal.kind === "server" }, shapePlan),
-        plan: shapePlan, registerVersion: settings.registerVersion, ask, handOver: startHandOver ?? null
+        plan: shapePlan, registerVersion: settings.registerVersion, ask, handOver: startHandOver ?? null, policy: shapePolicy
       });
     } catch (error) {
       markAskRefusal(error);

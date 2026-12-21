@@ -8502,9 +8502,11 @@ export class WalkingSkeletonRunner {
       };
       const terminalCodes: readonly string[] = [PATHS_RUN_CODES.noSet, PATHS_RUN_CODES.menuInvalid];
       pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);
-      // A dig of picks is never a result debate (`resultDebateOfRun` refuses its source first): its stored ask is not read.
+      // A dig of picks is never a result debate (`resultDebateOfRun` refuses its source first): its stored ask is not read. Nor is a run
+      // whose receipt was minted without the result's testers (final review B-I1: a settings version that builds no result).
       resultDebate = await resultDebateOfRun({ pathsSource: pathsShape.pathsSource,
-        readAskContract: async () => (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null, lines: pathsPurposeLines });
+        readAskContract: async () => (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null, lines: pathsPurposeLines,
+        receiptResult: pathsShape.resultTesters !== undefined });
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */
