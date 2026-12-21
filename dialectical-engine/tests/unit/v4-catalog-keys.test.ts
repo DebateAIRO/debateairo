@@ -821,19 +821,48 @@ const RESULT_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.result.notAdvice": "This is not professional advice. Check it with a qualified person before you act."
 });
 
-const RO_AMOUNTS_NOTE = "Unele cantități provin de la modelul IA care a scris rezultatul și nu au fost argumentate în dezbatere.";
+/** Every `{placeholder}` of a line, each as often as it is written, in a fixed order. */
+const placeholdersOf = (line: string): string[] => [...line.matchAll(/\{[^{}]*\}/gu)].map((match) => match[0]).sort();
+
+/**
+ * The 20 lines of the intent-first translation wave (translation-worklist.md §2): the result block in the PDF (public.json) and on the
+ * page (v4.json), and the ask screen's two buttons and two lines.
+ */
+const INTENT_FIRST_TRANSLATED: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
+  public: Object.keys(RESULT_LINES).map((key) => key.replace(/^v4\.result\./u, "public.report.result.")),
+  v4: [...Object.keys(RESULT_LINES), "v4.read.showPaths", "v4.read.pathsAgain", "v4.read.freePaths", "v4.ask.pathsKeptShow"]
+});
 
 describe("intent first, part 3b: the result block's words", () => {
-  it("are list P's words in every one of the 35 catalogs (English until the translation wave), each a draft until the click-test", () => {
-    const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+  const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+  const readLocale = (locale: string, file: "public" | "v4") =>
+    JSON.parse(readFileSync(join(ui, "messages", locale, `${file}.json`), "utf8")) as Record<string, string>;
+
+  it("are list P's words in English and a translation in each of the 34 other catalogs, each a draft until the click-test", () => {
     expect(locales.length).toBe(35);
-    for (const locale of locales) {
-      const words = JSON.parse(readFileSync(join(ui, "messages", locale, "v4.json"), "utf8")) as Record<string, string>;
-      // Romanian never writes "AI" (ro-v4-catalog.test.ts: "IA for AI"), so its amounts note is already in Romanian.
-      const expected = locale === "ro" ? { ...RESULT_LINES, "v4.result.amountsNote": RO_AMOUNTS_NOTE } : RESULT_LINES;
-      expect(Object.fromEntries(Object.keys(RESULT_LINES).map((key) => [key, words[key]])), locale).toEqual(expected);
+    expect(Object.fromEntries(Object.keys(RESULT_LINES).map((key) => [key, catalog[key]]))).toEqual(RESULT_LINES);
+    for (const locale of locales.filter((entry) => entry !== "en")) {
+      const words = readLocale(locale, "v4");
+      for (const [key, english] of Object.entries(RESULT_LINES)) {
+        expect(words[key]?.trim(), `${locale}:${key}`).toBeTruthy();
+        expect(words[key], `${locale}:${key} is the English line`).not.toBe(english);
+        expect(placeholdersOf(words[key] ?? ""), `${locale}:${key}`).toEqual(placeholdersOf(english));
+      }
     }
     expect(Object.keys(RESULT_LINES).filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+  });
+
+  it("keep exactly the English placeholders, each as often, in every language's PDF and page lines of the translation wave", () => {
+    for (const file of ["public", "v4"] as const) {
+      const english = readLocale("en", file);
+      for (const locale of locales) {
+        const words = readLocale(locale, file);
+        for (const key of INTENT_FIRST_TRANSLATED[file]) {
+          expect(typeof english[key], `en/${file}:${key}`).toBe("string");
+          expect(placeholdersOf(words[key] ?? ""), `${locale}/${file}:${key}`).toEqual(placeholdersOf(english[key] ?? ""));
+        }
+      }
+    }
   });
 });
 
