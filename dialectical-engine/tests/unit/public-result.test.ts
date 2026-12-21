@@ -10,7 +10,9 @@ import { MemoryPublicationKeyStore, PublicationCipher, loadKek } from "../../pac
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { mergedPublicDebate, publicAnswerCopyOf, storedPublicCopyOf } from "../../apps/api/src/public-tree.js";
 import { buildPublicDebateBody, PostgresPublicationApplication, type PublicPageReader } from "../../apps/api/src/publications.js";
-import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_RESULT, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_RESULT, publicPageAfterCorrection, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 
@@ -376,6 +378,21 @@ describe("the mock's public scene", () => {
     expect(parsed.data?.result).toEqual(PUBLIC_RESULT);
     // Only that page: the others read as before.
     expect(seedPublicDebates().filter((one) => "result" in one).map((one) => one.public_ref)).toEqual([PUBLIC_REF_AUTHOR_GONE]);
+  });
+
+  // Task 5 (gate): the mock plays the API's rule of fix round 2, so the owner can see on the mock that a page whose first copy staff
+  // corrected shows no result (/__mock/review … step=CORRECT). Every mock correction is a pointer into the first copy.
+  it("a page whose first copy staff corrected shows no result; an uncorrected page keeps it", () => {
+    const page = seedPublicDebates().find((one) => one.public_ref === PUBLIC_REF_AUTHOR_GONE)!;
+    expect(publicPageAfterCorrection(page, false)).toEqual(page);
+    const corrected = publicPageAfterCorrection(page, true);
+    expect(corrected).not.toHaveProperty("result");
+    expect(corrected).toEqual(Object.fromEntries(Object.entries(page).filter(([key]) => key !== "result")));
+    expect(PublicDebateSchema.safeParse(corrected).success).toBe(true);
+    // The seed itself is never changed.
+    expect(page.result).toEqual(PUBLIC_RESULT);
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("return { ...publicPageAfterCorrection(copy, row.corrected.size > 0), changed_after_review: true };");
   });
 });
 

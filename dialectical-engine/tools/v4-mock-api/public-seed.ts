@@ -178,6 +178,16 @@ export const PUBLIC_RESULT = Object.freeze({
   harm: false
 });
 
+/**
+ * The API's rule (part 3b Task 4, fix round 2): a page whose first copy staff corrected shows no first result, so a correction is never
+ * undone by the result block. On the mock every correction is a pointer into the first copy, and no page holds a result rebuilt by a dig.
+ */
+export function publicPageAfterCorrection<T extends Record<string, unknown>>(page: T, firstCopyCorrected: boolean): T {
+  if (!firstCopyCorrected || !("result" in page)) return page;
+  const { result: _firstResult, ...rest } = page;
+  return rest as T;
+}
+
 export function seedPublicDebates(): readonly Record<string, unknown>[] {
   return [
     {

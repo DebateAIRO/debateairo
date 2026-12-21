@@ -41,7 +41,7 @@ import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.
 import {
   contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGE_REFS, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedLanguagePages, seedPublicDebates, visibilityOf,
   writtenReport, type PublicPage,
-  publicDigRowPart, type PublicMode, type PublicState
+  publicDigRowPart, publicPageAfterCorrection, type PublicMode, type PublicState
 } from "./public-seed.js";
 import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, type KeptOffMode, type OnOff, type RefusalMode } from "./refusal-reasons.js";
 import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckNothingNewReadOf, digCheckSamples } from "./dig-check-seed.js";
@@ -218,7 +218,7 @@ function mockReviewed(debate: any): any {
     parent[steps.at(-1)!] = text;
   }
   if (row.removed) { delete copy.contributions; delete copy.main_answer_update; delete copy.reports; }
-  return { ...copy, changed_after_review: true };
+  return { ...publicPageAfterCorrection(copy, row.corrected.size > 0), changed_after_review: true };
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mockReviewPage(ref: string, debate: any, row: MockReview) {
