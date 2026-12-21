@@ -119,15 +119,18 @@ export function askStartShapeOf(widths: DebateShapeWidths | null, plan: DebateSh
 /**
  * The sizes one panel runs, as admission resolves them for each panel: with a start and two makers or more, receipt v2's
  * (`resolveDebateShapeV2`) and never today's shape; otherwise today's (`debateShapeForPanel`) and no v2. A start on a
- * one-maker panel is dropped: that debate is today's single position, as it is without the row.
+ * one-maker panel is dropped: that debate is today's single position, as it is without the row. With `oneCompany` (the person was
+ * told before Start that only one company's AIs can be reached, and the panel is that one company), a start is receipt v2 for one
+ * company: no grader and no close-call extra (`resolveDebateShapeV2`'s own one-company rule).
  */
 export function askShapesForPanel(
-  policy: DebateShapePolicy | null | undefined, depthParams: DepthParams, plan: DebateShapePlanKey, makers: number, start: AskStartShape | null
+  policy: DebateShapePolicy | null | undefined, depthParams: DepthParams, plan: DebateShapePlanKey, makers: number, start: AskStartShape | null,
+  oneCompany = false
 ): Readonly<{ shape: DebateShapeCeilingInput | null; shapeV2: DebateShapeV2Input | null }> {
   const row = policy ?? undefined;
-  if (start !== null && row !== undefined && makers >= 2) {
+  if (start !== null && row !== undefined && (makers >= 2 || oneCompany)) {
     const shapeV2 = resolveDebateShapeV2(row, plan,
-      { ...debateShapeSettingsOf(depthParams), paths: start.paths, pathsSource: start.pathsSource }, makers);
+      { ...debateShapeSettingsOf(depthParams), paths: start.paths, pathsSource: start.pathsSource }, makers, oneCompany);
     return Object.freeze({ shape: null, shapeV2 });
   }
   return Object.freeze({ shape: debateShapeForPanel(row, depthParams, plan, makers), shapeV2: null });

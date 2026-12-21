@@ -213,10 +213,10 @@ function arrange(input: Arrange = {}) {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:start-paths",
     settlementWatchHandle: "watch:start-paths",
     resolveDiscoveredPanel: async () => input.panel ?? PANEL,
-    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web }) =>
+    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web, oneCompany }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }),
-        ...(engine === null ? {} : { engine }), ...(web === null ? {} : { web }) }),
+        ...(engine === null ? {} : { engine }), ...(web === null ? {} : { web }), ...(oneCompany === true ? { oneCompany } : {}) }),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     debateShapePolicy: input.policy ?? POLICY_ON,
     lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
@@ -446,12 +446,24 @@ describe("without the start step: today's order and receipt", () => {
     expect("carry_on_to_report" in (started[0]!.askContract ?? {})).toBe(false);
   });
 
-  it("one maker on the panel: the paths are not sealed and the receipt is today's", async () => {
+  // Changed on purpose (the one-company door): a path debate whose panel is one company used to drop its paths without a word and run
+  // today's single position (DR-184-v4). Now it is refused until the person was told (409 ASK_ONE_COMPANY_NOTICE_REQUIRED, nothing
+  // written), and with their sign it is a one-company path debate on the paths they chose.
+  it("one company on the panel, without the person's sign: refused with ASK_ONE_COMPANY_NOTICE_REQUIRED, nothing written", async () => {
     const { order, started, submit } = arrange({ panel: ONE_MAKER });
-    await submit(ask({ purpose_lines: LINES, carry_on_to_report: true }), handOver(VERIFIED_MENU));
-    expect(order).toEqual(["startRun", "recordMemoryQuestion", "enqueue", "dispatch"]);
-    expect(started[0]!.envelopeBasis.formula_version).toBe("DR-184-v4");
-    expect("carry_on_to_report" in (started[0]!.askContract ?? {})).toBe(false);
+    await expect(submit(ask({ purpose_lines: LINES, carry_on_to_report: true }), handOver(VERIFIED_MENU)))
+      .rejects.toMatchObject({ name: "AskRefusal", code: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
+    expect(order).toEqual([]);
+    expect(started).toEqual([]);
+  });
+
+  it("one company on the panel, with the person's sign: the paths are sealed on a one-company receipt v2", async () => {
+    const { order, started, submit } = arrange({ panel: ONE_MAKER });
+    await submit(ask({ purpose_lines: LINES, carry_on_to_report: true, one_company_notice: true }), handOver(VERIFIED_MENU));
+    expect(order).toEqual(["startRun", "recordStartPaths", "recordPurposeLines", "recordMemoryQuestion", "enqueue", "dispatch"]);
+    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", one_company: true, no_structure_repair: true,
+      shape: { graders: 0, close_call_extra_graders: 0, paths_source: "MENU" }, call_sites: { panel: 0 } });
+    expect(started[0]!.askContract).toMatchObject({ carry_on_to_report: true });
   });
 });
 

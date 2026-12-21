@@ -10,7 +10,7 @@ import {
   type DigJoinPort, type DigPathIndex,
   type DigPicksPort, type DigSuggestionTextReader
 } from "./dig-admission.js";
-import { addToResearched } from "./web-researched.js";
+import { addToResearched, readRunReceiptOneCompany } from "./web-researched.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
 import { continueFailedRun, readFailedRunMark, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
@@ -2550,6 +2550,8 @@ export function askRefusalStatus(code: string): 400 | 401 | 403 | 409 | 422 | 42
   if (QUESTION_LANGUAGE_CHOICE_REFUSALS.has(code)) return 409;
   // Side-by-side spec §13 (Task S12): the settings changed under the page; it reads the room again and says so.
   if (code === ASK_SETTINGS_CHANGED) return 409;
+  // Only one company's AIs can be reached: the page shows the notice and asks again with the person's sign.
+  if (code === ASK_ONE_COMPANY_NOTICE_REQUIRED) return 409;
   // V4 start step, Task 36: paths that do not verify or do not fit How wide are a wrong request (400); paths of another reading or
   // plan (STALE), or more than a moved version allows (NARROWED, Task 35b), are 409, so the page reads again or asks to combine.
   // EXPIRED keeps its 409 but is never answered now: references have no lifetime (Task 26b).
@@ -7778,6 +7780,11 @@ export interface RunCreationSettings {
     readonly web: WebSites | null;
     /** Engine redesign (INTERFACE §1.4): engine 2's settings for this panel (`engineForAsk`; an ask without the row is refused). */
     readonly engine: EngineSettings;
+    /**
+     * A path debate admitted on one company's AIs, after the person was told so (`one_company_notice`): passed on to
+     * `computeStructuralCeilingBasis`, whose receipt then carries the `one_company` member. Absent for every other debate.
+     */
+    readonly oneCompany?: true;
   }) => Promise<Readonly<Record<string, unknown>>>;
   readonly resolveRisk: (askerRiskTier: RiskTier, tierSource: AskRequest["tier_source"], provenanceRef: string) => {
     readonly effectiveRiskTier: RiskTier;
@@ -8306,6 +8313,22 @@ function missingModelsSitOut(
   return true;
 }
 
+/**
+ * The refusal of a path debate whose admitted panel is one company, asked without the person's sign that they saw the notice
+ * (`one_company_notice`): HTTP 409 (`askRefusalStatus`). Nothing was started, held or charged; the page shows the notice and sends
+ * the same ask again with the sign.
+ */
+export const ASK_ONE_COMPANY_NOTICE_REQUIRED = "ASK_ONE_COMPANY_NOTICE_REQUIRED" as const;
+
+/**
+ * Whether an ask is a one-company debate: the start step runs for it (`start`, a path debate) and every model of its admitted panel
+ * (the plan's models that answered) comes from one company. Companies are counted, not models: two models of one company are one.
+ * An empty panel is no company at all (today's refusal), and an ask without a start is today's debate whatever its panel.
+ */
+export function oneCompanyPanelOf(panel: readonly Pick<DiscoveredPanelMember, "maker">[], start: AskStartShape | null): boolean {
+  return start !== null && panel.length > 0 && new Set(panel.map((member) => member.maker)).size === 1;
+}
+
 /** Role rotation: how long a refused ask whose counts could not be read is asked to wait (spec: one minute). */
 const ROLE_ROTATION_UNAVAILABLE_RETRY_MS = 60_000;
 
@@ -8388,7 +8411,16 @@ export async function evaluateAskAdmission(
       missing.length === 1 ? "it is" : "they are"
     } not available right now`
   ));
-  if (missing.length > 0 && !missingModelsSitOut(settings, previewConfig, discoveredPanel.busyModelIds, filteredPanel, risk.effectiveRiskTier)) {
+  // One company: a path debate (the start step runs for this ask) whose panel, the plan's models that answered, comes from one
+  // company (two models of one company are one). It is admitted only when the person was told so before Start and chose to start
+  // (`one_company_notice`); without that sign it is refused here, before anything is written, held or charged, and the page shows
+  // the notice and sends the same ask again with the sign. No AI was answered: today's refusal, below, as before.
+  const oneCompany = oneCompanyPanelOf(filteredPanel, start);
+  if (oneCompany && ask.one_company_notice !== true) {
+    markAskRefusal(new TypedDomainError(ASK_ONE_COMPANY_NOTICE_REQUIRED, ASK_ONE_COMPANY_NOTICE_REQUIRED));
+  }
+  if (missing.length > 0 && !oneCompany
+    && !missingModelsSitOut(settings, previewConfig, discoveredPanel.busyModelIds, filteredPanel, risk.effectiveRiskTier)) {
     planModelsUnavailable();
   }
   const makerAvailability = makerAvailabilityFor(filteredPanel);
@@ -8419,18 +8451,21 @@ export async function evaluateAskAdmission(
     }
     roleRotation = pickRotatedRoles({ panel: filteredPanel, counts, seed: roleRotationSeed(ask) });
   }
-  // A model sits out only on a debate whose roles are pinned from the models that answered (`missingModelsSitOut`).
-  if (missing.length > 0 && roleRotation === null) planModelsUnavailable();
+  // A model sits out only on a debate whose roles are pinned from the models that answered (`missingModelsSitOut`), or on a
+  // one-company debate the person chose to start (its seats are that company's models that answered; it has no rotation).
+  if (missing.length > 0 && roleRotation === null && !oneCompany) planModelsUnavailable();
   let envelopeBasis: Readonly<Record<string, unknown>>;
   try {
     const makers = new Set(filteredPanel.map((entry) => entry.maker)).size;
     // V4 start step, Task 34: with a start and two makers or more, shape receipt v2 (no v1 shape, so engine 2's answer
     // check is 0: the map no longer opens the debate); otherwise today's shape.
-    const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start);
+    const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start, oneCompany);
     // Length guidance (spec 2026-10-15 §3.1): the plan's numbers at the asked length, frozen on the receipt.
     const length = lengthGuidanceForAsk(settings.lengthGuidancePolicy, ask.depth_params, shapePlan);
     const engine = engineForAsk({ policy: settings.engineVersionPolicy, length, makers, mapOpening: shape !== null });
     envelopeBasis = await settings.resolveEnvelopeBasis({
+      // A one-company debate's receipt carries the member, written here, before the structure-repair and money checks read it.
+      ...(oneCompany ? { oneCompany: true as const } : {}),
       depthParams: ask.depth_params,
       riskTier: risk.effectiveRiskTier,
       panelSize: filteredPanel.length,
@@ -8449,8 +8484,10 @@ export async function evaluateAskAdmission(
   // On the preview, a debate none of whose seats is on the structure-repair model's gate, while that gate is shut, is
   // admitted with no structure repair for its whole life: its receipt says so, so the estimate below and every holding of
   // it count no repair call, and the runner never asks that gate for one (`previewStructureRepairShut`).
-  if (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
-    { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null })) {
+  // A one-company debate never asks the structure-repair model (a fixed model of one company, structure-repair-choice.ts in the
+  // runner), so its receipt always says so: no repair copy is counted for it, whatever that model's gate does.
+  if (oneCompany || (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
+    { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null }))) {
     envelopeBasis = Object.freeze({ ...envelopeBasis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
   }
   // Owner's rule (never stop a debate half-way): on the preview, the debate's estimated calls and
@@ -9616,9 +9653,12 @@ export class PostgresAskApplication implements AskApplication {
     // composed) are planned with it, the start priced only where the start step runs for that person on this version
     // (`startStepWidthsFor`, submit's one v2 predicate; an owner's encrypted run is the signed-in person's).
     const startPaths = settings.startPaths === undefined ? null : await settings.startPaths.readStartPaths(run.runId);
+    // A waiting run admitted on one company (its receipt's member) keeps the sign its person gave; nothing else carries it.
+    const oneCompanySigned = await readRunReceiptOneCompany(this.pool, run.runId);
     const plan = await planReadmission({
       stored, planId: first.planId, settings,
       evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
+      ...(oneCompanySigned ? { oneCompanySigned: true } : {}),
       startPaths,
       startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
         scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)

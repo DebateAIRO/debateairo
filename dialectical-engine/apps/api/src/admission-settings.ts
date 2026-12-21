@@ -565,7 +565,9 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
       // Engine redesign (R1d): engine 2's settings admission resolved for this panel (every receipt carries them).
       engine: input.engine,
       // W2-2 (R22): the web part admission counted, or none (today's receipt).
-      ...(input.web === null ? {} : { web: input.web })
+      ...(input.web === null ? {} : { web: input.web }),
+      // A path debate admitted on one company: its receipt carries the member (none on every other receipt).
+      ...(input.oneCompany === true ? { oneCompany: true as const } : {})
     }),
     resolveRisk(askerRiskTier: RiskTier, askerTierSource: AskRequest["tier_source"], askerProvenanceRef: string) {
       const resolved = resolveEffectiveRiskTier({
