@@ -949,6 +949,8 @@ function V4AskForm({
     // Intent first (Task 8): while a Start is pressed (its Undo window, its send), a list written again waits, so the debate starts
     // with the list the person saw.
     holdMenu: pending !== null,
+    // Task 8 review, round 2: signed in again, a write-again's signed-out line goes.
+    signedIn: session === "IN",
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
     ...(restored === null ? {} : { kept: restored })
   });

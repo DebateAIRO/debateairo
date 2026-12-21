@@ -226,8 +226,8 @@ async function writingAgain(): Promise<HTMLDivElement> {
 }
 
 const sentPurposeLines = (): unknown => server.createDebate.mock.calls.at(-1)![6];
-const sentLane = (): { startPaths: { menu?: SignedStartMenu; paths: unknown[] } } =>
-  server.createDebate.mock.calls.at(-1)![8] as { startPaths: { menu?: SignedStartMenu; paths: unknown[] } };
+type SentLane = { startCheck?: { ref: string }; startPaths: { menu?: SignedStartMenu; paths: unknown[] } };
+const sentLane = (): SentLane => server.createDebate.mock.calls.at(-1)![8] as SentLane;
 
 async function pressStart(): Promise<void> {
   await click(startButton());
@@ -454,6 +454,20 @@ describe("review of Task 8", () => {
     oldListStands();
     await pressStart();
     expect(sentLane().startPaths.menu).toEqual(signedMenu(NUCLEAR_MENU));
+    // Round 2: the write-again's new check stayed its own: the old menu goes with the check it was written under.
+    expect(sentLane().startCheck?.ref).toBe("chk.sig");
+  });
+
+  it("round 2: a write-again whose silent check signed anew: after the swap, Start sends the new check with the new menu", async () => {
+    await writingAgain();
+    await failLists(STALE_409());
+    await emitCheck(checkOf("chk2.sig"), DONE);
+    await emitLists(list(1), cut(1));
+    expect(server.merges.at(-1)!.input.check_ref).toBe("chk2.sig");
+    await answerMerge(AGAIN_MENU);
+    await pressStart();
+    expect(sentLane().startPaths.menu).toEqual(AGAIN_MENU);
+    expect(sentLane().startCheck?.ref).toBe("chk2.sig");
   });
 
   it("a language offer on the silent check of write again keeps the old list, Start and the line", async () => {
@@ -487,11 +501,12 @@ describe("review of Task 8", () => {
     expect(againWhy()).toBe(CATALOG["v4.start.none.OFFLINE"]);
   });
 
-  it("the quota used up on write again: the quota line", async () => {
+  it("the quota used up on write again: no line (the quota's says Start waits, untrue beside the old list); the line stays", async () => {
     await writingAgain();
     await emitLists({ event: "none", data: { reason: "POOL_EMPTY" } });
     oldListStands();
-    expect(againWhy()).toBe(CATALOG["v4.start.none.QUOTA"]);
+    expect(againWhy()).toBeNull();
+    expect(host!.textContent).not.toContain(CATALOG["v4.start.none.QUOTA"]!);
   });
 
   it("nothing to offer on write again: no new line, the line stays to press", async () => {

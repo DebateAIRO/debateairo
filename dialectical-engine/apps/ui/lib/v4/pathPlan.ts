@@ -200,41 +200,62 @@ export function pathPlanFromMenu(menu: StartMenu, width: number, freePlan: boole
   };
 }
 
+/** Intent first (Task 8 review): a plan written again with the person's own paths, and how many of them it could not carry. */
+export type PathPlanCarried = Readonly<{ plan: PathPlan; leftOut: number }>;
+
 /**
- * Intent first (plan 2026-12-21, Task 8 review; the controller's ruling "what the person typed is never lost"): the plan of a menu
- * written again (`fresh`) with the paths the person typed on the old plan carried over. A path of their own words alone (every
- * viewpoint theirs, their wording) comes as it was; their own words inside a path of the AI's come each as a path of their own
- * (the AI's viewpoints beside them belong to the old menu). On the list stays on the list, in "+ N more" stays there, in the
- * person's order, before the new menu's paths; the new menu's bottom paths go to the front of "+ N more" to keep How wide (a path
- * the person made is never folded). What names the old menu's paths (picks, combines, the selection, suggestions applied, Undo)
- * cannot carry and goes. New keys from the plan's own counter, so no key of the old plan is met again.
+ * Intent first (plan 2026-12-21, Task 8 review, rounds 1 and 2; the controller's ruling "what the person typed is kept, but never
+ * by breaking the limits"): the plan of a menu written again (`fresh`) with what the person typed on the old plan carried over, as
+ * paths of their own:
+ *  - a path of their own words, or one whose words they rewrote, comes as one path with those words (their own words in it are
+ *    its viewpoints; a rewritten path of the AI's viewpoints becomes their words alone, those viewpoints belonging to the old menu);
+ *  - their own words typed into a path of the AI's come as one path of their own (one viewpoint in its own words; more, joined);
+ *  - once each: the same words (trimmed, as the list's own "same own words" rule reads them) are carried once, and not at all
+ *    when a path of the new menu already asks them;
+ *  - in the person's order: those that were on the list stay on it while How wide holds them, the rest go to the front of
+ *    "+ N more" (where those that were in "+ N more" go too), before the new menu's paths, which fill what is left of the list;
+ *  - never past the plan's own bound: at most the widest list the plan can be (pathsMax, Free 3), so every one can still be
+ *    put on the list; past it the last ones are left out, and `leftOut` counts them.
+ * What names the old menu's paths (picks, combines, the selection, suggestions applied, Undo) cannot carry and goes. New keys
+ * from the plan's own counter, so no key of the old plan is met again.
  */
-export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlan {
+export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCarried {
   const keys = keyCounter(Math.max(fresh.nextKey, old.nextKey));
-  const seen = new Set<string>();
-  const carried = (path: PlanPath): PlanPath[] => {
-    const own = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN");
-    if (own.length === 0) return [];
-    if (own.length === path.viewpoints.length && path.wording === "PERSON") {
-      const words = `${path.title}\u0000${path.question}`;
-      if (seen.has(words)) return [];
-      seen.add(words);
-      return [{ ...path, key: keys.next(), viewpoints: own.map((viewpoint) => ({ ...viewpoint, key: keys.own() })), combineRef: null,
-        menuPathRef: null, isNew: false, tag: "ADDED_BY_YOU", askReword: false }];
-    }
-    return own.flatMap((viewpoint) => {
-      if (seen.has(viewpoint.question)) return [];
-      seen.add(viewpoint.question);
-      return [inOwnWords(madePath(keys.next()), { ...viewpoint, key: keys.own() })];
-    });
+  const same = (words: string): string => words.trim();
+  const seen = new Set([...fresh.paths, ...fresh.more].map((path) => same(path.question)));
+  const carried = (path: PlanPath): PlanPath | null => {
+    const own = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN").map((viewpoint) => ({ ...viewpoint, key: keys.own() }));
+    let made: PlanPath;
+    if (path.wording === "PERSON") {
+      const viewpoints = own.length > 0 ? own : [{ key: keys.own(), source: { kind: "OWN" as const }, title: null, question: path.question, angleId: null }];
+      made = { ...madePath(keys.next()), title: path.title, question: path.question, viewpoints, wording: "PERSON", tag: "ADDED_BY_YOU" };
+    } else if (own.length === 1) {
+      made = inOwnWords(madePath(keys.next()), own[0]!);
+    } else if (own.length > 1) {
+      const words = joinedPathWords(own.map((viewpoint) => ({ title: viewpointTitle(viewpoint), question: viewpoint.question })));
+      made = { ...madePath(keys.next()), ...words, viewpoints: own, wording: "PERSON", tag: "ADDED_BY_YOU" };
+    } else return null;
+    const key = same(made.question);
+    if (key.length === 0 || seen.has(key)) return null;
+    seen.add(key);
+    return made;
   };
-  const onList = old.paths.flatMap(carried);
-  const inMore = old.more.flatMap(carried);
-  if (onList.length === 0 && inMore.length === 0) return fresh;
+  const fromList = old.paths.map(carried).filter((path): path is PlanPath => path !== null);
+  const fromMore = old.more.map(carried).filter((path): path is PlanPath => path !== null);
+  if (fromList.length === 0 && fromMore.length === 0) return { plan: fresh, leftOut: 0 };
+  const bound = cappedWidth(PATH_PLAN_LIMITS.pathsMax, fresh.freePlan);
+  const kept = [...fromList, ...fromMore].slice(0, bound);
+  const leftOut = fromList.length + fromMore.length - kept.length;
+  const keptFromList = kept.slice(0, Math.min(fromList.length, kept.length));
+  const keptFromMore = kept.slice(keptFromList.length);
+  const onList = keptFromList.slice(0, fresh.width);
+  const toMore = [...keptFromList.slice(fresh.width), ...keptFromMore];
   const room = Math.max(0, fresh.width - onList.length);
-  const theirs = fresh.paths.slice(0, room);
-  const folded = fresh.paths.slice(room).map(intoMore);
-  return { ...fresh, paths: [...onList, ...theirs], more: [...inMore, ...folded, ...fresh.more], nextKey: keys.value };
+  const plan: PathPlan = {
+    ...fresh, paths: [...onList, ...fresh.paths.slice(0, room)],
+    more: [...toMore, ...fresh.paths.slice(room).map(intoMore), ...fresh.more], nextKey: keys.value
+  };
+  return { plan, leftOut };
 }
 
 /**
