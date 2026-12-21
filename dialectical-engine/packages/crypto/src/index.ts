@@ -2514,7 +2514,10 @@ export const CONTENT_CARRIERS = Object.freeze([
   "held_copy.input",
   "held_copy.material",
   // 0265: what a dig of a copy reads, sealed again under the dig's key after a review changed the public debate, bound to its own id.
-  "held_copy.fresh_material"
+  "held_copy.fresh_material",
+  // 0275 (intent first, part 3a): the first result a debate whose person asked for a thing hands them, once per debate, sealed under
+  // the debate's own key and bound to its run.
+  "core.path_result"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];

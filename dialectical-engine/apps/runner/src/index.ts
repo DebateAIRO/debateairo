@@ -226,6 +226,9 @@ import {
   runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
+// Intent first, part 3a: a result debate's result, built once from what the paths settled and stored once.
+import { PATHS_RESULT_SUBJECT, pageLinkReaderOf, runPathsResult } from "./paths-result.js";
+import { purposeLinesHarm, resultBriefOf, type DebateResult } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
 // (Named for the paths here: the debate's own body never names the dig's rewrite, tests/unit/dig-no-story.test.ts.)
@@ -372,7 +375,7 @@ import {
   pathClimbCallSiteRole, pathRewriteCallSiteRole
 } from "./path-rewrite-scope.js";
 // V4 start step, Task 49: PATH_OUTCOME_CALL_SITE_PREFIX, each path's answer so far, booked on the debate's attempts and never walled.
-import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX, investigationReportCallSiteRole, pathOutcomeCallSiteKey } from "@debateai/story";
+import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX, RESULT_CALL_SITE_PREFIX, investigationReportCallSiteRole, pathOutcomeCallSiteKey } from "@debateai/story";
 // Side-by-side spec §13 (S6): the per-version settings types (type-only: run-settings.ts imports this module) and the one
 // debate-member mapping, from its own module so this one never loads the loader.
 import type { RunFinalWriterTerms, RunnerSettingsResolution, RunSettingsVersions } from "./run-settings.js";
@@ -11345,11 +11348,16 @@ export class WalkingSkeletonRunner {
      * record: every call an earlier copy got answered is replayed, so nothing is bought twice. A FAILED a path earns on its own,
      * while the arguing is sound, is stored as before.
      */
-    const pathsOutcomeStore: PathOutcomesJob["store"] = Object.freeze({
+    const pathsOutcomeStore: PathOutcomesJob["store"] & Pick<PathResultsStore, "readPathResult" | "recordPathResult"> = Object.freeze({
       readPathOutcomes: (runId: string) => settings.pathResults!.readPathOutcomes(runId),
       recordPathOutcome: (input: Parameters<PathOutcomesJob["store"]["recordPathOutcome"]>[0]) => arguingHasFailed()
         ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path's answer so far is stored"))
-        : settings.pathResults!.recordPathOutcome(input)
+        : settings.pathResults!.recordPathOutcome(input),
+      // Intent first, part 3a: the debate's result, by the same rule: a copy whose arguing failed stores none.
+      readPathResult: (runId: string) => settings.pathResults!.readPathResult(runId),
+      recordPathResult: (input: Parameters<PathResultsStore["recordPathResult"]>[0]) => arguingHasFailed()
+        ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no result is stored"))
+        : settings.pathResults!.recordPathResult(input)
     });
     /** Each path's investigations (its rows and the facts they settled), for the debate's record after the serve decision. */
     const pathInvestigations = new Map<PathId, Awaited<ReturnType<typeof investigatePointsIn>>>();
@@ -12972,6 +12980,37 @@ export class WalkingSkeletonRunner {
             ownWords: path.ownWords, outcome: outcomes.get(path.pathId) ?? null, points: jobPath?.points ?? [], sources: jobPath?.sources ?? [] });
         });
         let main: Awaited<ReturnType<typeof runPathsMainAnswer>> | null = null;
+        /**
+         * Intent first, part 3a: a result debate's result. The one a copy already stored is read back and never built again; else it is
+         * built here (`runPathsResult`, its own subject, so an earlier copy's answered build comes back from the record), before the
+         * main answer, and kept in `pathsResult`; it is stored once, at the end of the result's work below (`pathsResultBuilt`).
+         */
+        let pathsResult: DebateResult | null = null;
+        let pathsResultBuilt: DebateResult | null = null;
+        const resultBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
+        if (pathsFinalSeats !== null && resultBrief !== null) {
+          try {
+            pathsResult = await pathsStops.store.readPathResult(run.runId);
+            if (pathsResult === null) {
+              const resultBook = await readReplayBook(this.pool, run.runId, PATHS_RESULT_SUBJECT);
+              const resultGateway: ProviderGateway = resultBook.pending === 0 && (resultBook.redoCredits ?? 0) === 0 ? pathsGateway
+                : replayingGateway(resultBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+              const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+              const built = await runPathsResult({ runId: run.runId, question: pathsQuestion, paths,
+                answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords, brief: resultBrief,
+                harm: purposeLinesHarm(pathsPurposeLines), packs: webPacks, pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
+                seats: pathsFinalSeats, gateway: resultGateway, tokenCount: pathsTokenCount, log: pathsLog, endsCopy });
+              pathsStops.throwIfStopped();
+              pathsResult = built?.result ?? null;
+              pathsResultBuilt = pathsResult;
+            }
+          } catch (error) {
+            if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
+            pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
+            pathsResult = null;
+            pathsResultBuilt = null;
+          }
+        }
         if (pathsFinalSeats !== null) {
           try {
             // A resumed copy: what an earlier copy's main-answer calls got answered (their own subject, counted across copies) comes
@@ -13003,6 +13042,17 @@ export class WalkingSkeletonRunner {
             // Task 50: bad input throws rather than ending FAILED; a stop that ends the run still ends it.
             if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
             pathsLog("PATHS_MAIN_ANSWER_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
+          }
+        }
+        // Intent first, part 3a: the end of the result's work. A result this copy built is stored once, through the paths' store (refused
+        // after a stop this copy kept, and when its arguing failed); the first stored stays.
+        if (pathsResultBuilt !== null) {
+          try {
+            const recorded = await pathsStops.store.recordPathResult({ runId: run.runId, result: pathsResultBuilt });
+            if (recorded !== "RECORDED") pathsLog("PATHS_RESULT_NOT_RECORDED", { runId: run.runId, outcome: recorded });
+          } catch (error) {
+            if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
+            pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
           }
         }
         const written = main?.written.outcome ?? null;
@@ -15758,7 +15808,10 @@ export function providerCallCostEnvelopePhase(
   // V4 start step, Task 49 (decided 3 Nov): a path's answer so far is the writer and the checker on the served lane, but it draws on
   // the debate's attempts (the receipt counts it among the author sites), so the answer's reserve stays whole for the main answer.
   // LG-A: a structure-repair call is its original's. A request without a key keeps today's answer.
-  if (structureRepairOriginalKey(request.callSiteKey ?? "").startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "BODY";
+  // Intent first, part 3a (plan decision 3): the result's build, testers and repairs draw on the debate's attempts as a path's answer so far
+  // does: the answer's reserve stays whole for the main answer.
+  const originalKey = structureRepairOriginalKey(request.callSiteKey ?? "");
+  if (originalKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) || originalKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "BODY";
   return (request.role === "SYNTHESIZER" || request.role === "EVALUATOR") && request.lane === "served"
     ? "SERVE"
     : "BODY";
@@ -15796,7 +15849,9 @@ export function providerCallSharedWall(
   // V4 start step, Task 49 (decided 3 Nov): a path's answer so far is answer writing, never the debate's arguing, so neither the
   // shared wall nor the person's month ever refuses it mid-debate, while its phase stays BODY (the owner's rule that the budget never
   // hard-stops a debate), as the dig rewrite's never-walled seam is.
-  if (structureRepairOriginalKey(request.callSiteKey).startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "EXEMPT";
+  // Intent first, part 3a: the result's calls are answer writing too, never walled.
+  const originalKey = structureRepairOriginalKey(request.callSiteKey);
+  if (originalKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) || originalKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "EXEMPT";
   if (request.lane !== "served" || providerCallCostEnvelopePhase(request) !== "BODY") return "EXEMPT";
   // Paid plans S1a: an assigned run's first call carries its seat marker. LG-A: a structure-repair call is its original's.
   return seatBaseCallSiteKey(structureRepairOriginalKey(request.callSiteKey)) === FIRST_POSITION_CALL_SITE_KEY ? "EXEMPT" : "APPLY";

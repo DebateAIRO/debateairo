@@ -85,9 +85,10 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
     expect(sliceOf("const pathOutcomesBase: Omit<PathOutcomesJob, \"paths\"> | null", "});")).toContain("result: resultDebate\n    });");
   });
 
-  it("the flag reaches exactly these five sites and its one assignment", () => {
-    // Declaration, assignment, menu, web step, opening, leg mark, answer so far.
-    expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(7);
+  it("the flag reaches exactly these six sites and its one assignment", () => {
+    // Declaration, assignment, menu, web step, opening, leg mark, answer so far, and (part 3a, Task 2) the result's build.
+    expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(8);
+    expect(RUNNER).toContain("const resultBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;");
   });
 });
 

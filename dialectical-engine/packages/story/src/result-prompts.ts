@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEBATE_RESULT_LIMITS } from "@debateai/contract";
+import { DEBATE_RESULT_LIMITS, DebateResultSchema } from "@debateai/contract";
 import { TypedDomainError, processTalkIssues, replyProseFieldsAt } from "@debateai/kernel";
 import type { PromptContract } from "@debateai/providers";
 import {
@@ -168,19 +168,14 @@ export const RESULT_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze(
 
 /** How many refs one result may rest on. */
 export const RESULT_RESTS_ON_MAX = 40 as const;
-const ONE_LINE = /^[^\r\n\u2028\u2029]*$/u;
-const oneLine = (max: number) => z.string().trim().min(1).max(max).regex(ONE_LINE);
-const item = z.string().trim().min(1).max(DEBATE_RESULT_LIMITS.listItemMaxChars);
 const ref = z.string().trim().min(1).max(32);
 const replyText = z.string().trim().min(1).max(DEBATE_RESULT_LIMITS.testingChangedMaxChars);
 
+/** The result's own members as the contract reads them (its parts and its two lists, the one-line rule included), and the refs. */
 const resultReplyShape = {
-  parts: z.array(z.object({
-    heading: oneLine(DEBATE_RESULT_LIMITS.headingMaxChars).nullable(),
-    lines: z.array(oneLine(DEBATE_RESULT_LIMITS.lineMaxChars)).min(1).max(DEBATE_RESULT_LIMITS.linesPerPartMax)
-  }).strict()).min(1).max(DEBATE_RESULT_LIMITS.partsMax),
-  not_argued: z.array(item).max(DEBATE_RESULT_LIMITS.listMax),
-  still_argued: z.array(item).max(DEBATE_RESULT_LIMITS.listMax),
+  parts: DebateResultSchema.shape.parts,
+  not_argued: DebateResultSchema.shape.not_argued,
+  still_argued: DebateResultSchema.shape.still_argued,
   rests_on: z.array(ref).max(RESULT_RESTS_ON_MAX)
 };
 export const ResultBuildReplySchema = z.object(resultReplyShape).strict();

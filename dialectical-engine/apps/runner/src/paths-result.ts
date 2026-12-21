@@ -1,0 +1,354 @@
+import { randomBytes as cryptoRandomBytes } from "node:crypto";
+import { DEBATE_RESULT_LIMITS, DebateResultSchema, DebateResultSourceSchema, WEB_CONTRACT_LIMITS, type DebateResult, type DebateResultSource } from "@debateai/contract";
+import {
+  PostgresWebEvidenceRepository, WEB_EVIDENCE_CARRIERS, decryptLeasedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease,
+  type Pool, type WebEvidenceRead
+} from "@debateai/db";
+import { TypedDomainError, cutOnWholeCharacters, replyLanguageCheckFor } from "@debateai/kernel";
+import {
+  ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, buildFramedRepairPrompt, decodeModelJson, decodedRepairsOf, parsedWithRepairs, rememberingAcceptedReply,
+  schemaFailureLocator, type ContentClassification, type FramedMaterialField, type ModelReplyFacts, type PromptPacket, type ProviderCallRequest,
+  type ProviderGateway, type RejectedProviderContent, type SentPacketCount, type TokenCounter
+} from "@debateai/providers";
+import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
+import {
+  RESULT_BUILD_PROMPT_CONTRACT, RESULT_PROSE, ResultBuildReplySchema, reportOrdinaryRefWordsOf, resultCallSiteKey, resultCallSiteRole, resultReplyIssues,
+  type ReportIndex, type ResultBuildReply
+} from "@debateai/story";
+import { endsThisCopy } from "./engine-judging.js";
+import { engineContractHash } from "./engine-contracts.js";
+import { closingRandomBytes } from "./investigation-close.js";
+import {
+  INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES, dossierFieldsWith, dossierRefsOf, investigationReportGuard, type Dossier, type DossierInput
+} from "./investigation-dossier.js";
+import { isMonthPausedStop } from "./month-pause.js";
+import type { PathOutcomesJob } from "./path-outcomes.js";
+import { pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewritePoint, type PathRewriteQuestion } from "./path-rewrite-material.js";
+import { pathsDossierInput, type PathsDossierPath } from "./paths-main-answer.js";
+import { fitDossierToTokenLine } from "./token-line.js";
+import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack } from "./web-packs.js";
+
+/**
+ * Intent first, part 3a (plan decisions 1, 3 and 6): THE RESULT IS BUILT. When the person asked to be given a thing (a recipe, a plan, a
+ * letter: a result debate, `resultDebateOf`), one AI writes it whole from what every path settled, after the paths' answers so far and
+ * before the main answer: one call at `RESULT:BUILD`, the writer's seat (`seats.writer`), on the served lane (its money is the debate's
+ * attempts, BODY, never walled: apps/runner/src/index.ts tests RESULT_CALL_SITE_PREFIX where it tests PATH_OUTCOME_CALL_SITE_PREFIX),
+ * contract result.build.v1 (wording I), the report's answer bound, one fence seed (`closingRandomBytes`).
+ *
+ * THE MATERIAL is the main answer's own dossier (the same input, `pathsDossierInput`, and the same fit, `fitDossierToTokenLine`, with
+ * room kept for what follows), then three fields of its own: `wanted` (what the person said the answer should give them, the brief),
+ * `settled` (each path's A-ref with what it settled, a path that settled nothing left out) and, only when the debate kept pages, `pages`
+ * (decision 6: each path's pack cut as a dig's picks are, `webPackShown(pack, webDigPackBytes(<packs>))`, every page a ref `W<n>`
+ * numbered after the dossier's own source refs, with its title, site, date and its extracts, as JSON, so the gateway's passage swap keeps
+ * the extracts' texts out of the call's record); then the reader and locked-language fields, last. Over the size line the material is
+ * cut: each path's points to its six first (disputed first), then no points, then no pages; still over, no call is made
+ * (PATHS_RESULT_TOO_LARGE) and there is no result.
+ *
+ * THE REPLY is read by code before anyone sees it (ResultBuildReplySchema, resultReplyIssues: every ref one the material gives, no ref in
+ * a text the person reads, no process talk; then the question's language over RESULT_PROSE); a reply that fails is sent back with the
+ * follow-up sentence its issue names, the gateway's repair. The result is its parts and its two lists; `builds_on` is null when no page
+ * was given (own knowledge), else each page the reply rests on, named as the page names it (no repeats, at most twelve); `harm` is the
+ * purpose lines'; `testing_changed` null and `unargued_amount_lines` empty (later steps fill them).
+ *
+ * Never throws for a provider, a refusal or a reply that does not parse: no result (null). A stop that ends this copy leaves as it
+ * came (`endsCopy`). Logs codes, ids and counts only.
+ */
+
+/** The subject every result call names (its attempts' key): the same in every copy, so a resumed copy's replay book hands back its answer. */
+export const PATHS_RESULT_SUBJECT = "paths-result";
+export const PATHS_RESULT_TOO_LARGE = "PATHS_RESULT_TOO_LARGE" as const;
+export const PATHS_RESULT_FAILED = "PATHS_RESULT_FAILED" as const;
+/** Points a path keeps at the first cut (disputed first, the dossier's own rule). */
+const RESULT_POINTS_FIRST_CUT = 6;
+
+export type PathsResultInput = Readonly<{
+  runId: string;
+  question: PathRewriteQuestion;
+  paths: readonly PathsDossierPath[];
+  /** The receipt's answer words, as the main answer's dossier is built with. */
+  answerWords: number;
+  /** What the person said the answer should give them (`resultBriefOf` over the purpose lines). */
+  brief: string;
+  /** Whether the purpose lines say the thing asked for could cause harm (`purposeLinesHarm`). */
+  harm: boolean;
+  /** The debate's packs; null: it kept none, and the build reads no page. */
+  packs: DebateWebPacks | null;
+  /** A page's address from its sealed page row; null when the page has none or it cannot be read. */
+  pageLinkOf: (pageId: string) => Promise<string | null>;
+  seats: PathOutcomesJob["seats"];
+  gateway: ProviderGateway;
+  tokenCount: TokenCounter | undefined;
+  log: (event: string, detail: Record<string, unknown>) => void;
+  /** A stop that ends this copy (rethrown, never read as no result); absent: the engine's and the month wall's. */
+  endsCopy?: (error: unknown) => boolean;
+}>;
+
+/** One ref the build may rest on that names a page: a page of a pack (by its id) or a source of the dossier (its link known). */
+type ResultSourceRef = Readonly<{ title: string | null; site: string; link: string | null } & ({ pageId: string } | { pageId?: undefined })>;
+
+export type ResultMaterial = Readonly<{
+  fields: readonly FramedMaterialField[];
+  index: ReportIndex;
+  /** The dossier's fields lead the packet (the Anthropic wire's cache mark). */
+  sharedFieldCount: number;
+  /** Whether the build was given `pages`. */
+  pages: boolean;
+  /** Which cut the material is at: 0 none, 1 six points a path, 2 no points, 3 no pages. */
+  cut: number;
+  /** Every W-ref the material gives, to what it names. */
+  sources: ReadonlyMap<string, ResultSourceRef>;
+}>;
+
+const field = (name: string, content: string): FramedMaterialField => Object.freeze({ name, content });
+const lower = (id: string): string => id.toLowerCase();
+
+/** The points a cut keeps: disputed first, then in order, up to `cap`; written in their own order (the dossier's rule). */
+function keptPoints(points: readonly PathRewritePoint[], cap: number): readonly PathRewritePoint[] {
+  if (points.length <= cap) return points;
+  const chosen = new Set([...points.filter((point) => point.disputed), ...points.filter((point) => !point.disputed)]
+    .slice(0, cap).map((point) => lower(point.id)));
+  return points.filter((point) => chosen.has(lower(point.id)));
+}
+
+/** The pages field and the refs it gives, each page numbered from `firstRef`; null when no path kept a pack. */
+function pagesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks, pathRefOf: ReadonlyMap<string, string>, firstRef: number)
+  : Readonly<{ json: string; refs: ReadonlyMap<string, ResultSourceRef> }> | null {
+  const kept = paths.flatMap((path): Array<readonly [PathsDossierPath, WebPack]> => {
+    const pack = packs.packOf(path.pathId);
+    return pack === undefined ? [] : [[path, pack] as const];
+  });
+  if (kept.length === 0) return null;
+  const each = webDigPackBytes(kept.length);
+  const refOfPage = new Map<string, string>();
+  const refs = new Map<string, ResultSourceRef>();
+  const entries = kept.map(([path, pack]) => {
+    const shown = webPackShown(pack, each);
+    const pageIdOfRank = new Map(pack.pages.map((page) => [page.rank, page.pageId] as const));
+    const pages = shown.pages.flatMap((page) => {
+      const pageId = pageIdOfRank.get(page.page);
+      if (pageId === undefined) return [];
+      let ref = refOfPage.get(pageId);
+      if (ref === undefined) {
+        ref = `W${String(firstRef + refOfPage.size)}`;
+        refOfPage.set(pageId, ref);
+        refs.set(ref, Object.freeze({ pageId, title: page.title, site: page.site, link: null }));
+      }
+      const extracts = shown.extracts.filter((extract) => extract.page === page.page).map((extract) => extract.quote);
+      return [{ ref, title: page.title, site: page.site, date: page.date, ...(extracts.length === 0 ? {} : { extracts }) }];
+    });
+    return { path: pathRefOf.get(path.pathId) ?? path.pathId, pages };
+  });
+  return Object.freeze({ json: JSON.stringify(entries), refs });
+}
+
+/** The cuts in order: the paths' points (all, six, none), then whether the pages go. */
+const CUTS: readonly Readonly<{ pointCap: number; pages: boolean }>[] = Object.freeze([
+  { pointCap: Number.POSITIVE_INFINITY, pages: true }, { pointCap: RESULT_POINTS_FIRST_CUT, pages: true }, { pointCap: 0, pages: true },
+  { pointCap: 0, pages: false }
+]);
+
+const fieldBytes = (fields: readonly FramedMaterialField[]): number =>
+  fields.reduce((sum, entry) => sum + Buffer.byteLength(entry.name, "utf8") + Buffer.byteLength(JSON.stringify(entry.content), "utf8") + 256, 0);
+
+/** The build's material, at the first cut whose packet fits the line with round two's room; null when none does. */
+export async function pathsResultMaterial(input: Omit<PathsResultInput, "seats" | "gateway" | "pageLinkOf">)
+  : Promise<ResultMaterial | null> {
+  for (let cut = 0; cut < CUTS.length; cut += 1) {
+    const { pointCap, pages: withPages } = CUTS[cut]!;
+    if (!withPages && input.packs === null) break;
+    const paths = input.paths.map((path) => pointCap === Number.POSITIVE_INFINITY ? path
+      : Object.freeze({ ...path, points: keptPoints(path.points, pointCap) }));
+    const dossierInput: DossierInput = pathsDossierInput({ runId: input.runId, question: input.question, paths, answerWords: input.answerWords });
+    const refs = dossierRefsOf(dossierInput, []);
+    const settled = paths.flatMap((path) => {
+      const ref = refs.pathRef.get(path.pathId);
+      const said = path.outcome?.settled;
+      return ref === undefined || said === undefined ? [] : [{ ref, settled: said }];
+    });
+    const pages = withPages && input.packs !== null ? pagesOf(paths, input.packs, refs.pathRef, refs.sources.length + 1) : null;
+    const extra = [field("wanted", input.brief), field("settled", JSON.stringify(settled)), ...(pages === null ? [] : [field("pages", pages.json)])];
+    // The extra fields are kept as room while the dossier is fitted, so the dossier never takes the line from them.
+    const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, input.log, fieldBytes(extra));
+    if (built.kind === "TOO_LARGE") continue;
+    const fields = dossierFieldsWith(dossierInput, built, extra);
+    const packet = buildFramedPrompt({ contract: RESULT_BUILD_PROMPT_CONTRACT, material: fields }).packet;
+    if (!pathRewriteBodyFits(pathRewriteBodyBytes(packet) + INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES)) continue;
+    return materialOf(built, fields, refs.sources.map((entry) => entry.source), pages?.refs ?? new Map(), extra, pages !== null, cut);
+  }
+  return null;
+}
+
+function materialOf(built: Dossier, fields: readonly FramedMaterialField[], dossierSources: readonly Readonly<{ title: string | null; site: string;
+  link: string | null }>[], pageRefs: ReadonlyMap<string, ResultSourceRef>, extra: readonly FramedMaterialField[], pages: boolean, cut: number): ResultMaterial {
+  const sources = new Map<string, ResultSourceRef>();
+  dossierSources.forEach((source, at) => sources.set(`W${String(at + 1)}`, Object.freeze({ title: source.title, site: source.site, link: source.link })));
+  for (const [ref, page] of pageRefs) sources.set(ref, page);
+  const index = built.material.index;
+  const ordinary = new Set([...(index.ordinaryRefWords ?? []), ...reportOrdinaryRefWordsOf(extra.map((entry) => entry.content))]);
+  return Object.freeze({
+    fields,
+    index: Object.freeze({ ...index, refs: new Set([...index.refs, ...pageRefs.keys()]), ordinaryRefWords: ordinary }),
+    sharedFieldCount: built.material.sharedFieldCount ?? fields.length,
+    pages, cut, sources
+  });
+}
+
+/* ----------------------------------------------------------------- the call */
+
+type Decided = Readonly<{ classification: ContentClassification; value: ResultBuildReply | null }>;
+
+function decide(content: string, reply: ModelReplyFacts | undefined, index: ReportIndex,
+  language: (value: unknown) => readonly unknown[]): Decided {
+  const read = (value: unknown) => ResultBuildReplySchema.safeParse(value);
+  const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
+    const candidate = read(value);
+    return candidate.success && resultReplyIssues(candidate.data, index).length === 0;
+  } });
+  if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, value: null };
+  const parsed = read(decoded.value);
+  if (!parsed.success) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: parsed.error.message }, value: null };
+  const contentIssues = resultReplyIssues(parsed.data, index);
+  const issues = contentIssues.length === 0 ? language(parsed.data) : contentIssues;
+  if (issues.length > 0) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(issues) }, value: null };
+  return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: parsed.data };
+}
+
+/** The one build request, framed under `randomBytes` (a fresh fence when the material holds the seeded one, as the report's calls). */
+export function pathsResultRequest(input: Readonly<{ runId: string; providerRef: string; material: ResultMaterial;
+  randomBytes: (size: number) => Buffer; classifyContent: (content: string, reply?: ModelReplyFacts) => ContentClassification }>): ProviderCallRequest {
+  const framed = (() => {
+    try {
+      return buildFramedPrompt({ contract: RESULT_BUILD_PROMPT_CONTRACT, material: input.material.fields, randomBytes: input.randomBytes });
+    } catch (error) {
+      if (!(error instanceof TypedDomainError) || (error.code !== "PROMPT_FENCE_UNAVAILABLE" && error.code !== "PROMPT_CANARY_UNAVAILABLE")) throw error;
+      return buildFramedPrompt({ contract: RESULT_BUILD_PROMPT_CONTRACT, material: input.material.fields });
+    }
+  })();
+  const callSiteKey = resultCallSiteKey("BUILD");
+  const bound = INVESTIGATION_REPORT_POLICY.answerBound;
+  return Object.freeze({
+    runId: input.runId,
+    subjectItemId: PATHS_RESULT_SUBJECT,
+    callSiteKey,
+    role: resultCallSiteRole(callSiteKey)!,
+    lane: "served" as const,
+    preferredResponseFormat: "json_object" as const,
+    bound: { maxAttempts: bound.maxAttempts, tokenCeiling: bound.tokenCeiling, deadlineMs: bound.deadlineMs },
+    contractHash: engineContractHash(),
+    providerRef: input.providerRef,
+    packet: framed.packet,
+    sharedFirstFieldCount: input.material.sharedFieldCount,
+    // Decision 28: near the line the gateway asks the vendor's own count too, for each attempt as sent.
+    sentInputTokensBelow: ANTHROPIC_TOKEN_COUNT.line,
+    classifyContent: input.classifyContent,
+    // The follow-up sentence the refusal names (an unknown ref, a ref in a text, process talk, the language), the report's own.
+    buildRepairPacket: (rejected: RejectedProviderContent): PromptPacket => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected)),
+    vendorPacketOf: (recorded: PromptPacket, count?: SentPacketCount) => investigationReportGuard(recorded, count)
+  });
+}
+
+/** A source as the result names it, cut to the contract's sizes; null when it has no site. */
+function resultSourceOf(source: Readonly<{ title: string | null; site: string; link: string | null }>): DebateResultSource | null {
+  const title = source.title === null ? "" : cutOnWholeCharacters(source.title.trim(), WEB_CONTRACT_LIMITS.titleMaxChars).trim();
+  const site = cutOnWholeCharacters(source.site.trim(), WEB_CONTRACT_LIMITS.siteMaxChars).trim();
+  const link = source.link !== null && DebateResultSourceSchema.shape.link.safeParse(source.link).success ? source.link : null;
+  const parsed = DebateResultSourceSchema.safeParse({ title: title === "" ? null : title, site, link });
+  return parsed.success ? parsed.data : null;
+}
+
+/** The pages the reply rests on, as the result names them: no repeats, at most twelve; null when no page was given. */
+async function buildsOnOf(reply: ResultBuildReply, material: ResultMaterial, pageLinkOf: PathsResultInput["pageLinkOf"])
+  : Promise<DebateResult["builds_on"]> {
+  if (!material.pages) return null;
+  const named: DebateResultSource[] = [];
+  const seen = new Set<string>();
+  for (const ref of new Set(reply.rests_on)) {
+    if (named.length >= DEBATE_RESULT_LIMITS.buildsOnMax) break;
+    const source = material.sources.get(ref);
+    if (source === undefined) continue;
+    const link = source.pageId === undefined ? source.link : await pageLinkOf(source.pageId);
+    const entry = resultSourceOf({ title: source.title, site: source.site, link });
+    if (entry === null) continue;
+    const key = `${entry.site}\u0000${entry.link ?? ""}\u0000${entry.title ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    named.push(entry);
+  }
+  return named;
+}
+
+/** The result the paths settled, built by one call; null when the material fits no cut, the call fails or the reply cannot be used. */
+export async function runPathsResult(input: PathsResultInput): Promise<Readonly<{ result: DebateResult; material: ResultMaterial }> | null> {
+  const log: PathsResultInput["log"] = (event, detail) => {
+    try {
+      input.log(event, { runId: input.runId, ...detail });
+    } catch {
+      // A failing log sink never costs the run its result.
+    }
+  };
+  const endsCopy = input.endsCopy ?? ((error: unknown) => endsThisCopy(error) || isMonthPausedStop(error));
+  try {
+    const material = await pathsResultMaterial({ ...input, log });
+    if (material === null) {
+      log(PATHS_RESULT_TOO_LARGE, { paths: input.paths.length });
+      return null;
+    }
+    const language = replyLanguageCheckFor(input.question.line, input.question.language, RESULT_PROSE);
+    const reading = rememberingAcceptedReply((content, reply) => decide(content, reply, material.index, language).classification);
+    const request = pathsResultRequest({ runId: input.runId, providerRef: input.seats.writer.providerRef, material,
+      randomBytes: closingRandomBytes(cryptoRandomBytes(32)), classifyContent: reading.classifyContent });
+    const answered = await input.gateway.call(request);
+    const decided = decide(answered.content, reading.acceptedAs(answered.content).reply, material.index, language);
+    if (decided.value === null) {
+      log(PATHS_RESULT_FAILED, { reason: decided.classification.parseStatus });
+      return null;
+    }
+    const parsed = DebateResultSchema.safeParse({
+      parts: decided.value.parts, still_argued: decided.value.still_argued, not_argued: decided.value.not_argued, testing_changed: null,
+      unargued_amount_lines: [], builds_on: await buildsOnOf(decided.value, material, input.pageLinkOf), harm: input.harm
+    });
+    if (!parsed.success) {
+      log(PATHS_RESULT_FAILED, { reason: "RESULT_INVALID" });
+      return null;
+    }
+    log("PATHS_RESULT_BUILT", { parts: parsed.data.parts.length, pages: material.pages, cut: material.cut,
+      buildsOn: parsed.data.builds_on?.length ?? null });
+    return Object.freeze({ result: parsed.data, material });
+  } catch (error) {
+    if (endsCopy(error)) throw error;
+    log(PATHS_RESULT_FAILED, { reason: error instanceof TypedDomainError ? error.code : "CALL_FAILED" });
+    return null;
+  }
+}
+
+/**
+ * A page's address as `pageLinkOf` reads it: the debate's web evidence read once, then the page's sealed row opened under the debate's
+ * content lease (as investigation-close-sources.ts reads a source's link); null when the page is not there, has no address or cannot be
+ * opened. `endsCopy`'s stops leave as they came.
+ */
+export function pageLinkReaderOf(pool: Pool, runId: string, endsCopy: (error: unknown) => boolean = endsThisCopy)
+  : (pageId: string) => Promise<string | null> {
+  let evidence: Promise<WebEvidenceRead | null> | null = null;
+  return async (pageId) => {
+    try {
+      const read = await (evidence ??= new PostgresWebEvidenceRepository(pool).read(runId));
+      const page = read?.pages.find((candidate) => candidate.page_id === pageId);
+      if (page === undefined) return null;
+      return await withRunContentLease(pool, [runId], async () => {
+        const cipher = await prepareLeasedContentEncryptionForRun(pool, runId);
+        try {
+          const about = decryptLeasedContentForRun<unknown>(cipher, WEB_EVIDENCE_CARRIERS.page, page.page_id, page.content, null);
+          await cipher.assertLive();
+          const url = typeof about === "object" && about !== null ? (about as Readonly<{ url?: unknown }>).url : undefined;
+          return typeof url === "string" && url !== "" ? url : null;
+        } finally {
+          await cipher.close();
+        }
+      });
+    } catch (error) {
+      if (endsCopy(error)) throw error;
+      return null;
+    }
+  };
+}
+

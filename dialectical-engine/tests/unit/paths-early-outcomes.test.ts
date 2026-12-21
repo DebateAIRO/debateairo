@@ -338,7 +338,9 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
     // The paths' store under the stops refuses every write once this copy's arguing has failed (`pathsOutcomeStore`): its one
     // direct write to the repository is the only one in the runner.
     expect(source).toContain("}), pathsOutcomeStore, (error) => endsThisCopy(error) || keepAliveStop(error));");
-    expect(source).toMatch(/const pathsOutcomeStore: PathOutcomesJob\["store"\] = Object\.freeze\(\{[\s\S]*?recordPathOutcome: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordPathOutcome\(input\)/u);
+    expect(source).toMatch(/const pathsOutcomeStore: PathOutcomesJob\["store"\] & Pick<PathResultsStore, "readPathResult" \| "recordPathResult"> = Object\.freeze\(\{[\s\S]*?recordPathOutcome: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordPathOutcome\(input\)/u);
+    // Intent first, part 3a, Task 2: the result is stored through the same port, by the same rule.
+    expect(source).toMatch(/recordPathResult: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordPathResult\(input\)/u);
     expect(source).toContain("const pathsGateway: ProviderGateway = pathsStops.gateway;");
     expect(source).toContain("seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store,");
     expect(source).toContain("const recorded = await pathsStops.store.recordPathOutcome({ runId: run.runId, pathId, outcome: PATH_OUTCOME_FAILED });");

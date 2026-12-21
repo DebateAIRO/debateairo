@@ -8,7 +8,7 @@ import { WEB_CONTRACT_LIMITS } from "./web.js";
  * "What testing changed", the amounts no path argued, the warning on a question that could harm). A debate that asked for no thing has none.
  *
  *  - `parts`: the result itself, each part an optional short heading and its lines, one item to a line; at least one part, each with at
- *    least one line, and no line break inside a heading or a line (code keeps the lines as given);
+ *    least one line, and no line break inside a heading, a line or an item of the two lists (code keeps the lines as given);
  *  - `still_argued`: what a path left disputed, the better supported side used in the parts;
  *  - `not_argued`: what no path settled, which the writer supplied itself;
  *  - `testing_changed`: the repair's sentence on what testing changed (both repairs: the first then the second, one space between); null
@@ -29,10 +29,13 @@ export const DEBATE_RESULT_LIMITS = Object.freeze({
   buildsOnMax: 12
 });
 
-/** A text that holds no line break: a line or a heading of the result is one line on the page. */
-const ONE_LINE = /^[^\r\n\u2028\u2029]*$/u;
+/**
+ * A text that holds no line break: a line, a heading or a list item of the result is one line on the page. Every break a page or a
+ * PDF may draw is refused: line feed, carriage return, vertical tab, form feed, next line (U+0085), line and paragraph separators.
+ */
+const ONE_LINE = /^[^\n\r\u000B\u000C\u0085\u2028\u2029]*$/u;
 const oneLine = (max: number) => z.string().trim().min(1).max(max).regex(ONE_LINE);
-const item = z.string().trim().min(1).max(DEBATE_RESULT_LIMITS.listItemMaxChars);
+const item = oneLine(DEBATE_RESULT_LIMITS.listItemMaxChars);
 
 /** One part of the result: its heading (null: a result with one part needs none) and its lines. */
 export const DebateResultPartSchema = z.object({

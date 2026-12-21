@@ -412,6 +412,12 @@ export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatme
   "WEB_SEARCH": { counted: "WEB_SEARCH" },
   "PATH_OUTCOME:WRITER": { counted: "PATH_OUTCOME:WRITER" },
   "PATH_OUTCOME:CHECKER": { counted: "PATH_OUTCOME:CHECKER" },
+  // Intent first, part 3a, Task 2: the result a debate hands over is built in the paths' serve step. Its calls go on the receipt and
+  // into the first figure with its testers (Task 7); until then they are left out, as a call the ask does not yet plan.
+  "RESULT": { leftOut: NO_CALL },
+  "RESULT:BUILD": { leftOut: "the result's one build call, which the ask does not plan yet (part 3a's Task 7 counts it): left to the high figure" },
+  "RESULT:TEST": { leftOut: "the result's testers, which the ask does not plan yet (part 3a's Task 7 counts them): left to the high figure" },
+  "RESULT:REPAIR": { leftOut: "the result's repair after its testers, which the ask does not plan yet (part 3a's Task 7 counts it): left to the high figure" },
   "COMPOSER:SYNTHESIZER": { counted: "COMPOSER:SYNTHESIZER" },
   "POST_COMPOSE_R9:EVALUATOR": { counted: "POST_COMPOSE_R9:EVALUATOR" },
   "REPAIR:STRUCTURE": { leftOut: "a broken reply put back into its form, only after a broken reply: left to the high figure" },
