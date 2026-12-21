@@ -505,8 +505,9 @@ export async function gatePotCaseNeeds(input: Readonly<{
   const panel: readonly PreviewPanelMember[] = lineUpRosterOf(lineUp, plan).map((model) => Object.freeze({
     provider_ref: site.declaredProviderTargets.find((target) => target.model === model)?.providerRef ?? model, model_id: model }));
   const makers = lineUpMakersOf(lineUp, plan);
-  const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, depthParams, plan, makers,
-    { paths: choice.paths, pathsSource: choice.kind === "QUESTION" ? "RUN_BUILT" : "DIG_PICKS" });
+  // Intent first, part 3a, Task 7: the worst case of a question is a result debate (its build, testers and repairs); a dig is never one.
+  const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, depthParams, plan, makers, choice.kind === "QUESTION"
+    ? { paths: choice.paths, pathsSource: "RUN_BUILT", result: true } : { paths: choice.paths, pathsSource: "DIG_PICKS" });
   const length = lengthGuidanceForAsk(settings.lengthGuidancePolicy ?? undefined, depthParams, plan);
   const engine = engineForAsk({ policy: settings.engineVersionPolicy, length, makers, mapOpening: shape !== null });
   const web = webSitesForAsk({ searchGate: choice.web, shape, shapeV2, depth: depthParams.depth,
