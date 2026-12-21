@@ -846,3 +846,38 @@ describe("final review A9: the mock shows what the click test needs to see", () 
     expect(mock.startStepCounters().lists).toBe(1);
   });
 });
+
+describe("final review A9 (c): Start asks the clarifying call itself when the page sent no answers (step 1's \"Just answer it\")", () => {
+  const bare = (line: string, extra: Readonly<Record<string, unknown>> = {}): AskRequest => AskRequestSchema.parse({ ...BASE_ASK, question_line: line, ...extra });
+
+  it("a bare new question takes the answers the AI assumed; under #thing one asks for a thing, so the debate builds a result", () => {
+    const plain = mock.mockStartPurposeLines(bare(QUESTION));
+    const thing = mock.mockStartPurposeLines(bare(`${QUESTION} #thing`));
+    const plainAnswers = plain?.answers ?? [];
+    const thingAnswers = thing?.answers ?? [];
+    expect(plainAnswers.length).toBeGreaterThan(0);
+    expect(plainAnswers.every((one) => one.assumed === true)).toBe(true);
+    expect(plainAnswers.some((one) => one.result === true)).toBe(false);
+    expect(thingAnswers.filter((one) => one.result === true)).toEqual([
+      { question: "What should the answer give you?", answer: "A plan I can follow", assumed: true, result: true, brief: "Every step in order, with who does it and by when." }]);
+    // The same answers the page would send from step 2's reply, when the person changes nothing.
+    const reply = AskClarifyResponseSchema.parse(mock.mockClarify({ question_line: `${QUESTION} #thing`, with_outcome: true }).body);
+    expect(thingAnswers).toEqual(assumedPurposeAnswersOf(reply));
+  });
+
+  it("lines sent, or a page that came by step 2, keep what was sent; #none, #fail and the calls past 8 s give none", () => {
+    const sent = { answers: [{ question: "Which region?", answer: "The north." }] };
+    expect(mock.mockStartPurposeLines(bare(QUESTION, { purpose_lines: sent }))).toEqual(sent);
+    expect(mock.mockStartPurposeLines(bare(QUESTION, { start_check: { ref: "x.mock" } }))).toBeUndefined();
+    for (const scene of [" #none", " #fail", " #late", " #slow"]) expect(mock.mockStartPurposeLines(bare(`${QUESTION}${scene}`)), scene).toBeUndefined();
+  });
+
+  it("server.ts asks it for a signed-in person's new question only, and refuses a stranger's clarifying call (401)", () => {
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("const startLines = newQuestion && !sessionOut ? mockStartPurposeLines(ask) : ask.purpose_lines;");
+    expect(server).toContain("const askedResult = newQuestion ? askedResultOf(startLines, web) : null;");
+    expect(server).toContain("if (sessionOut && path === \"/v1/asks/clarify\" && method === \"POST\") return sendJson(req, res, 401, { error: \"SESSION_REQUIRED\" });");
+    expect(server.indexOf("path === \"/v1/asks/clarify\" && method === \"POST\") return sendJson(req, res, 401"))
+      .toBeLessThan(server.indexOf("if (await routeStartStep(req, res, path, method, { plan: planMode })) return;"));
+  });
+});

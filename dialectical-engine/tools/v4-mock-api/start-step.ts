@@ -29,7 +29,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  AskClarifyRequestSchema, AskClarifyResponseSchema, FREE_PUBLIC_NOTICE_REQUIRED, SignedStartMenuSchema, START_PATHS_INVALID,
+  AskClarifyRequestSchema, AskClarifyResponseSchema, assumedPurposeAnswersOf, FREE_PUBLIC_NOTICE_REQUIRED, SignedStartMenuSchema, START_PATHS_INVALID,
   START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, askQuestionMaxBytes, StartCheckEventSchema, StartCheckRequestSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartListsEventSchema, StartListsRequestSchema, StartMergeEventSchema,
   StartMergeRequestSchema, startListNosOfMenu, StartStepRoomSchema, type AskClarifyRequest, type AskClarifyResponse, type AskRequest,
@@ -625,6 +625,25 @@ export function mockClarify(request: AskClarifyRequest): Readonly<{ delayMs: num
   if (plain.source !== "AI" || plain.questions.length === 0) return { delayMs, status: 200, body: plain };
   firstClarifyLine ??= line;
   return { delayMs, status: 200, body: line === firstClarifyLine ? plain : clarifyReplyOf(line, true, withOutcome) };
+}
+
+/** Final review A9 (c): the API's own clarifying call at Start is bounded at 8 s, retries included (apps/api ask-clarify.ts). */
+const START_CLARIFY_DEADLINE_MS = 8_000;
+/**
+ * Final review A9 (c): the purpose lines a new question's Start takes when the page sent none (step 1's "Just answer it"), as the API's
+ * Start asks the clarifying call itself and takes the answers its AI assumed (with the harm mark). A page that came by step 2 (a start
+ * check or paths) or sent lines keeps what it sent. `#fail`, and `#late` / `#slow` (past the API's 8 s), give none: the debate runs as
+ * sent. The first reading of the clarifying route (read-f1's reworded second reading) is left as it was.
+ */
+export function mockStartPurposeLines(ask: AskRequest): AskRequest["purpose_lines"] {
+  if (ask.purpose_lines !== undefined || ask.start_check !== undefined || ask.start_paths !== undefined) return ask.purpose_lines;
+  const line = ask.question_line.trim();
+  const delayMs = line.endsWith("#slow") ? CLARIFY_SLOW_MS : line.endsWith("#late") ? CLARIFY_LATE_MS : CLARIFY_MS;
+  if (line.endsWith("#fail") || delayMs > START_CLARIFY_DEADLINE_MS) return undefined;
+  const reply = clarifyReplyOf(line, false, true);
+  if (reply.source !== "AI") return undefined;
+  const answers = assumedPurposeAnswersOf(reply);
+  return answers.length === 0 ? undefined : { answers, ...((reply as { harm?: boolean }).harm === true ? { harm: true } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

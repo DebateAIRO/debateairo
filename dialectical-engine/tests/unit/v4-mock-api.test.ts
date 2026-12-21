@@ -1270,7 +1270,8 @@ describe("final review A9: a new question whose answers ask for a thing builds t
 
   it("server.ts gives it to a new question only (never a dig), from the answers sent at Start", () => {
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
-    expect(server).toContain("const askedResult = parent === null && publicParent === undefined ? askedResultOf(ask.purpose_lines, web) : null;");
+    expect(server).toContain("const newQuestion = parent === null && publicParent === undefined;");
+    expect(server).toContain("const askedResult = newQuestion ? askedResultOf(startLines, web) : null;");
     expect(server).toContain("if (askedResult !== null) run.answer.result = askedResult;");
   });
 });
