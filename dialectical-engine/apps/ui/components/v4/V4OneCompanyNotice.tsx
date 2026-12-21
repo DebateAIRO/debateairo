@@ -1,0 +1,49 @@
+"use client";
+
+import { t, type MessageCatalog } from "@/lib/i18n/translate";
+
+/*
+ * The notice an ask or a dig gets when only one company's AIs can be reached right now (the API held it with 409
+ * ASK_ONE_COMPANY_NOTICE_REQUIRED, lib/v4/oneCompany.ts): what starting now means, then "Start with one company", which sends the same
+ * ask again with the notice's sign, and "Try again later", which leaves everything as it was before Start. It says nothing else: its own
+ * sentence already says that nothing started and nothing was used. The ask page draws it above its buttons, where a refusal would stand;
+ * a dig's note (V4DigUndo.tsx) draws it in its place of the outcome, in its own small type, so it is made of spans there.
+ */
+export function V4OneCompanyNotice({ kind, busy = false, onStart, onLater, catalog }: Readonly<{
+  kind: "ask" | "dig";
+  /** "Start with one company" is on its way: pressed again it does nothing. */
+  busy?: boolean;
+  onStart: () => void;
+  onLater: () => void;
+  catalog: MessageCatalog;
+}>) {
+  const title = t(catalog, "v4.oneCompany.ask.title");
+  const body = t(catalog, kind === "ask" ? "v4.oneCompany.ask.body" : "v4.oneCompany.dig.body");
+  const start = () => { if (!busy) onStart(); };
+  if (kind === "dig") {
+    return (
+      <span className="stack g8 m4OneCompany" data-one-company-notice="dig">
+        <span className="b">{title}</span>
+        <span>{body}</span>
+        <span className="row g8">
+          <button type="button" className="m4UndoBtn" data-one-company-start="" aria-busy={busy ? "true" : undefined}
+            aria-disabled={busy ? "true" : undefined} onClick={start}>{t(catalog, "v4.oneCompany.ask.start")}</button>
+          <button type="button" className="m4UndoBtn" data-one-company-later="" onClick={onLater}>{t(catalog, "v4.oneCompany.ask.later")}</button>
+        </span>
+      </span>
+    );
+  }
+  return (
+    <div className="note tell stack g12 a4AskOneCompany" data-one-company-notice="ask">
+      <div className="stack g4" role="alert">
+        <p className="b">{title}</p>
+        <p className="t2">{body}</p>
+      </div>
+      <div className="row g8">
+        <button type="button" className="btn cta m4Btn m4BtnPrimary" data-one-company-start="" aria-busy={busy ? "true" : undefined}
+          aria-disabled={busy ? "true" : undefined} onClick={start}>{t(catalog, "v4.oneCompany.ask.start")}</button>
+        <button type="button" className="btn out m4Btn" data-one-company-later="" onClick={onLater}>{t(catalog, "v4.oneCompany.ask.later")}</button>
+      </div>
+    </div>
+  );
+}

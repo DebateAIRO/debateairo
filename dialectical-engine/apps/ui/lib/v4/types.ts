@@ -1,6 +1,7 @@
 import { TRUST_WORDS, type OpenNow, type TrustWord } from "@debateai/contract";
 import type { V4CardResult, V4DigResultView } from "./digResult.js";
 import type { PublicAddedFrom } from "./publicPage.js";
+import type { OneCompanyAsk } from "./oneCompany.js";
 import type {
   AnswerBranchViewpoint,
   AnswerDig,
@@ -530,4 +531,6 @@ export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: n
   /** A failed dig asked again word for word: its own question line, sent as it is. */
   questionLine?: string;
   /** The box "Keep this dig private" ticked on the author's map of their public debate: the dig goes on their private copy. */
-  keepPrivate?: true }>;
+  keepPrivate?: true;
+  /** The dig the server held because only one company's AIs can be reached, which the person chose to start anyway: sent again as it was. */
+  oneCompany?: OneCompanyAsk }>;

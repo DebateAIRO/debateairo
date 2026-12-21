@@ -28,6 +28,7 @@ import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
 import { privateCopyRefusalKey } from "./privateCopy";
+import { isOneCompanyNoticeRequired, withOneCompanyNotice, type OneCompanyAsk } from "./oneCompany";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
 
 /*
@@ -55,8 +56,11 @@ export type V4AskOutcome =
    * A pop-up took over (or nothing was sent). `acceptedQuestion`: as on REFUSED, a rewrite accepted before the question check's screen.
    * V4 start step, Task 68 (ask-f2): `noticeNeeded`, the server held a Free question for its notice; the notice now shows above Start
    * (`freePublicNotice`), and the next press carries it.
+   * `oneCompany`: the server held the ask because only one company's AIs can be reached (409 ASK_ONE_COMPANY_NOTICE_REQUIRED); nothing
+   * started and nothing was used. The page shows the notice; its "Start with one company" sends this same ask again
+   * (submit's `options.oneCompany`), and "Try again later" drops it.
    */
-  | Readonly<{ kind: "STOPPED"; acceptedQuestion?: string; noticeNeeded?: true }>
+  | Readonly<{ kind: "STOPPED"; acceptedQuestion?: string; noticeNeeded?: true; oneCompany?: OneCompanyAsk }>
   /** ASK-5 (V3 ruling L-USE-STICKS): `acceptedQuestion` is the rewrite the person chose ("Use this version") before the
    * refusal, so the next Start can send it again instead of asking a second time. Task 68: `startPathsStale`, the chosen
    * paths are from another reading (a plan change since Next: the page reads the question again); `startPathsNarrowed`, the
@@ -183,9 +187,12 @@ export function useV4Ask(input: Readonly<{
    * a dig carrying the person's own view ("About your dig on “Mostly renewables”:"); absent, the screen is as before.
    * V4 start step, Task 68: `handOver` is Start's (the question box's line, which the page also passes as `questionLine`;
    * the check of Next, the chosen paths, the carry-on box and the person's own path words). Absent: today's ask.
+   * `options.oneCompany`: the ask a STOPPED outcome held for the one-company notice, which the person chose to start anyway: its first
+   * send is exactly that ask with the notice's sign (`one_company_notice: true`), and any further send of the same press carries the
+   * sign too. The other arguments are the ones that ask was made with. Absent: as before.
    */
   submit(questionLine: string, mode: DigMode, origin?: V4AskOrigin, parent?: AskParent | PublicDigParent | null, purposeLines?: PurposeLines,
-    about?: React.ReactNode, handOver?: V4StartHandOver): Promise<V4AskOutcome>;
+    about?: React.ReactNode, handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk }>): Promise<V4AskOutcome>;
   /**
    * Task 68: opens the question check's own screen (the one a refused send opens) for a refusal the page met elsewhere,
    * such as the lists stream's REFUSED before Start; true when it opened, false when `error` is not the check's.
@@ -387,7 +394,7 @@ export function useV4Ask(input: Readonly<{
 
   const submit = React.useCallback(async (questionLine: string, askMode: DigMode, origin: V4AskOrigin = "ask",
     parent: AskParent | PublicDigParent | null = null, purposeLines?: PurposeLines, about?: React.ReactNode,
-    handOver?: V4StartHandOver): Promise<V4AskOutcome> => {
+    handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk }>): Promise<V4AskOutcome> => {
     if (submitFlight.current) return STOPPED;
     const now = live.current;
     const question = questionLine.trim();
@@ -413,6 +420,8 @@ export function useV4Ask(input: Readonly<{
     const askRoomQuery = (): ReturnType<typeof v4RoomQuery> => v4RoomQuery(askMode, now.readingLevel, askSettings);
     // ASK-5: the rewrite the person accepted in this press, returned with any later refusal.
     let acceptedRewrite: string | undefined;
+    // What the last pass sent, so an ask held for the one-company notice can be sent again exactly as it was.
+    let lastSent: Parameters<typeof createDebate> | null = null;
     const refused = (message: string,
       startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" }>): V4AskOutcome => ({
       kind: "REFUSED", message, ...(acceptedRewrite === undefined ? {} : { acceptedQuestion: acceptedRewrite }), ...startFlag
@@ -447,6 +456,9 @@ export function useV4Ask(input: Readonly<{
       let rechecked = false;
       let settingsRetried = false;
       let debate: AskStarted | null = null;
+      // The one-company notice: the ask held for it goes first, exactly as it was sent, with the notice's sign.
+      let replay = options?.oneCompany ?? null;
+      const oneCompanyNotice = replay !== null;
       while (debate === null) {
         // Rebuilt on every pass: the one retry after a 409 settings-changed (ASK-7) sends the adopted switches.
         const config = v4AskConfig(askMode, now.readingLevel, askSettings, new Date(), now.newDebateCatalog);
@@ -458,17 +470,23 @@ export function useV4Ask(input: Readonly<{
           // W3-4: a dig's parent rides with every pass of the same press (today's calls when there is none).
           const sentParent = parent !== null && "parent_run_id" in parent ? parent : undefined;
           // Decision 13: a public page's dig, or that this new question showed the Free notice (the notice is never about a dig).
-          const publicLane = parent !== null && "public_ref" in parent ? { publicParent: parent }
+          const shownLane = parent !== null && "public_ref" in parent ? { publicParent: parent }
             : !dig && now.freePublicNotice ? { freePublicNotice: true as const } : undefined;
+          // The one-company notice's sign rides with every pass of a press that chose to start with one company.
+          const publicLane = oneCompanyNotice ? { ...shownLane, oneCompanyNotice: true as const } : shownLane;
           // Task 68: Start's lane rides with every pass of the same press as the ninth argument; without one, today's calls.
-          const send = (language: Parameters<typeof createDebate>[4]) => startLane === undefined
-            ? createDebate(next.line, config, COOKIE_SESSION_MARKER, undefined, language, sentParent, purposeLines, publicLane)
-            : createDebate(next.line, config, COOKIE_SESSION_MARKER, undefined, language, sentParent, purposeLines, publicLane, startLane);
-          debate = !sendsLanguage
-            ? sentParent === undefined && purposeLines === undefined && publicLane === undefined && startLane === undefined
-              ? await createDebate(next.line, config, COOKIE_SESSION_MARKER)
-              : await send(undefined)
-            : await send(next.choice === undefined ? { siteLanguage } : { siteLanguage, choice: next.choice });
+          const sent = (language: Parameters<typeof createDebate>[4]): Parameters<typeof createDebate> => startLane === undefined
+            ? [next.line, config, COOKIE_SESSION_MARKER, undefined, language, sentParent, purposeLines, publicLane]
+            : [next.line, config, COOKIE_SESSION_MARKER, undefined, language, sentParent, purposeLines, publicLane, startLane];
+          const args: Parameters<typeof createDebate> = replay !== null ? withOneCompanyNotice(replay.args)
+            : !sendsLanguage
+              ? sentParent === undefined && purposeLines === undefined && publicLane === undefined && startLane === undefined
+                ? [next.line, config, COOKIE_SESSION_MARKER]
+                : sent(undefined)
+              : sent(next.choice === undefined ? { siteLanguage } : { siteLanguage, choice: next.choice });
+          replay = null;
+          lastSent = args;
+          debate = await createDebate(...args);
         } catch (refusal) {
           // Today's one retry after the consent screen; it is not one of the four asks.
           if (isSensitiveDataConsentRefusal(refusal) && !consentRetried) {
@@ -535,6 +553,13 @@ export function useV4Ask(input: Readonly<{
         ...(debate.on_private_copy === undefined ? {} : { onPrivateCopy: true as const }),
         ...(debate.private_copy_not_joined === true ? { privateCopyNotJoined: true as const } : {}) };
     } catch (exc) {
+      // Only one company's AIs can be reached: nothing started and nothing was used. The page shows the notice and may send this same ask
+      // again with its sign; an ask that already carried the sign and is held again says only that it could not start.
+      if (isOneCompanyNoticeRequired(exc)) {
+        if (options?.oneCompany !== undefined || lastSent === null) return refused(t(now.catalog, "v4.ask.failed"));
+        const held: OneCompanyAsk = Object.freeze({ args: lastSent });
+        return acceptedRewrite === undefined ? { kind: "STOPPED", oneCompany: held } : { kind: "STOPPED", oneCompany: held, acceptedQuestion: acceptedRewrite };
+      }
       // A dig asked to be kept private (on a public page with the box ticked, or inside the person's private copy): each refusal of
       // keeping it private has its own sentence; nothing started and nothing was made public instead.
       const privateRefusal = dig ? privateCopyRefusalKey(exc) : null;

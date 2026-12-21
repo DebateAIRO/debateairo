@@ -11,6 +11,7 @@ import {
   dismissDig,
   holdDig,
   markDigFocused,
+  startDigWithOneCompany,
   undoDig,
   useDigNotesClaimed,
   useDigUndo,
@@ -20,6 +21,7 @@ import {
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import type { DigTarget } from "@/lib/v4/types";
 import { NOTE_GAP, unDot, V4MapUndoNote, V4MapUndoNotes } from "./V4MapUndoNote";
+import { V4OneCompanyNotice } from "./V4OneCompanyNotice";
 import { useRoomVariable, type V4UndoNoteState } from "./V4UndoNote";
 
 /*
@@ -161,6 +163,12 @@ export function V4DigNotes(props: V4DigNotesProps) {
         : started !== null
         ? unDot(t(catalog, "v4.dig.started", { time: clock(started.startedAt, locale) }))
         : result?.kind === "REFUSED" ? result.message : "";
+      // Only one company's AIs can be reached: the notice in place of the outcome, with "Start with one company" (the same dig again)
+      // and "Try again later" (the note goes; nothing started).
+      const oneCompany = result?.kind === "REFUSED" && result.oneCompany !== undefined;
+      const doneLine = oneCompany
+        ? <V4OneCompanyNotice kind="dig" onStart={() => startDigWithOneCompany(entry.id)} onLater={() => dismissDig(entry.id)} catalog={catalog} />
+        : <>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}</>;
       return (
         <V4MapUndoNote
           state={noteState(entry)}
@@ -173,8 +181,8 @@ export function V4DigNotes(props: V4DigNotesProps) {
           announce={t(catalog, "v4.undo.announceDig")}
           sendingLine={t(catalog, entry.slow ? "v4.undo.sendingSlow" : "v4.undo.sendingDig")}
           confirmedLine={t(catalog, "v4.undo.cancelled")}
-          doneLine={<>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}</>}
-          doneAnnounce={doneWords}
+          doneLine={doneLine}
+          doneAnnounce={oneCompany ? `${t(catalog, "v4.oneCompany.ask.title")} ${doneWords}` : doneWords}
           onClose={() => {
             // V4C-4 (keyboard audit 2026-11-12): Close takes the note away with focus on it; on the map, focus goes back where
             // the note's Undo would have given it (else the site's focus guard keeps the place).

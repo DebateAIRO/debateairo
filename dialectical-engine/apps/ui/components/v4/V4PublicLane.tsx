@@ -443,6 +443,9 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
       // Focus that was in the box (or got lost with it) goes to "Dig into this"; focus the person took elsewhere stays there.
       if (focusIsLost() || (box.current?.contains(document.activeElement) ?? false)) focusNext.current = { kind: "OPEN_BUTTON" };
       setOpen(false);
+    } else if (phase === "REFUSED" && pending?.result?.kind === "REFUSED" && pending.result.oneCompany !== undefined) {
+      // Only one company's AIs can be reached: the site's note shows the notice and its two buttons, and this box follows that dig on
+      // (it starts, or the note is closed and the box is as it was).
     } else if (phase === "REFUSED") {
       const result = pending?.result;
       // Start found the brief out of date: it is asked again once, and the brief says what happened once the fresh one is shown (never
