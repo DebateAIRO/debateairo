@@ -14,7 +14,8 @@ import { V4CopyLink } from "./V4PublicMark";
  * (`/public/debate/<public ref>`), and for the owner's page while the debate still runs. The same debate shows the same head at both
  * addresses, in this order: the four steps (only while a debate runs); the question as the page's title; who asked it and when (with the
  * upvote count on a public debate); the owner's own lines (the Public / Private mark, what the question used), shown to
- * the owner only; the line that part of it was changed after review; the totals line; the report's one button. "Copy link" and "Report a
+ * the owner only; the line that part of it was changed after review; the line that only AIs from one company take part, when they do; the
+ * totals line; the report's one button. "Copy link" and "Report a
  * problem" stand at the end side on a public debate, for everyone. Each page hands the head what it reads from its own source; the head
  * only draws it, so nothing here reads the network.
  */
@@ -46,6 +47,11 @@ export type V4DebateHeadProps = Readonly<{
   votes?: number;
   /** A public debate a review changed in part. */
   changedAfterReview?: boolean;
+  /**
+   * Only AIs from one company take part in this debate (the run read's or the public read's `one_company`), so no AI from another company
+   * checks it: said while it runs (RUNNING) and once it has finished (DONE), where the changed-after-review line stands. Absent: no line.
+   */
+  oneCompany?: "RUNNING" | "DONE";
   /** The owner's own lines, under the byline; null for everyone else, and when the owner has none to show. */
   owner?: ReactNode;
   /** The totals line (V4Totals, fed from the page's own read). */
@@ -104,11 +110,21 @@ export function V4DebateHead(props: V4DebateHeadProps) {
         )}
         {owner === undefined || owner === null ? null : <div className="stack g8" data-debate-owner="">{owner}</div>}
         {props.changedAfterReview === true ? <p className="sm mut" data-public-changed="">{t(props.catalog, "v4.public.changedAfterReview")}</p> : null}
+        {props.oneCompany === undefined ? null : <V4OneCompanyLine when={props.oneCompany} catalog={props.catalog} />}
         {props.totals ?? null}
         {props.report === undefined || props.report === null ? null : <div className="v4HeadReport" data-debate-report="">{props.report}</div>}
       </div>
       {acts === undefined || acts === null ? null : <div className="pd-acts" data-public-acts="">{acts}</div>}
     </header>
+  );
+}
+
+/** The line that only AIs from one company take part (RUNNING) or took part (DONE) in this debate. */
+export function V4OneCompanyLine({ when, catalog }: Readonly<{ when: "RUNNING" | "DONE"; catalog: MessageCatalog }>) {
+  return (
+    <p className="sm t2" data-one-company={when}>
+      {t(catalog, when === "RUNNING" ? "v4.oneCompany.head.running" : "v4.oneCompany.head.done")}
+    </p>
   );
 }
 

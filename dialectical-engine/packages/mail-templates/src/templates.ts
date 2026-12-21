@@ -527,7 +527,8 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
   }),
   // The report by email: the person asked for it when they pressed "Write it". It says the PDF is attached when the
   // message carries it, else why only the link is there; then the button to the report's page; and, in small print,
-  // the site's own words that an AI wrote it and it may be inaccurate. No words of the debate are in the mail.
+  // the site's own words that an AI wrote it and it may be inaccurate. No words of the debate are in the mail. `oneCompany` "true":
+  // only AIs from one company took part in the debate, said in small print before those words; left out, the mail is as before.
   REPORT_READY: define({
     catalogue: "mail", subject: "mail.reportReady.subject",
     preheader: { ifAttached: "REPORT_PDF", attached: "mail.reportReady.preheader", missing: "mail.reportReady.preheaderLink" },
@@ -536,11 +537,13 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
       { ifAttached: "REPORT_PDF", attached: null,
         missing: when("pdfLanguage", "mail.reportReady.noPdfLanguage", when("pdfTooLarge", "mail.reportReady.noPdfSize", "mail.reportReady.noPdf")) },
       { button: "reportUrl", label: "mail.reportReady.read" },
+      { small: when("oneCompany", "mail.reportReady.oneCompany") },
       { small: "mail.reportReady.aiWritten" },
       { small: "mail.reportReady.notAdvice" },
       { small: "mail.reportReady.why" }
     ],
-    params: { reportUrl: "url", pdfLanguage: "flag", pdfTooLarge: "flag" }
+    params: { reportUrl: "url", pdfLanguage: "flag", pdfTooLarge: "flag" },
+    optional: { oneCompany: "flag" }
   }),
   // 0257: the person ticked "Email me when it has finished" on a debate or dig that no longer offered Continue; once it has finished,
   // one mail to the account's sign-in address, with the button to the debate's page (a dig's leads to its debate). No words of the debate.

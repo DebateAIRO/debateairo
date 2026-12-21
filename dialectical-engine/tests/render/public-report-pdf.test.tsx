@@ -189,6 +189,23 @@ describe("GET and HEAD /public/debate/{public_ref}/report/pdf", () => {
   }, 120_000);
 });
 
+describe("only AIs from one company took part (the public read's one_company)", () => {
+  it("the PDF is told so, and is kept apart from the same report without the line; without the fact nothing new is handed over", async () => {
+    const cache = new PublicReportPdfCache();
+    const made: Array<Readonly<{ oneCompany?: boolean }>> = [];
+    const render = vi.fn(async (given: Readonly<{ oneCompany?: boolean }>) => { made.push(given); return Buffer.from(`%PDF-${String(made.length)}`); });
+    expect((await handlePublicReportRequest(input({ cache, render }))).status).toBe(200);
+    expect(made[0]).not.toHaveProperty("oneCompany");
+    expect((await handlePublicReportRequest(input({ cache, render }, twoReports({ one_company: true })))).status).toBe(200);
+    expect(made[1]!.oneCompany).toBe(true);
+    expect(render).toHaveBeenCalledTimes(2);
+    // Each document is kept under its own key: asked again, neither is drawn again.
+    await handlePublicReportRequest(input({ cache, render }));
+    await handlePublicReportRequest(input({ cache, render }, twoReports({ one_company: true })));
+    expect(render).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("the kept documents (one drawing per report, language and totals line)", () => {
   it("a second visitor gets the kept document without a new drawing, but only after the public read answered with the report", async () => {
     const cache = new PublicReportPdfCache();

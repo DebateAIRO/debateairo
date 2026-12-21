@@ -145,6 +145,8 @@ export async function renderInvestigationReportPdf(input: Readonly<{
   free?: boolean;
   /** The debate's and its digs' totals when the PDF is made, printed under the short answer (catalogs.totalsCatalog's words). */
   totals?: RunTotals | null;
+  /** Only AIs from one company took part in the debate: the meta lines say so. */
+  oneCompany?: boolean;
   fontDirectory?: string;
 }>): Promise<Buffer> {
   if (!reportSupportedForLocale(input.catalogs.locale)) throw new RangeError(`REPORT_LOCALE_UNSUPPORTED: ${input.catalogs.locale}`);
