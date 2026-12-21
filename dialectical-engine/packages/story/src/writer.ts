@@ -296,6 +296,18 @@ export type StoryWriteInput = StoryRunSnapshot & {
    */
   readonly backupMakers?: readonly StoryBackupMaker[];
   /**
+   * A debate run on the AIs of one company: every candidate is that company's, so a backup storyteller is any of them but the first
+   * storyteller and the checker (`pickBackupStoryteller`'s `sameCompany`). The backup checker keeps its rule (another company than the
+   * draft's writer and the checker), so such a story has none. Absent: today's rule.
+   */
+  readonly backupSameCompany?: true;
+  /**
+   * A path debate's story that is never told the classic way (a one-company debate: the classic story's roles are no seats of its): when
+   * its `paths` could not be built, the story is FAILED (STORY_PATHS_INVALID), with no call. Absent: today's rule (no `paths`, the
+   * classic story).
+   */
+  readonly pathsRequired?: true;
+  /**
    * The provider refs whose vendor counts a packet itself (the gateway's `countInputTokens`: a target on Anthropic's wire), set by the
    * runner beside the backup candidates. When the 100K line kept a path story's checker from its draft on an estimate, a backup checker
    * among these is asked before the draft is served not checked. Absent: none.
@@ -871,6 +883,7 @@ export class StoryWriter {
     if (this.#deps.hosted && policy.perStoryCeilingMicros === null) {
       return failedRecord(input, "STORY_ENVELOPE_MISSING", pack);
     }
+    if (input.pathsRequired === true && input.paths === undefined) return failedRecord(input, "STORY_PATHS_INVALID", pack);
     const resolve: StoryRoleResolver = input.resolveProvider
       ?? ((roleRef) => this.#deps.resolveProvider(roleRef));
     // P4-D: a run's own role maker replaces the policy's ref for that run only.
@@ -1363,13 +1376,15 @@ export class StoryWriter {
       const signal = storyBackupSignalOf(firstWrite.error);
       if (signal === null) return none;
       const chosen = pickBackupStoryteller({
-        candidates: input.backupCandidates ?? [], firstRef: storyteller.providerRef, checkerRef: checker.providerRef, makers: input.backupMakers
+        candidates: input.backupCandidates ?? [], firstRef: storyteller.providerRef, checkerRef: checker.providerRef, makers: input.backupMakers,
+        ...(input.backupSameCompany === true ? { sameCompany: true } : {})
       });
       log(STORY_BACKUP_UNAVAILABLE, { signal, reason: chosen === null ? "NO_CANDIDATE" : "NO_ROUND_LEFT", step: STORY_BACKUP_STEP });
       return none;
     }
     const ran = await runWithBackupWriters({
       first, firstWrite, candidates: input.backupCandidates ?? [], makers: input.backupMakers,
+      ...(input.backupSameCompany === true ? { sameCompany: true } : {}),
       writerRef: storyteller.providerRef, checkerRef: checker.providerRef, step: STORY_BACKUP_STEP, log,
       loop: async (teller, avoidRefs, loopWrite) => {
         const served = await args.loop(teller, firstRound, avoidRefs, loopWrite);

@@ -18,6 +18,9 @@ import {
   writesFitting, type Logged
 } from "../support/path-rewrite-world.js";
 
+/** The runner's pool as these compositions read it: a run's receipt and panel only (the final steps' one-company seats), no run row here. */
+const NO_RUN_ROW = { query: async () => ({ rows: [] }) } as never;
+
 /** 0135's material in memory: what `recordInput` stored, read back by `storedInputOf`. */
 function inputStore() {
   const stored = new Map<string, PathRewriteStoredInput>();
@@ -220,7 +223,7 @@ describe("the composed rewrite's backups are the dig's own settings version's", 
   function composed(vendors: ReturnType<typeof team>, seatedModelsOf?: (runId: string, free: boolean) => readonly string[] | null) {
     const replaced = vendor("deepseek-replaced", MODELS["ref-deepseek-replaced"]!, "DeepSeek", writesFitting);
     const configured = [vendors.haiku, vendors.glm, replaced, vendors.deepseek, vendors.qwen];
-    const made = composePathRewrite({ pool: {} as never, log: () => undefined,
+    const made = composePathRewrite({ pool: NO_RUN_ROW, log: () => undefined,
       targets: configured.map((entry) => ({ providerRef: entry.providerRef, model: MODELS[entry.providerRef]! })),
       members: configured.map((entry) => ({ provider: entry.gateway, providerRef: entry.providerRef, maker: entry.maker })),
       ...(seatedModelsOf === undefined ? {} : { seatedModelsOf }) })!;

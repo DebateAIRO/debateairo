@@ -21,7 +21,8 @@ import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
  * code counts as ours), it was queued as a debate (not a setup failure), its stored path set does not refuse it for good (Task 57h), never
  * settled, not paused at the month wall, and not graded the older way (its receipt has no engine member: this release no longer runs that
  * grading). An upload's set-aside continues only where Continue moves it to the release that is current
- * (Task 57j, below). Continue stops after 2 continues that fail on our side (Task 57m); a re-open an update set aside is never one of them
+ * (Task 57j, below), except a set-aside that is never continued (`setAsideNeverContinued`: one company left at the first pickup).
+ * Continue stops after 2 continues that fail on our side (Task 57m); a re-open an update set aside is never one of them
  * (Task 57m-fix, the owner's answer of 8 Nov, "Update doesn't count": 0168 leaves it out of `failed_continues`). A debate that failed before
  * Task 57e's automatic retry existed reads the same: nothing here asks for its retry row.
  *
@@ -129,6 +130,29 @@ export function stopIsSetAside(terminalReason: string | null): boolean {
 }
 
 /**
+ * The set-asides that are never continued, on this release or on any later one: the person asks again instead.
+ * `RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP`: a debate admitted with several companies that had only one company's AIs left when the
+ * runner first picked it up, stopped before any AI was asked, its whole quota given back. A later release would meet the same
+ * debate with the same receipt, so moving it to another release changes nothing the person was told.
+ */
+const SET_ASIDE_NEVER_CONTINUED: ReadonlySet<string> = new Set(["RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP"]);
+
+/** Whether a recorded terminal reason is a set-aside that is never continued, as recorded or as the runner's catch would wrap it. */
+export function setAsideNeverContinued(terminalReason: string | null): boolean {
+  if (terminalReason === null) return false;
+  const code = terminalReason.startsWith(RUNNER_FAILURE_PREFIX) ? terminalReason.slice(RUNNER_FAILURE_PREFIX.length) : terminalReason;
+  return SET_ASIDE_NEVER_CONTINUED.has(code);
+}
+
+/**
+ * Whether a set-aside goes on where Continue (or the team's Reopen) would move it to this release (`moves`): every set-aside but the
+ * ones that are never continued.
+ */
+export function setAsideMoves(terminalReason: string | null, moves: boolean): boolean {
+  return moves && stopIsSetAside(terminalReason) && !setAsideNeverContinued(terminalReason);
+}
+
+/**
  * Task 57m (owner 8 Nov: "We should stop after 2 continues that fail"; "Yes, same rule" for a whole debate): after this many continues that
  * ended FAILED again on our side (0168's `failed_continues`, which never counts an update's set-aside), a debate or a dig is no longer
  * continued.
@@ -138,7 +162,7 @@ const FAILED_CONTINUES_MAX = 2;
 /** Every condition of the rule below but the count of failed continues. */
 function continuableButForRepeats(facts: RunContinueFacts | null, moves: boolean): facts is RunContinueFacts {
   return facts !== null && facts.state === "FAILED" && facts.content_live && !facts.settled && !facts.paused
-    && (stopIsOurs(facts.terminal_reason) || (moves && stopIsSetAside(facts.terminal_reason)));
+    && (stopIsOurs(facts.terminal_reason) || setAsideMoves(facts.terminal_reason, moves));
 }
 
 /**

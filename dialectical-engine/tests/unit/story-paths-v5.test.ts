@@ -538,6 +538,21 @@ describe("the writer on a path run", () => {
       .toEqual([["STORY_MATERIAL_TOO_LARGE", { answerId: PATH_RUN.answerId, bytes: built.bodyBytes + ROOM, budgetBytes: LINE }]]);
   });
 
+  // A one-company debate's story is told from its paths or not at all: without them it is FAILED, with no call, never the classic story.
+  it("a story that needs its paths and has none: FAILED/STORY_PATHS_INVALID, no call; with its paths, told as any path story", async () => {
+    const { provider, calls } = scripted(answering([]));
+    const { writer, inserted } = harness(provider);
+    const { paths: _paths, ...classic } = PATH_RUN;
+    await writer.writeAfterSettle({ ...classic, pathsRequired: true, randomBytes: closingRandomBytes(SEED) } as StoryWriteInput);
+    expect(calls).toEqual([]);
+    expect(inserted[0]).toMatchObject({ outcome: "FAILED", failureCode: "STORY_PATHS_INVALID", body: null });
+    const told = scripted(answering([]));
+    const second = harness(told.provider);
+    await second.writer.writeAfterSettle({ ...PATH_RUN, pathsRequired: true, randomBytes: closingRandomBytes(SEED) });
+    expect(told.calls.map(contractOf)[0]).toBe(STORY_PATHS_V7_CONTRACT_ID);
+    expect(second.inserted[0]).toMatchObject({ outcome: "READY" });
+  });
+
   // Review (Task 51; plan Review Focus 5): the writer hands the run's reading level and its locked language to both calls.
   it("a locked Romanian run with a reading level: the reader, then the question's language last, on both calls; an English story is refused", async () => {
     const RO = questionLanguageFromRun("ro", "Romanian")!;

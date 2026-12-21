@@ -26,7 +26,7 @@ import { holdRunPassages, releaseRunPassages } from "./passage-record.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { webStepRowId } from "./web-step.js";
-import { backupCandidatesOfRun } from "./final-step-backups.js";
+import { finalStepSeatsOf, type OneCompanyStepSeats } from "./final-step-backups.js";
 
 /**
  * THE PATH REWRITE (dig-model revision 2026-10-30, task W3-5; owner answers Q-D1 to Q-D14). When a dig's run settles (an
@@ -140,6 +140,11 @@ export type PathRewriteRoles = Pick<StoryWriteInput, "resolveProvider" | "backup
    * order (final-step-backups.ts). Absent: `backupCandidates` for every run.
    */
   backupCandidatesOf?: (runId: string, free: boolean) => readonly StoryBackupCandidate[];
+  /**
+   * A run's one-company seats, when its receipt says one company (final-step-backups.ts `oneCompanyOf`); null for every other run.
+   * Absent: no run is read, every step keeps today's roles.
+   */
+  oneCompanyOf?: (runId: string) => Promise<OneCompanyStepSeats | null>;
 }>;
 
 /** W3-7: the digs a rewrite is running for in this process, so the sweep never starts a second copy (paid twice). */
@@ -344,6 +349,20 @@ export function pathRewriteIdOf(digRunId: string, attempt = 1): string {
  * runner has no rewrite settings, or when whether it is a dig could not be read: the story is written as today. Never
  * rejects.
  */
+/**
+ * The roles a settled dig's own rewrite reads from its story's input: its members. A dig run on the AIs of one company (its story's
+ * same-company backups say so, set from its receipt) keeps to that company: its story's own writer and checker (the seats its answers had)
+ * and its members as backup writers (`oneCompanyOf`). Every other dig: the input as it is.
+ */
+export function rolesOfSettledRun(input: StoryWriteInput): PathRewriteRoles {
+  if (input.backupSameCompany !== true) return input;
+  const seats: OneCompanyStepSeats = Object.freeze({ writer: input.roleMakers?.storyteller ?? null, checker: input.roleMakers?.checker ?? null,
+    members: Object.freeze([...input.backupCandidates ?? []]) });
+  return Object.freeze({ ...(input.resolveProvider === undefined ? {} : { resolveProvider: input.resolveProvider }),
+    ...(input.backupCandidates === undefined ? {} : { backupCandidates: input.backupCandidates }),
+    ...(input.backupMakers === undefined ? {} : { backupMakers: input.backupMakers }), oneCompanyOf: async () => seats });
+}
+
 export async function runDigPathRewrite(settings: PathRewriteRunnerSettings | undefined, input: StoryWriteInput): Promise<boolean> {
   if (settings === undefined) return false;
   const log = safeLog(settings);
@@ -385,7 +404,7 @@ export async function runDigPathRewrite(settings: PathRewriteRunnerSettings | un
     }
     await rewriteThePath(settings, Object.freeze({
       digRunId: input.runId, parentRunId: dig.parentRunId, positionRef: dig.positionRef, dig, workItemId: input.workItemId, digPaths,
-      roles: input, lease, failureCode: digPaths === null ? "PATH_REWRITE_DIG_PATHS_UNREAD" : null
+      roles: rolesOfSettledRun(input), lease, failureCode: digPaths === null ? "PATH_REWRITE_DIG_PATHS_UNREAD" : null
     }), log);
   } catch (error) {
     log("PATH_REWRITE_NOT_RECORDED", { runId: input.runId, code: codeOf(error) });
@@ -727,8 +746,11 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");
   }
   const roleRefs = rewriteRolesOf(settings, job.roles, compose.attempt);
-  const writer = job.roles.resolveProvider?.(roleRefs.writerRoleRef) ?? null;
-  const checker = job.roles.resolveProvider?.(roleRefs.checkerRoleRef) ?? null;
+  // A dig run on the AIs of one company (its own receipt) is rewritten within that company; any other dig as before.
+  // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
+  // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
+  const seats = await finalStepSeatsOf(job.roles, digRunId, dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
+  const { writer, checker } = seats;
   if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
   const lease = job.lease;
   const book = compose.book;
@@ -745,8 +767,9 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     version: "v4",
     writer,
     checker,
-    backupCandidates: backupCandidatesOfRun(job.roles, digRunId, dig.free),
-    backupMakers: job.roles.backupMakers,
+    backupCandidates: seats.backupCandidates,
+    backupMakers: seats.backupMakers,
+    ...seats.oneCompany,
     material: built.material,
     send,
     guard: pathRewriteGuard,
@@ -901,7 +924,8 @@ export async function owedDigSuggestions(settings: PathRewriteRunnerSettings, ro
     }
     const dig = await sources.digOf(digRunId);
     if (dig === null || dig.free || dig.level >= DIG_LEVEL_MAX) return null;
-    const writer = roles.resolveProvider?.(settings.writerRoleRef) ?? null;
+    // A dig run on the AIs of one company asks its own company's writer.
+    const writer = (await finalStepSeatsOf(roles, digRunId, dig.free, settings.writerRoleRef, settings.checkerRoleRef)).writer;
     if (writer === null) {
       log("DIG_SUGGESTIONS_OWED_NO_WRITER", { runId: digRunId });
       return null;
@@ -940,7 +964,8 @@ export async function runFirstDebateSuggestions(settings: PathRewriteRunnerSetti
   const log = safeLog(settings);
   const lease = input.stepLease ?? BARE_STEP;
   try {
-    const writer = input.resolveProvider?.(settings.writerRoleRef) ?? null;
+    // A debate run on the AIs of one company (its story's same-company backups say so) asks its own storyteller, the company's writer.
+    const writer = input.backupSameCompany === true ? input.roleMakers?.storyteller ?? null : input.resolveProvider?.(settings.writerRoleRef) ?? null;
     if (writer === null || await lease(() => settings.sources.digOf(input.runId)) !== null) return;
     // Decision 13: a contribution to a public debate is a dig too, with no path on its pick set: it buys no first debate's suggestions.
     if (settings.isPublicDig !== undefined && await lease(() => settings.isPublicDig!(input.runId))) return;

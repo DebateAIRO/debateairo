@@ -39,7 +39,7 @@ import {
 } from "../../apps/runner/src/investigation-dossier.js";
 import { PATH_REWRITE_BODY_MAX_BYTES, pathRewriteBodyBytes, type PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import {
-  pathsComposedSegments, pathsDossierInput, pathsGoalStated, pathsMainAnswerCallSiteOf, runPathsMainAnswer, type PathsDossierPath,
+  boundedBackupWriters, pathsComposedSegments, pathsDossierInput, pathsGoalStated, pathsMainAnswerCallSiteOf, runPathsMainAnswer, type PathsDossierPath,
   type PathsMainAnswerInput
 } from "../../apps/runner/src/paths-main-answer.js";
 import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
@@ -993,5 +993,22 @@ describe("Task 5: no result, today's packets (decision 9, Review Focus 2)", () =
     const free = team();
     await runPathsMainAnswer(inputOf({ gateway: free.gateway, free: true, answerWords: 200 }));
     expect(free.requests.map((request) => packetHash(request.packet))).toEqual(TODAY_FREE);
+  });
+});
+
+/**
+ * The main answer's backup writers: at most two, each of another company than the writer's, the checker's and every one before it; in a
+ * one-company debate (`sameCompany`), any of the company's models but the writer and the checker themselves, still at most two.
+ */
+describe("boundedBackupWriters", () => {
+  const member = (providerRef: string, maker: string) => Object.freeze({ provider: {} as never, providerRef, maker });
+  const refs = (backups: ReturnType<typeof boundedBackupWriters>) => backups.candidates.map((candidate) => candidate.providerRef);
+  it("several companies: one per other company; one company: the other models, the flag kept", () => {
+    const several = [member("w", "A"), member("c", "B"), member("a2", "A"), member("d", "D"), member("d2", "D"), member("e", "E")];
+    expect(refs(boundedBackupWriters({ candidates: several }, "w", "c"))).toEqual(["d", "e"]);
+    const one = [member("w", "A"), member("c", "A"), member("a3", "A"), member("a4", "A"), member("a5", "A")];
+    expect(refs(boundedBackupWriters({ candidates: one }, "w", "c"))).toEqual([]);
+    const same = boundedBackupWriters({ candidates: one, sameCompany: true }, "w", "c");
+    expect([refs(same), same.sameCompany]).toEqual([["a3", "a4"], true]);
   });
 });

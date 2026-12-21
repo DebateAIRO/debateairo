@@ -223,7 +223,7 @@ import {
 import { LivenessRepository, verdictDerivationOfPaths } from "@debateai/serve";
 import { storyLengthField, withoutStoryNodeIds } from "@debateai/story";
 import {
-  PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomeSubjectOf, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, pathsFinalSeatsOf,
+  PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomeSubjectOf, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, oneCompanyFinalSeatsOf, oneCompanyTrustWord, pathsFinalSeatsOf,
   runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
@@ -341,7 +341,7 @@ import {
   askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
 } from "./answer-backups.js";
 import {
-  pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
+  oneCompanyWriterSeat, pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
   shapeSpareThatAnswered, shapeWriterSeat
 } from "./shape-seats.js";
 // V4 start step, Task 53: a path debate's set, plan, roots and progress marks.
@@ -363,7 +363,8 @@ import { resultDebateOfRun, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
-  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, waiveCallsMadeAgain, waiveRedoneCalls, waiveTurnCalls,
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveRedoneCalls,
+  waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
@@ -2364,8 +2365,11 @@ export async function runReviewCatchUp(input: {
   // REVIEWER seats — the models the drawer lists for reviewing — never from the
   // pinned panel, which on such a run is the POSITION mains. A legacy run keeps
   // its pinned panel exactly as before.
-  const pinnedReviewers = await input.dependencies.readPinnedReviewers(input.runId);
-  const reviewers = await input.dependencies.probePinnedPanel(pinnedReviewers ?? input.pinnedPanel);
+  // A debate run on the AIs of one company reviews nothing (no company checks its own AI's work): no reviewer is probed or asked, and
+  // the catch-up ends below with no other company's reviewer, before any version is prepared.
+  const oneCompanyRun = input.envelopeBasis !== undefined && receiptIsOneCompany(input.envelopeBasis);
+  const pinnedReviewers = oneCompanyRun ? null : await input.dependencies.readPinnedReviewers(input.runId);
+  const reviewers = oneCompanyRun ? [] : await input.dependencies.probePinnedPanel(pinnedReviewers ?? input.pinnedPanel);
   const work = await input.dependencies.readUnreviewedNodes(input.runId);
   const disclosed = await input.dependencies.readDisclosedNodeIds(input.answerId, input.fromVersion);
   const sameSet = work.length === disclosed.length
@@ -2390,6 +2394,7 @@ export async function runReviewCatchUp(input: {
     });
   };
   if (!sameSet) return reportWithoutVersion("CATCH_UP_DISCLOSURE_MISMATCH", 0, work.length);
+  if (oneCompanyRun) return reportWithoutVersion("DIFFERENT_MAKER_REVIEWER_UNAVAILABLE", 0, work.length);
   if (work.some((node) => !reviewers.some((reviewer) => reviewer.maker !== node.authorMaker))) {
     return reportWithoutVersion("DIFFERENT_MAKER_REVIEWER_UNAVAILABLE", 0, work.length);
   }
@@ -2617,6 +2622,11 @@ export function createPostgresReviewCatchUpDependencies(input: {
       // no longer computes: it is refused, typed, before anything is read or written.
       const engine = engineOfRun(await budget.readPinnedBasis(runId));
       if (engine.engine !== 2) throw new TypedDomainError("ENGINE_ONE_RETIRED", "This run's receipt has no engine member");
+      // A debate run on the AIs of one company has no review to add: its points stand on its authors' own grades, so a version
+      // projected from reviews would hide them all. Refused, typed, before anything is written.
+      if (receiptIsOneCompany((await budget.readPinnedBasis(runId)).wire)) {
+        throw new TypedDomainError("DIFFERENT_MAKER_REVIEWER_UNAVAILABLE", "A debate run on the AIs of one company has no review to catch up");
+      }
       const linked = engineLinkedGraph({
         engine, snapshot: fullSnapshot, reviewedNodeIds,
         disputedNodeIds: await judgements.readDisputedNodeIds(runId),
@@ -6482,19 +6492,18 @@ export class WalkingSkeletonRunner {
     };
     /** The chain's place in the serial order now (empty in the serial engine's own loops), for a turn left out at its save. */
     const rankNow = (): readonly number[] => Object.freeze([...(chainStageScope.getStore()?.rank ?? [])]);
-    /**
-     * A debate admitted on the AIs of one company (its receipt's `one_company` member, the only record of that fact): this
-     * release cannot run it, so it is set aside before any probe or call, as a version this release cannot run is
-     * (ONE_COMPANY_NOT_SUPPORTED, below). Read from the raw receipt before its parse, so such a debate is always set aside, even
-     * with a receipt this release would not parse; it never fails for anything else.
-     */
-    if (receiptIsOneCompany(run.envelopeBasis)) {
-      throw new TypedDomainError("ONE_COMPANY_NOT_SUPPORTED", "This run was admitted on the AIs of one company");
-    }
     let envelopeBasis: ReturnType<typeof parseCostEnvelopeBasis>;
     try {
       envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);
     } catch {
+      /**
+       * A receipt that says one company (its raw `one_company` member) and that this release cannot read is set aside before any
+       * probe or call, as a version this release cannot run is (ONE_COMPANY_NOT_SUPPORTED, the task's catch): none of the person's
+       * quota is used and Continue moves it where a release that reads it is current. It never ends as a stop on our side.
+       */
+      if (receiptIsOneCompany(run.envelopeBasis)) {
+        throw new TypedDomainError("ONE_COMPANY_NOT_SUPPORTED", "This run's one-company receipt does not satisfy this runner's contract");
+      }
       throw new TypedDomainError(
         "RUN_ENVELOPE_BASIS_INVALID",
         "The frozen run cost envelope does not satisfy the sealed runner contract"
@@ -6512,6 +6521,16 @@ export class WalkingSkeletonRunner {
      * Focus 2): a v2 run's plan, Free or paid; any other run none.
      */
     const shapeV2: DebateShapeV2Input | null = envelopeBasis.shapeV2 ?? null;
+    /**
+     * A path debate admitted on the AIs of one company, the person told so before Start (its receipt's `one_company` member, the only
+     * record of that fact; the parse above accepts it on a path debate with no grader only). It never changes, so a resumed or a
+     * continued pass reads the same answer. Every one-company rule below keys on this value, never on a count of the companies left:
+     * that company's AIs sit in every seat (another of its models where the panel holds one, else the same one); no AI grades,
+     * reviews or looks up a point (no company checks its own AI's work); the final answers are written and checked within it, never
+     * called checked by a second AI; and no point, path or answer is ever "Sure" nor the label "Clear answer". False on every other
+     * run: today's rules, every one.
+     */
+    const oneCompany = receiptIsOneCompany(run.envelopeBasis);
     settings.runFinalWriterTerms?.set(run.runId, shapeV2 === null ? null : Object.freeze({ plan: shapeV2.plan === "free" ? "free" as const : "paid" as const }));
     const shapeShape = envelopeBasis.shape ?? (shapeV2 === null ? null : shapeViewOfV2(shapeV2));
     /**
@@ -6929,6 +6948,18 @@ export class WalkingSkeletonRunner {
         "Every provider pinned at ask time was absent when the runner claimed the work item"
       );
     }
+    /**
+     * ONE COMPANY LEFT AT THE FIRST PICKUP. A path debate admitted with several companies (a v2 receipt without the one-company member)
+     * whose panel members that passed the probe above are all of one company (companies counted, so two models of one company are one)
+     * is stopped here, before any AI is asked: the person was never told it would run on one company's AIs. It is set aside with a
+     * waiver (the task's catch, ONE_COMPANY_AT_PICKUP), so none of their quota is counted, and they ask again. Only at the first
+     * pickup: a debate with any AI call on its record (an earlier copy's, answered or not) keeps today's rules for a company lost
+     * later. Every member absent was refused above, as before. No retry, no AI call.
+     */
+    if (shapeV2 !== null && !oneCompany && new Set(configuredMakers.map((member) => member.maker)).size === 1
+      && !(await runHasRecordedAiCall(this.pool, run.runId))) {
+      throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the path debate was first picked up");
+    }
     // Role rotation: a debate is never refused because the AI chosen at Start for an answer role failed its check at pickup.
     // The role goes to a stand-in that passed its check: the SEALED register ref for that role first, when it is one of the
     // debate's panel REFS (not merely a panel model), so it was priced, switched on and health-checked with the panel and
@@ -7008,7 +7039,11 @@ export class WalkingSkeletonRunner {
     // a mid-run death after the debate was paid for. A role whose pinned seat has
     // neither member claim-eligible is refused below, by its seat. The pre-claim
     // J24 (2) check above is unchanged.
+    // A one-company debate has no off-panel role at all: its final answers sit with the company's own members (`pathsFinalSeats`), so
+    // the register's sealed refs are neither probed nor required. Otherwise the outage that left one company (another company's gate
+    // shut) would end it here. Every other debate keeps this step as it is.
     const sealedRefRoles = SYNTHESIS_ROLES.filter((role) => {
+      if (oneCompany) return false;
       if (assignedSeats === null) return true;
       const seatRole = role === "SYNTHESIZER" ? "ANSWER_WRITER" as const : "ANSWER_CHECKER" as const;
       return (role === "SYNTHESIZER" ? assignedSeats.book.answerWriter : assignedSeats.book.answerChecker) === null
@@ -7131,6 +7166,13 @@ export class WalkingSkeletonRunner {
      * work item gets the same order; a pin written in panel order (before the opener rotated) changes nothing.
      */
     const panelModelIds = new Map(run.discoveredPanel.map((member) => [member.provider_ref, member.model_id] as const));
+    /**
+     * A one-company debate's web members: its panel members that passed the claim's probe, in panel order (each through this debate's
+     * lane and sit-out book, as `configuredMakers` holds them), with their models. Null on every other run: today's web seats.
+     */
+    const webOneCompanyMembers = !oneCompany ? null : configuredMakers.map((maker) => Object.freeze({ provider: maker.provider,
+      providerRef: maker.providerRef, maker: maker.maker,
+      model: callSubjects?.subjectOf(maker.providerRef).model ?? panelModelIds.get(maker.providerRef) ?? maker.providerRef }));
     const seatBook: RunSeatBook = assignedSeats?.book ?? buildLegacyRunSeatBook(rotationPin === null
       ? configuredMakers
       : pinnedPositionOrder(configuredMakers, (maker) => panelModelIds.get(maker.providerRef), rotationPin.eligibleModelIds));
@@ -7171,15 +7213,26 @@ export class WalkingSkeletonRunner {
     }
     const effectiveMakerCount = seatBook.position.length;
     /**
-     * Debate shape (spec §3.3 step 1): the run's shape context — its frozen sizes, its settings and the sealed map
-     * hash — or null. A shaped run left with one maker at claim keeps today's single-position path (null).
+     * No company other than a point's own takes part: a one-company debate (its receipt's member, and only that), whatever its
+     * members, or today's run with one member. Its points rest on their authors' own grades (disclosed as today), and no AI grades,
+     * reviews or investigates anything (no company checks its own AI's work). A debate of several companies that is left with one
+     * company's members takes no shortcut here: it keeps every rule of today, its recorded reviews and disputes included, and stops
+     * arguing through "too few left to argue" (below).
      */
-    const shapeRun = shapeShape !== null && shapeSettings !== null && settings.debateShape != null && effectiveMakerCount >= 2
+    const noOtherCompany = oneCompany || effectiveMakerCount <= 1;
+    /**
+     * Debate shape (spec §3.3 step 1): the run's shape context — its frozen sizes, its settings and the sealed map
+     * hash — or null. A shaped run left with one maker at claim keeps today's single-position path (null). A one-company debate is
+     * argued as paths whatever its members: one member is its whole panel.
+     */
+    const shapeRun = shapeShape !== null && shapeSettings !== null && settings.debateShape != null
+      && (effectiveMakerCount >= 2 || (oneCompany && shapeV2 !== null))
       ? Object.freeze({ shape: shapeShape, settings: shapeSettings, mapContractHash: settings.debateShape.mapContractHash })
       : null;
     /**
      * V4 start step, Task 53 (spec 2026-11-03 §4.3): a path debate argued as paths — its v2 sizes, when the shape is argued at all (two
-     * makers or more; one maker left at claim keeps today's single position, as a v1 shape does). Null on every other run.
+     * makers or more, or a one-company debate; one maker left at claim keeps today's single position, as a v1 shape does). Null on every
+     * other run.
      */
     const pathsShape: DebateShapeV2Input | null = shapeV2 !== null && shapeRun !== null ? shapeV2 : null;
     /**
@@ -7595,8 +7648,9 @@ export class WalkingSkeletonRunner {
       // file never names the engine row (runner-engine-wiring.test.ts, R1d).
       const honestRule = engineHonestSelectionRule(judgementPolicy.selectionRule);
 
-      // S2-2: the walking-skeleton literal is reachable at M=1 ONLY.
-      if (effectiveMakerCount <= 1) {
+      // S2-2: the walking-skeleton literal is reachable at M=1 ONLY. No other company to grade (a one-company debate, or one company
+      // left): its author's own grade, as M=1's, and no grader is ever asked.
+      if (noOtherCompany) {
         // Engine redesign R2 (spec §4.2 item 5): a one-maker debate rests on its author's honest grade, the last resort,
         // disclosed as a one-maker debate is (the single-lineage band cap), never as a degraded panel: there is no
         // panel here, and no panel rows to step a band down with.
@@ -8351,9 +8405,16 @@ export class WalkingSkeletonRunner {
      */
     const membersLeftToArgue = (): number => shapeRun !== null ? shapeDistinctMakers(rootSeats, seatSitsOut)
       : rootSeats.filter((_seat, rootIndex) => !rootSitsOut(rootIndex)).length;
+    /**
+     * Who is counted, and from how many on the arguing goes on. Every run without the one-company member: today's rule (the sit-out
+     * book, more than one member; a failed call counts with more than one member). A one-company debate argues while one of its
+     * members is left.
+     */
+    const fewestToArgue = oneCompany ? 1 : 2;
+    const countsWhoIsLeft = oneCompany || (sitOut !== null && effectiveMakerCount > 1);
     const tooFewLeftToArgue = (): boolean => {
-      if (sitOut !== null && effectiveMakerCount > 1 && !membersSatOutStop) {
-        membersSatOutStop = membersLeftToArgue() < 2;
+      if (countsWhoIsLeft && !membersSatOutStop) {
+        membersSatOutStop = membersLeftToArgue() < fewestToArgue;
       }
       return membersSatOutStop;
     };
@@ -8365,8 +8426,8 @@ export class WalkingSkeletonRunner {
     let tooFewRank: readonly number[] | null = null;
     const noteTooFew = (rank: readonly number[]): void => { tooFewRank ??= rank; };
     afterFailedCall = () => {
-      if (tooFewRank !== null || effectiveMakerCount <= 1) return;
-      if (membersLeftToArgue() < 2) noteTooFew(chainStageScope.getStore()?.rank ?? []);
+      if (tooFewRank !== null || !(oneCompany || effectiveMakerCount > 1)) return;
+      if (membersLeftToArgue() < fewestToArgue) noteTooFew(chainStageScope.getStore()?.rank ?? []);
     };
     /**
      * Parallel AI calls (spec 2026-10-12 §2.1) — THE PLAN, KNOWN BEFORE ROOT 0. Both plans are pure functions of the
@@ -8443,6 +8504,8 @@ export class WalkingSkeletonRunner {
           answer: answer.statement, forPoints: pointsOf(answer.forKeyPointIds), againstPoints: pointsOf(answer.againstKeyPointIds) })),
         members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,
           providerRef: maker.providerRef, maker: maker.maker, model: callSubjects?.subjectOf(maker.providerRef).model ?? maker.providerRef })),
+        // A one-company debate's web part is planned and read by its own panel's members only (web-step.ts `webStepSeatsOf`).
+        oneCompanyMembers: webOneCompanyMembers,
         contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,
         keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES), abandon: keepAliveStop, stopsHere: (error) => expansionPhaseStop(error) !== null,
         // Task 91k: reader 1's reserve is the run's own receipt's (a debate started before the rise keeps its 7 a pack).
@@ -8609,6 +8672,8 @@ export class WalkingSkeletonRunner {
         }),
         members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,
           providerRef: maker.providerRef, maker: maker.maker, model: callSubjects?.subjectOf(maker.providerRef).model ?? maker.providerRef })),
+        // A one-company debate's web part is planned and read by its own panel's members only (web-step.ts `webStepSeatsOf`).
+        oneCompanyMembers: webOneCompanyMembers,
         contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,
         keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES), abandon: keepAliveStop,
         stopsHere: (error) => expansionPhaseStop(error) !== null,
@@ -8703,7 +8768,7 @@ export class WalkingSkeletonRunner {
     ownErrorCover = (step) => {
       if (runBodyBudgetStop !== null || tooFewLeftToArgue()) return null;
       return Object.freeze({ seats: ownErrorSeats[step],
-        firstRoundTurns: step === "EXPANSION" ? ownErrorFirstRoundReplies.size : effectiveMakerCount <= 1 ? 0 : rootCount });
+        firstRoundTurns: step === "EXPANSION" ? ownErrorFirstRoundReplies.size : noOtherCompany ? 0 : rootCount });
     };
     const totalPlannedNodes = shapePlan?.totalPlannedNodes ?? effectiveMakerCount + expansionPlan.length + crossExchangePlan.length;
     /** The scrutiny legs, once scrutiny has chosen its nodes (Task 14); empty until then. */
@@ -8950,6 +9015,16 @@ export class WalkingSkeletonRunner {
      * Declared before root 0, whose refused answer reads it (R22, `handRefusedRootToSpare`).
      */
     const answeredMakers: (string | undefined)[] = [];
+    /**
+     * The member (its ref) that actually wrote each plan position, beside its maker. A one-company debate tells its writers apart by
+     * model, not company: a leg goes to another model than the one it answers where there is one (`oneCompanyWriterSeat`).
+     */
+    const answeredRefs: (string | undefined)[] = [];
+    /**
+     * Who a path's root may be handed to must differ from the root's own seat and from a refused one: by company in a debate of several
+     * companies; by member in a one-company debate, whose seats are all one company's (another of its models takes it, if any).
+     */
+    const handOverKeyOf = (member: Readonly<{ maker: string; providerRef: string }>): string => oneCompany ? member.providerRef : member.maker;
     const rootCallSiteKey = (rootIndex: number): string =>
       rootIndex === 1 ? "JUDGE:root:secondary" : `JUDGE:root:${String(rootIndex)}`;
     /**
@@ -8984,8 +9059,8 @@ export class WalkingSkeletonRunner {
       // never to the refused seat's company nor the root's own (`pathsRootHandOver`).
       const spare = pathsRunPaths !== null
         ? pathsRootHandOver({
-          makers: rootSeats.map((seat) => seat.main.maker), rootCount, rootIndex, sitsOut: rootSitsOut,
-          refusedMakers: membersOf(refused).map((member) => member.maker),
+          makers: rootSeats.map((seat) => handOverKeyOf(seat.main)), rootCount, rootIndex, sitsOut: rootSitsOut,
+          refusedMakers: membersOf(refused).map(handOverKeyOf),
           takes: (index) => {
             const seat = rootSeats[index]!;
             return !refusedRootSeats.has(seat) && !seatSitsOut(seat) && seatCaller.plan(seat, siteKey) !== null;
@@ -9076,6 +9151,7 @@ export class WalkingSkeletonRunner {
     // that answered root 0, or the cheaper maker its refused first call moved to.
     const rootAuthor = actualAuthor(FIRST_POSITION_CALL_SITE_KEY, primaryMaker);
     answeredMakers[0] = rootAuthor.maker;
+    answeredRefs[0] = rootAuthor.providerRef;
     const reduced = reduceAssessment({
       claimType: judged.normalizedClaim.claimType,
       assessment: judged.assessment,
@@ -9183,7 +9259,7 @@ export class WalkingSkeletonRunner {
      */
     const engineLinkedGraphNow = async (graph: EvaluationSnapshot, reviewedNodeIds: readonly string[]):
       Promise<EngineLinkedGraph> => {
-      const [disputedNodeIds, cannotAssessNodeIds] = effectiveMakerCount <= 1
+      const [disputedNodeIds, cannotAssessNodeIds] = noOtherCompany
         ? [[], []] as const
         : await Promise.all([this.#judgements.readDisputedNodeIds(run.runId), this.#judgements.readCannotAssessNodeIds(run.runId)]);
       return engineLinkedGraph({ engine, snapshot: graph, reviewedNodeIds, disputedNodeIds, cannotAssessNodeIds,
@@ -9264,7 +9340,7 @@ export class WalkingSkeletonRunner {
        * Spec §2.1: told the node's statement once its author call returned, before its panel — replies start from it —
        * with the maker that actually wrote it (pre-flight PF-B45).
        */
-      authoredStatement?: (statement: string, maker: string) => void
+      authoredStatement?: (statement: string, maker: string, providerRef: string) => void
     ): Promise<
       | { readonly kind: "AUTHORED"; readonly value: AuthoredPosition }
       | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -9360,7 +9436,7 @@ export class WalkingSkeletonRunner {
       if (childReduced.kind !== "REDUCED") {
         throw new TypedDomainError("COMPOSITION_UNRESOLVED", `No ratified composition for ${childReduced.claimType}`);
       }
-      authoredStatement?.(childJudged.statement, author.maker);
+      authoredStatement?.(childJudged.statement, author.maker, author.providerRef);
       // Spec §2.3: once the author call was sent, its panel always runs — it finishes a paid step.
       const childSelection = await runNodePanel({
         authorMaker: author.maker,
@@ -9573,7 +9649,7 @@ export class WalkingSkeletonRunner {
       if (shapePlan !== null && beforeCall && pathsRunPaths !== null) {
         // V4 start step, Task 53 (Review Focus 3): a busy company's path root goes to another company's seat, a spare first, else one
         // arguing another path (which keeps its own); none left, the root drops as today.
-        const to = pathsRootHandOver({ makers: rootSeats.map((seat) => seat.main.maker), rootCount, rootIndex, sitsOut: rootSitsOut,
+        const to = pathsRootHandOver({ makers: rootSeats.map((seat) => handOverKeyOf(seat.main)), rootCount, rootIndex, sitsOut: rootSitsOut,
           refusedMakers: [], takes: (index) => seatCaller.plan(rootSeats[index]!, rootCallSiteKey(rootIndex)) !== null });
         if (to !== null) {
           if (to >= rootCount) [rootSeats[rootIndex], rootSeats[to]] = [rootSeats[to]!, rootSeats[rootIndex]!];
@@ -9923,7 +9999,8 @@ export class WalkingSkeletonRunner {
      * not yet reviewed, in review order, the reviewer turn read off the ledger per node, exactly as before.
      */
     const reviewPendingAuthoredNodes = async (): Promise<void> => {
-      if (effectiveMakerCount <= 1) return;
+      // No point is reviewed by its own company: with no other company left, there is no review.
+      if (noOtherCompany) return;
       // RE-REVIEW I5: three call sites are unconditional, and each review is a
       // billed call. The guard lives HERE rather than at each of them, so a
       // fourth call site added tomorrow inherits it.
@@ -10042,7 +10119,7 @@ export class WalkingSkeletonRunner {
       }
     };
     const reviewInChainOnce = async (slot: ReviewSlot, authoredNode: AuthoredDebateNode, gaveBack: () => void): Promise<void> => {
-      if (effectiveMakerCount <= 1) return;
+      if (noOtherCompany) return;
       const reviewer = await slot.choices.commit(slot.position, async (): Promise<ReviewerChoice | "REFUSED_BY_EVERY_REVIEWER" | null> => {
         await slot.batch.ready;
         if (arguingStopped()) return null;
@@ -10199,7 +10276,9 @@ export class WalkingSkeletonRunner {
           await scrutinyChosen.promise;
           await Promise.all(pathScrutinyPositionsOf(rootIndex).map((position) => nodeRecorder.at(position)));
         }
-        pathMarks.step(pathId, "CHECKING");
+        // A one-company debate checks no point (no company checks its own AI's work): its path keeps its earlier step mark until
+        // its answer so far is ready.
+        if (!oneCompany) pathMarks.step(pathId, "CHECKING");
         return true;
       })();
       pathsArgued.set(pathId, argued);
@@ -10328,16 +10407,18 @@ export class WalkingSkeletonRunner {
       try {
         try {
           // Spec §2.1: the root's statement is told as soon as its author call returned — its replies start from it.
-          authoredRoot = await authorAndPanel(input, (statement, maker) => {
+          authoredRoot = await authorAndPanel(input, (statement, maker, providerRef) => {
             answeredMakers[rootIndex] = maker;
+            answeredRefs[rootIndex] = providerRef;
             statements[rootIndex]!.resolve(statement);
           });
         } catch (refusal) {
           // R22 (owner ruling 2026-10-30): a position refused after every repair goes to a spare debater, asked at once
           // for the same leg at the same site (`handRefusedRootToSpare`); a spare refused in turn goes on to the next.
           // None left, the refusal travels to the catch below as today.
-          const told = (statement: string, maker: string): void => {
+          const told = (statement: string, maker: string, providerRef: string): void => {
             answeredMakers[rootIndex] = maker;
+            answeredRefs[rootIndex] = providerRef;
             statements[rootIndex]!.resolve(statement);
           };
           let refused: unknown = refusal;
@@ -10778,7 +10859,15 @@ export class WalkingSkeletonRunner {
         if (deselectedIndices.has(leg.childIndex)) return;
         if (shapeLeg !== null && adaptiveShape && shapeLeg.round > 1 && shapeLeg.round <= expansionDepth && !adaptiveChosen) return;
         if (shapeLeg?.kind === "CROSS") return argueShapeCross(shapeLeg, stage);
-        const writerIndex = shapeLeg === null ? null : shapeWriterSeat({
+        // A one-company debate: another model of the company than the one it answers, else that same seat; no leg is skipped for want
+        // of another company.
+        const writerIndex = shapeLeg === null ? null : oneCompany ? oneCompanyWriterSeat({
+          seatRefs: seatBook.supportAttack.map((seat) => seat.main.providerRef),
+          avoidRef: answeredRefs[leg.parentIndex] ?? null,
+          preferRef: shapeLeg.kind === "DEFENCE" && shapeLeg.chain !== null ? answeredRefs[shapeLeg.chain] ?? null : null,
+          offset: leg.rootIndex + leg.round + shapeLeg.siblingOrdinal,
+          sitsOut: (index) => seatSitsOut(seatBook.supportAttack[index]!)
+        }) : shapeWriterSeat({
           seatMakers: seatBook.supportAttack.map((seat) => seat.main.maker),
           // A point answers its position; a reply answers the node it attacks; a defence prefers the point's own maker.
           // Pre-flight PF-B45: the makers that ANSWERED (`answeredMakers`), never the planned ones.
@@ -10798,7 +10887,8 @@ export class WalkingSkeletonRunner {
         const plannedLegCount = plannedSubtreeIndices.filter(legCanRun).length;
         // Task 13 fix round 1 (spec §3.3 step 3): the maker this leg answers never writes it — not the seat's backup,
         // not a call moved to a cheaper maker.
-        const makerBar = shapeLeg === null ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);
+        // A one-company debate bars no maker: every AI that may answer is the company's.
+        const makerBar = shapeLeg === null || oneCompany ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);
         // Intent first, part 2 (plan decision 2): a result debate's round-1 point of a path takes wording D or E; every other leg, today's.
         const resultMark = resultLegMark(resultDebate, pathsRunPaths !== null, shapeLeg?.kind);
         const call = {
@@ -10821,8 +10911,9 @@ export class WalkingSkeletonRunner {
         let authored: Awaited<ReturnType<typeof authorAndPanel>>;
         try {
           authored = await authorAndPanel({ ...call, parentNodeId: laterParentFor(leg.parentIndex, position), edges: [], panelPosition: position },
-            (statement, maker) => {
+            (statement, maker, providerRef) => {
               answeredMakers[position] = maker;
+              answeredRefs[position] = providerRef;
               statements[position]!.resolve(statement);
             });
           ownErrorReplyEnds.set(position, ownErrorTurnEndOf(authored));
@@ -10934,8 +11025,9 @@ export class WalkingSkeletonRunner {
         let authored: Awaited<ReturnType<typeof authorAndPanel>>;
         try {
           authored = await authorAndPanel({ ...call, parentNodeId: laterParentAt(shapeLeg.rootIndex), edges: [] },
-            (statement, maker) => {
+            (statement, maker, providerRef) => {
               answeredMakers[position] = maker;
+              answeredRefs[position] = providerRef;
               statements[position]!.resolve(statement);
             });
           ownErrorReplyEnds.set(position, ownErrorTurnEndOf(authored));
@@ -11414,11 +11506,14 @@ export class WalkingSkeletonRunner {
         claimEligible: pathsFinalMembers.map((member) => Object.freeze({ provider: pathsGateway, providerRef: member.providerRef, maker: member.maker })) }),
       makers: storyBackupMakersFrom([...synthesisMakers, ...pathsFinalMembers])
     });
-    /** Haiku writes and GLM checks (two makers); else the run's own answer writer and checker, when they are two makers. */
+    /**
+     * Haiku writes and GLM checks (two makers); else the run's own answer writer and checker, when they are two makers. A one-company
+     * debate: the company's own writer and checker (`oneCompanyFinalSeatsOf`), another model of it where there is one, else the same.
+     */
     const pathsFinalSeats = ((): PathOutcomesJob["seats"] | null => {
       const seat = (member: (typeof pathsFinalMembers)[number]): PathOutcomesSeat =>
         Object.freeze({ providerRef: member.providerRef, model: member.model, maker: member.maker });
-      const final = pathsFinalSeatsOf(pathsFinalMembers);
+      const final = oneCompany ? oneCompanyFinalSeatsOf(pathsFinalMembers) : pathsFinalSeatsOf(pathsFinalMembers);
       if (final !== null) return Object.freeze({ writer: seat(final.writer), checker: seat(final.checker) });
       const writer = pathsFinalMembers.find((member) => member.providerRef
         === (seatBook.answerWriter?.main.providerRef ?? synthesisRolePolicy.synthesizerRoleRef));
@@ -11441,7 +11536,10 @@ export class WalkingSkeletonRunner {
     const pathOutcomesBase: Omit<PathOutcomesJob, "paths"> | null = pathsFinalSeats === null ? null : Object.freeze({
       runId: run.runId, free: pathsFree, question: pathsQuestion, readingLevel,
       language: Object.freeze({ name: run.argumentLanguageName, tag: shapeLanguage === null ? "und" : run.argumentLanguageTag }),
-      seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store, checkerBackups: pathsCheckerBackups,
+      seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store,
+      // A one-company debate's answers so far have no backup checker (no other company is there to check them), and their words
+      // are sealed under its limit.
+      ...(oneCompany ? { oneCompany: true as const } : { checkerBackups: pathsCheckerBackups }),
       // R22 decision 28, as the closing's: the Haiku target's free count near the line (`pathsTokenCount`); none: the byte guard alone.
       tokenCount: pathsTokenCount, log: pathsLog,
       // Intent first, part 2: a result debate's answer so far also says what the path settles (path.outcome.result.v1 and its check).
@@ -11477,7 +11575,8 @@ export class WalkingSkeletonRunner {
         const staleness = await liveness.readSubjectStaleness({ runId: run.runId, subjectKind: "NODE", subjectRef: row.node_id,
           relevantAsOf: row.relevant_as_of });
         const placed = trustOfPoint({ review: row.outcome === null ? null : { outcome: row.outcome }, staleness_state: staleness.state,
-          way_of_knowing: node.wayOfKnowing, looked_up_checked: node.wayOfKnowing === "LOOKED_UP" && cited.has(node.nodeId) }, { free: pathsFree, fell: false });
+          way_of_knowing: node.wayOfKnowing, looked_up_checked: node.wayOfKnowing === "LOOKED_UP" && cited.has(node.nodeId) },
+          { free: pathsFree, fell: false, oneCompany });
         if (placed.trust !== null) words.set(node.nodeId, placed.trust);
       }
       return Object.freeze({ words, outcomes });
@@ -11530,7 +11629,8 @@ export class WalkingSkeletonRunner {
         },
         stored: async () => (await settings.pathResults!.readPathOutcomes(run.runId)).get(pathId) ?? null,
         investigate: async () => {
-          if (effectiveMakerCount <= 1 || rootIndex < 0) return;
+          // No point is looked up by its own company: with no other company left, no investigation.
+          if (noOtherCompany || rootIndex < 0) return;
           const root = await savedNodes[rootIndex]!.promise;
           if (root === null) return;
           // Every root is saved or dropped before any path's checks end: the debate's arguing makers, whichever path ends first.
@@ -11580,9 +11680,10 @@ export class WalkingSkeletonRunner {
           const backupWroteEarlier = firstWrittenBy.find((ref) => ref !== pathOutcomesBase.seats.writer.providerRef);
           return runPathOutcomeFor(pathOutcomesJobFor({ base: Object.freeze({ ...pathOutcomesBase, gateway,
             ...(backupWroteEarlier === undefined ? {} : { backupWroteEarlier }),
-            writerBackups: backupsOf(firstWrittenBy),
-            checkerBackups: backupsOf(book.answeredBy((key) => key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)
-              && firstCheckerKeyOfBackup(key) !== null)) }), path: jobPath }), pathId);
+            // A one-company debate: a backup writer of the company (never the writer nor its checker), and no backup checker.
+            writerBackups: oneCompany ? Object.freeze({ ...backupsOf(firstWrittenBy), sameCompany: true as const }) : backupsOf(firstWrittenBy),
+            ...(oneCompany ? {} : { checkerBackups: backupsOf(book.answeredBy((key) => key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)
+              && firstCheckerKeyOfBackup(key) !== null)) }) }), path: jobPath }), pathId);
         },
         found: (foundPath: PathId, nodeId: string, trust: TrustWord) => { pathMarks.found(foundPath, nodeId, trust); },
         failed: async () => {
@@ -11829,7 +11930,7 @@ export class WalkingSkeletonRunner {
     const { materialised, snapshot: operatorResolvedSnapshot } =
       await this.#resolveOperatorResolvedSnapshot(run.runId, settings.scoringOperator);
     let snapshot: EvaluationSnapshot = operatorResolvedSnapshot;
-    const monoMakerConditionMarks = effectiveMakerCount === 1
+    const monoMakerConditionMarks = oneCompany || effectiveMakerCount === 1
       ? ["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE"] as const
       : [] as const;
     /**
@@ -11857,7 +11958,8 @@ export class WalkingSkeletonRunner {
               ...(absentAtClaim.length === 0 ? [] : [
                 `CLAIM_PANEL_REVISED:${absentAtClaim.map(({ member, failureCode }) => `${member.provider_ref}=${failureCode}`).join(",")}`
               ]),
-              `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}`
+              // A path debate run on one company's AIs is argued to its depth: what it lacks is only another company's check.
+              oneCompany ? "MONO_MAKER_RUN" : `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}`
             ].join("|"),
             liftPath: "RUN_DIFFERENT_MAKER_CRITIQUE",
             servedRootRule: null,
@@ -11930,7 +12032,7 @@ export class WalkingSkeletonRunner {
       facts: ReadonlyMap<string, EngineNodeFacts>;
       rows: readonly PointInvestigationRow[];
     }> | null = null;
-    if (effectiveMakerCount > 1) {
+    if (!noOtherCompany) {
       const investigationFacts = engineNodeFactsOf({
         reviewedNodeIds: await this.#judgements.readReviewedNodeIds(run.runId),
         disputedNodeIds: await this.#judgements.readDisputedNodeIds(run.runId),
@@ -11962,11 +12064,13 @@ export class WalkingSkeletonRunner {
      * reads this link-weighted graph and its seed.
      */
     const engineServeLinked = await engineLinkedGraphNow(snapshot,
-      effectiveMakerCount <= 1 ? [] : await this.#judgements.readReviewedNodeIds(run.runId));
+      noOtherCompany ? [] : await this.#judgements.readReviewedNodeIds(run.runId));
     const serveDecisionInput = Object.freeze({
       // It counts the servable roots: the shape's P (always at least two, never the mono-maker footing) or today's M. V4 start step,
       // Task 53: a path debate may argue one path, cross-reviewed by its makers: its footing is its makers', never the mono-maker one.
-      effectiveMakerCount: pathsRunPaths === null ? rootCount : effectiveMakerCount,
+      // A one-company debate reviews nothing: its points stand on the one-maker footing (every point counted), never hidden for want
+      // of a review no other company could give.
+      effectiveMakerCount: pathsRunPaths === null ? rootCount : oneCompany ? 1 : effectiveMakerCount,
       runBodyBudgetStop,
       authoredMakerPositions,
       snapshot: engineServeLinked.snapshot,
@@ -12266,7 +12370,7 @@ export class WalkingSkeletonRunner {
     // V4 start step, Task 54 (spec §4.3): a path debate's label is code's, from its main answer's trust word, the weakest its paths'
     // words hold, in the person's path order (`mainAnswerTrustWordOf`); no judge and no ladder chose it. It rides the receipt below.
     const pathsMainTrust = pathOutcomes === null || pathsRunPaths === null ? null
-      : mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null));
+      : oneCompanyTrustWord(mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null)), oneCompany);
     // Engine 2 (spec 2026-10-15 §4.4; R2b): a path debate's label is its paths' (above); every other debate's is the comparing
     // judges', rung 5. One of the two is always here: a path debate's chains always end with their outcomes, and every other
     // debate has its judges. Neither is a code defect, refused typed: no label is ever derived from T11's ladder here.
@@ -12274,7 +12378,8 @@ export class WalkingSkeletonRunner {
       throw new TypedDomainError("VERDICT_LABEL_BASIS_UNRESOLVED",
         "The answer's label comes from its paths' outcomes or from the comparing judges, and this debate has neither");
     }
-    const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust)
+    // A one-company debate's label is never "Clear answer" (PATHS_ONE_COMPANY), whatever its words.
+    const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust, oneCompany)
       : verdictDerivationOfJudges(comparingJudges!.verdict);
     // J23: the citable set follows the DIGEST — same source, same membership,
     // so "every load-bearing claim traces to a digest node" is satisfiable by
@@ -12575,7 +12680,7 @@ export class WalkingSkeletonRunner {
       ...(comparingJudges?.records ?? []),
       // Run resilience (fix (d), R-b): the members that sat out during the arguing join the claim-time revision in
       // the ONE record; with none, the reason is today's to the byte.
-      ...((absentAtClaim.length === 0 && panelRevisedDuringRun === null) || effectiveMakerCount === 1 ? [] : [Object.freeze({
+      ...((absentAtClaim.length === 0 && panelRevisedDuringRun === null) || effectiveMakerCount === 1 || oneCompany ? [] : [Object.freeze({
         mark: "CRITIQUE-UNAVAILABLE" as const,
         scope: "answer" as const,
         subjectRef: servedRoot.nodeId,
@@ -12897,7 +13002,7 @@ export class WalkingSkeletonRunner {
      * one, which is a behaviour change this task did not ask for.
      */
     const servedCandidateConfidenceBand = async (): Promise<string> => {
-      const monoCapped = effectiveMakerCount === 1
+      const monoCapped = oneCompany || effectiveMakerCount === 1
         ? applySingleLineageBandCap(servePolicy.candidateConfidenceBand, servePolicy.bandCeiling)
         : servePolicy.candidateConfidenceBand;
       /**
@@ -13109,8 +13214,11 @@ export class WalkingSkeletonRunner {
               candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
                 (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
                 .map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
-            const mainAnswerWriterBackups = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
-            const mainAnswerCheckerBackups = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));
+            const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
+            // A one-company debate: a backup writer of the company (never the writer nor its checker), and no backup checker at all.
+            const mainAnswerWriterBackups = oneCompany ? Object.freeze({ ...writersAsked, sameCompany: true as const }) : writersAsked;
+            const mainAnswerCheckerBackups = oneCompany ? Object.freeze({ candidates: Object.freeze([]) })
+              : mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));
             main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree,
               // Decision 8: on Free, beside a result, the answer is shorter by the result's words (never under 60).
               answerWords: answerWordsWithResult({ free: pathsFree, answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
@@ -14102,7 +14210,8 @@ export class WalkingSkeletonRunner {
       }
       /** Haiku tells a path debate's story and GLM checks it (the main answer's seats), when the run holds both. */
       const pathsStoryRoles = pathsStory === null ? null : (() => {
-        const final = pathsFinalSeatsOf(pathsFinalMembers);
+        // A one-company debate's story sits with its main answer's seats too, the company's own.
+        const final = oneCompany ? oneCompanyFinalSeatsOf(pathsFinalMembers) : pathsFinalSeatsOf(pathsFinalMembers);
         return final === null ? null : Object.freeze({
           storyteller: Object.freeze({ provider: final.writer.provider, providerRef: final.writer.providerRef }),
           checker: Object.freeze({ provider: final.checker.provider, providerRef: final.checker.providerRef })
@@ -14148,6 +14257,10 @@ export class WalkingSkeletonRunner {
                 claimEligible: synthesisMakers.filter((member) => sitOut?.sitsOut(member.providerRef) !== true)
               }),
               backupMakers: storyBackupMakersFrom(synthesisMakers),
+              // A one-company debate: a backup storyteller of the same company (never the storyteller nor its checker); no backup checker.
+              // Its story is told from its paths or not at all: a path story whose input failed is a FAILED story, never the classic one,
+              // whose roles are no seats of a one-company debate.
+              ...(oneCompany ? { backupSameCompany: true as const, pathsRequired: true as const } : {}),
               // Beside the backups: the refs whose vendor counts a packet itself, so a checker the 100K line kept from the draft can be
               // followed by one that counts it.
               ...(settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),
@@ -14345,15 +14458,28 @@ export class WalkingSkeletonRunner {
       }
       if (error instanceof TypedDomainError && error.code === "ONE_COMPANY_NOT_SUPPORTED") {
         /**
-         * A DEBATE ADMITTED ON THE AIS OF ONE COMPANY: this release cannot run it, so it is set aside as a version this release
-         * cannot run is, before any call: FAILED with `RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED` (the site reads SET_ASIDE's plain
-         * sentence) and the run's SETTINGS_VERSION_UNSUPPORTED waiver, on one transaction; none of the person's quota is used,
-         * and Continue moves it where a release that runs it is current. The task's catch then writes nothing over it.
+         * A ONE-COMPANY RECEIPT THIS RELEASE CANNOT READ: set aside as a version this release cannot run is, before any call: FAILED
+         * with `RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED` (the site reads SET_ASIDE's plain sentence) and the run's
+         * SETTINGS_VERSION_UNSUPPORTED waiver, on one transaction; none of the person's quota is used, and Continue moves it where a
+         * release that reads it is current. The task's catch then writes nothing over it.
          */
         keepAlive.stop();
         const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
           reason: "SETTINGS_VERSION_UNSUPPORTED", cause: "ONE_COMPANY_NOT_SUPPORTED", readyOnly: false });
         console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ONE_COMPANY_NOT_SUPPORTED", runId: claimedRunId, setAside }));
+        throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
+      }
+      if (error instanceof TypedDomainError && error.code === "ONE_COMPANY_AT_PICKUP") {
+        /**
+         * A PATH DEBATE ADMITTED WITH SEVERAL COMPANIES THAT HAD ONE COMPANY LEFT AT ITS FIRST PICKUP: stopped before any AI was
+         * asked, FAILED with `RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP` (the page reads this exact code for its own sentence) and the run's
+         * OWNER_STOPPED waiver, on one transaction, so none of the person's quota is counted, the charges before Start included. It
+         * is never continued nor reopened (the person asks again), and never retried: the task's catch writes nothing over it.
+         */
+        keepAlive.stop();
+        const setAside = await this.#work.setAsideWorkItem({ runId: claimedRunId, workItemId: claimed.workItemId,
+          reason: "OWNER_STOPPED", cause: "ONE_COMPANY_AT_PICKUP", readyOnly: false });
+        console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ONE_COMPANY_AT_PICKUP", runId: claimedRunId, setAside }));
         throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
       }
       if (!isMonthPausedStop(error)) throw error;

@@ -7,6 +7,7 @@ import {
   admissionSettingsOfVersion, buildAdmissionSiteContext, createAdmissionSettingsCache, decideAskRoomReadiness, createAdmissionView, loadAdmissionSettings, type AdmissionSiteContext
 } from "./admission-settings.js";
 import { createActiveSettingsVersionReader, readActiveSettingsVersionOn } from "./active-settings-version.js";
+import { readRunReceiptOneCompany } from "./web-researched.js";
 import { activeVersionAlarm, checkActiveSettingsVersionAtBoot } from "./admission-alarm.js";
 import { PasswordResetService } from "./password-reset.js";
 import { PasswordResetNotificationWorker, SendmailPasswordResetSender } from "./password-reset-mail.js";
@@ -2456,7 +2457,9 @@ const api = buildApi({
     record: (ownerRef, runId, pageId) => new PostgresWebResearchedRepository(pool).record(ownerRef, runId, pageId),
     markActivity: async (ownerRef, runId) => {
       if (await investigations.open(ownerRef, runId) !== null) await investigations.touch(ownerRef, runId);
-    }
+    },
+    // A debate run on the AIs of one company (its receipt's member) offers no page to add.
+    readOneCompany: (runId) => readRunReceiptOneCompany(pool, runId)
   },
   // W3-7 (0135): a dig's picks, kept at start for its path rewrite, each text sealed under the dig's run key on this pool.
   digPicks: new PostgresDigPicksRepository(pool),

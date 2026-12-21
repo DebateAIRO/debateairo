@@ -35,6 +35,9 @@ import {
   fittingStory, investigationInput, memoryReports, projectedMicrosOf, satisfiedCheck, settingsOver, team, type WorldMember
 } from "../support/investigation-close-world.js";
 
+/** The runner's pool as these compositions read it: a run's receipt and panel only (the final steps' one-company seats), no run row here. */
+const NO_RUN_ROW = { query: async () => ({ rows: [] }) } as never;
+
 const PAID_RESERVE = CLOSING_RESERVES.paid;
 const FREE_RESERVE = CLOSING_RESERVES.free;
 
@@ -768,7 +771,7 @@ describe("the report's checker cannot be reached", () => {
     /** The closing's roles as the runner composes them, over the world's members and the targets they serve. */
     const composedRoles = (seatedModelsOf: (runId: string, free: boolean) => readonly string[] | null) =>
       (members: readonly WorldMember[], targets: readonly Readonly<{ providerRef: string; model: string }>[]) =>
-        composeInvestigationClose({ pool: {} as never, targets, members, priceOf: () => null, reserveMicros: CLOSING_RESERVES, seatedModelsOf,
+        composeInvestigationClose({ pool: NO_RUN_ROW, targets, members, priceOf: () => null, reserveMicros: CLOSING_RESERVES, seatedModelsOf,
           log: () => undefined })!.roles;
 
     it("GLM's verdict refused: the newer DeepSeek build checks at its own table line; the older build configured first is never asked", async () => {

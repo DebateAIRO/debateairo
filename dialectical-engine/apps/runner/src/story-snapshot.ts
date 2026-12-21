@@ -210,6 +210,13 @@ export interface StorySnapshotSource {
    */
   readonly backupMakers?: readonly StoryBackupMaker[];
   /**
+   * A one-company debate: every member is that company's, so a backup storyteller is any of them but the storyteller and the checker
+   * (packages/story `backupSameCompany`); a backup checker is none. Absent: today's rule (another company).
+   */
+  readonly backupSameCompany?: true;
+  /** A path debate's story never told the classic way (packages/story `pathsRequired`): without its paths it is FAILED. */
+  readonly pathsRequired?: true;
+  /**
    * The provider refs whose vendor counts a packet itself (`targetCountsTokens`), handed on beside the backup candidates: a path story's
    * checker the 100K line kept from its draft asks a backup among these before the draft is served not checked. Absent: none.
    */
@@ -537,6 +544,8 @@ export function buildStoryRunSnapshot(source: StorySnapshotSource): StoryWriteIn
     ...(source.engine === undefined || source.engine === null ? {} : { engine: source.engine }),
     ...(source.backupCandidates === undefined ? {} : { backupCandidates: Object.freeze([...source.backupCandidates]) }),
     ...(source.backupMakers === undefined ? {} : { backupMakers: Object.freeze([...source.backupMakers]) }),
+    ...(source.backupSameCompany === true ? { backupSameCompany: true as const } : {}),
+    ...(source.pathsRequired === true ? { pathsRequired: true as const } : {}),
     ...(source.countedRefs === undefined ? {} : { countedRefs: Object.freeze([...source.countedRefs]) }),
     // Task 51: story v5 only with the paths; its step and its fence source are never handed on without them.
     ...(source.paths === undefined ? {} : {

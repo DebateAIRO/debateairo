@@ -65,7 +65,7 @@ describe("V-28 round 4 — the post-authoring serve decision is one function, ca
       // Debate shape (plan Task 13): the decision counts the servable ROOTS — the shape's P, or today's one per maker.
       // Engine redesign R2b: the inputs are named once, so engine 2's judges read the very decision that is then served.
       // V4 start step, Task 53: a path debate (one path is possible, cross-reviewed by its makers) counts its makers instead.
-      /const serveDecisionInput = Object\.freeze\(\{[\s\S]*?effectiveMakerCount: pathsRunPaths === null \? rootCount : effectiveMakerCount,[\s\S]*?runBodyBudgetStop,[\s\S]*?authoredMakerPositions,[\s\S]*?\}\);/u
+      /const serveDecisionInput = Object\.freeze\(\{[\s\S]*?effectiveMakerCount: pathsRunPaths === null \? rootCount : oneCompany \? 1 : effectiveMakerCount,[\s\S]*?runBodyBudgetStop,[\s\S]*?authoredMakerPositions,[\s\S]*?\}\);/u
     );
     expect(source).toMatch(/const makerPositionServe = decideMakerPositionServe\(\{\s*\.\.\.serveDecisionInput,/u);
     // The projection and the propagation are READ from the decision, never
@@ -102,7 +102,8 @@ describe("V-28 round 4 — the post-authoring serve decision is one function, ca
     expect(guard).toBeGreaterThanOrEqual(0);
     const head = source.slice(guard, guard + 600);
 
-    expect(head).toContain("if (effectiveMakerCount <= 1) return;");
+    // No other company left to review (a one-company debate, or one company's members left): no review at all.
+    expect(head).toContain("if (noOtherCompany) return;");
     expect(head).toContain("if (runBodyBudgetStop !== null) return;");
   });
 });
@@ -304,7 +305,7 @@ const PANEL_PARTIAL_RULE = "else if (memberFailures.length > 0 || spendStop !== 
 const CHAIN_STOP = "const arguingStopped = (): boolean => bodyFailed || runBodyBudgetStop !== null || tooFewLeftToArgue();";
 const ROOT_CHAIN = "const rootChain = async (rootIndex: number, stage: { rank: ChainRank }): Promise<void> => {";
 const ROOT_CHAIN_GUARD = "if (arguingStopped()) return;";
-const ROOT_AUTHOR_CALL = "authoredRoot = await authorAndPanel(input, (statement, maker) => {";
+const ROOT_AUTHOR_CALL = "authoredRoot = await authorAndPanel(input, (statement, maker, providerRef) => {";
 /**
  * Parallel calls (Task 11, O6): a reply's chain and a cross-exchange's chain ask the stop right before their author
  * call too — after any wait for a parent or a round boundary, which a stop may land during.

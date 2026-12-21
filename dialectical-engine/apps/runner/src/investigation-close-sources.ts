@@ -739,7 +739,7 @@ export function composeInvestigationClose(input: Readonly<{
       }),
     // The way back (final review C-I1): the result a report was told of, beside the report (0275's part), never in its content.
     recordReportResult: (rootRunId, reportId, result) => new PostgresPathResultsRepository(pool).recordReportResult({ runId: rootRunId, reportId, result }),
-    roles: configuredStepRoles({ members: input.members, targets: input.targets,
+    roles: configuredStepRoles({ members: input.members, targets: input.targets, pool,
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,
     checkerRoleRef,

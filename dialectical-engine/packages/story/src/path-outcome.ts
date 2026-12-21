@@ -523,7 +523,8 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
     const firstWrite = revision === null && priorDraft === null;
     const backups = call.writerBackups;
     const backupAmong = (candidates: StoryCheckerBackups["candidates"]) => backups === undefined ? null
-      : pickBackupStoryteller({ candidates, firstRef: call.writerRef, checkerRef: call.checkerRef, makers: backups.makers });
+      : pickBackupStoryteller({ candidates, firstRef: call.writerRef, checkerRef: call.checkerRef, makers: backups.makers,
+        ...(backups.sameCompany === true ? { sameCompany: true } : {}) });
     const told = { step: "PATH_OUTCOME", round, firstModel: call.writerRef };
     // A resumed copy whose earlier copy got this write from a backup: that backup is asked first, and its recorded answer comes back.
     const earlier = firstWrite && backups !== undefined && call.backupWroteEarlier !== undefined

@@ -982,6 +982,17 @@ function lostSendsOf(leased: Parameters<typeof decryptLeasedContentForRun>[0], r
   return sends;
 }
 
+/**
+ * Whether any AI call of this run is on its record: an attempt the ledger holds (answered or not), or a prompt recorded before a send
+ * whose answer never came back. The calls made before Start are recorded without the run, so they never count here. Codes only.
+ */
+export async function runHasRecordedAiCall(pool: Pick<Pool, "query">, runId: string): Promise<boolean> {
+  const row = (await pool.query<{ called: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM ledger.ledger_entry WHERE run_id = $1 AND action_kind = 'MODEL_CALL')
+         OR EXISTS (SELECT 1 FROM ledger.call_prompt WHERE run_id = $1) AS called`, [runId])).rows[0];
+  return row?.called === true;
+}
+
 export async function readReplayBook(pool: Pool, runId: string, workItemId: string | readonly string[]): Promise<ReplayBook> {
   const subjects = typeof workItemId === "string" ? [workItemId] : [...workItemId];
   // A call of this copy that fails after its send leaves a lost send the next ask of the same prompt sends again.

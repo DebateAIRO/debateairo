@@ -1174,6 +1174,11 @@ export type ReportRunCall = Readonly<{
    * (`runWithBackupWriters`' `spentEarlier`): a path debate's main answer, whose attempts are counted across copies. Absent: as before.
    */
   writerSpentEarlier?: true;
+  /**
+   * A one-company debate: the backup writers are that company's, so any of them but the writer and the checker may write
+   * (`runWithBackupWriters`' `sameCompany`). The backup checker keeps its rule (another company), so it has none. Absent: today's rule.
+   */
+  backupSameCompany?: true;
   material: ReportCallMaterial;
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
   /** The 100K guard on every packet sent, as the gateway's `vendorPacketOf` with its count; rejects to refuse before sending. */
@@ -1425,6 +1430,7 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   return runWithBackupWriters<D>({ first, firstWrite, candidates: call.backupCandidates, makers: call.backupMakers,
     writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: `INVESTIGATION_REPORT_${step.writerSite}`, log: call.log,
     ...(call.writerSpentEarlier === true ? { spentEarlier: true } : {}),
+    ...(call.backupSameCompany === true ? { sameCompany: true } : {}),
     loop: (teller, avoidRefs, loopWrite) => runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1, ...notChecked },
       { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: check, backupChecker: backupChecker(avoidRefs) }) });
 }

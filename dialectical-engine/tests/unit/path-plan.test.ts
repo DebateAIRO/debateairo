@@ -12,7 +12,7 @@ import {
 } from "../../apps/runner/src/path-plan.js";
 import { buildShapePlan, shapePositionsForTodaysOpening, shapeRunnableNodeCount } from "../../apps/runner/src/shape-plan.js";
 import { pathsSelectChains } from "../../apps/runner/src/shape-select.js";
-import { pathsRootHandOver } from "../../apps/runner/src/shape-seats.js";
+import { oneCompanyWriterSeat, pathsRootHandOver } from "../../apps/runner/src/shape-seats.js";
 
 const KEY_0069 = /^JUDGE(:root:(secondary|[0-9]{1,4})|:(defender|critic):root[0-9]{1,4}:r[0-9]{1,4}:p[0-9]{1,4}|:cross-root:[0-9]{1,4}->[0-9]{1,4})?$/u;
 const SCRUTINY = { roundsPerPoint: 1, pointsPerDebate: 2 } as const;
@@ -258,5 +258,27 @@ describe("the receipt's view and the fit", () => {
     expect(debateShapeSiteCountsV2(fewerScrutiny, 1)).toMatchObject({ pointNodes: 21, scrutinyNodes: 2, nodes: 30 });
     expect(pathPlanFitsReceipt(plan, { ...fewerScrutiny, scrutinyPointsPerDebate: 2 }, 1)).toBe(true);
     expect(pathPlanFitsReceipt(plan, fewerScrutiny, 1)).toBe(false);
+  });
+});
+
+/**
+ * A one-company debate's legs: every seat is the company's, so a leg goes to another model than the one that wrote what it answers,
+ * rotating, a defence preferring its point's own writer; with one model left, to that same seat. No leg is skipped for want of another
+ * company. Its roots are handed over by member, not by company (the runner gives `pathsRootHandOver` each seat's ref).
+ */
+describe("one company: who writes a leg, and who takes a root", () => {
+  const refs = ["ref-1", "ref-2", "ref-3"];
+  it("another model than the one answered, rotating; with one model, the same seat; none only when every seat sits out", () => {
+    expect(oneCompanyWriterSeat({ seatRefs: refs, avoidRef: "ref-1", preferRef: null, offset: 0, sitsOut: () => false })).toBe(1);
+    expect(oneCompanyWriterSeat({ seatRefs: refs, avoidRef: "ref-1", preferRef: null, offset: 2, sitsOut: () => false })).toBe(2);
+    expect(oneCompanyWriterSeat({ seatRefs: refs, avoidRef: "ref-2", preferRef: "ref-3", offset: 0, sitsOut: () => false })).toBe(2);
+    expect(oneCompanyWriterSeat({ seatRefs: ["ref-1"], avoidRef: "ref-1", preferRef: null, offset: 3, sitsOut: () => false })).toBe(0);
+    expect(oneCompanyWriterSeat({ seatRefs: refs, avoidRef: "ref-1", preferRef: null, offset: 0, sitsOut: (index) => index !== 0 })).toBe(0);
+    expect(oneCompanyWriterSeat({ seatRefs: refs, avoidRef: null, preferRef: null, offset: 0, sitsOut: () => true })).toBeNull();
+  });
+  it("a refused root goes to another member of the company, never the refused one; one member: none", () => {
+    expect(pathsRootHandOver({ makers: refs, rootCount: 3, rootIndex: 1, sitsOut: () => false, refusedMakers: ["ref-2"], takes: () => true })).toBe(2);
+    expect(pathsRootHandOver({ makers: ["ref-1"], rootCount: 1, rootIndex: 0, sitsOut: () => false, refusedMakers: ["ref-1"], takes: () => true }))
+      .toBeNull();
   });
 });

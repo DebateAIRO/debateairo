@@ -4,7 +4,7 @@ import {
   prepareLeasedContentEncryptionForRun, type CryptoEnvelope, type Pool
 } from "@debateai/db";
 import { citedCodesOf, lookedUpChecked, serveWebEvidence } from "@debateai/serve";
-import { readPointTrustFacts, type PointTrustFacts } from "./trust-words.js";
+import { readPointTrustFacts, readRunOneCompany, type PointTrustFacts } from "./trust-words.js";
 
 /**
  * THE SOURCES UNDER A PUBLIC DIG'S PATHS. While a dig argues, the web step labels each checked extract it keeps "S<path>-<n>" ("S1-22"), and the
@@ -96,17 +96,35 @@ export async function readCheckedSourcesOfRun(pool: Pool, runId: string): Promis
  * point is fresh. A Free dig never has one. A path with none is absent.
  */
 export async function readPublicDigChecked(pool: Pool, digRunId: string, free: boolean,
-  paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[]): Promise<ReadonlyMap<string, readonly PublicDigCheckedPoint[]>> {
+  paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[],
+  reads: PublicDigCheckedReads = postgresPublicDigCheckedReads(pool)): Promise<ReadonlyMap<string, readonly PublicDigCheckedPoint[]>> {
   const ids = paths.flatMap((path) => path.points.map((point) => point.id));
   if (ids.length === 0) return new Map();
-  const facts = await readPointTrustFacts(pool, digRunId, ids);
-  const served = await readCheckedSourcesOfRun(pool, digRunId);
-  return publicDigCheckedOf(paths, facts, served, free);
+  const facts = await reads.facts(digRunId, ids);
+  const served = await reads.served(digRunId);
+  // A dig run on the AIs of one company (its own receipt) has no "Sure" point, so nothing is marked checked.
+  return publicDigCheckedOf(paths, facts, served, free, await reads.oneCompany(digRunId));
+}
+
+/** What a public dig's checked marks are read from: its points' facts, its served sources, and whether its receipt says one company. */
+export type PublicDigCheckedReads = Readonly<{
+  facts: (runId: string, pointIds: readonly string[]) => Promise<readonly PointTrustFacts[]>;
+  served: (runId: string) => Promise<ReadonlyMap<string, WebSource>>;
+  oneCompany: (runId: string) => Promise<boolean>;
+}>;
+
+/** The reads on the runner's pool. */
+export function postgresPublicDigCheckedReads(pool: Pool): PublicDigCheckedReads {
+  return Object.freeze({
+    facts: (runId: string, pointIds: readonly string[]) => readPointTrustFacts(pool, runId, pointIds),
+    served: (runId: string) => readCheckedSourcesOfRun(pool, runId),
+    oneCompany: (runId: string) => readRunOneCompany(pool, runId)
+  });
 }
 
 /** The checked points of each path, from the points' facts and the dig's served sources, within the page's number of points. */
 export function publicDigCheckedOf(paths: readonly Readonly<{ positionRef: string; points: readonly Readonly<{ id: string }>[] }>[],
-  facts: readonly PointTrustFacts[], served: ReadonlyMap<string, WebSource>, free: boolean): ReadonlyMap<string, readonly PublicDigCheckedPoint[]> {
+  facts: readonly PointTrustFacts[], served: ReadonlyMap<string, WebSource>, free: boolean, oneCompany = false): ReadonlyMap<string, readonly PublicDigCheckedPoint[]> {
   const byId = new Map(facts.map((point) => [point.nodeId.toLowerCase(), point] as const));
   const result = new Map<string, readonly PublicDigCheckedPoint[]>();
   for (const path of paths) {
@@ -115,7 +133,8 @@ export function publicDigCheckedOf(paths: readonly Readonly<{ positionRef: strin
       if (fact === undefined || fact.locator === null || at + 1 > WEB_CONTRACT_LIMITS.publicPointsMax) return [];
       const review = fact.outcome === null ? null : { outcome: fact.outcome };
       const checked = lookedUpChecked({ way_of_knowing: fact.wayOfKnowing as Node["way_of_knowing"], locator: fact.locator, review }, served);
-      const placed = trustOfPoint({ review, staleness_state: fact.staleness, way_of_knowing: fact.wayOfKnowing, looked_up_checked: checked }, { free, fell: false });
+      const placed = trustOfPoint({ review, staleness_state: fact.staleness, way_of_knowing: fact.wayOfKnowing, looked_up_checked: checked },
+        { free, fell: false, oneCompany });
       return placed.basis === "WEB_CHECKED_AND_AGREED" ? [Object.freeze({ place: at + 1, extract_id: fact.locator })] : [];
     });
     if (marks.length > 0) result.set(path.positionRef, Object.freeze(marks));
