@@ -871,8 +871,10 @@ function runProjection(run: MockRun, now = Date.now()) {
     ...(run.monthPaused === true && state === "RUNNING" ? { month_pause: monthPause(nextUtcMonth(now), pauseMode === "CAN_CONTINUE") } : {}),
     // V4 start step, Task 81 (branches.ts): a path debate's paths, each one's step line, dots or findings (each fills in the moment it is
     // argued, while the others still work), and the carry-on part; [] while the AIs still choose the paths.
+    // A one-company run (as its `one_company` below) shows no checking step on any path, as the runner writes none for it.
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
-      elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now) })),
+      elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
+      ...(oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef) ? { oneCompany: true } : {}) })),
     // Only AIs from one company take part (the API reads it from the run's receipt): a run started after the notice, or every run with
     // `onecompany=ALL`.
     ...(oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef) ? { one_company: true } : {}),

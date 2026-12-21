@@ -369,19 +369,70 @@ describe("A2: step 2's declined line stays until consent is given", () => {
   });
 });
 
-describe("the one-company notice at Start after a path list", () => {
-  it("says the debate has not started yet and nothing about the quota (the reading was counted); its ask carried the chosen paths", async () => {
-    server.createDebate.mockRejectedValueOnce(new ContractHttpError("UNPROCESSABLE", 409, "ASK_ONE_COMPANY_NOTICE_REQUIRED", "ASK_ONE_COMPANY_NOTICE_REQUIRED"));
-    keep();
-    await pickedUp();
-    await press(startButton());
-    await press(consentScreen()!.querySelector<HTMLButtonElement>('[data-part="agree"]')!);
+/*
+ * Part 3 (the owner's sentence (g)) and its review (SHOULD 1): whenever the reading step ran for the held ask, its hand-over carries the
+ * reading's check (and the chosen paths when there was a list), the reading was counted, and the notice says only that the debate has not
+ * started yet. Step 1's "Just answer it" (no reading) keeps the body that names the quota: v4-one-company-ask.test.tsx.
+ */
+describe("the one-company notice after the reading step", () => {
+  const HELD = () => new ContractHttpError("UNPROCESSABLE", 409, "ASK_ONE_COMPANY_NOTICE_REQUIRED", "ASK_ONE_COMPANY_NOTICE_REQUIRED");
+  const EMPTY = (): PathPlan => ({ ...pathPlanFromMenu(NUCLEAR_MENU, 5, false), paths: [], more: [], cards: [], suggestions: [], seenPathRefs: [] });
+  const agree = (): HTMLButtonElement => consentScreen()!.querySelector<HTMLButtonElement>('[data-part="agree"]')!;
+  function saysAtStart(): void {
     expect(server.createDebate).toHaveBeenCalledTimes(1);
-    expect(lane()?.startPaths).toBeDefined();
     const notice = host!.querySelector<HTMLElement>("[data-one-company-notice='ask']");
     expect(notice).not.toBeNull();
     expect(notice!.textContent).toContain(CATALOG["v4.oneCompany.ask.bodyAtStart"]);
     expect(notice!.textContent).not.toContain(CATALOG["v4.oneCompany.ask.body"]);
     expect(notice!.textContent).not.toMatch(/quota/u);
+  }
+
+  it("Start after a path list: its ask carried the check and the chosen paths", async () => {
+    server.createDebate.mockRejectedValueOnce(HELD());
+    keep();
+    await pickedUp();
+    await press(startButton());
+    await press(agree());
+    expect(lane()?.startCheck).toEqual({ ref: "chk.sig" });
+    expect(lane()?.startPaths).toBeDefined();
+    saysAtStart();
+  });
+
+  it("Start after a reading the person left early (no list): its ask carried the check alone", async () => {
+    server.createDebate.mockRejectedValueOnce(HELD());
+    keep(keptOf(EMPTY(), { menu: null, end: "LEFT_EARLY", lateLists: [] }));
+    await pickedUp();
+    expect(rows()).toEqual([]);
+    await press(startButton());
+    await press(agree());
+    expect(lane()?.startCheck).toEqual({ ref: "chk.sig" });
+    expect(lane()?.startPaths).toBeUndefined();
+    saysAtStart();
+  });
+
+  it("Start after a reading that gave no list (too slow): its ask carried the check alone", async () => {
+    server.createDebate.mockRejectedValueOnce(HELD());
+    keep(keptOf(EMPTY(), { menu: null, end: "NONE", noneReason: "DEADLINE", lateLists: [] }));
+    await pickedUp();
+    expect(rows()).toEqual([]);
+    await press(startButton());
+    await press(agree());
+    expect(lane()?.startCheck).toEqual({ ref: "chk.sig" });
+    expect(lane()?.startPaths).toBeUndefined();
+    saysAtStart();
+  });
+
+  it("step 2's \"Just answer it\" after the reading: its ask carried the check and the AIs' paths", async () => {
+    server.createDebate.mockRejectedValueOnce(HELD());
+    // The menu's paths as the AIs put them (the link hides once the person changes the paths).
+    keep(keptOf(pathPlanFromMenu(NUCLEAR_MENU, 5, false)));
+    await pickedUp();
+    const just = host!.querySelector<HTMLButtonElement>(".a4StartBarJust");
+    expect(just).not.toBeNull();
+    await press(just!);
+    await press(agree());
+    expect(lane()?.startCheck).toEqual({ ref: "chk.sig" });
+    expect(lane()?.startPaths).toMatchObject({ chosen_by: "AIS" });
+    saysAtStart();
   });
 });
