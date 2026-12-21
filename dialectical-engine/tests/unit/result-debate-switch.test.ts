@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { purposeLinesAskForResult } from "@debateai/contract";
 import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debateai/judgement";
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
-import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
+import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { resultLegMark } from "../../apps/runner/src/result-debate.js";
 import type { ShapeLegKind } from "../../apps/runner/src/shape-plan.js";
@@ -84,15 +84,19 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
   });
 });
 
-describe("the seal: the result contracts are one block at the end of the engine seal, in the plan's order", () => {
-  it("start list, the 20 legs, the web three, the outcome pair, last and contiguous", () => {
+describe("the seal: the result contracts are one block near the end of the engine seal, in the plan's order", () => {
+  it("start list, the 20 legs, the web three, the outcome pair, contiguous, just before part 3a's fourteen (the last block)", () => {
     const block = [...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS,
       ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS];
     expect(block).toHaveLength(26);
-    expect(engineSealedContracts().slice(-block.length)).toEqual(block);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-block.length)).toEqual(block.map((contract) => contract.contractId));
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-block.length, -block.length + 1)).toEqual(["start.list.result.v1"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.at(-1)).toBe("path.outcome-check.result.v1");
+    // Intent first, part 3a's block (the result's fourteen) is sealed after this one, last.
+    const tail = RESULT_SEALED_CONTRACTS.length;
+    expect(tail).toBe(14);
+    expect(engineSealedContracts().slice(-block.length - tail, -tail)).toEqual(block);
+    expect(engineSealedContracts().slice(-tail)).toEqual(RESULT_SEALED_CONTRACTS);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-block.length - tail, -tail)).toEqual(block.map((contract) => contract.contractId));
+    expect(ENGINE_SEALED_CONTRACT_IDS.at(-block.length - tail)).toBe("start.list.result.v1");
+    expect(ENGINE_SEALED_CONTRACT_IDS.at(-tail - 1)).toBe("path.outcome-check.result.v1");
     // Each sealed once.
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
   });

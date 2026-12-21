@@ -136,7 +136,15 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "judge.attack.result.unknown.length.v1", "judge.attack.result.resolved.length.v1", "judge.attack.result.consideration.unknown.length.v1", "judge.attack.result.consideration.resolved.length.v1",
   "judge.attack.result.unknown.sources.v1", "judge.attack.result.resolved.sources.v1", "judge.attack.result.consideration.unknown.sources.v1", "judge.attack.result.consideration.resolved.sources.v1",
   "web.plan-dig.result.v1", "web.read-all.result.v1", "web.read-top.result.v1",
-  "path.outcome.result.v1", "path.outcome-check.result.v1"];
+  "path.outcome.result.v1", "path.outcome-check.result.v1",
+  // Intent first, part 3a: the result the person asked to be given (its build, test and repair), then the report's four answers and its
+  // check, the main-answer update's four and its check, and the first debate's story, each told the result is there.
+  "result.build.v1", "result.test.v1", "result.repair.v1",
+  "report.answer.result.v1", "report.answer.follow-ups.result.v1", "report.answer.later.result.v1", "report.answer.later.follow-ups.result.v1",
+  "report.answer-check.result.v1",
+  "answer-update.result.v1", "answer-update.follow-ups.result.v1", "answer-update.later.result.v1", "answer-update.later.follow-ups.result.v1",
+  "answer-update-check.result.v1",
+  "story.paths.result.v1"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -188,8 +196,11 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // (78f92aafe59ddc44410d829923f714572e92dc0acf700ff1a20f3eb3cd131b27, history). Then + report.story.v4, last: the report's story, whose short
 // answer gives the conclusion alone (d43af2b91bd3386155ae5b413d02718c0ddfcb1a4a657024b37194f1402c8fd2, history). Then intent first, part 2,
 // one block, last: a result debate's start list writer, its path opening and round-1 support and attack (20), the dig planner for a
-// path and the two page readers, and the answer so far that says what the path settles with its check.
-const ENGINE_CONTRACT_HASH_SEALED = "2f8249c6a07b3019637d0eb004db45198ab02f39665426afd91f47877ab81296";
+// path and the two page readers, and the answer so far that says what the path settles with its check
+// (2f8249c6a07b3019637d0eb004db45198ab02f39665426afd91f47877ab81296, history). Then + the result's
+// fourteen, last (intent first, part 3a): result.build.v1, result.test.v1, result.repair.v1, and the answer's, its check's, the update's,
+// its check's and the story's variants told of the result.
+const ENGINE_CONTRACT_HASH_SEALED = "b63c545ef320d0688187cab265c96d9022f4332aeca327f96f512cfe847c76f8";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };

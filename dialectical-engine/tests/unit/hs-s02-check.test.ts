@@ -25,6 +25,8 @@ const paths = [
   ["main_answer_update.moved", "SUMMARY"],
   // Decisions 13 and 16: a report on a public debate, judged part by part, each part beside its kind.
   ["reports[].answer.segments[]", "SUMMARY"],
+  // Intent first, part 3a: the result the person asked to be given, on the page and on a report, judged with the summary.
+  ...["parts[].heading", "parts[].lines[]", "still_argued[]", "not_argued[]", "testing_changed", "unargued_amount_lines[]"].flatMap(p => [`result.${p}`, `reports[].result.${p}`]).map(p => [p, "SUMMARY"]),
   ...["claim", "base_score.kind", "base_score.source", "base_score.producer", "base_score.replay_handle",
     "final_strength.kind", "final_strength.source", "final_strength.producer", "final_strength.replay_handle",
     "locator", "abstention.question_class", "abstention.register_row_key", "abstention.unlock_condition"]
@@ -45,6 +47,8 @@ const paths = [
     "paths[].dig.picks[]", "paths[].dig.own_words[]", "paths[].dig.view.reason", "paths[].dig.changed[]",
     // V4 start step, Task 55b: a path debate's own path's words and their verdict in a report version.
     "paths[].own.own_words[]", "paths[].own.view.reason"].map(p => [`reports[].${p}`, "ARGUMENTS"]),
+  // The pages the result builds on, judged with the arguments, as a point's sources are.
+  ...["builds_on[].title", "builds_on[].site", "builds_on[].link"].flatMap(p => [`result.${p}`, `reports[].result.${p}`]).map(p => [p, "ARGUMENTS"]),
   ["answer.nodes[].review.reasons[]", "REVIEWS"],
   ...["headline", "summary", "confidence", "paths[].line", "change.text", "reviewer_note.text"]
     .map(p => [`story_short.${p}`, "STORY"]),
@@ -148,13 +152,15 @@ describe("R2", () => {
   // excluded by its _id name, as a source's own code is: 133 → 134, 55 → 56.
   // Which of a dig's texts its owner's version changed names each by a pointer (contributions[].edited[].pointer): 1 string leaf, excluded,
   // as a place is: 134 → 135, 56 → 57.
-  it("covers the schema with 77 checked paths and 57 excluded strings", async () => {
+  // Intent first, part 3a: the result, on the page and on each report, adds 9 string leaves each — its six texts judged with the summary
+  // and the three of each page it builds on judged with the arguments, none excluded: 135 → 153, 77 → 95 checked paths.
+  it("covers the schema with 95 checked paths and 57 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
     // What a dig gave back added eleven: what moved, a contribution's three, what is open now (five, two of them places) and the cards
     // a dig took (two references).
-    expect(leaves).toHaveLength(135);
+    expect(leaves).toHaveLength(153);
     expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(57);
     expect(m.isExcludedTextPath("contributions[].dig_paths[].checked[].extract_id", "string")).toBe(true);
     for (const leaf of walk(PublicDebateSchema)) {
@@ -169,10 +175,11 @@ describe("R2", () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     const leaves = m.extractCheckedText(snapshot(true));
     const expected = paths.flatMap(([path, kind]) => tuples(path, 2).map(t => ({ kind, text: markerOf(path, t) })));
-    // 77 paths: 9 without an array, 34 with one array (2 members each), 23 with two nested arrays (4 members), 11 with three (8 members).
+    // 77 paths before the result: 9 without an array, 34 with one array (2 members each), 23 with two nested arrays (4 members), 11 with three (8 members).
     // Task 55b added reports[].paths[].own.view.reason (two arrays) and reports[].paths[].own.own_words[] (three); a dig path's sources
-    // added five with three (contributions[].dig_paths[].sources[]).
-    expect(expected).toHaveLength(9 + 34 * 2 + 23 * 4 + 11 * 8);
+    // added five with three (contributions[].dig_paths[].sources[]). The result (intent first, part 3a) added eighteen: one without an
+    // array, eight with one, eight with two and one with three (95 paths: 10, 42, 31 and 12).
+    expect(expected).toHaveLength(10 + 42 * 2 + 31 * 4 + 12 * 8);
     expect(leaves).toEqual(expected);
     const calls = m.packJudgeCalls(leaves);
     // FIX-HS2-t: one part kind per call — five kinds, five calls, one field each.
