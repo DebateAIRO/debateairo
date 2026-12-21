@@ -55,23 +55,12 @@ export const InvestigationReportContentSchema = z.object({
   paths: z.array(InvestigationReportPathSchema).max(INVESTIGATION_REPORT_LIMITS.pathsMax).optional(),
   shortened: z.boolean(),
   /** The PDF's graphics, read on their own (`graphicsOfContent`): one this API cannot read costs the graphic, never the report. */
-  graphics: z.unknown().optional(),
-  /**
-   * Intent first, part 3a, Task 8: the result the report's answer was written over, read on its own (`resultOfContent`): one this API
-   * cannot read costs the result, never the report.
-   */
-  result: z.unknown().optional()
+  graphics: z.unknown().optional()
 }).strict();
 /** The graphics a version was sealed with, or none when there are none to read. */
 function graphicsOfContent(content: InvestigationReportContent): Readonly<{ graphics?: ReportGraphic[] }> {
   const parsed = ReportGraphicsSchema.safeParse(content.graphics);
   return parsed.success ? { graphics: parsed.data } : {};
-}
-/** The result a version was written over, or none when it has none this API can read. */
-function resultOfContent(content: InvestigationReportContent): Readonly<{ result?: DebateResult }> {
-  if (content.result === undefined) return {};
-  const parsed = DebateResultSchema.safeParse(content.result);
-  return parsed.success ? { result: parsed.data } : {};
 }
 export type InvestigationReportContent = z.infer<typeof InvestigationReportContentSchema>;
 
@@ -97,6 +86,12 @@ export interface InvestigationReportPorts {
   owns(ownerRef: string, runId: string): Promise<boolean>;
   /** The envelopes opened under the ROOT's run key, in order; null when its private content was erased meanwhile. */
   openRootContent(rootRunId: string, items: readonly ReportContentItem[]): Promise<readonly unknown[] | null>;
+  /**
+   * Intent first, part 3a, Task 8, and the way back (final review C-I1): the result each version's answer was told of, by report id
+   * (lower-case), kept beside the report under the ROOT's key, never in its content (0275's part, `readReportResults`). A read that fails
+   * reads as none, so a version is served without its result, never as FAILED. Absent: no version serves one.
+   */
+  readReportResults?(rootRunId: string): Promise<ReadonlyMap<string, DebateResult>>;
   /**
    * Late, not lost (0242): the root's items still late (`PostgresLateWorkOwnerRepository.readOwn`), so a version being tried again
    * and one handed to the team read so. Absent: no version reads late.
@@ -155,6 +150,12 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
   });
   const opened = written.length === 0 ? [] : await ports.openRootContent(rootRunId, written.map((report) => Object.freeze({
     carrier: INVESTIGATION_REPORT_CARRIER, primaryKey: report.report_id.toLowerCase(), envelope: report.content })));
+  const results = written.length === 0 || ports.readReportResults === undefined ? new Map<string, DebateResult>()
+    : await ports.readReportResults(rootRunId).catch(() => new Map<string, DebateResult>());
+  const resultOf = (reportId: string): Readonly<{ result?: DebateResult }> => {
+    const parsed = DebateResultSchema.safeParse(results.get(reportId.toLowerCase()));
+    return parsed.success ? { result: parsed.data } : {};
+  };
   const contentOf = new Map<number, InvestigationReportContent>();
   written.forEach((report, at) => {
     const parsed = InvestigationReportContentSchema.safeParse(opened?.[at]);
@@ -184,7 +185,7 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
     const answerNotChecked = report.outcome === "READY_WITH_RESERVATION" && marks?.answer === true ? { answer_not_checked: true as const } : {};
     return { ...base, state: report.outcome, written_at: iso(report.recorded_at), answer: content.answer, story: content.story,
       sources: content.sources, ...(content.paths === undefined ? {} : { paths: content.paths }), shortened: content.shortened, ...storyNotChecked,
-      ...answerNotChecked, ...graphicsOfContent(content), ...resultOfContent(content) };
+      ...answerNotChecked, ...graphicsOfContent(content), ...resultOf(report.report_id) };
   });
   const { versions: served, current } = servedVersions(versions);
   const digs = investigation.members.filter((member) => member.run_id.toLowerCase() !== rootRunId.toLowerCase()).length;

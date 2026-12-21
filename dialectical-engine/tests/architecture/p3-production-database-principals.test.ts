@@ -2528,7 +2528,8 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_runtime",
   "source": "migrations/0275_path_result.sql",
-  "grants": ["EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result(uuid)"]
+  "grants": ["EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result(uuid)",
+    "EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result_parts(uuid)"]
 },
 // 0276: the result on a public page: its writer and its reader, the API runtime's, as 0147's page copy and its reader.
 {
@@ -4438,7 +4439,7 @@ it("discloses exactly 0274's grants and takes none back: the person's own ready-
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0275's grants and takes none back: the result's writer and reader to the runner's login alone", async () => {
+it("discloses exactly 0275's grants and takes none back: the result's and its parts' writers and readers to the runner's login alone", async () => {
   const SOURCE = "migrations/0275_path_result.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -4447,7 +4448,9 @@ it("discloses exactly 0275's grants and takes none back: the result's writer and
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
   expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION core.read_path_result(uuid) TO debateai_runtime;",
-    "GRANT EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea) TO debateai_runtime;"]);
+    "GRANT EXECUTE ON FUNCTION core.read_path_result_parts(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea) TO debateai_runtime;"]);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

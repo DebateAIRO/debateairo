@@ -2517,7 +2517,10 @@ export const CONTENT_CARRIERS = Object.freeze([
   "held_copy.fresh_material",
   // 0275 (intent first, part 3a): the first result a debate whose person asked for a thing hands them, once per debate, sealed under
   // the debate's own key and bound to its run.
-  "core.path_result"
+  "core.path_result",
+  // 0275: what a result debate's path settles and the result a report was told of, kept out of the rows the release before reads
+  // strictly (0160's answer so far, 0136's report), sealed under the same key and bound to the part ("settled:b1", "report:<id>").
+  "core.path_result_part"
 ] as const);
 
 export type ContentCarrier = typeof CONTENT_CARRIERS[number];

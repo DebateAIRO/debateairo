@@ -1,0 +1,90 @@
+// tests/unit/way-back-result-debate.test.ts (final review C1, C-I1, B-I1).
+// THE WAY BACK for the intent-first release: after its upload the owner must still be able to switch the site back to the release before
+// (fca75cd4f), and that release then reads, strictly, what a result debate stored here. Its shapes are in
+// tests/fixtures/way-back-fca75cd4f/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
+// release (computed there from its own contract), so a later change to one fails here. What this release stores for a result debate runs
+// through them: the private report's content (the result is kept beside it), what the owner's Answer and the run read take a path's
+// answer so far from (0160's row, without what the path settles: tests/integration/path-results-repository.test.ts reads the row itself).
+// Made-up data only.
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
+  InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathTextSchema, PointOfViewVerdictSchema,
+  ScrutinySchema, TrustWordSchema, type DebateResult
+} from "@debateai/contract";
+import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
+import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
+import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
+import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
+import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
+import * as wayBack from "../fixtures/way-back-fca75cd4f/strict-shapes.js";
+
+/** A shape's structure, as zod describes it (as tests/unit/way-back-release-reads-public-copies.test.ts digests it). */
+const digestOf = (schema: z.ZodType): string =>
+  createHash("sha256").update(JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any", io: "input" }))).digest("hex").slice(0, 16);
+const valueDigestOf = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+
+/** Each digest computed at fca75cd4f from its own contract source. */
+const SHARED_SHAPES = {
+  InvestigationReportAnswerSchema: [InvestigationReportAnswerSchema, "97ead50dc2f6b23f"],
+  InvestigationReportStorySchema: [InvestigationReportStorySchema, "590176a756242afc"],
+  InvestigationReportSourceSchema: [InvestigationReportSourceSchema, "2964f88c1dadf97a"],
+  InvestigationReportPathSchema: [InvestigationReportPathSchema, "ecfe0e2543eb56a6"],
+  PathTextSchema: [PathTextSchema, "12bbedeaab611342"],
+  PointOfViewVerdictSchema: [PointOfViewVerdictSchema, "d5552f18e3d253df"],
+  TrustWordSchema: [TrustWordSchema, "26b975d1ba98d0f0"],
+  PathIdSchema: [PathIdSchema, "72b6790b7e8aaee9"],
+  AnswerLengthSchema: [AnswerLengthSchema, "9ebf29cab395ce9e"],
+  DepthModeSchema: [DepthModeSchema, "5509b29f653d80e2"],
+  ScrutinySchema: [ScrutinySchema, "ef5bed3bce8f64ba"]
+} as const satisfies Record<string, readonly [z.ZodType, string]>;
+
+const RESULT: DebateResult = Object.freeze({ parts: [{ heading: "Ingredients", lines: ["Flour: 500 g", "Butter: 180 g"] }], still_argued: [],
+  not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false }) as DebateResult;
+
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with this release are unchanged`, () => {
+  it.each(Object.entries(SHARED_SHAPES))("%s", (_name, [schema, digest]) => {
+    expect(digestOf(schema)).toBe(digest);
+  });
+
+  it("the limits and lists its shapes are built from are its own", () => {
+    expect(valueDigestOf(DIG_MODEL_LIMITS)).toBe("5311a154e6801bd2");
+    expect(valueDigestOf(INVESTIGATION_REPORT_LIMITS)).toBe("8c3bcffb052b5088");
+    expect([PATH_RESULT_LIMITS.whatChangedMax, PATH_RESULT_LIMITS.restsOnMax, START_STEP_LIMITS.pathMembersMax]).toEqual([3, 120, 54]);
+    expect(START_PATHS_SOURCES).toEqual(["MENU", "RUN_BUILT", "DIG_PICKS"]);
+    expect(START_PATH_AUTHORS).toEqual(["AI_SUGGESTION", "AI_COMBINED", "PERSON_EDITED", "PERSON_OWN_VIEW"]);
+    expect(DEBATE_SHAPE_PLAN_KEYS).toEqual(["free", "plus", "pro", "max", "premium"]);
+  });
+});
+
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stores`, () => {
+  it("a private report told of the result: its content is the release before's own, the result kept beside it", async () => {
+    const store = memoryReports();
+    expect(await closeInvestigation(settingsOver({ store, vendors: team(), result: RESULT }), closingOf())).toBe("RECORDED");
+    const contents = [...store.contents.values()];
+    expect(contents).toHaveLength(1);
+    const read = wayBack.InvestigationReportContentSchema.safeParse(contents[0]);
+    expect(read.success, JSON.stringify(read.error?.issues)).toBe(true);
+    expect([...store.results.values()]).toEqual([RESULT]);
+  });
+
+  it("the release before refuses a report content holding a result: the reason it is kept beside it", () => {
+    const content = { v: 1, answer: { segments: ["Bake it at 180 degrees."] }, story: null, sources: [], shortened: false };
+    expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(true);
+    expect(wayBack.InvestigationReportContentSchema.safeParse({ ...content, result: RESULT }).success).toBe(false);
+  });
+
+  it("a path's answer so far without settled (what 0160 keeps) is the release before's; with settled it is refused, so settled is kept beside it", () => {
+    const settled = outcomeFixture("READY", { settled: "Flour: 500 g" });
+    const { settled: _kept, ...row } = settled;
+    expect(PathOutcomeSchema.parse(row)).toEqual(row);
+    expect(wayBack.PathOutcomeSchema.safeParse(row).success).toBe(true);
+    expect(wayBack.PathOutcomeSchema.safeParse(settled).success).toBe(false);
+    // The owner's Answer and the run read of the release before: branches over that row.
+    const branches = branchesFixture([branchFixture(1, { outcome: row as never }), branchFixture(2)]);
+    expect(wayBack.AnswerBranchesSchema.safeParse(branches).success).toBe(true);
+    expect(wayBack.AnswerBranchesSchema.safeParse(branchesFixture([branchFixture(1, { outcome: settled })])).success).toBe(false);
+  });
+});

@@ -1,0 +1,154 @@
+// tests/fixtures/way-back-fca75cd4f/strict-shapes.ts
+// THE WAY BACK for the intent-first release (final review C1, C-I1, B-I1): the strict shapes of the release it replaces, dev at
+// fca75cd4f, for every row a result debate writes that this release must leave readable to it. Each shape is copied with
+// `git show fca75cd4f:./<path>` from the file named above it, its body unchanged; only its imports point at the packages, for the shapes
+// it shares with this release unchanged, each of which tests/unit/way-back-result-debate.test.ts pins to its digest. Made-up data only.
+// Update this file, and the pins, when the release that must stay a way back changes.
+import { z } from "zod";
+import {
+  AnswerLengthSchema, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
+  InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathTextSchema, PointOfViewVerdictSchema, ScrutinySchema,
+  TrustWordSchema
+} from "@debateai/contract";
+import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS, pathIdOf } from "@debateai/kernel";
+import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
+import { DIG_MODEL_LIMITS } from "@debateai/contract";
+
+export const WAY_BACK_RELEASE = "fca75cd4f";
+
+/* ---------------------------------------------------------------- packages/contract/src/path-outcome.ts */
+
+export const PATH_OUTCOME_STATES = Object.freeze(["READY", "READY_WITH_RESERVATION", "FAILED"] as const);
+
+export const PathOutcomeSchema = z.object({
+  state: z.enum(PATH_OUTCOME_STATES),
+  text: PathTextSchema.nullable(),
+  what_changed: z.array(z.string().trim().min(1).max(DIG_MODEL_LIMITS.sentenceMaxChars)).max(PATH_RESULT_LIMITS.whatChangedMax),
+  view: PointOfViewVerdictSchema.nullable(),
+  trust: TrustWordSchema.nullable(),
+  rests_on: z.array(z.string().min(1).max(160)).max(PATH_RESULT_LIMITS.restsOnMax)
+}).strict().superRefine((outcome, context) => {
+  if (outcome.state === "FAILED") {
+    if (outcome.text !== null || outcome.what_changed.length > 0 || outcome.view !== null || outcome.trust !== null || outcome.rests_on.length > 0) {
+      context.addIssue({ code: "custom", message: "a failed path has no text, no changes, no view, no trust word and no evidence" });
+    }
+  } else if (outcome.text === null) {
+    context.addIssue({ code: "custom", path: ["text"], message: "a ready path has its text" });
+  }
+});
+
+/* ---------------------------------------------------------------- packages/contract/src/branches.ts (the owner's Answer and the run read) */
+
+export const ANSWER_BRANCH_LIMITS = Object.freeze({ pathsMax: 8,
+  viewpointsMax: START_STEP_LIMITS.pathMembersMax,
+  moreMax: 54, alsoRaisedMax: 40, alsoRaisedMaxChars: 400, titleMaxChars: 120, questionMaxChars: 1000, moreTitleMaxChars: 80,
+  moreQuestionMaxChars: 240, nodeRefMaxChars: 160 });
+export const BRANCH_STATES = Object.freeze(["LOOKING", "ARGUED", "FAILED"] as const);
+export const MORE_ID_PATTERN = /^more-kp[0-5][0-9]$/u;
+
+const B = ANSWER_BRANCH_LIMITS;
+const words = (max: number) => z.string().trim().min(1).max(max);
+
+export const AnswerBranchViewpointSchema = z.object({
+  title: words(B.titleMaxChars).nullable(),
+  question: words(B.questionMaxChars),
+  own: z.boolean()
+}).strict().superRefine((viewpoint, context) => {
+  if (viewpoint.own && viewpoint.title !== null) context.addIssue({ code: "custom", path: ["title"], message: "the person's own words carry no title" });
+});
+
+export const AnswerBranchSchema = z.object({
+  path_id: PathIdSchema,
+  order: z.number().int().min(1).max(B.pathsMax),
+  title: words(B.titleMaxChars),
+  question: words(B.questionMaxChars),
+  author: z.enum(START_PATH_AUTHORS),
+  viewpoints: z.array(AnswerBranchViewpointSchema).max(B.viewpointsMax),
+  state: z.enum(BRANCH_STATES),
+  root_node_id: z.string().min(1).max(B.nodeRefMaxChars).nullable(),
+  outcome: PathOutcomeSchema.nullable()
+}).strict().superRefine((branch, context) => {
+  if (branch.state === "LOOKING") {
+    if (branch.outcome !== null) context.addIssue({ code: "custom", path: ["outcome"], message: "a path still being looked into has no outcome" });
+    return;
+  }
+  const failed = branch.outcome?.state === "FAILED";
+  if (branch.outcome === null || failed !== (branch.state === "FAILED")) {
+    context.addIssue({ code: "custom", path: ["state"], message: "a path's state follows its outcome" });
+  }
+});
+
+export const AnswerBranchMoreSchema = z.object({
+  more_id: z.string().regex(MORE_ID_PATTERN),
+  title: words(B.moreTitleMaxChars),
+  question: words(B.moreQuestionMaxChars),
+  is_new: z.boolean()
+}).strict();
+
+export const AnswerBranchesSchema = z.object({
+  source: z.enum(START_PATHS_SOURCES),
+  width: z.number().int().min(1).max(B.pathsMax),
+  paths: z.array(AnswerBranchSchema).min(1).max(B.pathsMax),
+  more: z.array(AnswerBranchMoreSchema).max(B.moreMax),
+  also_raised: z.array(words(B.alsoRaisedMaxChars)).max(B.alsoRaisedMax),
+  main_trust: TrustWordSchema.nullable(),
+  carry_on_to_report: z.boolean()
+}).strict().superRefine((branches, context) => {
+  if (!branches.paths.every((branch, index) => branch.path_id === pathIdOf(index + 1) && branch.order === index + 1)) {
+    context.addIssue({ code: "custom", path: ["paths"], message: "paths are numbered b1..bN in their order" });
+  }
+  const more = branches.more.map((item) => item.more_id);
+  if (new Set(more).size !== more.length) context.addIssue({ code: "custom", path: ["more"], message: "each more item is listed once" });
+});
+
+/* ---------------------------------------------------------------- apps/api/src/investigation-report.ts (a private report's content) */
+
+export const InvestigationReportContentSchema = z.object({
+  v: z.literal(1),
+  answer: InvestigationReportAnswerSchema,
+  story: InvestigationReportStorySchema.nullable(),
+  sources: z.array(InvestigationReportSourceSchema).max(INVESTIGATION_REPORT_LIMITS.sourcesMax),
+  paths: z.array(InvestigationReportPathSchema).max(INVESTIGATION_REPORT_LIMITS.pathsMax).optional(),
+  shortened: z.boolean(),
+  graphics: z.unknown().optional()
+}).strict();
+
+/* ---------------------------------------------------------------- packages/register/src/debate-shape-v2.ts (the receipt the old runner claims) */
+
+export const DEBATE_SHAPE_V2_FORMULA_VERSION = "DR-185-shape-v2" as const;
+
+const share = (name: string) => {
+  const error = `${name} must be a share from 0 to 1`;
+  return z.number({ error }).min(0, { error }).max(1, { error });
+};
+export const debateShapeReceiptV2Schema = z.object({
+  version: z.literal(2),
+  plan: z.enum(DEBATE_SHAPE_PLAN_KEYS),
+  depth_mode: DepthModeSchema,
+  scrutiny: ScrutinySchema,
+  answer_length: AnswerLengthSchema,
+  paths: z.number().int().min(1).max(8),
+  paths_source: z.enum(START_PATHS_SOURCES),
+  run_list_writers: z.number().int().min(0).max(9),
+  graders: z.number().int().min(1),
+  points_per_path: z.number().int().min(1),
+  deeper_top_points: z.number().int().min(1),
+  gap_rounds: z.number().int().min(0),
+  close_call_extra_graders: z.number().int().min(0),
+  scrutiny_rounds_per_point: z.number().int().min(0),
+  scrutiny_points_per_debate: z.number().int().min(0),
+  scrutiny_leverage_min: share("scrutiny_leverage_min"),
+  scrutiny_weak_below: share("scrutiny_weak_below"),
+  answer_words: z.number().int().positive(),
+  writer_bound: z.number().int().positive(),
+  map_sites: z.number().int().min(0),
+  nodes: z.number().int().min(1),
+  path_outcome_sites: z.number().int().min(2),
+  backup_sequences: z.literal(0),
+  map_merge_bound: z.number().int().positive()
+}).strict();
+
+/** Whether a structural basis is a v2 shape receipt: its formula and a `shape` member its own schema accepts. */
+export function isShapeReceiptV2(basis: Readonly<Record<string, unknown>>): boolean {
+  return basis.formula_version === DEBATE_SHAPE_V2_FORMULA_VERSION && debateShapeReceiptV2Schema.safeParse(basis.shape).success;
+}

@@ -21,6 +21,7 @@ import {
   publicReportCallSiteKey
 } from "@debateai/story";
 import { readInvestigationReports, type InvestigationReportPorts } from "../../apps/api/src/investigation-report.js";
+import * as wayBack from "../fixtures/way-back-fca75cd4f/strict-shapes.js";
 import { publicReportCopyOf } from "../../apps/api/src/public-tree.js";
 import {
   closeInvestigation, fittedReportContent, type InvestigationCloseInput, type InvestigationReportContent
@@ -349,35 +350,54 @@ describe("Task 8: the final report of a result debate", () => {
     expect(fieldsOf(story.packet).has(ANSWER_RESULT_FIELD)).toBe(false);
   });
 
-  // Task 8 review, fix 6: a report too large for its row is shortened, and the result it was written over is never what is cut.
-  it("fittedReportContent keeps the result whole while it shrinks the rest", () => {
+  // Task 8 review, fix 6, as the final review's C-I1 moved it: a report too large for its row is shortened, and the result it was written
+  // over is never what is cut, for it is kept beside the report, never in what is shortened.
+  it("fittedReportContent shrinks the report; the result it was told of is kept whole beside it", async () => {
     const paths = Array.from({ length: 300 }, (_, at) => ({ line: `Path ${String(at)}`, summary: null, fate: "HELD_UP" as const, level: at % 5,
       points: [{ text: "p".repeat(3000), trust: "SURE" as const, side: "for" as const, sources: [] }],
       dig: { picks: ["what"], own_words: [], view: null, changed: ["c".repeat(500)] } }));
-    const content: InvestigationReportContent = { v: 1, answer: { segments: ["A."] }, story: null, sources: [], paths, shortened: false, result: earlierResult() };
+    const content: InvestigationReportContent = { v: 1, answer: { segments: ["A."] }, story: null, sources: [], paths, shortened: false };
     const fitted = fittedReportContent(content);
     expect(fitted.shortened).toBe(true);
-    expect(fitted.result).toEqual(earlierResult());
     expect(Buffer.byteLength(JSON.stringify(fitted), "utf8")).toBeLessThanOrEqual(700 * 1024);
-    // Cut to the bone: the result still stands.
-    expect(fittedReportContent(content, 50 * 1024).result).toEqual(earlierResult());
-  });
-
-  it("the version keeps that result, and the page's copy of a public report never holds it", async () => {
+    expect(fittedReportContent(content, 50 * 1024)).not.toHaveProperty("result");
     const store = memoryReports();
     await closeInvestigation(settingsOver({ store, vendors: team(), result: earlierResult() }), closingOf());
-    const content = [...store.contents.values()][0] as Record<string, unknown>;
-    expect(content.result).toEqual(earlierResult());
-    expect(Object.isFrozen(content.result)).toBe(true);
+    expect([...store.results.values()]).toEqual([earlierResult()]);
+  });
+
+  // Final review C-I1: the release before (fca75cd4f) reads a report's content strictly, so the result is never in it.
+  it("the version keeps that result beside its content, which the release before reads; the page's copy of a public report never holds it", async () => {
+    const store = memoryReports();
+    await closeInvestigation(settingsOver({ store, vendors: team(), result: earlierResult() }), closingOf());
+    const [reportId] = [...store.contents.keys()];
+    const content = store.contents.get(reportId!) as Record<string, unknown>;
+    expect(content).not.toHaveProperty("result");
+    expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(true);
+    expect(store.results.get(reportId!)).toEqual(earlierResult());
+    expect(Object.isFrozen(store.results.get(reportId!))).toBe(true);
     expect(publicReportCopyOf(content)).not.toHaveProperty("result");
+    // A debate with no result keeps none.
+    const plain = memoryReports();
+    await closeInvestigation(settingsOver({ store: plain, vendors: team() }), closingOf());
+    expect(plain.results.size).toBe(0);
+  });
+
+  it("a result that could not be kept costs the version its result, never the report", async () => {
+    const store = memoryReports();
+    const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
+    const settings = { ...settingsOver({ store, vendors: team(), result: earlierResult(), logged }),
+      recordReportResult: async () => { throw new Error("test: the part's write fails"); } };
+    expect(await closeInvestigation(settings, closingOf())).toBe("RECORDED");
+    expect(store.records).toHaveLength(1);
+    expect(logged.map((entry) => entry.event)).toContain("INVESTIGATION_REPORT_RESULT_NOT_KEPT");
   });
 });
 
 describe("Task 8: the owner's report read serves the result each version was written over", () => {
   const RUN = "c1000000-0000-4000-8000-000000000001";
   const ids = ["c4000000-0000-4000-8000-000000000004", "c5000000-0000-4000-8000-000000000005", "c6000000-0000-4000-8000-000000000006"];
-  const contentOf = (result: unknown) => ({ v: 1, answer: { segments: ["Plan the pier for rush hour."] }, story: null, sources: [], shortened: false,
-    ...(result === undefined ? {} : { result }) });
+  const contentOf = () => ({ v: 1, answer: { segments: ["Plan the pier for rush hour."] }, story: null, sources: [], shortened: false });
   const portsOf = (results: readonly unknown[]): InvestigationReportPorts => ({
     reports: {
       read: async () => ({ investigation: { investigation_id: "c2000000-0000-4000-8000-000000000002", root_run_id: RUN, state: "closed", members: [],
@@ -387,7 +407,9 @@ describe("Task 8: the owner's report read serves the result each version was wri
     },
     investigations: {} as never,
     owns: async () => true,
-    openRootContent: async () => results.map(contentOf)
+    openRootContent: async () => results.map(contentOf),
+    // Final review C-I1: kept beside each report by its id (the store hands them back lower-case), never in its content.
+    readReportResults: async () => new Map(results.flatMap((result, at) => (result === undefined ? [] : [[ids[at]!, result as DebateResult] as const])))
   });
 
   it("a version with a result serves it; one written before (none) and one whose result does not read are served without, never FAILED", async () => {
@@ -398,6 +420,13 @@ describe("Task 8: the owner's report read serves the result each version was wri
     expect(read!.versions[1]).not.toHaveProperty("result");
     expect(read!.versions[2]).not.toHaveProperty("result");
     expect(InvestigationReportsSchema.parse(read)).toEqual(read);
+  });
+
+  it("a read of the kept results that fails serves every version without one, never FAILED", async () => {
+    const ports = { ...portsOf([earlierResult()]), readReportResults: async () => { throw new Error("test: the parts do not read"); } };
+    const read = await readInvestigationReports({ ownerRef: "c3000000-0000-4000-8000-000000000003", runId: RUN }, ports);
+    expect(read!.versions.map((version) => version.state)).toEqual(["READY"]);
+    expect(read!.versions[0]).not.toHaveProperty("result");
   });
 });
 
