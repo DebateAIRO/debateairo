@@ -2302,6 +2302,8 @@ export interface ApiOptions {
   readonly webResearched?: Readonly<{
     record(ownerRef: string, runId: string, pageId: string): Promise<"RECORDED" | "ALREADY" | "NOT_OWNED" | "NOT_OTHER_PAGE">;
     markActivity(ownerRef: string, runId: string): Promise<void>;
+    /** Whether the debate's receipt says one company (./web-researched.ts refuses such a press with the closed 404). Absent: never. */
+    readOneCompany?(runId: string): Promise<boolean>;
   }>;
   readonly accountErasure?: AccountErasureApplication;
   readonly dataExport?: DataExportApplication;
@@ -7334,7 +7336,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       readRunExists: async (runId) => (await options.application.readRun(runId, request.session, ownershipFor(request))) !== null,
       readRoom: () => roomOfPerson(request, target.ownerRef),
       record: store.record,
-      markActivity: store.markActivity
+      markActivity: store.markActivity,
+      ...(store.readOneCompany === undefined ? {} : { readOneCompany: store.readOneCompany })
     });
     switch (outcome.kind) {
       case "ADDED": return reply.status(202).send(outcome.body);

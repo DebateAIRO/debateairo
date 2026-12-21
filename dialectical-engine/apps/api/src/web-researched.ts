@@ -1,6 +1,8 @@
 import {
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type Answer, type ResearchedAdded, type ResearchedRefused
 } from "@debateai/contract";
+import type { Pool } from "pg";
+import { receiptIsOneCompany } from "@debateai/budget";
 import { exhaustive } from "@debateai/kernel";
 
 /**
@@ -15,6 +17,9 @@ import { exhaustive } from "@debateai/kernel";
  *     or is paid twice (0132 keeps one choice per page; the runner reads it once).
  *  5. Free: refused, and the page hides the button (owner: paid plans read added pages).
  *  6. New starts wait for the reset of a full day, week or month (the money rule, point 4), 409 WAITS_FOR_RESET. Once started it is never walled.
+ * A debate run on the AIs of one company answers the closed 404 to every press, after the ownership check and before anything is charged or
+ * kept: two more AIs cannot read a page there (the database allows one reading of a page per company, and no AI of another company may
+ * take part), so the page offers no button.
  * Then the choice is kept (the runner's sweep reads it within seconds) and the 30-day clock of "other pages" starts again (owner F12: adding is an
  * activity). A debate that was in no investigation opens one, so the clock has something to stand on. Does the page change the path? No (owner Q-D9).
  */
@@ -29,6 +34,14 @@ export interface WebResearchedPorts {
   record(ownerRef: string, runId: string, pageId: string): Promise<"RECORDED" | "ALREADY" | "NOT_OWNED" | "NOT_OTHER_PAGE">;
   /** 0133's open and touch: the investigation's last activity is now. */
   markActivity(ownerRef: string, runId: string): Promise<void>;
+  /** Whether the debate's receipt says it runs on the AIs of one company (its `one_company` member). Absent: never. */
+  readOneCompany?(runId: string): Promise<boolean>;
+}
+
+/** Whether the debate's stored receipt (core.run.envelope_basis) says one company: the `readOneCompany` port, on the request's own pool. */
+export async function readRunReceiptOneCompany(pool: Pick<Pool, "query">, runId: string): Promise<boolean> {
+  return receiptIsOneCompany((await pool.query<{ basis: unknown }>(
+    "SELECT envelope_basis AS basis FROM core.run WHERE run_id = $1", [runId])).rows[0]?.basis);
 }
 
 export type WebResearchedAnswer =
@@ -46,6 +59,8 @@ export async function addToResearched(input: Readonly<{ ownerRef: string; runId:
   if (!body.success) return Object.freeze({ kind: "MALFORMED" });
   const answer = await ports.readAnswer(input.runId);
   if (answer === null) return await ports.readRunExists(input.runId) ? refused("WEB_RESEARCHED_NOT_NOW") : Object.freeze({ kind: "NOT_FOUND" });
+  // A one-company debate offers no page to add: the closed 404, nothing charged or kept.
+  if (ports.readOneCompany !== undefined && await ports.readOneCompany(input.runId)) return Object.freeze({ kind: "NOT_FOUND" });
   const page = answer.web?.paths.find((path) => path.position_ref === body.data.position_ref)?.other_pages
     .find((candidate) => candidate.page_ref === body.data.page_ref);
   if (page === undefined) return Object.freeze({ kind: "NOT_FOUND" });

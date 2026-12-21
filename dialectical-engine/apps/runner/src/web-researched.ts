@@ -37,6 +37,7 @@ import { engineContractHash } from "./engine-contracts.js";
 import { wipeDebatePassages } from "./passage-sweep.js";
 import { pointsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, replayingGateway, type ReplayBook } from "./run-replay.js";
+import { readRunOneCompany } from "./trust-words.js";
 import { runWebPageTextDigest } from "./web-page-text-gateway.js";
 import { WEB_READER_INPUT_OVER_LIMIT, WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePageRead } from "./web-reader-all.js";
 import { runWebTopReaders, type WebTopReaderCall } from "./web-readers-top.js";
@@ -67,6 +68,8 @@ export type WebResearchedSettings = Readonly<{
   abandon?: (error: unknown) => boolean;
   log?: (event: string, detail: Readonly<Record<string, unknown>>) => void;
   replayBookOf?: (runId: string, subjectItemId: string) => Promise<ReplayBook>;
+  /** Whether a debate's receipt says one company (its added pages are never read); absent: read from the run's own receipt. */
+  oneCompanyOf?: (runId: string) => Promise<boolean>;
   giveUpMs?: number;
   /**
    * V4 start step, Task 57l: before a debate's pages are read, its run (which every call and search names) is mapped to the settings
@@ -146,6 +149,13 @@ export async function weighAddedPage(settings: WebResearchedSettings, chosen: Re
     const choice = evidence?.researched.find((row) => row.page_id === pageId);
     if (evidence === null || choice === undefined) return "NOT_LIVE";
     if (choice.outcome !== null) return "ALREADY";
+    // A debate run on the AIs of one company: two more AIs could only be of other companies (the database allows one reading of a page
+    // per company), and none may take part. The API refuses such a press; a choice kept anyway is settled FAILED, nobody asked, nothing
+    // searched or charged.
+    if (await (settings.oneCompanyOf ?? ((run: string) => readRunOneCompany(pool, run)))(runId)) {
+      log("WEB_RESEARCHED_ONE_COMPANY", { runId, pageId });
+      return await settle("FAILED");
+    }
     const page = evidence.pages.find((row) => row.page_id === pageId);
     const about = page === undefined ? null : aboutOf(cipher.open(WEB_EVIDENCE_CARRIERS.page, pageId, page.content));
     const foundBy = evidence.searches.find((search) => search.search_id === page?.search_id);
