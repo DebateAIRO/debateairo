@@ -121,20 +121,8 @@ export function pathsFinalSeatsOf<T extends Readonly<{ model: string; maker: str
   return Object.freeze({ writer, checker });
 }
 
-/**
- * A one-company debate's final seats (its paths' answers so far, its main answer and its story): every member is that company's, so the
- * two-company rule above never holds. The writer is the member with the final writer's model when the members hold it, else the first;
- * the checker is another model of the company where the members hold one (the final checker's model first), else the writer itself.
- * Such a check is never called a check by a second AI. Null only when there is no member.
- */
-export function oneCompanyFinalSeatsOf<T extends Readonly<{ model: string; maker: string }>>(members: readonly T[]):
-  Readonly<{ writer: T; checker: T }> | null {
-  const writer = members.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.writer) ?? members[0];
-  if (writer === undefined) return null;
-  const others = members.filter((member) => member.model !== writer.model);
-  const checker = others.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.checker) ?? others[0] ?? writer;
-  return Object.freeze({ writer, checker });
-}
+/** A one-company debate's final seats (shape-seats.ts, where every final step of a one-company run reads them). */
+export { oneCompanyFinalSeatsOf } from "./shape-seats.js";
 
 /* ----------------------------------------------------------------- the material */
 

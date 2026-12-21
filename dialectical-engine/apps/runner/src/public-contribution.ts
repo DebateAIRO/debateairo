@@ -250,8 +250,13 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
   const kind = digCheckCallKindOf(input.call);
   const wrote = offer === null || (kind === "REWRITTEN_PATH" && offer.pathWrittenAgain) ? null : offer.writers[kind] ?? "";
   const offerBy = digCheckOfferByOf(wrote, settings.checkSeats);
-  const makers: readonly StoryRoleMaker[] = digCheckMakerOrder({ readerFirst: digCheckReaderFirst({ kind, offerBy }), checker: resolve(settings.checkSeats?.checker),
-    offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups });
+  // A dig run on the AIs of one company (its own receipt) is checked within that company: its checker, then each other member of it.
+  const own = settings.roles.oneCompanyOf === undefined ? null : await settings.roles.oneCompanyOf(digRunId);
+  const makers: readonly StoryRoleMaker[] = own !== null
+    ? [...own.checker === null ? [] : [own.checker], ...own.members.filter((member) => member.providerRef !== own.checker?.providerRef)
+      .map((member): StoryRoleMaker => ({ provider: member.provider, providerRef: member.providerRef }))]
+    : digCheckMakerOrder({ readerFirst: digCheckReaderFirst({ kind, offerBy }), checker: resolve(settings.checkSeats?.checker),
+      offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups });
   const unavailable = Object.freeze({ result: Object.freeze({ kind: "UNAVAILABLE" as const, call: input.call }), by: null });
   if (makers.length === 0) return unavailable;
   const ports = publicTreePortsOf(settings.pool, digRunId);
@@ -796,7 +801,7 @@ export function composePublicReport(input: Readonly<{
       if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report is kept only under its carrier's run key");
       return sealed;
     }),
-    roles: configuredStepRoles({ members: input.members, targets: input.targets,
+    roles: configuredStepRoles({ members: input.members, targets: input.targets, pool,
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,
     checkerRoleRef,

@@ -122,7 +122,8 @@ describe("the run's answer is its stored receipt, read by run id and kept", () =
     const read = runReceiptRefusesStructureRepair(first.pool);
     expect(await read(RUN)).toBe(true);
     expect(await read(RUN)).toBe(true);
-    expect(first.queries).toEqual([[RUN, "no_structure_repair"]]);
+    // The receipt's two members that refuse a repair: no structure repair, and one company (the fixed repair model is no AI of it).
+    expect(first.queries).toEqual([[RUN, "no_structure_repair", "one_company"]]);
     // A resumed run: a new process starts with nothing kept and reads the stored receipt, which never changes.
     const resumed = pool(async () => [{ refuses: true }]);
     expect(await runReceiptRefusesStructureRepair(resumed.pool)(RUN)).toBe(true);
