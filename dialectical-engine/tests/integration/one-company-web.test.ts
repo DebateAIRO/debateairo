@@ -7,29 +7,57 @@
 //      serves say fewer readers than planned; the path never shows the "checking each point" step;
 //  (b) two models of the company, the first unreachable as reader: the other reads;
 //  (c) every other company's AI unreachable (the usual planner and web backups among them): the web part still searches and reads;
-//  (d) a debate of several companies with the web on: today's planner, reader 1 and readers 2 and 3.
+//  (d) a debate of several companies with the web on: today's planner, reader 1 and readers 2 and 3;
+//  (e) a one-company dig of that debate: the pages the debate read are reused, never read again, their readings carried over; a new
+//      top page the dig reads itself has reader 1 alone; no AI of another company is asked;
+//  and the two production reads of the receipt "Add to researched" keys on (the API's, on the person's own request pool; the runner
+//  sweep's default, on the runner's login), on the stored receipts.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { migrate, type Pool } from "@debateai/db";
+import {
+  PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresStartPathsStore, PostgresWebResearchedRepository, configureContentEncryption,
+  contentCipherFor, createPool, migrate,
+  type Pool, type StoredStartPathSet
+} from "@debateai/db";
 import { ServeRepository } from "@debateai/serve";
+import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
 import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
+import { sweepWebResearched } from "../../apps/runner/src/web-researched.js";
+import type { WebStepMember } from "../../apps/runner/src/web-step.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
-import { runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
-import type { GateRecord } from "../support/preview-gate-stubs.js";
+import { admittedPathsRun, materialOf, runPathsDebate, type PathsDebateOptions, type PathsDebateRun } from "../support/paths-run-harness.js";
+import type { GateOverride, GateRecord, GateRequest } from "../support/preview-gate-stubs.js";
+import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 let database: TestDatabase;
 let owner: StoryEncryptedOwner | undefined;
+let logins: RlsLogins | undefined;
+/** The API's pool inside the person's own request, as main.ts's routes read; the API's own login; the runner's login. */
+let personal: Pool;
+let api: Pool;
+let runner: Pool;
 const stubClosers: (() => Promise<void>)[] = [];
 const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
 beforeAll(async () => {
   database = await startTestDatabase();
   await migrate(database.pool);
   owner = await provisionStoryEncryptedOwner(database.pool);
+  logins = await provisionRlsLogins(database);
+  const token = await seedLiveSession(database.pool, owner.userId);
+  personal = asRequestOf(createPool(logins.url("DATABASE_URL"), { crossAccount: createPool(logins.url("DATABASE_URL")) }), token);
+  api = createPool(logins.url("API_SYSTEM_DATABASE_URL"));
+  configureContentEncryption(api, contentCipherFor(database.pool)!);
+  runner = createPool(logins.url("RUNNER_DATABASE_URL"));
+  configureContentEncryption(runner, contentCipherFor(database.pool)!);
 }, 600_000);
 afterEach(async () => { await Promise.all(stubClosers.splice(0).map((close) => close())); });
 afterAll(async () => {
+  await personal?.end().catch(() => undefined);
+  await api?.end().catch(() => undefined);
+  await runner?.end().catch(() => undefined);
+  await logins?.end();
   if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
   await database?.stop();
 });
@@ -68,6 +96,40 @@ async function webRecordOf(runId: string) {
   };
 }
 
+/** The debate of several companies with the web on, argued once for (d) and (e). */
+let severalMade: Promise<PathsDebateRun> | null = null;
+const severalCompanies = () => severalMade ??= runPathsDebate(harness, database.pool, options("several"));
+
+/** A dig's two picks, made up: one path each. */
+const DIG_PICKS = Object.freeze(["Do winter crossings fall by half?", "Do the night ferries run empty?"]);
+/** The words only the dig searches: pages no earlier debate read. */
+const DIG_ONLY_QUERY = "winter crossings counted by the dig";
+/** The dig's set as Start seals it for picks [[1], [2]], its paths titled as the debate's first two. */
+function digSet(runId: string): StoredStartPathSet {
+  const path = (no: 1 | 2) => Object.freeze({ pathId: `b${String(no)}` as "b1" | "b2", pathNo: no, author: "AI_SUGGESTION" as const, title: `T${String(no)}`,
+    question: DIG_PICKS[no - 1]!, viewpoints: Object.freeze([Object.freeze({ viewpointId: null, pickNo: no, title: null, question: DIG_PICKS[no - 1]!, own: false })]),
+    ownWords: Object.freeze([]) });
+  return Object.freeze({ runId, source: "DIG_PICKS", width: 2, chosenBy: "PERSON", carryOnToReport: false, menu: null, paths: Object.freeze([path(1), path(2)]) });
+}
+/**
+ * The dig's web part: each planner searches the debate's own words for its path b1 (pages the debate read) and words of its own; the
+ * pick puts the dig's own pages first, so one of them is a top page.
+ */
+function digWeb(request: GateRequest): GateOverride | null {
+  if (request.kind === "WEB_DIG_PLAN") {
+    return { content: JSON.stringify({ country: null, needs_search: true, reason: null, pace: "normal",
+      searches: [{ side: "for", local: false, query: "ferry pier queues path 1" }, { side: "against", local: false, query: DIG_ONLY_QUERY }] }) };
+  }
+  if (request.kind === "WEB_PICK") {
+    const fields = materialOf(request).fields;
+    const pages = JSON.parse(fields.find((field) => field.name === "pages")?.content ?? "[]") as Record<string, unknown>[];
+    const own = (page: Record<string, unknown>) => JSON.stringify(page).includes(DIG_ONLY_QUERY) ? 0 : 1;
+    const ordered = [...pages].sort((left, right) => own(left) - own(right));
+    return { content: JSON.stringify({ top: ordered.map((page) => String(page.page_id)).slice(0, Number(fields.find((field) => field.name === "top_count")?.content ?? "3")) }) };
+  }
+  return null;
+}
+
 describe("one company's web part", () => {
   it("(a) one model plans, reads and picks; nobody else is asked; one reader on record; fewer readers served; no checking step", async () => {
     const run = await runPathsDebate(harness, database.pool, options("one-model", { oneCompany: true, panelRefs: [DS] }));
@@ -98,6 +160,27 @@ describe("one company's web part", () => {
     expect(steps.filter((row) => row.step === "CHECKING")).toEqual([]);
     expect(steps.some((row) => row.step === "ARGUING")).toBe(true);
     expect(await q(database.pool, "SELECT mark FROM core.path_point_mark WHERE run_id=$1 AND mark IN ('CHECKING','CHECKED')", runId)).toEqual([]);
+
+    // "Add to researched": the API's read of the receipt, on the person's own request pool, says one company (the press is the closed 404).
+    expect(await readRunReceiptOneCompany(personal, runId)).toBe(true);
+    // A choice kept anyway (as before this release): the runner's sweep, with its own read of the receipt (nothing injected), settles it
+    // FAILED; no AI is asked and nothing is searched.
+    const [other] = await q(database.pool, `SELECT page.page_id::text AS page_id FROM identity.web_page AS page
+      JOIN identity.web_search AS search ON search.search_id = page.search_id
+      WHERE search.run_id=$1 AND page.page_id NOT IN (SELECT pick.page_id FROM identity.web_pick AS pick WHERE pick.run_id=$1) LIMIT 1`, runId);
+    expect(other).toBeDefined();
+    expect(await new PostgresWebResearchedRepository(api).record(owner!.ownerRef, runId, String(other!.page_id))).toBe("RECORDED");
+    const asked: string[] = [];
+    // Every reader the sweep could seat, as main.ts configures them: reader 1 and readers 2 and 3 of other companies.
+    const trap = (model: string, maker: string): WebStepMember => Object.freeze({ providerRef: `ref-trap-${maker}`, maker, model,
+      provider: { call: async (request) => { asked.push(request.callSiteKey); throw new Error("test: no AI is asked for a one-company debate"); } } });
+    const traps = [trap("claude-haiku-5-5", "Anthropic"), trap("deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek"), trap("zai-org/GLM-5.3-Flash", "Z.AI")];
+    const swept: unknown[] = [];
+    expect(await sweepWebResearched(Object.freeze({ pool: runner, members: traps, search: null, searchSeamOf: null, log: (event: string, detail: unknown) => { swept.push([event, detail]); } })), JSON.stringify(swept))
+      .toMatchObject({ listed: 1, settled: 1 });
+    expect(asked).toEqual([]);
+    expect((await q(database.pool, "SELECT outcome FROM identity.web_researched WHERE run_id=$1", runId)).map((row) => row.outcome)).toEqual(["FAILED"]);
+    expect(await q(database.pool, "SELECT reading_id FROM identity.web_reading WHERE page_id=$1::uuid AND reader > 1", String(other!.page_id))).toEqual([]);
   }, 900_000);
 
   it("(b) two models of the company, the first unreachable as reader: its other model reads, still nobody of another company", async () => {
@@ -129,7 +212,8 @@ describe("one company's web part", () => {
 
 describe("a debate of several companies keeps today's web seats", () => {
   it("(d) Haiku plans and reads as reader 1, readers 2 and 3 of other companies read the top pages, and the path shows checking", async () => {
-    const run = await runPathsDebate(harness, database.pool, options("several"));
+    const run = await severalCompanies();
+    expect(await readRunReceiptOneCompany(personal, run.debate.runId)).toBe(false);
     const web = webRequests(run.gates.requests);
     const plans = web.filter((request) => request.kind === "WEB_DIG_PLAN" || request.kind === "WEB_PLAN");
     expect(plans.length).toBeGreaterThan(0);
@@ -143,4 +227,46 @@ describe("a debate of several companies keeps today's web seats", () => {
     const steps = await q(database.pool, "SELECT step FROM core.path_step WHERE run_id=$1 AND step='CHECKING'", run.debate.runId);
     expect(steps.length).toBeGreaterThan(0);
   }, 900_000);
+});
+
+describe("a one-company dig of a debate of several companies", () => {
+  it("(e) reuses the debate's read pages, never reading them again, their readings carried over; a new top page has reader 1 alone", async () => {
+    const parent = await severalCompanies();
+    const parentId = parent.debate.runId;
+    const parentPages = await q(database.pool, `SELECT reading.reader, reading.maker FROM identity.web_reading AS reading
+      JOIN identity.web_page AS page ON page.page_id = reading.page_id WHERE page.run_id=$1`, parentId);
+    expect(new Set(parentPages.map((row) => Number(row.reader)))).toEqual(new Set([1, 2, 3]));
+    // The dig: its receipt says one company (DeepSeek alone); its two picks under the debate's path b1, each a path of its own.
+    const digOptions = options("dig-one", { oneCompany: true, panelRefs: [DS], source: "DIG_PICKS", paths: 2, sealSet: false, before: digWeb });
+    const { debate } = await admittedPathsRun(harness, database.pool, digOptions);
+    expect(await new PostgresStartPathsStore(database.pool).recordStartPaths(digSet(debate.runId))).toBe("RECORDED");
+    expect(await new PostgresInvestigationRepository(database.pool).join({ ownerRef: owner!.ownerRef, parentRunId: parentId,
+      childRunId: debate.runId, places: ["path:b1"], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: 1 });
+    expect(await new PostgresDigPicksRepository(database.pool).record({ ownerRef: owner!.ownerRef, runId: debate.runId, parentRunId: parentId,
+      positionRef: "b1", picks: DIG_PICKS.map((text, at) => ({ kind: "NEEDS_MORE_WEB" as const, suggestionId: `sg-${String(at + 1)}`,
+        place: "path:b1", author: "AI_SUGGESTION" as const, text })) })).toBe("RECORDED");
+    const dig: PathsDebateRun = await runPathsDebate(harness, database.pool, { ...digOptions, debate });
+    const digId = dig.debate.runId;
+    // No AI of another company is asked anything, in the dig's web part or anywhere else in it.
+    expect(dig.gates.requests.filter((request) => request.kind !== "PROBE" && request.model !== DEEPSEEK)).toEqual([]);
+    expect(webRequests(dig.gates.requests).filter((request) => request.kind === "WEB_READ_TOP")).toEqual([]);
+    // Each of the dig's pages, with its readings: a reused page carries the debate's readings, under the companies that wrote them.
+    const readings = await q(database.pool, `SELECT page.page_id::text AS page_id, reading.reader, reading.maker FROM identity.web_page AS page
+      JOIN identity.web_reading AS reading ON reading.page_id = page.page_id WHERE page.run_id=$1`, digId);
+    const byPage = new Map<string, { reader: number; maker: string }[]>();
+    for (const row of readings) byPage.set(String(row.page_id), [...(byPage.get(String(row.page_id)) ?? []), { reader: Number(row.reader), maker: String(row.maker).toLowerCase() }]);
+    const reused = [...byPage].filter(([, list]) => list.some((reading) => reading.maker !== "deepseek")).map(([pageId]) => pageId);
+    expect(reused.length).toBeGreaterThan(0);
+    expect(reused.some((pageId) => byPage.get(pageId)!.some((reading) => reading.reader > 1))).toBe(true);
+    // Not read again: no reading call of the dig was sent a reused page.
+    const sentToRead = webRequests(dig.gates.requests).filter((request) => request.kind === "WEB_READ_ALL").flatMap((request) =>
+      (JSON.parse(materialOf(request).fields.find((field) => field.name === "pages")?.content ?? "[]") as { page_id: string }[]).map((page) => page.page_id));
+    expect(sentToRead.length).toBeGreaterThan(0);
+    expect(sentToRead.filter((pageId) => reused.includes(pageId.toLowerCase()) || reused.includes(pageId))).toEqual([]);
+    // A new top page, read by the dig itself: reader 1 alone, the company's own model.
+    const tops = (await q(database.pool, "SELECT page_id::text AS page_id FROM identity.web_pick WHERE run_id=$1", digId)).map((row) => String(row.page_id));
+    const newTops = tops.filter((pageId) => !reused.includes(pageId));
+    expect(newTops.length).toBeGreaterThan(0);
+    for (const pageId of newTops) expect(byPage.get(pageId), pageId).toEqual([{ reader: 1, maker: "deepseek" }]);
+  }, 1_800_000);
 });
