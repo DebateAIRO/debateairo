@@ -688,7 +688,9 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // V4 start step, Task 76 (r2-6, choose-f15, ask-f7; 4 Nov night ask-f13, the owner's words of record :239): step 2's calm
   // no-questions line, Free's one joined line, the screens' way back and "Use my words instead", shown at the click-test.
   "v4.read.noQuestions",
-  "v4.read.freeJoined",
+  // Intent first (plan 2026-12-21, Task 4): Free answers every question, so its one line names only the paths (it replaces
+  // v4.read.freeJoined).
+  "v4.read.freePaths",
   "v4.ask.editMyQuestion",
   "v4.ask.useMyWords",
   // V4 start step, Task 76b (answers Q11 and Q13; 4 Nov night read-f3: the record's example words and the coordinator's):
@@ -705,12 +707,11 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.ask.leavePaths",
   "v4.ask.started",
   "v4.ask.openItsMap",
-  // V4 start step, Task 76h (ask-d3: the owner's words of 4 Nov night; read-f8: the record's example, approved at the
-  // click-test): the clarifying call's slow-wait lines, its "Try again", and Free's cap line.
+  // V4 start step, Task 76h (ask-d3: the owner's words of 4 Nov night): the clarifying call's slow-wait lines and its "Try
+  // again". (Free's cap line, v4.read.capReached, retired with the cap: intent first, Task 4.)
   "v4.read.clarifyStill",
   "v4.read.clarifyLonger",
   "v4.read.clarifyTryAgain",
-  "v4.read.capReached",
   // V4 start step, Task 76g (read-f1, the owner's words of record :303): a new reading's line for an answer it set aside, and
   // its button, shown at the click-test.
   "v4.read.setAside",

@@ -27,7 +27,11 @@ type ClarifyCall = Readonly<{
   stop: () => void;
 }>;
 
-/** Asks once for `question`. The whole wait is bounded: whatever the network does, the page carries on. */
+/**
+ * Asks once for `question`. The whole wait is bounded: whatever the network does, the page carries on. Intent first (plan 2026-12-21,
+ * Task 4): the page shows the outcome question, so every call asks for it (`with_outcome`); an API that does not write it yet answers
+ * as before.
+ */
 function clarifyCall(question: string, earlier: AskClarifyEarlier | null, startedAt: number,
   settled: (call: ClarifyCall, answer: AskClarifyResponse) => void): ClarifyCall {
   const controller = new AbortController();
@@ -38,7 +42,7 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, starte
       resolve(NONE);
       controller.abort();
     }, ASK_CLARIFY_PAGE_WAIT_MS);
-    contractClient.clarifyAsk({ question_line: question, ...(earlier === null ? {} : { earlier }) }, controller.signal).then(resolve, () => resolve(NONE));
+    contractClient.clarifyAsk({ question_line: question, ...(earlier === null ? {} : { earlier }), with_outcome: true }, controller.signal).then(resolve, () => resolve(NONE));
   });
   const call: ClarifyCall = {
     question,

@@ -12,8 +12,11 @@ import type { V4Goal } from "./types.js";
  * own words never say it. Nothing here is kept in the browser.
  */
 
-/** Which question a stretch stands for: its place among the reply's own questions, or the purpose or the care question. */
-export type ReadAbout = number | "purpose" | "cares";
+/**
+ * Which question a stretch stands for: its place among the reply's own questions, or the purpose or the care question. Intent first
+ * (Task 4): or the outcome question ("What should the answer give you?").
+ */
+export type ReadAbout = number | "purpose" | "cares" | "outcome";
 
 /** One stretch of the sentence: plain words, or the words standing for one question's answer. */
 export type ReadPart =
@@ -46,7 +49,7 @@ export function restatementOf(reply: AskClarifyResponse | null): ClarifyRestatem
 }
 
 function questionOf(reply: AiReply, about: ReadAbout): ClarifyQuestion | undefined {
-  return about === "purpose" ? reply.purpose : about === "cares" ? reply.cares : reply.questions[about];
+  return about === "purpose" ? reply.purpose : about === "cares" ? reply.cares : about === "outcome" ? reply.outcome : reply.questions[about];
 }
 
 /**
@@ -62,8 +65,6 @@ export function readParts(reply: AiReply, goal: V4Goal): readonly ReadPart[] {
       parts.push({ kind: "TEXT", text: part.text });
       continue;
     }
-    // Intent first (Task 1): the contract lets a part stand for the outcome question; the page does not read that part yet (left out).
-    if (part.about === "outcome") continue;
     const question = questionOf(reply, part.about);
     const assumedAnswer = question?.answers[part.assumed];
     const assumedWords = part.phrases[part.assumed];
@@ -103,15 +104,34 @@ export function assumedAnswersOf(parts: readonly ReadPart[]): readonly PurposeAn
 }
 
 /**
+ * Intent first (plan 2026-12-21, Task 4): the outcome question's own assumed answer (its `assumed`, counted from 1) while the person
+ * has given that question no answer that says something, as Start sends it: marked `assumed`, and `result` with its brief when that
+ * brief is not null. It binds the run whether or not the sentence that says the question back shows (unlike `assumedAnswersOf`).
+ * Null with no AI reply, no outcome question, no assumed answer, or an answer given.
+ */
+export function outcomeAssumedAnswerOf(reply: AskClarifyResponse | null, goal: V4Goal): PurposeAnswer | null {
+  const outcome = reply !== null && reply.source === "AI" ? reply.outcome : undefined;
+  if (outcome === undefined || outcome.assumed === undefined) return null;
+  if (goal.answers.some((given) => given.question === outcome.text && answerCounts(given))) return null;
+  const line = (text: string): string => oneLine(text).slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
+  const question = line(outcome.text);
+  const answer = line(outcome.answers[outcome.assumed - 1] ?? "");
+  if (question.length === 0 || answer.length === 0) return null;
+  const brief = line(outcome.briefs[outcome.assumed - 1] ?? "");
+  return Object.freeze({ question, answer, assumed: true as const, ...(brief.length === 0 ? {} : { result: true as const, brief }) });
+}
+
+/**
  * Start's lines with the unchanged assumptions after the person's own answers. `room` is how many more answers the ask may carry
- * (Free's cap on choices counts an assumption as it counts a choice; the contract's own room for answers always holds); the
- * assumptions past it are left out, the first in the sentence kept. The lines themselves when there is nothing to add.
+ * (the contract's own room for answers always holds); the assumptions past it are left out, the first in the list kept. The lines
+ * themselves when there is nothing to add. Intent first (Task 4): no plan caps the answers any more; the room stays for a caller
+ * that needs one.
  */
 export function withAssumedAnswers(lines: PurposeLines | undefined, assumed: readonly PurposeAnswer[], room: number = Number.POSITIVE_INFINITY)
   : PurposeLines | undefined {
   const own = lines?.answers ?? [];
   const answered = new Set(own.map((answer) => answer.question));
-  const fits = Math.max(0, Math.min(room, WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2 - own.length));
+  const fits = Math.max(0, Math.min(room, WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax - own.length));
   const added = assumed.filter((answer) => !answered.has(answer.question)).slice(0, fits);
   return added.length === 0 ? lines : { ...lines, answers: [...own, ...added] };
 }

@@ -564,7 +564,9 @@ describe("4 Nov night: a declined consent, an unknown plan, sentence D (ask-f8, 
     expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
   });
 
-  it("read-f3: the read names FREE with four answers given: nothing waits and nothing is sent; with one cleared, the press sends the Free flag", async () => {
+  // Intent first (plan 2026-12-21, Task 4): Free answers every question, so four answers given while the plan was unknown no
+  // longer hold the press; it sends them all, with the Free flag.
+  it("read-f3: the read names FREE with four answers given: the Undo window, and the press sends all four with the Free flag", async () => {
     server.roomAnswer = (read) => read <= 2 ? down() : Promise.resolve(room({ plan_id: "FREE", start_step: undefined }));
     server.clarifyAnswer = () => Promise.resolve(FOUR);
     await toStepTwo();
@@ -573,20 +575,12 @@ describe("4 Nov night: a declined consent, an unknown plan, sentence D (ask-f8, 
     vi.useFakeTimers();
     await click(startButton());
     expect(server.roomReads).toBe(3);
-    expect(note()).toBeNull();
-    // Never a silent drop: the four answers stay given; Free's cap now keeps three in the box (Task 76h says why in one line).
-    for (const name of ["North", "Soon", "Public", "Large"]) expect(buttonNamed(name, host!)!.getAttribute("aria-pressed")).toBe("true");
-    expect(box().value.split("\n\n")[1]!.split("\n")).toHaveLength(3);
-    // Task 76h (read-f8): the one still line, once the plan is known.
-    expect((host!.textContent ?? "").split("3 answers given. Clear one to change.")).toHaveLength(2);
-    await wait(20_000);
-    expect(server.createDebate).not.toHaveBeenCalled();
-    await tap("Large");
-    await click(startButton());
-    expect(server.roomReads).toBe(3);
+    // Nothing holds the press: the Undo window opens at once (the map stands in step 2's place).
     expect(note()).not.toBeNull();
+    expect(host!.textContent).not.toContain("answers given");
     await wait(START_UNDO_MS);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((server.createDebate.mock.calls[0]![6] as { answers: unknown[] }).answers).toHaveLength(4);
     expect(server.createDebate.mock.calls[0]![7]).toEqual({ freePublicNotice: true });
   });
 

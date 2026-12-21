@@ -12,7 +12,7 @@ import { warmCrisisCheck, type AskClarifyResponse } from "@debateai/contract";
  * moves" and "As picked, on measured time"): step 2's clarifying questions. One status line stays for the whole step and only
  * its words change; two pale rows hold the questions' place while they are read; the questions take them top first, later
  * ones slide in; a slow reading says so (and, past the measured usual time, offers a free "Try again"); "Other…" puts the
- * cursor in its line; Free's cap counts only real answers, says so in one still line, and keeps every button reachable. The
+ * cursor in its line; on every plan the person may answer every question shown (intent first, Task 4: Free's cap is gone). The
  * page, its hooks, the card and the bar are the real ones; only the session, the consent and the server are stood in.
  * Every figure and text is made up.
  */
@@ -83,8 +83,8 @@ const STILL = "Still analyzing. Your words are still here.";
 const LONGER = "This is taking longer than usual. You can wait, or try again.";
 const TITLE = "A few things that would change the answer";
 const NO_QUESTIONS = "No extra questions for this one.";
-const CAP = "3 answers given. Clear one to change.";
-const FREE_JOINED = "Free: up to 3 answers above, up to 3 paths below.";
+// Intent first (Task 4): Free answers every question, so its one line names only the paths.
+const FREE_LINE = "On Free you can pick up to 3 paths.";
 const HONEST = "These would help us better understand your question";
 const OTHER_LABEL = "Your own extra clarification";
 
@@ -184,7 +184,6 @@ const buttonNamed = (name: string, within: ParentNode = host!): HTMLButtonElemen
   [...within.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name);
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
-const capLine = (): HTMLElement | undefined => [...host!.querySelectorAll<HTMLElement>("p")].find((one) => one.textContent === CAP);
 
 describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d3, read-f23)", () => {
   it("after Next and a yes: the line reads 'Analyzing your question…' (the design's running state in the card's head, which nobody hears twice), with two held rows and no Free line", async () => {
@@ -202,7 +201,7 @@ describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d
     for (const row of heldRows()) expect(row.closest('[aria-hidden="true"]')).not.toBeNull();
     // The held rows come before the Free line and the card would (read-f8: no Free line while they show).
     expect(heldRows()[1]!.compareDocumentPosition(host!.querySelector(".a4StartCard")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(host!.textContent).not.toContain("Free: up to");
+    expect(host!.textContent).not.toContain(FREE_LINE);
     expect(blocks()).toHaveLength(0);
   });
 
@@ -281,7 +280,7 @@ describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d
     expect(status.classList.contains("sr")).toBe(false);
     // The card's own title ("How we read your question") stays; the optional questions' heading does not show.
     expect(host!.querySelector(".a4AskSubTitle")).toBeNull();
-    expect(host!.textContent).not.toContain(FREE_JOINED);
+    expect(host!.textContent).not.toContain(FREE_LINE);
     expect(host!.textContent).not.toContain(HONEST);
     expect(heldRows()).toHaveLength(0);
   });
@@ -404,78 +403,30 @@ describe("'Other…' puts the cursor in its line (read-f15)", () => {
   });
 });
 
-describe("Free's cap (read-f8)", () => {
-  it("three answers: one still line under the title; every other button stays reachable, muted, described by it; a press changes nothing", async () => {
+/*
+ * Intent first (plan 2026-12-21, Task 4; spec §5: "On every plan the person may answer every question shown"): Free's cap of 3
+ * answers, its still line and its muted buttons are gone; Free's one line names only the paths.
+ */
+describe("every plan answers every question shown (intent first, Task 4)", () => {
+  it("Free: four answers given, no cap line and no muted button; Free's one line names the paths", async () => {
     server.roomAnswer = () => Promise.resolve(FREE_ROOM);
     await toStepTwo();
     await answer(FOUR);
-    expect(textCount(FREE_JOINED)).toBe(1);
-    for (const name of ["The north.", "Soon.", "Public."]) await click(buttonNamed(name)!);
-    const cap = capLine()!;
-    expect(cap).toBeDefined();
-    expect(textCount(CAP)).toBe(1);
-    expect(cap.getAttribute("role")).toBeNull();
-    const heading = host!.querySelector(".a4AskCard .a4AskSubTitle")!;
-    expect(heading.compareDocumentPosition(cap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(cap.compareDocumentPosition(blocks()[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The purpose question is the one left: all of its buttons wait, still in the keyboard's order.
-    const purpose = blocks()[3]!;
-    const waiting = [...purpose.querySelectorAll<HTMLButtonElement>("button")];
-    expect(waiting.map((button) => button.textContent?.trim())).toEqual(["To vote.", "To teach.", "Other…"]);
-    for (const button of waiting) {
-      expect(button.getAttribute("aria-disabled")).toBe("true");
-      expect(button.disabled).toBe(false);
-      expect(button.tabIndex).toBe(0);
-      expect(button.classList.contains("a4ChipMuted")).toBe(true);
-      expect(button.getAttribute("aria-describedby")).toBe(cap.id);
-    }
-    // The answered questions can still move or be cleared.
-    for (const name of ["The south.", "Later.", "Private."]) expect(buttonNamed(name)!.getAttribute("aria-disabled")).toBeNull();
-    const before = box().value;
-    await click(buttonNamed("To vote.")!);
-    await click(buttonNamed("Other…", purpose)!);
-    expect(buttonNamed("To vote.")!.getAttribute("aria-pressed")).toBe("false");
-    expect(purpose.querySelector(".a4AskInline")).toBeNull();
-    expect(box().value).toBe(before);
-    // No dots and no counter: the still line is all.
-    expect(host!.textContent).not.toMatch(/3\s*\/\s*3|\d of 3/u);
-    await click(buttonNamed("Soon.")!);
-    expect(capLine()).toBeUndefined();
-    expect(buttonNamed("To vote.")!.getAttribute("aria-disabled")).toBeNull();
+    expect(textCount(FREE_LINE)).toBe(1);
+    for (const name of ["The north.", "Soon.", "Public.", "To vote."]) await click(buttonNamed(name)!);
+    for (const name of ["The north.", "Soon.", "Public.", "To vote."]) expect(buttonNamed(name)!.getAttribute("aria-pressed")).toBe("true");
+    expect(host!.querySelector(".a4AskCapLine")).toBeNull();
+    expect(host!.textContent).not.toContain("answers given");
+    expect(host!.querySelector(".a4ChipMuted, [aria-disabled='true'].ap-pill")).toBeNull();
+    expect(box().value.split("\n\n")[1]!.split("\n")).toHaveLength(4);
   });
 
-  it("two answers and an empty 'Other…' are not the cap; a third real answer is, and the empty line then takes no typing", async () => {
-    server.roomAnswer = () => Promise.resolve(FREE_ROOM);
+  it("a paid plan: no Free line, no cap line and no muted button", async () => {
     await toStepTwo();
     await answer(FOUR);
-    await click(buttonNamed("The north.")!);
-    await click(buttonNamed("Soon.")!);
-    const money = blocks()[2]!;
-    await click(buttonNamed("Other…", money)!);
-    expect(capLine()).toBeUndefined();
-    expect(buttonNamed("To vote.")!.getAttribute("aria-disabled")).toBeNull();
-    await click(buttonNamed("To vote.")!);
-    const cap = capLine()!;
-    expect(cap).toBeDefined();
-    const empty = money.querySelector<HTMLInputElement>(".a4AskInline input")!;
-    expect(empty.readOnly).toBe(true);
-    expect(empty.getAttribute("aria-describedby")).toBe(cap.id);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(empty, "Both");
-      empty.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await settle();
-    expect(money.querySelector<HTMLInputElement>(".a4AskInline input")!.value).toBe("");
-    expect(box().value.split("\n\n")[1]!.split("\n")).toHaveLength(3);
-    // Its question's answers would be a fourth: they wait too.
-    expect(buttonNamed("Public.")!.getAttribute("aria-disabled")).toBe("true");
-  });
-
-  it("a paid plan has no cap line and no muted button", async () => {
-    await toStepTwo();
-    await answer(FOUR);
-    for (const name of ["The north.", "Soon.", "Public."]) await click(buttonNamed(name)!);
-    expect(capLine()).toBeUndefined();
+    for (const name of ["The north.", "Soon.", "Public.", "To vote."]) await click(buttonNamed(name)!);
+    expect(host!.textContent).not.toContain(FREE_LINE);
+    expect(host!.querySelector(".a4AskCapLine")).toBeNull();
     expect(host!.querySelector(".a4ChipMuted, [aria-disabled='true'].ap-pill")).toBeNull();
   });
 });

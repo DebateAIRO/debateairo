@@ -111,7 +111,8 @@ const AI = { source: "AI", questions: [{ text: "Which region?", answers: ["The n
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const NARROWED_3 = "We've updated the site: it now looks into up to 3 paths. Combine or remove paths down to 3 to start.";
 const NO_QUESTIONS = "No extra questions for this one.";
-const FREE_JOINED = "Free: up to 3 answers above, up to 3 paths below.";
+// Intent first (Task 4): Free answers every question, so its one line names only the paths.
+const FREE_LINE = "On Free you can pick up to 3 paths.";
 const HONEST = "These would help us better understand your question";
 const NOTICE = "On the Free plan your question and its debate are public. Don't include personal details.";
 const TOP_FIVE = [...pathPlanToStartPaths(pathPlanFromMenu(NUCLEAR_MENU, 5, false))];
@@ -392,14 +393,14 @@ describe("the questions' lines (r2-6, read-f5, read-f6, read-f8, choose-f15)", (
     const status = [...page.querySelectorAll('[role="status"]')].filter((one) => one.textContent === NO_QUESTIONS);
     expect(status).toHaveLength(1);
     expect(page.querySelector(".a4AskCard .a4AskSubTitle")).toBeNull();
-    expect(page.textContent).not.toContain(FREE_JOINED);
+    expect(page.textContent).not.toContain(FREE_LINE);
     expect(page.textContent).not.toContain(HONEST);
   });
 
-  it("Free with questions: the joined Free line between the questions and the card", async () => {
+  it("Free with questions: Free's one line between the questions and the card", async () => {
     server.roomAnswer = () => Promise.resolve(FREE_ROOM);
     const page = await toStepTwo();
-    const line = [...page.querySelectorAll("p")].find((one) => one.textContent === FREE_JOINED)!;
+    const line = [...page.querySelectorAll("p")].find((one) => one.textContent === FREE_LINE)!;
     expect(line).toBeDefined();
     const lastQuestion = [...page.querySelectorAll('.a4AskBlock[role="group"]')].at(-1)!;
     expect(lastQuestion.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -413,7 +414,7 @@ describe("the questions' lines (r2-6, read-f5, read-f6, read-f8, choose-f15)", (
     server.clarifyAnswer = never;
     const page = await toStepTwo();
     expect(page.textContent).toContain(CATALOG["v4.read.clarifyWaiting"]);
-    expect(page.textContent).not.toContain("Free: up to");
+    expect(page.textContent).not.toContain(FREE_LINE);
   });
 
   it("read-f3: a room read failing twice: no Free line, the mode switch shows, and five answers can be picked", async () => {

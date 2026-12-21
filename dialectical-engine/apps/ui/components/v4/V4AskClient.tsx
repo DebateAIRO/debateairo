@@ -40,8 +40,8 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
 import {
-  answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, FREE_GOAL_CHOICES_MAX, GOAL_ANSWERS_MAX,
-  goalChoiceCount, goalWithinPlan, ownWords, purposeLinesOfGoal, sameAnswerWords
+  answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, GOAL_ANSWERS_MAX,
+  goalChoiceCount, ownWords, purposeLinesOfGoal, sameAnswerWords
 } from "@/lib/v4/askText";
 import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
 import { siteCountryOf, withSiteCountryFirst } from "@/lib/v4/clarifyPlace";
@@ -56,7 +56,7 @@ import { isPicking, PATH_PLAN_LIMITS, pathPlanFromMenu, pathPlanFromPicks, pathP
 import {
   boxChanged, boxDropped, boxLine, boxOf, boxOwnWords, boxPlace, boxRekey, boxRemove, boxTyped, type QuestionBox
 } from "@/lib/v4/questionBox";
-import { assumedAnswersOf, readParts, withAssumedAnswers, type ReadAbout } from "@/lib/v4/readRestatement";
+import { assumedAnswersOf, outcomeAssumedAnswerOf, readParts, withAssumedAnswers, type ReadAbout } from "@/lib/v4/readRestatement";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "@/lib/v4/personalDetailsRefusal";
 import { keptOfSaved, savedDocOf, withoutPickUp } from "@/lib/v4/savedQuestion";
 import { readyLineOf, shareMeterOf } from "@/lib/v4/shareMeter";
@@ -248,6 +248,30 @@ function heldOfKept(box: QuestionBox, goal: V4Goal): ReadonlyMap<string, HeldSen
     if (placed !== undefined) held.set(given.question, { answer: given.answer, other: given.other, text: placed.text });
   }
   return held;
+}
+
+/**
+ * Intent first (plan 2026-12-21, Task 4): an answer as the page keeps it under `question`. Under the outcome question ("What should
+ * the answer give you?", the one question with a brief per answer) an offered answer whose brief is not null is marked `result` with
+ * that brief, and a typed "Other…" answer is marked `result` (its words are its brief when it is sent, purposeLinesOfGoal); any other
+ * answer carries no mark.
+ */
+function withOutcomeMarks(question: ClarifyQuestion, given: V4GoalAnswer): V4GoalAnswer {
+  const { result: _result, brief: _brief, ...plain } = given;
+  const briefs: unknown = "briefs" in question ? question.briefs : undefined;
+  if (!Array.isArray(briefs) || briefs.length !== question.answers.length) return plain;
+  if (given.other) return { ...plain, result: true };
+  const brief: unknown = briefs[question.answers.indexOf(given.answer)];
+  return typeof brief === "string" ? { ...plain, result: true, brief } : plain;
+}
+
+/**
+ * Intent first (Task 4): a question as the next new line's call is told it (`AskClarifyEarlierSchema` takes the plain question
+ * shape): the outcome question goes without its briefs and its assumed answer; every other question as it is.
+ */
+function askedAsPlain(question: ClarifyQuestion): ClarifyQuestion {
+  return { text: question.text, answers: question.answers, ...(question.sentences === undefined ? {} : { sentences: question.sentences }),
+    ...(question.about_place === undefined ? {} : { about_place: question.about_place }) };
 }
 
 /** Task 76e: a kept step 2 whose questions had not come yet opens with none, and asks for none. */
@@ -764,12 +788,12 @@ function V4AskForm({
     }
   }, []);
 
-  // Owner 2026-10-29 (Free plan shape): a Free ask carries at most FREE_GOAL_CHOICES_MAX choices; paid plans have no cap.
-  // Once Free's cap is reached, only the choices already set can still be changed (Task 76h: V4AskQuestions mutes the rest,
-  // read-f8). What is sent never carries more.
+  // Intent first (plan 2026-12-21, Task 4; spec §5: "On every plan the person may answer every question shown"): Free's cap of 3
+  // choices is gone, so what is sent is the goal itself on every plan (the answers stop at GOAL_ANSWERS_MAX, the wire's room,
+  // V4AskQuestions).
   // Task 76 (read-f3): Free-only things read planIsFree, so an unknown plan is never treated as Free.
   const freePlan = ask.planIsFree === true;
-  const sentGoal = useMemo(() => goalWithinPlan(goal, freePlan ? "free" : "premium"), [goal, freePlan]);
+  const sentGoal = goal;
   const trimmed = question.trim();
   const longEnough = trimmed.length >= QUESTION_MIN;
   // ASK-3: a crisis message may be very short; it must still reach the crisis help (V3 enables Start for it).
@@ -793,9 +817,10 @@ function V4AskForm({
   // the answers given, within the request's bounds.
   const earlier = useMemo((): AskClarifyEarlier | null => {
     if (shown.line === null || shown.line === clarifyLine || shown.earlier.length === 0) return null;
-    const most = WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2;
+    // Intent first (Task 4): room for the outcome question and its answer too, the outcome question in the plain question shape.
+    const most = WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax;
     const answers = purposeLinesOfGoal({ answers: sentGoal.answers, matters: "" })?.answers ?? [];
-    return { questions: shown.earlier.slice(0, most), answers: answers.slice(0, most) };
+    return { questions: shown.earlier.slice(0, most).map(askedAsPlain), answers: answers.slice(0, most) };
   }, [shown, clarifyLine, sentGoal]);
   // Task 76e (read-f23): a restored step 2's questions as shown come back without a call while its line is the one read.
   const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? NO_CLARIFY : undefined;
@@ -839,10 +864,12 @@ function V4AskForm({
         const was = before.find((one) => one.given === given)?.question;
         const sentence = sentenceIn(given, onScreen, held);
         // A typed answer stays under its own question's words: that question's block, or one of its own after the new ones.
-        const now: V4GoalAnswer = given.other ? given : {
+        // Intent first (Task 4): an offered answer takes the marks of the question it now sits under (withOutcomeMarks).
+        const under = after.find((one) => one.text === to);
+        const now: V4GoalAnswer = given.other ? given : withOutcomeMarks(under ?? { text: to, answers: [given.answer] }, {
           question: to, other: false,
-          answer: after.find((one) => one.text === to)?.answers.find((offered) => sameAnswerWords(offered, given.answer, questionLanguage)) ?? given.answer
-        };
+          answer: under?.answers.find((offered) => sameAnswerWords(offered, given.answer, questionLanguage)) ?? given.answer
+        });
         if (given.other && !asked.has(to) && was !== undefined) kept.push(was);
         if (given.question !== to) moves.push({ from: given.question, to });
         if (sentence !== null) nextHeld.set(to, { answer: now.answer, other: now.other, text: sentence });
@@ -1534,7 +1561,8 @@ function V4AskForm({
    */
   function answerQuestion(question: ClarifyQuestion, next: V4GoalAnswer | null, from?: HTMLElement) {
     const others = goal.answers.filter((given) => given.question !== question.text);
-    const answers = next === null ? others : [...others, next];
+    // Intent first (Task 4): an answer to the outcome question carries its marks (withOutcomeMarks).
+    const answers = next === null ? others : [...others, withOutcomeMarks(question, next)];
     const place = (given: V4GoalAnswer): number => questions.findIndex((shown) => shown.text === given.question);
     setGoal({ ...goal, answers: [...answers].sort((a, b) => place(a) - place(b)) });
     // Task 76g: an answer the person changes is theirs now; no sentence is held for its question any more.
@@ -1573,10 +1601,27 @@ function V4AskForm({
    * Task 76: step 2's Start ("PERSON") and its "Just answer it" ("AIS"). Task 76b's rules: (1) crisis words in the box or the
    * person's own path words open the help screen, whatever the bar says (ask-f3), and nothing waits; then only from READY;
    * (2) the consent is ensured again (a no shows the declined line above the bar, ask-f8); (2b) a plan still unknown is read
-   * once more (read-f3); a read naming Free while more is chosen than Free allows leaves nothing waiting: Free's cap or the
-   * narrowed line shows and the press waits until the choices fit (never a silent drop; Thorough simply goes as a quick look);
+   * once more (read-f3); a read naming Free while more paths are chosen than Free allows leaves nothing waiting: the narrowed
+   * line shows and the press waits until the paths fit (never a silent drop; Thorough simply goes as a quick look; intent first,
+   * Task 4: Free answers every question, so its answers never hold the press);
    * (3) the Undo window, with the map (sendPending above takes the hand-over at the send).
    */
+  /**
+   * Start's purpose lines: the person's answers (an answer to the care question marked `cares`, one to the outcome question with
+   * its marks), then the assumptions (Design Document v2, 16b: each one the sentence still shows, while it is on screen). Intent
+   * first (plan 2026-12-21, Task 4): the outcome question's own assumed answer goes first among them whenever that question is
+   * unanswered, whether or not the sentence shows (outcomeAssumedAnswerOf; the sentence's stretch for it is then not sent again),
+   * and the reply's `harm` mark rides lines that have something to carry it.
+   */
+  function startPurposeLines(): PurposeLines | undefined {
+    const reply = clarifyReplyShown !== null && shown.seen?.reply === clarifyReplyShown ? clarifyReplyShown : null;
+    const outcome = outcomeAssumedAnswerOf(reply, goal);
+    const fromSentence = boxStands ? [] : assumedAnswersOf(readSentence);
+    const assumed = outcome === null ? fromSentence : [outcome, ...fromSentence.filter((answer) => answer.question !== outcome.question)];
+    const lines = withAssumedAnswers(purposeLinesOfGoal(goal, caresAsked), assumed);
+    return lines !== undefined && reply?.source === "AI" && reply.harm === true ? { ...lines, harm: true } : lines;
+  }
+
   async function pressStart(chosenBy: "PERSON" | "AIS"): Promise<void> {
     if (busy || startFlight.current || pendingRef.current !== null) return;
     const line = sentLine;
@@ -1601,17 +1646,16 @@ function V4AskForm({
       const known = await planAtPress(press);
       if (known === null) return;
       const free = known.free;
-      // The choices were made while the plan was unknown (no cap shown): over Free's, they wait for the person, never dropped.
-      if (known.readNow && free && (goalChoiceCount(goal) > FREE_GOAL_CHOICES_MAX
-        || (chosenBy === "PERSON" && (plan?.paths.length ?? 0) > PATH_PLAN_LIMITS.freePathsMax))) return;
+      // The paths were chosen while the plan was unknown (no cap shown): over Free's, they wait for the person, never dropped.
+      if (known.readNow && free && chosenBy === "PERSON" && (plan?.paths.length ?? 0) > PATH_PLAN_LIMITS.freePathsMax) return;
       const menu = start.menu;
       beginPending({
         press, chosenBy, mode, carryOn: carryOnOffered && carryOn, line, basis: boxWords,
         // Design Document v2 (16b; owner answer of 17 Nov 2026): while the sentence is on screen, each assumption left unchanged goes
-        // with the answers, marked as assumed; with the person's own words in its place (boxStands), none does. On Free an
-        // assumption counts against the cap on choices as a choice does.
-        purposeLines: withAssumedAnswers(purposeLinesOfGoal(goalWithinPlan(goal, free ? "free" : "premium"), caresAsked),
-          boxStands ? [] : assumedAnswersOf(readSentence), free ? FREE_GOAL_CHOICES_MAX - goalChoiceCount(goalWithinPlan(goal, "free")) : undefined),
+        // with the answers, marked as assumed; with the person's own words in its place (boxStands), none does.
+        // Intent first (plan 2026-12-21, Task 4): the outcome question's own assumed answer always goes while it is unanswered,
+        // first among the assumptions, and the reply's `harm` mark rides the lines (never lines of its own).
+        purposeLines: startPurposeLines(),
         handsOver: startRoom !== null,
         topPaths: chosenBy === "AIS" && start.phase === "READY" && menu !== null ? pathPlanFromMenu(menu.menu, start.width, free) : null,
         share: startPathsShareLine(start.sharePercent, free)
@@ -1861,16 +1905,17 @@ function V4AskForm({
 
   /**
    * Task 76g (read-f1): "Put it back". The answer comes back under its own question's words, as a block of its own after the new
-   * questions, and its sentence goes back in the box as it was (answerSentenceOf). It is one more answer: while Free's cap is
-   * reached it waits (the button is muted). When a question on screen already has those very words, the answer goes there instead
+   * questions, and its sentence goes back in the box as it was (answerSentenceOf). It is one more answer: while the most answers an
+   * ask carries is reached it waits (the button is muted). When a question on screen already has those very words, the answer goes there instead
    * (one answer per question: as offered when it offers them, else as that question's "Other…" words), in place of its answer.
    */
   function putBack(aside: SetAsideAnswer): void {
-    // Review of Task 76g: never past the most answers an ask carries, on any plan (the button is muted then, as for Free's cap).
-    if (goalChoiceCount(goal) >= (freePlan ? FREE_GOAL_CHOICES_MAX : GOAL_ANSWERS_MAX)) return;
+    // Review of Task 76g: never past the most answers an ask carries, on any plan (the button is muted then).
+    if (goalChoiceCount(goal) >= GOAL_ANSWERS_MAX) return;
     const same = questions.find((one) => one.text === aside.question.text);
-    const given: V4GoalAnswer = same === undefined || aside.given.other || same.answers.includes(aside.given.answer) ? aside.given
-      : { ...aside.given, other: true };
+    // Intent first (Task 4): with the marks of the question it goes back under (withOutcomeMarks).
+    const given: V4GoalAnswer = withOutcomeMarks(same ?? aside.question,
+      same === undefined || aside.given.other || same.answers.includes(aside.given.answer) ? aside.given : { ...aside.given, other: true });
     const kept = same === undefined ? [...shown.kept, aside.question] : shown.kept;
     const order = [...shown.questions, ...kept].map((one) => one.text);
     const answers = [...goal.answers.filter((one) => one.question !== given.question), given];
