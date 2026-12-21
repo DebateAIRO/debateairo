@@ -1025,6 +1025,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
     }
     if (overlay === null) return null;
     const reviewed = overlay.changed || overlay.corrections.length > 0;
+    // Migration 0276, failing shut: staff correct the page's first copy, never the result beside it, which they cannot see. So once the
+    // review holds any correction of that copy, the first result is not read and the page shows none from then on; a result rebuilt after
+    // a dig rides in a main-answer copy, which staff see and correct, and keeps its own overlay rules. Where such a rebuilt result does not
+    // read as the contract's, the page then has no result at all, never the uncorrected first one.
+    const firstCorrected = overlay.corrections.some((correction) => correction.piece_kind === "SNAPSHOT");
     let prepared: Awaited<ReturnType<PublicationCipher["open"]>> | undefined;
     try {
       const page = this.publicPage;
@@ -1034,7 +1039,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
           console.error(JSON.stringify({ event: "api.publication.report_outcomes_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
           return [];
         }),
-        this.#sealedFirstResultOf(publicationRef)]);
+        firstCorrected ? Promise.resolve(null) : this.#sealedFirstResultOf(publicationRef)]);
       prepared = await this.cipher.open(publicationRef, runId);
       const opener = prepared;
       const firstResult = this.#openedFirstResult(publicationRef, sealedResult, (envelope) => opener.decrypt(envelope));

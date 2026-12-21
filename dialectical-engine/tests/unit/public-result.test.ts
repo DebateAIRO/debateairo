@@ -289,6 +289,52 @@ describe("the public read merges the first result in, and serves the page withou
     expect((await application.readPublicDebate(PUBLICATION))?.result).toEqual(RESULT);
   });
 
+  describe("a page staff corrected (fix round 2): its first result goes at once; a result rebuilt after a dig keeps its own rules", () => {
+    /** The page as the harness reads it, with `overlay` (each correction's text sealed under the page's key) and `copies` (sealed main-answer copies). */
+    async function corrected(input: Readonly<{ corrections?: readonly Readonly<{ piece_kind: "SNAPSHOT" | "UPDATE" | "REPORT"; piece_key: string; pointer: string; text: string }>[];
+      copies?: readonly unknown[] }>) {
+      let sealer: PublicationCipher | null = null;
+      const seal = async (value: unknown) => sealedWith(sealer!, value)();
+      const application = await readHarness((cipher) => { sealer = cipher; return sealedWith(cipher, RESULT); }, {
+        readOverlay: async () => ({ changed: (input.corrections ?? []).length > 0, corrections: await Promise.all((input.corrections ?? []).map(async (correction) => ({
+          piece_kind: correction.piece_kind, piece_key: correction.piece_key, pointer: correction.pointer, content: await seal({ text: correction.text }) }))) }),
+        readUpdates: async () => Promise.all((input.copies ?? []).map(async (copy, index) => ({ ...updateRow(index + 1, null), content: await seal(copy) as never })))
+      });
+      return application.readPublicDebate(PUBLICATION);
+    }
+    const copy = (result?: unknown) => ({ v: 1, segments: ["Bake it in two doughs, with more flour."], written_at: "2026-12-21T11:00:00.000Z", ...(result === undefined ? {} : { result }) });
+    const UPDATE_ID = "c6000000-0000-4000-8000-000000000001";
+
+    it("(a) no correction: the first result is shown", async () => {
+      expect((await corrected({}))?.result).toEqual(RESULT);
+    });
+
+    it("(b) any correction of the first copy, even one far from the result: the page serves no first result, at once", async () => {
+      const page = await corrected({ corrections: [{ piece_kind: "SNAPSHOT", piece_key: PUBLICATION, pointer: "/question", text: "What should a home panettone weigh?" }] });
+      expect(page?.question).toBe("What should a home panettone weigh?");
+      expect(page).not.toHaveProperty("result");
+    });
+
+    it("(c) a correction only of a main-answer copy or of a report: the first result is still shown", async () => {
+      const page = await corrected({ copies: [copy()], corrections: [
+        { piece_kind: "UPDATE", piece_key: UPDATE_ID, pointer: "/segments/0", text: "Bake it in two doughs." },
+        { piece_kind: "REPORT", piece_key: "1", pointer: "/answer/segments/0", text: "A corrected report line." }] });
+      expect(page?.main_answer_update?.segments).toEqual([{ text: "Bake it in two doughs." }]);
+      expect(page?.result).toEqual(RESULT);
+    });
+
+    it("(d) a dig's rebuilt result with the first copy corrected: the rebuilt one shows, under its own corrections; one they break shows none, never the first", async () => {
+      const SNAPSHOT_FIX = { piece_kind: "SNAPSHOT", piece_key: PUBLICATION, pointer: "/question", text: "What should a home panettone weigh?" } as const;
+      expect((await corrected({ copies: [copy(LATER)], corrections: [SNAPSHOT_FIX] }))?.result).toEqual(LATER);
+      const fixedLine = { piece_kind: "UPDATE", piece_key: UPDATE_ID, pointer: "/result/parts/0/lines/0", text: "Strong flour: 280 g" } as const;
+      const shown = await corrected({ copies: [copy(LATER)], corrections: [SNAPSHOT_FIX, fixedLine] });
+      expect(shown?.result?.parts[0]?.lines[0]).toBe("Strong flour: 280 g");
+      // A correction that the result's shape refuses (a line past its bound): the page has no result, not the first one.
+      const broken = await corrected({ copies: [copy(LATER)], corrections: [SNAPSHOT_FIX, { ...fixedLine, text: "x".repeat(401) }] });
+      expect(broken).not.toHaveProperty("result");
+    });
+  });
+
   it("the row is read beside the page's other copies, not after them: the page's changes wait here until the result was asked for", async () => {
     let asked!: () => void;
     const resultAsked = new Promise<void>((resolve) => { asked = resolve; });
