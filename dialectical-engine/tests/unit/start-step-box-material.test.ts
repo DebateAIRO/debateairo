@@ -6,6 +6,7 @@
 // run under the check's language and try, even once the check's own ten minutes are over, and ask no question check again.
 // The step is the real one over a scripted transport that records every AI call and its material; the question check and the language
 // port are scripted. Prices and data are made up.
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PreStartChargeEntry } from "@debateai/budget";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
@@ -16,7 +17,7 @@ import {
 import { START_CALL_SITES, START_STEP_TIMING, type MapCallOutcome, type MapCallRequest } from "@debateai/map";
 import {
   PREVIEW_REVIEWED_PROVIDER_REFS, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
-  type ProviderDiscoveryTarget
+  type PromptContract, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
@@ -97,7 +98,7 @@ const lateReply = (material: Material): string => JSON.stringify({ repeats: [], 
 /** The real step over a transport that records every AI call with its material, and charges it through the real seam. */
 function harness(options: Readonly<{ callMs?: number; checkMs?: number; outcome?: (line: string) => QuestionCheckOutcome }> = {}) {
   const key = newStartStepKey();
-  const requests: { callSiteKey: string; material: Material }[] = [];
+  const requests: { callSiteKey: string; material: Material; contract: PromptContract }[] = [];
   const entries: PreStartChargeEntry[] = [];
   const checks: string[] = [];
   const charges = createStartCharges({ record: async (entry) => { entries.push(entry); }, priceOf: () => PRICE, clock: () => new Date(),
@@ -106,7 +107,7 @@ function harness(options: Readonly<{ callMs?: number; checkMs?: number; outcome?
     targetOf,
     callerFor: (input) => Object.freeze({
       async call<T>(request: MapCallRequest<T>): Promise<MapCallOutcome<T>> {
-        requests.push({ callSiteKey: request.callSiteKey, material: request.spec.material });
+        requests.push({ callSiteKey: request.callSiteKey, material: request.spec.material, contract: request.spec.contract });
         const kind = preStartKindOfCallSite(request.callSiteKey)!;
         const model = startModelOfSeat(request.seat.aiRef);
         const target = targetOf(model)!;
@@ -205,7 +206,7 @@ describe("the lists written from the box material", () => {
       expect(material).toContain("Who will eat it? Two adults at home.");
       expect(material.split(purposeAnswerSentence(TICKED))).toHaveLength(2);
     }
-    // Nothing of the result's brief or mark reaches the writers yet (Part 3 gives them their own wording).
+    // Nothing of the result's brief reaches the writers' material; its mark gives them their own wording (the describe below).
     expect(JSON.stringify(writers.map((writer) => writer.material))).not.toContain(TICKED.brief!);
   });
 
@@ -433,6 +434,77 @@ describe("the lists check the box material the writers will read", () => {
     // Other planner text: planned again.
     await listsToEnd(h, listsOf(check, { said: { answers: [TICKED, OTHER_ASSUMED] } }));
     expect(h.of(START_CALL_SITES.angles)).toHaveLength(2);
+  });
+});
+
+// Integration of parts 1 and 2 (plan 2026-12-21): the lists of a question whose answers ask for a result (the outcome question's "I want
+// a thing" answer, marked `result`) are asked with the result wording, start.list.result.v1, read from the answers the lists call was given
+// as Start will store them; every other answer set asks today's start.list.v1, packet for packet as before.
+const JUDGED: PurposeAnswer = Object.freeze({ question: "What I want to get is:", answer: "a judgement with its reasons" });
+const packetsOf = (h: Harness) => h.requests.map((request) => ({ callSiteKey: request.callSiteKey, contract: request.contract,
+  material: request.material }));
+/**
+ * The packets of `listsOf(check, { said: { answers: [JUDGED, ASSUMED] } })` (every call's site, contract and material, in order), captured
+ * from the code before the lists were told of the result (merge cf3c26521): sha256 of their JSON.
+ */
+const TODAY_PACKETS_SHA256 = "2a152de904272a3e46bb07f938d3ee086541f38983305e11a870db3c0edf4906";
+
+describe("the lists of a result question are asked with the result wording", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("an outcome answer that asks for a thing: every list writer is asked with start.list.result.v1; the planner as before", async () => {
+    const today = harness();
+    expect((await listsToEnd(today, listsOf(await checkedRef(today), { said: { answers: [JUDGED, ASSUMED] } }))).at(-1))
+      .toEqual({ event: "end", data: { reason: "DONE" } });
+    const h = harness();
+    const events = await listsToEnd(h, listsOf(await checkedRef(h), { said: { answers: [TICKED, ASSUMED] } }));
+    expect(events.at(-1)).toEqual({ event: "end", data: { reason: "DONE" } });
+    const writers = h.of("START:list:");
+    expect(writers).toHaveLength(4);
+    expect(writers.map((writer) => writer.contract.contractId)).toEqual(writers.map(() => "start.list.result.v1"));
+    for (const writer of writers) {
+      expect(writer.contract.instruction.startsWith("The person has said what they want the answer to give them.")).toBe(true);
+    }
+    // The planner has no result wording (part 2 gave it none): its packet is today's. Every writer reads today's material.
+    const was = packetsOf(today);
+    const now = packetsOf(h);
+    expect(now.map((one) => one.callSiteKey)).toEqual(was.map((one) => one.callSiteKey));
+    for (const [at, one] of now.entries()) {
+      expect(one.material, one.callSiteKey).toEqual(was[at]!.material);
+      if (one.callSiteKey.startsWith("START:list:")) expect(one.contract.answerForm, one.callSiteKey).toBe(was[at]!.contract.answerForm);
+      else expect(one.contract, one.callSiteKey).toEqual(was[at]!.contract);
+    }
+    expect(listsIn(events)).toHaveLength(4);
+  });
+
+  it("no answer that asks for a thing: every list writer is asked with start.list.v1, packet for packet as before", async () => {
+    for (const answers of [[JUDGED, ASSUMED], [ASSUMED], []] as const) {
+      const h = harness();
+      await listsToEnd(h, listsOf(await checkedRef(h), { said: { answers: [...answers] } }));
+      expect(h.of("START:list:").map((writer) => writer.contract.contractId)).toEqual(["start.list.v1", "start.list.v1", "start.list.v1", "start.list.v1"]);
+    }
+    const h = harness();
+    await listsToEnd(h, listsOf(await checkedRef(h), { said: { answers: [JUDGED, ASSUMED] } }));
+    expect(createHash("sha256").update(JSON.stringify(packetsOf(h))).digest("hex")).toBe(TODAY_PACKETS_SHA256);
+  });
+
+  it("switching the outcome answer is another reading: lists kept under the other wording are never served", async () => {
+    const h = harness();
+    const check = await checkedRef(h);
+    const judged = await listsToEnd(h, listsOf(check, { said: { answers: [JUDGED, ASSUMED] } }));
+    const calls = h.requests.length;
+    expect(h.of("START:list:").map((writer) => writer.contract.contractId)).toEqual(["start.list.v1", "start.list.v1", "start.list.v1", "start.list.v1"]);
+    const result = await listsToEnd(h, listsOf(check, { said: { answers: [TICKED, ASSUMED] } }));
+    // The four writers again; the planner read the same text, so its kept answer is used (the planner has no result wording).
+    expect(h.requests.slice(calls).map((request) => [request.callSiteKey.startsWith("START:list:"), request.contract.contractId]))
+      .toEqual(Array.from({ length: 4 }, () => [true, "start.list.result.v1"]));
+    expect(listsIn(result).map((one) => payloadOf(one.ref).b)).toEqual(listsIn(result).map(() => startBoxHashOf(BOX, [TICKED, ASSUMED])));
+    expect(startBoxHashOf(BOX, [TICKED, ASSUMED])).not.toBe(startBoxHashOf(BOX, [JUDGED, ASSUMED]));
+    // Back to the judgement: its own reading, kept, served again with nothing asked; and the result's, the same.
+    expect(await listsToEnd(h, listsOf(check, { said: { answers: [JUDGED, ASSUMED] } }), 0)).toEqual(judged);
+    expect(await listsToEnd(h, listsOf(check, { said: { answers: [TICKED, ASSUMED] } }), 0)).toEqual(result);
+    expect(h.requests).toHaveLength(calls + 4);
   });
 });
 

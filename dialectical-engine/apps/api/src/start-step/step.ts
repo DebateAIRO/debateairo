@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  START_STEP_LIMITS, StartCombineResponseSchema, StartMenuSchema, purposeAnswerSentence, questionWithPurposeLines, type PurposeAnswer,
-  type QuestionLanguageOffer, type StartCheckEvent,
+  START_STEP_LIMITS, StartCombineResponseSchema, StartMenuSchema, purposeAnswerSentence, purposeLinesAskForResult, questionWithPurposeLines,
+  type PurposeAnswer, type QuestionLanguageOffer, type StartCheckEvent,
   type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent,
   type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse, type StartStepNoneReason
 } from "@debateai/contract";
@@ -634,9 +634,13 @@ export function createStartStep(deps: Readonly<{
     }
     // Step 8: the lists, streamed. The planner's record is the run's own (result.calls); nothing here records it again. In STREAM a run
     // with no list tells its cut (0) at its return: no cut frame is ever sent before `none NO_LISTS`.
-    // Part 3 gives the list writers the result's own wording here: result: purposeLinesAskForResult({ answers: input.said.answers }).
+    // Intent first (parts 1 and 2 joined): the list writers of a question whose answers ask for a thing (the outcome question's answer
+    // marked `result`) are asked with the result wording, start.list.result.v1; read from every answer posted, ticked and assumed, as the
+    // purpose lines Start stores hold them. No such answer: today's start.list.v1, packet for packet. The planner has no result wording.
+    // The box hash `b` keys the reading and holds each answer's mark, so another outcome answer is another reading.
     const result = await mapRunStartLists({ questionLine, languageName: lock.language.name, languageTag: lock.language.code,
-      readingLevel: input.reading_level, seats, planner, caller, ...withClock, signal: RUNS_ON, cut: "STREAM", planned,
+      readingLevel: input.reading_level, result: purposeLinesAskForResult({ answers: input.said.answers }), seats, planner, caller, ...withClock,
+      signal: RUNS_ON, cut: "STREAM", planned,
       onSeatDone: (answered, of) => { publish(reading, { event: "progress", data: { answered, of } }); },
       onList: (list, late) => {
         const signed = Object.freeze({ list, ref: signStartList(deps.key, { ...binding, list, boxHash }) });
