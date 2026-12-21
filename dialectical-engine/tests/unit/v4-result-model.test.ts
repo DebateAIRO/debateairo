@@ -123,6 +123,29 @@ describe("resultLeadOf in a right-to-left block: the leading number may be a ran
     expect(resultLeadOf("20- דקות", true)).toBeNull();
   });
 
+  it("correction: only a vulgar fraction starts an amount alone; a superscript or circled digit never does", () => {
+    expect(resultLeadOf("⅓ כוס", true)).toEqual({ amount: "⅓", rest: " כוס" });
+    expect(resultLeadOf("¾ כוס", true)).toEqual({ amount: "¾", rest: " כוס" });
+    expect(resultLeadOf("¹ ראו למטה", true)).toBeNull();
+    expect(resultLeadOf("② ראו למטה", true)).toBeNull();
+    expect(resultRowOf("Note: ¹ see below")).toBeNull();
+    expect(resultRowOf("Note: ② see below")).toBeNull();
+    expect(resultRowOf("Milk: ½ cup")).toEqual({ name: "Milk", amount: "½ cup" });
+    expect(resultRowOf("חלב: ⅓ כוס")).toEqual({ name: "חלב", amount: "⅓ כוס" });
+    // After digits any number sign is still the number's ("1½").
+    expect(resultLeadOf("1½ כוס", true)).toEqual({ amount: "1½", rest: " כוס" });
+  });
+
+  it("correction: the Arabic decimal and thousands separators join digit groups, the Arabic percent is attached; a trailing separator is not taken", () => {
+    expect(resultLeadOf("١٫٥ كيلو", true)).toEqual({ amount: "١٫٥", rest: " كيلو" });
+    expect(resultLeadOf("١٬٥٠٠ غرام", true)).toEqual({ amount: "١٬٥٠٠", rest: " غرام" });
+    expect(resultLeadOf("١٥٪ دهن", true)).toEqual({ amount: "١٥٪", rest: " دهن" });
+    // The run ends on a digit, a fraction, a percent or a degree: "2, 3" keeps only "2", the comma stays with the words.
+    expect(resultLeadOf("2, 3 כוסות", true)).toEqual({ amount: "2", rest: ", 3 כוסות" });
+    expect(resultLeadOf("٢، ٣ أكواب", true)).toEqual({ amount: "٢", rest: "، ٣ أكواب" });
+    expect(resultLeadOf("20. דקות", true)).toBeNull();
+  });
+
   it("any other block keeps the narrower rule, so its markup is as it was", () => {
     expect(resultLeadOf("20-25 דקות")).toBeNull();
     expect(resultLeadOf("½ כוס")).toBeNull();

@@ -13,8 +13,9 @@ import { I } from "@/components/ui/kit";
  *
  * Every label is the site's (no AI mark); every heading, line and list item is AI text, marked with the debate's language. Its direction
  * comes from that language, not from the line's first letter: a Hebrew line that starts with "500 g" still reads right to left. An
- * amount's leading number is always one left-to-right piece; in a right-to-left block (only there) the rest of the amount (a Hebrew
- * unit, words) reads in the block's direction, and the number may be a range, a time or a fraction (final review C-I2). Code, never the AI's dots, makes the amount column. On a phone away from the root the block
+ * amount's leading number is always one left-to-right piece; in any block not known to be left to right (right to left, or "auto")
+ * the rest of the amount (a Hebrew unit, words) reads in the block's direction, and the number may be a range, a time or a fraction
+ * (final review C-I2). Code, never the AI's dots, makes the amount column. On a phone away from the root the block
  * folds to its heading, a button that opens it in place. Nothing here fetches or stores anything; classes are in 12-map.css.
  */
 
@@ -64,21 +65,23 @@ function Line(props: Readonly<{ line: V4ResultLine; marks: Marks; noteId: string
   const { line } = props;
   const mark = line.unargued ? <span className="m4ResultMark" aria-hidden="true">*</span> : null;
   const tie = line.unargued ? { "aria-describedby": props.noteId } : {};
-  const rtl = props.marks.dir === "rtl";
+  // Final review C-I2: only a block known to be left to right keeps today's markup. A right-to-left block, and one of unknown language
+  // (dir "auto", which a Hebrew or Arabic line turns right to left), take the wide number rule and the split amount.
+  const wide = props.marks.dir !== "ltr";
   if (line.row === null) {
-    // A leading amount is one left-to-right piece ("500 g" in a Hebrew line); the rest of the line is drawn as it is. Right to left the
-    // number may also be a range, a time or a fraction ("20–25 דקות"; final review C-I2); any other block keeps the model's lead.
-    const plainLead = rtl ? resultLeadOf(line.text, true) : line.lead;
+    // A leading amount is one left-to-right piece ("500 g" in a Hebrew line); the rest of the line is drawn as it is. Outside a
+    // left-to-right block the number may also be a range, a time or a fraction ("20–25 דקות"); a left-to-right one keeps the model's lead.
+    const plainLead = wide ? resultLeadOf(line.text, true) : line.lead;
     return (
       <li className="m4ResultLine m4ResultWrap" {...props.marks} {...tie}>
         {plainLead === null ? line.text : <><bdi dir="ltr">{plainLead.amount}</bdi>{plainLead.rest}</>}{mark}
       </li>
     );
   }
-  // Final review C-I2: in a right-to-left block only the amount's leading number (with a Latin unit, when it has one) is a left-to-right
-  // piece; a unit in the block's own script ("350 גרם") or words after the number follow the block's direction. A block whose
-  // direction is not known to be right to left (left to right, or "auto" for an unknown language) keeps the amount one piece.
-  const lead = rtl ? resultLeadOf(line.row.amount, true) : null;
+  // Outside a left-to-right block only the amount's leading number (with a Latin unit, when it has one) is a left-to-right piece; a
+  // unit in the block's own script ("350 גרם") or words after the number follow the block's direction, so "350 גרם" never reads
+  // "גרם 350" in an "auto" block either. A left-to-right block keeps the amount one piece, as before.
+  const lead = wide ? resultLeadOf(line.row.amount, true) : null;
   return (
     <li className="m4ResultLine m4ResultRow m4ResultWrap" {...props.marks} {...tie}>
       <span className="m4ResultName m4ResultWrap">{line.row.name}</span>

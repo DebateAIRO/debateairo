@@ -178,18 +178,34 @@ describe("the result block: direction and wrapping", () => {
     }
   });
 
-  it("C-I2 (completion): a block of unknown language (dir auto) keeps every amount one left-to-right piece, and its plain lines as before", () => {
+  // Final review C-I2, correction (the coordinator's point 3 reversed): a block of unknown language reads right to left when its words
+  // are Hebrew or Arabic, so it takes the split and the wide number rule as a right-to-left block does; only "ltr" keeps one piece.
+  it("C-I2 (correction): a block of unknown language (dir auto) splits each amount, isolating only its number, as a right-to-left block does", () => {
     const host = draw(v4ResultOf(DebateResultSchema.parse({
-      parts: [{ heading: null, lines: ["מים: 350 גרם", "Eggs ..... 2 large, beaten", "20-25 דקות בתנור", "500 g קמח"] }], still_argued: [], not_argued: [],
-      testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false
+      parts: [{ heading: null, lines: ["מים: 350 גרם", "Eggs ..... 2 large, beaten", "20-25 דקות בתנור", "500 g קמח", "חמאה: 180 g"] }], still_argued: [],
+      not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false
     }), undefined)!);
-    const [water, eggs, bake, flour] = lineEls(host);
+    const [water, eggs, bake, flour, butter] = lineEls(host);
     expect(water!.getAttribute("dir")).toBe("auto");
-    expect(water!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">350 גרם</bdi>');
-    expect(eggs!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">2 large, beaten</bdi>');
-    // The narrower rule there: a range is no lead, "500 g" is, as before.
-    expect(bake!.querySelector("bdi")).toBeNull();
+    // A Hebrew row: only "350" is left to right, so "350 גרם" never reads "גרם 350".
+    expect(water!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<span class="m4ResultAmount m4ResultWrap"><bdi dir="ltr">350</bdi> גרם</span>');
+    // An English row gets the same split markup (it reads the same left to right).
+    expect(eggs!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<span class="m4ResultAmount m4ResultWrap"><bdi dir="ltr">2</bdi> large, beaten</span>');
+    // The wide rule for plain lines: the range is the number piece; "500 g" is one piece as before.
+    expect([...bake!.querySelectorAll("bdi")].map((piece) => [piece.textContent, piece.getAttribute("dir")])).toEqual([["20-25", "ltr"]]);
     expect(flour!.querySelector("bdi[dir=ltr]")!.textContent).toBe("500 g");
+    // An amount that is all number and Latin unit stays one piece.
+    expect(butter!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<bdi class="m4ResultAmount m4ResultWrap" dir="ltr">180 g</bdi>');
+  });
+
+  it("C-I2 (correction): in Arabic a decimal or percent with Arabic separators keeps only its number left to right", () => {
+    const host = draw(v4ResultOf(DebateResultSchema.parse({
+      parts: [{ heading: null, lines: ["دقيق: ١٫٥ كيلو", "زبدة: ١٥٪ دهن"] }], still_argued: [], not_argued: [], testing_changed: null,
+      unargued_amount_lines: [], builds_on: null, harm: false
+    }), "ar")!);
+    const [flour, butter] = lineEls(host);
+    expect(flour!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<span class="m4ResultAmount m4ResultWrap"><bdi dir="ltr">١٫٥</bdi> كيلو</span>');
+    expect(butter!.querySelector(".m4ResultAmount")!.outerHTML).toBe('<span class="m4ResultAmount m4ResultWrap"><bdi dir="ltr">١٥٪</bdi> دهن</span>');
   });
 
   it("C-I2 (completion): an English block keeps today's markup for these amounts; '½ cup' after a colon is now a row (C-M1)", () => {
