@@ -606,12 +606,17 @@ export const RESULT_REBUILD_TOO_LARGE = "RESULT_REBUILD_TOO_LARGE" as const;
  * line and the person's answers (place, time, purpose, the brief), what each path settles, every first-level path's line and summary as
  * the story and its newest text give them, the roots' own statements, the person's own words, its points and their quoted extracts, then each dig's picks, its
  * rewrite's texts, what it changed, what it settled, its own paths' statements, their points and quotes. Not the pages a person added
- * (no page is given to the rebuild), and not the earlier result (an amount it wrote is no source of itself).
+ * (no page is given to the rebuild), and not an amount the earlier result wrote that nobody argued (no source of itself).
+ * Final review B-M1: the root's page extracts the first build was given are not in the update's material, so each line of the earlier
+ * result the amounts check found argued (every line its `unargued_amount_lines` does not list) is a source: an amount the first build
+ * took from a page stays argued when the rebuild writes it again, and an amount nobody argued stays listed.
  */
-function rebuildAmountSourcesOf(input: DossierInput, basis: ResultBasis): readonly string[] {
+function rebuildAmountSourcesOf(input: DossierInput, basis: ResultBasis, earlier: DebateResult): readonly string[] {
   const question = input.question;
   const said = (text: string | null | undefined): string[] => (text === null || text === undefined ? [] : [text]);
+  const unargued = new Set(earlier.unargued_amount_lines);
   return Object.freeze([
+    ...earlier.parts.flatMap((part) => part.lines.filter((line) => !unargued.has(line))),
     question.line, ...said(question.place), ...said(question.time), ...said(question.purpose), basis.brief,
     ...basis.settled.map((entry) => entry.settled), ...basis.roots,
     ...input.first.paths.flatMap((path) => [path.storyLine, ...said(path.current?.line), ...said(path.current?.summary), ...(path.ownWords ?? []),
@@ -675,7 +680,7 @@ export async function rebuildResult(input: Readonly<{
     }
     const question = input.input.question;
     const material: ResultMaterial = Object.freeze({
-      ...materialOf(input.dossier, fields, input.dossier.sources, new Map(), extra, false, 0, rebuildAmountSourcesOf(input.input, input.basis),
+      ...materialOf(input.dossier, fields, input.dossier.sources, new Map(), extra, false, 0, rebuildAmountSourcesOf(input.input, input.basis, input.earlier),
         replyLanguageCheckFor(question.line, question.language, RESULT_PROSE)),
       afterDig: Object.freeze({ buildsOn: input.earlier.builds_on })
     });

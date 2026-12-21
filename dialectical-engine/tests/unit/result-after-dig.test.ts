@@ -299,6 +299,18 @@ describe("Task 8: a dig on a root with a result builds the result again", () => 
     // Without that root, the same line is listed (the test above).
   });
 
+  // Final review B-M1: an amount the first build took from a page (the root's pack extracts, which the update's material does not hold)
+  // stays argued when the rebuild writes it again; an amount the earlier result already listed as unargued stays listed.
+  it("an amount the earlier result had argued (from a page the update does not hold) is not listed again after the rebuild", async () => {
+    const argued = resultTree({ result: earlierResult({ parts: [{ heading: null, lines: ["Build the second pier for the 8:00 rush hour."] }] }) });
+    await advanceTree(argued.settings, MORE_DIG);
+    expect(argued.sealed[0]!.content.result!.unargued_amount_lines).toEqual([]);
+    const listed = resultTree({ result: earlierResult({ parts: [{ heading: null, lines: ["Build the second pier for the 8:00 rush hour."] }],
+      unargued_amount_lines: ["Build the second pier for the 8:00 rush hour."] }) });
+    await advanceTree(listed.settings, MORE_DIG);
+    expect(listed.sealed[0]!.content.result!.unargued_amount_lines).toEqual(["Build the second pier for the 8:00 rush hour."]);
+  });
+
   // Task 8 review, fix 6.
   it("the check names the result but the rebuild failed: no repair call, the version has no result, the update is READY", async () => {
     let checks = 0;
