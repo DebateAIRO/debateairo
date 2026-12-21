@@ -10,6 +10,8 @@
 // hand, alone. Every question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
+import type { PurposeLines } from "@debateai/contract";
+import { DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION } from "@debateai/register";
 import { PostgresDigModelRepository, createPool, migrate, type Pool } from "@debateai/db";
 import { failedRunContinueStoreOf, readFailedRunMark, type FailedRunContinuePort } from "../../apps/api/src/run-continue.js";
 import { runFailureKind } from "../../apps/ui/lib/v3/runFailure.js";
@@ -61,8 +63,8 @@ const receiptOf = async (runId: string): Promise<unknown> => (await database.poo
   "SELECT envelope_basis AS basis FROM core.run WHERE run_id=$1", [runId])).rows[0]!.basis;
 
 /** Admits a path debate, rewrites its receipt, and has the runner claim it once: the code it ended with, its row and its calls. */
-async function claimedOnce(label: string, receipt: string | null) {
-  const options: PathsDebateOptions = { label, owner: owner! };
+async function claimedOnce(label: string, receipt: string | null, more: Partial<PathsDebateOptions> = {}) {
+  const options: PathsDebateOptions = { label, owner: owner!, ...more };
   const { debate } = await admittedPathsRun(harness, database.pool, options);
   if (receipt !== null) await rewriteReceipt(debate.runId, receipt);
   const { gates, composed } = await composedPathsRunner(harness, debate, options);
@@ -76,6 +78,50 @@ async function claimedOnce(label: string, receipt: string | null) {
     "SELECT code, outcome FROM core.run_failure WHERE run_id=$1 ORDER BY failure_no", [debate.runId])).rows;
   return { debate, code, item, waivers, failures, requests: gates.requests.length, calls: (await harness.modelCalls(debate.runId)).length };
 }
+
+/*
+ * Integration step 3 (the one-company work joined with intent first): a debate whose person asked for a thing (its receipt has the
+ * result's formula and members, its purpose lines an answer with `result` and a brief) admitted on one company is set aside the same
+ * way, before any call: no RESULT: call is made, no result row is written. Its receipt, as admission would write it for one company (no
+ * grader and no tester: a result's testers are AIs of other companies), parses under both features' rules; one with a tester is refused
+ * by the parse and still set aside, the member being read first.
+ */
+describe("a one-company debate that asked for a thing: set aside before any call, no result built", () => {
+  const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+    result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+  const resultCalls = async (runId: string) => (await database.pool.query<{ call_site_key: string }>(
+    "SELECT call_site_key FROM ledger.ledger_entry WHERE run_id=$1 AND call_site_key LIKE 'RESULT:%'", [runId])).rows;
+  const resultRows = async (runId: string) => (await database.pool.query<{ run_id: string }>(
+    "SELECT run_id FROM core.path_result WHERE run_id=$1", [runId])).rows;
+
+  it("its receipt (no grader, no tester, the result's formula and members) parses; the run is set aside; nothing is built or bought", async () => {
+    const claimed = await claimedOnce("one-company-result", WITH_MEMBER(NO_GRADER), { resultTesters: 0, purposeLines: RESULT_LINES });
+    const stored = await receiptOf(claimed.debate.runId) as Readonly<Record<string, unknown>> & { shape: Record<string, unknown> };
+    expect(stored.formula_version).toBe(DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION);
+    const parsed = parseCostEnvelopeBasis(stored);
+    expect(parsed.wire[ONE_COMPANY_RECEIPT_MEMBER]).toBe(true);
+    expect([parsed.shapeV2?.graders, parsed.shapeV2?.resultTesters, stored.shape.result_sites]).toEqual([0, 0, 2]);
+    expect(claimed.code).toBe("SETTINGS_VERSION_UNSUPPORTED");
+    expect(claimed.item).toEqual({ state: "FAILED", terminal_reason: "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED", claimed_by: null });
+    expect(claimed.waivers).toEqual([{ reason: "SETTINGS_VERSION_UNSUPPORTED" }]);
+    expect(claimed.failures).toEqual([{ code: "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED", outcome: "FAILED" }]);
+    // No gate request (so no RESULT:BUILD, no tester), no model call, no RESULT: entry, no result row.
+    expect([claimed.requests, claimed.calls]).toEqual([0, 0]);
+    expect(await resultCalls(claimed.debate.runId)).toEqual([]);
+    expect(await resultRows(claimed.debate.runId)).toEqual([]);
+  }, 900_000);
+
+  it("one company with a tester: refused by the parse (testers are AIs of other companies), still set aside before any call", async () => {
+    const claimed = await claimedOnce("one-company-result-tester", WITH_MEMBER(NO_GRADER), { resultTesters: 2, purposeLines: RESULT_LINES });
+    const stored = await receiptOf(claimed.debate.runId);
+    expect(() => parseCostEnvelopeBasis(stored)).toThrow("a one-company debate's result has no tester");
+    expect(claimed.code).toBe("SETTINGS_VERSION_UNSUPPORTED");
+    expect(claimed.item.terminal_reason).toBe("RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED");
+    expect([claimed.requests, claimed.calls]).toEqual([0, 0]);
+    expect(await resultCalls(claimed.debate.runId)).toEqual([]);
+    expect(await resultRows(claimed.debate.runId)).toEqual([]);
+  }, 900_000);
+});
 
 describe("the claim: a receipt that says one company is set aside before any call", () => {
   it("FAILED RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED, the SETTINGS_VERSION_UNSUPPORTED waiver and its failure row; no AI is asked", async () => {
