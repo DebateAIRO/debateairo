@@ -21,7 +21,8 @@ import { runFailureRetriesOnce, runnerTerminalFailureReason } from "@debateai/ru
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
   continueFailedRun, continueRoomOf, failedRunContinuable, failedRunContinueStoreOf, failedRunKeepsFailing, readFailedRunMark, RUN_SETUP_CODES,
-  RUN_SETUP_FAULTS, runSetupKindOf, stopIsOurs, stopIsSetAside, stopToldToSupport, type FailedRunContinuePort, type FailedRunContinueReads,
+  RUN_SETUP_FAULTS, runSetupKindOf, setAsideMoves, setAsideNeverContinued, stopIsOurs, stopIsSetAside, stopToldToSupport, type FailedRunContinuePort,
+  type FailedRunContinueReads,
   type RunContinueFacts, type RunReopenOutcome
 } from "../../apps/api/src/run-continue.js";
 import { PATHS_RUN_CODES } from "../../apps/runner/src/paths-run.js";
@@ -233,6 +234,60 @@ describe("Task 57j: a debate an update set aside continues where it stopped, onl
     const { store } = storeOver({ ...STOPPED, terminal_reason: "RUN_SET_ASIDE:BACKSTOP", waived: true });
     await expect(continueFailedRun(input, { store, handover: moving, room: { continueHasRoom: async () => false } })).resolves.toEqual({ kind: "NO_ROOM" });
     expect(store.reopen).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A path debate admitted with several companies that had only one company's AIs left when the runner first picked it up is set aside
+ * (RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP) with its whole quota given back, and the person asks again. Unlike every other set-aside it is
+ * never continued: not on its own release, and not where Continue would move it to a newer one.
+ */
+describe("one company left at the first pickup: a set-aside that is never continued, on any release", () => {
+  const AT_PICKUP = ["RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP"] as const;
+  const input = { ownerRef: OWNER.authenticated.ownerRef, runId: RUN, now: new Date("2026-12-21T08:00:00.000Z") };
+  const moving = { destinationOf: async () => Object.freeze({ releaseKey: "r24-bbbbbbbbbbbb", registerVersion: 8 }),
+    resumeInRelease: async () => "RECORDED" as const };
+
+  it("reads as a set-aside, never ours, never moved; every other set-aside still moves", () => {
+    for (const reason of AT_PICKUP) {
+      expect(stopIsSetAside(reason), reason).toBe(true);
+      expect(stopIsOurs(reason), reason).toBe(false);
+      expect(setAsideNeverContinued(reason), reason).toBe(true);
+      expect(setAsideMoves(reason, true), reason).toBe(false);
+      const facts = { ...STOPPED, terminal_reason: reason, waived: true };
+      expect(failedRunContinuable(facts), reason).toBe(false);
+      expect(failedRunContinuable(facts, true), reason).toBe(false);
+      expect(failedRunKeepsFailing({ ...facts, failed_continues: 2 }, true), reason).toBe(false);
+    }
+    for (const reason of ["RUN_SET_ASIDE:OWNER_STOPPED", "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED", "RUN_SET_ASIDE:BACKSTOP"]) {
+      expect(setAsideNeverContinued(reason), reason).toBe(false);
+      expect(setAsideMoves(reason, true), reason).toBe(true);
+      expect(setAsideMoves(reason, false), reason).toBe(false);
+    }
+    for (const reason of [STOPPED.terminal_reason, null, "", "ONE_COMPANY_AT_PICKUP"]) expect(setAsideNeverContinued(reason), String(reason)).toBe(false);
+  });
+
+  it("the press: NOT_CONTINUABLE where the hand-over would move it to a newer release, on its own release and with no hand-over", async () => {
+    for (const reason of AT_PICKUP) {
+      for (const handover of [moving, { ...moving, destinationOf: async () => null }, undefined]) {
+        const { store } = storeOver({ ...STOPPED, terminal_reason: reason, waived: true });
+        const wake = vi.fn(async () => undefined);
+        await expect(continueFailedRun(input, { store, wake: { wake }, ...(handover === undefined ? {} : { handover }) }), reason)
+          .resolves.toEqual({ kind: "NOT_CONTINUABLE" });
+        expect(store.reopen, reason).not.toHaveBeenCalled();
+        expect(wake, reason).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("the read's mark: the plain failed page, never CONTINUABLE nor KEEPS_FAILING, wherever it would move", async () => {
+    for (const reason of AT_PICKUP) {
+      for (const failed of [0, 2]) {
+        const { store } = storeOver({ ...STOPPED, terminal_reason: reason, waived: true, failed_continues: failed });
+        expect(await readFailedRunMark(input, { store, handover: moving }), reason).toBeNull();
+        expect(await readFailedRunMark(input, { store }), reason).toBeNull();
+      }
+    }
   });
 });
 

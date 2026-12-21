@@ -431,10 +431,15 @@ export function runSetAsideReason(reason: SetAsideReason): string {
  * which this release no longer runs; like a settings version this release cannot run, it is set aside with that waiver.
  * ONE_COMPANY_NOT_SUPPORTED: a debate admitted on the AIs of one company, which this release cannot run; set aside the same
  * way, with the same waiver, so it uses none of the person's quota.
+ * ONE_COMPANY_AT_PICKUP: a path debate admitted with several companies that had only one company's AIs left when the runner first
+ * picked it up, so it was stopped before any AI was asked. None of the closed list of waiver reasons says that; OWNER_STOPPED, a stop
+ * the site made on purpose by the owner's rule, is the least untrue: it names no update, no release and no settings version. The
+ * waiver gives the person's whole quota for it back, the charges before Start included.
  */
 export const RUN_SET_ASIDE_CAUSES = Object.freeze({
   ENGINE_ONE_RETIRED: "SETTINGS_VERSION_UNSUPPORTED",
-  ONE_COMPANY_NOT_SUPPORTED: "SETTINGS_VERSION_UNSUPPORTED"
+  ONE_COMPANY_NOT_SUPPORTED: "SETTINGS_VERSION_UNSUPPORTED",
+  ONE_COMPANY_AT_PICKUP: "OWNER_STOPPED"
 } as const satisfies Readonly<Record<string, SetAsideReason>>);
 export type RunSetAsideCause = keyof typeof RUN_SET_ASIDE_CAUSES;
 
