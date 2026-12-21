@@ -137,9 +137,8 @@ export function createRunnerMapCaller(deps: MapStageDeps): RunnerMapCaller {
     const aiRef = memberRefOfSeat(request.seat.aiRef);
     const member = deps.memberOf(aiRef);
     if (member === null || deps.sitsOut(aiRef)) return { kind: "BUSY", code: MAKER_SAT_OUT };
-    // Engine 2: the seal that covers the call's contract. The runner always hands it over (its claim refuses a run without
-    // the engine settings first, ENGINE_RUNNER_UNCONFIGURED); a caller built without it would otherwise record the wrong
-    // seal, so it stops here.
+    // Engine 2: the seal that covers the call's contract. The runner always hands it over (its settings require the
+    // engine seal); a caller built without it would otherwise record the wrong seal, so it stops here.
     const contractHash = request.spec.engine === true ? deps.engineContractHash : deps.mapContractHash;
     if (contractHash === undefined) throw new TypedDomainError("ENGINE_RUNNER_UNCONFIGURED", "An engine-2 map call needs the engine seal");
     try {

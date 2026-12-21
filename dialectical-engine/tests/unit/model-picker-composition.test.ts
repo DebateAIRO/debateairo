@@ -104,9 +104,11 @@ describe("A20 · the picker is composed where runs are created", () => {
       + "        synthesizer: policy.synthesisRolePolicy.synthesizerBound.tokenCeiling,\n"
       + "        evaluator: policy.synthesisRolePolicy.evaluatorBound.tokenCeiling\n      }\n    }),"
     );
-    // Pre-flight ruling F17: admission's backup provision reaches the acceptance ceiling too.
+    // Pre-flight ruling F17: admission's backup provision reaches the acceptance ceiling too, beside the length and engine
+    // members every receipt carries.
     expect(source).toContain(
-      "computeAcceptanceStructuralCeiling(policy, basis.panelSize, Number(basis.depthParams.depth), basis.backupSequencesProvisioned)"
+      "computeAcceptanceStructuralCeiling(policy, basis.panelSize, Number(basis.depthParams.depth), basis.backupSequencesProvisioned,\n"
+      + "        { length: basis.length, engine: basis.engine })"
     );
   });
 

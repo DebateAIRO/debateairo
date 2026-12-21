@@ -14,6 +14,7 @@ import { acceptanceServiceRequestHeaders, createAcceptanceRuntime } from "./main
 import { apiTestPools, endProvisionedRlsLogins, runnerTestPool } from "../tests/support/rls-logins.js";
 import { ACCEPTANCE_REGISTER_VERSION, seedAcceptanceRegister } from "./seed-register.js";
 import { withRequestDerivedBearings, type ReviewBearingPolicy } from "../tests/support/reviewBearings.js";
+import { NEW_GRADING_RUNNER } from "../tests/support/newGradingSettings.js";
 import { evaluatorSatisfied, isEvaluatorPacket } from "./test-fixtures/evaluator-double.js";
 import {
   ACCEPTANCE_PLAN_TIER,
@@ -300,6 +301,7 @@ describe("ACC-01 dry-run ceremony", () => {
       judgeBound: bound,
       providerRef: "acceptance:codex-cli",
       maker: "OpenAI",
+      engine: NEW_GRADING_RUNNER,
       // T9 x board F33 — the class closure. `synthesisRolePolicy` is REQUIRED on
       // WalkingSkeletonSettings, so a deployment or fixture can no longer omit the
       // family the runner refuses over: omission is a compile error, not a claim-time

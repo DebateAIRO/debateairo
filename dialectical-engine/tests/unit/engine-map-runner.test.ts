@@ -301,12 +301,14 @@ describe("the run body's engine-2 wiring (pinned in the source; A0-3: the run bo
       + "        answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer });");
   });
 
-  it("rootLegOf's engine branch frames the fixed words with the ONE engine bound; the story passes both failed lists (A9-1)", () => {
+  it("rootLegOf frames the map's words with the ONE engine bound, never the older leg; the story passes both failed lists (A9-1)", () => {
     const leg = between("const rootLegOf = (rootIndex: number): JudgeLeg => {", "const openFirstPosition = ");
-    expect(leg).toContain("if (engineMap) {");
+    // A position with the map's words on a debate whose map did not run is a code defect, refused before any framing.
+    expect(leg).toContain("if (!engineMap) {\n        throw new TypedDomainError(\"ENGINE_FACTS_INVALID\",");
+    expect(leg.indexOf("if (!engineMap) {")).toBeLessThan(leg.indexOf("shapeEngineRootMaterial("));
     expect(leg).toContain("}, rootEngineMaterialChars!);");
     expect(leg).toContain("engine: { pointsRaised: material.pointsRaised, assumptions: material.assumptions } };");
-    expect(leg).toContain("shapeRootMaterial({ assignedAnswer: position.statement, mapPoints: position.mapPoints }, rootMaterialChars)");
+    expect(leg).not.toContain("shapeRootMaterial(");
     expect(RUNNER).toContain("engineMap ? { checkFailed: mapCheckFailedStatements(debateShapeMap?.answerCheck),\n"
       + "                  checkFailedMergedAnswerIds: mapCheckFailedMergedAnswerIds(debateShapeMap?.answerCheck) } : undefined),");
   });

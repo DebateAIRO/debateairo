@@ -924,7 +924,8 @@ export async function runPracticeDebate(input: Readonly<{
       throw new PracticeRefusal("PRACTICE_LENGTH_POLICY_NOT_PUBLISHED", "the code's next version was composed without --length-policy");
     }
     // Engine row (R1d): read RAW, as the runner reads it (INTERFACE §1.3). A flag whose row is not in the version the
-    // debate runs on would be silently ignored: refused before any AI is asked.
+    // debate runs on would be refused later by the settings loader (ENGINE_ROW_REQUIRED): refused here first, by the
+    // flag's own code, before any AI is asked.
     const engineRow = await readEngineVersionPolicy(pool, settings.runner.REGISTER_VERSION);
     if (enginePolicy !== null && engineRow === null) {
       throw new PracticeRefusal("PRACTICE_ENGINE_POLICY_NOT_PUBLISHED", "the code's next version was composed without --engine-policy");

@@ -22,6 +22,7 @@ import {
   readAcceptanceRuntimePolicy
 } from "./runtime-policy.js";
 import { loadAcceptanceCeremonyEnvironment } from "./main.js";
+import { newGradingReceipt } from "../tests/support/newGradingSettings.js";
 
 describe("ACC-01 acceptance runtime policy", () => {
   it("accepts the ruled DR-182 discovery freshness and one-attempt policy", async () => {
@@ -107,9 +108,15 @@ describe("ACC-01 acceptance runtime policy", () => {
     expect(mainSource).not.toMatch(/\.slice\(0,\s*2\)/);
     // Model scorecard A20.4 (pre-flight ruling F17): the claim window covers a backup at every seat call, and
     // admission threads its backup provision into the run's ceiling.
-    expect(mainSource).toContain("computeAcceptanceStructuralCeiling(policy, policy.providers.length, 5, 1)");
+    // The new grading: the claim window also covers the engine's added calls for every configured maker, and every
+    // receipt carries the length and engine members admission resolved.
+    expect(mainSource).toContain("computeAcceptanceStructuralCeiling(policy, policy.providers.length, 5, 1, {\n"
+      + "    length: resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: \"free\", answerLength: \"standard\" }),\n"
+      + "    engine: engineSettingsOf(ACCEPTANCE_ENGINE_ROW, { makers: policy.providers.length, mapOpening: false })\n"
+      + "  }).max_model_attempts;");
     expect(mainSource).toContain(
-      "computeAcceptanceStructuralCeiling(policy, basis.panelSize, Number(basis.depthParams.depth), basis.backupSequencesProvisioned)"
+      "computeAcceptanceStructuralCeiling(policy, basis.panelSize, Number(basis.depthParams.depth), basis.backupSequencesProvisioned,\n"
+      + "        { length: basis.length, engine: basis.engine })"
     );
     expect(mainSource).not.toContain("computeStructuralCeilingBasis");
     expect(mainSource).not.toContain("deploymentMakerCapability: true");
@@ -154,6 +161,12 @@ describe("ACC-01 acceptance runtime policy", () => {
       formula_version: "DR-184-v5"
     });
     expect(computeAcceptanceStructuralCeiling(ceilingPolicy, 2, 1, 0)).toEqual(computeAcceptanceStructuralCeiling(ceilingPolicy, 2, 1));
+    // The members reach the receipt as the API's own resolver puts them there; the engine's added calls raise the attempts.
+    const members = newGradingReceipt({ makers: 2 });
+    const graded = computeAcceptanceStructuralCeiling(ceilingPolicy, 2, 1, 0, members);
+    expect(graded).toHaveProperty("engine");
+    expect(graded).toHaveProperty("length");
+    expect(graded.max_model_attempts).toBeGreaterThan(106);
     for (const proofSource of [panelProofSource, reviewProofSource]) {
       expect(proofSource).toContain("structuralCeilingMaxModelAttempts");
       expect(proofSource).toContain("providerProbeEvidenceCount");
