@@ -352,3 +352,34 @@ describe("the backup writers on a resumed copy (an earlier copy spent the first 
     expect(asked).toEqual([]);
   });
 });
+
+/**
+ * A debate run on the AIs of one company: every candidate is that company's. A backup writer may then be any of them but the writer and
+ * the checker themselves (`sameCompany`); the backup checker keeps its rule (another company), so it has none.
+ */
+describe("one company: the backup writer is another model of it, never a backup checker", () => {
+  const member = (providerRef: string): StoryBackupCandidate => Object.freeze({ provider: {} as never, providerRef, maker: "Company A" });
+  const [WRITER, CHECKER, OTHER, FOURTH] = [member("ref-a-1"), member("ref-a-2"), member("ref-a-3"), member("ref-a-4")];
+
+  it("the pick: the first that is neither the writer nor the checker; without the flag, none (today's rule)", () => {
+    const pick = (sameCompany: boolean) => pickBackupStoryteller({ candidates: [WRITER, CHECKER, OTHER, FOURTH], firstRef: WRITER.providerRef,
+      checkerRef: CHECKER.providerRef, ...(sameCompany ? { sameCompany: true } : {}) })?.providerRef ?? null;
+    expect(pick(true)).toBe(OTHER.providerRef);
+    expect(pick(false)).toBeNull();
+    // One model in every seat: nothing left to ask.
+    expect(pickBackupStoryteller({ candidates: [WRITER], firstRef: WRITER.providerRef, checkerRef: WRITER.providerRef, sameCompany: true })).toBeNull();
+    // The backup checker never takes the flag: none of the company's models checks in another's place.
+    expect(pickBackupChecker({ candidates: [WRITER, CHECKER, OTHER], writerRef: WRITER.providerRef, checkerRef: CHECKER.providerRef })).toBeNull();
+  });
+
+  it("every backup writer in turn: each model that has not failed, never one twice", async () => {
+    const failedLoop = Object.freeze({ outcome: "FAILED" as const, failureCode: "STORY_WRITE_FAILED", cause: "TRANSPORT_DEATH", rounds: Object.freeze([]) });
+    const unreachable = new ProviderCallFailedError(new Error("socket hang up"), 2, "FAILED", "ledger:dead");
+    const asked: string[] = [];
+    const ran = await runWithBackupWriters({ first: failedLoop, firstWrite: { failed: true, error: unreachable }, candidates: [WRITER, CHECKER, OTHER, FOURTH],
+      writerRef: WRITER.providerRef, checkerRef: CHECKER.providerRef, step: "TEST", log: () => undefined, sameCompany: true,
+      loop: async (teller, _avoid, write) => { asked.push(teller.providerRef); write.failed = true; write.error = unreachable; return failedLoop; } });
+    expect(asked).toEqual([OTHER.providerRef, FOURTH.providerRef]);
+    expect(ran.backup).toMatchObject({ code: STORY_BACKUP_USED, firstModel: WRITER.providerRef });
+  });
+});

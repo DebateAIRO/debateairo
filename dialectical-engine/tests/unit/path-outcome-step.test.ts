@@ -20,7 +20,7 @@ import {
 import { PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_WRITER_V2_CONTRACT_ID, writePathOutcome } from "@debateai/story";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import {
-  pathOutcomeMaterial, pathsFinalSeatsOf, runPathOutcomeFor, runPathOutcomes, type PathOutcomesJob
+  oneCompanyFinalSeatsOf, oneCompanyTrustWord, pathOutcomeMaterial, pathsFinalSeatsOf, runPathOutcomeFor, runPathOutcomes, type PathOutcomesJob
 } from "../../apps/runner/src/path-outcomes.js";
 import {
   PATH_REWRITE_BODY_MAX_BYTES, PATH_REWRITE_ROUND_TWO_ROOM_BYTES, pathRewriteBodyBytes, pathRewriteDigPathsOf, pathRewriteDigPathsOfRoots, pathRewriteGuard,
@@ -149,6 +149,34 @@ describe("pathsFinalSeatsOf", () => {
   });
 });
 
+/**
+ * A one-company debate's final seats: every member is the company's. The writer holds the final writer's model where the members have it,
+ * else the first; the checker is another model of the company (the final checker's model first), else the writer itself.
+ */
+describe("oneCompanyFinalSeatsOf", () => {
+  const OLDER = Object.freeze({ providerRef: "ref-deepseek-older", model: "deepseek-ai/DeepSeek-V4.1-Flash", maker: "DeepSeek" });
+  const GLM_B = Object.freeze({ ...GLM, providerRef: "ref-glm-b" });
+  it("one model: it writes and checks; two models: the first writes and the other checks; one model in two seats: the same model", () => {
+    expect(oneCompanyFinalSeatsOf([DEEPSEEK])).toEqual({ writer: DEEPSEEK, checker: DEEPSEEK });
+    expect(oneCompanyFinalSeatsOf([DEEPSEEK, OLDER])).toEqual({ writer: DEEPSEEK, checker: OLDER });
+    expect(oneCompanyFinalSeatsOf([OLDER, DEEPSEEK])).toEqual({ writer: OLDER, checker: DEEPSEEK });
+    expect(oneCompanyFinalSeatsOf([GLM, GLM_B])).toEqual({ writer: GLM, checker: GLM });
+    expect(oneCompanyFinalSeatsOf([])).toBeNull();
+  });
+  it("the final seats' own models first, where the company has them", () => {
+    expect(oneCompanyFinalSeatsOf([DEEPSEEK, HAIKU, GLM])).toEqual({ writer: HAIKU, checker: GLM });
+    expect(oneCompanyFinalSeatsOf([GLM, DEEPSEEK])).toEqual({ writer: GLM, checker: DEEPSEEK });
+  });
+});
+
+describe("oneCompanyTrustWord", () => {
+  it("a one-company word is never Sure nor Sure for the case named; every other word, and every word of several companies, as it is", () => {
+    const words = ["SURE", "SURE_FOR_CASE", "STILL_ARGUED", "DIDNT_HOLD", null] as const;
+    expect(words.map((word) => oneCompanyTrustWord(word, true))).toEqual(["STILL_ARGUED", "STILL_ARGUED", "STILL_ARGUED", "DIDNT_HOLD", null]);
+    expect(words.map((word) => oneCompanyTrustWord(word, false))).toEqual([...words]);
+  });
+});
+
 /* ----------------------------------------------------------------- the rounds */
 
 describe("one path's answer so far", () => {
@@ -189,6 +217,19 @@ describe("one path's answer so far", () => {
       // Whole words only: the random fence and canary are hex, and may hold "b1" inside them.
       for (const id of [RUN, "root-1", "n1-1", "n1-2", "b1"]) expect(body, id).not.toMatch(new RegExp(`(?<![0-9A-Za-z])${id}(?![0-9A-Za-z])`, "u"));
     }
+  });
+
+  it("a one-company debate: written and checked by its own model, its word sealed under the limit (never Sure)", async () => {
+    const { gateway, requests } = team();
+    const outcome = await runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, seats: oneCompanyFinalSeatsOf([DEEPSEEK])!, oneCompany: true }), "b1");
+    expect(requests.map((request) => [request.callSiteKey, request.providerRef])).toEqual([
+      ["PATH_OUTCOME:WRITER:1:1", DEEPSEEK.providerRef], ["PATH_OUTCOME:CHECKER:1:1", DEEPSEEK.providerRef]]);
+    // The same draft of several companies reads SURE_FOR_CASE (above); one company: STILL_ARGUED.
+    expect(outcome).toMatchObject({ state: "READY", trust: "STILL_ARGUED", rests_on: ["n1-1", "n1-2"] });
+    // A path that fell keeps its own word.
+    const fell = await runPathOutcomeFor(jobOf({ gateway: team(() => written({ fate: "FELL" })).gateway, store: memoryStore().store,
+      seats: oneCompanyFinalSeatsOf([DEEPSEEK])!, oneCompany: true }), "b1");
+    expect(fell.trust).toBe("DIDNT_HOLD");
   });
 
   it("two unsatisfied rounds: 4 calls, READY_WITH_RESERVATION; round 2 revises the writer's own draft under the same fence", async () => {
