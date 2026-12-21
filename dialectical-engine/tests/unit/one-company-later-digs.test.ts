@@ -109,4 +109,10 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
     expect(failed?.main_answer?.history.map((each) => each.one_company)).toEqual([true, true]);
     expect(failed?.main_answer?.current).toMatchObject({ one_company: true });
   });
+
+  it("the owner's answer read goes through it (the real database case is in public-tree-flow, through the same function)", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const api = await readFile(new URL("../../apps/api/src/index.ts", import.meta.url), "utf8");
+    expect(api.match(/const answer = await withMainAnswerCompanies\(this\.pool, runId, await this\.#serve\.readRunAnswerProjection\(runId, ownership\)\);/gu)).toHaveLength(1);
+  });
 });
