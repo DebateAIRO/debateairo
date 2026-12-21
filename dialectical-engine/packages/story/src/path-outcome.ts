@@ -229,15 +229,15 @@ const REPLY_MEMBERS = {
  * trimmed, as the summary's: its line breaks are kept to the stored outcome.
  */
 const settledText = text.max(PATH_RESULT_LIMITS.settledMaxChars);
-/**
- * Today's reply. A settled member is read (a reply that brings one is not refused for it), but outside a result debate it is dropped
- * before any check and never stored (`decideOutcome`).
- */
-export const PathOutcomeReplySchema = z.object({ ...REPLY_MEMBERS, settled: settledText.optional() }).strict();
-/** A result debate's reply: settled is required, as the summary is. */
+/** Today's reply, strict as before part 2: a reply that brings any other member (settled too) is refused and asked again. */
+export const PathOutcomeReplySchema = z.object(REPLY_MEMBERS).strict();
+/** A result debate's reply (asked only when the job's `result` is true): settled is required, as the summary is. */
 export const PathOutcomeResultReplySchema = z.object({ ...REPLY_MEMBERS, settled: settledText }).strict();
-/** An answer so far as the writer wrote it (refs still short: the runner maps them back); settled only in a result debate. */
-export type PathOutcomeDraft = z.infer<typeof PathOutcomeReplySchema>;
+/**
+ * An answer so far as the writer wrote it (refs still short: the runner maps them back): a result debate's reply, settled present only
+ * when the result schema read it; today's reply has none.
+ */
+export type PathOutcomeDraft = Omit<z.infer<typeof PathOutcomeResultReplySchema>, "settled"> & { settled?: string };
 
 const verdictRule = (verdict: Readonly<{ satisfied: boolean; problem: string | null; part: string | null }>, context: z.RefinementCtx) => {
   if (verdict.satisfied !== (verdict.problem === null) || verdict.satisfied !== (verdict.part === null)) {
@@ -255,7 +255,9 @@ export const PathOutcomeResultCheckerReplySchema = z.object({
   problem: text.max(4000).nullable(),
   part: z.enum(PATH_OUTCOME_RESULT_PARTS).nullable()
 }).strict().superRefine(verdictRule);
-export type PathOutcomeCheckerReply = z.infer<typeof PathOutcomeResultCheckerReplySchema>;
+export type PathOutcomeCheckerReply = z.infer<typeof PathOutcomeCheckerReplySchema>;
+/** A result debate's verdict: its part may also be settled. */
+export type PathOutcomeResultCheckerReply = z.infer<typeof PathOutcomeResultCheckerReplySchema>;
 
 /** What code checks a reply against: the refs of the points the material kept, and whether the path carries the person's own words. */
 export type PathOutcomeIndex = Readonly<{
@@ -267,7 +269,7 @@ export type PathOutcomeIndex = Readonly<{
   ordinaryRefWords?: ReadonlySet<string>;
   /**
    * Intent first, part 2, Task 4: a result debate's answer so far, asked with the result contracts. Its reply must say what the path
-   * settles (settled) and its checker may name that part. Absent or false: today's reply, a settled member dropped unread.
+   * settles (settled) and its checker may name that part. Absent or false: today's strict reply and checker (a settled member is refused).
    */
   result?: boolean;
 }>;
@@ -325,32 +327,22 @@ export type PathOutcomeLanguageCheck = (value: unknown) => readonly unknown[];
 
 type Decided<T> = Readonly<{ classification: ContentClassification; value: T | null }>;
 
-/** Outside a result debate a settled member is dropped unread: the draft is today's, member for member. */
-function todaysDraft(draft: PathOutcomeDraft): PathOutcomeDraft {
-  if (draft.settled === undefined) return draft;
-  const { settled: _dropped, ...today } = draft;
-  return today;
-}
-
 function decideOutcome(content: string, index: PathOutcomeIndex, reply: ModelReplyFacts | undefined,
   inQuestionLanguage: PathOutcomeLanguageCheck | undefined): Decided<PathOutcomeDraft> {
-  const result = index.result === true;
-  const read = (value: unknown): PathOutcomeDraft | z.ZodError => {
-    const parsed = (result ? PathOutcomeResultReplySchema : PathOutcomeReplySchema).safeParse(value);
-    if (!parsed.success) return parsed.error;
-    return result ? parsed.data : todaysDraft(parsed.data);
-  };
+  // Today's strict reply outside a result debate (a settled member is refused, as any other unknown one); the result reply inside one.
+  const read = (value: unknown): z.ZodSafeParseResult<PathOutcomeDraft> =>
+    (index.result === true ? PathOutcomeResultReplySchema : PathOutcomeReplySchema).safeParse(value);
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
     const candidate = read(value);
-    return !(candidate instanceof z.ZodError) && pathOutcomeReplyIssues(candidate, index).length === 0;
+    return candidate.success && pathOutcomeReplyIssues(candidate.data, index).length === 0;
   } });
   if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, value: null };
   const parsed = read(decoded.value);
-  if (parsed instanceof z.ZodError) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: parsed.message }, value: null };
-  const contentIssues = pathOutcomeReplyIssues(parsed, index);
-  const issues = contentIssues.length === 0 ? inQuestionLanguage?.(parsed) ?? [] : contentIssues;
+  if (!parsed.success) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: parsed.error.message }, value: null };
+  const contentIssues = pathOutcomeReplyIssues(parsed.data, index);
+  const issues = contentIssues.length === 0 ? inQuestionLanguage?.(parsed.data) ?? [] : contentIssues;
   if (issues.length > 0) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(issues) }, value: null };
-  return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: parsed };
+  return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: parsed.data };
 }
 
 /** The writer's content classifier (the gateway's): the form, code's checks, then the language. */
@@ -367,8 +359,9 @@ export function parsePathOutcomeDraft(content: string, index: PathOutcomeIndex, 
 }
 
 function decideChecker(content: string, reply: ModelReplyFacts | undefined,
-  inQuestionLanguage: PathOutcomeLanguageCheck | undefined, result: boolean): Decided<PathOutcomeCheckerReply> {
-  const read = (value: unknown) => (result ? PathOutcomeResultCheckerReplySchema : PathOutcomeCheckerReplySchema).safeParse(value);
+  inQuestionLanguage: PathOutcomeLanguageCheck | undefined, result: boolean): Decided<PathOutcomeCheckerReply | PathOutcomeResultCheckerReply> {
+  const read = (value: unknown): z.ZodSafeParseResult<PathOutcomeCheckerReply | PathOutcomeResultCheckerReply> =>
+    (result ? PathOutcomeResultCheckerReplySchema : PathOutcomeCheckerReplySchema).safeParse(value);
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => read(value).success });
   if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, value: null };
   const parsed = read(decoded.value);

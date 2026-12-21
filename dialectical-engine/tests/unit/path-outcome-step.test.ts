@@ -765,19 +765,35 @@ describe("a result debate: the answer so far also says what the path settles for
     expect(outcome).toMatchObject({ state: "READY_WITH_RESERVATION", settled: "Flour 500 g\nButter 180 g\nSugar 150 g" });
   });
 
-  it("not a result debate: today's contracts; a reply with settled is ignored, never stored nor shown to the checker; the checker may not name it", async () => {
+  it("not a result debate: today's contracts and today's strict reply; a reply with settled is refused as an unknown member is, and asked again", async () => {
     for (const result of [undefined, false] as const) {
-      const { gateway, requests } = team(() => written({ settled: SETTLED }));
+      // The first reply brings settled; the repair asked after it does not.
+      const { gateway, requests, sent } = team((_request, attempt) => written(attempt === 1 ? { settled: SETTLED } : {}));
       const store = memoryStore();
       const outcome = await runPathOutcomeFor(jobOf({ gateway, store: store.store, ...(result === undefined ? {} : { result }) }), "b1");
       expect(requests.map((request) => readPromptFrame(request.packet).contractId)).toEqual([PATH_OUTCOME_WRITER_V2_CONTRACT_ID, PATH_OUTCOME_CHECKER_CONTRACT_ID]);
+      // Refused and asked again: the writer's call site was sent twice, as for any reply today's form refuses.
+      expect(sent.filter((one) => one.key === "PATH_OUTCOME:WRITER:1:1")).toHaveLength(2);
       expect(outcome).toEqual({ state: "READY", text: { line: WRITTEN_TEXT.line, summary: WRITTEN_TEXT.summary, fate: "PARTLY_HELD" },
         what_changed: [WRITTEN_TEXT.sentence], view: null, trust: "SURE_FOR_CASE", rests_on: ["n1-1", "n1-2"] });
-      expect(outcome).not.toHaveProperty("settled");
       expect(store.rows.get("b1")).not.toHaveProperty("settled");
       expect(JSON.parse(fieldsOf(requests[1]!.packet).get("answer_so_far")!)).not.toHaveProperty("settled");
+      const read = requests[0]!.classifyContent!;
+      const withSettled = read(written({ settled: SETTLED }), { finishReason: "stop" });
+      const withUnknown = read(written({ unknown: SETTLED }), { finishReason: "stop" });
+      expect(withSettled).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+      // Refused exactly as an unknown member is: the same status, and the same form error but for the member's name.
+      expect(withUnknown).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+      expect(withSettled.parseError).toBe(withUnknown.parseError?.replaceAll("unknown", "settled"));
+      expect(read(written(), { finishReason: "stop" })).toMatchObject({ parseStatus: "PARSED" });
+      // Today's checker may not name settled.
       expect(requests[1]!.classifyContent!(SETTLED_OBJECTION, { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
     }
+    // The same reply in a result debate is read at once.
+    const flagged = team(() => written({ settled: SETTLED }));
+    const outcome = await runPathOutcomeFor(jobOf({ gateway: flagged.gateway, store: memoryStore().store, result: true }), "b1");
+    expect(flagged.sent.filter((one) => one.key === "PATH_OUTCOME:WRITER:1:1")).toHaveLength(1);
+    expect(outcome).toMatchObject({ state: "READY", settled: SETTLED });
   });
 
   it("the material: the same fields as today's, only the contracts differ; false is today's, byte for byte", () => {
