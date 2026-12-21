@@ -404,7 +404,7 @@ export const RESULT_SCENES = Object.freeze([
     seq: 51,
     web: "FREE",
     language: null,
-    question: "How should I start walking to lower my blood pressure? What I want to get is: a plan I can follow. (asked on the Free plan)",
+    question: "How should I start walking to lower my blood pressure? What I want to get is: a plan I can follow.",
     askedAt: "2026-12-20T19:00:00.000Z",
     settledAt: "2026-12-20T19:20:00.000Z",
     result: {

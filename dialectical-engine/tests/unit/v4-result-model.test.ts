@@ -47,6 +47,16 @@ describe("resultRowOf: which lines are a name and an amount", () => {
     expect(resultRowOf("Yeast ..... .5 g")).toEqual({ name: "Yeast", amount: ".5 g" });
     expect(resultRowOf("Yeast ..... 0.5 g")).toEqual({ name: "Yeast", amount: "0.5 g" });
   });
+
+  it("Task 2 review: a leader row's amount starts with a digit (or a dot and a digit) and is at most 32 characters, as the colon rule's tail", () => {
+    expect(resultRowOf("Mix well… then rest 2 hours")).toBeNull();
+    expect(resultRowOf("Knead ........ about 10 minutes")).toBeNull();
+    expect(resultRowOf("Eggs ..... 2 large ones, at room temperature, beaten")).toBeNull();
+    expect(resultRowOf("Eggs ..... 2 large, beaten")).toEqual({ name: "Eggs", amount: "2 large, beaten" });
+    // 33 characters is a sentence; 32 is still an amount.
+    expect(resultRowOf(`Flour ..... 5${"0".repeat(32)}`)).toBeNull();
+    expect(resultRowOf(`Flour ..... 5${"0".repeat(31)}`)).toEqual({ name: "Flour", amount: `5${"0".repeat(31)}` });
+  });
 });
 
 describe("resultLeadOf: the amount a plain line starts with (Task 1 fix)", () => {

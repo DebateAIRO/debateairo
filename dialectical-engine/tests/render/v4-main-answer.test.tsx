@@ -8,7 +8,8 @@ import { answerVersions, V4AnswerCard } from "../../apps/ui/components/v4/V4Answ
 import { STORY_FIXTURE_ANSWER, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
-import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
+import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
+import { createSeed, RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { advance, CATALOG, click, harness, mountMap, openPath, page, PATHS, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -223,6 +224,22 @@ describe("the result under the question", () => {
     harness.run = null;
     await advance(5_100);
     await settle(200);
+    expect(block()).not.toBeNull();
+  });
+
+  it("Task 2 review: an older answer whose short answer is still being written shows no block; once the short answer is ready, it does", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = withResult(runId);
+    expect(harness.answer.branches).toBeUndefined();
+    harness.story = createSeed(storyFixtures).story(harness.answer.answer_id, "WRITING", "2026-10-27T15:41:00.000Z") as never;
+    await mountMap(1600, runId);
+    expect(page().querySelector(".m4AnswerCard")).not.toBeNull();
+    expect(page().querySelector(".m4MapBranch")).toBeNull();
+    expect(block()).toBeNull();
+    harness.story = createSeed(storyFixtures).story(harness.answer.answer_id, "READY", "2026-10-27T15:41:00.000Z") as never;
+    await advance(10_100);
+    await settle();
+    expect(page().querySelectorAll(".m4MapBranch").length).toBeGreaterThan(0);
     expect(block()).not.toBeNull();
   });
 

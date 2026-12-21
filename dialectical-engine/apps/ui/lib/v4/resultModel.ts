@@ -5,8 +5,8 @@ import type { DebateResult } from "@debateai/contract";
  * draws it. Pure: nothing here fetches, stores or words anything; the labels are the block's (components/v4/V4ResultBlock.tsx).
  *
  *  - Rows: code, never the dots the AI typed, makes the amount column. A line is a row when a leader (three or more dots, a run of
- *    ellipses, or a tab) stands between a non-empty name and an amount side that holds a digit, or when it is "name: tail" with a digit
- *    in a tail of at most 32 characters; the name goes left, the amount right. Every other line is one plain line. Line order is the
+ *    ellipses, or a tab) stands between a non-empty name and an amount side that starts with a digit (or a dot and a digit) and is at most
+ *    32 characters, or when it is "name: tail" with a digit in a tail of at most 32 characters; the name goes left, the amount right. Every other line is one plain line. Line order is the
  *    result's own.
  *  - A plain line that starts with an amount ("500 g קמח": digits, their marks and one short Latin unit) keeps that amount as one
  *    left-to-right piece, the rest of the line as it is, so a right-to-left line never reads "g 500" (the review of Task 1; decision 2
@@ -15,7 +15,7 @@ import type { DebateResult } from "@debateai/contract";
  *  - "Builds on": each page is its title, else its site; its link is kept only when it is a web address (http or https).
  */
 
-/** The longest tail after "name:" that still reads as an amount ("180 g", "2 tablespoons, softened"); a longer one is a sentence. */
+/** The longest amount side ("180 g", "2 tablespoons, softened") after "name:" or a leader; a longer one is a sentence. */
 const COLON_TAIL_MAX = 32;
 /** A leader: three or more dots, a run of ellipses, or a tab, with the spaces, dots and tabs around it (a dot before a digit is the amount's). */
 const LEADER = /^(.*?)[ \t]*(?:\.{3,}|…+|\t)(?:[ \t…]|\.(?!\p{Nd}))*(.*)$/u;
@@ -24,6 +24,8 @@ const LEAD = /^\p{Nd}[\p{Nd}.,]*(?:\s?[\p{Script=Latin}°%]{1,4})?(?=\s|$)/u;
 /** "name: tail", the colon followed by a space (so a time such as 18:00 is never cut). */
 const COLON = /^([^:]*?)[ \t]*:[ \t]+(.*)$/u;
 const DIGIT = /\p{Nd}/u;
+/** A leader row's amount starts as an amount does: a digit, or a dot and a digit (".5 g"); "then rest 2 hours" is a sentence. */
+const AMOUNT_START = /^\.?\p{Nd}/u;
 
 /** A line as a name and an amount (plan decision 2), or null when it is one plain line. */
 export function resultRowOf(line: string): { name: string; amount: string } | null {
@@ -31,7 +33,7 @@ export function resultRowOf(line: string): { name: string; amount: string } | nu
   if (leader !== null) {
     const name = leader[1]!.trim();
     const amount = leader[2]!.trim();
-    if (name.length > 0 && DIGIT.test(amount)) return { name, amount };
+    if (name.length > 0 && AMOUNT_START.test(amount) && [...amount].length <= COLON_TAIL_MAX) return { name, amount };
   }
   const colon = COLON.exec(line);
   if (colon === null) return null;

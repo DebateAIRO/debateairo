@@ -1164,6 +1164,8 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
     expect(free.web).toBe("FREE");
     expect(free.result.builds_on).toBeNull();
     expect(free.result.harm).toBe(true);
+    // Task 2 review: the question is the page's heading, so it carries no note about the plan.
+    expect(free.question).not.toMatch(/Free plan/u);
     expect(JSON.stringify(free.result)).not.toMatch(/https?:/u);
     const hebrew = scene("HEBREW");
     expect(hebrew.language).toEqual({ tag: "he", name: "Hebrew" });
