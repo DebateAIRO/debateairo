@@ -585,6 +585,63 @@ describe("final review A5: a broken lists stream lets the person ask again, as a
     }
   });
 
+  /** The browser offline (navigator.onLine false) until `up`, which also fires the browser's "online". */
+  function goOffline(): { up: () => Promise<void> } {
+    const onLine = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    return {
+      up: async () => {
+        onLine.mockRestore();
+        await act(async () => { window.dispatchEvent(new Event("online")); });
+        await settle();
+      }
+    };
+  }
+
+  it("pressed while already offline: nothing is posted, the offline line; back online 'Show me the paths' is there and posts with the same check", async () => {
+    await checked();
+    await click(north());
+    const net = goOffline();
+    try {
+      await click(showButton()!);
+      expect(server.lists).toHaveLength(0);
+      expect(host!.textContent).toContain(OFFLINE);
+      expect(startButton().disabled).toBe(false);
+      expect(showButton()).toBeDefined();
+    } finally {
+      await net.up();
+    }
+    expect(host!.textContent).not.toContain(OFFLINE);
+    await click(showButton()!);
+    expect(server.lists).toHaveLength(1);
+    expect(server.lists[0]!.input.check).toBe("chk.sig");
+    expect(server.lists[0]!.input.said.answers).toContainEqual({ ...NORTH });
+    expect(server.checks).toHaveLength(1);
+    await emitLists(list(1), cut(1));
+    await answerMerge();
+    expect(rows()).toHaveLength(5);
+  });
+
+  it("'Write the paths again' pressed while already offline: nothing is posted, the old list stays; back online the line posts with the same check", async () => {
+    await ready();
+    await click(north());
+    const net = goOffline();
+    try {
+      await click(againButton()!);
+      expect(server.lists).toHaveLength(1);
+      expect(againWhy()).toBe(OFFLINE);
+      expect(rows()).toHaveLength(5);
+      expect(againButton()).toBeDefined();
+    } finally {
+      await net.up();
+    }
+    expect(againWhy()).toBeNull();
+    await click(againButton()!);
+    expect(server.lists).toHaveLength(2);
+    expect(server.lists[1]!.input.check).toBe("chk.sig");
+    expect(server.lists[1]!.input.said.answers).toContainEqual({ ...NORTH });
+    expect(server.checks).toHaveLength(1);
+  });
+
   it("a refusal, the quota used up or nothing to offer still asks nothing again by itself, and offers no 'Show me the paths'", async () => {
     for (const reason of ["POOL_EMPTY", "NO_LISTS", "OFF"] as const) {
       await act(async () => root?.unmount());

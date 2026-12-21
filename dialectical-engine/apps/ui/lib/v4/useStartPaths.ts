@@ -1206,11 +1206,14 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     // Final review A5: the page's own give-up (or its merge wait) stopped this reading's calls; asked again, the reading goes on under
     // a run of its own with the same check (no menu stood, so nothing else of the stopped run is needed).
     const run = held.controller.signal.aborted ? renewRun(held) : held;
+    const listsFor = materialOf(latest.current.box, current);
+    // Final review A5 (completion): pressed while offline, nothing is posted, but the press counts as asked (as a stream the network
+    // broke does), so the offline line shows and, back online, "Show me the paths" is there again to post with the same check.
     if (browserOffline()) {
+      commit(run, (now) => ({ ...now, listsAsked: true, listsFor }));
       endNone(run, "TRANSPORT", "OFFLINE");
       return;
     }
-    const listsFor = materialOf(latest.current.box, current);
     commit(run, (now) => ({ ...now, phase: "READING", listsAsked: true, listsFor, refusal: null, noneReason: null, noneLine: null,
       lists: [], late: [], progress: now.seats === null ? null : { answered: 0, of: now.seats } }));
     postLists(run, false);
