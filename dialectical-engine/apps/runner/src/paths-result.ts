@@ -17,7 +17,7 @@ import {
 } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
-  ANSWER_RESULT_FIELD, RESULT_BUILD_PROMPT_CONTRACT, RESULT_PROSE, RESULT_REPAIR_PROMPT_CONTRACT, RESULT_TEST_PROMPT_CONTRACT, ResultBuildReplySchema,
+  ANSWER_RESULT_FIELD, RESULT_BUILD_PROMPT_CONTRACT, answerUpdateCallSiteKey, RESULT_PROSE, RESULT_REPAIR_PROMPT_CONTRACT, RESULT_TEST_PROMPT_CONTRACT, ResultBuildReplySchema,
   ResultRepairReplySchema, ResultTestReplySchema, reportOrdinaryRefWordsOf, resultCallSiteKey, resultCallSiteRole, resultReplyIssues,
   type ReportIndex, type ResultBuildReply, type ResultRepairReply, type ResultTestReply, type StoryBackupCandidate, type StoryCheckerBackups,
   type StoryRoleMaker
@@ -114,6 +114,12 @@ export type PathsResultInput = Readonly<{
   rootStatements?: readonly string[];
 }>;
 
+/**
+ * Where a result call is asked and paid (Task 8): absent, the debate's own (`PATHS_RESULT_SUBJECT`, the served lane); after a dig, the
+ * main-answer update's subject on the story lane, so the update's own send, replay book and money read it.
+ */
+export type ResultCallPlace = Readonly<{ subjectItemId?: string; lane?: "served" | "story" }>;
+
 /** One ref the build may rest on that names a page: a page of a pack (by its id) or a source of the dossier (its link known). */
 type ResultSourceRef = Readonly<{ title: string | null; site: string; link: string | null } & ({ pageId: string } | { pageId?: undefined })>;
 
@@ -132,6 +138,12 @@ export type ResultMaterial = Readonly<{
   amountSources: readonly string[];
   /** The question's language check over the result's texts a person reads (RESULT_PROSE): the build's, and its repairs'. */
   languageCheck: (value: unknown) => readonly unknown[];
+  /**
+   * Part 3a, Task 8 (decision 12): a build after a dig (`rebuildResult`). `buildsOn` is the result served before the dig's: its pages come
+   * first, then the pages the new reply rests on, no repeats, at most twelve (null stays null when the new reply names none). Absent: a
+   * first build, whose pages are its reply's alone, and none when it was given no page.
+   */
+  afterDig?: Readonly<{ buildsOn: DebateResult["builds_on"] }>;
 }>;
 
 const field = (name: string, content: string): FramedMaterialField => Object.freeze({ name, content });
@@ -297,7 +309,7 @@ export function pathsResultRequest(input: Readonly<{ runId: string; providerRef:
  */
 function resultRequest(input: Readonly<{ runId: string; providerRef: string; contract: PromptContract; fields: readonly FramedMaterialField[];
   sharedFieldCount: number; bound: Readonly<{ maxAttempts: number; tokenCeiling: number; deadlineMs: number }>; callSiteKey: string;
-  randomBytes: (size: number) => Buffer; classifyContent: (content: string, reply?: ModelReplyFacts) => ContentClassification }>): ProviderCallRequest {
+  randomBytes: (size: number) => Buffer; classifyContent: (content: string, reply?: ModelReplyFacts) => ContentClassification } & ResultCallPlace>): ProviderCallRequest {
   const framed = (() => {
     try {
       return buildFramedPrompt({ contract: input.contract, material: input.fields, randomBytes: input.randomBytes });
@@ -310,11 +322,11 @@ function resultRequest(input: Readonly<{ runId: string; providerRef: string; con
   const bound = input.bound;
   return Object.freeze({
     runId: input.runId,
-    subjectItemId: PATHS_RESULT_SUBJECT,
+    subjectItemId: input.subjectItemId ?? PATHS_RESULT_SUBJECT,
     callSiteKey,
-    // A repair at a key that is not the result's own (after a dig, part 3a's Task 6) writes the result too.
+    // A call at a key that is not the result's own (after a dig, Task 8's ANSWER_UPDATE:RESULT:1 and RESULT_REPAIR:1) writes the result too.
     role: resultCallSiteRole(callSiteKey) ?? "SYNTHESIZER",
-    lane: "served" as const,
+    lane: input.lane ?? "served",
     preferredResponseFormat: "json_object" as const,
     bound: { maxAttempts: bound.maxAttempts, tokenCeiling: bound.tokenCeiling, deadlineMs: bound.deadlineMs },
     contractHash: engineContractHash(),
@@ -346,8 +358,10 @@ function resultSourceOf(source: Readonly<{ title: string | null; site: string; l
  */
 async function buildsOnOf(restsOn: readonly string[], material: ResultMaterial, pageLinkOf: PathsResultInput["pageLinkOf"])
   : Promise<DebateResult["builds_on"]> {
-  if (!material.pages) return null;
-  const named: DebateResultSource[] = [];
+  const before = material.afterDig;
+  if (!material.pages && before === undefined) return null;
+  // Decision 12: after a dig, the earlier result's pages first (each already as the result names it), then the new reply's.
+  const named: DebateResultSource[] = [...(before?.buildsOn ?? [])];
   const pageIds = new Set<string>();
   for (const ref of new Set(restsOn)) {
     const source = material.sources.get(ref);
@@ -368,6 +382,8 @@ async function buildsOnOf(restsOn: readonly string[], material: ResultMaterial, 
     if (named.length >= DEBATE_RESULT_LIMITS.buildsOnMax) break;
     named.push(entry);
   }
+  // Own knowledge before and no page now: still own knowledge.
+  if (before !== undefined && before.buildsOn === null && named.length === 0) return null;
   return named;
 }
 
@@ -522,7 +538,7 @@ export async function repairPathsResult(input: Readonly<{
   builder: StoryRoleMaker;
   log: PathsResultInput["log"];
   endsCopy?: (error: unknown) => boolean;
-}>): Promise<Readonly<{ result: DebateResult; restsOn: readonly string[] }> | null> {
+} & ResultCallPlace>): Promise<Readonly<{ result: DebateResult; restsOn: readonly string[] }> | null> {
   const log: PathsResultInput["log"] = (event, detail) => {
     try {
       input.log(event, { runId: input.runId, callSiteKey: input.callSiteKey, ...detail });
@@ -539,7 +555,8 @@ export async function repairPathsResult(input: Readonly<{
     const request = resultRequest({ runId: input.runId, providerRef: input.builder.providerRef, contract: RESULT_REPAIR_PROMPT_CONTRACT,
       fields: repairFieldsOf(material.fields, input.result, input.restsOn, input.findings), callSiteKey: input.callSiteKey,
       sharedFieldCount: material.sharedFieldCount, bound: INVESTIGATION_REPORT_POLICY.answerBound,
-      randomBytes: closingRandomBytes(cryptoRandomBytes(32)), classifyContent: reading.classifyContent });
+      randomBytes: closingRandomBytes(cryptoRandomBytes(32)), classifyContent: reading.classifyContent,
+      ...(input.subjectItemId === undefined ? {} : { subjectItemId: input.subjectItemId }), ...(input.lane === undefined ? {} : { lane: input.lane }) });
     const answered = await input.send(input.builder, request);
     const decided = read(answered.content, reading.acceptedAs(answered.content).reply);
     if (decided.value === null) {
@@ -567,6 +584,138 @@ export async function repairPathsResult(input: Readonly<{
     log(PATHS_RESULT_REPAIR_FAILED, { reason: error instanceof TypedDomainError ? error.code : "CALL_FAILED" });
     return null;
   }
+}
+
+/* ----------------------------------------------------------------- after a dig (Task 8) */
+
+/**
+ * What a result is built again from after a dig, read with the root's material (`InvestigationCloseInput.resultBasis`): what the person
+ * said the answer should give them (the brief) and, by each first-level path's map id (`DossierPath.ref`), what it settles now: its
+ * stored `settled`, or for a path a dig rewrote since, its current line and summary in its place. A path that settles nothing is left out.
+ */
+export type ResultBasis = Readonly<{ brief: string; settled: readonly Readonly<{ ref: string; settled: string }>[] }>;
+
+export const RESULT_REBUILT = "RESULT_REBUILT" as const;
+export const RESULT_REBUILD_FAILED = "RESULT_REBUILD_FAILED" as const;
+export const RESULT_REBUILD_TOO_LARGE = "RESULT_REBUILD_TOO_LARGE" as const;
+
+/**
+ * Decision 7 after a dig: what the amounts check looks the rebuilt result's amounts up in, from the update's own material: the question
+ * line and the person's answers (place, time, purpose, the brief), what each path settles, every first-level path's line and summary as
+ * the story and its newest text give them, the person's own words, its points and their quoted extracts, then each dig's picks, its
+ * rewrite's texts, what it changed, what it settled, its own paths' statements, their points and quotes. Not the pages a person added
+ * (no page is given to the rebuild), and not the earlier result (an amount it wrote is no source of itself).
+ */
+function rebuildAmountSourcesOf(input: DossierInput, basis: ResultBasis): readonly string[] {
+  const question = input.question;
+  const said = (text: string | null | undefined): string[] => (text === null || text === undefined ? [] : [text]);
+  return Object.freeze([
+    question.line, ...said(question.place), ...said(question.time), ...said(question.purpose), basis.brief,
+    ...basis.settled.map((entry) => entry.settled),
+    ...input.first.paths.flatMap((path) => [path.storyLine, ...said(path.current?.line), ...said(path.current?.summary), ...(path.ownWords ?? []),
+      ...path.points.map((entry) => entry.text), ...path.sources.map((source) => source.quote)]),
+    ...input.digs.flatMap((dig) => [
+      ...dig.picks.map((pick) => pick.text), ...said(dig.rewrite?.after?.line), ...said(dig.rewrite?.after?.summary), ...(dig.rewrite?.whatChanged ?? []),
+      ...said(dig.result?.settled), ...(dig.ownMaterial?.paths ?? []).flatMap((path) => [path.statement, ...path.points.map((entry) => entry.text)]),
+      ...(dig.ownMaterial?.sources ?? []).map((source) => source.quote)
+    ])
+  ]);
+}
+
+/**
+ * Plan decisions 9 and 12 (Task 8): THE RESULT IS BUILT AGAIN AFTER A DIG, by one call before the main-answer update's writer: its writer
+ * (`writer`, through the update's own `send`, so its replay book hands back an answer a copy that stopped already bought) at
+ * `ANSWER_UPDATE:RESULT:1`, on the dig's run (`runId`), the update's own subject, the story lane; contract result.build.v1 over the
+ * update's own dossier fields (`dossier`, fitted for the update), then `wanted` and `settled` (`basis`, each path by its A-ref), then the
+ * closing fields; no `pages`: a dig's pages reach the build only through the dossier's sources. Over the size line with round two's room:
+ * no call (RESULT_REBUILD_TOO_LARGE). The reply is read as the first build's; `builds_on` is the earlier result's pages first, then the
+ * reply's (decision 12, `ResultMaterial.afterDig`); `harm` the earlier result's; nothing testing changed yet, no amounts listed (the
+ * caller lists them on the result it stores, `amountSources`). Returned with its material and the refs it rests on, for the repair. Null on
+ * any failure: the version then has no result and the earlier one stays served. A stop that ends this copy leaves as it came.
+ */
+export async function rebuildResult(input: Readonly<{
+  runId: string;
+  subjectItemId: string;
+  input: DossierInput;
+  dossier: Dossier;
+  earlier: DebateResult;
+  basis: ResultBasis;
+  writer: StoryRoleMaker;
+  send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
+  log: PathsResultInput["log"];
+  endsCopy?: (error: unknown) => boolean;
+}>): Promise<Readonly<{ result: DebateResult; material: ResultMaterial; restsOn: readonly string[] }> | null> {
+  const log: PathsResultInput["log"] = (event, detail) => {
+    try {
+      input.log(event, { runId: input.runId, ...detail });
+    } catch {
+      // A failing log sink never costs the update its result.
+    }
+  };
+  const endsCopy = input.endsCopy ?? ((error: unknown) => endsThisCopy(error) || isMonthPausedStop(error));
+  try {
+    const brief = input.basis.brief.trim();
+    if (brief === "") {
+      log(RESULT_REBUILD_FAILED, { reason: "NO_BRIEF" });
+      return null;
+    }
+    const pathRef = dossierRefsOf(input.input, []).pathRef;
+    const settled = input.basis.settled.flatMap((entry) => {
+      const ref = pathRef.get(entry.ref);
+      return ref === undefined || entry.settled.trim() === "" ? [] : [{ ref, settled: entry.settled }];
+    });
+    const extra = [field("wanted", brief), field("settled", JSON.stringify(settled))];
+    const fields = dossierFieldsWith(input.input, input.dossier, extra);
+    const packet = buildFramedPrompt({ contract: RESULT_BUILD_PROMPT_CONTRACT, material: fields }).packet;
+    if (!pathRewriteBodyFits(pathRewriteBodyBytes(packet) + INVESTIGATION_REPORT_ROUND_TWO_ROOM_BYTES)) {
+      log(RESULT_REBUILD_TOO_LARGE, { bodyBytes: pathRewriteBodyBytes(packet) });
+      return null;
+    }
+    const question = input.input.question;
+    const material: ResultMaterial = Object.freeze({
+      ...materialOf(input.dossier, fields, input.dossier.sources, new Map(), extra, false, 0, rebuildAmountSourcesOf(input.input, input.basis),
+        replyLanguageCheckFor(question.line, question.language, RESULT_PROSE)),
+      afterDig: Object.freeze({ buildsOn: input.earlier.builds_on })
+    });
+    const language = material.languageCheck;
+    const reading = rememberingAcceptedReply((content, reply) => decide(content, reply, material.index, language).classification);
+    const request = resultRequest({ runId: input.runId, providerRef: input.writer.providerRef, contract: RESULT_BUILD_PROMPT_CONTRACT, fields,
+      callSiteKey: answerUpdateCallSiteKey("RESULT", 1), sharedFieldCount: material.sharedFieldCount, bound: INVESTIGATION_REPORT_POLICY.answerBound,
+      randomBytes: closingRandomBytes(cryptoRandomBytes(32)), classifyContent: reading.classifyContent, subjectItemId: input.subjectItemId, lane: "story" });
+    const answered = await input.send(input.writer, request);
+    const decided = decide(answered.content, reading.acceptedAs(answered.content).reply, material.index, language);
+    if (decided.value === null) {
+      log(RESULT_REBUILD_FAILED, { reason: decided.classification.parseStatus });
+      return null;
+    }
+    const parsed = DebateResultSchema.safeParse({
+      parts: decided.value.parts, still_argued: decided.value.still_argued, not_argued: decided.value.not_argued, testing_changed: null,
+      unargued_amount_lines: [], builds_on: await buildsOnOf(decided.value.rests_on, material, async () => null), harm: input.earlier.harm
+    });
+    if (!parsed.success) {
+      log(RESULT_REBUILD_FAILED, { reason: "RESULT_INVALID" });
+      return null;
+    }
+    if (!pathResultFitsRow(parsed.data)) {
+      log(RESULT_REBUILD_TOO_LARGE, { parts: parsed.data.parts.length });
+      return null;
+    }
+    log(RESULT_REBUILT, { parts: parsed.data.parts.length, buildsOn: parsed.data.builds_on?.length ?? null });
+    return Object.freeze({ result: parsed.data, material, restsOn: Object.freeze([...decided.value.rests_on]) });
+  } catch (error) {
+    if (endsCopy(error)) throw error;
+    log(RESULT_REBUILD_FAILED, { reason: error instanceof TypedDomainError ? error.code : "CALL_FAILED" });
+    return null;
+  }
+}
+
+/**
+ * The result a main-answer version stores after a dig: `result` with the lines whose amounts nobody argued listed, last (decision 7, over
+ * `amountSources`); null when its row would refuse it (`pathResultFitsRow`), so the version keeps none and the earlier result stays served.
+ */
+export function resultAfterDigStored(result: DebateResult, amountSources: readonly string[]): DebateResult | null {
+  const stored: DebateResult = Object.freeze({ ...result, unargued_amount_lines: unarguedAmountLines(result, amountSources) });
+  return pathResultFitsRow(stored) ? stored : null;
 }
 
 /* ----------------------------------------------------------------- the testers (Task 6) */

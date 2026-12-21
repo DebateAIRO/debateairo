@@ -8502,7 +8502,9 @@ export class WalkingSkeletonRunner {
       };
       const terminalCodes: readonly string[] = [PATHS_RUN_CODES.noSet, PATHS_RUN_CODES.menuInvalid];
       pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);
-      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource, askContract: (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,
+      // A dig of picks is never a result debate (`resultDebateOf` refuses its source first): its stored ask is not read.
+      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource,
+        askContract: pathsShape.pathsSource === "DIG_PICKS" ? null : (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,
         lines: pathsPurposeLines });
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });

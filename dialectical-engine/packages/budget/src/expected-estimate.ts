@@ -309,6 +309,11 @@ export type PlannedDebate = Readonly<{
    * test it (its receipt's `result_testers`, 0..3; 0 on Free). Absent: no result.
    */
   result?: Readonly<{ testers: number }>;
+  /**
+   * Intent first, part 3a, Task 8: a dig of a debate that has a result builds that result again once, after its main-answer update's
+   * material (`ANSWER_UPDATE:RESULT`). A dig only; absent: no rebuild.
+   */
+  resultUpdate?: true;
 }>;
 
 /**
@@ -320,7 +325,8 @@ export type PlannedDebate = Readonly<{
  * - a first debate's main answer and its story (a writer and a checker each) and the story's charts;
  * - a dig's own rewrite (a writer and a checker) and, on a paid plan, the suggestions of what to dig next on each of its paths and on
  *   the path it rewrote; its climb (a writer and a checker for each of the `digLevel - 1` paths above it); and the main answer's update
- *   (a writer and a checker);
+ *   (a writer and a checker), and, for a dig of a debate that has a result (`resultUpdate`), the result built again once (its repair,
+ *   made only when the update's check objects to the result, is left to the high figure);
  * - with a web part: its planner, every planned search, reader 1's batches, on a dig's Quick look the choice of pages each path reads
  *   whole, the pick and readers 2 and 3;
  * - a result asked for (`result`): its one build, each tester once and, when it has testers, the repair after them. The repair after
@@ -372,6 +378,7 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
     add("PATH_CLIMB:CHECKER", debate.digLevel - 1);
     add("ANSWER_UPDATE:ANSWER", 1);
     add("ANSWER_UPDATE:ANSWER_CHECK", 1);
+    add("ANSWER_UPDATE:RESULT", debate.resultUpdate === true ? 1 : 0);
   }
   const web = debate.web;
   if (web !== null) {
@@ -453,6 +460,10 @@ export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatme
   "ANSWER_UPDATE:ANSWER": { counted: "ANSWER_UPDATE:ANSWER" },
   "ANSWER_UPDATE:ANSWER_ASKED": { leftOut: "the update's writer asking to see paths it was not given: a second writer call only then, left to the high figure" },
   "ANSWER_UPDATE:ANSWER_CHECK": { counted: "ANSWER_UPDATE:ANSWER_CHECK" },
+  // Intent first, part 3a, Task 8: after a dig of a result debate the update builds the result again (counted, `resultUpdate`), and
+  // repairs it once only when the update's check objects to the result.
+  "ANSWER_UPDATE:RESULT": { counted: "ANSWER_UPDATE:RESULT" },
+  "ANSWER_UPDATE:RESULT_REPAIR": { leftOut: "the result's repair after a dig, sent only when the update's check objected to the result: left to the high figure" },
   "INVESTIGATION_REPORT": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
   "INVESTIGATION_REPORT:ANSWER": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },
   "INVESTIGATION_REPORT:ANSWER_ASKED": { leftOut: "the final report, a step of its own after the debate: never the debate's own work" },

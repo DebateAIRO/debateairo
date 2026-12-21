@@ -1,4 +1,5 @@
 import {
+  DebateResultSchema,
   INVESTIGATION_REPORT_LIMITS,
   InvestigationReportAnswerSchema,
   InvestigationReportPathSchema,
@@ -10,6 +11,7 @@ import {
   type InvestigationReportVersion,
   type PublicRefusalReason,
   type PublicReportVersion,
+  type DebateResult,
   type ReportGraphic
 } from "@debateai/contract";
 import type { LateWorkOwnItem, OwnReportRefusal, ReportNotCheckedRead } from "@debateai/db";
@@ -53,12 +55,23 @@ export const InvestigationReportContentSchema = z.object({
   paths: z.array(InvestigationReportPathSchema).max(INVESTIGATION_REPORT_LIMITS.pathsMax).optional(),
   shortened: z.boolean(),
   /** The PDF's graphics, read on their own (`graphicsOfContent`): one this API cannot read costs the graphic, never the report. */
-  graphics: z.unknown().optional()
+  graphics: z.unknown().optional(),
+  /**
+   * Intent first, part 3a, Task 8: the result the report's answer was written over, read on its own (`resultOfContent`): one this API
+   * cannot read costs the result, never the report.
+   */
+  result: z.unknown().optional()
 }).strict();
 /** The graphics a version was sealed with, or none when there are none to read. */
 function graphicsOfContent(content: InvestigationReportContent): Readonly<{ graphics?: ReportGraphic[] }> {
   const parsed = ReportGraphicsSchema.safeParse(content.graphics);
   return parsed.success ? { graphics: parsed.data } : {};
+}
+/** The result a version was written over, or none when it has none this API can read. */
+function resultOfContent(content: InvestigationReportContent): Readonly<{ result?: DebateResult }> {
+  if (content.result === undefined) return {};
+  const parsed = DebateResultSchema.safeParse(content.result);
+  return parsed.success ? { result: parsed.data } : {};
 }
 export type InvestigationReportContent = z.infer<typeof InvestigationReportContentSchema>;
 
@@ -171,7 +184,7 @@ async function shapeReports(read: InvestigationReportsOwnerRead, ports: Investig
     const answerNotChecked = report.outcome === "READY_WITH_RESERVATION" && marks?.answer === true ? { answer_not_checked: true as const } : {};
     return { ...base, state: report.outcome, written_at: iso(report.recorded_at), answer: content.answer, story: content.story,
       sources: content.sources, ...(content.paths === undefined ? {} : { paths: content.paths }), shortened: content.shortened, ...storyNotChecked,
-      ...answerNotChecked, ...graphicsOfContent(content) };
+      ...answerNotChecked, ...graphicsOfContent(content), ...resultOfContent(content) };
   });
   const { versions: served, current } = servedVersions(versions);
   const digs = investigation.members.filter((member) => member.run_id.toLowerCase() !== rootRunId.toLowerCase()).length;

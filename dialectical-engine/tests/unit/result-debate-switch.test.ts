@@ -2,8 +2,11 @@
 // Intent first, part 2, Task 5: the runner's switch. A debate whose person asked to be given a thing (a stored answer marked `result`)
 // asks the result wordings of Tasks 1-4 at every path call site: the list writers, the paths' web step, each path's opening, its round-1
 // points (plan decision 2: never a reply, a defence, a scrutiny leg or a cross-reply), and each path's answer so far. The flag is read once
-// per run from the stored step-2 lines, so a copy that resumes reads the same value; a dig and every run without paths keep false. The
-// runner's own body is pinned as text, as tests/unit/runner-engine-wiring.test.ts pins it; the leg rule is a pure helper.
+// per run by `resultDebateOf` from what the run itself stores: its stored ask (the API's dig mark, `dig_run`; not read for a dig of picks)
+// and its stored step-2 lines, so a copy that resumes reads the same value; a dig and every run without paths keep false. The pure
+// helpers (`resultDebateOf`, `resultLegMark`, the dig mark's reader) are pinned by their values; the wiring in the runner's and the API's
+// bodies was pinned as text when this file was written, and those pins are kept (newer wiring is pinned by the calls made and the
+// values stored: tests/unit/start-paths-submit.test.ts pins the dig mark submit hands startRun).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { purposeLinesAskForResult } from "@debateai/contract";
@@ -48,7 +51,9 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
     expect(RUNNER.split("let resultDebate = false;")).toHaveLength(2);
     expect(RUNNER.split(/\bresultDebate = (?!false)/u)).toHaveLength(2);
     expect(RUNNER).toContain(["      pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);",
-      "      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource, askContract: (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,",
+      "      // A dig of picks is never a result debate (`resultDebateOf` refuses its source first): its stored ask is not read.",
+      "      resultDebate = resultDebateOf({ pathsSource: pathsShape.pathsSource,",
+      "        askContract: pathsShape.pathsSource === \"DIG_PICKS\" ? null : (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null,",
       "        lines: pathsPurposeLines });"].join("\n"));
     // The flawed guard (a dig is not always DIG_PICKS: one that names no pick is RUN_BUILT) is gone.
     expect(RUNNER).not.toContain("pathsShape.pathsSource !== \"DIG_PICKS\" && purposeLinesAskForResult(");

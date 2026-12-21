@@ -699,8 +699,12 @@ export const REPORT_STORY_V4_SEALED_CONTRACTS: readonly PromptContract[] = Objec
 
 /* ----------------------------------------------------------------- the call sites */
 
-/** GRAPHIC (report-graphics.ts): the one call after the story, round 1 only, on a private debate's report only. */
-export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK" | "GRAPHIC";
+/**
+ * GRAPHIC (report-graphics.ts): the one call after the story, round 1 only, on a private debate's report only. RESULT and RESULT_REPAIR
+ * (intent first, part 3a, Task 8): after a dig, the result built again and its one repair, round 1 only, a main-answer update's only
+ * (`answerUpdateCallSiteKey`); no report or public report asks them.
+ */
+export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK" | "GRAPHIC" | "RESULT" | "RESULT_REPAIR";
 /**
  * `INVESTIGATION_REPORT:{site}:{round}` on the story lane, rounds 1 to 4 (two rounds, then the backup writer's two): the
  * writers are SYNTHESIZER calls, the checkers EVALUATOR calls. Every call names the investigation's ROOT run; its money is
@@ -710,30 +714,41 @@ export const INVESTIGATION_REPORT_CALL_SITE = /^INVESTIGATION_REPORT:(?:(ANSWER|
 export const INVESTIGATION_REPORT_CALL_SITE_PREFIX = "INVESTIGATION_REPORT:";
 export const INVESTIGATION_REPORT_LAST_ROUND = 4 as const;
 const REPORT_SITE_ROLES = Object.freeze({
-  ANSWER: "SYNTHESIZER", ANSWER_ASKED: "SYNTHESIZER", ANSWER_CHECK: "EVALUATOR", STORY: "SYNTHESIZER", STORY_CHECK: "EVALUATOR", GRAPHIC: "SYNTHESIZER"
+  ANSWER: "SYNTHESIZER", ANSWER_ASKED: "SYNTHESIZER", ANSWER_CHECK: "EVALUATOR", STORY: "SYNTHESIZER", STORY_CHECK: "EVALUATOR", GRAPHIC: "SYNTHESIZER",
+  RESULT: "SYNTHESIZER", RESULT_REPAIR: "SYNTHESIZER"
 } as const);
 /** The owner's thinking-table step each site runs at (packages/providers preview-thinking.ts). */
 export const INVESTIGATION_REPORT_THINKING_STEPS = Object.freeze({
-  ANSWER: "answer_writer", ANSWER_ASKED: "answer_writer", ANSWER_CHECK: "answer_checker", STORY: "story_writer", STORY_CHECK: "story_checker", GRAPHIC: "report_graphic"
+  ANSWER: "answer_writer", ANSWER_ASKED: "answer_writer", ANSWER_CHECK: "answer_checker", STORY: "story_writer", STORY_CHECK: "story_checker", GRAPHIC: "report_graphic",
+  RESULT: "answer_writer", RESULT_REPAIR: "answer_writer"
 } as const);
 
 /**
  * R22 decisions 3 and 4: the automatic main-answer update runs `writeOverallAnswer`, the report's own answer step (never a copy of its
  * prompts); its sites are its own only so the gateway charges them as ANSWER_UPDATE on the triggering dig's run, never walled.
  */
-export const ANSWER_UPDATE_CALL_SITE = /^ANSWER_UPDATE:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):([1-4])$/u;
+export const ANSWER_UPDATE_CALL_SITE = /^ANSWER_UPDATE:(?:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):([1-4])|(RESULT|RESULT_REPAIR):1)$/u;
 export const ANSWER_UPDATE_CALL_SITE_PREFIX = "ANSWER_UPDATE:" as const;
+/** Intent first, part 3a, Task 8: the sites only a main-answer update asks (the result built again after a dig, and its repair). */
+const ANSWER_UPDATE_ONLY_SITES: ReadonlySet<ReportSite> = new Set<ReportSite>(["RESULT", "RESULT_REPAIR"]);
 
 /** The role an answer-update call site carries, or null for any other key. */
 export function answerUpdateCallSiteRole(callSiteKey: string): "SYNTHESIZER" | "EVALUATOR" | null {
   return readWithBackupCheckerKey(callSiteKey, (key) => {
     const site = ANSWER_UPDATE_CALL_SITE.exec(key);
-    return site === null ? null : REPORT_SITE_ROLES[site[1] as ReportSite];
+    return site === null ? null : REPORT_SITE_ROLES[(site[1] ?? site[3]) as ReportSite];
   }, (role) => role === "EVALUATOR");
 }
 
-/** The answer update's call site for a report site and round. */
+/**
+ * The answer update's call site for a report site and round. Part 3a, Task 8: RESULT and RESULT_REPAIR are round 1 only
+ * (`ANSWER_UPDATE:RESULT:1`, `ANSWER_UPDATE:RESULT_REPAIR:1`).
+ */
 export function answerUpdateCallSiteKey(site: ReportSite, round: number): string {
+  if (ANSWER_UPDATE_ONLY_SITES.has(site)) {
+    if (round !== 1) throw new TypedDomainError("INVESTIGATION_REPORT_ROUND_INVALID", "A rebuilt result and its repair are round 1 only");
+    return `${ANSWER_UPDATE_CALL_SITE_PREFIX}${site}:1`;
+  }
   return investigationReportCallSiteKey(site, round).replace(INVESTIGATION_REPORT_CALL_SITE_PREFIX, ANSWER_UPDATE_CALL_SITE_PREFIX);
 }
 
@@ -754,6 +769,8 @@ export function publicReportCallSiteKey(site: ReportSite, round: number): string
 }
 
 export function investigationReportCallSiteKey(site: ReportSite, round: number): string {
+  // Part 3a, Task 8: the rebuilt result's sites are a main-answer update's alone.
+  if (ANSWER_UPDATE_ONLY_SITES.has(site)) throw new TypedDomainError("INVESTIGATION_REPORT_ROUND_INVALID", "A rebuilt result is a main-answer update's only");
   if (!Number.isInteger(round) || round < 1 || round > (site === "GRAPHIC" ? 1 : INVESTIGATION_REPORT_LAST_ROUND)) {
     throw new TypedDomainError("INVESTIGATION_REPORT_ROUND_INVALID", "A report round is 1 to 4");
   }
@@ -1486,9 +1503,10 @@ export async function writeOverallAnswer(call: OverallAnswerCall,
 /**
  * The report's two checked steps: the answer, then (only over a served answer) the story. Never throws for a provider, a
  * refused call or the closing's ceiling: a step that stops keeps its last checked draft (READY_WITH_RESERVATION) or ends
- * FAILED, as the story loop does.
+ * FAILED, as the story loop does. Intent first, part 3a, Task 8 (decision 10): `result` and `checkResult` reach the answer's step
+ * (`writeOverallAnswer`): the report of a result debate asks its answer told of the result and checks it with today's check.
  */
-export async function writeInvestigationReport(call: ReportRunCall): Promise<ReportWritten> {
+export async function writeInvestigationReport(call: ReportRunCall & Pick<OverallAnswerCall, "result" | "checkResult">): Promise<ReportWritten> {
   const lastRound = Math.min(storyLoopLastRound(), INVESTIGATION_REPORT_LAST_ROUND);
   if (!Number.isInteger(call.maxRounds) || call.maxRounds < 1 || 2 * call.maxRounds > lastRound) {
     throw new TypedDomainError("INVESTIGATION_REPORT_ROUNDS_INVALID", "A report step runs 1 or 2 rounds, and the backup's after them");

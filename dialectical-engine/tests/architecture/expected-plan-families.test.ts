@@ -168,10 +168,13 @@ describe("the first figure's plan answers to the runner and the gates", () => {
             for (const plan of ["plus", "free"] as const) {
               // Intent first, part 3a, Task 7: a first debate where the person asked for a thing also builds it (Free: no tester).
               for (const result of origin === "START" ? [null, { testers: plan === "free" ? 0 : 2 }] : [null]) {
-                const debate: PlannedDebate = { shape: shape(3, pathsSource, plan), depth, panelModels: panel, comparingJudges: 2, investigations: 3,
-                  web: web === null ? null : webSitesOf({ kind: "PATHS", depth: web, paths: 3, origin }), origin, digLevel: 3,
-                  ...(result === null ? {} : { result }) };
-                for (const call of plannedCallsOfPathDebate(debate)) priced.add(call.kind);
+                // Task 8: a dig of a debate that has a result builds it again.
+                for (const resultUpdate of origin === "DIG" ? [false, true] : [false]) {
+                  const debate: PlannedDebate = { shape: shape(3, pathsSource, plan), depth, panelModels: panel, comparingJudges: 2, investigations: 3,
+                    web: web === null ? null : webSitesOf({ kind: "PATHS", depth: web, paths: 3, origin }), origin, digLevel: 3,
+                    ...(result === null ? {} : { result }), ...(resultUpdate ? { resultUpdate: true as const } : {}) };
+                  for (const call of plannedCallsOfPathDebate(debate)) priced.add(call.kind);
+                }
               }
             }
           }

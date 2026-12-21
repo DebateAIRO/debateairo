@@ -119,6 +119,9 @@ function thinkingStepOfKey(callSiteKey: string, lane: string | undefined): Previ
   // R22 decision 3: the automatic main-answer update is the report's answer step, at the same two steps.
   const updateSite = /^ANSWER_UPDATE:(ANSWER|ANSWER_ASKED|ANSWER_CHECK):[1-4]$/u.exec(request.callSiteKey);
   if (request.lane === "story" && updateSite !== null) return updateSite[1] === "ANSWER" || updateSite[1] === "ANSWER_ASKED" ? "answer_writer" : "answer_checker";
+  // Intent first, part 3a, Task 8: after a dig the update builds the result again and may repair it once (packages/story
+  // ANSWER_UPDATE_CALL_SITE, round 1 only): answer writing, as the result's own build and repairs.
+  if (request.lane === "story" && /^ANSWER_UPDATE:(?:RESULT|RESULT_REPAIR):1$/u.test(request.callSiteKey)) return "answer_writer";
   // The one check on a dig of a public debate, on the story lane (apps/runner public-contribution.ts CHECK_SITE), its first AI and its backups.
   if (request.lane === "story" && /^CONTRIBUTION_CHECK:CHECKER:[1-4]$/u.test(request.callSiteKey)) return "dig_check";
   // V4 start step (Task 23): every call of the step before Start (packages/map START_CALL_SITE_PREFIX: the angle planner, the list
