@@ -15,6 +15,7 @@ import {
   lengthGuidancePolicyStartValues, normaliseDepthParamsForShape, type DebateShapePolicy
 } from "@debateai/register";
 import type { AdmissionSiteContext, AdmissionVersionSettings } from "../../apps/api/src/admission-settings.js";
+import { admittedShapeV2Of } from "../../apps/api/src/ask-model-picker.js";
 import {
   estimatePreviewGateNeeds, previewGateEstimateNanoUsd, previewWebSitesOf, type PreviewBudgetGateSettings, type PreviewGateNeed,
   type PreviewPanelMember
@@ -294,6 +295,38 @@ describe("Task 42: each case priced as the checked version would admit it", () =
     const choice: GatePotCase = Object.freeze({ plan: "plus", kind: "QUESTION", depth: 1, paths: 7, web: true });
     const found = await gatePotCaseNeeds({ settings, site: SITE, lineUp: LINE_UP, choice });
     expect(found.needs).toEqual(estimatePreviewGateNeeds({ ...GATE_TERMS, basis: minted[0]!, panel: panelOf(PREMIUM_ROSTER), rotated: true }));
+  });
+
+  // Intent first, part 3a, Task 7 (fix round 1): the guard promises the WORST case a pot must cover, so a question is priced as a result
+  // debate (its build, testers and repairs); a dig is never one, so its case is priced as before.
+  it("a question is priced as a result debate: its build, testers and repairs are in the needs; a dig is minted as before", async () => {
+    const callTypesOf = (basis: Readonly<Record<string, unknown>>, roster: readonly string[]): ReadonlySet<string> => {
+      const types = new Set<string>();
+      estimatePreviewGateNeeds({ ...GATE_TERMS, basis, panel: panelOf(roster), pricer: (_row, type) => { types.add(type); return 1n; } });
+      return types;
+    };
+    const plus = loadedVersion();
+    const choice: GatePotCase = Object.freeze({ plan: "plus", kind: "QUESTION", depth: 2, paths: 7, web: true });
+    const found = await gatePotCaseNeeds({ settings: plus.settings, site: SITE, lineUp: LINE_UP, choice });
+    // Plus seats 2 testers (three makers on its roster: at most 2 of other companies than the writer's).
+    expect(plus.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).toMatchObject({ plan: "plus", paths: 7, pathsSource: "RUN_BUILT", resultTesters: 2 });
+    expect(admittedShapeV2Of(plus.minted[0]!)!.counts.resultSites).toBe(5);
+    for (const type of ["RESULT_BUILD", "RESULT_TEST", "RESULT_REPAIR"]) expect(callTypesOf(plus.minted[0]!, PREMIUM_ROSTER), type).toContain(type);
+    expect(found.needs).toEqual(estimatePreviewGateNeeds({ ...GATE_TERMS, basis: plus.minted[0]!, panel: panelOf(PREMIUM_ROSTER) }));
+    // Free: the build and the check's repair, no tester.
+    const free = loadedVersion();
+    await gatePotCaseNeeds({ settings: free.settings, site: SITE, lineUp: LINE_UP,
+      choice: Object.freeze({ plan: "free", kind: "QUESTION", depth: 1, paths: 3, web: false }) });
+    expect(admittedShapeV2Of(free.minted[0]!)!.shape.resultTesters).toBe(0);
+    const freeTypes = callTypesOf(free.minted[0]!, FREE_ROSTER);
+    expect([freeTypes.has("RESULT_BUILD"), freeTypes.has("RESULT_REPAIR"), freeTypes.has("RESULT_TEST")]).toEqual([true, true, false]);
+    // A dig: the mint is asked exactly as before (no result member), and its basis has no result share.
+    const dig = loadedVersion();
+    await gatePotCaseNeeds({ settings: dig.settings, site: SITE, lineUp: LINE_UP,
+      choice: Object.freeze({ plan: "plus", kind: "DIG", depth: 2, paths: 7, web: true }) });
+    expect(dig.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).not.toHaveProperty("resultTesters");
+    expect(admittedShapeV2Of(dig.minted[0]!)!.counts.resultSites).toBe(0);
+    expect([...callTypesOf(dig.minted[0]!, PREMIUM_ROSTER)].filter((type) => type.startsWith("RESULT_"))).toEqual([]);
   });
 });
 

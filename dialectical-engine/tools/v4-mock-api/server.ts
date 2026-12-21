@@ -2560,7 +2560,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   // ---- asking ----
   // V4 start step, Task 80 (start-step.ts): the clarifying questions and the step before Start, its lists as they come, the merge,
-  // combine and fit, for the mock's person on its plan.
+  // combine and fit, for the mock's person on its plan. Intent first (Task 9): and the check at Next, its own call (…/paths/check).
   if (await routeStartStep(req, res, path, method, { plan: planMode })) return;
   // The dig brief (dig-brief.ts): a made-up brief for the point the page names, by the scene the `brief=` switch picks.
   if (path === "/v1/asks/dig-brief" && method === "POST") {
