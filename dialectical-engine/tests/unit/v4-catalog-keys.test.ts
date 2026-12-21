@@ -492,7 +492,10 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.paths.step.CHECKING",
   "v4.paths.dots",
   "v4.paths.dotsNote",
+  // A one-company debate's dots note and panel line (the owner's words of 21 Dec 2026), with their family until its click-test.
+  "v4.paths.dotsNoteOneCompany",
   "v4.paths.lookingPanel",
+  "v4.paths.lookingPanelOneCompany",
   "v4.paths.moreLater",
   "v4.paths.choosing",
   "v4.paths.carryOn.ANSWER",

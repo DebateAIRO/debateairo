@@ -6,6 +6,7 @@ import {
 import { contractClient } from "../contractClient.js";
 import { formatDate } from "../i18n/translate.js";
 import { RUN_FAILURE_CODES, RUN_FAILURE_FULL_CODES, runFailureKind, type RunFailureKind } from "../v3/runFailure.js";
+import { isOneCompanyAtPickup } from "./oneCompany.js";
 
 /*
  * A person's private copy of a public debate, as the pages read and press it. A dig kept private changes nothing on the public page: it
@@ -277,6 +278,8 @@ export function privateCopyEndReasonKey(code: string | undefined, canRetry = tru
   const pageEnd = privateCopyPageEndKey(code, canRetry);
   if (pageEnd !== null) return pageEnd;
   if (code !== undefined) {
+    // A dig stopped just before it started because only one company's AIs could be reached: its own sentence.
+    if (isOneCompanyAtPickup(code)) return "v4.digFailed.reason.oneCompanyAtPickup";
     if (Object.hasOwn(COPY_END_GROUPS, code)) return `v4.digFailed.reason.${COPY_END_GROUPS[code]!}`;
     const unwrapped = code.startsWith("RUNNER_EXECUTION_FAILED:") ? code.slice("RUNNER_EXECUTION_FAILED:".length) : code;
     if (Object.hasOwn(RUN_FAILURE_FULL_CODES, unwrapped) || Object.hasOwn(RUN_FAILURE_CODES, unwrapped.split(":", 1)[0]!)) {

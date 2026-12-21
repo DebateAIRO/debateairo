@@ -144,7 +144,7 @@ type PauseMode = (typeof PAUSE_MODES)[number];
 const EXPECTED_MODES = ["MEASURED", "FIRST", "OVER", "NONE"] as const;
 type ExpectedMode = (typeof EXPECTED_MODES)[number];
 /** Owner review 3 Nov 2026: how a NEW dig ends — it finishes (default), fails once its run time is up, or pauses at the month wall. */
-const DIG_END_MODES = ["SETTLE", "FAIL", "PAUSE"] as const;
+const DIG_END_MODES = ["SETTLE", "FAIL", "PAUSE", "ONE_COMPANY_AT_PICKUP"] as const;
 type DigEndMode = (typeof DIG_END_MODES)[number];
 
 function choice<T extends string>(name: string, raw: string | undefined, allowed: readonly T[], fallback: T): T {
@@ -871,8 +871,10 @@ function runProjection(run: MockRun, now = Date.now()) {
     ...(run.monthPaused === true && state === "RUNNING" ? { month_pause: monthPause(nextUtcMonth(now), pauseMode === "CAN_CONTINUE") } : {}),
     // V4 start step, Task 81 (branches.ts): a path debate's paths, each one's step line, dots or findings (each fills in the moment it is
     // argued, while the others still work), and the carry-on part; [] while the AIs still choose the paths.
+    // A one-company run (as its `one_company` below) shows no checking step on any path, as the runner writes none for it.
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
-      elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now) })),
+      elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
+      ...(oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef) ? { oneCompany: true } : {}) })),
     // Only AIs from one company take part (the API reads it from the run's receipt): a run started after the notice, or every run with
     // `onecompany=ALL`.
     ...(oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef) ? { one_company: true } : {}),
@@ -2076,6 +2078,15 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   }
   // Owner review 3 Nov (dig=FAIL): a new dig runs its time, then fails "stopped partway" (and its draft view says it took
   // some quota), so the click-test can try it again and see a second failure.
+  // `dig=ONE_COMPANY_AT_PICKUP`: a new dig is stopped at its first pickup because only one company's AIs could be reached (set aside, its
+  // quota not used), as the runner stops it.
+  if (parent !== null && digEndMode === "ONE_COMPANY_AT_PICKUP") {
+    const run = addRun({ runRef, question, seq, failedReason: "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", failsAt: now + 2_000, quotaUsed: "NONE" });
+    join(runRef);
+    log("QUEUED_DIG_STOPPED_AT_PICKUP", runRef);
+    sendJson(req, res, 202, askAccepted(run, false), C.AskAcceptedSchema);
+    return;
+  }
   if (parent !== null && digEndMode === "FAIL") {
     const run = addRun({ runRef, question, seq, failedReason: DIG_FAILED_REASON, failsAt: now + RUN_SECONDS * 1000, quotaUsed: "SOME" });
     join(runRef);

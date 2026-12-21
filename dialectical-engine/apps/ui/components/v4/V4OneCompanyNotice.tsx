@@ -10,8 +10,14 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
  * sentence already says that nothing started and nothing was used. The ask page draws it above its buttons, where a refusal would stand;
  * a dig's note (V4DigUndo.tsx) draws it in its place of the outcome, in its own small type, so it is made of spans there.
  */
-export function V4OneCompanyNotice({ kind, busy = false, onStart, onLater, catalog }: Readonly<{
+export function V4OneCompanyNotice({ kind, busy = false, afterReading = false, onStart, onLater, catalog }: Readonly<{
   kind: "ask" | "dig";
+  /**
+   * The ask comes after the reading step (it carries the reading's check or the chosen paths): reading the question was already counted,
+   * so the body says only that the debate has not started yet, nothing about the quota. Absent or false: a first ask's body, as before.
+   * Ignored for a dig.
+   */
+  afterReading?: boolean;
   /** "Start with one company" is on its way: pressed again it does nothing. */
   busy?: boolean;
   onStart: () => void;
@@ -19,7 +25,7 @@ export function V4OneCompanyNotice({ kind, busy = false, onStart, onLater, catal
   catalog: MessageCatalog;
 }>) {
   const title = t(catalog, "v4.oneCompany.ask.title");
-  const body = t(catalog, kind === "ask" ? "v4.oneCompany.ask.body" : "v4.oneCompany.dig.body");
+  const body = t(catalog, kind === "dig" ? "v4.oneCompany.dig.body" : afterReading ? "v4.oneCompany.ask.bodyAtStart" : "v4.oneCompany.ask.body");
   const start = () => { if (!busy) onStart(); };
   if (kind === "dig") {
     return (

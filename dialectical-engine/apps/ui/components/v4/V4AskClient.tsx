@@ -2150,7 +2150,12 @@ function V4AskForm({
   const refusalAlert = refusal === null || (refusalWaits && waitingShown) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
   // Only one company's AIs can be reached: the notice, above the buttons of the step whose press the server held.
   const oneCompanyNotice = oneCompany === null ? null : (
-    <V4OneCompanyNotice kind="ask" busy={oneCompanyBusy} onStart={() => void startWithOneCompany()} onLater={dropOneCompany} catalog={catalog} />
+    // Review of part 3 (SHOULD 1): whenever the reading step ran for this ask (its hand-over carries the reading's check or the chosen paths:
+    // Start or step 2's "Just answer it" after the reading, a list or none, or left early), the reading was counted, so the notice says
+    // nothing about the quota. A first ask with no reading (step 1's "Just answer it", or no start step) keeps the body that names it.
+    <V4OneCompanyNotice kind="ask" busy={oneCompanyBusy}
+      afterReading={oneCompany.handOver?.startCheck !== undefined || oneCompany.handOver?.startPaths !== undefined}
+      onStart={() => void startWithOneCompany()} onLater={dropOneCompany} catalog={catalog} />
   );
   const oneCompanyAtStepOne = oneCompany?.sending.press === "quick" ? oneCompanyNotice : null;
   const oneCompanyAtStepTwo = oneCompany !== null && oneCompany.sending.press !== "quick" ? oneCompanyNotice : null;

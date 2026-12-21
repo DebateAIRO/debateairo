@@ -1221,10 +1221,11 @@ function ReportPath({ path, level, catalog, locale, language, mapHref, debateNot
           {path.points.map((point) => (
             <li key={point.id} className="rp-point" data-report-point={point.trust ?? "UNCHECKED"}>
               {point.trust === null
-                ? <span className="tag line">{t(catalog, "v4.trust.unchecked")}</span>
+                ? <span className="tag line">{t(catalog, path.oneCompany === true ? "v4.trust.uncheckedOneCompany" : "v4.trust.unchecked")}</span>
                 : <Word word={point.trust} catalog={catalog} />}
               <p className="sm" {...ai}><CitedText text={point.text} targets={pointSourceTargets(`rp-${point.id}`, point.sources)} /></p>
-              <V4SourceList sources={point.sources} catalog={catalog} locale={locale} anchorScope={`rp-${point.id}`} />
+              <V4SourceList sources={point.sources} catalog={catalog} locale={locale} anchorScope={`rp-${point.id}`}
+                {...(path.oneCompany === true ? { oneCompany: true } : {})} />
             </li>
           ))}
         </ul>
