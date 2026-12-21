@@ -58,7 +58,7 @@ function memoryOf(calls: string[], joinOutcome: DigJoinOutcome) {
   return { accountMemory, links };
 }
 
-function apiWith(level: number | null, askRoom?: AskRoomReader, joinOutcome: DigJoinOutcome = "JOINED", rootResult?: boolean) {
+function apiWith(level: number | null, askRoom?: AskRoomReader, joinOutcome: DigJoinOutcome = "JOINED", rootResult?: boolean | Error) {
   const submitted: AskRequest[] = [];
   /** What each submit was handed after the ask (the hand-over, then what the route's admission read of a dig). */
   const tails: unknown[][] = [];
@@ -77,7 +77,9 @@ function apiWith(level: number | null, askRoom?: AskRoomReader, joinOutcome: Dig
     digModel: {
       readDigLevel: async (ownerRef: string, runId: string) => ownerRef === OWNER_REF && runId === PARENT ? level : null,
       readPause: async () => null, resume: async () => "NOT_OWNED" as const,
-      ...(rootResult === undefined ? {} : { readDigRootHasResult: async (runId: string) => { resultReads.push(runId); return rootResult; } })
+      ...(rootResult === undefined ? {} : { readDigRootHasResult: async (runId: string) => { resultReads.push(runId);
+        if (rootResult instanceof Error) throw rootResult;
+        return rootResult; } })
     },
     investigations: {
       join: async (input) => { joins.push(input); calls.push("join"); return { outcome: joinOutcome, investigationId: "inv-1", digLevel: (level ?? 0) + 1 }; },
@@ -251,6 +253,36 @@ describe("the dig level at the asks route", () => {
     expect((await none.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: askOf(parentOf()) })).statusCode).toBe(202);
     expect(none.tails[0]![1]).toEqual({ digLevel: 3 });
     await none.api.close();
+  });
+
+  // Integration step 1, fix A: whether the root has a result only feeds the price estimate, so a read that fails never fails the dig. It is
+  // read as no result (today's estimate, no rebuild planned) and told once with a recorded code, no text.
+  it("a failed read of whether the root has a result: the dig ask and the room read still answer, with today's no-rebuild figure", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failure = Object.assign(new Error("test-layer: the database is gone with secret words"), { code: "57P01" });
+    const ask = apiWith(2, undefined, "JOINED", failure);
+    expect((await ask.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: askOf(parentOf()) })).statusCode).toBe(202);
+    expect(ask.submitted).toHaveLength(1);
+    expect(ask.tails[0]![1]).toEqual({ digLevel: 3 });
+    expect(ask.resultReads).toEqual([PARENT]);
+    await ask.api.close();
+    const asked: RoomQuestion[] = [];
+    const read = apiWith(2, { readRoom: async (question) => { asked.push(question);
+      return Object.freeze({ room: "FITS" as const, scope: null, resetsAt: null, waitingRunRef: null, planId: null }); } }, "JOINED", failure);
+    const room = await read.api.inject({ method: "GET", headers: testSessionHeaders(IDENTITY),
+      url: `/v1/asks/room?plan_tier=premium&composition_budget_tier=low&depth=1&dig_parent=${PARENT}&dig_mode=quick&dig_picks=1` });
+    expect(room.statusCode).toBe(200);
+    expect(asked[0]!.dig).toEqual({ parentRunId: PARENT, mode: "quick", picks: 1, level: 3 });
+    await read.api.close();
+    // Told once per failed read, by its code alone: no message text, no run id.
+    const told = errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("api.dig.root_result_unread"));
+    expect(told).toHaveLength(2);
+    for (const line of told) {
+      expect(JSON.parse(line)).toEqual({ event: "api.dig.root_result_unread", diagnostic: expect.any(String) });
+      expect(line).not.toContain("secret");
+      expect(line).not.toContain(PARENT);
+    }
+    errors.mockRestore();
   });
 
   it("the room read for a dig is refused the same way at level 10", async () => {

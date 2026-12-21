@@ -4070,6 +4070,19 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const paths = story?.body?.short.paths;
     return paths === undefined ? null : digPathIndexOf(paths);
   };
+  /**
+   * Intent first, part 3a (Task 8 review, fix 1): whether the debate a dig digs into has a result, so its figure plans the result's rebuild.
+   * It only feeds the price estimate, so a read that fails never fails the dig: it reads as no result (today's figure, no rebuild planned),
+   * told once by its recorded code, no text and no id.
+   */
+  const digRootHasResult = async (parentRunId: string): Promise<boolean> => {
+    try {
+      return await options.digModel?.readDigRootHasResult?.(parentRunId) === true;
+    } catch (error) {
+      console.error(JSON.stringify({ event: "api.dig.root_result_unread", diagnostic: apiOperationalErrorDiagnostic(error) }));
+      return false;
+    }
+  };
   // W3-2: a dig's admission (./dig-admission.ts) before anything is charged; the path its places share when the ask may go
   // on (W3-7: its picks are kept on it), else the refusal to send. Another
   // account's parent is the closed 404; a parent at the deepest level 409 DIG_TOO_DEEP; picks the page never sends
@@ -5262,7 +5275,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       digLevel = admitted.level;
       // Intent first, part 3a (Task 8 review, fix 1): an own dig of a debate that has a result rebuilds it, so its figure plans that call. A dig
       // on a public page or a held copy rebuilds nothing (the runner passes no result there) and is never asked.
-      digRootResult = await options.digModel?.readDigRootHasResult?.(digParent.parent_run_id) === true;
+      digRootResult = await digRootHasResult(digParent.parent_run_id);
     }
     // V4 start step, Task 75c (owner answer Q15, 5 Nov): a dig, own or public, is written at its parent debate's reading level,
     // whatever this request names (another is ignored, never refused); a parent asked without one gives the dig none. Read from the
@@ -6166,7 +6179,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (parent === undefined) throw new TypedDomainError("CARRY_ON_DIG_INVALID", "A carry-on dig names its debate");
     const level = options.digModel === undefined ? null : await options.digModel.readDigLevel(asker.ownerRef, parent.parent_run_id);
     // Task 8 review, fix 1: a dig of a debate that has a result plans the result built again.
-    const rootResult = await options.digModel?.readDigRootHasResult?.(parent.parent_run_id) === true;
+    const rootResult = await digRootHasResult(parent.parent_run_id);
     const view = await admissionView();
     const decided = await decideRoomSettingsAndPlan({ plan_tier: ask.plan_tier, composition_budget_tier: ask.composition_budget_tier,
       depth_params: ask.depth_params }, asker.ownerRef, options.askBilling);
@@ -6198,7 +6211,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
       digLevel = level + 1;
       // Task 8 review, fix 1: an own dig of a debate that has a result plans the result built again (a public page's dig never does).
-      digRootResult = await options.digModel.readDigRootHasResult?.(digParent) === true;
+      digRootResult = await digRootHasResult(digParent);
     }
     // A dig on a public page names the page, not a run: the debate it digs and its level are read from the public tree, as its ask's
     // admission reads them (`admitPublicDig`), and its share is then a dig's like any other.
