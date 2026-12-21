@@ -44,6 +44,8 @@ export type RunTotalsRows = Readonly<{
   /** The first run counted is itself a dig (the run asked was dug from another): it is no first debate, so its own searches are not told apart. */
   firstIsDig?: boolean;
   readings: readonly Readonly<{ pageId: string; maker: string; outcome: string }>[];
+  /** The run counted first is a debate of one company's AIs (its receipt's `one_company` member): the totals then count its models too. */
+  oneCompany?: boolean;
 }>;
 
 /** The run and every member below it, the run first; a run in no investigation is alone. */
@@ -106,8 +108,20 @@ export function runTotalsOf(rows: RunTotalsRows): RunTotals {
     searches: atMost(sent.length, max),
     pages: atMost(pages.size, max),
     digs: atMost(Math.max(rows.runIds.length - 1, 0), RUN_TOTALS_LIMITS.digsMax),
-    ...(first === undefined ? {} : { first_searches: atMost(first, max) })
+    ...(first === undefined ? {} : { first_searches: atMost(first, max) }),
+    // A one-company debate: how many different models made its tries (a try's model is its provider ref's reviewed row, else the ref).
+    ...(rows.oneCompany === true && rows.tries.length > 0 ? {
+      models: atMost(new Set(rows.tries.map((one) => previewModelRowForRef(one.actorRef)?.model ?? one.actorRef)).size, RUN_TOTALS_LIMITS.aisMax) } : {})
   });
+}
+
+/** Whether these runs' receipts say one company (their `one_company` member), by run id in lower case; runs not read are not in it. */
+async function readRunsOneCompany(executor: Executor, runIds: readonly string[]): Promise<ReadonlySet<string>> {
+  if (runIds.length === 0) return new Set();
+  const rows = (await executor.query<{ run_id: string }>(
+    "SELECT run_id::text AS run_id FROM core.run WHERE run_id = ANY($1::uuid[]) AND envelope_basis->'one_company' = 'true'::jsonb",
+    [[...runIds]])).rows;
+  return new Set(rows.map((row) => row.run_id.toLowerCase()));
 }
 
 /** The rows of the run asked and the digs below it. The caller has checked that the run is the reader's. */
@@ -116,7 +130,8 @@ export async function readRunTotalsRows(executor: Executor, runId: string): Prom
   const members = investigation?.members ?? [];
   const rows = await readRowsOfRuns(executor, runAndDigsBelow(runId, members));
   const isDig = members.some((member) => member.run_id.toLowerCase() === runId.toLowerCase() && member.parent_run_id !== null);
-  return isDig ? Object.freeze({ ...rows, firstIsDig: true }) : rows;
+  const oneCompany = (await readRunsOneCompany(executor, [runId])).has(runId.toLowerCase());
+  return Object.freeze({ ...rows, ...(isDig ? { firstIsDig: true } : {}), ...(oneCompany ? { oneCompany: true } : {}) });
 }
 
 /** The most runs one list read asks about (0204's function answers for 256 at most). */
@@ -247,11 +262,14 @@ export async function readOwnRunListFacts(executor: Executor, ownerRef: string, 
   const counted = new Map(read.runs.filter((run) => !run.dig).map((run) => [run.run_id.toLowerCase(), runAndDigsBelow(run.run_id, run.members)] as const));
   const tries: readonly LedgerTry[] = await withoutSiteTakenTries(executor, read.tries.map((one) => ({ runId: one.run_id.toLowerCase(),
     actorRef: one.actor_ref, maker: one.maker, count: one.count, firstAttempt: one.first_attempt.toLowerCase() })), answer?.taken);
+  // Which of the counted runs are one company's debates (their own receipts): only their lines count models. A read that fails counts
+  // none, so the list is never lost over it.
+  const oneCompany = await readRunsOneCompany(executor, [...counted.keys()]).catch((): ReadonlySet<string> => new Set());
   return new Map(read.runs.map((run): [string, OwnRunListFacts] => {
     const id = run.run_id.toLowerCase();
     const tree = counted.get(id);
     return [id, Object.freeze({
-      ...(tree === undefined ? {} : { totals: runTotalsOf(rowsOfRuns(tree, tries, web, false)) }),
+      ...(tree === undefined ? {} : { totals: runTotalsOf({ ...rowsOfRuns(tree, tries, web, false), ...(oneCompany.has(id) ? { oneCompany: true } : {}) }) }),
       dugFrom: run.member ? run.parent_run_id?.toLowerCase() ?? null : undefined,
       pathFirst: run.dig ? run.path_first : null,
       digRoot: run.root_run_id?.toLowerCase() ?? null,

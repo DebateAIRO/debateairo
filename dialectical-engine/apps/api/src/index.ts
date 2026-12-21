@@ -1976,6 +1976,8 @@ export interface AskApplication {
    * (a loud 500). Absent: every such failure stays a 500.
    */
   readRunReleaseKey?(runId: string): Promise<string | null>;
+  /** Whether the run's own receipt says only AIs from one company take part (its `one_company` member). Absent: never. */
+  readRunOneCompany?(runId: string): Promise<boolean>;
   /** The same for an answer: the release of the run that answered it (`serve.answer.run_id`), or null. */
   readAnswerReleaseKey?(answerId: string): Promise<string | null>;
   /**
@@ -5789,7 +5791,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (answer === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       const story = options.stories === undefined ? null
         : await options.stories.readStory({ answerId: answer.answer_id, answerVersion: answer.answer_version, ownership }).catch(() => null);
-      source = briefSourceOfAnswer(answer, story?.body ?? null);
+      // A point is read as the debate's own trust rule reads it: one company's debate never calls a point "Sure" (`trustOfPoint`).
+      const oneCompany = await options.application.readRunOneCompany?.(asked.parent_run_id) ?? false;
+      source = briefSourceOfAnswer(answer, story?.body ?? null, oneCompany);
       // The debate's language, as the dig's combined question reads it; a run read that fails leaves it to the question's own words.
       const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => null);
       language = run?.argument_language?.name ?? null;
@@ -7267,7 +7271,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return null;
       });
     return Object.freeze({ rootRunId: read.root_run_id, question: rootAnswer.question_line, free: webRanOnFree(rootAnswer.web),
-      questionTag: rootRun.argument_language?.tag ?? null, version, totals });
+      questionTag: rootRun.argument_language?.tag ?? null, version, totals,
+      // Only AIs from one company took part in the first debate: from its own receipt, as the run read serves it.
+      ...(rootRun.one_company === true ? { oneCompany: true as const } : {}) });
   });
   /**
    * V4 start step, Task 56: POST /v1/runs/{id}/report after its body check, as one step the route and the carry-on share. Decision
@@ -9959,8 +9965,15 @@ export class PostgresAskApplication implements AskApplication {
       ...await this.#runPaths(runId, run.state, ownership),
       // V4 start step, Task 75c (owner answer Q15, 5 Nov): the level the debate was asked at, which its map page shows; none when it
       // was asked without one (the page reads the default, as today).
-      ...await this.#readingLevelOf(runId)
+      ...await this.#readingLevelOf(runId),
+      // Only AIs from one company take part: read from this run's own receipt at each read (a dig's from the dig's), never stored.
+      ...(await readRunReceiptOneCompany(this.pool, runId) ? { one_company: true as const } : {})
     });
+  }
+
+  /** Whether a run's own receipt says one company (its `one_company` member); false for a run with no such member, or no row. */
+  readRunOneCompany(runId: string): Promise<boolean> {
+    return readRunReceiptOneCompany(this.pool, runId);
   }
 
   /**

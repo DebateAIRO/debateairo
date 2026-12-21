@@ -34,6 +34,8 @@ export type ReportForMail = Readonly<{
    * made: the mailed PDF carries them as they stood then. Null when they could not be counted: the file has no totals line.
    */
   totals?: RunTotals | null;
+  /** Only AIs from one company took part in the first debate, from its own receipt at this read: the mail and its file say so. */
+  oneCompany?: true;
 }>;
 
 export type ReportMailPorts = Readonly<{
@@ -60,7 +62,8 @@ async function attachmentOf(ports: ReportMailPorts, report: ReportForMail, inter
   let pdf: ReportPdf;
   try {
     pdf = await ports.makePdf({ question: report.question, version: report.version, free: report.free, questionTag: report.questionTag,
-      interfaceLocale, now: (ports.now ?? (() => new Date()))(), totals: report.totals ?? null });
+      interfaceLocale, now: (ports.now ?? (() => new Date()))(), totals: report.totals ?? null,
+      ...(report.oneCompany === true ? { oneCompany: true as const } : {}) });
   } catch {
     (ports.log ?? console.error)("[REPORT_MAIL_PDF_FAILED]");
     return claim.attempts + 1 < REPORT_MAIL_PDF_TRIES ? null : Object.freeze({ kind: "MISSING", why: "FAILED" });
@@ -70,12 +73,17 @@ async function attachmentOf(ports: ReportMailPorts, report: ReportForMail, inter
   return Object.freeze({ kind: "ATTACHED", attachment: Object.freeze({ filename: pdf.filename, contentType: "application/pdf" as const, content: pdf.bytes }) });
 }
 
-/** The mail's params: the report's link, and why a file is missing, as flags. */
-export function reportMailParams(input: Readonly<{ appUrl: string; rootRunId: string; missing: "LANGUAGE" | "SIZE" | "FAILED" | null }>): Record<string, string> {
+/**
+ * The mail's params: the report's link, and why a file is missing, as flags. `oneCompany`: only AIs from one company took part (the
+ * mail's one-company line); the flag is sent only then, so every other mail's params are as before.
+ */
+export function reportMailParams(input: Readonly<{ appUrl: string; rootRunId: string; missing: "LANGUAGE" | "SIZE" | "FAILED" | null;
+  oneCompany?: boolean }>): Record<string, string> {
   return {
     reportUrl: new URL(`/debates/${encodeURIComponent(input.rootRunId)}/report`, input.appUrl).toString(),
     pdfLanguage: input.missing === "LANGUAGE" ? "true" : "false",
-    pdfTooLarge: input.missing === "SIZE" ? "true" : "false"
+    pdfTooLarge: input.missing === "SIZE" ? "true" : "false",
+    ...(input.oneCompany === true ? { oneCompany: "true" } : {})
   };
 }
 
@@ -117,7 +125,7 @@ export class ReportMailReconciler {
       await this.ports.channel.sendTemplated({
         to: recipient, templateId: "REPORT_READY", locale: wish.mailLocale, messageId: claim.wishId,
         params: reportMailParams({ appUrl: this.ports.appUrl, rootRunId: report.rootRunId,
-          missing: file.kind === "MISSING" ? file.why : null }),
+          missing: file.kind === "MISSING" ? file.why : null, oneCompany: report.oneCompany === true }),
         ...(file.kind === "ATTACHED" ? { attachments: [file.attachment] } : {})
       });
       return "SENT";

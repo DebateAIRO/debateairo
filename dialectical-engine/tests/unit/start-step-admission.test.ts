@@ -50,11 +50,11 @@ function settings(input: Readonly<{ engine?: boolean; panel?: readonly Discovere
   return {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:start", settlementWatchHandle: "watch:start",
     resolveDiscoveredPanel: async () => input.panel ?? PANEL,
-    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web }) => {
+    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web, oneCompany }) => {
       input.seen?.push({ shape, shapeV2: shapeV2 ?? null, web });
       return computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }),
-        engine, ...(web === null ? {} : { web }) });
+        engine, ...(web === null ? {} : { web }), ...(oneCompany === true ? { oneCompany } : {}) });
     },
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     debateShapePolicy: POLICY_ON,
@@ -139,7 +139,9 @@ describe("admission mints shape receipt v2", () => {
     expect(v2).toMatchObject({ envelopeBasis: { formula_version: "DR-185-shape-v2" } });
   });
 
-  it("no start (the switch absent or off): today's receipt, even with the switch on; one maker with a start: today's too", async () => {
+  // Changed on purpose (the one-company door): "one maker with a start" used to give today's receipt (DR-184-v4, the paths dropped). A
+  // start on a one-company panel is now refused without the person's sign, and with it is a one-company receipt v2.
+  it("no start (the switch absent or off): today's receipt, even with the switch on; one company with a start: refused, or v2 with the sign", async () => {
     const seen: Seen[] = [];
     const today = await evaluateAskAdmission(settings({ engine: true, seen }), freeAsk, null, undefined, "free");
     expect(seen).toEqual([{ shape: expect.objectContaining({ plan: "free", answers: 2 }), shapeV2: null, web: null }]);
@@ -151,10 +153,16 @@ describe("admission mints shape receipt v2", () => {
       engine: { sites: { comparing_judges: 2, investigations: 2, answer_check: 1, added_model_attempts: 15 } } });
     expect(admittedShapeV2Of(today.envelopeBasis)).toBeNull();
     expect(admittedShapeOf(today.envelopeBasis)).toMatchObject({ shape: { answers: 2 } });
-    const oneMaker = await evaluateAskAdmission(settings({ engine: true, panel: ONE_MAKER }), freeAsk,
+    await expect(evaluateAskAdmission(settings({ engine: true, panel: ONE_MAKER }), freeAsk, null, undefined, "free", MENU_3))
+      .rejects.toMatchObject({ name: "AskRefusal", code: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
+    const oneMaker = await evaluateAskAdmission(settings({ engine: true, panel: ONE_MAKER }), { ...freeAsk, one_company_notice: true },
       null, undefined, "free", MENU_3);
-    expect(oneMaker.envelopeBasis.formula_version).toBe("DR-184-v4");
-    expect(admittedShapeV2Of(oneMaker.envelopeBasis)).toBeNull();
+    expect(oneMaker.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", one_company: true, no_structure_repair: true });
+    expect(admittedShapeV2Of(oneMaker.envelopeBasis)).toMatchObject({ shape: { graders: 0, closeCallExtraGraders: 0, paths: 3 } });
+    // Without a start, one company is today's receipt, the sign or not.
+    const noStart = await evaluateAskAdmission(settings({ engine: true, panel: ONE_MAKER }), freeAsk, null, undefined, "free");
+    expect(admittedShapeV2Of(noStart.envelopeBasis)).toBeNull();
+    expect(noStart.envelopeBasis).not.toHaveProperty("one_company");
   });
 });
 
@@ -235,7 +243,7 @@ describe("the wiring (source pins)", () => {
     // A public dig's receipt is a dig's: the web part reads the public parent beside the private one.
     expect(api).toContain("shape, shapeV2,\n    depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });");
     expect(api).toContain("askShapesForPanel(settings.debateShapePolicy, ask.depth_params, input.shapePlan, makers, null)");
-    expect(api).toContain("askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start)");
+    expect(api).toContain("askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start, oneCompany)");
     expect(read("apps/api/src/admission-settings.ts")).toContain("...(input.shapeV2 == null ? {} : { shapeV2: input.shapeV2 })");
   });
 });

@@ -61,6 +61,8 @@ describe("the run read carries the question's language", () => {
       if (text.includes("information_schema.columns")) return { rows: [{ applied: false }] };
       // V4 start step, Task 75c: the run read's level (this debate was asked without one, so the read names none).
       if (text.includes("depth_params->>'readingLevel'")) return { rows: [] };
+      // The run read's one-company fact, from the run's own receipt (this debate's has no member).
+      if (text.includes("SELECT envelope_basis AS basis FROM core.run")) return { rows: [{ basis: {} }] };
       if (text.includes("core.run_is_owned_by")) {
         return {
           rows: [{

@@ -1562,7 +1562,8 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
       new RepositoryPublicationStoryReader(storyRepository),
       mapViews,
       // Final fix wave P5: an unparsable public snapshot is a newer release's only when its run is stamped by one.
-      { ownReleaseKey: environment.RELEASE_KEY, readRunReleaseKey: (runId) => application.readRunReleaseKey(runId) },
+      { ownReleaseKey: environment.RELEASE_KEY, readRunReleaseKey: (runId) => application.readRunReleaseKey(runId),
+        readRunOneCompany: (runId) => application.readRunOneCompany(runId) },
       // Decision 13: what contributions and reports added to the page since its first snapshot.
       {
         readUpdates: (publicationRef) => new PostgresPublicDebateRunnerRepository(pool).readPageUpdates(publicationRef),

@@ -697,6 +697,11 @@ export interface PublicationApplication {
 export type PublicSnapshotReleases = Readonly<{
   ownReleaseKey: string;
   readRunReleaseKey(runId: string): Promise<string | null>;
+  /**
+   * Whether the published debate's own run says only AIs from one company took part (its receipt's `one_company` member), read at
+   * each read and never stored with the page. Absent: never said.
+   */
+  readRunOneCompany?(runId: string): Promise<boolean>;
 }>;
 
 export class PostgresPublicationApplication implements PublicationApplication {
@@ -1344,7 +1349,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
         prepared?.close();
       }
       const publicDebate = publicDebateOfStoredCopy(decrypted, snapshot.authorPseudonym);
-      if (publicDebate.success) return this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view);
+      if (publicDebate.success) {
+        const page = await this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view);
+        // Only AIs from one company took part: read from the published run's own receipt at each read, never sealed in a copy.
+        return page === null || !(await this.#runOneCompany(snapshot.runId)) ? page : PublicDebateSchema.parse({ ...page, one_company: true });
+      }
       const releaseKey = await this.#runReleaseKey(snapshot.runId);
       if (releaseKey !== null && this.releases !== null && madeByNewerRelease(releaseKey, this.releases.ownReleaseKey)) {
         // The owner reads' line (index.ts withNewerReleaseFallback): content-free — the route, the public id, the key.
@@ -1386,6 +1395,13 @@ export class PostgresPublicationApplication implements PublicationApplication {
    * reader's, so the read runs in the X10 frame, on the runtime pool's cross-account target; there NV-31's router runs
    * it on the shared lease's own connection (taken on that target), so the read still holds one connection.
    */
+  /** The published run's one-company fact, in the same cross-account frame as its release key; a read that fails says nothing. */
+  async #runOneCompany(runId: string): Promise<boolean> {
+    const read = this.releases?.readRunOneCompany;
+    if (read === undefined) return false;
+    return Promise.resolve().then(() => crossAccount("X10", () => read(runId))).catch(() => false);
+  }
+
   async #runReleaseKey(runId: string): Promise<string | null> {
     const releases = this.releases;
     if (releases === null) return null;
