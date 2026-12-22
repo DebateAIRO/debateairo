@@ -206,6 +206,23 @@ describe("reload while the AIs are still writing", () => {
     expect(bought()).toEqual(ONE_READING);
   });
 
+  it("the AIs finish while the page is away, and the server is restarted a minute later: the lists are in the kept question, so none is asked for again", async () => {
+    await open();
+    server.hold("LIST");
+    await mount();
+    await ask(A);
+    await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere());
+    await leave();
+    server.letGo("LIST");
+    await quiet();
+    server.restarted();
+    later(60_000);
+    await mount();
+    await until("the paths", () => paths() === 5);
+    await quiet();
+    expect(bought()).toEqual(ONE_READING);
+  });
+
   it("while the lists are being put together: the finished paths wait in the kept question, and no AI is asked again", async () => {
     await open();
     server.hold("MERGE");

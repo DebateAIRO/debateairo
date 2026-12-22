@@ -1955,7 +1955,7 @@ function V4AskForm({
     const held = checked.success ? keptOfSaved(read.doc as SavedQuestionDoc) : null;
     if (!checked.success || held === null) return "UNREADABLE";
     const now = Date.now();
-    const how = startGoOnOf(held, { pressed: by === "NEXT", readable: read.state === "READY", now });
+    const how = startGoOnOf(held, { pressed: by === "NEXT", readable: read.state === "READY", seats: checked.data.reading.seats ?? null, now });
     // A copy kept before questions had a try gets one now; a reload before its next save finds that one in this tab's entry.
     const entry = by === "RELOAD" ? askHistoryOf(window.history.state) : null;
     const keptTry = held.tried ?? (entry?.step === "read" ? entry.tried : undefined) ?? { id: crypto.randomUUID(), at: 0 };

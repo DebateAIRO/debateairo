@@ -123,12 +123,14 @@ export function startJoinable(kept: V4StartKept, now: number): boolean {
  * to nothing is then asked for again, as Next always did); a reload or Pick up asks for nothing that already ended. `readable`: its
  * references still hold on today's plan.
  */
-export function startGoOnOf(kept: V4StartKept, input: Readonly<{ pressed: boolean; readable: boolean; now: number }>): V4StartGoOn | null {
+export function startGoOnOf(kept: V4StartKept, input: Readonly<{ pressed: boolean; readable: boolean; seats: number | null; now: number }>): V4StartGoOn | null {
   if (!input.readable) return input.pressed ? "AGAIN" : null;
   if (kept.end === "READY") return null;
   if (kept.menu !== null) return "LAND";
   // TRANSPORT: the page lost its connection, which says nothing about the AIs.
   if (kept.end === "NONE" && kept.noneReason !== "TRANSPORT" && !input.pressed) return null;
+  // Every AI's list is in the copy: nothing is waited for, and a server started anew since would ask them all again.
+  if (input.seats !== null && kept.lateLists.length >= input.seats) return "MERGE";
   if (startJoinable(kept, input.now)) return "JOIN";
   if (kept.lateLists.length > 0) return "MERGE";
   return input.pressed ? "AGAIN" : null;

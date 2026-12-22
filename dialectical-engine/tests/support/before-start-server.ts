@@ -110,10 +110,14 @@ export async function beforeStartServer(options: Readonly<{
       }
     })
   });
-  const step = createStartStep({ route: "PREVIEW", key, transport, charges, report: () => undefined,
+  const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: () => undefined,
     settingsFor: async () => Object.freeze({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
       previewConfig: CONFIG, questionLanguage: Object.freeze({ decide: async () => LOCK }) }),
     questionCheck: { check: async () => ({ outcome: "PASS" as const }) } });
+  let running = fresh();
+  /** One step for the API, over whichever process answers now. */
+  const step: ReturnType<typeof fresh> = { route: running.route, lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
+    combine: (...given) => running.combine(...given), fit: (...given) => running.fit(...given) };
   const askClarify = createAskClarify({ limits: { perHour: 50, perDay: 100 },
     transportFor: (onUsage) => async ({ packet }) => {
       asked.push({ kind: "CLARIFY", line: JSON.stringify(packet) });
@@ -170,6 +174,8 @@ export async function beforeStartServer(options: Readonly<{
     maria, key, store, keys, step, service, api, reports, fetchAs,
     /** How many times an AI was asked, of one kind or of all. */
     asked: (kind?: AiKind): number => asked.filter((one) => kind === undefined || one.kind === kind).length,
+    /** The server is another process now (an upload, a restart): nothing asked before Start is remembered. */
+    restarted: (): void => { running = fresh(); },
     hold: (kind: AiKind): void => { if (!held.has(kind)) held.set(kind, []); },
     letGo: (kind: AiKind): void => {
       const waiting = held.get(kind) ?? [];
