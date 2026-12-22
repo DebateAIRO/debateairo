@@ -69,12 +69,12 @@ describe("role rotation at admission", () => {
     expect("roleRotation" in admitted).toBe(false);
     expect(order).toEqual(["basis"]);
   });
-  it("a one-maker panel keeps today's roles and reads no counts", async () => {
+  it("a one-maker panel is refused before any count is read or any receipt made", async () => {
     const order: string[] = [];
     const oneMaker = [member("development:codex-cli", "OpenAI", "gpt-5.6-luna"), member("development:codex-premium-cli", "OpenAI", "claude-sonnet-5")];
-    const admitted = await evaluateAskAdmission(settings({ rotation: true, panel: oneMaker, order }), ASK);
-    expect("roleRotation" in admitted).toBe(false);
-    expect(order).toEqual(["basis"]);
+    await expect(evaluateAskAdmission(settings({ rotation: true, panel: oneMaker, order }), ASK))
+      .rejects.toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+    expect(order).toEqual([]);
   });
   it("counts that cannot be read refuse the ask as not available right now, never admit it unpinned", async () => {
     const before = Date.now();

@@ -40,7 +40,7 @@ describe("which stops are ours (the runner's one-retry rule, read from the recor
   it("a provider out, a time limit, a fault of ours and a reason recorded without a typed code are ours", () => {
     for (const reason of ["RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED", "RUNNER_EXECUTION_FAILED:RUNNER_TIME_LIMIT_REACHED",
       "RUNNER_EXECUTION_FAILED:UNEXPECTED_ERROR", "RUNNER_EXECUTION_FAILED:UNRECOGNIZED_DOMAIN_ERROR", "RUN_ROLE_ROTATION_INVALID",
-      "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM"]) {
+      "RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM", "RUNNER_EXECUTION_FAILED:ONE_COMPANY_LEFT_LATER"]) {
       expect(stopIsOurs(reason), reason).toBe(true);
     }
   });
@@ -64,7 +64,7 @@ describe("which stops are ours (the runner's one-retry rule, read from the recor
     expect(runnerTerminalFailureReason(new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "x"))).toBe("RUNNER_EXECUTION_FAILED:INTERNAL_FUNDING_UNAVAILABLE");
     expect(stopIsOurs(runnerTerminalFailureReason(new TypedDomainError("INTERNAL_FUNDING_UNAVAILABLE", "x")))).toBe(false);
     for (const code of [...RUN_STOPS_NOT_OURS, "PROVIDER_CALL_FAILED", "RUNNER_TIME_LIMIT_REACHED", "PROVIDER_CONTENT_UNACCEPTED",
-      "PROVIDER_PAGE_TEXT_UNPLACED"]) {
+      "PROVIDER_PAGE_TEXT_UNPLACED", "ONE_COMPANY_LEFT_LATER"]) {
       const error = new TypedDomainError(code, code);
       expect(runnerTerminalFailureReason(error), code).toBe(`RUNNER_EXECUTION_FAILED:${code}`);
       expect(stopIsOurs(runnerTerminalFailureReason(error)), code).toBe(runFailureRetriesOnce(error));
