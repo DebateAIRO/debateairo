@@ -8236,6 +8236,15 @@ async function admitWithScorecard(input: Readonly<{
       );
     }
     const debaters = outcome.assignment.roles.POSITION.map((seat) => discovered(seat.main));
+    // One debater (one company reachable, or the scorecard scores only one company's models to debate) would end as that one AI's
+    // answer. The start step never runs beside a scorecard, so there is no one-company notice to show: refused as on the roster path
+    // without a start step, as the plan's AIs that are not available right now.
+    if (debaters.length === 1) {
+      markAskRefusal(new TypedDomainError(
+        "ASK_PLAN_TIER_MODEL_UNAVAILABLE",
+        `The ${ask.plan_tier} plan needs AIs of two companies or more, and they are not available right now`
+      ));
+    }
     const makerAvailability = makerAvailabilityFor(debaters);
     try {
       assertMakerAdmission(risk.effectiveRiskTier, makerAvailability);
