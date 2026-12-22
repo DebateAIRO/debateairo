@@ -64,7 +64,7 @@ const DS = "preview:deepseek-v4-1-flash-1017";
 const DS_OLDER = "preview:deepseek-v4-1-flash";
 const DS_OLDER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO_REF = "preview:mimo-v2-6-pro";
-const MIMO_AI = Object.freeze({ providerRef: MIMO_REF, maker: "XiaomiMiMo", model: MIMO });
+const MIMO_AI = Object.freeze({ providerRef: MIMO_REF, maker: "Xiaomi", model: MIMO });
 const WITH_OLDER_DEEPSEEK = Object.freeze({ deepinfra: [GLM, DEEPSEEK, DS_OLDER_MODEL, MIMO, QWEN], anthropic: [HAIKU] });
 const TWO = Object.freeze({ panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK });
 const ONE = Object.freeze({ panelRefs: [DS] });
@@ -348,14 +348,26 @@ describe("a debate taken up again in the middle of its reviews", () => {
     // Each copy spends one try and its one later retry of each AI at each point; the second passes the three tries a step has.
     await lostAfterSomeCalls(world, debate, failing, "PATH_OUTCOME_WRITER");
     await lostAfterSomeCalls(world, debate, failing, "PATH_OUTCOME_WRITER");
-    const spent = reviewCalls(await callsOf(debate.runId)).length;
-    const gates = await finished(debate, options("spent", TWO));
-    expect(gates.requests.filter((request) => request.kind === "REVIEW")).toEqual([]);
-    expect(reviewCalls(await callsOf(debate.runId))).toHaveLength(spent);
+    // How often each AI was asked at each point. A copy is lost while another path's last points may still be at their checks, so not
+    // every point need have spent every try; the ones that have are those this case is about.
+    const triesOf = async () => {
+      const tries = new Map<string, number>();
+      for (const call of reviewCalls(await callsOf(debate.runId))) tries.set(call.site, (tries.get(call.site) ?? 0) + 1);
+      return tries;
+    };
+    const before = await triesOf();
+    const spentKeys = [...new Set([...before.keys()].map((site) => site.split("|")[0]!))]
+      .filter((key) => [DS, DS_OLDER].every((actor) => (before.get(`${key}|${actor}`) ?? 0) >= 3));
+    expect(spentKeys.length).toBeGreaterThan(3);
+    await finished(debate, options("spent", TWO));
+    const after = await triesOf();
+    for (const key of spentKeys) for (const actor of [DS, DS_OLDER]) expect(after.get(`${key}|${actor}`), key).toBe(before.get(`${key}|${actor}`));
+    // Those points stay unchecked; every other one was checked at most once.
     const points = await pointsOf(debate.runId);
-    expect(points.length).toBeGreaterThan(3);
-    expect(points.map((point) => point.reviews)).toEqual(points.map(() => 0));
-    expect(new Set((await wordsOf(debate.runId)).page.values())).toEqual(new Set(["UNCHECKED"]));
+    expect(points.filter((point) => point.reviews === 0).length).toBeGreaterThanOrEqual(spentKeys.length);
+    expect(points.every((point) => point.reviews <= 1)).toBe(true);
+    const { page } = await wordsOf(debate.runId);
+    for (const point of points) expect(page.get(point.node_id) === "UNCHECKED", point.node_id).toBe(point.reviews === 0);
   }, 900_000);
 
   it("a debate that failed there, and Continue: the same", async () => {

@@ -20,7 +20,7 @@ import { StoryRepository } from "@debateai/story";
 import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-sources.js";
 import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
 import { postgresTrustWordReads, trustWordsOf } from "../../apps/runner/src/trust-words.js";
-import { withPointsChecked } from "../support/one-company-checks.js";
+import { pointChecks } from "../support/one-company-checks.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
 import { admittedPathsRun, composedPathsRunner, materialOf, refusedPathsRun, runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -234,17 +234,18 @@ describe("a one-company debate whose points were checked, beside a path that fel
   it.each([
     // Who checked, the paths' stored words, the FOUND marks' words, the served answer's word, its label, what a checked point, and the
     // story's paths and answer, may say at most.
-    { by: "the writer's own company", makerOf: (writer: string) => writer, found: [], main: null, label: "CONTESTED", point: "STILL_ARGUED",
+    { by: "the writer's own company", who: "OWN" as const, found: [], main: null, label: "CONTESTED", point: "STILL_ARGUED",
       told: ["STILL_ARGUED", "DIDNT_HOLD", "STILL_ARGUED"], toldMain: "STILL_ARGUED" },
-    { by: "another company", makerOf: () => "another-house", found: ["SURE_FOR_CASE"], main: null, label: "CONTESTED", point: "STILL_ARGUED",
+    { by: "another company", who: "ANOTHER" as const, found: ["SURE_FOR_CASE"], main: null, label: "CONTESTED", point: "STILL_ARGUED",
       told: ["STILL_ARGUED", "DIDNT_HOLD", "STILL_ARGUED"], toldMain: "STILL_ARGUED" },
-    { by: "nobody", makerOf: null, found: [], main: "DIDNT_HOLD", label: "UNSUPPORTED", point: null, told: [null, "DIDNT_HOLD", null], toldMain: "DIDNT_HOLD" }
-  ])("checked by $by", async ({ by, makerOf, found, main, label, point, told, toldMain }) => {
-    const run = await withPointsChecked(database.pool, makerOf, () => runPathsDebate(harness, database.pool,
-      options(`checked-by-${by.replace(/[^a-z]/gu, "-")}`, { panelRefs: [DS], before: secondFell })));
+    { by: "nobody", who: "NOBODY" as const, found: [], main: "DIDNT_HOLD", label: "UNSUPPORTED", point: null, told: [null, "DIDNT_HOLD", null], toldMain: "DIDNT_HOLD" }
+  ])("checked by $by", async ({ by, who, found, main, label, point, told, toldMain }) => {
+    const checks = pointChecks(who);
+    const run = await runPathsDebate(harness, database.pool, options(`checked-by-${by.replace(/[^a-z]/gu, "-")}`, { panelRefs: [DS],
+      before: (request, chat) => checks.before(request, chat) ?? secondFell(request, chat), otherCheckers: checks.otherCheckers }));
     const runId = run.debate.runId;
     const reviews = Number((await q(database.pool, "SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id = $1", runId))[0]!.n);
-    expect(reviews > 3).toBe(makerOf !== null);
+    expect(reviews > 3).toBe(who !== "NOBODY");
     // The stored words: withheld on a path whose points were agreed with, whoever agreed.
     const outcomes = await new PostgresPathResultsRepository(database.pool).readPathOutcomes(runId);
     expect([...outcomes.values()].map((outcome) => outcome.trust)).toEqual([null, "DIDNT_HOLD", null]);
