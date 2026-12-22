@@ -7,6 +7,7 @@ import { contractClient } from "../contractClient.js";
 import { boundedRead, openPlacesOf, type DigPageChange } from "./digPageChange.js";
 import type { DigTypedWords } from "./digUndo.js";
 import { publicStillOpenPlace } from "./publicMap.js";
+import type { ReadOwnerChanges } from "./publicState.js";
 import { wordsLostTo } from "./wordsInBoxes.js";
 
 /*
@@ -21,14 +22,15 @@ import { wordsLostTo } from "./wordsInBoxes.js";
 
 /**
  * DRAWN: on screen now, with the places ("open:<path>") of the open questions it shows. HELD: read, and drawn by itself once nobody is
- * writing, or at `showNow`. GONE: the debate went from the page (on the own map: what its public page had added). NOT_DRAWN: nothing was
- * drawn and nothing removed, so nothing may be said of what the page shows.
+ * writing, or at `showNow` (which draws the newest version held by then). SAME: read, and the page already shows it; nothing was drawn and
+ * nothing waits. GONE: the debate went from the page (on the own map: what its public page had added). NOT_DRAWN: nothing was drawn and
+ * nothing removed, so nothing may be said of what the page shows; `again: false` when another try cannot help (the session is over).
  */
 export type PageRedraw =
-  | Readonly<{ kind: "DRAWN"; openPlaces: readonly string[] }>
+  | Readonly<{ kind: "DRAWN" | "SAME"; openPlaces: readonly string[] }>
   | Readonly<{ kind: "HELD"; showNow: () => void }>
   | Readonly<{ kind: "GONE" }>
-  | Readonly<{ kind: "NOT_DRAWN" }>;
+  | Readonly<{ kind: "NOT_DRAWN"; again?: false }>;
 
 /**
  * `change`: why the page is out of date. A cause that says the debate is under review or not public removes it without a read; any other
@@ -42,6 +44,26 @@ export type ReadPageAgain = (change: DigPageChange, own: Element | null) => Prom
 
 export const NOT_DRAWN: PageRedraw = Object.freeze({ kind: "NOT_DRAWN" });
 const GONE: PageRedraw = Object.freeze({ kind: "GONE" });
+
+/**
+ * For a page that reads itself again but cannot tell when that is on screen (a private copy's): it never says more than NOT_DRAWN, does not
+ * hold for an open box, and is therefore no function for the news that something changed (that takes a ReadPageAgain that can answer).
+ */
+export type ReadPageUnseen = (change: DigPageChange, own: Element | null) => Promise<Readonly<{ kind: "NOT_DRAWN"; again: false }>>;
+export const NEVER_DRAWN = Object.freeze({ kind: "NOT_DRAWN", again: false } as const);
+
+/** What a failed read answers. */
+function notDrawn(failure: unknown): PageRedraw {
+  return failure instanceof ContractHttpError && (failure.status === 401 || failure.serverCode === "COOKIE_SESSION_REQUIRED") ? NEVER_DRAWN : NOT_DRAWN;
+}
+
+/** Whether two reads say the same: the same values, whatever the order of their members; a member left out is one that is undefined. */
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [one, other] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  return [...new Set([...Object.keys(one), ...Object.keys(other)])].every((key) => same(one[key], other[key]));
+}
 
 /** Why a debate is gone from the page. */
 export type DebateGone = "UNDER_REVIEW" | "NOT_PUBLIC";
@@ -64,7 +86,7 @@ export function writingOutside(own: Element | null): boolean {
 
 /** Draws at once, or holds the drawing until nobody is writing. A newer version takes the place of the one held. */
 function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Element | null) => PageRedraw; letGo: () => void }> {
-  const held = useRef<Readonly<{ stop: () => void }> | null>(null);
+  const held = useRef<Readonly<{ stop: () => void; showNow: () => void }> | null>(null);
   const letGo = useCallback((): void => {
     held.current?.stop();
     held.current = null;
@@ -79,7 +101,7 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
       if (timer !== null) return;
       timer = setTimeout(() => {
         timer = null;
-        if (held.current === entry && !writingOutside(null)) showNow();
+        if (held.current === entry && !writingOutside(null)) entry.showNow();
       }, 0);
     };
     const closed = new MutationObserver(look);
@@ -88,17 +110,15 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
       closed.disconnect();
       document.removeEventListener("input", look);
       document.removeEventListener("focusout", look);
-    } };
-    const showNow = (): void => {
-      if (held.current !== entry) return;
+    }, showNow: (): void => {
       letGo();
       draw();
-    };
+    } };
     held.current = entry;
     closed.observe(document.body, { childList: true, subtree: true });
     document.addEventListener("input", look);
     document.addEventListener("focusout", look);
-    return { kind: "HELD", showNow };
+    return { kind: "HELD", showNow: () => held.current?.showNow() };
   }, [letGo]);
   return { drawOrHold, letGo };
 }
@@ -129,8 +149,10 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
   client: Pick<ContractClient, "readPublicDebate"> = contractClient): Readonly<{ debate: PublicDebate; gone: DebateGone | null; readAgain: ReadPageAgain }> {
   const [readSince, setReadSince] = useState<ReadSince | null>(null);
   const [goneNow, setGoneNow] = useState<Readonly<{ publicRef: string; why: DebateGone }> | null>(null);
-  const latest = useRef({ drawn, wordsLost });
-  useEffect(() => { latest.current = { drawn, wordsLost }; });
+  const debate = readSince !== null && readSince.drawn === drawn ? readSince.debate : drawn;
+  const gone = goneNow !== null && goneNow.publicRef === drawn.public_ref ? goneNow.why : null;
+  const latest = useRef({ drawn, shown: gone === null ? debate : null, wordsLost });
+  useEffect(() => { latest.current = { drawn, shown: gone === null ? debate : null, wordsLost }; });
   const { drawOrHold, letGo } = useHeldDraw();
   const order = useReadOrder();
   const readAgain = useCallback<ReadPageAgain>(async (change, own) => {
@@ -147,46 +169,77 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
     const refused = goneBy(change);
     if (refused !== null) return remove(refused);
     const turn = order.begin();
-    let debate: PublicDebate;
+    let next: PublicDebate;
     try {
-      debate = await boundedRead(client.readPublicDebate(at.public_ref));
+      next = await boundedRead(client.readPublicDebate(at.public_ref));
     } catch (failure) {
       if (failure instanceof ContractHttpError && failure.serverCode === "DEBATE_UNDER_REVIEW") return remove("UNDER_REVIEW");
-      return order.newer(turn) ?? NOT_DRAWN;
+      return order.newer(turn) ?? notDrawn(failure);
     }
     const newer = order.newer(turn);
     if (newer !== null) return newer;
+    // Only the open questions the map finds a place for are drawn (publicMap.ts).
+    const openPlaces = openPlacesOf(next.open_now?.filter((item) => item.kind === "STILL_OPEN" && publicStillOpenPlace(next, item) !== null));
+    const { shown } = latest.current;
+    // An upvote alone is no new version for someone who is writing: its count waits for the next read.
+    if (shown !== null && same({ ...shown, vote_count: null }, { ...next, vote_count: null }) && (same(shown.vote_count, next.vote_count) || writingOutside(own))) {
+      letGo();
+      return order.stand(turn, { kind: "SAME", openPlaces });
+    }
     return order.stand(turn, drawOrHold(() => {
       show(() => {
         setGoneNow(null);
-        setReadSince({ drawn: at, debate });
+        setReadSince({ drawn: at, debate: next });
       });
-      // Only the open questions the map finds a place for are drawn (publicMap.ts).
-      return { kind: "DRAWN", openPlaces: openPlacesOf(debate.open_now?.filter((item) => item.kind === "STILL_OPEN" && publicStillOpenPlace(debate, item) !== null)) };
+      return { kind: "DRAWN", openPlaces };
     }, own));
   }, [client, drawOrHold, letGo, order]);
-  return { debate: readSince !== null && readSince.drawn === drawn ? readSince.debate : drawn,
-    gone: goneNow !== null && goneNow.publicRef === drawn.public_ref ? goneNow.why : null, readAgain };
+  return { debate, gone, readAgain };
 }
 
 /**
- * The owner's own map of their public debate: the one function that reads again what the map shows of that debate. `draw` puts what its page
- * changed on the map; `drawGone` takes all of that off again (the debate itself is the owner's and stays); `readDigs` reads the digs and
+ * The owner's own map of their public debate: the one function that reads again what the map shows of that debate (`readAgain`), and the
+ * same for the map's own timed read (`readTimed`, for useOwnerPublicChanges), so that both hold, compare and keep one order. `shown`: what
+ * the map shows of the page's changes now, or null. `draw` puts what its page changed on the map; `drawGone` takes all of that off again (the debate itself is the owner's and stays); `readDigs` reads the digs and
  * their cards again; `readStage` whether the debate is public, asked only when the change says it is not, or is hidden. The last two draw
  * what they read as their own timed reads do. A read that fails keeps what is shown. `wordsLost`: as on the public page.
  */
 export function useReadOwnMapAgain(page: Readonly<{
-  runId: string | null; draw: (runId: string, changes: OwnerPublicChanges) => void; drawGone: (runId: string) => void;
+  runId: string | null; shown: OwnerPublicChanges | null; draw: (runId: string, changes: OwnerPublicChanges, timed: boolean) => void; drawGone: (runId: string) => void;
   wordsLost: (words: readonly DigTypedWords[]) => void; readDigs: () => Promise<unknown>; readStage: (runId: string) => Promise<unknown>;
-}>, client: Pick<ContractClient, "readOwnerPublicChanges"> = contractClient): ReadPageAgain {
+}>, client: Pick<ContractClient, "readOwnerPublicChanges"> = contractClient): Readonly<{ readAgain: ReadPageAgain; readTimed: ReadOwnerChanges }> {
   const latest = useRef(page);
   useEffect(() => { latest.current = page; });
   const { drawOrHold, letGo } = useHeldDraw();
   const order = useReadOrder();
-  return useCallback<ReadPageAgain>(async (change, own) => {
+  const show = useCallback((draw: () => void): void => latest.current.wordsLost(wordsLostTo(() => flushSync(draw))), []);
+  /** Reads what the page changed and draws it, holds it or finds it the same. `wanted`: whether the answer still has a map to go to. */
+  const take = useCallback(async (run: string, read: () => Promise<OwnerPublicChanges>, own: Element | null, timed: boolean, wanted: () => boolean): Promise<PageRedraw> => {
+    const turn = order.begin();
+    let next: OwnerPublicChanges;
+    try {
+      next = await read();
+    } catch (failure) {
+      return order.newer(turn) ?? notDrawn(failure);
+    }
+    const newer = order.newer(turn);
+    if (newer !== null) return newer;
+    if (!wanted() || latest.current.runId !== run) return NOT_DRAWN;
+    // Of the page's open questions this map draws only those under the paths the page added (mapModel.ts buildV4Map).
+    const added = new Set(next.added_paths.map((path) => path.position_ref));
+    const openPlaces = openPlacesOf(next.open_now?.filter((item) => item.kind === "STILL_OPEN" && added.has(item.under)));
+    if (latest.current.shown !== null && same(latest.current.shown, next)) {
+      letGo();
+      return order.stand(turn, { kind: "SAME", openPlaces });
+    }
+    return order.stand(turn, drawOrHold(() => {
+      show(() => latest.current.draw(run, next, timed));
+      return { kind: "DRAWN", openPlaces };
+    }, own));
+  }, [drawOrHold, letGo, order, show]);
+  const readAgain = useCallback<ReadPageAgain>(async (change, own) => {
     const run = latest.current.runId;
     if (run === null) return NOT_DRAWN;
-    const show = (draw: () => void): void => latest.current.wordsLost(wordsLostTo(() => flushSync(draw)));
     const readDigs = (): Promise<unknown> => boundedRead(latest.current.readDigs()).catch(() => undefined);
     if (goneBy(change) !== null) {
       // Known now, so every read begun until now is older.
@@ -196,16 +249,13 @@ export function useReadOwnMapAgain(page: Readonly<{
       await Promise.all([readDigs(), boundedRead(latest.current.readStage(run)).catch(() => undefined)]);
       return answer;
     }
-    const turn = order.begin();
-    const [changes] = await Promise.all([boundedRead(client.readOwnerPublicChanges(run)).catch(() => null), readDigs()]);
-    const newer = order.newer(turn);
-    if (newer !== null) return newer;
-    if (changes === null) return NOT_DRAWN;
-    return order.stand(turn, drawOrHold(() => {
-      show(() => latest.current.draw(run, changes));
-      // Of the page's open questions this map draws only those under the paths the page added (mapModel.ts buildV4Map).
-      const added = new Set(changes.added_paths.map((path) => path.position_ref));
-      return { kind: "DRAWN", openPlaces: openPlacesOf(changes.open_now?.filter((item) => item.kind === "STILL_OPEN" && added.has(item.under))) };
-    }, own));
-  }, [client, drawOrHold, letGo, order]);
+    const digs = readDigs();
+    const read = async (): Promise<OwnerPublicChanges> => {
+      const [changes] = await Promise.all([boundedRead(client.readOwnerPublicChanges(run)), digs]);
+      return changes;
+    };
+    return take(run, read, own, false, () => true);
+  }, [client, letGo, order, show, take]);
+  const readTimed = useCallback<ReadOwnerChanges>((run, read, wanted) => { void take(run, read, null, true, wanted); }, [take]);
+  return { readAgain, readTimed };
 }

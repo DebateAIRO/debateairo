@@ -1356,9 +1356,6 @@ function V4Debate({
     : stageRead ?? null;
   /** The visibility read has not answered yet: nothing is drawn as private or public until it has. */
   const stagePending = stageRunId !== null && stageRead === undefined;
-  // Only a public debate's own first map reads what its page added (a dig's map, and a dig made on someone else's page, read nothing), again
-  // whenever the answer or its main answer changes (a path a dig adds rewrites the main answer).
-  const onPublicRead = useCallback((read: string, changes: OwnerPublicChanges) => setPublicRead({ runId: read, changes }), []);
   // A public debate's own map draws the same head as its public page: that page's byline, upvote count and "Report a problem" (a dig's map
   // names the debate above it, so it keeps its own line).
   const publicHidden = publicGone !== null && publicGone.runId === servedRunId && publicGone.round === (madePublic?.round ?? 0);
@@ -1407,8 +1404,6 @@ function V4Debate({
     checked: keepPrivateBox.tickedFor(target), onChange: (on: boolean) => keepPrivateBox.onTick(target, on),
     hold: { key: privateTickKeyOf(target), on: holdTickKey }
   });
-  useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !publicHidden && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
-    `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, onPublicRead);
   // The views typed at an added path that goes from the map go with it, written or picked: they are kept to be copied.
   const showPublicRead = (next: Readonly<{ runId: string; changes: OwnerPublicChanges }> | null): void => {
     const stays = new Set(next?.changes.added_paths.map((path) => path.position_ref));
@@ -1420,12 +1415,14 @@ function V4Debate({
     if (picked.length > 0) commitDraft(picked.reduce((draftLeft, pick) => removePick(draftLeft, pick.key), draftRef.current));
     setPublicRead(next);
   };
-  const readMapAgain = useReadOwnMapAgain({
+  const { readAgain: readMapAgain, readTimed } = useReadOwnMapAgain({
     runId: servedRunId,
-    draw: (runId, changes) => {
+    shown: publicHidden ? null : publicChanges,
+    draw: (runId, changes, timed) => {
       setPublicGone(null);
       showPublicRead({ runId, changes });
-      setPublicRound((round) => round + 1);
+      // The timed read runs beside the head's own read of the page.
+      if (!timed) setPublicRound((round) => round + 1);
     },
     drawGone: (runId) => {
       setPublicGone({ runId, round: madePublic?.round ?? 0 });
@@ -1439,6 +1436,10 @@ function V4Debate({
       setStageRound((round) => round + 1);
     }
   });
+  // Only a public debate's own first map reads what its page added (a dig's map, and a dig made on someone else's page, read nothing), again
+  // whenever the answer or its main answer changes (a path a dig adds rewrites the main answer).
+  useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !publicHidden && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
+    `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, readTimed);
   // Where the person types something that may go public (lib/v4/publicNotes.ts): the debate's own state decides, never the
   // person's plan today (the wave-2 review, 4 Nov: a Free person's private debate never says it will be public).
   const publicNotes = typedPublicNotes({

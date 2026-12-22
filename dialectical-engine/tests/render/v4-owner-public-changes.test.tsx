@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OwnerPublicChanges } from "../../packages/contract/src/index.js";
+import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, panel, resetHarness, settle, typeInto, unmountMap } from "./v4-debate-harness.js";
@@ -27,8 +28,8 @@ vi.mock("@/lib/v4/publicState", async (original) => {
   return {
     ...real,
     usePublicStage: (runId: string | null) => (runId !== null && publicState.public ? stage : null),
-    useOwnerPublicChanges: (runId: string | null, readAgain: unknown, onRead: (runId: string, changes: OwnerPublicChanges) => void) =>
-      real.useOwnerPublicChanges(runId, readAgain, onRead, client)
+    useOwnerPublicChanges: (runId: string | null, readAgain: unknown, take: ReadOwnerChanges) =>
+      real.useOwnerPublicChanges(runId, readAgain, take, client)
   };
 });
 
@@ -114,6 +115,22 @@ describe("the owner's map of a public debate", () => {
   });
 });
 
+describe("the map's own read of what the page added", () => {
+  it("draws nothing under someone's writing, and by itself once they are done", async () => {
+    const elsewhere = document.createElement("textarea");
+    elsewhere.value = "Half a sentence";
+    document.body.append(elsewhere);
+    await mountMap(1600);
+    await settle();
+    expect(publicState.reads).toHaveLength(1);
+    expect(pathCard()).toBeNull();
+    elsewhere.remove();
+    await advance(10);
+    await settle();
+    expect(pathCard()).not.toBeNull();
+  });
+});
+
 describe("a dig on the owner's map refused because the map is out of date", () => {
   const GONE = CATALOG["v4.public.refusal.placeGone"]!;
   const REDRAWN = CATALOG["v4.public.refusal.placeGoneRedrawn"]!;
@@ -195,8 +212,8 @@ describe("a dig on the owner's map refused because the map is out of date", () =
       client.visibility = vi.fn(async () => { throw new Error("offline"); });
       const elsewhere = document.createElement("textarea");
       elsewhere.value = "Half a sentence";
-      document.body.append(elsewhere);
       await digTheAddedPath();
+      document.body.append(elsewhere);
       await advance(DIG_UNDO_MS + 100);
       await settle();
       elsewhere.remove();

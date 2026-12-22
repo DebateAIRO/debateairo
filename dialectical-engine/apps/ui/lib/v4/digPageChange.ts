@@ -57,11 +57,11 @@ export function openPlacesOf(openNow: OpenNow | null | undefined): readonly stri
 
 /**
  * The longer sentence of a cause, which also says what the page shows now; null: the cause's own sentence stands alone. Only once the page was
- * read again and drawn (never while the new version is held), and for a changed question only while the page shows an open one at the place the dig named (`places`): it may have
+ * read again and shows it (never while the new version is held), and for a changed question only while the page shows an open one at the place the dig named (`places`): it may have
  * been settled, and then there is no new one.
  */
 export function redrawnDigCauseKey(change: DigPageChange, read: PageRedraw, places: readonly string[]): string | null {
-  if (read.kind !== "DRAWN") return null;
+  if (read.kind !== "DRAWN" && read.kind !== "SAME") return null;
   if (change.cause === "PUBLIC_DIG_PLACE_GONE") return "v4.public.refusal.placeGoneRedrawn";
   return change.cause === "PUBLIC_DIG_QUESTION_CHANGED" && places.some((place) => read.openPlaces.includes(place)) ? "v4.public.refusal.questionChangedRedrawn" : null;
 }
