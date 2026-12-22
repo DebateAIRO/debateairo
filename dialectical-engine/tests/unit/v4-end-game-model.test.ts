@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CorrectedEndGameSchema, EndGameSchema, type EndGame } from "../../packages/contract/src/index.js";
+import { CorrectedEndGameSchema, EndGameSchema, type EndGame, type PublicDebate } from "../../packages/contract/src/index.js";
 import { END_GAME_FOLD_LINES, resultLeadOf, resultRowOf, v4EndGameOf } from "../../apps/ui/lib/v4/endGameModel.js";
 import * as resultModel from "../../apps/ui/lib/v4/resultModel.js";
 import { ROW_SAMPLES } from "../support/end-game-samples.js";
@@ -96,11 +96,17 @@ describe("v4EndGameOf", () => {
       .toEqual([{ label: "A home panettone", link: "https://bakery.example/p" }, { label: "flour.example", link: null }]);
   });
 
-  it("a corrected one: its two texts as plain lines and nothing of the structure", () => {
-    const view = viewOf(CorrectedEndGameSchema.parse({ asked_for: "a plan", builds_on: null, harm: true,
-      corrected: { answer: ["A calmer plan", "Butter: 180 g"], details: ["Because it is safer."] } }));
-    expect(view.corrected).toEqual({ answer: ["A calmer plan", "Butter: 180 g"], details: ["Because it is safer."] });
-    expect(view).toMatchObject({ askedFor: "a plan", title: null, parts: [], reasons: [], choices: [], open: [], setAside: [], checkingChanged: null,
-      anyUnargued: false, buildsOn: null, harm: true, lineCount: 2 });
+  it("a corrected one: its two texts as plain lines, its warning and nothing of the structure; what was asked for and its pages are not known", () => {
+    // Exactly what a public page serves once staff corrected the answer (packages/contract/src/end-game.ts): no `asked_for`, no `builds_on`.
+    const view = viewOf(CorrectedEndGameSchema.parse({ harm: true, corrected: { answer: ["A calmer plan", "Butter: 180 g"], details: ["Because it is safer."] } }));
+    expect(view).toEqual({ askedFor: null, title: null, parts: [], corrected: { answer: ["A calmer plan", "Butter: 180 g"], details: ["Because it is safer."] },
+      lineCount: 2, reasons: [], choices: [], open: [], setAside: [], checkingChanged: null, anyUnargued: false, buildsOn: [], harm: true, lang: "en" });
+  });
+
+  it("a corrected one with no line left still gives its warning; a page with the advice line alone has no end game, so no card", () => {
+    expect(viewOf(CorrectedEndGameSchema.parse({ harm: true, corrected: { answer: [], details: [] } })))
+      .toMatchObject({ corrected: { answer: [], details: [] }, lineCount: 0, harm: true });
+    const page: Pick<PublicDebate, "end_game" | "advice_line"> = { advice_line: true };
+    expect(v4EndGameOf(page.end_game, "en", CATALOG)).toBeNull();
   });
 });

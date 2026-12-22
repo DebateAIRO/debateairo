@@ -129,11 +129,11 @@ export function V4EndGameCard(props: Readonly<{
   updatedAfterDig: boolean;
 }>): ReactNode {
   const { game, catalog } = props;
-  const askedId = useId();
   const titleId = useId();
   const bodyId = useId();
   const linesId = useId();
   const noteId = useId();
+  const correctedId = useId();
   const [opened, setOpened] = useState(false);
   // Folded again (a path opened on a phone once more), the card starts closed.
   useEffect(() => {
@@ -159,6 +159,8 @@ export function V4EndGameCard(props: Readonly<{
   // What was asked for is the person's own choice, not AI text: it keeps its language, with no AI mark.
   const { "data-ai-generated": _ai, ...theirs } = marks;
   const title = game.title === null ? null : <span {...marks}>{game.title}</span>;
+  // The card is named by its title; one the team corrected has none, so the team's line names it where it is drawn.
+  const namedBy = title !== null ? titleId : shown ? correctedId : undefined;
 
   // The first row "Show all" adds: a heading whose lines are all behind the fold is behind it too.
   let start = 0;
@@ -192,22 +194,21 @@ export function V4EndGameCard(props: Readonly<{
 
   return (
     <>
-      <p id={askedId} className="m4EndGameAsked" data-end-game-asked="">{askedBefore}<span {...theirs}>{game.askedFor}</span>{askedAfter}</p>
-      <section className="panel m4EndGame" data-end-game="" dir={cardDir} aria-labelledby={title === null ? askedId : titleId}>
+      {game.askedFor === null ? null
+        : <p className="m4EndGameAsked" data-end-game-asked="">{askedBefore}<span {...theirs}>{game.askedFor}</span>{askedAfter}</p>}
+      <section className="panel m4EndGame" data-end-game="" dir={cardDir} aria-labelledby={namedBy}>
         {game.harm ? <p className="m4ResultWarn" dir={siteDir}>{t(catalog, "v4.result.notAdvice")}</p> : null}
         {/* The visible "AI" badge every answer card carries over its title (V4AnswerCard). */}
         <p className="sm row g8 m4Eyebrow"><span className="aiBadge" aria-hidden="true">AI</span></p>
-        {title === null && !shown ? null : (
+        {title === null ? null : (
           <div className="m4ResultHead">
-            {title === null ? null : (
-              <h2 id={titleId} className="h-sec m4ResultTitle m4ResultWrap m4EndGameTitle">
-                {props.folded ? (
-                  <button type="button" className="m4ResultFold" aria-expanded={opened} aria-controls={bodyId} onClick={() => setOpened((now) => !now)}>
-                    {title}<I.chev />
-                  </button>
-                ) : title}
-              </h2>
-            )}
+            <h2 id={titleId} className="h-sec m4ResultTitle m4ResultWrap m4EndGameTitle">
+              {props.folded ? (
+                <button type="button" className="m4ResultFold" aria-expanded={opened} aria-controls={bodyId} onClick={() => setOpened((now) => !now)}>
+                  {title}<I.chev />
+                </button>
+              ) : title}
+            </h2>
             {!shown ? null : (
               <div className="m4EndGameBasis" dir={siteDir}>
                 {game.buildsOn === null ? <p className="sm mut m4ResultBasis">{t(catalog, "v4.result.ownKnowledge")}</p>
@@ -236,7 +237,7 @@ export function V4EndGameCard(props: Readonly<{
               ) : null}
               <div className="stack g8 m4EndGameSite" dir={siteDir}>
                 {props.howSure}
-                {game.corrected === null ? null : <p className="sm mut m4ResultNote" data-end-game-corrected="">{t(catalog, "v4.endGame.corrected")}</p>}
+                {game.corrected === null ? null : <p id={correctedId} className="sm mut m4ResultNote" data-end-game-corrected="">{t(catalog, "v4.endGame.corrected")}</p>}
                 {game.anyUnargued
                   ? <p id={noteId} className="sm mut m4ResultNote" data-end-game-note=""><span aria-hidden="true">*</span> {t(catalog, "v4.result.amountsNote")}</p>
                   : null}

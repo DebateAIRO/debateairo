@@ -447,7 +447,7 @@ describe("the card on its own", () => {
   });
 
   it("one the team corrected: its plain lines and what it says about itself, no fold and no mark", () => {
-    const game = v4EndGameOf(CorrectedEndGameSchema.parse({ asked_for: "a plan", builds_on: null, harm: true,
+    const game = v4EndGameOf(CorrectedEndGameSchema.parse({ harm: true,
       corrected: { answer: Array.from({ length: 25 }, (_, at) => `Line ${String(at + 1)}`), details: ["Because it is safer."] } }), "en", CATALOG)!;
     const template = document.createElement("div");
     template.innerHTML = renderToStaticMarkup(<>{cardFor(game)}<V4EndGameDetails game={game} catalog={CATALOG} /></>);
@@ -456,9 +456,14 @@ describe("the card on its own", () => {
     expect(flat(template)).toContain("Because it is safer.");
     expect(flat(template)).toContain(CATALOG["v4.result.notAdvice"]);
     expect(template.querySelector("button, h2, [data-end-game-mark], [data-end-game-note]")).toBeNull();
-    // With no title the card is named by what was asked for.
+    // The page does not know what was asked for, nor the pages it builds on: it says neither, and never "own knowledge" in their place.
+    expect(template.querySelector("[data-end-game-asked]")).toBeNull();
+    expect(flat(template)).not.toContain(CATALOG["v4.endGame.askedFor"]!.split("{what}")[0]!.trim());
+    expect(flat(template)).not.toContain(CATALOG["v4.result.ownKnowledge"]);
+    expect(template.querySelector(".m4ResultHead")).toBeNull();
+    // With no title and nothing asked for, the card is named by the team's line.
     const named = card(template).getAttribute("aria-labelledby")!;
-    expect(flat(template.querySelector(`[id="${named}"]`))).toBe("You asked for: a plan");
+    expect(flat(template.querySelector(`[id="${named}"]`))).toBe("Corrected by our team");
   });
 
   it("nothing open, nothing set aside: only why this version", () => {

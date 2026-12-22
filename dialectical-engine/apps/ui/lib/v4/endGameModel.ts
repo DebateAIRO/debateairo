@@ -89,7 +89,8 @@ export function webLink(link: string | null): string | null {
 export type V4EndGameLine = { text: string; row: { name: string; amount: string } | null; state: EndGameLineState; other: string | null; unargued: boolean };
 
 export type V4EndGame = {
-  askedFor: string;
+  /** null when the team corrected it: the page is not told what was asked for. */
+  askedFor: string | null;
   /** null when the team corrected it: only its plain lines are left. */
   title: string | null;
   parts: { heading: string | null; lines: V4EndGameLine[] }[];
@@ -106,7 +107,8 @@ export type V4EndGame = {
   checkingChanged: string | null;
   /** Any line of it, behind the fold too, holds an amount that was not argued. */
   anyUnargued: boolean;
-  /** null: written from the AIs' own knowledge; []: pages were given and the answer names none. */
+  /** null: written from the AIs' own knowledge; []: nothing is said of it (pages were given and the answer names none, or the team corrected
+   *  it and the page is not told). */
   buildsOn: { label: string; link: string | null }[] | null;
   harm: boolean;
   /** The debate's language (its text is marked with it); undefined when the page does not know it. */
@@ -116,17 +118,11 @@ export type V4EndGame = {
 /** The answer that is the thing asked for, as the page draws it; null when the answer has no such structure. */
 export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lang: string | undefined, catalog: MessageCatalog): V4EndGame | null {
   if (endGame === undefined) return null;
-  const common = {
-    askedFor: endGame.asked_for,
-    buildsOn: endGame.builds_on === null ? null
-      : endGame.builds_on.map((page) => ({ label: page.title ?? page.site, link: webLink(page.link) })),
-    harm: endGame.harm,
-    lang
-  };
+  // Tested first: a corrected one holds its two texts and the warning, and no other member of the full shape.
   if ("corrected" in endGame) {
     const { answer, details } = endGame.corrected;
-    return { ...common, title: null, parts: [], corrected: { answer: [...answer], details: [...details] }, lineCount: answer.length, reasons: [],
-      choices: [], open: [], setAside: [], checkingChanged: null, anyUnargued: false };
+    return { askedFor: null, title: null, parts: [], corrected: { answer: [...answer], details: [...details] }, lineCount: answer.length, reasons: [],
+      choices: [], open: [], setAside: [], checkingChanged: null, anyUnargued: false, buildsOn: [], harm: endGame.harm, lang };
   }
   const parts = endGame.parts.map((part) => ({
     heading: part.heading,
@@ -135,7 +131,7 @@ export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lan
   }));
   const { why_this_version, stands_against, what_next } = endGame.reasons;
   return {
-    ...common,
+    askedFor: endGame.asked_for,
     title: endGame.title,
     parts,
     corrected: null,
@@ -146,6 +142,10 @@ export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lan
     setAside: endGame.set_aside.map(({ what, why }) =>
       (why === null ? { what, why: t(catalog, "v4.endGame.notReadInFull"), site: true as const } : { what, why })),
     checkingChanged: endGame.checking_changed,
-    anyUnargued: parts.some((part) => part.lines.some((line) => line.unargued))
+    anyUnargued: parts.some((part) => part.lines.some((line) => line.unargued)),
+    buildsOn: endGame.builds_on === null ? null
+      : endGame.builds_on.map((page) => ({ label: page.title ?? page.site, link: webLink(page.link) })),
+    harm: endGame.harm,
+    lang
   };
 }
