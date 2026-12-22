@@ -153,8 +153,6 @@ export function V4EndGameCard(props: Readonly<{
   const siteDir = dirOf(props.locale);
   const cardDir = marks.dir === "auto" ? undefined : marks.dir;
   const shown = !props.folded || opened;
-  // The note is there for any line nobody argued; its "*" only when an amount carries one.
-  const starred = game.parts.some((part) => part.lines.some((line) => line.unargued));
   const atFirst = endGameShownAtFirst(game.lineCount);
   const limit = all || game.corrected !== null ? game.lineCount : atFirst;
   const [askedBefore = "", askedAfter = ""] = t(catalog, "v4.endGame.askedFor", { what: SLOT }).split(SLOT);
@@ -240,7 +238,7 @@ export function V4EndGameCard(props: Readonly<{
                 {props.howSure}
                 {game.corrected === null ? null : <p className="sm mut m4ResultNote" data-end-game-corrected="">{t(catalog, "v4.endGame.corrected")}</p>}
                 {game.anyUnargued
-                  ? <p id={noteId} className="sm mut m4ResultNote" data-end-game-note="">{starred ? <><span aria-hidden="true">*</span>{" "}</> : null}{t(catalog, "v4.result.amountsNote")}</p>
+                  ? <p id={noteId} className="sm mut m4ResultNote" data-end-game-note=""><span aria-hidden="true">*</span> {t(catalog, "v4.result.amountsNote")}</p>
                   : null}
                 {props.updatedAfterDig ? <p className="sm mut m4ResultNote" data-end-game-updated="">{t(catalog, "v4.endGame.updatedAfterDig")}</p> : null}
               </div>

@@ -413,20 +413,22 @@ describe("the card on its own", () => {
     expect(rows(drawn)).toHaveLength(END_GAME_FOLD_LINES);
   });
 
-  it("the note on what was not argued stands outside the fold, also when the only such line is behind it", async () => {
-    const hidden = (line: Partial<DrawnLine>): V4EndGame => gameOf([{ heading: null, lines: [...settled(24), { ...settled(1, 25)[0]!, ...line }] }]);
-    for (const line of [{ text: "Salt: 10 g", state: "NOT_ARGUED", unargued_amount: true }, { state: "NOT_ARGUED" }] as const) {
-      const drawn = await draw(cardFor(hidden(line)));
-      expect(rows(drawn)).toHaveLength(END_GAME_FOLD_LINES);
-      expect(drawn.querySelector("[data-end-game-row] [data-end-game-mark]")).toBeNull();
-      expect(flat(drawn.querySelector("[data-end-game-note]"))).toContain(CATALOG["v4.result.amountsNote"]);
-      // Its "*" explains a "*" on a line; with none on any line there is none here.
-      expect(flat(drawn.querySelector("[data-end-game-note]")).startsWith("*")).toBe("unargued_amount" in line);
-      await act(async () => root!.unmount());
-      host.remove();
-    }
-    const none = await draw(cardFor(gameOf([{ heading: null, lines: settled(25) }])));
-    expect(none.querySelector("[data-end-game-note]")).toBeNull();
+  const lastLine = (line: Partial<DrawnLine>): V4EndGame => gameOf([{ heading: null, lines: [...settled(24), { ...settled(1, 25)[0]!, ...line }] }]);
+
+  it("the note on amounts stands outside the fold, also when the only amount not argued is behind it", async () => {
+    const drawn = await draw(cardFor(lastLine({ text: "Salt: 10 g", state: "NOT_ARGUED", unargued_amount: true })));
+    expect(rows(drawn)).toHaveLength(END_GAME_FOLD_LINES);
+    expect(drawn.querySelector("[data-end-game-row] [data-end-game-mark]")).toBeNull();
+    expect(flat(drawn.querySelector("[data-end-game-note]"))).toBe(`* ${CATALOG["v4.result.amountsNote"]!}`);
+  });
+
+  it("a line not argued that holds no amount brings no note, folded or open: the note speaks of amounts alone", async () => {
+    const drawn = await draw(cardFor(lastLine({ text: "Let it cool", state: "NOT_ARGUED" })));
+    expect(rows(drawn)).toHaveLength(END_GAME_FOLD_LINES);
+    expect(drawn.querySelector("[data-end-game-note]")).toBeNull();
+    await click(buttonNamed("Show all", card(drawn)));
+    expect(flat(rows(drawn).at(-1))).toBe("Let it cool not argued in this debate");
+    expect(drawn.querySelector("[data-end-game-note]")).toBeNull();
   });
 
   it("what a point would change is never drawn, were the server ever to send it", async () => {
