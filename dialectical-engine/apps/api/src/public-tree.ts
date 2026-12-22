@@ -244,8 +244,10 @@ const stringsIn = (value: unknown): readonly string[] => typeof value === "strin
  * (what was asked for, a line's reason, the pages it builds on), so none is served:
  *  - after any correction (of the question, an answer, a path's text, a dig's or a report), whichever version's it is and whenever it was
  *    written;
- *  - for a version after the first, after any change: it was written from a page that may have held what staff took out, also when they read
- *    its plain texts and put it back. The first copy is older than every public dig, so a removal alone leaves its structure.
+ *  - for a version after the first, after any change. Three actions of staff count as one (the overlay's `changed`, 0150): a correction, a
+ *    dig taken out, a report hidden. Hiding the page and showing it again (HIDE, REPUBLISH) alone do not. The version was written from a
+ *    page that may have held what staff took out, also when they read its plain texts and put it back. The first copy is older than every
+ *    public dig, so a removal alone leaves its structure.
  * What decides is that the change was made, never a comparison of words: the clean-up after six months puts the corrected words in the stored
  * copy (0151), while each place's newest correction and the review's log stay for good. Where the shown answer itself was corrected, its two
  * texts as corrected are served, cut into their lines, with the harm mark.

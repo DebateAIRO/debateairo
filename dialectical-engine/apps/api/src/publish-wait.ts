@@ -56,15 +56,16 @@ export function publishWaitViewOf(read: PublishWaitRead | null): PublishWait | n
 /** The most debates one page of the owner's list asks about (0237's identity.read_own_publish_waits answers for 256 at most). */
 const OWN_LIST_MAX = 256;
 
-/** `opened` is told each debate whose press is kept as a wait now, by its run id (publications.ts publishWaitOpened). */
-export function publishWaitsOf(repository: Pick<PostgresPublishWaitRepository, "open" | "readOwn" | "markSeen" | "readOwnList" | "cancel">, opened?: (runId: string) => void): PublishWaits {
+/** `opened` is told each debate whose press is kept as a wait now, by its run id (publications.ts publishWaitOpened). Required: without it
+ * what a wait's check found would outlive the wait. */
+export function publishWaitsOf(repository: Pick<PostgresPublishWaitRepository, "open" | "readOwn" | "markSeen" | "readOwnList" | "cancel">, opened: (runId: string) => void): PublishWaits {
   return Object.freeze({
     open: async ({ runId, authenticated, grantToken, answer, publicCopyDigest }) => {
       const outcome = await repository.open({ runId, userId: authenticated.userId, ownerRef: authenticated.ownerRef,
         sessionId: authenticated.session.session_id, grantTokenHash: hashToken("step-up-grant", grantToken),
         answerId: answer.answer_id, answerVersion: answer.answer_version, publicCopyDigest });
       const waits = outcome === "WAITING" || outcome === "ALREADY_WAITING";
-      if (waits) opened?.(runId);
+      if (waits) opened(runId);
       return waits;
     },
     readOwn: async ({ runId, authenticated }) => publishWaitViewOf(await repository.readOwn(authenticated.ownerRef, runId)),
