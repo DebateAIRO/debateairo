@@ -52,13 +52,13 @@ const paths = [
   // The end game: the thing the person asked for, as the answer, on the page and on a report: every text of it, judged with the arguments.
   ...["asked_for", "title", "parts[].heading", "parts[].lines[].text", "parts[].lines[].other", "parts[].lines[].why", "choices[].choice", "choices[].why",
     "reasons.why_this_version", "reasons.stands_against", "reasons.what_next", "open[].text", "open[].would_change", "set_aside[].what", "set_aside[].why",
-    "checking_changed", "builds_on[].title", "builds_on[].site", "builds_on[].link"]
+    "checking_changed", "builds_on[].title", "builds_on[].site", "builds_on[].link", "corrected.answer[]", "corrected.details[]"]
     .flatMap(p => [`end_game.${p}`, `reports[].end_game.${p}`]).map(p => [p, "ARGUMENTS"]),
   ["answer.nodes[].review.reasons[]", "REVIEWS"],
   ...["headline", "summary", "confidence", "paths[].line", "change.text", "reviewer_note.text"]
     .map(p => [`story_short.${p}`, "STORY"]),
   // V4 start step: each path's answer so far, judged with the story.
-  ...["outcome.text.line", "outcome.text.summary", "outcome.what_changed[]"].map(p => [`branches.paths[].${p}`, "STORY"]),
+  ...["outcome.text.line", "outcome.text.summary", "outcome.what_changed[]", "settled"].map(p => [`branches.paths[].${p}`, "STORY"]),
   ...["story.short_answer", "story.what_would_change", "story.how_it_went[].paragraph", "story.still_open[]"].map(p => [`reports[].${p}`, "STORY"])
 ] as const;
 const kinds = ["QUESTION", "SUMMARY", "ARGUMENTS", "REVIEWS", "STORY"];
@@ -161,13 +161,16 @@ describe("R2", () => {
   // moved its six texts there from the summary), none excluded: 135 → 153, 77 → 95 checked paths.
   // The end game, on the page and on each report, adds 19 string leaves each, all judged with the arguments, none excluded (a line's state,
   // an open item's mark and a set-aside item's reason are fixed codes, not strings): 153 → 191, 95 → 133 checked paths.
-  it("covers the schema with 133 checked paths and 57 excluded strings", async () => {
+  // Task 13: an end game staff corrected, on the page and on each report: its two corrected texts, both judged with the arguments, and
+  // what was asked with the pages it builds on, read a second time by this walk since the page holds one shape or the other (the same
+  // four paths): 191 → 203, 133 → 137. A public path's settled lines, judged with its answer so far: 203 → 204, 137 → 138.
+  it("covers the schema with 138 checked paths and 57 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
     // What a dig gave back added eleven: what moved, a contribution's three, what is open now (five, two of them places) and the cards
     // a dig took (two references).
-    expect(leaves).toHaveLength(191);
+    expect(leaves).toHaveLength(204);
     expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(57);
     expect(m.isExcludedTextPath("contributions[].dig_paths[].checked[].extract_id", "string")).toBe(true);
     for (const leaf of walk(PublicDebateSchema)) {
@@ -187,7 +190,8 @@ describe("R2", () => {
     // added five with three (contributions[].dig_paths[].sources[]). The result (intent first, part 3a) added eighteen: one without an
     // array, eight with one, eight with two and one with three (95 paths: 10, 42, 31 and 12). The end game
     // added thirty-eight: six without an array, sixteen with one, thirteen with two and three with three (133 paths: 16, 58, 44 and 15).
-    expect(expected).toHaveLength(16 + 58 * 2 + 44 * 4 + 15 * 8);
+    // Its corrected texts added two with one and two with two, and a path's settled lines one with one (138 paths: 16, 61, 46 and 15).
+    expect(expected).toHaveLength(16 + 61 * 2 + 46 * 4 + 15 * 8);
     expect(leaves).toEqual(expected);
     const calls = m.packJudgeCalls(leaves);
     // FIX-HS2-t: one part kind per call, one field each. Five kinds, six calls: with the end game's markers the arguments pass the
@@ -629,7 +633,8 @@ describe("check", () => {
     expect(rows).toEqual([{ run_id: runId, attempted_at: now, outcome, failure_cause: outcome === "UNAVAILABLE" ? "JUDGE_HTTP_STATUS" : null,
       rules: outcome === "BLOCK" ? [1] : [], part_kinds: refusal ? ["QUESTION"] : [], ground,
       judge_provider_ref: "test:judge", judge_model_id: "test-model", policy_version: p.PUBLICATION_CHECK_POLICY_VERSION,
-      judge_call_count: outcome === "UNAVAILABLE" ? 6 : 5 }]);
+      // Five kinds, six calls: with the corrected texts' leaves a page holding every checked text at once fills two calls of arguments.
+      judge_call_count: outcome === "UNAVAILABLE" ? 7 : 6 }]);
     expect(JSON.stringify(rows)).not.toContain("HSCANARY");
   });
   // Property: each failure class has its own stable unavailable cause and is recorded once.

@@ -5336,55 +5336,64 @@ this step's manifest). When another step reaches `origin/dev` before it, set thi
 
 ## The result on a public page (0276)
 
-The one hundred and sixty-fourth chain step, after the result a debate hands over (0275). Intent first, part 3b (plan decision 10): a
-published debate shows the result on its public page. The page's first copy (`serve.publication_snapshot`) cannot hold it, because the
-release before parses that copy strictly and would skip the whole page over one member it does not know. So the result the debate had when
-it went public is kept beside the copy, in its own row, sealed under the publication's own key as 0147's report copy
-(`identity.public_debate_report`) is. A result built again after a dig rides in the page's main-answer copy, whose members the release
-before picks one by one.
+The one hundred and sixty-fourth chain step, after the end game a debate writes (0275). Stage 1 "one answer", Task 13 (design 2026-12-22): a
+published debate that asked for a thing shows that thing, its end game, on its public page. The page's first copy
+(`serve.publication_snapshot`) cannot hold it, because the release before parses that copy strictly and would skip the whole page over one
+member it does not know. So it is kept beside the page's copies, in rows of its own, each sealed under the publication's own key as 0147's
+report copy (`identity.public_debate_report`) is. A row is a piece: `first` (the first copy's end game, what its paths settled and the
+page's own notebook), an update's id (that later main answer's end game and notebook) and `advice` (whether the page carries the line that
+the answer is no professional advice), which outlives the others.
 
 - `0276_public_debate_result.sql`, `public-debate-result-forward0276.json`, `packages/db/src/migration-forward0276.ts`
-  (`loadForward0276`, appended last to `STEPS`, `MIGRATION_FORWARD0276_` refusals): one table, three definers and the table's own delete
+  (`loadForward0276`, appended last to `STEPS`, `MIGRATION_FORWARD0276_` refusals): one table, four definers and the table's own delete
   guard, modelled on 0147's `identity.public_debate_report`:
-  - `identity.public_debate_result`: one row per publication (`publication_ref` its key, referencing `serve.publication_snapshot`), its
-    sealed result (`content_ciphertext`, 0147's content check: the publication's own key id `publication-snapshot:<ref>:v1`, a nonce, a
-    ciphertext and a tag, at most 262144 bytes, 0160's gap round's bound; the whole check false where 0147's is NULL, so an object without the
-    envelope's members is refused) and `recorded_at`. Truncate guard and `reject_mutation` on UPDATE (append-only), as
-    0147's copy; DELETE goes through the table's own guard, `identity.public_debate_result_delete_guard()` (trigger
-    `reject_unpurged_delete`, a row trigger, not a definer), which refuses with 0000's SQLSTATE 55000 any DELETE of a row whose page has
-    no 0151 receipt for its SNAPSHOT, the superuser's and the table owner's included.
-  - `identity.record_public_debate_result(uuid,uuid,jsonb)` (the publication, its debate's owner, the envelope): `RECORDED`, `ALREADY` (the
-    first stays) or `NOT_FOUND` (no such publication, it is not public now, its first copy was purged, or the caller is not that owner: 0206's two questions, 0171's
-    `identity.request_owner_matches` then 0131's `identity.page_memory_run_owned`, so only the owner in their own request or a login with
-    0130's cross-account marker, the API's publishing sweeps, writes it); `PUBLIC_RESULT_INVALID` before any read.
-  - `identity.read_public_debate_result(uuid)`: `{recorded_at, content}` while the debate is public (0039's `core.run_is_published`, as
-    0147's reader of the page's reports asks) and its first copy was not purged (no 0151 receipt in `identity.public_review_purged` for its
-    SNAPSHOT, asked as 0151's purge asks it), else NULL. Unpublished or erased, the row is never read again, and the publication's key
-    cleanup destroys the key it is sealed under, as for every copy of the page.
-  - `identity.purge_public_debate_results(integer)`: decision 36 reaches the result. It deletes the row of every page whose first copy
-    0151's six-month purge took (at most the limit, 1 to 100; `PUBLIC_RESULT_INVALID` otherwise) and returns how many went. It deletes under the table's own guard,
-    which lets exactly those rows go, and switches no trigger: 0065's law (`tests/architecture/security-migration-0065.test.ts`) allows no
-    definer but 0151's two to switch a guard off. Idempotent. The API's purge sweep (`sweepPublicReviewPurge`, apps/api/src/public-flag.ts)
-    calls it on its system login after each pass's pieces; a failed call is logged with its code and the next pass finds what is left.
-  - Owners and grants: the table and the three definers are the owner's of 0147's `identity.read_public_debate_reports` (a closing check refuses an
-    owner that could not read or run what they use); the delete guard is the creator's and leaves PUBLIC, as 0275's guards; no role reads
-    or deletes from the table; the writer and the reader leave PUBLIC and are granted to
-    `debateai_runtime` alone, the role of the publish transition and of the public page's read; the purge is granted to
-    `debateai_rls_all_accounts` alone, the cross-account marker, as 0171 made 0151's purge.
-- The API writes it right after each publish (`PostgresPublicPageRepository.recordResult`, packages/db/src/public-tree.ts) and reads it in
-  the public page's read (`readResult`), opening it with the publication's key.
+  - `identity.public_debate_result`: one row per piece of a publication (`publication_ref`, referencing `serve.publication_snapshot`, and
+    `piece`, its key), its sealed value (`content_ciphertext`, 0147's content check: the publication's own key id
+    `publication-snapshot:<ref>:v1`, a nonce, a ciphertext and a tag, at most 2097152 bytes, 0147's own 2 MiB bound for a report's copy;
+    the whole check false where 0147's is NULL, so an object without the envelope's members is refused) and `recorded_at`. Truncate guard
+    and `reject_mutation` on UPDATE (append-only), as 0147's copy; DELETE goes through the table's own guard,
+    `identity.public_debate_result_delete_guard()` (trigger `reject_unpurged_delete`, a row trigger, not a definer), which refuses with
+    0000's SQLSTATE 55000 any DELETE of a row whose copy has no 0151 receipt (the SNAPSHOT's for `first`, that UPDATE's for an update's
+    piece; `advice` never has one), the superuser's and the table owner's included.
+  - `identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)` (the publication, its debate's owner, the `first` envelope or null, the
+    `advice` envelope): `RECORDED`, `ALREADY` (the first ones stay) or `NOT_FOUND` (no such publication, it is not public now, its first copy
+    was purged, or the caller is not that owner: 0206's two questions, 0171's `identity.request_owner_matches` then 0131's
+    `identity.page_memory_run_owned`, so only the owner in their own request or a login with 0130's cross-account marker, the API's
+    publishing sweeps, writes it); `PUBLIC_RESULT_INVALID` before any read.
+  - `identity.record_public_debate_result_update(uuid,uuid,jsonb)` (the publication, the version's id, the envelope): written by the API's
+    page sweep before it puts that version on the page. `NOT_FOUND` unless the page is public now and the version is one it may show, as
+    0250's reader of what is owed asks: not failed, caused by an allowed contribution on this very page, not closed by a review, not purged.
+  - `identity.read_public_debate_result(uuid)`: the pieces `[{piece, recorded_at, content}]` while the debate is public (0039's
+    `core.run_is_published`, as 0147's reader of the page's reports asks), else `[]`: `first` until its copy's 0151 receipt
+    (`identity.public_review_purged`), an update's piece only while its version is on the page and not purged, named by its public reference
+    (0149), never by its own id; `advice` always. Unpublished or erased, no row is read again, and the publication's key cleanup destroys
+    the key they are sealed under, as for every copy of the page.
+  - `identity.purge_public_debate_results(integer)`: decision 36 reaches the pieces. It deletes the piece beside every copy 0151's six-month
+    purge took, never `advice` (at most the limit, 1 to 100; `PUBLIC_RESULT_INVALID` otherwise) and returns how many went. It deletes under
+    the table's own guard, which lets exactly those rows go, and switches no trigger: 0065's law
+    (`tests/architecture/security-migration-0065.test.ts`) allows no definer but 0151's two to switch a guard off. Idempotent. The API's
+    purge sweep (`sweepPublicReviewPurge`, apps/api/src/public-flag.ts) calls it on its system login after each pass's pieces; a failed call
+    is logged with its code and the next pass finds what is left.
+  - Owners and grants: the table and the four definers are the owner's of 0147's `identity.read_public_debate_reports` (a closing check
+    refuses an owner that could not read or run what they use); the delete guard is the creator's and leaves PUBLIC, as 0275's guards; no
+    role reads or deletes from the table; the writer of a debate's own pieces and the reader leave PUBLIC and are granted to
+    `debateai_runtime` alone, the role of the publish transition and of the public page's read; an update's writer and the purge are granted
+    to `debateai_rls_all_accounts` alone, the cross-account marker, as 0171 made 0137's page writer and 0151's purge.
+- The API writes a debate's own pieces right after each publish and a version's in the page's sweep
+  (`PostgresPublicPageRepository.recordResult` and `recordUpdateResult`, packages/db/src/public-tree.ts) and reads them in the public page's
+  read (`readResult`), opening each with the publication's key.
 - Its contract, read from the SQL: `tests/architecture/public-debate-result-0276-contract.test.ts` (insert-once, refused for a publication
-  that is not live, unreadable after unpublish or after the first copy's purge, the purge, the grants), and on a real database
-  `tests/integration/public-debate-result-0276.test.ts`.
+  that is not live and for a version the page may not show, unreadable after unpublish or after its copy's purge, the purge, the grants),
+  and on a real database `tests/integration/public-debate-result-0276.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and four new functions the release before never reads or
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and five new functions the release before never reads or
 calls; no earlier table, trigger, function or grant changes (its one `-- n1: reviewed` line sets the owner of what it creates). No billing
 relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and
 its own. It amends no earlier step and has no `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer
 flag, settings, volatility, body and ACL, and the table's owner, ACL, columns, constraints, indexes, triggers and rules), which every later
 `migrate()` compares.
 
-The database step goes first: the release that keeps the result calls functions only this step creates. The release before never calls
+The database step goes first: the release that keeps the end game calls functions only this step creates. The release before never calls
 them, so the step can stay applied if the site goes back.
 
 Its `previous` is 0275, so its `previous.manifestSha256` is the SHA-256 of `path-result-forward0275.json`. Until the step is applied

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS, pathIdOf } from "@debateai/kernel";
+import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS, pathIdOf } from "@debateai/kernel";
 import { PathOutcomeSchema, PATH_OUTCOME_STATES } from "./path-outcome.js";
 import { PathIdSchema } from "./start-paths.js";
 import { PathTextSchema, TrustWordSchema } from "./web.js";
@@ -99,15 +99,21 @@ export const PublicBranchesSchema = z.object({
       text: PathTextSchema.nullable(),
       what_changed: z.array(z.string().trim().min(1)).max(3),
       trust: TrustWordSchema.nullable()
-    }).strict().nullable()
+    }).strict().nullable(),
+    // What the path settled for the thing the person asked for, one item to a line. Added by the API at each read from the piece beside the
+    // page's first copy (0276), never stored in that copy; absent once the path or the answer was corrected, or a contribution rewrote it.
+    settled: z.string().min(1).max(PATH_RESULT_LIMITS.settledMaxChars).optional()
   }).strict()).min(1).max(B.pathsMax),
   also_raised: z.array(words(B.alsoRaisedMaxChars)).max(B.alsoRaisedMax),
   main_trust: TrustWordSchema.nullable()
 }).strict();
 export type PublicBranches = z.infer<typeof PublicBranchesSchema>;
 
-/** The public snapshot's paths: never the "more" list, the point-of-view line, the carry-on box, the evidence or the root id. */
-export function publicBranchesOf(branches: AnswerBranches): PublicBranches {
+/**
+ * The public snapshot's paths: never the "more" list, the point-of-view line, the carry-on box, the evidence or the root id. `settled`: what
+ * each path settled, by its path id, for a page that has the end game; none given, none on any path.
+ */
+export function publicBranchesOf(branches: AnswerBranches, settled: Readonly<Record<string, string>> = {}): PublicBranches {
   return Object.freeze({
     source: branches.source,
     width: branches.width,
@@ -120,7 +126,8 @@ export function publicBranchesOf(branches: AnswerBranches): PublicBranches {
       viewpoints: branch.viewpoints.map((viewpoint) => Object.freeze({ title: viewpoint.title, question: viewpoint.question, own: viewpoint.own })),
       state: branch.state,
       outcome: branch.outcome === null ? null : Object.freeze({ state: branch.outcome.state, text: branch.outcome.text,
-        what_changed: [...branch.outcome.what_changed], trust: branch.outcome.trust })
+        what_changed: [...branch.outcome.what_changed], trust: branch.outcome.trust }),
+      ...(settled[branch.path_id] === undefined ? {} : { settled: settled[branch.path_id] })
     })),
     also_raised: [...branches.also_raised],
     main_trust: branches.main_trust

@@ -69,9 +69,10 @@ export * from "./web.js";
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
 // Stage 1 "one answer": the thing the person asked for, as the answer, and the notebook it is written from.
-import { EndGameSchema } from "./end-game.js";
+import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 export * from "./end-game.js";
 export * from "./notebook.js";
+export * from "./public-notebook.js";
 // Intent first, part 3a: the result a debate hands the person, when they asked to be given a thing.
 import { DebateResultSchema } from "./result.js";
 export * from "./result.js";
@@ -2321,8 +2322,12 @@ export const PublicDebateSchema = z.object({
   // gave back anything yet, and the page reads as before.
   dug_cards: DugCardsSchema.optional(),
   open_now: OpenNowSchema.optional(),
-  // The end game (./end-game.ts): the thing the person asked for, as the answer. Optional: every snapshot published before it parses.
-  end_game: EndGameSchema.optional(),
+  // The end game (./end-game.ts): the thing the person asked for, as the answer, of the version whose text the page shows; as corrected once
+  // staff corrected that text. Merged in at each read from the pieces beside the page's copies (0276), never stored in one.
+  end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
+  // Right after it: the page has no end game to say it, and still says that the answer is no professional advice. Worked out at each read,
+  // never stored in a copy, and never beside `end_game`, whose own `harm` says it.
+  advice_line: z.literal(true).optional(),
   // Intent first, part 3a (./result.ts): the result the person asked to be given, when the debate built one. Last and optional: every
   // snapshot published before it parses, and a page without it shows no result.
   result: DebateResultSchema.optional()

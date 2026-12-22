@@ -3,7 +3,7 @@ import { PathIdSchema } from "./start-paths.js";
 import { StoryFateSchema } from "./story.js";
 import { TrustWordSchema, WEB_CONTRACT_LIMITS } from "./web.js";
 import { PublicRefusalReasonSchema } from "./refusal-reason.js";
-import { EndGameSchema } from "./end-game.js";
+import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 import { DebateResultSchema } from "./result.js";
 
 /**
@@ -385,8 +385,10 @@ export const PublicReportVersionSchema = z.object({
   story_not_checked: z.literal(true).optional(),
   /** Migration 0260: the report's answer was served with no check, read beside the copy as `story_not_checked`. */
   answer_not_checked: z.literal(true).optional(),
-  /** The end game (./end-game.ts) the report opens with. Optional: a copy without it shows none. */
-  end_game: EndGameSchema.optional(),
+  /** The end game (./end-game.ts) the report opens with, the page's own at each read, as corrected once staff corrected its text. */
+  end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
+  /** The page's own line at each read, where it has no end game to say that the answer is no professional advice. Never in a stored copy. */
+  advice_line: z.literal(true).optional(),
   /** Intent first, part 3a (./result.ts): the result the report's answer was told of. Optional and last: a copy without it shows none. */
   result: DebateResultSchema.optional()
 }).strict();

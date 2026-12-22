@@ -4,11 +4,12 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0276, the result on a public page (expand; migrations/lineage/README.md "The result on a public page (0276)"; intent first, part 3b):
- * one table (the result a debate had when it went public, sealed under the publication's own key beside the page's first copy,
- * insert-once, a row going only under its own delete guard once decision 36 purged the page's first copy) and four functions: its writer
- * and its reader (owned by the owner of 0147's identity.public_debate_report and granted to the runtime only), decision 36's purge (the
- * cross-account marker's alone) and the delete guard (no caller). No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
+ * 0276, the result on a public page (expand; migrations/lineage/README.md "The result on a public page (0276)"; stage 1, Task 13):
+ * one table (the pieces beside a public page's copies: a version's end game with its notebook, and the page's advice flag, each sealed under
+ * the publication's own key, insert-once, a row going only under its own delete guard once decision 36 purged the copy it stands beside, the
+ * flag never) and five functions: the writer of a debate's own pieces and the reader (owned by the owner of 0147's
+ * identity.public_debate_report and granted to the runtime only), an update's writer and decision 36's purge (the cross-account marker's
+ * alone) and the delete guard (no caller). No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
  * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
 const NAME = "0276_public_debate_result.sql";
@@ -16,10 +17,11 @@ const VERSION = "public-debate-result-forward0276-v1";
 const MANIFEST_PATH = "lineage/public-debate-result-forward0276.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0275_path_result.sql";
-/** The four functions the step creates (three definers and the table's delete guard), each digested whole (owner, definer, settings,
+/** The five functions the step creates (four definers and the table's delete guard), each digested whole (owner, definer, settings,
  *  volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "identity.record_public_debate_result(uuid,uuid,jsonb)",
+  "identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)",
+  "identity.record_public_debate_result_update(uuid,uuid,jsonb)",
   "identity.read_public_debate_result(uuid)",
   "identity.purge_public_debate_results(integer)",
   "identity.public_debate_result_delete_guard()"
