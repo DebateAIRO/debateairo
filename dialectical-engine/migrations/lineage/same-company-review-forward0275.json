@@ -1,0 +1,18 @@
+{
+  "version": "same-company-review-forward0275-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0274_run_ready_by.sql",
+    "manifestSha256": "8f2275ca14a59667bcf7a210fa0a2e523ddfb3a9a42cf9a847975c1863744270",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0275_same_company_review.sql",
+    "sha256": "ee9deb791d5f9996dc5b6e233e254109dd4b2fe069c69cc3c7986a7f64460aa5"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}
