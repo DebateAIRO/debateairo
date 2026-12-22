@@ -250,6 +250,17 @@ describe("who attacks", () => {
     expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK", "ATTACK 1"]);
   });
 
+  it("a caller's function that throws costs no answer: nobody attacks, a code in the log and no text", async () => {
+    const attackersFor = () => { throw new Error("Butter: 180 g broke it"); };
+    expect(await run({ check: "gap", secondReading: true, over: { attackersFor } })).toMatchObject({ outcome: "WRITTEN", attacked: 0, checked: true, repaired: true, secondReading: "RAN" });
+    expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK", "REPAIR", "CHECK_AGAIN"]);
+    expect(logged.find(({ event }) => event === "END_GAME_ATTACKERS_FAILED")?.detail).toEqual({ runId: "run-1", reason: "Error" });
+    expect(JSON.stringify(logged)).not.toContain("Butter");
+    // A stop that ends this copy of the run still leaves as it came.
+    const stop = new Error("this copy ends");
+    await expect(run({ over: { attackersFor: () => { throw stop; }, endsCopy: (error) => error === stop } })).rejects.toBe(stop);
+  });
+
   it("the attackers that answered are counted, one that found nothing included, one that failed not", async () => {
     const fail = () => { throw down(); };
     expect(await run({ attackers: 2, replies: { "ATTACK 1": fail } })).toMatchObject({ attacked: 1, standing: [], repaired: false });

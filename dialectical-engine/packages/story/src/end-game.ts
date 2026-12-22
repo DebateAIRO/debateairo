@@ -175,7 +175,8 @@ export type EndGameAttacker = Readonly<{ n: number; seat: StoryRoleMaker }>;
 /**
  * What the caller hands in. `codeGaps`, `fits`, `textOf`, `attackersFor` and `updateFields` are pure and expected not to throw. If one does:
  * `fits` and `textOf` fail the call they are read for, as if its AI had failed, and so does `updateFields`; `codeGaps` on the repaired answer
- * leaves the first one, as a failed repair does; `codeGaps` on the first answer and `attackersFor` are not caught, and the error leaves as it came.
+ * leaves the first one, as a failed repair does; `attackersFor` leaves the answer without attackers. Only `codeGaps` on the first answer is not
+ * caught, and its error leaves as it came: the caller finishes the answer with the same code, which would fail there the same way.
  */
 export type EndGameCall = Readonly<{
   runId: string; subjectItemId: string; contractHash: string; lane: "served" | "story"; contracts: EndGameContracts;
@@ -487,6 +488,16 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   };
 
   /* ---- the attackers, side by side: none reads what another AI found */
+  /** Each seat once, whatever the caller returns: two calls at one key would be a call the price does not count. */
+  const attackers = (): readonly EndGameAttacker[] => {
+    try {
+      return [...new Map(call.attackersFor(first.maker.providerRef, [...failed]).map((attacker) => [attacker.n, attacker])).values()];
+    } catch (error) {
+      if (call.endsCopy(error)) throw error;
+      log("END_GAME_ATTACKERS_FAILED", { reason: storyFailureCause(error) });
+      return [];
+    }
+  };
   /** What one attacker found, or null when it gave no answer. */
   const attack = async ({ n, seat }: EndGameAttacker): Promise<readonly EndGameFinding[] | null> => {
     const lineRefs = lineRefsOf(first.draft);
@@ -508,9 +519,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
 
   const byCode = call.codeGaps(first.draft);
   const byChecker = await check("CHECK", 1, first) ?? [];
-  // Each seat once, whatever the caller returns: two calls at one key would be a call the price does not count.
-  const seats = new Map(call.attackersFor(first.maker.providerRef, [...failed]).map((attacker) => [attacker.n, attacker]));
-  const attacks = (await Promise.all([...seats.values()].map(attack))).filter((found) => found !== null);
+  const attacks = (await Promise.all(attackers().map(attack))).filter((found) => found !== null);
   const byAttackers = attacks.flat();
   const findings = [...byCode, ...byChecker, ...byAttackers];
   log("END_GAME_FOUND", { code: byCode.length, checker: byChecker.length, attackers: byAttackers.length, attacked: attacks.length });
