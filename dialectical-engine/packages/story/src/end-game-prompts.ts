@@ -186,7 +186,7 @@ export function gapSentenceOf(kind: EndGameGapKind, text: string): string {
 
 type MarkedLine = Readonly<{ text: string; state: EndGameLineState; other: string | null; why: string | null }>;
 
-// L7 and L15, OWNER WORDING — APPROVED 22 Dec 2026. The one place the marks stand: `markOf` writes them, `marksOf` finds them again.
+// L7 and L15, OWNER WORDING — APPROVED 22 Dec 2026. The one place the marks stand: `markOf` writes them, `readMarks` finds them again.
 const NOT_ARGUED_MARK = "[not argued in this debate]";
 const OPEN_MARK = Object.freeze({ start: "[still open: ", other: "; the other option: ", end: "]" });
 
@@ -200,44 +200,62 @@ function markOf(line: MarkedLine): string {
   return ` ${OPEN_MARK.start}${line.why}${line.other === null ? "" : `${OPEN_MARK.other}${line.other}`}${OPEN_MARK.end}`;
 }
 
-/**
- * Where the mark that starts at `from` ends, or null when none starts there. A reason may hold brackets of its own, also one without its
- * pair, so a mark runs to the "]" that ends the text when that "]" closes nothing else, unless another mark starts on the way there: then the
- * words between the two are the line's own.
- */
-function markEnd(text: string, from: number): number | null {
-  if (text.startsWith(NOT_ARGUED_MARK, from)) return from + NOT_ARGUED_MARK.length;
-  if (!text.startsWith(OPEN_MARK.start, from)) return null;
-  const textEnd = text.trimEnd().length;
-  const anotherAfter = (at: number): boolean => text.includes(OPEN_MARK.start, at) || text.includes(NOT_ARGUED_MARK, at);
-  /** Where the mark's own "]" stands by the count of brackets. */
-  let close: number | null = null;
-  let inner = 0;
-  for (let at = from + OPEN_MARK.start.length; at < textEnd; at += 1) {
-    if (text[at] === "[") inner += 1;
-    else if (text[at] === "]" && inner > 0) inner -= 1;
-    else if (text[at] === "]") {
-      if (at + 1 === textEnd) return close === null || !anotherAfter(close) ? textEnd : close;
-      close ??= at + 1;
+/** A mark's opening in a text: `within`, a "[" before it is still open; `closesBefore`, how many "]" stand before it. */
+type MarkStart = Readonly<{ from: number; within: boolean; closesBefore: number }>;
+/** `closeOf`: where the "]" of each paired "[" ends; `closes`: the place of every "]"; `alone`: those without their pair. */
+type MarkedText = Readonly<{ starts: readonly MarkStart[]; closeOf: ReadonlyMap<number, number>; closes: readonly number[]; alone: ReadonlySet<number> }>;
+
+/** One pass over a text, however many marks it holds: an AI's reply is read here before any limit, and the runner waits for it. */
+function readMarks(text: string): MarkedText {
+  const starts: MarkStart[] = [];
+  const closeOf = new Map<number, number>();
+  const closes: number[] = [];
+  const alone = new Set<number>();
+  const open: number[] = [];
+  for (let at = 0; at < text.length; at += 1) {
+    if (text[at] === "[") {
+      if (text.startsWith(OPEN_MARK.start, at) || text.startsWith(NOT_ARGUED_MARK, at)) {
+        starts.push({ from: at, within: open.length > 0, closesBefore: closes.length });
+      }
+      open.push(at);
+    } else if (text[at] === "]") {
+      const from = open.pop();
+      if (from === undefined) alone.add(at);
+      else closeOf.set(from, at + 1);
+      closes.push(at);
     }
   }
-  if (close !== null) return close;
-  return text.endsWith(OPEN_MARK.end, textEnd) && !anotherAfter(from + OPEN_MARK.start.length) ? textEnd : null;
+  return { starts, closeOf, closes, alone };
 }
 
-function marksOf(text: string): readonly Readonly<{ from: number; end: number }>[] {
-  const marks: { from: number; end: number }[] = [];
-  for (let from = text.indexOf("["); from >= 0;) {
-    const end = markEnd(text, from);
-    if (end !== null) marks.push({ from, end });
-    from = text.indexOf("[", end ?? from + 1);
-  }
-  return marks;
+/**
+ * Whether a mark is the last thing in the text up to `end`. A line's own words are never taken for a mark's: in doubt, it is not.
+ *  - Inside a "[" that is still open: never, since that bracket's "]" cannot be told from the mark's.
+ *  - Its own "]" ends the text.
+ *  - Its reason holds a "]" without its pair ("see ] here"), and so does the end of the text; or a "[" without its pair, and the one "]" after
+ *    it ends the text. Not when another mark starts on the way there (`lastFrom`, the last one's place): what stands between is the line's.
+ */
+function endsWithMark({ closeOf, closes, alone }: MarkedText, start: MarkStart, lastFrom: number, end: number): boolean {
+  if (start.within) return false;
+  const close = closeOf.get(start.from);
+  if (close === undefined) return closes[start.closesBefore] === end - 1 && lastFrom === start.from;
+  return close === end || (alone.has(end - 1) && lastFrom < close);
 }
 
-/** How many marks a text holds, wherever they stand. */
+/** How many marks a text holds, wherever they stand; one inside another's reason is not a second. */
 export function marksIn(text: string): number {
-  return marksOf(text).length;
+  const marked = readMarks(text);
+  const end = text.trimEnd().length;
+  const lastFrom = marked.starts.at(-1)?.from ?? 0;
+  let count = 0;
+  let past = 0;
+  for (const start of marked.starts) {
+    // An opening with no "]" anywhere after it is no mark.
+    if (start.from < past || start.closesBefore === marked.closes.length) continue;
+    count += 1;
+    past = endsWithMark(marked, start, lastFrom, end) ? end : marked.closeOf.get(start.from) ?? start.from + 1;
+  }
+  return count;
 }
 
 /**
@@ -245,14 +263,19 @@ export function marksIn(text: string): number {
  * and may copy one; the line's state says the same already. A mark inside a text stays: taking it out could break the sentence.
  */
 export function withoutEndMarks(text: string): Readonly<{ text: string; removed: number }> {
-  let kept = text;
+  const marked = readMarks(text);
+  let end = text.trimEnd().length;
+  let last = marked.starts.length - 1;
   let removed = 0;
-  for (;;) {
-    const last = marksOf(kept).at(-1);
-    if (last === undefined || kept.slice(last.end).trim() !== "") return { text: kept, removed };
-    kept = kept.slice(0, last.from).trimEnd();
+  // From the last mark to the first: what is cut off holds no bracket that pairs with one before it, so the one reading stays true.
+  for (let at = last; at >= 0; at -= 1) {
+    const start = marked.starts[at]!;
+    if (!endsWithMark(marked, start, marked.starts[last]!.from, end)) continue;
+    end = text.slice(0, start.from).trimEnd().length;
+    last = at - 1;
     removed += 1;
   }
+  return { text: removed === 0 ? text : text.slice(0, end), removed };
 }
 
 /** Every break `oneLineText` (packages/contract) refuses. */

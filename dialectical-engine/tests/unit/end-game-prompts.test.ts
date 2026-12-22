@@ -293,10 +293,34 @@ describe("a mark an AI copied into a text", () => {
       expect(marksIn(text), text).toBe(marks);
     }
     // Words between two marks are the line's own, however the first mark's reason is written.
-    for (const mark of ["[still open: a]", "[still open: see ] here]", "[still open: a [ is open]"]) {
+    for (const mark of ["[still open: a]", "[still open: see ] here]"]) {
       expect(withoutEndMarks(`Butter ${mark} 180 g [not argued in this debate]`), mark).toEqual({ text: `Butter ${mark} 180 g`, removed: 1 });
     }
     expect(withoutEndMarks("Butter [still open: a] 180 g [still open: see ] there]")).toEqual({ text: "Butter [still open: a] 180 g", removed: 1 });
+  });
+
+  it("never costs a line its words: where a bracket opened before the mark, or the mark's end is in doubt, the text stays whole and the mark is counted", () => {
+    for (const [text, marks] of [["Bake [at 170 degrees [still open: the oven differs] for 50 minutes]", 1], ["Add sugar [optional [still open: It may collapse.]]", 1],
+      ["Bake [at 170 degrees [still open: a [ b] for 50 minutes]", 1], ["Bake [at 170 degrees [not argued in this debate]", 1],
+      ["Butter [still open: a [ is open] 180 g [cold]", 1], ["Butter [still open: a [ is open] 180 g [not argued in this debate]", 2]] as const) {
+      expect(withoutEndMarks(text), text).toEqual({ text, removed: 0 });
+      expect(marksIn(text), text).toBe(marks);
+    }
+  });
+
+  it("takes no longer for thousands of marks in one text: the runner waits for it", () => {
+    const many = 3_000;
+    const end = "Butter: 180 g";
+    for (const [text, kept, removed] of [[`${end}${" [not argued in this debate]".repeat(many)}`, end, many], [`${end}${" [still open: a]".repeat(many)}`, end, many],
+      [`${end}${" [still open: a]".repeat(many)} 90 g`, null, 0], [`${end}${" [still open: ".repeat(many)}`, null, 0], [`${end}${" [still open: ".repeat(many)}${"]".repeat(many)}`, end, 1],
+      [`${end}${" [still open: a ] b]".repeat(many)}`, null, 1]] as const) {
+      const from = performance.now();
+      const read = withoutEndMarks(text);
+      marksIn(text);
+      expect(performance.now() - from, text.slice(0, 40)).toBeLessThan(500);
+      expect(read.removed, text.slice(0, 40)).toBeGreaterThanOrEqual(removed);
+      if (kept !== null) expect(read.text).toBe(kept);
+    }
   });
 });
 

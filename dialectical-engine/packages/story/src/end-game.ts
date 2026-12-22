@@ -421,7 +421,7 @@ function backupWritersOf({ writerBackups, writer, checker }: EndGameCall): reado
 
 /**
  * A finding on `before`, said of `after`: its line is the one with the same words there, when those words stand on exactly one line of each,
- * else none (the repair changed or removed it, or nobody can tell which of two it was), so a finding is never put on another line.
+ * else none (the repair changed or removed it, or nobody can tell which of two it was). The words are all it goes by.
  */
 function onLinesOf(before: EndGameDraft, after: EndGameDraft): (finding: EndGameFinding) => EndGameFinding {
   const textsOf = (draft: EndGameDraft): readonly string[] => draft.parts.flatMap((part) => part.lines.map((line) => line.text));
