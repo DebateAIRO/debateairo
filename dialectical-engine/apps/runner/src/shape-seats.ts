@@ -1,3 +1,5 @@
+import { PREVIEW_V2_FINAL_SEATS } from "@debateai/providers";
+
 /**
  * Debate shape (spec §3.3 steps 2–3) — who writes what. Positions go to DIFFERENT makers, the opener-rotation seat
  * first; a position whose maker sits out goes to a maker without one, else to one that already argues one. A point,
@@ -99,6 +101,18 @@ export function shapeWriterSeat(input: Readonly<{ seatMakers: readonly string[];
   return null;
 }
 
+/**
+ * A one-company debate's leg writer (every seat is one company's): the first seat, rotating as `shapeWriterSeat`, whose member is not
+ * the one that wrote what the leg answers (`avoidRef`), preferring `preferRef` (a defence: its point's own writer); when no other is up,
+ * that same seat (the one model takes every seat). Null only when every seat sits out.
+ */
+export function oneCompanyWriterSeat(input: Readonly<{ seatRefs: readonly string[]; avoidRef: string | null; preferRef: string | null;
+  offset: number; sitsOut: (index: number) => boolean }>): number | null {
+  const rotating = { seatMakers: input.seatRefs, preferMaker: input.preferRef, offset: input.offset, sitsOut: input.sitsOut };
+  return shapeWriterSeat({ ...rotating, avoidMakers: input.avoidRef === null ? [] : [input.avoidRef] })
+    ?? shapeWriterSeat({ ...rotating, avoidMakers: [] });
+}
+
 /** The distinct makers among the seats that do not sit out: the most positions the shape can argue (spec §3.3 step 2). */
 export function shapeDistinctMakers<T extends Readonly<{ main: Readonly<{ maker: string }> }>>(seats: readonly T[], sitsOut: (seat: T) => boolean): number {
   return new Set(seats.filter((seat) => !sitsOut(seat)).map((seat) => seat.main.maker)).size;
@@ -124,4 +138,19 @@ export function shapeMakerBar(avoidMakers: readonly (string | null | undefined)[
 export function shapeRootMakerBar(ownMaker: string, otherRootMakers: () => readonly (string | null | undefined)[]):
   (member: Readonly<{ maker: string }>) => boolean {
   return (member) => member.maker === ownMaker || !otherRootMakers().includes(member.maker);
+}
+
+/**
+ * A one-company debate's final seats (its paths' answers so far, its main answer and its story): every member is that company's, so the
+ * two-company rule above never holds. The writer is the member with the final writer's model when the members hold it, else the first;
+ * the checker is another model of the company where the members hold one (the final checker's model first), else the writer itself.
+ * Such a check is never called a check by a second AI. Null only when there is no member.
+ */
+export function oneCompanyFinalSeatsOf<T extends Readonly<{ model: string; maker: string }>>(members: readonly T[]):
+  Readonly<{ writer: T; checker: T }> | null {
+  const writer = members.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.writer) ?? members[0];
+  if (writer === undefined) return null;
+  const others = members.filter((member) => member.model !== writer.model);
+  const checker = others.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.checker) ?? others[0] ?? writer;
+  return Object.freeze({ writer, checker });
 }

@@ -36,6 +36,7 @@ import { composePracticeRunner } from "../../tools/preview-practice/practice-run
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { questionCheckPass } from "../support/questionCheckPass.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const WORK_ITEM_ID = "22222222-2222-4222-8222-222222222222";
@@ -75,7 +76,9 @@ const PANEL = [...PLAN_TIER_ROSTERS.free, ...PLAN_TIER_ROSTERS.premium].map((mod
   probe_evidence_ref: `probe:${index}`, probed_at: "2026-10-13T00:00:00.000Z"
 }));
 
-function settingsWith(input: Readonly<{ policy: boolean; length?: boolean; billing?: AskBilling; room?: AskRoomPort; shapes?: unknown[] }>): RunCreationSettings {
+/** `noEngineRow`: a version with neither the engine row nor the length row, whose asks are refused. */
+function settingsWith(input: Readonly<{ policy: boolean; length?: boolean; noEngineRow?: boolean; billing?: AskBilling; room?: AskRoomPort;
+  shapes?: unknown[] }>): RunCreationSettings {
   return {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "shape-submit", settlementWatchHandle: "shape-submit",
     resolveDiscoveredPanel: async () => PANEL,
@@ -85,6 +88,7 @@ function settingsWith(input: Readonly<{ policy: boolean; length?: boolean; billi
       return computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(length === null ? {} : { length }) });
     },
+    ...(input.noEngineRow === true ? {} : NEW_GRADING_RUN_SETTINGS),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     ...(input.billing === undefined ? {} : { billing: input.billing }),
     ...(input.room === undefined ? {} : { room: input.room }),
@@ -135,7 +139,7 @@ function billingFor(planId: PlanId, day: Readonly<{ spent: number; limit: number
   return { billing, estimateMicros };
 }
 
-function arrange(input: Readonly<{ policy: boolean; length?: boolean; billing?: AskBilling; room?: AskRoomPort }>) {
+function arrange(input: Readonly<{ policy: boolean; length?: boolean; noEngineRow?: boolean; billing?: AskBilling; room?: AskRoomPort }>) {
   const started: Array<Parameters<RunRepository["startRun"]>[0]> = [];
   const shapes: unknown[] = [];
   vi.spyOn(LivenessRepository.prototype, "recordQuery").mockResolvedValue(1);
@@ -206,13 +210,13 @@ describe("submit stores the normalised ask (note 1)", () => {
     expectStoredShape(started[0]!.depthParams, { depth: 3, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" });
   });
 
-  it("the row absent: the shape settings a client sends are dropped and the stored bytes are today's", async () => {
-    const { application, started, shapes } = arrange({ policy: false });
-    await application.submit(ask({ depth_params: { depth: 3, depthMode: "fixed", scrutiny: "exhaustive", answerLength: "detailed" } }),
-      serverSession, serverPrincipal);
-    expect(JSON.stringify(started[0]!.depthParams)).toBe('{"depth":3}');
-    expect(shapes).toEqual([null]);
-    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-184-v4" });
+  it("neither the shape row, the length row nor the engine row: the ask is refused and nothing is started", async () => {
+    // The older grading is retired: a version without the engine row (which needs the length row beside it) admits no ask.
+    const { application, started, shapes } = arrange({ policy: false, noEngineRow: true });
+    await expect(application.submit(ask({ depth_params: { depth: 3, depthMode: "fixed", scrutiny: "exhaustive", answerLength: "detailed" } }),
+      serverSession, serverPrincipal)).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    expect(started).toEqual([]);
+    expect(shapes).toEqual([]);
   });
 
   // Task 4 review 1: the submit path end to end with the length row alone (no shape row).
@@ -377,7 +381,7 @@ describe("the boot reads the optional row (note 8) and the practice runner resol
     // Once into the ask application's settings (the one mapping), once into the room read's view (side-by-side spec §13,
     // S10: the ACTIVE version's row, `admissionViewOf`, through main.ts's `admissionView`); absent (or disabled) = neither key.
     expect(loader).toContain("const debateShapeInForcePolicy = debateShapeInForce(debateShapePolicy);");
-    expect(loader).toContain("debateShapePolicy: debateShapeInForcePolicy,\n    lengthGuidancePolicy,\n    engineVersionPolicy: engineInForcePolicy,");
+    expect(loader).toContain("debateShapePolicy: debateShapeInForcePolicy,\n    lengthGuidancePolicy,\n    engineVersionPolicy,");
     expect(loader).toContain("...(debateShapePolicy === null ? {} : { debateShapePolicy }),");
     expect(main).toContain("...admissionSettingsOfVersion(siteAdmission),");
     expect(loader).toContain("...(version.debateShapePolicy === null ? {} : { debateShapePolicy: version.debateShapePolicy }),");

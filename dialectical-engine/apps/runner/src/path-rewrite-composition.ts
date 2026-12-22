@@ -72,7 +72,7 @@ export function composePathRewrite(input: Readonly<{
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
   if (writerRoleRef === undefined || checkerRoleRef === undefined) return undefined;
   const pool = input.pool;
-  const roles = configuredStepRoles({ members: input.members, targets: input.targets,
+  const roles = configuredStepRoles({ members: input.members, targets: input.targets, pool,
     ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) });
   const inFlight = createPathRewriteInFlight();
   const delays = delayedDigs();

@@ -15,6 +15,7 @@ import { LivenessRepository } from "@debateai/liveness";
 import { ServeRepository } from "@debateai/serve";
 import type { Pool, PoolClient, QueryResult } from "pg";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const WORK_ITEM_ID = "22222222-2222-4222-8222-222222222222";
@@ -80,6 +81,7 @@ function settingsFor(tier: PlanTier): RunCreationSettings {
     settlementWatchHandle: "tiers-s02-wire",
     resolveDiscoveredPanel: async () => rosterPanel(tier),
     resolveEnvelopeBasis: async () => Object.freeze({}),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (askerRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier: askerRiskTier,
       tierSource: tierSource as never,

@@ -1,6 +1,7 @@
-// Engine redesign R1d, Task 5 (INTERFACE §1.3, §1.5, §2.3): the runner's boot read of the engine row. No row: engine 1,
-// today's boot, and neither the length row nor the seal is read. A row, enabled or not: the length row must be present and
-// the sealed engineContractHash must equal the code's, else the boot refuses by its own code.
+// Engine redesign R1d, Task 5 (INTERFACE §1.3, §1.5, §2.3): the runner's boot read of the engine row. No row: refused
+// (ENGINE_ROW_REQUIRED: the older grading is retired), and neither the length row nor the seal is read. A row, enabled or
+// not: the length row must be present and the sealed engineContractHash must equal the code's, else the boot refuses by its
+// own code.
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import { engineVersionPolicyStartValues, lengthGuidancePolicyStartValues } from "@debateai/register";
@@ -30,13 +31,14 @@ const resolve = (input: Partial<Parameters<typeof resolveEngineRunnerSettings>[0
   policy, lengthPolicyPresent: true, engineContractHash: code, codeEngineContractHash: code, ...input });
 
 describe("the runner's boot with the engine row", () => {
-  it("no row: engine 1, today's runner, and the length row and the seal are never read (row absent = today's boot)", async () => {
-    expect(resolve({ policy: null, lengthPolicyPresent: false, engineContractHash: null })).toBeNull();
-    expect(resolve({ policy: null, engineContractHash: "0".repeat(64) })).toBeNull();
+  it("no row: refused ENGINE_ROW_REQUIRED, and the length row and the seal are never read (no runner runs the older grading)", async () => {
+    expect(() => resolve({ policy: null, lengthPolicyPresent: false, engineContractHash: null }))
+      .toThrowError(expect.objectContaining({ code: "ENGINE_ROW_REQUIRED" }));
+    expect(() => resolve({ policy: null, engineContractHash: "0".repeat(64) })).toThrowError(expect.objectContaining({ code: "ENGINE_ROW_REQUIRED" }));
     for (const seal of [undefined, code, "f".repeat(64), "not-a-hash", 7, null]) {
       for (const length of [undefined, LENGTH, { kind: "LENGTH_GUIDANCE_POLICY" }]) {
         const register = registerPool({ ...(seal === undefined ? {} : { engineContractHash: seal }), ...(length === undefined ? {} : { lengthGuidancePolicy: length }) });
-        await expect(readEngineRunnerSettings(register.pool, 7)).resolves.toBeNull();
+        await expect(readEngineRunnerSettings(register.pool, 7)).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
         expect(register.asked).toEqual([[7, "engineVersionPolicy"]]);
       }
     }

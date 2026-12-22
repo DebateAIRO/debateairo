@@ -6,6 +6,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import { createPool, isDatabasePoolBusy, readRoleRotationCounts } from "../../packages/db/src/index.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /** Spec Part 5: the estimate is told whether the debate is rotated (Task 5 prices it); recorded here, never priced. */
 const estimate = vi.hoisted(() => ({ inputs: [] as unknown[] }));
@@ -40,6 +41,7 @@ function settings(input: Readonly<{ counts?: RoleRotationCounts; rotation?: bool
       input.order?.push("basis");
       return computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned });
     },
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     ...(input.rotation === true ? { roleRotation: { readCounts: async () => {
       input.order?.push("counts");

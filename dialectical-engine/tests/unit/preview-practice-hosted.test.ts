@@ -14,6 +14,10 @@ import {
   canonicalRegisterJson,
   COST_ESTIMATE_START_POLICY_ROW_KEY,
   computeRegisterSnapshotSha256,
+  engineVersionPolicyRow,
+  engineVersionPolicyStartValues,
+  lengthGuidancePolicyRow,
+  lengthGuidancePolicyStartValues,
   loadBootstrapRegister,
   parseCanonicalRegisterJson,
   PREVIEW_LINE_UP_POLICY_ROW_KEY
@@ -55,9 +59,20 @@ const OFF = { ...ON, billing: "off" } as const;
 const DEEPSEEK = { checker: "deepseek", deepseekEnabledOnGate: true } as const;
 const value = (rows: readonly Row[], key: string) => JSON.parse(rows.find((row) => row.rowKey === key)!.valueJsonText);
 
-/** The live register 12 shape (local, kit v2's source and the two base-owned rows), optionally with a DeepSeek checker. */
+/**
+ * The engine row in force and its length row (the code's start values), as every live version from 20 to 50 carries
+ * them: the kits refuse to compose a version without the engine row in force (engine-row-required).
+ */
+const engineRows = (): Row[] => [engineVersionPolicyRow(engineVersionPolicyStartValues(), "live versions 20 to 50: the engine row in force (test fixture)"),
+  lengthGuidancePolicyRow(lengthGuidancePolicyStartValues(), "live versions 20 to 50: the length row (test fixture)")]
+  .map((row) => ({ rowKey: row.rowKey, valueJsonText: row.valueJsonText, sourceRef: row.sourceRef }));
+
+/**
+ * The live register 12 shape (local, kit v2's source and the two base-owned rows, with the engine and length rows),
+ * optionally with a DeepSeek checker.
+ */
 async function local12(checker?: typeof DEEPSEEK): Promise<Row[]> {
-  return sorted([...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime, checker) as unknown as Row[], ...owned()]);
+  return sorted([...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime, checker) as unknown as Row[], ...owned(), ...engineRows()]);
 }
 
 function exportOf(base: readonly Row[], version = "12"): PracticeRegisterExport {

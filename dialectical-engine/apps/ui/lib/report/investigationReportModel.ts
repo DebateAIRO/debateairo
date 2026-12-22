@@ -3,6 +3,7 @@ import { formatDate, formatNumber, t } from "../i18n/translate.js";
 import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
 import { totalsLine } from "../v4/runTotals.js";
+import { oneCompanyReportPaths } from "../v4/trust.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
 
@@ -55,6 +56,11 @@ export type InvestigationReportPdfModel = Readonly<{
   disclosure: string;
   /** r2-13: on Free, "Not checked on the web."; null on a paid plan. */
   webNote: string | null;
+  /**
+   * Only AIs from one company took part in the debate: the line that says so, under the web note. Absent on every other debate, so
+   * their model, and their pages, stay as they were.
+   */
+  oneCompany?: string;
   shortened: string | null;
   /**
    * `storyNotChecked`: "A second AI could not check this summary." under the short answer, when the story was served with no check
@@ -142,11 +148,14 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
    * printed in the words of `catalogs.totalsCatalog`. Absent, null, or without those words: no line.
    */
   totals?: RunTotals | null;
+  /** Only AIs from one company took part in the debate (its read's `one_company`): the meta lines say so. Absent or false: no line. */
+  oneCompany?: boolean;
 }>): InvestigationReportPdfModel {
   const { question, version, catalogs } = input;
   const { publicCatalog, locale } = catalogs;
   const { story, answer, sources } = version;
-  const paths = version.paths ?? [];
+  // A one-company debate: every word it prints capped, as its pages show them (lib/v4/trust.ts), whatever the stored version says.
+  const paths = (input.oneCompany === true ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
   const { tree, question: onQuestion } = apartFromQuestion(paths);
   const questionRow: InvestigationReportPdfPath = Object.freeze({ level: 0, trustWords: null, line: question, summary: null, points: Object.freeze([]), dig: null });
   const items = [...tree.map((path) => pdfPathOf(path, catalogs)),
@@ -163,6 +172,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
       date: formatDate(locale, version.written_at, { dateStyle: "long" }) }),
     disclosure: t(publicCatalog, "public.report.disclosure"),
     webNote: input.free === true ? t(publicCatalog, "public.report.investigation.notOnWeb") : null,
+    ...(input.oneCompany === true ? { oneCompany: t(publicCatalog, "public.report.investigation.oneCompany") } : {}),
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
     pointsTo: Object.freeze({
       title: t(publicCatalog, "public.report.investigation.pointsTo"),

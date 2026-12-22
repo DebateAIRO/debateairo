@@ -92,7 +92,8 @@ describe("M5 · wired into the shipped runner", () => {
 
   it("derives the floor from the sealed result and the label taken before the answer-writing step", async () => {
     const source = await runner();
-    const label = source.indexOf("const ladderLabel = deriveVerdictLabel(verdictLabelBasis);");
+    // The label is taken (the sealed ladder only where no path outcome and no comparing judge decides it) before the step.
+    const label = source.indexOf("const verdictLabel = pathOutcomes !== null ? verdictDerivationOfPaths(pathsMainTrust, oneCompany)");
     const chain = source.indexOf("result = await runnerStage(\"SERVE_GATE_CHAIN_FAILED\", () => runServeGateChain({");
     const floor = source.indexOf("const floor = serveFloorOf({");
     const persist = source.indexOf("const persisted = await runnerStage(\"ANSWER_PERSIST_FAILED\"");
@@ -107,8 +108,9 @@ describe("M5 · wired into the shipped runner", () => {
     expect(call).toContain("label: verdictLabel.label");
     // The same node the label's `servedNodeId` names.
     expect(call).toContain("leadingNodeId: servedRoot.nodeId");
-    // The sealed persist is handed no basis for a floor: the answer stays COMPONENTS_ONLY.
-    expect(source).toContain("verdictLabelBasis: answerCarriesLabel && comparingJudges === null ? verdictLabelBasis : null");
+    // The sealed persist is handed no label for a floor: the answer stays COMPONENTS_ONLY.
+    expect(source).toContain("...(answerCarriesLabel ? { judgesDerivation: verdictLabel } : {})");
+    expect(source).not.toContain("verdictLabelBasis: answerCarriesLabel");
   });
 
   it("hands the floor to the owner's row and to the story, whose statement is the leading position's", async () => {

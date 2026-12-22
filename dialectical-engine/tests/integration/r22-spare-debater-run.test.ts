@@ -94,7 +94,9 @@ const sameMakerReviews = (runId: string) => rows(`SELECT review.node_id FROM led
 const ended = (composed: Awaited<ReturnType<typeof harness.previewRunner>>, debate: AdmittedRun): Promise<string> =>
   composed.runner.executeWorkItem(debate.workItemId)
     .then((result) => result.kind, (error: unknown) => String((error as { code?: unknown }).code));
+/** A Free shape: three positions, so the map's stand-in is asked to name three answers (FREE_ANSWERS). */
 const freeShape = () => ({ shape: shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD }), settings: STANDARD });
+const FREE_ANSWERS = { chooseAnswers: 3 } as const;
 
 describe("R22 · a refused position on the test site goes to a spare debater (shape on, a spare left)", () => {
   it.each([
@@ -102,7 +104,7 @@ describe("R22 · a refused position on the test site goes to a spare debater (sh
     ["position 1", MIMO_SECOND, 1, "JUDGE:root:secondary"]
   ] as const)("%s: the spare writes it, under its own route at the same site, and the answer says a stand-in answered", async (_label, pin, rootIndex, siteKey) => {
     const debate = await harness.admittedRun(`spare-${String(rootIndex)}`, { panelRefs: PANEL_REFS, pin, depth: 1, ...freeShape() });
-    const scripted = scriptedShapeAnswers(debate.question);
+    const scripted = scriptedShapeAnswers(debate.question, FREE_ANSWERS);
     const gates = await harness.startGates({}, undefined, (request, chat) => mimoRefusesPositions(request) ?? scripted(request, chat));
     const result = await harness.completedRun(await harness.previewRunner(gates, "resend", SHAPE_SETTINGS), debate, gates);
     // Every position was argued, by three makers, none of them MiMo: the spare (Haiku) wrote MiMo's.
@@ -129,7 +131,7 @@ describe("R22 · a refused position on the test site goes to a spare debater (sh
 
   it("a resumed run keeps the spare: MiMo is not asked again and the spare's answer is replayed, not bought twice", async () => {
     const debate = await harness.admittedRun("spare-resume", { panelRefs: PANEL_REFS, pin: MIMO_FIRST, depth: 1, ...freeShape() });
-    const scripted = scriptedShapeAnswers(debate.question);
+    const scripted = scriptedShapeAnswers(debate.question, FREE_ANSWERS);
     const abort = new AbortController();
     // The first copy loses the debate right after the spare answered position 0, before any node is saved (a pass
     // re-claimed after a saved node cannot finish on today's engine: STRENGTH_LINEAGE_UNRESOLVED, its own task).

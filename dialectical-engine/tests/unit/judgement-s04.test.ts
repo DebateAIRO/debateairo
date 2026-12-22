@@ -15,7 +15,6 @@ import {
   parseStructuredArtifact,
   reduceAssessment,
   runJudgePanel,
-  selectReducedJudgement,
   type JudgeAssessment
 } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
@@ -319,29 +318,7 @@ describe("FX-LG-15 / P15 — panel bulkhead, dispersion and correlation", () => 
   });
 });
 
-describe("DR-077 / FX-S22-01 / FX-PT-D1 — selection, disagreement and no default", () => {
-  const selectionRule = {
-    kind: "MAXIMIZE_WEIGHTED_TAU" as const,
-    rowKey: "test-layer:judgement-selection-rule",
-    registerVersion: 41,
-    sourceRef: "test-layer:DR-077"
-  };
-
-  it("DR-077 named — earned weight moves which exact judgement tau is served, never an average", () => {
-    const candidates = [
-      { judgementRef: "high-tau", tau: 0.9, effectiveWeight: 0.2 },
-      { judgementRef: "high-weight", tau: 0.7, effectiveWeight: 1 }
-    ];
-    expect(selectReducedJudgement(candidates, selectionRule)).toMatchObject({
-      kind: "SELECTED", selectedJudgementRef: "high-weight", tau: 0.7, selectionScore: 0.7
-    });
-    expect(selectReducedJudgement([
-      { ...candidates[0]!, effectiveWeight: 1 }, { ...candidates[1]!, effectiveWeight: 0.2 }
-    ], selectionRule)).toMatchObject({
-      kind: "SELECTED", selectedJudgementRef: "high-tau", tau: 0.9, selectionScore: 0.9
-    });
-  });
-
+describe("FX-S22-01 — disagreement and no default", () => {
   it("FX-S22-01 named — a declared, provenance-bearing decision fires both ways without an invented threshold", () => {
     expect(applyDeclaredDisagreement({
       fires: true, predicateRef: "test-layer:observed-case:fire", observationRef: "artifact:spread-a",
@@ -362,21 +339,6 @@ describe("DR-077 / FX-S22-01 / FX-PT-D1 — selection, disagreement and no defau
       certaintyEffect: "UNCHANGED",
       abstention: false
     });
-  });
-
-  it("FX-PT-D1 named — arbitrary unusable panels never synthesize tau", () => {
-    fc.assert(fc.property(
-      fc.array(fc.record({
-        memberRole: fc.string({ minLength: 1 }),
-        kind: fc.constantFrom("MEMBER_FAILED" as const, "PRODUCER_GRADING_FORBIDDEN" as const)
-      }), { maxLength: 30 }),
-      () => {
-        expect(selectReducedJudgement([], selectionRule)).toEqual({
-          kind: "UNAVAILABLE", reason: "NO_USABLE_JUDGEMENTS"
-        });
-        return true;
-      }
-    ), { seed: 404_077, numRuns: 200 });
   });
 
   it("DR-044/DR-051 enforces the model's typed non-answer against spec §12.3 without a numeric stand-in", () => {

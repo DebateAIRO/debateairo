@@ -726,6 +726,11 @@ export type PathRewriteRunCall = Readonly<{
    * first of another company than the draft's writer's and the checker's runs the same check at the checker's site with ":BACKUP".
    */
   checkerBackups?: StoryCheckerBackups;
+  /**
+   * A run on the AIs of one company: the backup writers are that company's, so any of them but the writer and the checker may write
+   * (`runWithBackupWriters`' `sameCompany`); the backup checker keeps its rule (another company), so it has none. Absent: today's rule.
+   */
+  backupSameCompany?: true;
   material: PathRewriteCallMaterial;
   /** One call through the run's lease, the replay book and the maker's gateway. */
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
@@ -879,6 +884,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   // Each backup writer in turn, each loop on the rounds after the first loop's (a loop that failed at its first write used none).
   return runWithBackupWriters<PathRewriteDraft>({ first, firstWrite, candidates: call.backupCandidates, makers: call.backupMakers,
     writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: "PATH_REWRITE", log: call.log,
+    ...(call.backupSameCompany === true ? { sameCompany: true } : {}),
     loop: (teller, avoidRefs, loopWrite) => runStoryLoop<PathRewriteDraft>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1, ...notChecked },
       { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: checkRewrite, backupChecker: backupChecker(avoidRefs) }) });
 }

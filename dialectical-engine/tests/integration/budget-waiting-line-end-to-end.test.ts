@@ -36,6 +36,10 @@ import { WalkingSkeletonRunner, createPostgresProviderGateway, type WalkingSkele
 import { AskRoom } from "../../apps/api/src/ask-room.js";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
+import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
+import { NEW_GRADING_RUNNER, NEW_GRADING_RUN_SETTINGS, newGradingReceiptMembers } from "../support/newGradingSettings.js";
+import { comparingJudgeLettersShown, stubComparingJudgeVote, stubPointInvestigation } from "../support/preview-gate-stubs.js";
+import { COMPARING_JUDGE_CONTRACT_ID, POINT_INVESTIGATION_CONTRACT_ID } from "@debateai/judgement";
 import {
   TEST_APP_ORIGIN,
   persistLiveSession,
@@ -165,12 +169,16 @@ const DIRECTIVE = new RegExp(
   "g"
 );
 
-type RequestClass = "PANEL" | "REVIEW" | "JUDGE" | "EVALUATOR" | "COMPOSE";
+type RequestClass = "PANEL" | "REVIEW" | "JUDGE" | "EVALUATOR" | "COMPOSE" | "VERDICT" | "INVESTIGATE";
 
 /** Which organ asked, by the contract its instruction carries; null for a request no organ makes. */
 function classOf(body: string): RequestClass | null {
   let contract: string;
   try {
+    // The new grading's two calls are named by their contract: the comparing judges and a point's investigation.
+    const contractId = readFramedMaterial(wirePacket(body)).contractId;
+    if (contractId === COMPARING_JUDGE_CONTRACT_ID) return "VERDICT";
+    if (contractId === POINT_INVESTIGATION_CONTRACT_ID) return "INVESTIGATE";
     const messages = (JSON.parse(body) as { readonly messages?: readonly { content: string }[] }).messages ?? [];
     contract = (messages[0]?.content ?? "").replace(DIRECTIVE, "");
   } catch {
@@ -218,7 +226,9 @@ async function startProviderDouble(): Promise<{
         : kind === "JUDGE" ? judgement((judged += 1))
           // A review measures exactly the edges THIS call offered (tests/support/reviewBearings.ts).
           : kind === "REVIEW" ? withRequestDerivedBearings(REVIEW, body)
-            : fixed[kind];
+            : kind === "VERDICT" ? stubComparingJudgeVote(comparingJudgeLettersShown(body)[0]!)
+              : kind === "INVESTIGATE" ? stubPointInvestigation("holds")
+                : fixed[kind];
       if (content === null) {
         unexpected += 1;
         response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "unexpected test call" }));
@@ -247,11 +257,11 @@ async function startProviderDouble(): Promise<{
 /** The runner's sealed rows for a two-maker run, as tests/integration/database.test.ts provisions them. */
 function runnerSettings(): WalkingSkeletonSettings {
   return {
-    workerId: "runner:budget-e2e", claimMs: 10_000, claimMarginMs: 1_000,
+    workerId: "runner:budget-e2e", claimMs: 10_000, claimMarginMs: 1_000, engine: NEW_GRADING_RUNNER,
     // Side-by-side spec §3: the runner runs as the release its runs are stamped with (else RUNNER_RELEASE_MISMATCH).
     releaseKey: TEST_RELEASE_KEY,
     judgeBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
-    providerRef: PRIMARY_REF, maker: "Primary test maker",
+    providerRef: PRIMARY_REF, maker: "primary-test-maker",
     judgeContractHash: "contract:judge:budget-e2e", composerContractHash: "contract:composer:budget-e2e",
     conformanceContractHash: "contract:conformance:budget-e2e",
     propagationContractHash: "contract:propagation:budget-e2e", serveContractHash: "contract:serve:budget-e2e",
@@ -392,12 +402,12 @@ function hostedRunner(endpoint: string): WalkingSkeletonRunner {
       runId, price: PRICE, requireReportedUsage: true, phase, sharedWall
     })
   });
-  return new WalkingSkeletonRunner(runnerPool, gateway("test-layer/primary-model", "Primary test maker"), {
+  return new WalkingSkeletonRunner(runnerPool, gateway("test-layer/primary-model", "primary-test-maker"), {
     ...runnerSettings(),
     critique: {
-      provider: gateway("test-layer/secondary-model", "Secondary test maker"),
+      provider: gateway("test-layer/secondary-model", "secondary-test-maker"),
       providerRef: SECONDARY_REF,
-      maker: "Secondary test maker"
+      maker: "secondary-test-maker"
     },
     providerPrices: PRICES,
     bodyCostFallback: true
@@ -457,13 +467,17 @@ function hostedApplication(input: Readonly<{ billing: boolean; dispatcher: Dispa
     batteryVersion: "budget-e2e",
     settlementWatchHandle: "settlement-watch:budget-e2e",
     resolveDiscoveredPanel: async () => PANEL,
-    resolveEnvelopeBasis: async ({ depthParams, panelSize }) => fixtureStructuralCeiling(100, panelSize, Number(depthParams.depth)),
+    // The new grading, as an API admits it on settings with the engine row: the receipt's length and engine members.
+    resolveEnvelopeBasis: async ({ depthParams, panelSize }) => ({ ...fixtureStructuralCeiling(100, panelSize, Number(depthParams.depth)),
+      ...newGradingReceiptMembers({ makers: panelSize, panelMemberAttempts: 1 }) }),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
     }),
     room,
     waitingLine: room,
-    ...(billing === undefined ? {} : { billing })
+    ...(billing === undefined ? {} : { billing }),
+    // The settings rows those receipts are admitted on: the engine row in force and the length row beside it.
+    ...NEW_GRADING_RUN_SETTINGS
   };
   return new PostgresAskApplication(
     pools.runtime, input.dispatcher, settings, undefined, pools.contentProvision, askAdmissionPools(pools)
@@ -608,6 +622,9 @@ async function waitWakeAndAnswer(input: Readonly<{
     expect(provider.unexpected()).toBe(0);
     expect(provider.calls()).toBeGreaterThan(0);
     expect(kinds[0]).toBe("COMPLETED");
+    // The debate was graded the new way: its comparing judges voted.
+    expect(Number((await database.pool.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM ledger.verdict_vote WHERE run_id=$1", [runId])).rows[0]!.n)).toBeGreaterThan(0);
 
     const settled = RunProjectionSchema.parse((await read(`/v1/runs/${runId}`)).json());
     expect(settled).toMatchObject({ state: "SETTLED", terminal_reason: null });

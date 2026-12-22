@@ -148,6 +148,16 @@ export class PostgresDigModelRepository {
   }
 
   /**
+   * Whether the debate was graded the older way: its receipt (`core.run.envelope_basis`) has no engine member. Read inside the
+   * person's own request, after core.read_run_continue found the debate theirs; null when the run cannot be read.
+   */
+  async readRunGradedOlderWay(runId: string): Promise<boolean | null> {
+    const row = (await this.pool.query<{ older: boolean }>(
+      "SELECT NOT (envelope_basis ? 'engine') AS older FROM core.run WHERE run_id = $1", [runId])).rows[0];
+    return row === undefined ? null : row.older;
+  }
+
+  /**
    * 0261's core.read_failed_run_end, inside the person's own request: whether their own debate or dig was ended, and whether their account
    * is closing; null when it is not this account's (or the connection is not theirs).
    */

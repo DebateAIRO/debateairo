@@ -119,6 +119,7 @@
   "mail.reportReady.noPdfLanguage": "PDF belum tersedia dalam bahasa ini, jadi email ini hanya memuat tautan ke laporan Anda.",
   "mail.reportReady.noPdfSize": "PDF terlalu besar untuk dikirim lewat email, jadi email ini hanya memuat tautan ke laporan Anda.",
   "mail.reportReady.noPdf": "Kali ini kami tidak dapat membuat PDF, jadi email ini hanya memuat tautan ke laporan Anda.",
+  "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
   "mail.reportReady.aiWritten": "Laporan ini ditulis oleh model AI berdasarkan argumen dalam debat dan mungkin tidak akurat.",
   "mail.reportReady.notAdvice": "Laporan ini bukan nasihat medis, psikologis, hukum, atau keuangan, ataupun nasihat profesional lainnya.",
   "mail.reportReady.why": "Anda menerima email ini karena Anda mencentang kotak untuk menerima laporan lewat email saat memintanya.",

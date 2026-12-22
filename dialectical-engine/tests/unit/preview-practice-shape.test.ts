@@ -10,6 +10,10 @@ import {
   DEBATE_SHAPE_POLICY_ROW_KEY,
   debateShapePolicyRow,
   debateShapePolicyStartValues,
+  engineVersionPolicyRow,
+  engineVersionPolicyStartValues,
+  lengthGuidancePolicyRow,
+  lengthGuidancePolicyStartValues,
   loadBootstrapRegister,
   parseDebateShapePolicy,
   resolveDebateShape,
@@ -136,6 +140,14 @@ describe("practice debate questions: the comparison's four fixed questions", () 
 });
 
 /** An export of two versions; the last one's rows are `rows` (live source refs). */
+/**
+ * The engine row in force and its length row (the code's start values), as every live version from 20 to 50 carries
+ * them: the kits refuse to compose a version without the engine row in force (engine-row-required).
+ */
+const liveEngineRows = () => [engineVersionPolicyRow(engineVersionPolicyStartValues(), "live versions 20 to 50: the engine row in force (test fixture)"),
+  lengthGuidancePolicyRow(lengthGuidancePolicyStartValues(), "live versions 20 to 50: the length row (test fixture)")]
+  .map((row) => ({ rowKey: row.rowKey, valueJsonText: row.valueJsonText, sourceRef: row.sourceRef }));
+
 function exportWith(rows: readonly Readonly<{ row_key: string; value_json: string }>[]) {
   const version = (registerVersion: string, rowCount: number, base: string | null, kind: string | null) => ({
     register_version: registerVersion, row_count: rowCount, base_register_version: base, publication_id: null, request_sha256: null,
@@ -204,7 +216,8 @@ describe("practice debate shape: the throwaway register version", () => {
       operatorSha256: "c".repeat(64), observedAt: "2026-10-11T10:42:25.561Z" };
     const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
       .map((entry) => ({ rowKey: entry.rowKey, valueJsonText: canonicalRegisterJson(entry.valueAst), sourceRef: entry.sourceRef }));
-    const base = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime), ...owned];
+    // With the engine row in force and its length row, as every live version from 20 to 50 (engine-row-required).
+    const base = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime), ...owned, ...liveEngineRows()];
     const document = parsePracticeRegisterExport(JSON.stringify({ schema: PRACTICE_REGISTER_EXPORT_SCHEMA,
       versions: [{ register_version: "11", row_count: base.length, base_register_version: "10", publication_id: null, request_sha256: null,
         snapshot_sha256: null, publication_kind: "GENERAL", recorded_at: null }],
@@ -225,7 +238,8 @@ describe("practice debate shape: the throwaway register version", () => {
       operatorSha256: "c".repeat(64), observedAt: "2026-10-11T10:42:25.561Z" };
     const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
       .map((entry) => ({ rowKey: entry.rowKey, valueJsonText: canonicalRegisterJson(entry.valueAst), sourceRef: entry.sourceRef }));
-    const base = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime), ...owned]
+    // With the engine row in force and its length row, as every live version from 20 to 50 (engine-row-required).
+    const base = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), runtime), ...owned, ...liveEngineRows()]
       .sort((a, b) => a.rowKey.localeCompare(b.rowKey, "en"));
     const document = parsePracticeRegisterExport(JSON.stringify({ schema: PRACTICE_REGISTER_EXPORT_SCHEMA,
       versions: [{ register_version: "12", row_count: base.length, base_register_version: "11", publication_id: null, request_sha256: null,

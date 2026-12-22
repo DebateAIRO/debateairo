@@ -4,7 +4,7 @@ import { migrate, PostgresInternalAllowanceRepository } from '@debateai/db';
 import {
   loadBootstrapRegister, createPostgresRegisterPublicationPort, canonicalRegisterJson, parseCanonicalRegisterJson, parseRegisterVersionText,
   readBillingPolicy, readCostEnvelopePolicy, readAdmissionPolicy, readStoryPolicyFromRegister, readCostEstimateStartPolicy, costEnvelopeBand,
-  readProductRolePolicyAsConfigured, readStaffAccessPolicy
+  readProductRolePolicyAsConfigured, readStaffAccessPolicy, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues
 } from '@debateai/register';
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from '../../packages/register/src/staff-access-policy.js';
 import { parseStaffAccessEnvironment } from '../../packages/register/src/runtime-environment.js';
@@ -33,7 +33,8 @@ describe('publish kit v3 on PostgreSQL 18 (source evidence, not the Linux operat
       const bootstrap = await loadBootstrapRegister();
       const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
       // The live register 12 shape (imported as historical version 4, the highest an import takes): kit v2's local rows (billing off) and the two base-owned rows. Synthetic fixture setup only.
-      await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation), ...owned] });
+      // As every live version since the new grading, it carries the engine row and the length row it needs (the start values): a runner boots on no version without them.
+      await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation, undefined, 'on', null, null, null, lengthGuidancePolicyStartValues(), engineVersionPolicyStartValues()), ...owned] });
       const v4 = await readSealedSnapshot(pool, '4');
       // The local version does not pass the hosted boot: no room-read budget beside the band.
       await expect(verifyHostedBootReadiness(pool, parseRegisterVersionText('4'), TARGETS)).rejects.toThrow();
@@ -89,8 +90,10 @@ describe('publish kit v3 on PostgreSQL 18 (source evidence, not the Linux operat
       const pool = db.pool;
       const bootstrap = await loadBootstrapRegister();
       const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
-      // The live shape before team funding (synthetic fixture setup only): kit v2's local rows and the two code-owned staff rows.
-      await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation), ...owned] });
+      // The live shape before team funding (synthetic fixture setup only): kit v2's local rows and the two code-owned staff
+      // rows; like every live version from 20 to 50, with the engine row in force and its length row (engine-row-required).
+      await createPostgresRegisterPublicationPort(pool).importHistorical({ registerVersion: parseRegisterVersionText('4'), rows: [...await buildPreviewSourceRowsV2(bootstrap, observation, undefined, 'on', null, null, null,
+        lengthGuidancePolicyStartValues(), engineVersionPolicyStartValues()), ...owned] });
       const v4 = await readSealedSnapshot(pool, '4');
       const allowances = new PostgresInternalAllowanceRepository(pool);
 

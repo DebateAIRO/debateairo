@@ -13,6 +13,7 @@ import { AskRoom, type AskRoomOptions } from "../../apps/api/src/ask-room.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * Budget spec §2.14 "the waiting line: order, one per person, no line-jumping, a
@@ -92,6 +93,7 @@ function applicationWith(
       probe_evidence_ref: randomUUID(), probed_at: "2026-09-28T00:00:00.000Z"
     })),
     resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
     }),

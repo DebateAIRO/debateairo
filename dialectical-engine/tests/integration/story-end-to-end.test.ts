@@ -17,13 +17,18 @@ import {
 } from "@debateai/runner";
 import {
   STORY_CHECKER_CONTRACT_ID,
+  STORY_CHECKER_V4_CONTRACT_ID,
   STORYTELLER_CONTRACT_ID,
+  STORYTELLER_V4_CONTRACT_ID,
   StoryRepository,
   StoryWriter,
   loadStoryPack,
-  resolveStoryPackDir
+  resolveStoryPackDir,
+  toPublicStoryShort,
+  type StoryWriteInput
 } from "@debateai/story";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
+import { NEW_GRADING_RUNNER, newGradingReceiptMembers } from "../support/newGradingSettings.js";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { apiTestPools, inAccountRequest, provisionRlsLogins, runnerPoolOrSuperuser, type RlsLogins } from "../support/rls-logins.js";
@@ -130,10 +135,11 @@ const ARGUMENT_LANGUAGE_DIRECTIVE_PATTERN = new RegExp(
  * position, and the material calls it `P1` (skeleton: positions first). The
  * writer must restore `P1` to the real node id before storing.
  */
-function oneNodeStory(): string {
+function oneNodeStory(v4 = false): string {
   const paragraph = (text: string) => ({ text, node_refs: ["P1"] });
   return JSON.stringify({
-    shape_id: PACK.defaultShape,
+    // Story v4 (the new grading's): the code sets the shape, so the reply names none.
+    ...(v4 ? {} : { shape_id: PACK.defaultShape }),
     short: {
       headline: "The one position held up under review.",
       summary: "The debate examined one position, and it held up against its strongest objection.",
@@ -189,21 +195,27 @@ async function startStoryDebateProvider(input: {
   const contentFor = async (body: string): Promise<string> => {
     const framed = readFramedMaterial(wirePacket(body));
     const contractId = framed.contractId;
-    if (contractId === STORYTELLER_CONTRACT_ID || contractId === STORY_CHECKER_CONTRACT_ID) {
+    const storyteller = contractId === STORYTELLER_CONTRACT_ID || contractId === STORYTELLER_V4_CONTRACT_ID;
+    const checker = contractId === STORY_CHECKER_CONTRACT_ID || contractId === STORY_CHECKER_V4_CONTRACT_ID;
+    // The v4 checker's form also says whether its objection would mislead the person; only a misleading objection starts
+    // another round, so the objecting verdict says it does, as the v3 objection always started one.
+    const checkerForm = (verdict: string) => contractId === STORY_CHECKER_V4_CONTRACT_ID
+      ? JSON.stringify({ ...JSON.parse(verdict) as Record<string, unknown>, misleading: verdict === CHECKER_OBJECTS }) : verdict;
+    if (storyteller || checker) {
       storyMaterial.push(...framed.fields.map((field) => field.content));
       storyFields.push(...framed.fields.map((field) => Object.freeze({ name: field.name, content: field.content })));
       const messages = (JSON.parse(body) as { readonly messages?: readonly { role: string; content: string }[] }).messages ?? [];
       storySystem.push(...messages.filter((message) => message.role === "system").map((message) => message.content));
     }
-    if (contractId === STORYTELLER_CONTRACT_ID) {
+    if (storyteller) {
       storyCalls += 1;
-      return input.storyteller === "invalid" ? "this is not a story" : oneNodeStory();
+      return input.storyteller === "invalid" ? "this is not a story" : oneNodeStory(contractId === STORYTELLER_V4_CONTRACT_ID);
     }
-    if (contractId === STORY_CHECKER_CONTRACT_ID) {
+    if (checker) {
       storyCalls += 1;
       checkerCalls += 1;
-      if (input.checker === "objects-then-invalid") return checkerCalls === 1 ? CHECKER_OBJECTS : "not a verdict";
-      return CHECKER_SATISFIED;
+      if (input.checker === "objects-then-invalid") return checkerCalls === 1 ? checkerForm(CHECKER_OBJECTS) : "not a verdict";
+      return checkerForm(CHECKER_SATISFIED);
     }
     const contract = body.replace(ARGUMENT_LANGUAGE_DIRECTIVE_PATTERN, "");
     if (contract.includes("fairness_to_losers")) return EVALUATOR_SATISFIED;
@@ -251,7 +263,7 @@ async function startStoryDebateProvider(input: {
 
 function runnerSettings(): WalkingSkeletonSettings {
   return {
-    workerId: "runner:story-e2e", claimMs: 10_000, claimMarginMs: 1_000,
+    workerId: "runner:story-e2e", claimMs: 10_000, claimMarginMs: 1_000, engine: NEW_GRADING_RUNNER,
     judgeBound: { maxAttempts: 1, tokenCeiling: 256, deadlineMs: 1_000 },
     providerRef: "provider:test-layer", maker: "test-layer",
     judgeContractHash: "contract:judge:story-e2e", composerContractHash: "contract:composer:story-e2e",
@@ -353,7 +365,8 @@ async function createStoryDebate(
     asOf: new Date("2026-09-26T00:00:00.000Z"), askerRiskTier: "casual", effectiveRiskTier: "casual",
     tierSource: "ASKER", tierProvenanceRef: `asker-declaration:${question}`, compositionBudgetTier: "low",
     depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(1), strangerSampleRate: 1,
-    envelopeBasis: fixtureStructuralCeiling(maxModelAttempts, 1, 1),
+    // The new grading's receipt members: one maker, so no comparing judge can sit, and the investigations the cap allows.
+    envelopeBasis: { ...fixtureStructuralCeiling(maxModelAttempts, 1, 1), ...newGradingReceiptMembers({ makers: 1, panelMemberAttempts: 1 }) },
     registerVersion: 1, batteryVersion: "s00", batteryRows,
     ...(language === null ? {} : { argumentLanguageTag: language.tag, argumentLanguageName: language.name })
   });
@@ -586,7 +599,10 @@ describe("verdict story — end to end, after the debate is settled", () => {
         packVersion: PACK.version, packFingerprint: PACK.fingerprint, rounds: 1
       });
       expect(StoryBodySchema.parse(stored?.body)).toEqual(stored?.body);
-      expect(stored?.verdictBasis).toMatchObject({ label: "CONTESTED", rung: 0, margin: null, disagreement: null });
+      // The new grading's label is the judges' (rung 5). One maker argued every answer, so no comparing judge could sit:
+      // the label is CONTESTED, said so by its trigger and its mark, and no margin or disagreement is measured.
+      expect(stored?.verdictBasis).toMatchObject({ label: "CONTESTED", rung: 5, trigger: "JUDGES_UNAVAILABLE", margin: null, disagreement: null });
+      expect(stored?.verdictBasis?.marks).toContain("VERDICT-JUDGES-UNAVAILABLE");
       // The model wrote `P1`; the stored story names the real position and keeps P1 as its number.
       const root = await database.pool.query<{ node_id: string }>(
         `SELECT node_id::text AS node_id FROM core.node
@@ -626,6 +642,51 @@ describe("verdict story — end to end, after the debate is settled", () => {
         "SELECT state FROM core.work_item WHERE work_item_id = $1", [debate.workItemId]
       );
       expect(workItem.rows[0]?.state).toBe("DONE");
+    } finally {
+      await provider.stop();
+    }
+  });
+
+  /**
+   * The runner tells every new debate's story v4 (its receipt always carries the engine member). A debate graded the older
+   * way was told v3, and that stored story must still open: its owner reads it back and its public short is built from it.
+   * The story is written here by the writer's v3 path from the material the runner handed over, without the members only
+   * the new grading carries, exactly as it was written for those debates; then read through the owner's read.
+   */
+  it("a story stored by the older (v3) writer still reads: the owner reads it back, and its public short is built", async () => {
+    const debate = await createStoryDebate("story-e2e-stored-v3");
+    const provider = await startStoryDebateProvider({ storyteller: "valid" });
+    const handed: StoryWriteInput[] = [];
+    try {
+      const runner = new WalkingSkeletonRunner(runnerPool, createPostgresProviderGateway(runnerPool, {
+        endpoint: provider.endpoint, model: "test-layer/model", maker: "test-layer"
+      }), { ...runnerSettings(), story: { writeAfterSettle: async (input) => { handed.push(input); }, reportSnapshotFailure: () => undefined } });
+      const result = await runner.executeWorkItem(debate.workItemId);
+      if (result.kind !== "COMPLETED") throw new Error(`STORY_E2E_EXPECTED_COMPLETION:${result.kind}`);
+      expect(handed).toHaveLength(1);
+      // The runner handed the new grading's members over: the story it writes is v4.
+      expect(handed[0]?.engine).toBeDefined();
+      const read = () => new StoryRepository(database.pool).readForAnswer({
+        answerId: result.answerId, answerVersion: null, ownership: { legacyAskerId: debate.askerId }
+      });
+      expect(await read()).toBeNull();
+      const { engine: _engine, lengthGuidance: _length, questionKinds: _kinds, backupCandidates: _candidates,
+        backupMakers: _makers, countedRefs: _counted, ...older } = handed[0]!;
+      await storyWriter(LOCAL_STORY_POLICY).writeAfterSettle({ ...older, policy: LOCAL_STORY_POLICY });
+      // Written v3: the v3 storyteller and checker contracts, with no length field.
+      expect(provider.storyCalls()).toBe(2);
+      expect(provider.storyFields().map((field) => field.name)).not.toContain("length");
+      const stored = await read();
+      expect(stored).toMatchObject({
+        outcome: "READY", failureCode: null, shapeId: PACK.defaultShape,
+        packVersion: PACK.version, packFingerprint: PACK.fingerprint, rounds: 1
+      });
+      expect(StoryBodySchema.parse(stored?.body)).toEqual(stored?.body);
+      expect(stored?.body?.shape_id).toBe(PACK.defaultShape);
+      expect(stored?.body?.short.headline).toBe("The one position held up under review.");
+      const short = toPublicStoryShort(stored!);
+      expect(short).not.toBeNull();
+      expect(short?.headline).toBe("The one position held up under review.");
     } finally {
       await provider.stop();
     }
@@ -971,15 +1032,16 @@ describe("verdict story — end to end, after the debate is settled", () => {
       );
       const rootNodeId = root.rows[0]?.node_id;
       if (rootNodeId === undefined) throw new Error("STORY_E2E_ROOT_UNRESOLVED");
-      // M5 review, I2: one maker, so the label had neither a margin nor a
-      // disagreement measure — its receipt says so, and so does the floor.
+      // M5 review, I2: one maker, so no comparing judge could sit: the floor is the judges' CONTESTED for want of a judge.
+      // "Basis incomplete" is set only for a label read off a margin and a disagreement measure with one of them missing
+      // (LABEL-BASIS-INCOMPLETE); this label is not read off them, so the floor says false.
       // Read as the owner reads it: the latest version with a row, under the run's ownership.
       expect((await new ServeDisclosureRepository(database.pool).readLatestForAnswer({
         answerId: result.answerId, ownership: { ownerRef: null, legacyAskerId: debate.askerId }
       }))?.row).toMatchObject({
         answerVersion: 1,
         floorVerdictState: "CONTESTED", floorLeadingNodeId: rootNodeId, floorReason: "DIGEST_CANNOT_EXIST",
-        floorBasisIncomplete: true
+        floorBasisIncomplete: false
       });
       // No answer-writing call: the only model calls after the debate are the story's.
       const composer = await database.pool.query(
@@ -997,7 +1059,7 @@ describe("verdict story — end to end, after the debate is settled", () => {
       // The label basis is the one the floor's label was derived from: the same
       // label, rung and position; no band, because nothing was served.
       expect(stored?.verdictBasis).toMatchObject({
-        label: "CONTESTED", rung: 0, trigger: "BASIS_INCOMPLETE", winner_node_id: rootNodeId,
+        label: "CONTESTED", rung: 5, trigger: "JUDGES_UNAVAILABLE", winner_node_id: rootNodeId,
         margin: null, disagreement: null, confidence_band: null
       });
       expect(stored?.verdictBasis?.marks).toContain("DIGEST-CANNOT-EXIST");
@@ -1058,7 +1120,9 @@ describe("verdict story — a review catch-up version keeps the story (M5 review
       expect(reads.story).toMatchObject({ answer_version: 1, status: "READY" });
       expect(reads.disclosure).toMatchObject({
         answer_version: 1,
-        floor: { verdict_state: "CONTESTED", basis_incomplete: true },
+        // The floor's label is the judges' CONTESTED for want of a judge (one maker). "Basis incomplete" is set only for a
+        // label read off a margin and a disagreement measure with one of them missing, so this floor's is false.
+        floor: { verdict_state: "CONTESTED", basis_incomplete: false },
         floor_reason: "DIGEST_CANNOT_EXIST",
         digest: null
       });

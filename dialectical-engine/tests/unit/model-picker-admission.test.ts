@@ -16,6 +16,7 @@ import type {
   SeatCandidate
 } from "@debateai/scorecard";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const picker = vi.hoisted(() => ({ calls: [] as unknown[], outcome: null as unknown }));
 
@@ -122,6 +123,7 @@ function settingsWith(input: Readonly<{
         ...(input.dropsBackupProvision === true ? {} : { backupSequencesProvisioned })
       });
     },
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource, tierProvenanceRef
     }),
@@ -298,7 +300,9 @@ describe("A20 · with a VALID scorecard the picker replaces the roster filter", 
     expect(result.discoveredPanel.map((entry) => entry.provider_ref))
       .toEqual(["development:agy-cli", "development:claude-premium-cli", "development:codex-premium-cli"]);
     expect(result.discoveredPanel[0]).toBe(at("development:agy-cli"));
-    expect(panelSizes).toEqual([3]);
+    // The planned basis, then the admitted one: with the engine row the admitted basis is always minted again for the
+    // seated debaters' makers (the comparing judges count them), here at the same size.
+    expect(panelSizes).toEqual([3, 3]);
     expect(result.envelopeBasis).toMatchObject({ panel_size: 3 });
     expect(result.criticUnavailableCap.conditionMarks).toEqual([]);
     expect(result.modelAssignment).toEqual({
@@ -356,7 +360,8 @@ describe("A20 · the attempt ceiling provisions a backup only when a seat has a 
     picker.outcome = assigned(debaters);
     const plain: (0 | 1)[] = [];
     const withoutBackup = await evaluateAskAdmission(settingsWith({ modelPicker: valid(), backups: plain }), ask("free"));
-    expect(plain).toEqual([0]);
+    // Planned, then admitted (minted again for the seated makers under the engine row): neither provisions a backup.
+    expect(plain).toEqual([0, 0]);
     expect(withoutBackup.envelopeBasis).toMatchObject({ formula_version: "DR-184-v4", max_model_attempts: 106 });
 
     picker.outcome = withJudgeRunnerUp(assigned(debaters), candidate(at("development:grok-cli")));

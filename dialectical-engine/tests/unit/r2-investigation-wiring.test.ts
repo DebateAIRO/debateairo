@@ -6,7 +6,7 @@ const RUNNER = new URL("../../apps/runner/src/index.ts", import.meta.url);
 
 /** Engine 2 (spec §4.2b; INTERFACE §8.4 "Runner placement"): where the investigation step sits, and what it never does. */
 describe("engine 2: the investigation step's place in the runner", () => {
-  it("runs after the last review and the final materialisation, before the serve decision, for engine 2 only", async () => {
+  it("runs after the last review and the final materialisation, before the serve decision, on a debate with a panel", async () => {
     const source = await readFile(RUNNER, "utf8");
     const marker = "engineInvestigation = await investigateCannotAssessPoints(engine, investigationFacts, snapshot);";
     const step = source.indexOf(marker);
@@ -17,7 +17,7 @@ describe("engine 2: the investigation step's place in the runner", () => {
     // Before A8's link-weighted serve graph, so the serve decision and the final propagation read every outcome.
     expect(source.indexOf("for (const [nodeId, status] of engineInvestigation.statuses) engineInvestigated.set(nodeId, status);", step))
       .toBeGreaterThan(step);
-    expect(step).toBeLessThan(source.indexOf("const engineServeLinked = engine.engine === 2"));
+    expect(step).toBeLessThan(source.indexOf("const engineServeLinked = await engineLinkedGraphNow("));
     const serve = source.indexOf("const makerPositionServe = decideMakerPositionServe({");
     expect(step).toBeLessThan(serve);
     // pre-flight PF-R2a8.9: the definition (`= async (`) and the one call.
@@ -90,7 +90,7 @@ describe("engine 2: the investigation step's place in the runner", () => {
     expect(body).toContain("return stored === undefined ? undefined : Object.freeze({ ...pointInvestigationRowOfStored(stored), nodeId: row.nodeId });");
     const serve = source.indexOf("const makerPositionServe = decideMakerPositionServe({");
     const block = source.slice(serve, source.indexOf("const serveDisclosureBody = serveDisclosureBodyFacts(", serve));
-    expect(block).toContain("if (engine.engine === 2 && engineInvestigation !== null && engineInvestigation.rows.length > 0) {");
+    expect(block).toContain("if (engineInvestigation !== null && engineInvestigation.rows.length > 0) {");
     expect(block).toContain("const recordedFacts = engineFactsWithInvestigations(investigation.facts, recordedRows);");
     expect(block).toContain("engineInvestigated.clear();");
     expect(block).toContain("for (const [nodeId, status] of recordedStatuses) engineInvestigated.set(nodeId, status);");
@@ -115,5 +115,29 @@ describe("engine 2: the investigation step's place in the runner", () => {
     const tool = await readFile(new URL("../../tools/preview-practice/practice-engine-graph.ts", import.meta.url), "utf8");
     expect(tool).toContain("investigated: engineInvestigatedStatuses(source.investigations.filter((row) => inGraph.has(row.nodeId)))");
     expect(tool.match(/row\.result === "HOLDS"/gu)).toBeNull();
+  });
+});
+
+/**
+ * Which debates investigate, read off the runner's source (the step and the path chains run inside the run body; only the
+ * integration suites argue a whole run): every debate with more than one maker, and each path's own chain on a path debate.
+ */
+describe("engine 2: which debates run the investigation step", () => {
+  it("every debate with two or more makers reads its facts and investigates (a path debate reads its paths' findings)", async () => {
+    const source = await readFile(RUNNER, "utf8");
+    // Another company left to look a point up (never a one-company debate, nor one left with one company's members).
+    const gate = "    if (!noOtherCompany) {\n      const investigationFacts = engineNodeFactsOf({";
+    expect(source.split(gate)).toHaveLength(2);
+    const step = source.indexOf(gate);
+    expect(source.indexOf("engineInvestigation = await investigateCannotAssessPoints(engine, investigationFacts, snapshot);", step))
+      .toBeGreaterThan(step);
+  });
+
+  it("each path's chain investigates its own points, on every debate with two or more makers, once its root is saved", async () => {
+    const source = await readFile(RUNNER, "utf8");
+    const chain = "        investigate: async () => {\n          // No point is looked up by its own company: with no other company left, no investigation.\n"
+      + "          if (noOtherCompany || rootIndex < 0) return;\n"
+      + "          const root = await savedNodes[rootIndex]!.promise;";
+    expect(source.split(chain)).toHaveLength(2);
   });
 });

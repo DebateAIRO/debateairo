@@ -25,7 +25,7 @@ import {
 } from "./path-rewrite.js";
 import type { OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
-import { backupCandidatesOfRun } from "./final-step-backups.js";
+import { finalStepSeatsOf } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
 /**
@@ -767,8 +767,11 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");
     }
     const roleRefs = rolesOf(settings, attempt);
-    const writer = settings.roles.resolveProvider?.(roleRefs.writerRoleRef) ?? null;
-    const checker = settings.roles.resolveProvider?.(roleRefs.checkerRoleRef) ?? null;
+    // A level written for a dig run on the AIs of one company (its own receipt) is written and checked within that company.
+    // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
+    // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
+    const seats = await finalStepSeatsOf(settings.roles, runId, level.dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
+    const { writer, checker } = seats;
     if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
     // A round of a re-opened dig (0250) is written from another version: no earlier attempt's calls are its own.
     const earlierAttempts = level.round !== undefined ? [] : attemptNumbers(levelAttempt - 1, settings.stepAttemptsMost).filter((other) => other < levelAttempt)
@@ -783,7 +786,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), family: "PATH_CLIMB",
       maxRounds: level.dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
       ...(own ? { version: "v4" as const } : {}),
-      writer, checker, backupCandidates: backupCandidatesOfRun(settings.roles, runId, level.dig.free), backupMakers: settings.roles.backupMakers,
+      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
       material: built.material, send, guard: pathRewriteGuard,
       writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, own ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_CHECKER_PROSE),
@@ -994,8 +997,11 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       return await failed("MAIN_ANSWER_DOSSIER_TOO_LARGE", 0, []);
     }
     const roleRefs = rolesOf(settings, attempt);
-    const writer = settings.roles.resolveProvider?.(roleRefs.writerRoleRef) ?? null;
-    const checker = settings.roles.resolveProvider?.(roleRefs.checkerRoleRef) ?? null;
+    // An update a dig run on the AIs of one company triggers (its own receipt) is written and checked within that company.
+    // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
+    // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
+    const seats = await finalStepSeatsOf(settings.roles, runId, update.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
+    const { writer, checker } = seats;
     if (writer === null || checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);
     const { subject, book } = await tryOf(ports, runId, mainAnswerSubjectOf(updateId), update.lease, before);
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
@@ -1011,7 +1017,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       later: read.input.earlier !== null,
       // V4 start step, Task 50c: the root's stated goal (its purpose lines, read with the material); a later version asks its own draft.
       goalStated: read.goalStated === true,
-      writer, checker, backupCandidates: backupCandidatesOfRun(settings.roles, runId, update.free), backupMakers: settings.roles.backupMakers,
+      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
       material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
       answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, ANSWER_UPDATE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_CHECKER_PROSE),

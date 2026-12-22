@@ -37,6 +37,7 @@ import { createProviderDiscoveryResolver } from "../../apps/api/src/provider-dis
 import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { testReleaseKey } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
@@ -183,6 +184,7 @@ async function askRound(input: Readonly<{ glm: readonly GateStep[]; hosted?: boo
     resolveDiscoveredPanel,
     resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned }),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     ...(input.rotation === false ? {} : { roleRotation: { readCounts: () => readRoleRotationCounts(database.pool) } })
   } as RunCreationSettings;

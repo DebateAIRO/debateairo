@@ -20,9 +20,10 @@ import { buildFramedPrompt, type PromptContract, type ProviderCallRequest, type 
 import { runFailureRetriesOnce, runnerTerminalFailureReason } from "@debateai/runner";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
-  continueFailedRun, continueRoomOf, failedRunContinuable, failedRunKeepsFailing, readFailedRunMark, RUN_SETUP_CODES, RUN_SETUP_FAULTS, runSetupKindOf,
-  stopIsOurs, stopIsSetAside, stopToldToSupport, type FailedRunContinuePort, type RunContinueFacts,
-  type RunReopenOutcome
+  continueFailedRun, continueRoomOf, failedRunContinuable, failedRunContinueStoreOf, failedRunKeepsFailing, readFailedRunMark, RUN_SETUP_CODES,
+  RUN_SETUP_FAULTS, runSetupKindOf, setAsideMoves, setAsideNeverContinued, stopIsOurs, stopIsSetAside, stopToldToSupport, type FailedRunContinuePort,
+  type FailedRunContinueReads,
+  type RunContinueFacts, type RunReopenOutcome
 } from "../../apps/api/src/run-continue.js";
 import { PATHS_RUN_CODES } from "../../apps/runner/src/paths-run.js";
 import { callCreditsOf, createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
@@ -181,8 +182,10 @@ describe("Task 57h: a debate's own call budget, and a path set that can never ru
  * site's, what runs after Continue is the person's (0168).
  */
 describe("Task 57j: a debate an update set aside continues where it stopped, only where Continue moves it to this release", () => {
+  // A debate admitted on the AIs of one company and set aside by a release that cannot run it is one too: Continue moves it only
+  // to a release that is current.
   const SET_ASIDE = ["RUN_SET_ASIDE:BACKSTOP", "RUN_SET_ASIDE:SETTINGS_VERSION_UNSUPPORTED", "RUN_SET_ASIDE:OWNER_STOPPED",
-    "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:BACKSTOP"] as const;
+    "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:BACKSTOP", "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED"] as const;
   const input = { ownerRef: OWNER.authenticated.ownerRef, runId: RUN, now: new Date("2026-11-07T08:00:00.000Z") };
   const destination = Object.freeze({ releaseKey: "r23-aaaaaaaaaaaa", registerVersion: 7 });
   const moving = { destinationOf: async () => destination, resumeInRelease: async () => "RECORDED" as const };
@@ -231,6 +234,60 @@ describe("Task 57j: a debate an update set aside continues where it stopped, onl
     const { store } = storeOver({ ...STOPPED, terminal_reason: "RUN_SET_ASIDE:BACKSTOP", waived: true });
     await expect(continueFailedRun(input, { store, handover: moving, room: { continueHasRoom: async () => false } })).resolves.toEqual({ kind: "NO_ROOM" });
     expect(store.reopen).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A path debate admitted with several companies that had only one company's AIs left when the runner first picked it up is set aside
+ * (RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP) with its whole quota given back, and the person asks again. Unlike every other set-aside it is
+ * never continued: not on its own release, and not where Continue would move it to a newer one.
+ */
+describe("one company left at the first pickup: a set-aside that is never continued, on any release", () => {
+  const AT_PICKUP = ["RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP"] as const;
+  const input = { ownerRef: OWNER.authenticated.ownerRef, runId: RUN, now: new Date("2026-12-21T08:00:00.000Z") };
+  const moving = { destinationOf: async () => Object.freeze({ releaseKey: "r24-bbbbbbbbbbbb", registerVersion: 8 }),
+    resumeInRelease: async () => "RECORDED" as const };
+
+  it("reads as a set-aside, never ours, never moved; every other set-aside still moves", () => {
+    for (const reason of AT_PICKUP) {
+      expect(stopIsSetAside(reason), reason).toBe(true);
+      expect(stopIsOurs(reason), reason).toBe(false);
+      expect(setAsideNeverContinued(reason), reason).toBe(true);
+      expect(setAsideMoves(reason, true), reason).toBe(false);
+      const facts = { ...STOPPED, terminal_reason: reason, waived: true };
+      expect(failedRunContinuable(facts), reason).toBe(false);
+      expect(failedRunContinuable(facts, true), reason).toBe(false);
+      expect(failedRunKeepsFailing({ ...facts, failed_continues: 2 }, true), reason).toBe(false);
+    }
+    for (const reason of ["RUN_SET_ASIDE:OWNER_STOPPED", "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED", "RUN_SET_ASIDE:BACKSTOP"]) {
+      expect(setAsideNeverContinued(reason), reason).toBe(false);
+      expect(setAsideMoves(reason, true), reason).toBe(true);
+      expect(setAsideMoves(reason, false), reason).toBe(false);
+    }
+    for (const reason of [STOPPED.terminal_reason, null, "", "ONE_COMPANY_AT_PICKUP"]) expect(setAsideNeverContinued(reason), String(reason)).toBe(false);
+  });
+
+  it("the press: NOT_CONTINUABLE where the hand-over would move it to a newer release, on its own release and with no hand-over", async () => {
+    for (const reason of AT_PICKUP) {
+      for (const handover of [moving, { ...moving, destinationOf: async () => null }, undefined]) {
+        const { store } = storeOver({ ...STOPPED, terminal_reason: reason, waived: true });
+        const wake = vi.fn(async () => undefined);
+        await expect(continueFailedRun(input, { store, wake: { wake }, ...(handover === undefined ? {} : { handover }) }), reason)
+          .resolves.toEqual({ kind: "NOT_CONTINUABLE" });
+        expect(store.reopen, reason).not.toHaveBeenCalled();
+        expect(wake, reason).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("the read's mark: the plain failed page, never CONTINUABLE nor KEEPS_FAILING, wherever it would move", async () => {
+    for (const reason of AT_PICKUP) {
+      for (const failed of [0, 2]) {
+        const { store } = storeOver({ ...STOPPED, terminal_reason: reason, waived: true, failed_continues: failed });
+        expect(await readFailedRunMark(input, { store, handover: moving }), reason).toBeNull();
+        expect(await readFailedRunMark(input, { store }), reason).toBeNull();
+      }
+    }
   });
 });
 
@@ -295,7 +352,7 @@ describe("Task 57m: after two continues that fail, Continue is no longer offered
 
   it("the read's verdict: CONTINUABLE, KEEPS_FAILING (only for this reason) or null", async () => {
     const over = (facts: RunContinueFacts | null) => readFailedRunMark({ ownerRef: OWNER.authenticated.ownerRef, runId: RUN },
-      { store: { readContinue: async () => facts, reopen: async () => "NOT_FAILED" as const } });
+      { store: { readContinue: async () => facts, readGradedOlderWay: async () => false, reopen: async () => "NOT_FAILED" as const } });
     expect(await over(STOPPED)).toBe("CONTINUABLE");
     expect(await over({ ...STOPPED, failed_continues: 2, reopened: true })).toBe("KEEPS_FAILING");
     expect(await over({ ...STOPPED, failed_continues: 2, reopened: true, content_live: false })).toBeNull();
@@ -307,7 +364,7 @@ describe("Task 57m: after two continues that fail, Continue is no longer offered
     const over = (facts: RunContinueFacts | null, end: { ended: boolean; account_closing: boolean } | null) => {
       readEnd.mockImplementation(async () => end as never);
       return readFailedRunMark({ ownerRef: OWNER.authenticated.ownerRef, runId: RUN },
-        { store: { readContinue: async () => facts, readEnd, reopen: async () => "NOT_FAILED" as const } });
+        { store: { readContinue: async () => facts, readEnd, readGradedOlderWay: async () => false, reopen: async () => "NOT_FAILED" as const } });
     };
     const keepsFailing = { ...STOPPED, failed_continues: 2, reopened: true };
     expect(await over(keepsFailing, { ended: true, account_closing: false })).toBe("ENDED");
@@ -324,12 +381,16 @@ describe("Task 57m: after two continues that fail, Continue is no longer offered
   });
 });
 
-/** A store over one debate: FAILED until re-opened once, then open (CONTINUING); `owner` reads it, anyone else reads nothing. */
-function storeOver(facts: RunContinueFacts, owner = OWNER.authenticated.ownerRef) {
+/**
+ * A store over one debate: FAILED until re-opened once, then open (CONTINUING); `owner` reads it, anyone else reads nothing.
+ * `older`: the debate was graded the older way (its receipt has no engine member).
+ */
+function storeOver(facts: RunContinueFacts, owner = OWNER.authenticated.ownerRef, older = false) {
   let current: RunContinueFacts = facts;
   const reopened: unknown[] = [];
   const store: FailedRunContinuePort = {
     readContinue: async (ownerRef, runId) => ownerRef === owner && runId === RUN ? current : null,
+    readGradedOlderWay: vi.fn(async (runId: string) => runId === RUN && older),
     reopen: vi.fn(async (ownerRef: string, runId: string, destination): Promise<RunReopenOutcome> => {
       if (ownerRef !== owner || runId !== RUN) return "NOT_OWNED";
       if (current.state === "OPEN" && current.reopened) return "CONTINUING";
@@ -341,6 +402,96 @@ function storeOver(facts: RunContinueFacts, owner = OWNER.authenticated.ownerRef
   };
   return { store, reopened };
 }
+
+describe("the older grading is retired: a debate graded the older way is never continued", () => {
+  const now = new Date("2026-11-07T08:00:00.000Z");
+  const input = { ownerRef: OWNER.authenticated.ownerRef, runId: RUN, now };
+
+  it("the press: NOT_CONTINUABLE before the room is asked, nothing re-opened or woken; every other stop of the same kind continues", async () => {
+    const room = { continueHasRoom: vi.fn(async () => true) };
+    const wake = vi.fn(async () => undefined);
+    for (const facts of [STOPPED, { ...STOPPED, terminal_reason: "RUN_SET_ASIDE:BACKSTOP", waived: true }]) {
+      const older = storeOver(facts, OWNER.authenticated.ownerRef, true);
+      const handover = { destinationOf: async () => ({ releaseKey: "r23-aaaaaaaaaaaa", registerVersion: 7 }), resumeInRelease: async () => "RECORDED" as const };
+      await expect(continueFailedRun(input, { store: older.store, room, wake: { wake }, handover })).resolves.toEqual({ kind: "NOT_CONTINUABLE" });
+      expect(older.store.readGradedOlderWay).toHaveBeenCalledWith(RUN);
+      expect(older.store.reopen).not.toHaveBeenCalled();
+    }
+    expect(room.continueHasRoom).not.toHaveBeenCalled();
+    expect(wake).not.toHaveBeenCalled();
+    // Control: the same stop on the new grading continues.
+    const newer = storeOver(STOPPED);
+    await expect(continueFailedRun(input, { store: newer.store, room, wake: { wake } })).resolves.toEqual({ kind: "CONTINUING" });
+  });
+
+  it("a debate that is not FAILED is never asked about its grading: the month wall's path and a continuing one answer as before", async () => {
+    for (const facts of [{ ...STOPPED, state: "DONE" as const, terminal_reason: null }, { ...STOPPED, state: "OPEN" as const, terminal_reason: null, reopened: true }]) {
+      const { store } = storeOver(facts, OWNER.authenticated.ownerRef, true);
+      await continueFailedRun(input, { store });
+      expect(store.readGradedOlderWay).not.toHaveBeenCalled();
+    }
+  });
+
+  it("the read's mark: neither CONTINUABLE nor KEEPS_FAILING (the plain failed page); ENDED still reads ENDED", async () => {
+    const mark = (facts: RunContinueFacts, end: { ended: boolean; account_closing: boolean } | null = null) => {
+      const { store } = storeOver(facts, OWNER.authenticated.ownerRef, true);
+      return readFailedRunMark({ ownerRef: OWNER.authenticated.ownerRef, runId: RUN },
+        { store: { ...store, readEnd: async () => end } });
+    };
+    expect(await mark(STOPPED)).toBeNull();
+    expect(await mark({ ...STOPPED, failed_continues: 2, reopened: true })).toBeNull();
+    expect(await mark(STOPPED, { ended: true, account_closing: false })).toBe("ENDED");
+    // Control: the same facts on the new grading.
+    expect(await readFailedRunMark({ ownerRef: OWNER.authenticated.ownerRef, runId: RUN }, { store: storeOver(STOPPED).store })).toBe("CONTINUABLE");
+  });
+});
+
+describe("the Continue store as main.ts wires it (failedRunContinueStoreOf over the database's reads)", () => {
+  const now = new Date("2026-11-07T08:00:00.000Z");
+  const input = { ownerRef: OWNER.authenticated.ownerRef, runId: RUN, now };
+  /** The repository's reads over one FAILED debate of the owner's, whose receipt read answers `older`. */
+  const readsOver = (older: boolean | null) => {
+    const reopened: unknown[] = [];
+    const reads: FailedRunContinueReads = {
+      readRunContinue: async (ownerRef, runId) => ownerRef === OWNER.authenticated.ownerRef && runId === RUN ? STOPPED : null,
+      readRunGradedOlderWay: async () => older,
+      readRunEnd: async () => ({ ended: false, account_closing: false }),
+      continueFailedRun: async (ownerRef, runId, toReleaseKey, toRegisterVersion) => {
+        reopened.push([ownerRef, runId, toReleaseKey, toRegisterVersion]);
+        return "RECORDED";
+      }
+    };
+    return { reads, reopened };
+  };
+
+  it("a receipt without the engine member refuses Continue; one with it, or a run the read cannot see, continues", async () => {
+    const older = readsOver(true);
+    expect(await failedRunContinueStoreOf(older.reads).readGradedOlderWay(RUN)).toBe(true);
+    await expect(continueFailedRun(input, { store: failedRunContinueStoreOf(older.reads) })).resolves.toEqual({ kind: "NOT_CONTINUABLE" });
+    expect(older.reopened).toEqual([]);
+    for (const answer of [false, null]) {
+      const newer = readsOver(answer);
+      expect(await failedRunContinueStoreOf(newer.reads).readGradedOlderWay(RUN), String(answer)).toBe(false);
+      await expect(continueFailedRun(input, { store: failedRunContinueStoreOf(newer.reads) })).resolves.toEqual({ kind: "CONTINUING" });
+      expect(newer.reopened).toEqual([[OWNER.authenticated.ownerRef, RUN, null, null]]);
+    }
+  });
+
+  it("a read that throws is not caught: the press rejects, nothing is re-opened", async () => {
+    const failing = readsOver(true);
+    const reads: FailedRunContinueReads = { ...failing.reads, readRunGradedOlderWay: async () => { throw new Error("DATABASE_DOWN"); } };
+    await expect(continueFailedRun(input, { store: failedRunContinueStoreOf(reads) })).rejects.toThrow("DATABASE_DOWN");
+    expect(failing.reopened).toEqual([]);
+  });
+
+  it("main.ts hands its Continue the builder over the repository, and the repository's read asks for the engine member by name", () => {
+    const main = readFileSync(new URL("../../apps/api/src/main.ts", import.meta.url), "utf8");
+    expect(main).toContain("store: failedRunContinueStoreOf(new PostgresDigModelRepository(pool)),");
+    expect(main).not.toContain("readGradedOlderWay");
+    const repository = readFileSync(new URL("../../packages/db/src/dig-model.ts", import.meta.url), "utf8");
+    expect(repository).toContain("\"SELECT NOT (envelope_basis ? 'engine') AS older FROM core.run WHERE run_id = $1\", [runId]");
+  });
+});
 
 describe("continueFailedRun", () => {
   const now = new Date("2026-11-07T08:00:00.000Z");
@@ -403,7 +554,7 @@ describe("continueFailedRun", () => {
     await expect(continueFailedRun(input, { store, handover })).resolves.toEqual({ kind: "CONTINUING" });
     expect(reopened).toEqual([destination]);
     for (const outcome of ["NOT_CURRENT", "VERSION_NOT_PASSED"] as const) {
-      const busy: FailedRunContinuePort = { readContinue: async () => STOPPED, reopen: async () => outcome };
+      const busy: FailedRunContinuePort = { readContinue: async () => STOPPED, readGradedOlderWay: async () => false, reopen: async () => outcome };
       await expect(continueFailedRun(input, { store: busy, handover })).resolves.toEqual({ kind: "TRY_AGAIN" });
     }
   });
@@ -798,7 +949,7 @@ describe("GET /v1/runs/{id}: a failed debate says `continuable` exactly when the
     const api = buildApi({
       application, sessions: testSessionApplication([OWNER]), allowedOrigin: TEST_APP_ORIGIN,
       failedRunContinue: { store: { readContinue: async (ownerRef: string, runId: string) => { asked.push(`${ownerRef}:${runId}`); return facts; },
-        reopen: async () => "NOT_FAILED" as const } }
+        readGradedOlderWay: async () => false, reopen: async () => "NOT_FAILED" as const } }
     } as never);
     return { api, asked, read: () => api.inject({ method: "GET", url: `/v1/runs/${RUN}`, headers: testSessionHeaders(OWNER) }) };
   }
@@ -829,7 +980,7 @@ describe("GET /v1/runs/{id}: a failed debate says `continuable` exactly when the
       const application = { readRun: async () => setAside, readRunQuotaUsed: async () => "NONE" as const } as unknown as AskApplication;
       return buildApi({
         application, sessions: testSessionApplication([OWNER]), allowedOrigin: TEST_APP_ORIGIN,
-        failedRunContinue: { store: { readContinue: async () => facts, reopen: async () => "NOT_FAILED" as const } },
+        failedRunContinue: { store: { readContinue: async () => facts, readGradedOlderWay: async () => false, reopen: async () => "NOT_FAILED" as const } },
         ...(destination === undefined ? {} : { runHandover: { destinationOf: async () => destination, resumeInRelease: async () => "RECORDED" as const } })
       } as never);
     };

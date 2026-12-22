@@ -269,7 +269,7 @@ describe("every auth screen styles its own controls", () => {
       authMethods: vi.fn().mockResolvedValue({ methods: [{ factor_id: factor, type: "passkey", label: "My key", created_at: "2026-10-01T10:00:00Z", last_used_at: null, removable: true }], recovery_codes_remaining: 10, available_step_up_methods: ["passkey"], step_up_providers: [] }),
       phoneProfile: vi.fn().mockResolvedValue({ phone_present: true, phone_masked: "+40 ••• 678", phone_verified: false, updated_at: null }),
       recoveryEmail: vi.fn().mockResolvedValue({ state: "verified", email: "r***@example.test", pending: null }),
-      authProviders: vi.fn().mockResolvedValue({ providers: [{ id: "google", name: "Google" }, { id: "apple", name: "Apple" }] }),
+      authProviders: vi.fn().mockResolvedValue({ providers: [{ id: "google", name: "Google" }] }),
       linkedSocialProviders: vi.fn().mockResolvedValue({ providers: [{ provider: "google", removable: true }] }),
       listSessions: vi.fn().mockResolvedValue({ sessions: [] }),
       logout: vi.fn(), revokeAllSessions: vi.fn(), revokeSession: vi.fn()

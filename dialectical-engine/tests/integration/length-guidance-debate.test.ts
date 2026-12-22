@@ -1,10 +1,11 @@
 // Length guidance, plan LG-C Task 17 (spec 2026-10-15 §6 "Integration"): a whole debate admitted with the length row tells
 // every debate AI its target (its `.length.v1` contract and the `length` field; the answer writer its current length
-// variant `serve.synthesizer.length.v3`) and records the guided words on every such attempt; the same debate admitted
-// without it sends today's contracts and records none. Scripted gates, embedded Postgres.
+// variant `serve.synthesizer.length.v3`) and records the guided words on every such attempt. Every debate is graded the new
+// way, which always carries the length row. Scripted gates, embedded Postgres.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "@debateai/db";
-import { engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance } from "@debateai/register";
+import { MAP_ENGINE_CONTRACT_IDS } from "@debateai/map";
+import { lengthGuidancePolicyStartValues, resolveLengthGuidance } from "@debateai/register";
 import { SYNTHESIZER_LENGTH_CONTRACT_ID } from "@debateai/serve";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { OWNER_CALL_CONCURRENCY, PANEL_REFS, previewDebateHarness } from "../support/preview-debate-harness.js";
@@ -12,6 +13,7 @@ import { stubChatBody, type GateRecord } from "../support/preview-gate-stubs.js"
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { runShapeDebate } from "../support/debate-shape-harness.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { readEngineRunnerSettings } from "../../apps/runner/src/engine-boot.js";
 
 let database: TestDatabase;
 const stubClosers: (() => Promise<void>)[] = [];
@@ -29,7 +31,6 @@ const DEBATE_KINDS = new Set(["JUDGE", "PANEL", "REVIEW", "COMPOSE", "EVALUATOR"
 // `serve.synthesizer.length.v3` (owner 17 Oct #5, 2026-10-29; `.length.v2` is v4's and `.length.v1` v3's shipped history).
 const LENGTHED = /\.length\.v1$/u;
 const WRITER_LENGTHED = SYNTHESIZER_LENGTH_CONTRACT_ID;
-const ANY_LENGTHED = /\.length\.v\d+$/u;
 
 async function guidedByKey(runId: string): Promise<readonly { key: string; guided: number | null }[]> {
   return (await database.pool.query<{ key: string; guided: number | null }>(
@@ -58,46 +59,41 @@ describe("a debate with the length row (spec 2026-10-15 §6)", () => {
     // pre-flight PF-C6.2: OVERVIEW C-1, the writer's Standard words are 350 (`standardWords.answer_writer`).
     expect(rows.find((row) => row.key.startsWith("COMPOSER:SYNTHESIZER:"))?.guided).toBe(350);
     expect(rows.find((row) => row.key.startsWith("POST_COMPOSE_R9:EVALUATOR:"))?.guided).toBe(150);
-    // The story is LG-D's (now R1d's): it is not told a target yet, so it records none. R1d flips this assertion
-    // (Cross-phase notes, R1d) (pre-flight PF-C6.8).
-    for (const row of rows.filter((entry) => entry.key.startsWith("STORY:"))) expect(row.guided, row.key).toBeNull();
+    // On the new grading the story is told its target too, so every story call records its guided words.
+    const storyRows = rows.filter((entry) => entry.key.startsWith("STORY:"));
+    expect(storyRows.length).toBeGreaterThan(0);
+    for (const row of storyRows) expect(row.guided, row.key).not.toBeNull();
+    // The comparing judges are told their target in the `length` field as well.
+    const judges = gates.requests.filter((request) => request.kind === "VERDICT_JUDGE" && request.answer === "OK");
+    expect(judges.length).toBeGreaterThan(0);
+    for (const request of judges) expect(fieldsOf(request).some((field) => field.name === "length"), request.kind).toBe(true);
   }, 900_000);
 
-  // Engine redesign R1d, Task 5 review 2 (final wave B3): an engine-2 receipt on a runner composed without the engine's
-  // settings (no sealed engine contracts) is refused before any AI is asked.
-  it("an engine-2 receipt on a runner without engine settings ends ENGINE_RUNNER_UNCONFIGURED with zero gateway calls", async () => {
-    const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers: PANEL_REFS.length, mapOpening: false });
-    const debate = await harness.admittedRun("engine-unconfigured", { panelRefs: PANEL_REFS, depth: 1, length: GUIDANCE, engine });
+  // The older grading is retired, so a runner is never without its engine settings: its one boot read refuses a settings
+  // version without the engine row (ENGINE_ROW_REQUIRED) before it reads the length row or the seal, and no runner is
+  // composed on it. A debate admitted with the new grading's receipt is left as it was: nothing claims it, no AI is asked.
+  it("a runner's settings without the engine row are refused at its boot (ENGINE_ROW_REQUIRED): nothing is claimed, no AI is asked", async () => {
+    const debate = await harness.admittedRun("engine-row-absent", { panelRefs: PANEL_REFS, depth: 1, length: GUIDANCE });
     const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
-    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY });
-    const outcome = await composed.runner.executeWorkItem(debate.workItemId)
-      .then((result) => ({ result, code: null as string | null }), (error: unknown) => ({ result: null, code: String((error as { code?: unknown }).code) }));
-    const workItem = (await database.pool.query<{ terminal_reason: string | null }>(
-      "SELECT terminal_reason FROM core.work_item WHERE work_item_id=$1", [debate.workItemId])).rows[0];
-    expect([outcome.code, workItem?.terminal_reason ?? null]).toContain("ENGINE_RUNNER_UNCONFIGURED");
-    expect(outcome.result?.kind).not.toBe("COMPLETED");
+    // The migrated database seals no engine row in any version: version 1 is a version without it.
+    const rows = await database.pool.query("SELECT 1 FROM register.register_row WHERE register_version=1 AND row_key='engineVersionPolicy'");
+    expect(rows.rowCount).toBe(0);
+    await expect(readEngineRunnerSettings(database.pool, 1)).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    const workItem = (await database.pool.query<{ state: string; terminal_reason: string | null }>(
+      "SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1", [debate.workItemId])).rows[0];
+    expect(workItem).toEqual({ state: "READY", terminal_reason: null });
     expect(gates.requests).toEqual([]);
     expect(await guidedByKey(debate.runId)).toEqual([]);
   }, 900_000);
 
-  it("the same debate without the row: today's contracts, no length field, no guided words", async () => {
-    const debate = await harness.admittedRun("length-absent", { panelRefs: PANEL_REFS, depth: 1 });
-    const gates = await harness.startGates({}, undefined, scriptedAnswers(debate.question));
-    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY });
-    await harness.completedRun(composed, debate, gates);
-    for (const request of gates.requests.filter((entry) => DEBATE_KINDS.has(entry.kind))) {
-      // pre-flight PF-C6.1: no length variant of any version (catches a writer wrongly sent `.length.v2` without the row).
-      expect(contractOf(request), request.kind).not.toMatch(ANY_LENGTHED);
-      expect(fieldsOf(request).some((field) => field.name === "length"), request.kind).toBe(false);
-    }
-    for (const row of await guidedByKey(debate.runId)) expect(row.guided, row.key).toBeNull();
-  }, 900_000);
-
-  it("the new shape: the map is told its parts, never trims, and the debate ends with an answer", async () => {
+  // The new shape on the new grading: the map is sent the new grading's own map contracts, its text is never trimmed with the
+  // length row (the runaway limits, no trims), and the debate ends with an answer.
+  it("the new shape: the map never trims, and the debate ends with an answer", async () => {
     const run = await runShapeDebate(harness, { label: "length-shape", length: GUIDANCE });
     const mapRequests = run.gates.requests.filter((request) => request.kind === "MAP" && request.answer === "OK");
     expect(mapRequests.length).toBeGreaterThan(0);
-    for (const request of mapRequests) expect(contractOf(request)).toMatch(/^map\..*\.length\.v1$/u);
+    const engineMapContracts = new Set(Object.values(MAP_ENGINE_CONTRACT_IDS));
+    for (const request of mapRequests) expect(engineMapContracts.has(contractOf(request)), contractOf(request)).toBe(true);
     expect(run.result.kind).toBe("COMPLETED");
     const marks = await database.pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM ledger.raw_artifact AS artifact JOIN ledger.ledger_entry AS entry

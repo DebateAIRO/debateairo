@@ -17,15 +17,55 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(engineOfRun(today)).toBe(ENGINE_ONE);
   });
 
-  it("per run: engineOfRun over the parsed receipt, after the shape's per-run check, and an engine-2 run on an unconfigured runner is refused", () => {
+  it("per run: engineOfRun over the parsed receipt, before the shape's per-run check; a receipt without the member is set aside, and every runner holds the engine seal", () => {
     // V4 start step, Task 53: a path debate's v2 sizes are read as a shape (`shapeViewOfV2`); every other run as before.
     const shapeAt = RUNNER.indexOf("const shapeShape = envelopeBasis.shape ?? (shapeV2 === null ? null : shapeViewOfV2(shapeV2));");
     const engineAt = RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);");
     expect(shapeAt).toBeGreaterThan(0);
     expect(engineAt).toBeGreaterThan(shapeAt);
     expect(engineAt).toBeLessThan(RUNNER.indexOf("const shapeSettings = shapeShape === null ? null : debateShapeSettingsOf(run.depthParams);"));
-    expect(RUNNER).toContain("if (engine.engine === 2 && settings.engine == null) {");
-    expect(RUNNER).toContain("throw new TypedDomainError(\"ENGINE_RUNNER_UNCONFIGURED\",");
+    // The older grading is retired: a receipt without the engine member is refused at once, before any call, and the task's
+    // catch sets it aside (RUN_SET_ASIDE:ENGINE_ONE_RETIRED with the SETTINGS_VERSION_UNSUPPORTED waiver).
+    const retiredAt = RUNNER.indexOf("if (engine.engine !== 2) throw new TypedDomainError(\"ENGINE_ONE_RETIRED\", \"This run's receipt has no engine member\");",
+      engineAt);
+    expect(retiredAt).toBe(engineAt + "const engine = engineOfRun(envelopeBasis);\n    ".length);
+    // Before the receipt's other claim-time refusals: a debate graded the older way with a shape, claimed by a runner without
+    // the shape settings, is set aside too, never failed for the shape.
+    expect(retiredAt).toBeLessThan(RUNNER.indexOf("throw new TypedDomainError(\"DEBATE_SHAPE_RUNNER_UNCONFIGURED\","));
+    expect(RUNNER).toContain("reason: \"SETTINGS_VERSION_UNSUPPORTED\", cause: \"ENGINE_ONE_RETIRED\", readyOnly: false });");
+    // Every runner holds the engine settings (the type requires them), so the claim has no refusal for a runner without
+    // them; the run's one engine seal is read once, after the receipt's refusals, and no later step reads the settings'
+    // seal itself.
+    expect(RUNNER).toContain("  readonly engine: EngineRunnerSettings;\n");
+    expect(RUNNER).not.toContain("settings.engine == null");
+    expect(RUNNER).not.toContain("throw new TypedDomainError(\"ENGINE_RUNNER_UNCONFIGURED\"");
+    const sealAt = RUNNER.indexOf("const engineSeal = settings.engine.engineContractHash;");
+    expect(sealAt).toBeGreaterThan(RUNNER.indexOf("throw new TypedDomainError(\"DEBATE_SHAPE_RUNNER_UNCONFIGURED\","));
+    expect(RUNNER.split("settings.engine.engineContractHash")).toHaveLength(2);
+    expect(RUNNER).not.toMatch(/settings\.engine[!?]\./u);
+  });
+
+  it("a receipt that says one company is run, read once after its parse; one company left at the first pickup is set aside", () => {
+    // This release runs a debate admitted on the AIs of one company: the receipt's member is read once, after the receipt parsed (the
+    // parse accepts it on a path debate with no grader only), into the run's one constant. Only a one-company receipt this release
+    // cannot read is still set aside (never a stop of ours), from the parse's refusal, with the earlier cause and waiver.
+    const unreadAt = RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_NOT_SUPPORTED\",");
+    expect(unreadAt).toBeGreaterThan(RUNNER.indexOf("envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);"));
+    expect(unreadAt).toBeLessThan(RUNNER.indexOf("\"RUN_ENVELOPE_BASIS_INVALID\","));
+    expect(RUNNER).toContain("reason: \"SETTINGS_VERSION_UNSUPPORTED\", cause: \"ONE_COMPANY_NOT_SUPPORTED\", readyOnly: false });");
+    const oneCompanyAt = RUNNER.indexOf("const oneCompany = receiptIsOneCompany(run.envelopeBasis);");
+    expect(oneCompanyAt).toBeGreaterThan(RUNNER.indexOf("envelopeBasis = parseCostEnvelopeBasis(run.envelopeBasis);"));
+    expect(oneCompanyAt).toBeLessThan(RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);"));
+    // The pickup stop: after every member absent is refused, before the off-panel roles are probed; its catch sets the run aside with
+    // the owner's-stop waiver and ends the task as a version this release cannot run is, so nothing is written over the set-aside.
+    const stopAt = RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_AT_PICKUP\",");
+    expect(stopAt).toBeGreaterThan(RUNNER.indexOf("\"RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM\","));
+    expect(stopAt).toBeLessThan(RUNNER.indexOf("const synthesisMakers = [...configuredMakers];"));
+    expect(RUNNER).toContain("reason: \"OWNER_STOPPED\", cause: \"ONE_COMPANY_AT_PICKUP\", readyOnly: false });");
+    const branchAt = RUNNER.indexOf("if (error instanceof TypedDomainError && error.code === \"ONE_COMPANY_AT_PICKUP\") {");
+    expect(branchAt).toBeGreaterThan(stopAt);
+    expect(RUNNER.indexOf("throw new TypedDomainError(\"SETTINGS_VERSION_UNSUPPORTED\", \"SETTINGS_VERSION_UNSUPPORTED\");", branchAt))
+      .toBeLessThan(RUNNER.indexOf("if (!isMonthPausedStop(error)) throw error;", branchAt));
   });
 
   it("no runner source reads the engine row except the boot read", () => {
@@ -38,10 +78,15 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(RUNNER).not.toContain("readEngineRunnerSettings");
   });
 
-  it("W3-1: the web step runs from one call site, only on an engine-2 run, under the engine seal the boot settings carry", () => {
+  it("W3-1: the web step runs from one call site, under the engine seal the boot settings carry", () => {
     expect(RUNNER.split("await runRunnerWebStep(")).toHaveLength(2);
-    expect(RUNNER).toContain("if (settings.webSearch !== undefined && settings.engine != null && engine.engine === 2 && shapeMapArgued");
-    expect(RUNNER).toContain("contractHash: settings.engine.engineContractHash, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,");
+    // The seal line is taken inside this web step's own call: a path debate's web step (later) has the same line.
+    const stepAt = RUNNER.indexOf("if (settings.webSearch !== undefined && shapeMapArgued");
+    expect(stepAt).toBeGreaterThan(0);
+    const pathsStepAt = RUNNER.indexOf("const webStep = webSearch === undefined ? Promise.resolve(null) : runRunnerWebStep({", stepAt);
+    expect(pathsStepAt).toBeGreaterThan(stepAt);
+    expect(RUNNER.slice(stepAt, pathsStepAt)).toContain(
+      "contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,");
     const step = read("apps/runner/src/web-step.ts");
     for (const name of ["readEngineVersionPolicy", "ENGINE_VERSION_POLICY_ROW_KEY", "readEngineRunnerSettings"]) {
       expect(step).not.toContain(name);
@@ -94,7 +139,8 @@ describe("the runner reads the engine from the receipt only", () => {
   it("the runner's settings carry the boot settings beside the debate shape's", () => {
     const shapeAt = RUNNER.indexOf("readonly debateShape?: DebateShapeRunnerSettings | null;");
     expect(shapeAt).toBeGreaterThan(0);
-    expect(RUNNER.indexOf("readonly engine?: EngineRunnerSettings | null;")).toBeGreaterThan(shapeAt);
+    // Required: every runner holds the engine seal (no run reaches a call without it).
+    expect(RUNNER.indexOf("readonly engine: EngineRunnerSettings;")).toBeGreaterThan(shapeAt);
   });
 
   it("main.ts and the practice runner read the boot settings once, after the shape's, and hand them on", () => {

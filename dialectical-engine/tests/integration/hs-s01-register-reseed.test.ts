@@ -19,6 +19,7 @@ import {
 } from "../../acceptance/seed-register.js";
 import {
   buildDevelopmentDeploymentRegisterPublicationRows,
+  buildDevelopmentEngineRegisterRows,
   DEVELOPMENT_ALGORITHM_SOURCE_REF,
   seedDevelopmentDeploymentRegister
 } from "../../apps/runner/src/dev-deployment-register.js";
@@ -144,5 +145,52 @@ describe("S01 R8 register reseeding", () => {
     const repeated = await seedDevelopmentDeploymentRegister(input);
     expect(repeated.registerVersion).toBe(receipt.registerVersion);
     expect(await census()).toEqual(after);
+  }, 120_000);
+
+  // Property: a developer's standing local version, sealed before the seeder carried the engine and length rows, is
+  // never edited; the next seed allocates a new version that holds the same rows plus exactly those two, at the code's
+  // start values, and repeating the seed allocates nothing more.
+  // Catches: adding the rows to a sealed version, reusing its number, or sealing other start values.
+  it("R8-dev-engine — a standing local version without the engine rows gets a new version that carries them", async () => {
+    const bootstrap = await loadBootstrapRegister();
+    await persistBootstrapRegister(database.pool, bootstrap);
+    const standing = await createPostgresRegisterPublicationPort(database.pool).publishGeneral({
+      publicationId: "22345678-1234-5123-a123-123456789abc",
+      baseRegisterVersion: parseRegisterVersionText(String(bootstrap.registerVersion)),
+      rows: await buildDevelopmentDeploymentRegisterPublicationRows(bootstrap, TEST_DEVELOPMENT_PROVIDER_PANEL),
+      sourceRef: DEVELOPMENT_ALGORITHM_SOURCE_REF,
+      deployment: "local"
+    });
+    const rowsOf = async (version: string) => (await database.pool.query<{ row_key: string; value_json: unknown; source_ref: string }>(
+      "SELECT row_key, value_json, source_ref FROM register.register_row WHERE register_version=$1 ORDER BY row_key",
+      [version]
+    )).rows;
+    const standingRows = await rowsOf(standing.registerVersion);
+    expect(standingRows.map((row) => row.row_key)).not.toContain("engineVersionPolicy");
+    expect(standingRows.map((row) => row.row_key)).not.toContain("lengthGuidancePolicy");
+    const before = await census();
+    repositoryRoot = await mkdtemp(join(tmpdir(), "hs-s01-reseed-engine-"));
+    await mkdir(join(repositoryRoot, ".local", "dev-auth"), { recursive: true, mode: 0o700 });
+    const input = { adminPool: database.pool, providerPanel: TEST_DEVELOPMENT_PROVIDER_PANEL, repositoryRoot };
+
+    const receipt = await seedDevelopmentDeploymentRegister(input);
+
+    expect(BigInt(receipt.registerVersion) > BigInt(standing.registerVersion)).toBe(true);
+    expect(receipt.rowCount).toBe(standing.rowCount + 2);
+    const earlier = new Set(before.map((row) => row.register_version));
+    expect((await census()).filter((row) => earlier.has(row.register_version))).toEqual(before);
+    expect(await rowsOf(standing.registerVersion)).toEqual(standingRows);
+    const seededRows = await rowsOf(receipt.registerVersion);
+    const engineRows = buildDevelopmentEngineRegisterRows();
+    expect(seededRows.filter((row) => !["engineVersionPolicy", "lengthGuidancePolicy"].includes(row.row_key)))
+      .toEqual(standingRows);
+    expect(seededRows.filter((row) => ["engineVersionPolicy", "lengthGuidancePolicy"].includes(row.row_key))).toEqual(
+      engineRows.map((row) => ({ row_key: row.rowKey, value_json: JSON.parse(row.valueJsonText), source_ref: row.sourceRef }))
+    );
+
+    const repeated = await seedDevelopmentDeploymentRegister(input);
+    expect(repeated).toEqual(receipt);
+    expect((await census()).map((row) => row.register_version))
+      .toEqual([...before.map((row) => row.register_version), receipt.registerVersion]);
   }, 120_000);
 });

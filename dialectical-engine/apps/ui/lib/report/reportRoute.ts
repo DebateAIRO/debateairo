@@ -365,6 +365,8 @@ export type InvestigationReportRenderer = (input: Readonly<{
   catalogs: ReportCatalogs;
   free: boolean;
   totals?: RunTotals | null;
+  /** Only AIs from one company took part in the debate (given only when they did). */
+  oneCompany?: boolean;
 }>) => Promise<Buffer>;
 
 export type InvestigationReportRequestInput = Readonly<{
@@ -394,6 +396,8 @@ interface ReadyInvestigationReport {
   readonly locale: LocaleCode;
   /** r2-13: the first debate ran on Free (never looked up on the web). */
   readonly free: boolean;
+  /** The first debate's run read says only AIs from one company took part (`one_company`). */
+  readonly oneCompany: boolean;
 }
 
 /**
@@ -410,6 +414,7 @@ async function prepareInvestigationReport(input: InvestigationReportRequestInput
   let question: string;
   let questionTag: string | null;
   let free: boolean;
+  let oneCompany: boolean;
   let version: FinishedInvestigationReport | undefined;
   let rootRunId: string;
   try {
@@ -420,7 +425,9 @@ async function prepareInvestigationReport(input: InvestigationReportRequestInput
     const rootAnswer = read.root_run_id.toLowerCase() === answer.run_ref.toLowerCase() ? answer : await client.readRunAnswer(read.root_run_id);
     question = ownWords(rootAnswer.question_line);
     free = webRanOnFree(rootAnswer.web);
-    questionTag = (await client.readRun(read.root_run_id)).argument_language?.tag ?? null;
+    const rootRun = await client.readRun(read.root_run_id);
+    questionTag = rootRun.argument_language?.tag ?? null;
+    oneCompany = rootRun.one_company === true;
     version = read.versions.find((entry): entry is FinishedInvestigationReport => entry.report_version === read.current
       && (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION"));
   } catch (failure) {
@@ -429,7 +436,7 @@ async function prepareInvestigationReport(input: InvestigationReportRequestInput
   const locale = questionLocale(questionTag, input.interfaceLocale);
   if (version === undefined) return refuse(404, locale, notAvailableLine);
   if (!(input.supported ?? reportSupportedForLocale)(locale)) return refuse(404, locale, unsupportedLine);
-  return { kind: "ready", client, rootRunId, question, version, questionTag, locale, free };
+  return { kind: "ready", client, rootRunId, question, version, questionTag, locale, free, oneCompany };
 }
 
 /** The totals of the investigation's first debate and its digs, read with the owner's session; null when they cannot be read. */
@@ -479,7 +486,7 @@ export async function handleInvestigationReportRequest(input: InvestigationRepor
   try {
     if (input.signal?.aborted === true) return busyResponse(503, gate, catalogs);
     pdf = await (input.render ?? renderInvestigationReportPdf)({ question: prepared.question, version: prepared.version, catalogs, free: prepared.free,
-      totals });
+      totals, ...(prepared.oneCompany ? { oneCompany: true } : {}) });
   } catch {
     console.error("[INVESTIGATION_REPORT_RENDER_FAILED]");
     return textResponse(500, tryAgainLine(catalogs.publicCatalog));

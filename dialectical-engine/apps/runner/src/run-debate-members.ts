@@ -53,7 +53,7 @@ export function runnerSettingsOfVersion(version: RunnerVersionSettings): RunnerD
     synthesisRolePolicy: policy.synthesisRolePolicy,
     // Debate shape (spec 2026-10-12 §3): null without the row (today's runner).
     debateShape: version.debateShape,
-    // Engine redesign (R1d): null without the engine row (engine 1, today's runner).
+    // Engine redesign (R1d): the version's engine settings (its loader refuses a version without the engine row).
     engine: version.engine,
     // Side-by-side spec §13 (S6 reads them): the version's story policy and its debate call lanes.
     storyPolicy: version.storyPolicy,

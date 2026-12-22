@@ -7,6 +7,7 @@ import { RunWaitRepository, migrate } from "@debateai/db";
 import { AskRoom, type AskRoomOptions } from "../../apps/api/src/ask-room.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * Side-by-side uploads spec 2026-10-21 §1 (plan C task C2; INTERFACE "core.run.release_key"): every run the API admits
@@ -73,6 +74,7 @@ function settingsWith(releaseKey: string, room?: AskRoom): RunCreationSettings {
       probe_evidence_ref: randomUUID(), probed_at: "2026-10-21T00:00:00.000Z"
     })),
     resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
     }),

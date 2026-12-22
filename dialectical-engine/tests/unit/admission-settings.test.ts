@@ -22,6 +22,8 @@ import {
   composeDebateCostEnvelope,
   costEnvelopeBand,
   costEnvelopePolicyFromValue,
+  engineVersionPolicyStartValues,
+  lengthGuidancePolicyStartValues,
   type CostEnvelopePolicy,
   type StoryPolicy
 } from "@debateai/register";
@@ -41,6 +43,7 @@ import {
 import {
   admissionSettingsOfVersion,
   createAdmissionSettingsCache,
+  createAdmissionView,
   loadAdmissionSettings,
   type AdmissionSiteContext,
   type AdmissionVersionReaders,
@@ -87,11 +90,13 @@ const envelope = (perRunCeilingMicros: number, sourceRef: string): CostEnvelopeP
 const SITE_ROW = envelope(300000, "site-row");
 const VERSION_ROW = envelope(250000, "version-row");
 const STORY = Object.freeze({ perStoryCeilingMicros: 40000, perStoryOverrunBasisPoints: 1000 }) as unknown as StoryPolicy;
+const ENGINE_ROW = engineVersionPolicyStartValues();
+const LENGTH_ROW = lengthGuidancePolicyStartValues();
 
 /** The stage names main.ts always used, in its order (hosted, on the preview, with the shape row in force). */
 const STAGES = ["cost-envelope-policy", "structural-ceilings", "envelope-formula-inputs", "preview-line-up",
   "preview-scorecard-conflict", "preview-budget-gate", "call-token-ceilings", "debate-shape-policy",
-  "length-guidance-policy", "engine-version-policy", "engine-requires-length-policy", "question-language",
+  "length-guidance-policy", "engine-version-policy", "engine-row-required", "engine-requires-length-policy", "question-language",
   "model-scorecard", "model-picker", "run-ceiling-covers-one-call", "deployment-risk-tier", "answer-role-rotation-policy"];
 
 type Call = readonly [name: string, version: number | null];
@@ -121,8 +126,9 @@ function readers(expected: number, change: Partial<AdmissionVersionReaders> = {}
     },
     readCallTokenCeilings: at("readCallTokenCeilings", () => ({ sentinel: "ceilings" })),
     readDebateShapePolicy: at("readDebateShapePolicy", () => ({ enabled: true, sentinel: "shape" })),
-    readLengthGuidancePolicy: at("readLengthGuidancePolicy", () => null),
-    readEngineVersionPolicy: at("readEngineVersionPolicy", () => null),
+    // Every version admits on the engine row in force, with the length row it needs beside it.
+    readLengthGuidancePolicy: at("readLengthGuidancePolicy", () => LENGTH_ROW),
+    readEngineVersionPolicy: at("readEngineVersionPolicy", () => ENGINE_ROW),
     readQuestionLanguagePolicy: at("readQuestionLanguagePolicy", () => null),
     composeQuestionLanguage: async () => ({ sentinel: "question-language" }),
     composeAskModelPicker: async (input: Parameters<AdmissionVersionReaders["composeAskModelPicker"]>[0]) => {
@@ -357,14 +363,67 @@ describe("addition D14-D16: each version's preview line-up, and the preview stag
   });
 });
 
+describe("the older grading is retired: no version admits a debate without the engine row in force", () => {
+  it("an absent engine row refuses ENGINE_ROW_REQUIRED at its own stage, before the length row is asked about", async () => {
+    // Neither row, as the sealed versions from before the new grading: the engine row's refusal, not the length row's.
+    const fake = readers(VERSION, { readEngineVersionPolicy: async () => null, readLengthGuidancePolicy: async () => null });
+    const { names, stage } = recorder();
+    await expect(loadAdmissionSettings(POOL, VERSION, site(), stage, { readers: fake.readers }))
+      .rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    expect(names.at(-1)).toBe("engine-row-required");
+    expect(names).not.toContain("engine-requires-length-policy");
+    expect(fake.pickerInputs).toEqual([]);
+  });
+
+  it("a row written with enabled: false refuses ENGINE_ROW_REQUIRED too; enabled: true or no member loads", async () => {
+    const off = readers(VERSION, { readEngineVersionPolicy: async () => Object.freeze({ ...ENGINE_ROW, enabled: false }) });
+    await expect(loadAdmissionSettings(POOL, VERSION, site(), undefined, { readers: off.readers }))
+      .rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    const on = Object.freeze({ ...ENGINE_ROW, enabled: true });
+    const explicit = readers(VERSION, { readEngineVersionPolicy: async () => on });
+    expect((await loadAdmissionSettings(POOL, VERSION, site(), undefined, { readers: explicit.readers })).engineVersionPolicy).toBe(on);
+    expect((await loadAdmissionSettings(POOL, VERSION, site(), undefined, { readers: readers(VERSION).readers })).engineVersionPolicy)
+      .toBe(ENGINE_ROW);
+  });
+
+  it("as the site version, the boot's own load refuses (the API does not start); as another version it is UNSUPPORTED", async () => {
+    const absent = { readEngineVersionPolicy: async () => null, readLengthGuidancePolicy: async () => null };
+    // The site version (on the env's line-up, as D15 has it): the load main.ts's boot makes, under its stages, refuses with the code.
+    const siteLineUp = { readPreviewLineUpPolicy: async () => null };
+    const boot = recorder();
+    await expect(loadAdmissionSettings(POOL, SITE_VERSION, site(), boot.stage,
+      { readers: readers(SITE_VERSION, { ...siteLineUp, ...absent }).readers })).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    expect(boot.names.at(-1)).toBe("engine-row-required");
+    // Another version: the cache keeps the refusal (a later ask gets it without a load), and the pages are answered from
+    // the site version with one content-free line naming the code.
+    const seed = await loadAdmissionSettings(POOL, SITE_VERSION, site(), undefined, { readers: readers(SITE_VERSION, siteLineUp).readers });
+    let loads = 0;
+    const cache = createAdmissionSettingsCache({ seed, load: async (version) => {
+      loads += 1;
+      return loadAdmissionSettings(POOL, version, site(), undefined, { readers: readers(version, absent).readers });
+    } });
+    await expect(cache.admissionSettingsFor(VERSION)).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    await expect(cache.admissionSettingsFor(VERSION)).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    expect(loads).toBe(1);
+    const lines: string[] = [];
+    const view = createAdmissionView({ activeSettingsVersion: async () => VERSION,
+      admissionSettingsFor: (version) => cache.admissionSettingsFor(version), fallback: seed, log: (line) => { lines.push(line); } });
+    expect((await view()).registerVersion).toBe(SITE_VERSION);
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ kind: "DEBATEAI_ADMISSION_SETTINGS",
+      code: "ADMISSION_SETTINGS_UNSUPPORTED", version: VERSION, cause: "ENGINE_ROW_REQUIRED" }]);
+  });
+});
+
 describe("admissionSettingsOfVersion: the one mapping", () => {
   it("maps the members a version has and omits the ones it does not", async () => {
     const fake = readers(VERSION);
     const loaded = await loadAdmissionSettings(POOL, VERSION, site(), undefined, { readers: fake.readers });
     const members = admissionSettingsOfVersion(loaded);
-    expect(Object.keys(members).sort()).toEqual(["debateShapePolicy", "modelPicker", "previewBudgetGate",
-      "previewProviderTestConfig", "questionLanguage", "registerVersion", "resolveEnvelopeBasis", "resolveRisk",
+    expect(Object.keys(members).sort()).toEqual(["debateShapePolicy", "engineVersionPolicy", "lengthGuidancePolicy", "modelPicker",
+      "previewBudgetGate", "previewProviderTestConfig", "questionLanguage", "registerVersion", "resolveEnvelopeBasis", "resolveRisk",
       "roleRotation"]);
+    expect(members.engineVersionPolicy).toBe(ENGINE_ROW);
+    expect(members.lengthGuidancePolicy).toBe(LENGTH_ROW);
     expect(members.registerVersion).toBe(VERSION);
     expect(members.modelPicker).toBe(loaded.modelPicker);
     expect(members.questionLanguage).toEqual({ sentinel: "question-language" });

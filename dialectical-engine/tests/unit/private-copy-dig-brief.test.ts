@@ -10,7 +10,7 @@ import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api
 import { DigBriefResponseSchema, PublicDebateSchema, type AskRequest, type DigBriefCandidatePath, type PublicDebate, type StartPaths } from "@debateai/contract";
 import type { DigBriefMaterial } from "@debateai/judgement";
 import {
-  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
+  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues,
   type DebateShapePolicy, type PlanId
 } from "@debateai/register";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
@@ -93,8 +93,7 @@ const COPY: Copy = { copy_id: COPY_ID, publication_ref: PUBLIC_REF, root_run_id:
   rests_on_at: MADE_AT, version: 1, state: "OPEN", digs: [ownDig(OWN_RUN), ownDig(HIDDEN_RUN, true)], line: [ownLine(OWN_RUN, OWN_ROW)], answers: [] };
 
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
-const VIEW: AdmissionView = Object.freeze({ registerVersion: 31, debateShapePolicy: POLICY_ON, engineVersionPolicy: engineVersionPolicyStartValues(),
-  modelScorecardInForce: false });
+const VIEW: AdmissionView = Object.freeze({ registerVersion: 31, debateShapePolicy: POLICY_ON, modelScorecardInForce: false });
 
 type Setup = Readonly<{ offered?: boolean; wired?: false; plan?: PlanId; hidden?: boolean; copy?: Copy | null; level?: number;
   /** What 0272's check answers for each parent run (ALLOWED unless named); "THROWS": the check fails. */

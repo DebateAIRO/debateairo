@@ -57,7 +57,7 @@ import {
   QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyRow, parseQuestionLanguagePolicy, type QuestionLanguagePolicy,
   LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, parseLengthGuidancePolicy, type LengthGuidancePolicy,
   ENGINE_CONTRACT_HASH_ROW_KEY, parseEngineContractHash, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow,
-  engineVersionPolicyStartValues, parseEngineVersionPolicy, type EngineVersionPolicy,
+  engineInForce, parseEngineVersionPolicy, type EngineVersionPolicy,
   PREVIEW_LINE_UP_POLICY_ROW_KEY, previewLineUpPolicyFromValue, previewLineUpPolicyRow,
   type BootstrapRegister, type CallConcurrencyPolicy, type RegisterPublicationRow
 } from '@debateai/register';
@@ -230,17 +230,17 @@ const sourceKeysReviewed = (keys:readonly string[]) => {
  * row published disabled, the start values with enabled false — P2b Task 6); `questionLanguage` the operator's optional
  * question-language policy (default null: no row, the code's start values; the owners switch the fast check off with
  * `fastCheck: null`, P2L Task 12); `lengthGuidance` the owners' optional length guidance (default null: no row; LG-C);
- * `engineVersion` the operator's optional engine row (default null: no row, engine 1; 'off': the start
- * values with enabled false, so the row stays and a runner still finishes the engine-2 debates admitted before; engine redesign
- * R1d), checked by the register's own parser (ENGINE_VERSION_POLICY_INVALID); `lineUp` the operator's optional preview line-up
- * (default null: no row, the env's line-up; addition D12, D23), checked by the providers' line-up parser; `answerSeats` the
+ * `engineVersion` the operator's optional engine row (default null: no row in the source, so the base's row is carried;
+ * R1d), checked by the register's own parser (ENGINE_VERSION_POLICY_INVALID). There is no 'off' word any more: the older
+ * grading is retired, so a version must hold the row in force, and the word refuses by the rule engine-row-required;
+ * `lineUp` the operator's optional preview line-up (default null: no row, the env's line-up; addition D12, D23), checked by the providers' line-up parser; `answerSeats` the
  * operator's optional four seats (default null: today's refs; with a checker choice it refuses, previewAnswerSeatRefs);
  * `panelScoring` the operator's optional panelScoringPolicy mode (default null: the base's row kept, or none: one panel call per
  * argument and model; 'PER_PATH' scores a path debate's round in one call per grading model; 'PER_ARGUMENT' is the way back).
  * The line-up and the seats are checked first, then the rest; all before anything else is built (each policy by the register's own parser, CALL_CONCURRENCY_POLICY_INVALID,
  * DEBATE_SHAPE_POLICY_INVALID, QUESTION_LANGUAGE_POLICY_INVALID or LENGTH_GUIDANCE_POLICY_INVALID).
  */
-export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runtime:RuntimeObservation, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|'off'|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null):Promise<readonly RegisterPublicationRow[]> {
+export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runtime:RuntimeObservation, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null):Promise<readonly RegisterPublicationRow[]> {
   // Addition D23: the plan's line-up and seats, before anything else (each refusal its own parser's or rule's).
   const lineUpRows=previewLineUpRows(lineUp);
   const seats=previewAnswerSeatRefs(answerSeats,checker);
@@ -256,10 +256,11 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
   const languageRows=questionLanguage===null?[]:[questionLanguagePolicyRow(questionLanguage,'question-language spec 2026-10-13 (owner rulings L1-L8); owner 2026-10-13')];
   // Length guidance (LG-C): the register's own parser refuses a malformed policy here, before any row is built.
   const lengthRows=lengthGuidance===null?[]:[lengthGuidancePolicyRow(lengthGuidance,'length guidance spec 2026-10-15 (owner rulings L1-L36); owner 2026-10-15')];
-  // Engine redesign (R1d; INTERFACE §1.6): 'off' = the START VALUES with enabled false (this function never sees the base),
-  // so the row stays present, disabled: the API admits engine 1 and a runner still finishes the engine-2 debates admitted
-  // before. The register's own parser refuses a malformed policy here, before any row is built.
-  const engineRows=engineVersion===null?[]:[engineVersionPolicyRow(engineVersion==='off'?{...engineVersionPolicyStartValues(),enabled:false}:engineVersion,'docs/superpowers/specs/2026-10-15-engine-redesign-design.md; owner 2026-10-15')];
+  // Engine redesign (R1d; INTERFACE §1.6): the operator's policy, or no row (the base's is carried). The word 'off' once
+  // published the row switched off; the older grading is retired, so a plan that still says it is refused by the rule's
+  // name, before any row is built. The register's own parser refuses a malformed policy here, before any row is built.
+  if((engineVersion as unknown)==='off')fail('engine-row-required');
+  const engineRows=engineVersion===null?[]:[engineVersionPolicyRow(engineVersion,'docs/superpowers/specs/2026-10-15-engine-redesign-design.md; owner 2026-10-15')];
   if(runtime.nodeVersion!=='v26.8.2'||runtime.pnpmVersion!=='11.20.0'||!/^([0-9a-f]{40})$/.test(runtime.sourceRevision)
     ||!/^([0-9a-f]{40})$/.test(runtime.sourceTree)||!/^([0-9a-f]{64})$/.test(runtime.operatorSha256)
     ||!Number.isFinite(Date.parse(runtime.observedAt))||bootstrap.values.pnpmVersion!==runtime.pnpmVersion||bootstrap.values.postgresMajorVersion!=='18')fail();
@@ -290,7 +291,7 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
     ...languageRows,
     // Length guidance (LG-C, spec 2026-10-15 §3.1): only when the operator supplied a policy.
     ...lengthRows,
-    // Engine redesign (spec 2026-10-15 §3): only when the operator supplied a policy (or 'off').
+    // Engine redesign (spec 2026-10-15 §3): only when the operator supplied a policy.
     ...engineRows,
     // Line-up (side-by-side spec §13, addition D12, D23): only when the operator's plan names one.
     ...lineUpRows];
@@ -365,20 +366,24 @@ function assertQuestionLanguageBootableV2(rows:readonly RegisterPublicationRow[]
 }
 
 /**
- * Engine redesign (R1d; INTERFACE §1.5, §2.3): the runner's own engine boot read, asked of composed rows (source and
- * carried alike) before anything is sealed. No engineVersionPolicy row = engine 1: neither the length row nor the seal is
- * read. A row, enabled or not, needs the length row and this code's engineContractHash, or it refuses by the runner's own
- * code (ENGINE_REQUIRES_LENGTH_POLICY / ENGINE_CONTRACT_HASH_UNSEALED / ENGINE_CONTRACT_HASH_MISMATCH). Kit v3 asks it too.
+ * The rule engine-row-required, then the runner's own engine boot read (R1d; INTERFACE §1.5, §2.3), asked of composed rows
+ * (source and carried alike) before anything is sealed. The older grading is retired: the API and the runner refuse a
+ * version whose engineVersionPolicy row is absent or written with `enabled: false` (ENGINE_ROW_REQUIRED), so the kit
+ * refuses to compose one (engine-row-required). A plan that does not name the engine keeps the base's row, so composing
+ * over a base that holds it in force passes unchanged. The row then needs the length row and this code's
+ * engineContractHash, or it refuses by the runner's own code (ENGINE_REQUIRES_LENGTH_POLICY / ENGINE_CONTRACT_HASH_UNSEALED
+ * / ENGINE_CONTRACT_HASH_MISMATCH). Kit v3 asks it too.
  */
 export function assertPreviewEngineBootRows(rows:readonly RegisterPublicationRow[]):void {
   const map=new Map(rows.map(row=>[row.rowKey,row]));
-  const engine=map.get(ENGINE_VERSION_POLICY_ROW_KEY);
-  if(engine===undefined)return;
+  const engine=map.get(ENGINE_VERSION_POLICY_ROW_KEY)??fail('engine-row-required');
+  const policy=parseEngineVersionPolicy(JSON.parse(engine.valueJsonText));
+  if(engineInForce(policy)===null)fail('engine-row-required');
   const seal=map.get(ENGINE_CONTRACT_HASH_ROW_KEY);
   const lengthPolicyPresent=map.has(LENGTH_GUIDANCE_POLICY_ROW_KEY);
   // As the runner's boot read (readEngineRunnerSettings): the seal is parsed only beside the length row, so a kit
   // refusal is the runner's own code (Task 8 review 1).
-  resolveEngineRunnerSettings({policy:parseEngineVersionPolicy(JSON.parse(engine.valueJsonText)),
+  resolveEngineRunnerSettings({policy,
     lengthPolicyPresent,
     engineContractHash:!lengthPolicyPresent||seal===undefined?null:parseEngineContractHash(JSON.parse(seal.valueJsonText)),
     codeEngineContractHash:engineContractHash()});

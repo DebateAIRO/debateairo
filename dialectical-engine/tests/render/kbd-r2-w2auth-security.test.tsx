@@ -78,7 +78,7 @@ it("AUTH-2: the warning's Start again, when the new set-up fails, parks focus on
   expect(section.querySelector(".note.bad[role=alert]")?.textContent).toBe(auth["auth.enroll.totpUnavailable"]);
 });
 
-const methods = (available: string[]) => ({ methods: [], recovery_codes_remaining: 0, available_step_up_methods: available, step_up_providers: ["google", "apple"] });
+const methods = (available: string[]) => ({ methods: [], recovery_codes_remaining: 0, available_step_up_methods: available, step_up_providers: ["google"] });
 
 it("AUTH-2: a cancelled passkey on the security check gives focus back to its passkey button", async () => {
   const browser = cancelled();
@@ -95,11 +95,11 @@ it("AUTH-2: a cancelled passkey on the security check gives focus back to its pa
 it("AUTH-2: a provider button on the security check that fails to start gets focus back", async () => {
   const client = { authMethods: vi.fn().mockResolvedValue(methods(["provider"])), beginSocialStepUp: vi.fn().mockRejectedValue(new ContractHttpError("SERVER_FAILURE", 503, "down", "UNAVAILABLE")) };
   await mount(<SecurityConfirmation catalog={auth} authorization={{ action: "CHANGE_EMAIL" }} client={client as never} onConfirmed={vi.fn()} />);
-  const apple = button(auth["auth.social.continue"].replace("{provider}", "Apple"));
-  pressByKeyboard(apple);
+  const google = button(auth["auth.social.continue"].replace("{provider}", "Google"));
+  pressByKeyboard(google);
   await settled();
-  expect(client.beginSocialStepUp).toHaveBeenCalledWith("apple", { action: "CHANGE_EMAIL" });
+  expect(client.beginSocialStepUp).toHaveBeenCalledWith("google", { action: "CHANGE_EMAIL" });
   expect(document.querySelector("[role=alert]")?.textContent).toBe(auth["auth.social.unavailable"]);
   expect(document.activeElement).not.toBe(document.body);
-  expect(document.activeElement).toBe(apple);
+  expect(document.activeElement).toBe(google);
 });

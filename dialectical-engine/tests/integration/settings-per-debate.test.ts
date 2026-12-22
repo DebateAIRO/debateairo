@@ -21,10 +21,16 @@ import {
 import {
   canonicalRegisterJson,
   createPostgresRegisterPublicationPort,
+  engineReceipt,
+  engineReceiptSchema,
+  engineSettingsOfReceipt,
+  lengthGuidanceReceipt,
   loadBootstrapRegister,
   parseRegisterVersionText,
   readCallConcurrencyPolicy,
   registerVersionToSafeLegacyNumber,
+  type EngineSettings,
+  type LengthGuidance,
   type RegisterPublicationRow
 } from "@debateai/register";
 import { STORY_CHECKER_V4_CONTRACT_ID } from "@debateai/story";
@@ -43,10 +49,12 @@ import {
 import { checkRunnerSettingsVersion } from "../../apps/runner/src/settings-check.js";
 import { checkAdmissionSettingsVersion, readAdmissionCheckSite, type ApiCheckEnvironment } from "../../apps/api/src/settings-check.js";
 import { loadAdmissionSettings, type AdmissionRunMembers } from "../../apps/api/src/admission-settings.js";
+import { engineForAsk } from "../../apps/api/src/engine-ask.js";
+import { lengthGuidanceForAsk } from "../../apps/api/src/length-guidance-ask.js";
 import { createActiveSettingsVersionReader } from "../../apps/api/src/active-settings-version.js";
 import { activateSettingsVersion, recordSettingsVerdict, settingsVerdictOf } from "../../tools/settings-version/settings-operator.js";
 import {
-  DEEPSEEK, GLM, HAIKU, MIMO, RUN_RESILIENCE, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewGates
+  DEEPSEEK, GLM, HAIKU, MIMO, RUN_RESILIENCE, TARGETS, configured, previewDebateHarness, type AdmittedRun, type PreviewGates
 } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
 import { readFramedMaterial, wirePacket } from "../support/framed-packet.js";
@@ -55,6 +63,16 @@ import { TASK11_POLICY, internalFundingFixture } from "../support/internalFundin
 import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderPanel.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
+
+/**
+ * The receipt this test's admission mints: the fixture's ceiling, with the length numbers and the engine admission resolved for
+ * the panel, as every live receipt carries them (each engine call at the fixture's one panel-member attempt).
+ */
+function mintedReceipt(ceiling: ReturnType<typeof fixtureStructuralCeiling>, length: LengthGuidance | null, engine: EngineSettings) {
+  return Object.freeze({ ...ceiling, ...(length === null ? {} : { length: lengthGuidanceReceipt(length) }),
+    engine: engineReceipt(engine, ceiling.per_site_attempts.panel_member) });
+}
 
 /**
  * Side-by-side spec §13 "Testing" (plan 2026-10-21-side-by-side-S-settings Task S19, with SA11's end-to-end case 10 folded
@@ -217,9 +235,10 @@ beforeAll(async () => {
   funding = internalFundingFixture(database.pool, runtime);
   await funding.selectFunding();
 
-  // The live preview's register: history v4, then the publish kit v2 with the plan's line-up and the site's lanes.
+  // The live preview's register: history v4, then the publish kit v2 with the plan's line-up, the site's lanes, and the
+  // length and engine rows at the code's start values, as every live version since the new grading carries them.
   const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", SITE_CALL_CONCURRENCY,
-    null, null, null, null, SITE_LINE_UP)];
+    null, null, NEW_GRADING_RUN_SETTINGS.lengthGuidancePolicy, NEW_GRADING_RUN_SETTINGS.engineVersionPolicy, SITE_LINE_UP)];
   const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
     .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
   const base = [...source.filter((row) => !["consumerRecoveryPolicy", "publicationCheckPolicy", "taxAuthorities", "answerRoleRotationPolicy"]
@@ -310,19 +329,39 @@ type PerVersionRunner = Awaited<ReturnType<typeof perVersionRunner>>;
 const refOf = (model: string): string => TARGETS.find((target) => target.model === model)!.providerRef;
 /** The roster an ask on `version` is admitted from, by the API's own per-version loader (`loadAdmissionSettings`). */
 async function admissionRoster(version: number, plan: "free" | "premium"): Promise<readonly string[]> {
+  return (await admissionOn(version, plan)).roster;
+}
+/**
+ * What an ask at depth 2 on `version` is admitted with, read by the API's own per-version loader: the plan's roster, and
+ * the receipt's length and engine members resolved from THAT version's length and engine rows as the API resolves them
+ * (`lengthGuidanceForAsk`, `engineForAsk`; the panel's distinct makers; no map opens these debates).
+ */
+async function admissionOn(version: number, plan: "free" | "premium") {
   const pool = readOnlyPool("debateai_billing_runtime", "test:s19-admission");
   try {
     const site = await readAdmissionCheckSite(pool, apiEnvironment("local"));
     const loaded = await loadAdmissionSettings(pool, version, site);
-    return previewPlanTierRosters(loaded.previewConfig, PLAN_TIER_ROSTERS)[plan];
+    const roster = previewPlanTierRosters(loaded.previewConfig, PLAN_TIER_ROSTERS)[plan];
+    const length = lengthGuidanceForAsk(loaded.lengthGuidancePolicy ?? undefined, { depth: 2 }, plan);
+    const engine = engineForAsk({ policy: loaded.engineVersionPolicy ?? undefined, length,
+      makers: new Set(roster.map((ref) => configured(refOf(ref)).maker)).size, mapOpening: false });
+    if (length === null || engine === null) throw new Error(`test: version ${String(version)} carries no length or engine row`);
+    return { roster, length, engine };
   } finally {
     await pool.end();
   }
 }
-/** A debate admitted on `version` with the panel admission froze from that version's `plan` roster, stamped with the release. */
+/**
+ * A debate admitted on `rosterVersion`'s roster, length and engine rows (`admissionOn`), stamped with `stamp` (the same
+ * version unless a case stamps another) and the release.
+ */
+async function admitOn(label: string, rosterVersion: number, plan: "free" | "premium" = "premium", stamp = rosterVersion): Promise<AdmittedRun> {
+  const { roster, length, engine } = await admissionOn(rosterVersion, plan);
+  return harness.admittedRun(label, { panelRefs: roster.map(refOf), registerVersion: stamp, releaseKey: RELEASE, depth: 2, length, engine });
+}
+/** A debate admitted on `version`, as an ask on it is admitted, stamped with the release. */
 async function admit(label: string, version: number, plan: "free" | "premium" = "premium"): Promise<AdmittedRun> {
-  const roster = await admissionRoster(version, plan);
-  return harness.admittedRun(label, { panelRefs: roster.map(refOf), registerVersion: version, releaseKey: RELEASE, depth: 2 });
+  return admitOn(label, version, plan);
 }
 
 /** The story checker always objects, so a story runs every round its version allows (its `storyLoopMaxRounds`). */
@@ -490,6 +529,18 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const [resultA, resultB] = await Promise.all([harness.completedRun(composed, a, gates), harness.completedRun(composed, b, gates)]);
     expect([resultA.kind, resultB.kind]).toEqual(["COMPLETED", "COMPLETED"]);
     expect([composed.versions.versionOf(a.runId), composed.versions.versionOf(b.runId)]).toEqual([S, S1]);
+    // Each debate was admitted from its own version's length and engine rows (`admissionOn`): its receipt holds exactly
+    // what the API resolves from them for the Premium plan and this panel, and it was graded the new way (A's judges voted).
+    const receiptOf = async (runId: string) => (await database.pool.query<{ basis: { length?: unknown; engine?: unknown } }>(
+      "SELECT envelope_basis AS basis FROM core.run WHERE run_id=$1", [runId])).rows[0]!.basis;
+    for (const [run, version] of [[a, S], [b, S1]] as const) {
+      const expected = await admissionOn(version, "premium");
+      const receipt = await receiptOf(run.runId);
+      expect(receipt.length, `length on ${String(version)}`).toEqual(lengthGuidanceReceipt(expected.length));
+      expect(engineSettingsOfReceipt(engineReceiptSchema.parse(receipt.engine)), `engine on ${String(version)}`).toEqual(expected.engine);
+    }
+    expect(Number((await database.pool.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM ledger.verdict_vote WHERE run_id=$1", [a.runId])).rows[0]!.n)).toBeGreaterThan(0);
 
     // (a) Money: B's calls are refused at B's own per-run ceiling (the run's money stop ends its arguing); A's never are.
     const moneyMarks = async (answerId: string) => (await database.pool.query<{ mark: string }>(
@@ -552,7 +603,9 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const reader = createActiveSettingsVersionReader({ pool: database.pool, siteVersion: S });
     const members = (version: number): AdmissionRunMembers => Object.freeze({
       registerVersion: version,
-      resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+      // Every version admits on the engine row in force with its length row (the door refuses an ask without it).
+      ...NEW_GRADING_RUN_SETTINGS,
+      resolveEnvelopeBasis: async ({ panelSize, length, engine }) => mintedReceipt(fixtureStructuralCeiling(12, panelSize, 1), length, engine),
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
         effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
       })
@@ -565,7 +618,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
         provider_ref: `provider:s19:${String(index + 1)}`, maker: `maker:s19:${String(index + 1)}`, model_id: modelId,
         probe_evidence_ref: randomUUID(), probed_at: "2026-10-23T00:00:00.000Z"
       })),
-      resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+      resolveEnvelopeBasis: async ({ panelSize, length, engine }) => mintedReceipt(fixtureStructuralCeiling(12, panelSize, 1), length, engine),
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
         effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
       }),
@@ -586,6 +639,11 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const stamp = (await database.pool.query<{ release_key: string; register_version: string }>(
       "SELECT release_key, register_version::text AS register_version FROM core.run WHERE run_id=$1", [accepted.run_ref])).rows[0];
     expect(stamp).toEqual({ release_key: RELEASE, register_version: String(S1) });
+    // Its receipt is the one a live admission mints: it carries the engine the version's row resolved, so a runner would run it.
+    const stored = (await database.pool.query<{ basis: Readonly<Record<string, unknown>> }>(
+      "SELECT envelope_basis AS basis FROM core.run WHERE run_id=$1", [accepted.run_ref])).rows[0]!.basis;
+    expect(engineReceiptSchema.parse(stored.engine).engine).toBe(2);
+    expect(Object.hasOwn(stored, "length")).toBe(true);
     expect(dispatched).toEqual([accepted.run_ref]);
   }, 900_000);
 
@@ -594,8 +652,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const composed = await perVersionRunner(gates);
     const ownerRef = await subscriptionPerson();
     // BAD is S with a stale judge prompt fingerprint: admitted (stamped BAD) with S's roster, owned by a subscriber.
-    const roster = await admissionRoster(S, "premium");
-    const debate = await harness.admittedRun("unsupported", { panelRefs: roster.map(refOf), registerVersion: BAD, releaseKey: RELEASE, depth: 2 });
+    const debate = await admitOn("unsupported", S, "premium", BAD);
     await ownRun(debate.runId, ownerRef);
     const warned: string[] = [];
     vi.spyOn(console, "warn").mockImplementation((line: unknown) => { warned.push(String(line)); });
@@ -618,7 +675,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     expect(line).toMatchObject({ runId: debate.runId, version: String(BAD), code: "REGISTER_PROMPT_CONTRACT_HASH_MISMATCH" });
     // Phase 1's readers: a charge on the set-aside run leaves the person's window and stays in the site's day; the same
     // person's run without a waiver counts in both (the control).
-    const other = await harness.admittedRun("unsupported-control", { panelRefs: roster.map(refOf), registerVersion: S, releaseKey: RELEASE, depth: 2 });
+    const other = await admitOn("unsupported-control", S);
     await ownRun(other.runId, ownerRef);
     await database.pool.query("UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE work_item_id=$1", [other.workItemId]);
     const store = new PostgresModelSpendStore(database.pool);
@@ -638,7 +695,7 @@ describe("each debate runs on its own settings version (side-by-side spec §13 T
     const unverdicted = await publishFrom(S1, { replace: { storyLoopMaxRounds: { kind: "STORY_LOOP_MAX_ROUNDS", maxRounds: 2 } } });
     expect((await database.pool.query("SELECT count(*)::int AS n FROM register.settings_verdict WHERE register_version=$1", [unverdicted])).rows)
       .toEqual([{ n: 0 }]);
-    const open = await harness.admittedRun("preload-open", { panelRefs: (await admissionRoster(S1, "premium")).map(refOf), registerVersion: unverdicted, releaseKey: RELEASE, depth: 2 });
+    const open = await admitOn("preload-open", S1, "premium", unverdicted);
     try {
       expect((await database.pool.query("SELECT state FROM core.work_item WHERE work_item_id=$1", [open.workItemId])).rows).toEqual([{ state: "READY" }]);
       const queries: string[] = [];

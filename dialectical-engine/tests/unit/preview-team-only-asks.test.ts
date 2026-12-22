@@ -23,6 +23,7 @@ import {
 } from "../support/httpSession.js";
 import { questionCheckPass } from "../support/questionCheckPass.js";
 import { testReleaseKey } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const MODEL = "zai-org/GLM-5.3-Flash";
 const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
@@ -63,6 +64,7 @@ function application(counters: Counters): AskApplication {
       return [{ provider_ref: "preview:fixture-a", maker: "Z.AI", model_id: MODEL, probe_evidence_ref: "fixture:probe", probed_at: "2026-10-08T00:00:00Z" }];
     },
     resolveEnvelopeBasis: async (input) => ({ panel_size: input.panelSize, max_model_attempts: 8 }),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef })
   } as RunCreationSettings;
   return new Proxy({}, {

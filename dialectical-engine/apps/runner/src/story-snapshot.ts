@@ -190,9 +190,9 @@ export interface StorySnapshotSource {
   /** Length guidance (spec 2026-10-15 §3.1): the run's frozen numbers, only when the receipt carries them. */
   readonly lengthGuidance?: LengthGuidance | undefined;
   /**
-   * Engine redesign R1d (spec 2026-10-15 §7; INTERFACE §3.3, §5.1): the run's receipt `engine` member
-   * (`engineOfRun(envelopeBasis)` when it is engine 2). With the length table above, the story is told v4. Null or
-   * absent: an engine-1 debate, whose story keeps today's bytes.
+   * Engine redesign R1d (spec 2026-10-15 §7; INTERFACE §3.3, §5.1): the run's receipt `engine` member, which the runner
+   * always hands over. With the length table above, the story is told v4. Absent or null only for material built outside
+   * the runner (the practice tool's v3 material), whose story keeps the v3 bytes.
    */
   readonly engine?: EngineSettings | null;
   /** R2 (INTERFACE §9.9): the comparing judges' question kinds, handed on to the story; the runner sets it under engine 2 only. */
@@ -209,6 +209,13 @@ export interface StorySnapshotSource {
    * makers even when their refs are not candidates. Handed over only for an engine-2 debate.
    */
   readonly backupMakers?: readonly StoryBackupMaker[];
+  /**
+   * A one-company debate: every member is that company's, so a backup storyteller is any of them but the storyteller and the checker
+   * (packages/story `backupSameCompany`); a backup checker is none. Absent: today's rule (another company).
+   */
+  readonly backupSameCompany?: true;
+  /** A path debate's story never told the classic way (packages/story `pathsRequired`): without its paths it is FAILED. */
+  readonly pathsRequired?: true;
   /**
    * The provider refs whose vendor counts a packet itself (`targetCountsTokens`), handed on beside the backup candidates: a path story's
    * checker the 100K line kept from its draft asks a backup among these before the draft is served not checked. Absent: none.
@@ -532,6 +539,8 @@ export function buildStoryRunSnapshot(source: StorySnapshotSource): StoryWriteIn
     ...(source.engine === undefined || source.engine === null ? {} : { engine: source.engine }),
     ...(source.backupCandidates === undefined ? {} : { backupCandidates: Object.freeze([...source.backupCandidates]) }),
     ...(source.backupMakers === undefined ? {} : { backupMakers: Object.freeze([...source.backupMakers]) }),
+    ...(source.backupSameCompany === true ? { backupSameCompany: true as const } : {}),
+    ...(source.pathsRequired === true ? { pathsRequired: true as const } : {}),
     ...(source.countedRefs === undefined ? {} : { countedRefs: Object.freeze([...source.countedRefs]) }),
     // Task 51: story v5 only with the paths; its step and its fence source are never handed on without them.
     ...(source.paths === undefined ? {} : {

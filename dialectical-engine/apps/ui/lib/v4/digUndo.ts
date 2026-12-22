@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import type { OneCompanyAsk } from "./oneCompany.js";
 import type { DigTarget, PendingDig } from "./types.js";
 
 /*
@@ -38,8 +39,10 @@ export type DigUndoResult =
   /**
    * `briefStale`: Start found the brief the dig was pressed from out of date (its signed paths refused); its box asks the brief again.
    * `onPrivateCopy`: that dig was going on the person's private copy.
+   * `oneCompany`: only one company's AIs can be reached now (nothing started, nothing used): the note shows the notice, whose "Start with
+   * one company" sends this dig again as it was sent, with the notice's sign (startDigWithOneCompany).
    */
-  | Readonly<{ kind: "REFUSED"; message: string; briefStale?: true; onPrivateCopy?: true }>
+  | Readonly<{ kind: "REFUSED"; message: string; briefStale?: true; onPrivateCopy?: true; oneCompany?: OneCompanyAsk }>
   /** A pop-up took over, or nothing was sent: the note goes quietly. */
   | Readonly<{ kind: "STOPPED" }>;
 
@@ -207,6 +210,27 @@ function fire(id: number): void {
   if (slot === undefined || slot.entry.phase !== "COUNTING") return;
   slot.timer = undefined;
   update(id, { phase: "SENDING" });
+  sendInLine(id, slot);
+}
+
+/**
+ * "Start with one company" on a dig the server held for the one-company notice: the same dig, now carrying what was sent, goes again
+ * at once (its Undo window was already waited out), after any send still in flight, and its note follows it as before. Any other note
+ * is left as it is.
+ */
+export function startDigWithOneCompany(id: number): void {
+  const slot = slotOf(id);
+  const result = slot?.entry.result;
+  if (slot === undefined || slot.entry.phase !== "REFUSED" || result?.kind !== "REFUSED" || result.oneCompany === undefined) return;
+  if (slot.timer !== undefined) clearTimeout(slot.timer);
+  slot.timer = undefined;
+  slot.dropAfter = undefined;
+  update(id, { phase: "SENDING", result: null, slow: false, dig: Object.freeze({ ...slot.entry.dig, oneCompany: result.oneCompany }) });
+  sendInLine(id, slot);
+}
+
+/** Sends a dig, after any send still in flight; its answer settles its note. */
+function sendInLine(id: number, slot: Slot): void {
   chain = chain.then(async () => {
     if (slotOf(id) === undefined) return;
     const sent = Promise.resolve()

@@ -10,8 +10,8 @@ export const MAIL_KEY_PREFIXES_AWAITING_TRANSLATION: readonly string[] = Object.
  * Single keys that wait, named whole. A whole name is used here, not a prefix, when a group holds one rewritten
  * sentence beside translated ones that did not change.
  */
-// Nothing waits now: the mails rewritten for the shared mail frame are translated in all 35 languages.
-export const MAIL_KEYS_AWAITING_TRANSLATION: ReadonlySet<string> = new Set<string>([]);
+// The report mail's line that only AIs from one company took part: English in every language until the release's translation.
+export const MAIL_KEYS_AWAITING_TRANSLATION: ReadonlySet<string> = new Set<string>(["mail.reportReady.oneCompany"]);
 
 /**
  * Awaiting sentences that one language already has, because a rule needs it there before the release pass: a key

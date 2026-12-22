@@ -427,8 +427,8 @@ describe("the practice runs the shipped composition (drift guard)", () => {
     // for the version it loads; both ask compositions load through it and hand it their own question-language route.
     const admission = flat(ADMISSION);
     expect(admission).toContain("questionLanguageLocked: debateShapeInForcePolicy !== null");
-    // Engine redesign (R1d Task 6): the row in force for the ask side.
-    expect(admission).toContain("const engineInForcePolicy = engineInForce(engineVersionPolicy);");
+    // The engine row in force for the ask side: a version without it is refused at this stage (ENGINE_ROW_REQUIRED).
+    expect(admission).toContain("const engineVersionPolicy = await run(\"engine-row-required\", () => engineRowInForce(engineVersionRow));");
     expect(admission).toContain("const debateShapeInForcePolicy = debateShapeInForce(debateShapePolicy);");
     expect(admission).toContain("const questionLanguage = debateShapeInForcePolicy === null ? undefined : await run(\"question-language\"");
     expect(admission).toContain("route: await site.questionLanguage.routeFor({ policy, dayCeilingMicros: costEnvelope?.guardPolicy.dailyCeilingMicros ?? null }),");

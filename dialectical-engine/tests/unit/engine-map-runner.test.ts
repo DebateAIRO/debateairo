@@ -67,7 +67,6 @@ describe("engine 2 in the runner's map caller", () => {
     const uncounted = { ...engine, sites: { ...engine.sites, answerCheck: 0 as const } };
     expect(engineMapCheckUnbudgeted(uncounted, true)).toBe(true);
     expect(engineMapCheckUnbudgeted(uncounted, false)).toBe(false);
-    expect(engineMapCheckUnbudgeted({ engine: 1 }, true)).toBe(false);
     // Where the runner reads it (before the map, throwing the declared code) is pinned in "the run body's engine-2 wiring" below.
   });
 
@@ -89,15 +88,12 @@ const KEYS = [kp("kp01", "question"), kp("kp02", "assumption"), kp("kp03", "assu
 
 describe("engine 2: positions without code-sided points (spec §5.2 rule 4)", () => {
   it("labels each point with its basis; an unsided answer gets today's generic legs and its points raised", () => {
-    const positions = shapePositionsFromMap({ choice: CHOICE, keyPoints: KEYS, answers: 2, pointsPerAnswer: 2, ring: true, engineMap: true });
+    const positions = shapePositionsFromMap({ choice: CHOICE, keyPoints: KEYS, answers: 2, pointsPerAnswer: 2 });
     expect(JSON.parse(positions[0]!.mapPoints!)).toEqual({ for: [{ text: "Claim kp01.", rests_on: "question" }], against: [{ text: "Claim kp02.", rests_on: "assumption" }] });
     expect(positions[0]!.points.map((point) => [point.polarity, point.keyPointId])).toEqual([["attack", "kp02"], ["support", "kp01"]]);
     expect(positions[1]!.points).toEqual([{ polarity: "attack", consideration: null, keyPointId: null }, { polarity: "support", consideration: null, keyPointId: null }]);
     expect(positions[1]!.pointsRaised).toEqual([{ text: "Claim kp03.", restsOn: "assumption" }]);
     expect(positions[0]!.assumptions).toEqual(["The city can pay."]);
-    const today = shapePositionsFromMap({ choice: CHOICE, keyPoints: KEYS, answers: 2, pointsPerAnswer: 2, ring: true });
-    expect(Object.hasOwn(today[0]!, "assumptions")).toBe(false);
-    expect(today[1]!.points).toEqual([]);
   });
 
   /** Ruling PF-R35.4 (a): points raised SHARE the points' room; whole items are dropped from the end, never a text cut (G1). */
@@ -295,18 +291,24 @@ describe("the run body's engine-2 wiring (pinned in the source; A0-3: the run bo
     // R3 final wave P14: the guard reads the one pure rule (`engineMapCheckUnbudgeted`, its behaviour pinned above).
     expect(RUNNER).toContain("if (engineMapCheckUnbudgeted(engine, shapeRun !== null)) {");
     const map = between("const runMap = async ()", "shapeMapResult = resolved.result;");
-    expect(map).toContain("...(engineMap ? { engineContractHash: settings.engine!.engineContractHash } : {})");
-    expect(map).toContain("...(engineMap && engine.engine === 2 ? { engine: { answerCheckCandidates: engine.answerCheck.candidates } } : {})");
-    expect(map).toContain("unchosenAnswers: engineMap");
-    expect(RUNNER).toContain("pointsPerAnswer: shapeRun.shape.pointsPerAnswer, ring: engine.engine === 2, engineMap });");
+    // The map runs only on a run that argues no paths (`engineMap`), always under the run's one engine seal.
+    expect(RUNNER).toContain("const engineMap = shapeRun !== null && pathsShape === null;");
+    expect(RUNNER).toContain("if (shapeRun !== null && pathsShape === null) {\n      const runMap = async ()");
+    expect(map).toContain("engineContractHash: engineSeal");
+    expect(map).toContain("engine: { answerCheckCandidates: engine.answerCheck.candidates }");
+    expect(map).toContain("unchosenAnswers: true");
+    expect(RUNNER).toContain("shapePositionsFromMap({ choice: debateShapeMap.choice, keyPoints: debateShapeMap.keyPoints,\n"
+      + "        answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer });");
   });
 
-  it("rootLegOf's engine branch frames the fixed words with the ONE engine bound; the story passes both failed lists (A9-1)", () => {
+  it("rootLegOf frames the map's words with the ONE engine bound, never the older leg; the story passes both failed lists (A9-1)", () => {
     const leg = between("const rootLegOf = (rootIndex: number): JudgeLeg => {", "const openFirstPosition = ");
-    expect(leg).toContain("if (engineMap) {");
+    // A position with the map's words on a debate whose map did not run is a code defect, refused before any framing.
+    expect(leg).toContain("if (!engineMap) {\n        throw new TypedDomainError(\"ENGINE_FACTS_INVALID\",");
+    expect(leg.indexOf("if (!engineMap) {")).toBeLessThan(leg.indexOf("shapeEngineRootMaterial("));
     expect(leg).toContain("}, rootEngineMaterialChars!);");
     expect(leg).toContain("engine: { pointsRaised: material.pointsRaised, assumptions: material.assumptions } };");
-    expect(leg).toContain("shapeRootMaterial({ assignedAnswer: position.statement, mapPoints: position.mapPoints }, rootMaterialChars)");
+    expect(leg).not.toContain("shapeRootMaterial(");
     expect(RUNNER).toContain("engineMap ? { checkFailed: mapCheckFailedStatements(debateShapeMap?.answerCheck),\n"
       + "                  checkFailedMergedAnswerIds: mapCheckFailedMergedAnswerIds(debateShapeMap?.answerCheck) } : undefined),");
   });

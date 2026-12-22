@@ -6,7 +6,7 @@ import { readPromptFrame, type ProviderCallRequest, type ProviderGateway } from 
 import {
   computeStructuralCeilingBasis, debateShapePolicyStartValues, lengthGuidancePolicyStartValues, resolveDebateShape, resolveLengthGuidance
 } from "@debateai/register";
-import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
+import { newGradingReceiptMembers } from "../support/newGradingSettings.js";
 import { stripLanguageDirectiveForTest } from "../support/preview-gate-stubs.js";
 import {
   guidedCallBound, runQuestionLanguageLock, runReviewCatchUp, type ReviewCatchUpDependencies
@@ -122,9 +122,19 @@ describe("the review catch-up takes the run's lock exactly as the runner's own r
   const CAP = 5;
   const SHAPE = resolveDebateShape({ policy: debateShapePolicyStartValues(), plan: "pro", makers: PANEL,
     settings: { depthMode: "fixed", scrutiny: "deep", answerLength: "detailed" } })!;
-  const SHAPED: unknown = JSON.parse(JSON.stringify(computeStructuralCeilingBasis({ ...TERMS, maxDepth: CAP, panelSize: PANEL,
-    depth: 3, backupSequencesProvisioned: 0, shape: SHAPE })));
-  const LEGACY: unknown = JSON.parse(JSON.stringify(fixtureStructuralCeiling(20)));
+  // Every receipt a catch-up can review carries the new grading's engine member and its length numbers (a receipt
+  // without the member is refused before any call: last case), as admission mints them.
+  const GUIDANCE = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: "pro", answerLength: "standard" });
+  const graded = (shape: typeof SHAPE | undefined): unknown => {
+    const basis = JSON.parse(JSON.stringify(computeStructuralCeilingBasis({ ...TERMS, maxDepth: CAP, panelSize: PANEL,
+      depth: 3, backupSequencesProvisioned: 0, length: GUIDANCE, ...(shape === undefined ? {} : { shape }) }))) as
+      Record<string, unknown> & { per_site_attempts: { panel_member: number } };
+    return { ...basis, engine: newGradingReceiptMembers({ makers: PANEL, plan: "pro",
+      panelMemberAttempts: basis.per_site_attempts.panel_member }).engine };
+  };
+  const SHAPED: unknown = graded(SHAPE);
+  /** A receipt with no shape (the length and the engine as every receipt now has them). */
+  const UNSHAPED: unknown = graded(undefined);
   const STOP = Object.freeze({ finishReason: "stop" });
   const FRENCH_REVIEW = JSON.stringify({ outcome: "dispute", reasons: [
     "Le gouvernement doit maintenir la monnaie nationale pour les citoyens et les entreprises du pays.",
@@ -183,21 +193,20 @@ describe("the review catch-up takes the run's lock exactly as the runner's own r
     return captured!;
   }
 
-  it("no receipt, or a receipt with no shape: today's review input, byte for byte, whatever pair it stored", async () => {
-    expect(parseCostEnvelopeBasis(LEGACY).shape).toBeUndefined();   // control: this receipt really has no shape
+  it("no receipt, or a receipt with no shape: no lock, whatever pair it stored", async () => {
+    expect(parseCostEnvelopeBasis(UNSHAPED).shape).toBeUndefined();   // control: this receipt really has no shape
     // The job's call before Task 7c: the stored name only.
     const today = await catchUpReviewInput({ argumentLanguageName: "Romanian" });
     expect(Object.keys(today).sort()).toEqual(["argumentLanguageName", "authorMaker", "bound", "callSiteKey", "contractHash",
       "edges", "providerRef", "questionLine", "runId", "statement", "subjectItemId"]);
-    const variants: readonly CatchUpLanguage[] = [
-      { argumentLanguageName: "Romanian", argumentLanguageTag: "ro", envelopeBasis: LEGACY },
-      { argumentLanguageName: "Romanian", argumentLanguageTag: "ro" }
-    ];
-    for (const variant of variants) {
-      const input = await catchUpReviewInput(variant);
-      expect(JSON.stringify(input)).toBe(JSON.stringify(today));
-      expect("questionLanguage" in input).toBe(false);
-    }
+    const noReceipt = await catchUpReviewInput({ argumentLanguageName: "Romanian", argumentLanguageTag: "ro" });
+    expect(JSON.stringify(noReceipt)).toBe(JSON.stringify(today));
+    // A receipt with no shape: the same review, told only its length (the stored pair locks nothing).
+    const unshaped = await catchUpReviewInput({ argumentLanguageName: "Romanian", argumentLanguageTag: "ro", envelopeBasis: UNSHAPED });
+    expect("questionLanguage" in unshaped).toBe(false);
+    const { length: _length, bound: _bound, ...rest } = unshaped;
+    const { bound: _todayBound, ...todayRest } = today;
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(todayRest));
     // And the reviewer frames it as today: today's directive, today's three fields.
     const packet = (await requestOf(today)).packet;
     expect(systemOf(packet)).toContain(argumentLanguageDirective("Romanian"));
@@ -205,11 +214,12 @@ describe("the review catch-up takes the run's lock exactly as the runner's own r
       .toEqual(["question_line", "statement", "edges_sourced_by_this_node"]);
   });
 
-  it("a shaped receipt whose stored pair cannot be a lock (\"und\", the fallback name) keeps today's review input", async () => {
-    const today = await catchUpReviewInput({ argumentLanguageName: FALLBACK_NAME });
+  it("a shaped receipt whose stored pair cannot be a lock (\"und\", the fallback name) keeps the unlocked review input", async () => {
     for (const tag of ["und", "ro"]) {
+      const unlocked = await catchUpReviewInput({ argumentLanguageName: FALLBACK_NAME, argumentLanguageTag: tag, envelopeBasis: UNSHAPED });
       const input = await catchUpReviewInput({ argumentLanguageName: FALLBACK_NAME, argumentLanguageTag: tag, envelopeBasis: SHAPED });
-      expect(JSON.stringify(input)).toBe(JSON.stringify(today));
+      expect("questionLanguage" in input).toBe(false);
+      expect(JSON.stringify(input)).toBe(JSON.stringify(unlocked));
     }
   });
 
@@ -225,7 +235,7 @@ describe("the review catch-up takes the run's lock exactly as the runner's own r
     expect(systemOf(packet)).not.toContain(argumentLanguageDirective("Romanian"));
     expect(systemOf(packet)).not.toContain("the language of the question");
     expect(readPromptFrame(packet).fields.map((field) => field.name))
-      .toEqual(["question_line", "statement", "edges_sourced_by_this_node", "question_language"]);
+      .toEqual(["question_line", "statement", "edges_sourced_by_this_node", "length", "question_language"]);
     expect(readPromptFrame(packet).fields.at(-1)!.content).toBe('{"code":"ro","name":"Romanian"}');
   });
 
@@ -237,15 +247,13 @@ describe("the review catch-up takes the run's lock exactly as the runner's own r
     expect(issues.length).toBeGreaterThan(0);
     expect(issues.every((issue) => issue.code === TEXT_NOT_IN_QUESTION_LANGUAGE)).toBe(true);
     const today = (await requestOf(await catchUpReviewInput(
-      { argumentLanguageName: "Romanian", argumentLanguageTag: "ro", envelopeBasis: LEGACY }))).classifyContent!(FRENCH_REVIEW, STOP);
+      { argumentLanguageName: "Romanian", argumentLanguageTag: "ro", envelopeBasis: UNSHAPED }))).classifyContent!(FRENCH_REVIEW, STOP);
     expect(today.parseStatus).toBe("PARSED");
   });
 
   // Task 12 review 2-4 (R1c final wave A7, B9): a catch-up review is sized and told like the run's own reviews, from the
   // receipt's `length`, in the run's stored language tag (the one the lock reads), never a null tag.
-  const GUIDANCE = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: "pro", answerLength: "standard" });
-  const LENGTHED: unknown = JSON.parse(JSON.stringify(computeStructuralCeilingBasis({ ...TERMS, maxDepth: CAP, panelSize: PANEL,
-    depth: 3, backupSequencesProvisioned: 0, length: GUIDANCE })));
+  const LENGTHED: unknown = UNSHAPED;
   const JUDGE_BOUND = { maxAttempts: 3, tokenCeiling: 256, deadlineMs: 1_000 };
 
   it("a lengthed receipt: the reviewer's words, the guided bound and guidedWords; a zh run reads the characters form", async () => {
@@ -268,10 +276,32 @@ describe("the review catch-up takes the run's lock exactly as the runner's own r
     expect(frame.fields.at(-1)).toEqual({ name: "length", content: `about ${String(GUIDANCE.steps.reviewer)} words` });
   });
 
-  it("a receipt without length: no length key, today's bound", async () => {
-    const input = await catchUpReviewInput({ argumentLanguageName: "Romanian", argumentLanguageTag: "ro", envelopeBasis: LEGACY });
+  it("no receipt: no length key, the bound as configured", async () => {
+    const input = await catchUpReviewInput({ argumentLanguageName: "Romanian", argumentLanguageTag: "ro" });
     expect("length" in input).toBe(false);
     expect(input.bound).toEqual(JUDGE_BOUND);
+  });
+
+  it("a receipt graded the older way (no engine member) is refused before any reviewer is probed or asked", async () => {
+    const { engine: _engine, ...older } = UNSHAPED as Record<string, unknown>;
+    const touched: string[] = [];
+    const watch = (name: string) => async () => { touched.push(name); throw new Error(`UNEXPECTED_${name}`); };
+    await expect(runReviewCatchUp({
+      runId: "run:1", answerId: "answer:1", fromVersion: 1, workItemId: "work:original", questionLine: QUESTION,
+      argumentLanguageName: "Romanian", argumentLanguageTag: "ro", envelopeBasis: older,
+      invocationId: "catch:1", pinnedPanel: [{ maker: "maker:b", providerRef: "provider:b" }],
+      judgeBound: JUDGE_BOUND, judgeContractHash: "contract:judge",
+      runDeathPolicy: { cooldownMs: 1, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 0 },
+      hold: { countCooldownHolds: async () => 2, record: async () => undefined, wait: async () => undefined },
+      dependencies: {
+        withContentLease: async (_runId, use) => use(), countRunModelAttempts: async () => 0, readPinnedMaximumAttempts: async () => 10,
+        readPinnedReviewers: watch("readPinnedReviewers"), probePinnedPanel: watch("probePinnedPanel"),
+        readUnreviewedNodes: watch("readUnreviewedNodes"), readDisclosedNodeIds: watch("readDisclosedNodeIds"),
+        readLatestReviewerMaker: watch("readLatestReviewerMaker"), recordReviewWithMeasurements: watch("recordReviewWithMeasurements"),
+        prepareVersion: watch("prepareVersion")
+      } as ReviewCatchUpDependencies
+    })).rejects.toMatchObject({ code: "ENGINE_ONE_RETIRED" });
+    expect(touched).toEqual([]);
   });
 });
 

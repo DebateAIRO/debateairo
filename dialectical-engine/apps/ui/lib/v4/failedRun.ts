@@ -2,6 +2,7 @@ import type { RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { runFailureKind } from "../v3/runFailure.js";
 import { ownWords, parseDigQuestion } from "./askText.js";
+import { isOneCompanyAtPickup } from "./oneCompany.js";
 
 /*
  * Owner review 3 Nov 2026 (wait-f11, map-f30, wait-f18): what a debate or a dig that did not finish may say about the
@@ -98,9 +99,23 @@ export function failedQuotaKey(run: RunProjection, isDig: boolean): string | nul
  * again in a while.", so the two lines do not disagree (a drafted line). Absent or false: the line as before.
  */
 export function digFailureMessage(reason: string | null | undefined, catalog: MessageCatalog, keepsFailing = false): string {
+  // A dig stopped just before it started because only one company's AIs could be reached: its own sentence, never the update's.
+  if (isOneCompanyAtPickup(reason)) return t(catalog, "v4.digFailed.reason.oneCompanyAtPickup");
   const kind = runFailureKind(reason);
   if (keepsFailing && kind === "MODELS_UNAVAILABLE") return t(catalog, "v4.digFailed.unavailableKeepsFailing");
   return t(catalog, `v4.digFailed.reason.${kind}`);
+}
+
+/** The pickup stop's own sentence: only one company's AIs could be reached when the debate was about to start (lib/v4/oneCompany.ts). */
+export const ONE_COMPANY_AT_PICKUP_SENTENCE = "v4.failure.oneCompanyAtPickup";
+
+/**
+ * A failed question's own sentence where its cause needs one the shared sentences do not have: a debate stopped at its first pickup
+ * because only one company's AIs could be reached says so, never the update's set-aside sentence ("because of an update on our side"),
+ * from the V4 catalogue (`catalog`). Null for every other cause: the shared sentence stands.
+ */
+export function ownFailureSentence(reason: string | null | undefined, catalog: MessageCatalog): string | null {
+  return isOneCompanyAtPickup(reason) && Object.hasOwn(catalog, ONE_COMPANY_AT_PICKUP_SENTENCE) ? t(catalog, ONE_COMPANY_AT_PICKUP_SENTENCE) : null;
 }
 
 /** Run ids are UUIDs; anything else in `?again=` is ignored (never read, never shown). */
@@ -133,8 +148,10 @@ export function askAgainQuestion(run: Pick<RunProjection, "question_line">, cata
  * continue where it stopped, as its run read says (`continuable`, Task 57f: exactly when POST /v1/runs/{id}/continue would continue it).
  * Never a dig (its question is the site's text for the AIs), nor a run with no words to fill in.
  */
-export function askAgainContinuable(run: Pick<RunProjection, "question_line" | "state" | "continuable">, catalog: MessageCatalog): boolean {
-  return run.state === "FAILED" && run.continuable === true && askAgainQuestion(run, catalog) !== null;
+export function askAgainContinuable(run: Pick<RunProjection, "question_line" | "state" | "continuable" | "terminal_reason">, catalog: MessageCatalog): boolean {
+  // A debate stopped at its first pickup because only one company's AIs could be reached is never continued, whatever the read says: the
+  // person asks it again.
+  return run.state === "FAILED" && run.continuable === true && !isOneCompanyAtPickup(run.terminal_reason) && askAgainQuestion(run, catalog) !== null;
 }
 
 /** Task 57g: the words on the ask page are the stopped question's own once both are trimmed (any other change is a new question). */

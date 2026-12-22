@@ -28,6 +28,7 @@ import { startWiderWidth, V4StartCard, type StartPlanActions } from "@/component
 import { startCombineFrees, V4StartCombineBar } from "@/components/v4/V4StartCombineBar";
 import { V4Steps } from "@/components/v4/V4Steps";
 import { V4UndoNote } from "@/components/v4/V4UndoNote";
+import { V4OneCompanyNotice } from "@/components/v4/V4OneCompanyNotice";
 import { V4MapSeed } from "@/components/v4/V4MapSeed";
 import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
@@ -75,11 +76,12 @@ import {
 } from "@/lib/v4/types";
 import { useAskAgain } from "@/lib/v4/useAskAgain";
 import { handOffContinue, sameStoppedWords } from "@/lib/v4/failedRun";
+import type { OneCompanyAsk } from "@/lib/v4/oneCompany";
 import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
 import { savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
 import { useStartPaths } from "@/lib/v4/useStartPaths";
-import { useV4Ask } from "@/lib/v4/useV4Ask";
+import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
 
 /*
  * V4 initial (spec "/v4 — D1 Ask + D2 How we read your question", row D decisions 5 and 10). D1: the question and,
@@ -363,6 +365,15 @@ type PendingSend = PendingStart & Readonly<{
   share: MoneyLine | null;
 }>;
 
+/**
+ * A Start the server held because only one company's AIs can be reached (nothing started, nothing used): the ask as it was sent, the press
+ * it came from and its hand-over, and the paths the map drew, so "Start with one company" sends that same ask and the map gets the same
+ * paths.
+ */
+type HeldOneCompany = Readonly<{
+  ask: OneCompanyAsk; sending: PendingSend; handOver: V4StartHandOver | undefined; paths: ReturnType<typeof pendingPathsOf>;
+}>;
+
 /** Finding 22 (design C): no depth's room read yet. */
 const NO_DEPTH_ROOMS: Readonly<{ quick: AskRoom | null; thorough: AskRoom | null }> = Object.freeze({ quick: null, thorough: null });
 
@@ -554,6 +565,9 @@ function V4AskForm({
   const [goal, setGoal] = useState<V4Goal>(EMPTY_GOAL);
   const [mode, setMode] = useState<DigMode>("quick");
   const [refusal, setRefusal] = useState<string | null>(null);
+  // The one-company notice, while it shows (the held Start), and whether its "Start with one company" is being sent.
+  const [oneCompany, setOneCompany] = useState<HeldOneCompany | null>(null);
+  const [oneCompanyBusy, setOneCompanyBusy] = useState(false);
   // The press waiting out its Undo window (the map shows meanwhile), as a ref too for its timer
   // and Undo; its note's phase: COUNTING (Undo still there), SENDING, or WRITING (the hand-over waits for a path being written).
   const [pending, setPendingState] = useState<PendingSend | null>(null);
@@ -986,6 +1000,12 @@ function V4AskForm({
   // Task 76 (read-d3): Start sends what the box says (ASK-5: or the rewrite accepted at a Start of exactly this line).
   const sentLine = accepted !== null && accepted.basis === boxWords ? accepted.text : boxWords;
   const quickLine = accepted !== null && accepted.basis === plain ? accepted.text : plain;
+  // The one-company notice holds the exact ask the server held: any change of what that ask was made of (the question in either step's
+  // box, the step, the answers and what the answer is for, the depth, the level, the paths and how wide, the carry-on box) drops it, the
+  // notice with it, so its "Start with one company" only ever sends what is on screen.
+  useEffect(() => {
+    setOneCompany(null);
+  }, [step, question, boxWords, goal, mode, level, plan, start.width, carryOn]);
   const tooLong = byteLength(sentLine) > askQuestionMaxBytes();
   // Design Document v2 (16b), "How we read your question": when the reply on screen says the question back in one sentence
   // (`restatement`), step 2 shows the person's question as its heading and that sentence in the card, where the box was; the
@@ -1206,6 +1226,7 @@ function V4AskForm({
   /** Task 76b: a new press clears what the last one said (its refusal, its declined consent, its plan line, "Cancelled."). */
   function clearPressLines(): void {
     setRefusal(null);
+    setOneCompany(null);
     setRefusalWaits(false);
     setPlanUnknown(false);
     setDeclinedAtStart(null);
@@ -1263,6 +1284,66 @@ function V4AskForm({
   }
 
   /**
+   * What a send's outcome does to the page. STARTED: the map's page (true: the map stays until that page takes over). REFUSED or STOPPED:
+   * the step as it was, with the refusal's line, or the one-company notice. `paths`: what the map shows now, handed to the map page.
+   */
+  function settleOutcome(outcome: V4AskOutcome, sending: PendingSend, handOver: V4StartHandOver | undefined,
+    paths: ReturnType<typeof pendingPathsOf>): boolean {
+    switch (outcome.kind) {
+      case "STARTED": {
+        // Task 76f (spec §3.7): the page removes the saved copy too, in case the server's removal failed; it never holds the
+        // debate up, and a refused or stopped Start deletes nothing.
+        const startedFrom = handOver?.savedQuestionId;
+        if (startedFrom !== undefined) {
+          void (async () => {
+            try {
+              await contractClient.deleteSavedQuestion(startedFrom);
+            } catch {
+              // The server's own removal at Start stands; a copy left behind shows in the list and can be deleted there.
+            }
+          })();
+        }
+        // Task 76i (wait-f14): the question and the paths the map shows now go to the map page in this tab's memory only, so
+        // they stay on screen while it checks the session and reads the debate for the first time.
+        handOffStart({ runId: outcome.runId, questionLine: sending.line, paths, level, at: Date.now(),
+          ...(outcome.expected === undefined ? {} : { expected: outcome.expected }) });
+        // Task 76c (answer Q3): this entry is the started question's from now on (step 2's, or step 1's for its "Just
+        // answer it"), so Back from the map never comes to a half-started ask. Not once the person has left the page.
+        if (alive.current) {
+          window.history.replaceState(withAskHistory(window.history.state, { step: "started", runId: outcome.runId }), "", "/debates");
+        }
+        // Task 75d: no level in the map's address; the map shows the debate at the level it was asked at (its run read).
+        go.push(`/debates/${encodeURIComponent(outcome.runId)}`);
+        return true;
+      }
+      case "REFUSED": {
+        if (outcome.startPathsStale === true) {
+          start.markStale();
+          setRefusalStart("STALE");
+        } else if (outcome.startPathsNarrowed === true) {
+          setRefusalStart("NARROWED");
+        }
+        setRefusal(outcome.message);
+        // read-f17: one question already waits; while the room notice says so (sentence D), this line is not shown.
+        setRefusalWaits(outcome.code === "ALREADY_WAITING");
+        // ASK-5: a rewrite accepted before the refusal sticks for the next Start of the same text.
+        const kept = outcome.acceptedQuestion;
+        if (kept !== undefined && kept.trim().length > 0) setAccepted({ basis: sending.basis, text: kept });
+        break;
+      }
+      case "STOPPED": {
+        // ASK-5: the same for a rewrite accepted before the question check's screen opened.
+        const kept = outcome.acceptedQuestion;
+        if (kept !== undefined && kept.trim().length > 0) setAccepted({ basis: sending.basis, text: kept });
+        // Only one company's AIs can be reached: the notice shows where the refusal would, with its two buttons; nothing else is said.
+        if (outcome.oneCompany !== undefined) setOneCompany({ ask: outcome.oneCompany, sending, handOver, paths });
+        break;
+      }
+    }
+    return false;
+  }
+
+  /**
    * The Undo window is over. The note reads "Starting…" and Undo goes; step 2's hand-over is taken now (it
    * waits for a path still being written: the note says so), then the ask. STARTED: the map's page. REFUSED or STOPPED: the
    * step back, unlocked, every pick kept, with the refusal's line (a stale reading marked, a narrowed one the card's line).
@@ -1296,55 +1377,7 @@ function V4AskForm({
         if (kept !== null) handOver = { questionLine: sending.line, ownWords: [], savedQuestionId: kept };
       }
       const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver);
-      switch (outcome.kind) {
-        case "STARTED": {
-          // Task 76f (spec §3.7): the page removes the saved copy too, in case the server's removal failed; it never holds the
-          // debate up, and a refused or stopped Start deletes nothing.
-          const startedFrom = handOver?.savedQuestionId;
-          if (startedFrom !== undefined) {
-            void (async () => {
-              try {
-                await contractClient.deleteSavedQuestion(startedFrom);
-              } catch {
-                // The server's own removal at Start stands; a copy left behind shows in the list and can be deleted there.
-              }
-            })();
-          }
-          // Task 76i (wait-f14): the question and the paths the map shows now go to the map page in this tab's memory only, so
-          // they stay on screen while it checks the session and reads the debate for the first time.
-          handOffStart({ runId: outcome.runId, questionLine: sending.line, paths: shownPendingPaths.current ?? [], level, at: Date.now(),
-            ...(outcome.expected === undefined ? {} : { expected: outcome.expected }) });
-          // Task 76c (answer Q3): this entry is the started question's from now on (step 2's, or step 1's for its "Just
-          // answer it"), so Back from the map never comes to a half-started ask. Not once the person has left the page.
-          if (alive.current) {
-            window.history.replaceState(withAskHistory(window.history.state, { step: "started", runId: outcome.runId }), "", "/debates");
-          }
-          // Task 75d: no level in the map's address; the map shows the debate at the level it was asked at (its run read).
-          go.push(`/debates/${encodeURIComponent(outcome.runId)}`);
-          return; // the map stays until the map page takes over
-        }
-        case "REFUSED": {
-          if (outcome.startPathsStale === true) {
-            start.markStale();
-            setRefusalStart("STALE");
-          } else if (outcome.startPathsNarrowed === true) {
-            setRefusalStart("NARROWED");
-          }
-          setRefusal(outcome.message);
-          // read-f17: one question already waits; while the room notice says so (sentence D), this line is not shown.
-          setRefusalWaits(outcome.code === "ALREADY_WAITING");
-          // ASK-5: a rewrite accepted before the refusal sticks for the next Start of the same text.
-          const kept = outcome.acceptedQuestion;
-          if (kept !== undefined && kept.trim().length > 0) setAccepted({ basis: sending.basis, text: kept });
-          break;
-        }
-        case "STOPPED": {
-          // ASK-5: the same for a rewrite accepted before the question check's screen opened.
-          const kept = outcome.acceptedQuestion;
-          if (kept !== undefined && kept.trim().length > 0) setAccepted({ basis: sending.basis, text: kept });
-          break;
-        }
-      }
+      if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
     } catch {
       setRefusal(t(catalog, "v4.ask.failed"));
       setRefusalWaits(false);
@@ -1353,6 +1386,52 @@ function V4AskForm({
     focusAfter.current = sending.press;
     setPending(null);
     setPendingPhase("COUNTING");
+  }
+
+  /**
+   * "Start with one company": the Start the server held for the one-company notice goes again at once, as it was sent, with the notice's
+   * sign (its Undo window was already waited out); what comes back is settled as any send's. "Try again later": the notice goes, and the
+   * step stays as it was before Start, with the question and every pick kept; focus goes back to the button that was pressed.
+   */
+  async function startWithOneCompany(): Promise<void> {
+    const held = oneCompany;
+    if (held === null || oneCompanyBusy || startFlight.current || pendingRef.current !== null) return;
+    startFlight.current = true;
+    setOneCompanyBusy(true);
+    try {
+      const outcome = await ask.submit(held.handOver?.questionLine ?? held.sending.line, held.sending.mode, "ask", null, held.sending.purposeLines,
+        undefined, held.handOver, { oneCompany: held.ask });
+      setOneCompany(null);
+      // Not started (refused again, or a screen took over): focus goes back to the button that was pressed, as after any refused Start.
+      if (!settleOutcome(outcome, held.sending, held.handOver, held.paths)) focusPressedSoon(held.sending.press);
+    } catch {
+      setOneCompany(null);
+      setRefusal(t(catalog, "v4.ask.failed"));
+      setRefusalWaits(false);
+      focusPressedSoon(held.sending.press);
+    } finally {
+      startFlight.current = false;
+      setOneCompanyBusy(false);
+    }
+  }
+  /** The button a press came from, on its step (on a phone step 2's "Just answer it" sits in the Options sheet: Options, then Start). */
+  function focusPressed(press: StartPress): void {
+    const within = press === "quick" ? stepOne.current : stepTwo.current;
+    const pressed = press === "quick" ? within?.querySelector<HTMLElement>(".a4AskJust")
+      : press === "just" ? within?.querySelector<HTMLElement>(".a4StartBarJust") ?? within?.querySelector<HTMLElement>(".a4StartBarOptions")
+        ?? within?.querySelector<HTMLElement>(".a4StartBarStart")
+        : within?.querySelector<HTMLElement>(".a4StartBarStart");
+    pressed?.focus();
+  }
+  /** The same, once the notice that held focus is gone and the button is pressable again. */
+  function focusPressedSoon(press: StartPress): void {
+    window.setTimeout(() => { if (alive.current) focusPressed(press); }, 0);
+  }
+  function dropOneCompany(): void {
+    const held = oneCompany;
+    if (held === null || oneCompanyBusy) return;
+    setOneCompany(null);
+    focusPressed(held.sending.press);
   }
 
   // Task 76b, rules 3 and 6: the press is sent at its time, by the page as it is then; leaving the page (unmounting) before it
@@ -2069,6 +2148,17 @@ function V4AskForm({
   const header = <V4Header catalog={catalog} session={session} onBrandClick={onBrandClick} />;
   // read-f17: one line, never both: while the room notice says one question already waits, its refusal adds nothing.
   const refusalAlert = refusal === null || (refusalWaits && waitingShown) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
+  // Only one company's AIs can be reached: the notice, above the buttons of the step whose press the server held.
+  const oneCompanyNotice = oneCompany === null ? null : (
+    // Review of part 3 (SHOULD 1): whenever the reading step ran for this ask (its hand-over carries the reading's check or the chosen paths:
+    // Start or step 2's "Just answer it" after the reading, a list or none, or left early), the reading was counted, so the notice says
+    // nothing about the quota. A first ask with no reading (step 1's "Just answer it", or no start step) keeps the body that names it.
+    <V4OneCompanyNotice kind="ask" busy={oneCompanyBusy}
+      afterReading={oneCompany.handOver?.startCheck !== undefined || oneCompany.handOver?.startPaths !== undefined}
+      onStart={() => void startWithOneCompany()} onLater={dropOneCompany} catalog={catalog} />
+  );
+  const oneCompanyAtStepOne = oneCompany?.sending.press === "quick" ? oneCompanyNotice : null;
+  const oneCompanyAtStepTwo = oneCompany !== null && oneCompany.sending.press !== "quick" ? oneCompanyNotice : null;
   /**
    * Task 76e: the banner's Reload. Nothing else is sent from the banner. Task 76f (spec §6, risk 12): the latest change goes to the
    * account first, then the page reloads whatever it answered (the reload reopens the last copy that landed, or, with none kept
@@ -2142,6 +2232,7 @@ function V4AskForm({
       {declinedAtStartLine}
       {planUnknownLine}
       {stepTwoRefusal}
+      {oneCompanyAtStepTwo}
       {savedStopLine}
       {undoneNote}
     </>
@@ -2380,7 +2471,7 @@ function V4AskForm({
                 under={signedOut
                   ? <p id={`${ids}-signin`} className="sm mut a4AskSignInFirst">{t(catalog, "v4.ask.signInFirst")}</p>
                   : <>{planUnknownLine}<p className="sm mut a4AskQuotaNote a4AskUnderNext">{t(catalog, "v4.ask.readingUsesQuota")}</p></>}
-                above={<div className="ak-lines">{stepOneRoomLines}{refusalAlert}{undoneNote}</div>}
+                above={<div className="ak-lines">{stepOneRoomLines}{refusalAlert}{oneCompanyAtStepOne}{undoneNote}</div>}
               />
             </div>
 

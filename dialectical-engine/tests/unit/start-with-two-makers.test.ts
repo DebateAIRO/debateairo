@@ -30,6 +30,7 @@ import { createProviderDiscoveryResolver, type ProviderDiscoveryProbeStore } fro
 import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { runSettingsClassOfAsk } from "../../apps/api/src/ask-room.js";
 import { testReleaseKey } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
@@ -154,6 +155,7 @@ function askSettings(resolveDiscoveredPanel: RunCreationSettings["resolveDiscove
     resolveDiscoveredPanel,
     resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned }),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
     ...(options.rotation === false ? {} : { roleRotation: { readCounts: async () => ({}) } })
   } as RunCreationSettings;

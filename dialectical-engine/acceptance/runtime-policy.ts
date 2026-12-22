@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Pool } from "pg";
 import type { RiskTier } from "@debateai/kernel";
-import { computeStructuralCeilingBasis } from "@debateai/register";
+import { computeStructuralCeilingBasis, type EngineSettings, type LengthGuidance } from "@debateai/register";
 import {
   readAdaptiveStoppingControls,
   readClaimTypeCompositionMap,
@@ -185,9 +185,14 @@ export function computeAcceptanceStructuralCeiling(
   panelSize: number,
   depth: number,
   // A14/A20 (pre-flight ruling F17): 1 only for a run whose pinned assignment has a runner-up.
-  backupSequencesProvisioned: 0 | 1 = 0
+  backupSequencesProvisioned: 0 | 1 = 0,
+  // The receipt members admission resolved for this ask, as the API's own resolver adds them: the length numbers, and the
+  // engine's settings every receipt carries now (a run without the engine member is set aside at its claim).
+  members: Readonly<{ length?: LengthGuidance | null; engine?: EngineSettings }> = {}
 ): ReturnType<typeof computeStructuralCeilingBasis> {
   return computeStructuralCeilingBasis({
+    ...(members.length == null ? {} : { length: members.length }),
+    ...(members.engine === undefined ? {} : { engine: members.engine }),
     panelSize,
     depth,
     backupSequencesProvisioned,

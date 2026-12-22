@@ -94,16 +94,20 @@ export function storyBackupSignalOf(error: unknown): StoryBackupSignal | null {
  * The backup storyteller: the first candidate, in the given order, whose maker is neither the first storyteller's maker nor
  * the checker's maker. A role's maker is read from `makers` (every claim-eligible member, before the sit-out filter),
  * then from the candidates; a ref found in neither excludes only that ref. None: null.
+ * `sameCompany`: a debate run on the AIs of one company, where every candidate is that company's: the first candidate that is
+ * neither the first storyteller nor the checker (no company is excluded).
  */
 export function pickBackupStoryteller(input: Readonly<{
   candidates: readonly StoryBackupCandidate[];
   firstRef: string;
   checkerRef: string;
   makers?: readonly StoryBackupMaker[] | undefined;
+  sameCompany?: boolean | undefined;
 }>): StoryRoleMaker | null {
   const known: readonly StoryBackupMaker[] = [...(input.makers ?? []), ...input.candidates];
   const makerOf = (ref: string): string | null => known.find((member) => member.providerRef === ref)?.maker ?? null;
-  const excludedMakers = new Set([makerOf(input.firstRef), makerOf(input.checkerRef)].filter((maker): maker is string => maker !== null));
+  const excludedMakers = new Set(input.sameCompany === true ? []
+    : [makerOf(input.firstRef), makerOf(input.checkerRef)].filter((maker): maker is string => maker !== null));
   const chosen = input.candidates.find((candidate) => candidate.providerRef !== input.firstRef
     && candidate.providerRef !== input.checkerRef
     && !excludedMakers.has(candidate.maker));
@@ -174,10 +178,16 @@ export function pickBackupChecker(input: Readonly<{
   return pickBackupStoryteller({ candidates, firstRef: input.writerRef, checkerRef: input.checkerRef, makers: input.makers });
 }
 
-/** The lists a wrapper hands over for its backup checker: the run's members in their order, and every member's company. */
+/**
+ * The lists a wrapper hands over for its backup checker: the run's members in their order, and every member's company.
+ * `sameCompany`: the run's members are all one company's (a one-company debate): handed over as backup WRITERS, any of them but the
+ * writer and the checker may write (`pickBackupStoryteller`'s rule). Never handed over as backup checkers: no company checks its own
+ * AI's work twice over.
+ */
 export type StoryCheckerBackups = Readonly<{
   candidates: readonly StoryBackupCandidate[];
   makers?: readonly StoryBackupMaker[] | undefined;
+  sameCompany?: true;
 }>;
 
 /**
@@ -254,6 +264,8 @@ export async function runWithBackupWriters<B>(input: Readonly<{
    * copies under one subject (a path debate's main answer). Absent: the four signals, as every story.
    */
   spentEarlier?: boolean;
+  /** A one-company debate: no company is excluded, only every writer that failed and the checker (`pickBackupStoryteller`). */
+  sameCompany?: boolean;
 }>): Promise<Readonly<{ outcome: StoryLoopOutcome<B>; rounds: readonly StoryRoundRecord[]; backup: StoryBackupRecord | null }>> {
   const writeFailed = (outcome: StoryLoopOutcome<B>, write: StoryFirstWrite) => outcome.outcome === "FAILED" && outcome.rounds.length === 0 && write.failed;
   if (!writeFailed(input.first, input.firstWrite)) return Object.freeze({ outcome: input.first, rounds: input.first.rounds, backup: null });
@@ -270,9 +282,10 @@ export async function runWithBackupWriters<B>(input: Readonly<{
   let write = input.firstWrite;
   let signal: StoryBackupSignal | "SPENT_EARLIER" | null = firstSignal;
   while (signal !== null && writeFailed(outcome, write)) {
-    const failedMakers = new Set(failedRefs.map(makerOf).filter((maker): maker is string => maker !== null));
+    const failedMakers = new Set(input.sameCompany === true ? [] : failedRefs.map(makerOf).filter((maker): maker is string => maker !== null));
     const chosen = pickBackupStoryteller({ candidates: input.candidates.filter((candidate) => !failedRefs.includes(candidate.providerRef)
-      && !failedMakers.has(candidate.maker)), firstRef: input.writerRef, checkerRef: input.checkerRef, makers: input.makers });
+      && !failedMakers.has(candidate.maker)), firstRef: input.writerRef, checkerRef: input.checkerRef, makers: input.makers,
+    ...(input.sameCompany === true ? { sameCompany: true } : {}) });
     const tried = failedRefs.length > 1 ? { failedModels: failedRefs.slice(1) } : {};
     if (chosen === null) {
       input.log(STORY_BACKUP_UNAVAILABLE, { signal, reason: "NO_CANDIDATE", step: input.step, ...tried });

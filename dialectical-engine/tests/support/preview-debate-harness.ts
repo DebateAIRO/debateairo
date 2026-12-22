@@ -13,7 +13,7 @@
 // `/remaining` at boot (applyPreviewGateCapacities). Only the 60-second waits and the cooldown holds are injected.
 import { randomUUID } from "node:crypto";
 import { createInitialBatteryRows, WorkItemRepository } from "@debateai/battery";
-import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER } from "@debateai/budget";
+import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, ONE_COMPANY_RECEIPT_MEMBER } from "@debateai/budget";
 import {
   PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, insertRunRoleRotation,
   type DiscoveredPanelMember, type PathProgressStore, type Pool
@@ -113,6 +113,7 @@ import {
   type StubUsage
 } from "./preview-gate-stubs.js";
 import { clearPendingRunId, fixedRunIdTaken, nextRandomUUIDIs } from "./fixed-run-id.js";
+import { NEW_GRADING_RUNNER, newGradingReceipt } from "./newGradingSettings.js";
 import { runnerPoolOrSuperuser, shareContentCipher } from "./rls-logins.js";
 import type { TestDatabase } from "./testDatabase.js";
 
@@ -123,6 +124,18 @@ export const QWEN = "Qwen/Qwen3.8-Flash";
 export const HAIKU = "claude-haiku-5-5";
 /** Owner ruling 5 / R4: the one wait before the one resend of a gate-proven unbilled refusal. */
 export const UNBILLED_RESEND_MS = 60_000;
+
+/**
+ * The one-company receipt the door will write, from one minted for two (`oneCompany`; otherwise the receipt as minted): no grader, no
+ * close-call extra and no panel leg (no company grades its own AI's work), the panel's own size, and the `one_company` member.
+ */
+export function oneCompanyReceipt(oneCompany: boolean, panelSize: number, minted: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  if (!oneCompany) return minted;
+  const shape = minted.shape as Readonly<Record<string, unknown>>;
+  const sites = minted.call_sites as Readonly<Record<string, unknown>>;
+  return { ...minted, panel_size: panelSize, shape: { ...shape, graders: 0, close_call_extra_graders: 0 }, call_sites: { ...sites, panel: 0 },
+    [ONE_COMPANY_RECEIPT_MEMBER]: true };
+}
 /** The frozen panel the ask admitted with GLM busy (spec §3): the four makers that answered, in register order. */
 export const PANEL_REFS = Object.freeze([
   "preview:deepseek-v4-1-flash-1017", "preview:mimo-v2-6-pro", "preview:qwen-3-8-flash", "preview:claude-haiku-5-5"
@@ -268,10 +281,13 @@ export function previewDebateHarness(input: Readonly<{
     override?: (request: GateRequest, chat: string) => GateOverride | null,
     delayMs?: (request: GateRequest) => number,
     /** Side-by-side spec §13 (Task S19): the tokens each answered request reports (default 100 in, 50 out). */
-    usage?: (request: GateRequest, chat: string) => StubUsage | null
+    usage?: (request: GateRequest, chat: string) => StubUsage | null,
+    /** What each gate says it serves (the stubs' default: the five reviewed models by their gate). */
+    enabledModels?: Parameters<typeof startPreviewGateStubs>[0]["enabledModels"]
   ) {
     const stubs = await startPreviewGateStubs({
       storyDefaultShape: PACK.defaultShape, probeScripts,
+      ...(enabledModels === undefined ? {} : { enabledModels }),
       ...(debate === undefined ? { refuseModels: [GLM] } : { debate }),
       ...(override === undefined ? {} : { override }),
       ...(delayMs === undefined ? {} : { delayMs }),
@@ -294,6 +310,8 @@ export function previewDebateHarness(input: Readonly<{
     for (const target of TARGETS) families.set(target.maker, [...(families.get(target.maker) ?? []), target.providerRef]);
     return {
       workerId: "runner:preview-busy-model", claimMarginMs: 60_000,
+      // The new grading's seal (a debate's own option may hand another below).
+      engine: NEW_GRADING_RUNNER,
       // assertClaimCoversCall: two holds of (cooldown + the preview's 600 s deadline), one more deadline, the margin.
       claimMs: 2 * (DEVELOPMENT_RUN_DEATH_POLICY.cooldown_ms + PREVIEW_GLM_DEADLINE_MS) + PREVIEW_GLM_DEADLINE_MS + 60_000,
       judgeBound: POLICY.bounds.JUDGE,
@@ -385,8 +403,9 @@ export function previewDebateHarness(input: Readonly<{
        */
       structureRepair?: boolean;
       /**
-       * R2a final wave W2: the runner's engine settings (the seal its engine-2 calls carry), passed as main.ts passes
-       * `readEngineRunnerSettings`' answer. Absent: no engine settings, so an engine-2 receipt is refused (R1d B3).
+       * The runner's engine settings (the seal its engine-2 calls carry), passed as main.ts passes
+       * `readEngineRunnerSettings`' answer. Absent: this code's own engine seal, as a runner booted on settings with the
+       * engine row (a runner's settings always have it: its loader refuses a version without the row).
        */
       engine?: EngineRunnerSettings;
       /** R2 (B12): every composition budget's bound at one byte, so no digest can exist and the answer ends at its floor. */
@@ -605,7 +624,7 @@ export function previewDebateHarness(input: Readonly<{
       ...(options.resilience === undefined ? {} : { runResilience: options.resilience }),
       callScheduler,
       ...(options.debateShape === undefined ? {} : { debateShape: options.debateShape }),
-      ...(options.engine === undefined ? {} : { engine: options.engine }),
+      engine: options.engine ?? NEW_GRADING_RUNNER,
       // Grouped panel scoring: the debate's settings version's choice, as the loader reads it (absent: PER_ARGUMENT).
       ...(options.panelScoring === undefined ? {} : { panelScoring: options.panelScoring }),
       ...(options.noDigest === true ? { servePolicy: { ...fixture.servePolicy!, compositionBudgets: {
@@ -651,6 +670,23 @@ export function previewDebateHarness(input: Readonly<{
   });
 
   /**
+   * The grading a run is admitted with: the new grading, which always carries the length numbers it reads its word targets
+   * from, at the plan the shape was sized for (Free without a shape), as the API resolves them for the ask's plan.
+   */
+  function gradingOf(admission: Readonly<{
+    panelRefs: readonly string[]; shape?: DebateShapeCeilingInput; shapeV2?: DebateShapeV2Input; settings?: DebateShapeSettings;
+    length?: LengthGuidance;
+    engine?: EngineSettings;
+  }>): Readonly<{ length: LengthGuidance; engine: EngineSettings }> {
+    const start = newGradingReceipt({
+      makers: new Set(admission.panelRefs.map((ref) => configured(ref).maker)).size,
+      mapOpening: admission.shape !== undefined, plan: admission.shape?.plan ?? admission.shapeV2?.plan ?? "free",
+      answerLength: admission.settings?.answerLength ?? "standard"
+    });
+    return { length: admission.length ?? start.length, engine: admission.engine ?? start.engine };
+  }
+
+  /**
    * A run on `panelRefs` (default: the four-member panel) at `depth` (default 2), with the rotation pin admission
    * writes (counts empty: the first rotated debate), or with `pin` written by hand (the incident's, INCIDENT_PIN).
    * `question` (default: a fresh label) is the run's question line.
@@ -664,9 +700,15 @@ export function previewDebateHarness(input: Readonly<{
     shape?: DebateShapeCeilingInput; settings?: DebateShapeSettings; language?: Readonly<{ tag: string; name: string }>;
     /** V4 start step, Task 53: a path debate's sizes (shape receipt v2, `envelope_basis.shapeV2`), in place of `shape`. */
     shapeV2?: DebateShapeV2Input;
-    /** LG-C Task 17: the length row's numbers frozen on the receipt (`envelope_basis.length`); absent, today's receipt. */
+    /**
+     * The length row's numbers frozen on the receipt (`envelope_basis.length`). Absent: the start values at the shape's
+     * plan (Free without a shape) and the run's answer length (`standard` without settings), which the new grading needs.
+     */
     length?: LengthGuidance;
-    /** R1d final wave B3: engine 2 frozen on the receipt (`envelope_basis.engine`, needs `length`); absent, engine 1. */
+    /**
+     * The grading frozen on the receipt (`envelope_basis.engine`). Absent: the new grading at the start values, sized for
+     * the panel's distinct makers, with the answer check only when the shape's map opens the debate, as the API admits it.
+     */
     engine?: EngineSettings;
     /**
      * R2a final wave W2: an encrypted run's owner (the pool's content cipher must already name it, as
@@ -685,9 +727,18 @@ export function previewDebateHarness(input: Readonly<{
     registerVersion?: number;
     /** The receipt member of a run admitted with no structure repair (`NO_STRUCTURE_REPAIR_RECEIPT_MEMBER`); absent, today's receipt. */
     noStructureRepair?: true;
+    /**
+     * A path debate admitted on the AIs of one company (its panel's): the receipt the door will write, minted here by hand (no door
+     * writes it yet): no grader, no close-call extra, no panel leg, the panel's own size, and the `one_company` member. No rotation pin
+     * is written (the database forbids a same-company pin; `rotated` is then never read).
+     */
+    oneCompany?: true;
+    /** No rotation pin written (a debate admission did not rotate: its answer roles are the register's own refs). */
+    noRotation?: true;
   }> = { panelRefs: PANEL_REFS }): Promise<{ runId: string; workItemId: string; askerId: string; rotated: RotatedRoles; question: string }> {
     const asOf = "2026-10-11T19:30:00.000Z";
     const depth = admission.depth ?? 2;
+    const { length, engine } = gradingOf(admission);
     // A plain label, not a "should" question: the fixture composition map rates only the `unknown` claim type.
     // Reply language (#154): the scripted replies are English, checked against the question's language. A UUID's hex
     // letters made about 1 label in 6 read as Portuguese (lone "e", "a"), so the replies were refused at random; the
@@ -696,8 +747,9 @@ export function previewDebateHarness(input: Readonly<{
     const question = admission.question ?? `preview-busy-model-${label}-${randomUUID().replace(/[a-f]/gu, (hex) => String(hex.charCodeAt(0) - 87))}`;
     const askerId = `asker:${question}:${randomUUID()}`;
     const panel = admission.panelRefs.map((ref) => panelMember(ref, asOf));
-    const rotated = admission.pin ?? pickRotatedRoles({ panel, counts: {}, seed: roleRotationSeed({ as_of: asOf, question_line: question }) });
-    if (rotated === null) throw new Error("test: four makers always rotate");
+    const rotated = admission.oneCompany === true || admission.noRotation === true ? null
+      : admission.pin ?? pickRotatedRoles({ panel, counts: {}, seed: roleRotationSeed({ as_of: asOf, question_line: question }) });
+    if (rotated === null && admission.oneCompany !== true && admission.noRotation !== true) throw new Error("test: four makers always rotate");
     if (admission.runId !== undefined) nextRandomUUIDIs(admission.runId);
     // R3 final wave P17 (Task 17 Minor 2): a start that throws never leaves the fixed id pending for a later randomUUID().
     let runId: string;
@@ -711,12 +763,13 @@ export function previewDebateHarness(input: Readonly<{
         callerScope: "ASKER", asOf: new Date(asOf), askerRiskTier: "casual", effectiveRiskTier: "casual", tierSource: "ASKER",
         tierProvenanceRef: `asker-declaration:${askerId}`, compositionBudgetTier: "high",
         depthParams: { depth, ...(admission.settings ?? {}) }, discoveredPanel: panel, strangerSampleRate: 1,
-        envelopeBasis: { ...computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: panel.length, depth,
+        envelopeBasis: oneCompanyReceipt(admission.oneCompany === true, panel.length, { ...computeStructuralCeilingBasis({ ...CEILING_TERMS,
+          // One company: minted as two (the register mints no one-company shape yet), then cut to what the door writes.
+          panelSize: admission.oneCompany === true ? Math.max(2, panel.length) : panel.length, depth,
           ...(admission.shape === undefined ? {} : { shape: admission.shape }),
           ...(admission.shapeV2 === undefined ? {} : { shapeV2: admission.shapeV2 }),
-          ...(admission.length === undefined ? {} : { length: admission.length }),
-          ...(admission.engine === undefined ? {} : { engine: admission.engine }) }),
-          ...(admission.noStructureRepair === undefined ? {} : { [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true }) },
+          length, engine }),
+          ...(admission.noStructureRepair === undefined ? {} : { [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true }) }),
         ...(admission.shape === undefined && admission.shapeV2 === undefined ? {} : {
           argumentLanguageTag: (admission.language ?? { tag: "en" }).tag,
           argumentLanguageName: (admission.language ?? { name: "English" }).name
@@ -728,11 +781,12 @@ export function previewDebateHarness(input: Readonly<{
       if (admission.runId !== undefined) clearPendingRunId();
     }
     if (admission.runId !== undefined) fixedRunIdTaken(admission.runId, runId);
-    await insertRunRoleRotation(pool(), { runId, ...rotationPinFields(rotated) });
+    if (rotated !== null) await insertRunRoleRotation(pool(), { runId, ...rotationPinFields(rotated) });
     const workItemId = await new WorkItemRepository(pool()).enqueue({
       runId, batteryRowId: "Q1", nodeSet: [], commandKey: `preview-busy-model-run:${runId}`
     });
-    return { runId, workItemId, askerId, rotated, question };
+    // A run with no rotation pin (one company, or `noRotation`): its `rotated` is never read.
+    return { runId, workItemId, askerId, rotated: rotated as RotatedRoles, question };
   }
 
   async function modelCalls(runId: string) {

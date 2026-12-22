@@ -6,8 +6,9 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
+import { COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT } from "@debateai/judgement";
 import type { DebateRole } from "@debateai/kernel";
-import { appendFramedRejection, type PromptPacket } from "@debateai/providers";
+import { appendFramedRejection, buildFramedPrompt, type PromptPacket } from "@debateai/providers";
 import { MomentFileSchema, canonicalPromptFingerprint, momentIdFor, type MomentBuilder } from "@debateai/scorecard";
 import { buildSynthesisDigest, type SynthesisDigest } from "@debateai/serve";
 import {
@@ -160,6 +161,36 @@ describe("A18 · exportMoment", () => {
     await expect(exportRunMoments(memorySource([
       { key: "PANEL:root:provider:a", modelRole: "JUDGE", packet: await packetOf(ASSESS), outcomes: ["OK"], storedFingerprint: "f".repeat(64) }
     ]), { runId: RUN, exportedAt: EXPORTED_AT, engineCommit: null })).rejects.toMatchObject({ code: "MOMENT_FINGERPRINT_INCONSISTENT" });
+  });
+
+  it.each([COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT])(
+    "passes over the new grading's comparing judges ($contractId) by name in a whole run, and refuses one asked for alone",
+    async (contract) => {
+      const judge = buildFramedPrompt({ contract, material: [{ name: "question", content: QUESTION }] }).packet;
+      const lengthedPanel = await packetOf({ family: "JUDGE_ASSESS", inputs: { questionLine: QUESTION, statement: "Build it.", lengthWords: 66 } });
+      const source = memorySource([
+        { key: "PANEL:root:provider:a", modelRole: "JUDGE", packet: lengthedPanel, outcomes: ["OK"] },
+        { key: "VERDICT:judge:1:seat:main", modelRole: "JUDGE", packet: judge, outcomes: ["OK"] }
+      ]);
+      const exported = await exportRunMoments(source, { runId: RUN, exportedAt: EXPORTED_AT, engineCommit: null });
+      expect(exported.moments.map((moment) => [moment.source.callSiteKey, moment.builder.inputs])).toEqual([
+        ["PANEL:root:provider:a", { questionLine: QUESTION, statement: "Build it.", lengthWords: 66 }]
+      ]);
+      expect(exported.skipped).toEqual([{ callSiteKey: "VERDICT:judge:1:seat:main", code: "MOMENT_FAMILY_UNSUPPORTED" }]);
+      await expect(exportOne(source, "VERDICT:judge:1:seat:main")).rejects.toMatchObject({ code: "MOMENT_FAMILY_UNSUPPORTED" });
+    }
+  );
+
+  it("fails a whole run, loudly, on a contract no builder knows: only the named calls are passed over", async () => {
+    // A review under a contract the tools do not read (the web-sources review), beside a good call.
+    const unknown = buildFramedPrompt({ contract: { contractId: "judge.review.length.sources.v1", instruction: "x", answerForm: "y" },
+      material: [{ name: "question_line", content: QUESTION }] }).packet;
+    const source = memorySource([
+      { key: "PANEL:root:provider:a", modelRole: "JUDGE", packet: await packetOf(ASSESS), outcomes: ["OK"] },
+      { key: "JUDGE:review:0f4d7c1e-2b8a-4c3d-9e5f-a1b2c3d4e5f6", modelRole: "REVIEWER", packet: unknown, outcomes: ["OK"] }
+    ]);
+    await expect(exportRunMoments(source, { runId: RUN, exportedAt: EXPORTED_AT, engineCommit: null }))
+      .rejects.toMatchObject({ code: "MOMENT_CONTRACT_MISMATCH" });
   });
 });
 
@@ -552,6 +583,7 @@ describe("A18 · moment:export writes only where the path was judged (carries 4 
     const written = await momentFilesIn(outside);
     expect(written).toHaveLength(1);
     expect((await stat(join(outside, written[0]!))).mode & 0o777).toBe(0o600);
+    // Nothing was skipped: the last line is the one it always was, with no SKIPPED count.
     expect(lines.at(-1)).toBe(`MOMENTS WRITTEN 1 ${absolutePathOf(raw)}`);
   });
 
@@ -589,7 +621,8 @@ describe("A18 · moment:export writes only where the path was judged (carries 4 
       `MOMENT JUDGE ${momentId} PANEL:root:provider:a:seat:main`,
       `MOMENT JUDGE ${momentId} PANEL:root:provider:a:seat:runnerUp`,
       "MOMENT SKIPPED custom:site MOMENT_ROLE_UNRESOLVED",
-      `MOMENTS WRITTEN 2 ${outDir}`
+      // A run with a skip says so in its last line too.
+      `MOMENTS WRITTEN 2 SKIPPED 1 ${outDir}`
     ]);
     for (const line of lines) {
       expect(line).not.toContain(QUESTION);
@@ -602,6 +635,23 @@ describe("A18 · moment:export writes only where the path was judged (carries 4 
     });
     expect((await stat(single)).mode & 0o777).toBe(0o600);
     expect((await stat(join(engine, ".local", "single"))).mode & 0o777).toBe(0o700);
+  });
+
+  it("writes nothing for any key, not even the folder, when one key of a run has a contract no builder knows (--all)", async () => {
+    const { engine } = await workTree();
+    const outDir = join(engine, ".local", "moments");
+    const unknown = buildFramedPrompt({ contract: { contractId: "judge.review.length.sources.v1", instruction: "x", answerForm: "y" },
+      material: [{ name: "question_line", content: QUESTION }] }).packet;
+    const lines: string[] = [];
+    await expect(main(["--run", RUN, "--all", "--out-dir", outDir], ENVIRONMENT, (line) => { lines.push(line); }, {
+      source: memorySource([
+        { key: "PANEL:root:provider:a:seat:main", modelRole: "JUDGE", packet: await packetOf(ASSESS), outcomes: ["OK"] },
+        { key: "JUDGE:review:0f4d7c1e-2b8a-4c3d-9e5f-a1b2c3d4e5f6", modelRole: "REVIEWER", packet: unknown, outcomes: ["OK"] }
+      ]),
+      repositoryRoot: engine
+    })).rejects.toMatchObject({ code: "MOMENT_CONTRACT_MISMATCH" });
+    expect(existsSync(join(engine, ".local"))).toBe(false);
+    expect(lines).toEqual([]);
   });
 
   it("writes nothing for any key, not even the folder, when one key of a run fails self-check 2 (--all)", async () => {

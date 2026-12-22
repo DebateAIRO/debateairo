@@ -33,9 +33,13 @@ import {
 } from "@debateai/crypto";
 import { TypedDomainError, type RiskTier } from "@debateai/kernel";
 import {
+  engineSettingsOf,
+  engineVersionPolicyStartValues,
+  lengthGuidancePolicyStartValues,
   readBundledModelScorecard,
   readEngineVersion,
   resolveEffectiveRiskTier,
+  resolveLengthGuidance,
   type ModelScorecardReadResult
 } from "@debateai/register";
 import {
@@ -44,6 +48,7 @@ import {
   WalkingSkeletonRunner,
   type RunnerExecutionResult
 } from "@debateai/runner";
+import { engineContractHash } from "../apps/runner/src/engine-contracts.js";
 import { announceAbsentMakers, type AbsentMaker } from "./absent-makers.js";
 import { startClaudeRelay, type ClaudeRelayHandle } from "./claude-relay.js";
 import {
@@ -122,6 +127,9 @@ function acceptanceFailureReason(error: unknown): string {
 
 /** The acceptance runner's worker id: the runner claims under it, and its failure recorder writes under that claim. */
 export const ACCEPTANCE_WORKER_ID = "acceptance:walking-skeleton";
+
+/** The engine row the acceptance asks are admitted on: the code's own start values, as the local seeder seals them. */
+const ACCEPTANCE_ENGINE_ROW = engineVersionPolicyStartValues();
 
 /**
  * Side-by-side spec §3 (plan B D2): the acceptance runner's failures are recorded while it still holds its own live
@@ -536,8 +544,12 @@ export async function createAcceptanceRuntime(input: {
     policy.bounds.COMPOSER.deadlineMs,
     policy.bounds.CONFORMANCE.deadlineMs
   );
-  const maximumRunAttempts = computeAcceptanceStructuralCeiling(policy, policy.providers.length, 5, 1)
-    .max_model_attempts;
+  // The engine's added calls are part of every run's attempts: priced for every configured maker, the most there can be.
+  // The engine member rides only beside the length member (its numbers do not change the attempts).
+  const maximumRunAttempts = computeAcceptanceStructuralCeiling(policy, policy.providers.length, 5, 1, {
+    length: resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: "free", answerLength: "standard" }),
+    engine: engineSettingsOf(ACCEPTANCE_ENGINE_ROW, { makers: policy.providers.length, mapOpening: false })
+  }).max_model_attempts;
   // The ask's discovery reads and records probes inside the request, on the API's runtime pool (main.ts:536).
   const probes = new ProviderProbeRepository(apiPool);
   const runner = new WalkingSkeletonRunner(runnerPool, provider, {
@@ -572,6 +584,8 @@ export async function createAcceptanceRuntime(input: {
     },
     providerRef: primaryProviderPolicy.providerRef,
     maker: primaryProviderPolicy.maker,
+    // The new grading's seal: this code's own engine contracts, as the runner's boot reads them from a version's rows.
+    engine: Object.freeze({ engineContractHash: engineContractHash() }),
     judgeContractHash: policy.hashes.judge,
     composerContractHash: policy.hashes.composer,
     conformanceContractHash: policy.hashes.conformance,
@@ -752,6 +766,10 @@ function acceptanceAskApplication(input: Readonly<{
     registerVersion: ACCEPTANCE_REGISTER_VERSION,
     // Side-by-side spec §1: every run is stamped, with the one acceptance key its runner above claims under (B16).
     releaseKey: ACCEPTANCE_RELEASE_KEY,
+    // The new grading: the engine row in force and the length row it needs beside it, at the code's own start values (what
+    // the local seeder seals). Without them every ask is refused (ENGINE_ROW_REQUIRED).
+    engineVersionPolicy: ACCEPTANCE_ENGINE_ROW,
+    lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
     batteryVersion: input.environment.BATTERY_VERSION,
     settlementWatchHandle: input.environment.SETTLEMENT_WATCH_HANDLE,
     // A20: the same picker as the local API. The acceptance relays declare no
@@ -826,8 +844,10 @@ function acceptanceAskApplication(input: Readonly<{
       });
       return toDiscoveredPanel(resolved.panel);
     },
+    // Every receipt carries the length numbers and the engine admission resolved for this ask (the API's own resolver's rule).
     resolveEnvelopeBasis: async (basis) =>
-      computeAcceptanceStructuralCeiling(policy, basis.panelSize, Number(basis.depthParams.depth), basis.backupSequencesProvisioned),
+      computeAcceptanceStructuralCeiling(policy, basis.panelSize, Number(basis.depthParams.depth), basis.backupSequencesProvisioned,
+        { length: basis.length, engine: basis.engine }),
     resolveRisk: (askerRiskTier, askerProvenanceRef) => resolveAcceptanceRisk(
       askerRiskTier,
       askerProvenanceRef,

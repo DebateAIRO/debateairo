@@ -10,7 +10,7 @@ import {
   costEnvelopeBand,
   costEnvelopeCeilings,
   debateShapeInForce,
-  engineInForce,
+  engineRowInForce,
   lengthGuidedFirstCallCeiling,
   readAnswerRoleRotationPolicy,
   readCallTokenCeilings,
@@ -268,7 +268,8 @@ export type AdmissionVersionSettings = Readonly<{
   /** The rows in force for the ask side (null: absent, or switched off). */
   debateShapePolicy: DebateShapePolicy | null;
   lengthGuidancePolicy: LengthGuidancePolicy | null;
-  engineVersionPolicy: EngineVersionPolicy | null;
+  /** The engine row in force: always there, since the loader refuses a version without it (ENGINE_ROW_REQUIRED). */
+  engineVersionPolicy: EngineVersionPolicy;
   questionLanguage: QuestionLanguagePort | undefined;
   modelPicker: AskModelPickerSettings;
   /** Role rotation (spec 2026-10-11): the counts admission reads, only with the row ON. */
@@ -436,11 +437,13 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
   const debateShapeInForcePolicy = debateShapeInForce(debateShapePolicy);
   // Length guidance (spec 2026-10-15 §3.1): the optional row; absent = today's asks byte for byte, malformed = refused.
   const lengthGuidancePolicy = await run("length-guidance-policy", () => readers.readLengthGuidancePolicy(pool, version));
-  // Engine redesign (R1d): the optional engine row; absent or `enabled: false` = engine 1; malformed = refused; in force
-  // without the length row = refused (ENGINE_REQUIRES_LENGTH_POLICY).
-  const engineVersionPolicy = await run("engine-version-policy", () => readers.readEngineVersionPolicy(pool, version));
-  const engineInForcePolicy = engineInForce(engineVersionPolicy);
-  await run("engine-requires-length-policy", () => assertEngineHasLengthPolicy(engineInForcePolicy, lengthGuidancePolicy));
+  // Engine redesign (R1d): the engine row; malformed = refused; absent or `enabled: false` = refused too
+  // (ENGINE_ROW_REQUIRED): the older grading is retired, so no debate is admitted on such a version. As the site version
+  // that refuses the API's start; as another version it is UNSUPPORTED. In force without the length row = refused
+  // (ENGINE_REQUIRES_LENGTH_POLICY).
+  const engineVersionRow = await run("engine-version-policy", () => readers.readEngineVersionPolicy(pool, version));
+  const engineVersionPolicy = await run("engine-row-required", () => engineRowInForce(engineVersionRow));
+  await run("engine-requires-length-policy", () => assertEngineHasLengthPolicy(lengthGuidancePolicy));
   // Question language (spec 2026-10-13): only with the debate shape row in force (row absent, or `enabled: false`: no
   // row read, no eld load). A malformed row, an owner text carrying a frame token, or an unreviewed model refuses.
   const questionLanguage = debateShapeInForcePolicy === null ? undefined : await run("question-language", async () => {
@@ -526,7 +529,7 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
     estimator: money?.estimator ?? null,
     typicalEstimator: money?.typicalEstimator ?? null,
     expectedEstimator: money === null || money.expectedCostEstimator === null ? null : expectedRoomEstimatorOf({
-      estimator: money.expectedCostEstimator, ready: money.readyEstimator, shapePolicy: debateShapeInForcePolicy, enginePolicy: engineInForcePolicy,
+      estimator: money.expectedCostEstimator, ready: money.readyEstimator, shapePolicy: debateShapeInForcePolicy, enginePolicy: engineVersionPolicy,
       previewConfig
     }),
     previewConfig,
@@ -534,7 +537,7 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
     callTokenCeilings,
     debateShapePolicy: debateShapeInForcePolicy,
     lengthGuidancePolicy,
-    engineVersionPolicy: engineInForcePolicy,
+    engineVersionPolicy,
     questionLanguage,
     modelPicker,
     // Role rotation (spec 2026-10-11 Part 4): admission reads the counts only with the row ON.
@@ -559,8 +562,8 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
       ...(input.shapeV2 == null ? {} : { shapeV2: input.shapeV2 }),
       // Length guidance (spec 2026-10-15 §3.1): the numbers admission resolved, or none (today's receipt).
       ...(input.length === null ? {} : { length: input.length }),
-      // Engine redesign (R1d): engine 2's settings admission resolved for this panel, or none (today's receipt).
-      ...(input.engine === null ? {} : { engine: input.engine }),
+      // Engine redesign (R1d): engine 2's settings admission resolved for this panel (every receipt carries them).
+      engine: input.engine,
       // W2-2 (R22): the web part admission counted, or none (today's receipt).
       ...(input.web === null ? {} : { web: input.web })
     }),
@@ -600,7 +603,7 @@ export function admissionSettingsOfVersion(version: AdmissionVersionSettings): A
     ...(roleRotation === null ? {} : { roleRotation }),
     ...(debateShapePolicy === null ? {} : { debateShapePolicy }),
     ...(lengthGuidancePolicy === null ? {} : { lengthGuidancePolicy }),
-    ...(engineVersionPolicy === null ? {} : { engineVersionPolicy }),
+    engineVersionPolicy,
     ...(questionLanguage === undefined ? {} : { questionLanguage })
   });
 }
@@ -673,14 +676,13 @@ export function createAdmissionSettingsCache(input: Readonly<{
 /**
  * Side-by-side spec §13 (Task S10): what one version says to the pages (`AdmissionView`, buildApi's `admissionView`):
  * its number, its shape and length rows in force, whether its picker's scorecard is VALID, and (addition D16) its
- * composed preview configuration. V4 start step, Task 34: its engine-2 row in force too (the start step runs only under it).
+ * composed preview configuration. (Its engine row is always in force: the loader refuses a version without it.)
  */
 export function admissionViewOf(version: AdmissionVersionSettings): AdmissionView {
   return Object.freeze({
     registerVersion: version.registerVersion,
     ...(version.debateShapePolicy === null ? {} : { debateShapePolicy: version.debateShapePolicy }),
     ...(version.lengthGuidancePolicy === null ? {} : { lengthGuidancePolicy: version.lengthGuidancePolicy }),
-    ...(version.engineVersionPolicy == null ? {} : { engineVersionPolicy: version.engineVersionPolicy }),
     modelScorecardInForce: version.modelPicker.scorecard.state === "VALID",
     ...(version.previewConfig === undefined ? {} : { previewProviderTestConfig: version.previewConfig })
   });

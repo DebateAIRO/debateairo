@@ -100,13 +100,12 @@ export function shapeRivalRing(preferred: readonly (number | null)[]): readonly 
 }
 
 /**
- * The map's P answers as positions. `ring` (engine 2, INTERFACE §7.1): every rival comes from `shapeRivalRing`; absent or
- * false (engine 1): the chooser's rival, else the next position, value for value as before R2.
+ * The map's P answers as positions (engine 2, R3): labelled points, generic legs for an unsided answer, its points raised
+ * and assumptions; every rival comes from `shapeRivalRing` (INTERFACE §7.1), which keeps the chooser's named rivals where
+ * it can.
  */
 export function shapePositionsFromMap(input: Readonly<{ choice: MapChoice; keyPoints: readonly MapKeyPoint[]; answers: number;
-  pointsPerAnswer: number; ring?: boolean;
-  /** Engine 2 (R3): labelled points, generic legs for an unsided answer, its points raised and assumptions. */
-  engineMap?: boolean }>): readonly ShapePositionPlan[] {
+  pointsPerAnswer: number }>): readonly ShapePositionPlan[] {
   const claimOf = new Map(input.keyPoints.map((keyPoint) => [keyPoint.keyPointId, keyPoint.claim] as const));
   const keyPointOf = new Map(input.keyPoints.map((keyPoint) => [keyPoint.keyPointId, keyPoint] as const));
   const answers = input.choice.answers.slice(0, input.answers);
@@ -115,38 +114,32 @@ export function shapePositionsFromMap(input: Readonly<{ choice: MapChoice; keyPo
     const rival = answers.findIndex((other) => other.answerId === answer.strongestRival);
     return rival < 0 || rival === index ? null : rival;
   });
-  const ring = input.ring === true && answers.length >= 2 ? shapeRivalRing(named) : null;
+  const ring = answers.length >= 2 ? shapeRivalRing(named) : null;
   return Object.freeze(answers.map((answer, index): ShapePositionPlan => {
-    const claims = (ids: readonly string[]) => ids.flatMap((id) => claimOf.get(id) ?? []);
     const labelled = (ids: readonly string[]) => ids.flatMap((id) => { const keyPoint = keyPointOf.get(id);
       return keyPoint === undefined ? [] : [{ text: keyPoint.claim, rests_on: keyPoint.restsOn ?? null }]; });
     const sidedPoints = shapeRoundOnePoints(answer.forKeyPointIds, answer.againstKeyPointIds, input.pointsPerAnswer)
       .flatMap((point) => { const claim = claimOf.get(point.keyPointId); return claim === undefined ? [] : [Object.freeze({ ...point, consideration: claim })]; });
-    const engine = input.engineMap === true;
     return Object.freeze({
       answerId: answer.answerId,
       statement: answer.statement,
-      mapPoints: engine ? JSON.stringify({ for: labelled(answer.forKeyPointIds), against: labelled(answer.againstKeyPointIds) })
-        : JSON.stringify({ for: claims(answer.forKeyPointIds), against: claims(answer.againstKeyPointIds) }),
+      mapPoints: JSON.stringify({ for: labelled(answer.forKeyPointIds), against: labelled(answer.againstKeyPointIds) }),
       // Spec §5.2 rule 4: an unsided answer (code-chosen, code-filled, or a merged replacement) gets today's generic legs.
-      points: Object.freeze(engine && sidedPoints.length === 0 ? [...shapeGenericPoints(input.pointsPerAnswer)] : sidedPoints),
+      points: Object.freeze(sidedPoints.length === 0 ? [...shapeGenericPoints(input.pointsPerAnswer)] : sidedPoints),
       rivalIndex: ring === null ? named[index] ?? nextRival(index, answers.length) : ring[index]!,
-      ...(engine ? {
-        assumptions: Object.freeze([...(answer.assumptions ?? [])]),
-        pointsRaised: Object.freeze((answer.pointsRaised ?? []).flatMap((id) => { const keyPoint = keyPointOf.get(id);
-          return keyPoint === undefined ? [] : [Object.freeze({ text: keyPoint.claim, restsOn: keyPoint.restsOn ?? null })]; }))
-      } : {})
+      assumptions: Object.freeze([...(answer.assumptions ?? [])]),
+      pointsRaised: Object.freeze((answer.pointsRaised ?? []).flatMap((id) => { const keyPoint = keyPointOf.get(id);
+        return keyPoint === undefined ? [] : [Object.freeze({ text: keyPoint.claim, restsOn: keyPoint.restsOn ?? null })]; }))
     });
   }));
 }
 
 /**
  * Spec §1.2 + P2a deviation 5: the map was unavailable — today's opening for the first P seats, at most K points each.
- * Its rivals already form a ring (each replies to the next); `ring` (engine 2) builds the same one through
- * `shapeRivalRing`, so both engines give the same rivals here.
+ * Its rivals form a ring (each replies to the next), built through `shapeRivalRing`.
  */
-export function shapePositionsForTodaysOpening(input: Readonly<{ answers: number; pointsPerAnswer: number; ring?: boolean }>): readonly ShapePositionPlan[] {
-  const ring = input.ring === true && input.answers >= 2
+export function shapePositionsForTodaysOpening(input: Readonly<{ answers: number; pointsPerAnswer: number }>): readonly ShapePositionPlan[] {
+  const ring = input.answers >= 2
     ? shapeRivalRing(Array.from({ length: input.answers }, () => null)) : null;
   return Object.freeze(Array.from({ length: input.answers }, (_unused, index): ShapePositionPlan => Object.freeze({
     answerId: null, statement: null, mapPoints: null,

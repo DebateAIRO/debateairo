@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { PREVIEW_MODEL_ROWS } from "@debateai/providers";
 import {
-  answerJobTokenCeilings, computeStructuralCeilingBasis, debateShapePolicyStartValues, lengthGuidanceAllowanceTokens,
-  lengthGuidancePolicyStartValues, lengthGuidedFirstCallCeiling, resolveDebateShape, resolveLengthGuidance
+  answerJobTokenCeilings, computeStructuralCeilingBasis, debateShapePolicyStartValues, engineSettingsOf, engineVersionPolicyStartValues,
+  lengthGuidanceAllowanceTokens, lengthGuidancePolicyStartValues, lengthGuidedFirstCallCeiling, resolveDebateShape, resolveLengthGuidance
 } from "@debateai/register";
-import { admittedLengthOf, answerTokenCeilingsForBasis } from "../../apps/api/src/ask-model-picker.js";
+import { admittedLengthOf, answerTokenCeilingsForBasis, mapLengthAllowanceTokens } from "../../apps/api/src/ask-model-picker.js";
 import {
   PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL, previewCallNanoUsd, previewOutputTokensForBasis, realisticWorstCasePricer
 } from "../../apps/api/src/preview-budget-estimate.js";
@@ -19,6 +19,10 @@ const guidanceAt = (answerLength: Length) => resolveLengthGuidance({ policy: POL
 const basisAt = (answerLength: Length) => computeStructuralCeilingBasis({ ...TERMS, panelSize: 3, depth: 2,
   length: guidanceAt(answerLength) });
 const TODAY = computeStructuralCeilingBasis({ ...TERMS, panelSize: 3, depth: 2 });
+/** The engine member admission mints on every receipt now (the picker reads only the receipt just minted). */
+const engineFor = (makers: number, mapOpening: boolean) => engineSettingsOf(engineVersionPolicyStartValues(), { makers, mapOpening });
+const mintedAt = (answerLength: Length) => computeStructuralCeilingBasis({ ...TERMS, panelSize: 3, depth: 2,
+  length: guidanceAt(answerLength), engine: engineFor(3, false) });
 const OUTPUT = Object.freeze({ debate: 8192, storyteller: 32768, storytellerRetry: 65536, storyChecker: 16384 });
 const SEALED = Object.freeze({ POSITION: 2048, SUPPORT_ATTACK: 2048, CROSS_EXCHANGE: 2048, JUDGE: 2048, REVIEWER: 2048,
   ANSWER_WRITER: 2048, ANSWER_CHECKER: 2048 });
@@ -74,17 +78,21 @@ describe("the preview estimate prices the guided allowance (spec §3.10)", () =>
 describe("the hosted picker and the boot checks (spec §3.10)", () => {
   it("per-run role ceilings rise to the guided allowance; without the member, the same object", () => {
     expect(answerTokenCeilingsForBasis(SEALED, TODAY)).toBe(SEALED);
-    // Pre-flight PF-C2.1: the writer at Standard 350 words (OVERVIEW C-1).
-    expect(answerTokenCeilingsForBasis(SEALED, basisAt("standard"))).toEqual({ POSITION: 7696, SUPPORT_ATTACK: 9144,
+    // Pre-flight PF-C2.1: the writer at Standard 350 words (OVERVIEW C-1). JUDGE and REVIEWER also hold the comparing
+    // judge's and the investigator's allowance (5,056 and 2,768 here, below the panel's and the reviewer's own).
+    const standard = guidanceAt("standard");
+    expect(lengthGuidanceAllowanceTokens(standard, "comparing_judge", SEALED.JUDGE)).toBeLessThan(6496);
+    expect(lengthGuidanceAllowanceTokens(standard, "investigator", SEALED.REVIEWER)).toBeLessThan(3488);
+    expect(answerTokenCeilingsForBasis(SEALED, mintedAt("standard"))).toEqual({ POSITION: 7696, SUPPORT_ATTACK: 9144,
       CROSS_EXCHANGE: 9144, JUDGE: 6496, REVIEWER: 3488, ANSWER_WRITER: 20584, ANSWER_CHECKER: 3848 });
   });
 
   // Task 6 review 3: the writer's row at the other two answer lengths (Standard is pinned above).
   it("the writer's per-run ceiling at Short and Detailed: 18,784 and 28,384, each the runner's guided writer bound", () => {
-    expect(LENGTHS.map((answerLength) => answerTokenCeilingsForBasis(SEALED, basisAt(answerLength)).ANSWER_WRITER))
+    expect(LENGTHS.map((answerLength) => answerTokenCeilingsForBasis(SEALED, mintedAt(answerLength)).ANSWER_WRITER))
       .toEqual([18784, 20584, 28384]);
     for (const answerLength of LENGTHS) {
-      expect(answerTokenCeilingsForBasis(SEALED, basisAt(answerLength)).ANSWER_WRITER)
+      expect(answerTokenCeilingsForBasis(SEALED, mintedAt(answerLength)).ANSWER_WRITER)
         .toBe(lengthGuidanceAllowanceTokens(guidanceAt(answerLength), "answer_writer", SEALED.ANSWER_WRITER));
     }
   });
@@ -112,6 +120,11 @@ describe("a shaped run with the length member prices the map's allowance (Task 1
     settings: { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" } })!;
   const shaped = computeStructuralCeilingBasis({ ...TERMS, panelSize: 2, depth: 1, shape: SHAPE });
   const shapedLengthed = computeStructuralCeilingBasis({ ...TERMS, panelSize: 2, depth: 1, shape: SHAPE, length: guidanceAt("standard") });
+  /** The receipt admission mints for this debate (the picker's only input): the same, with the engine member. */
+  const shapedMinted = computeStructuralCeilingBasis({ ...TERMS, panelSize: 2, depth: 1, shape: SHAPE, length: guidanceAt("standard"),
+    engine: engineFor(2, true) });
+  const unshapedMinted = computeStructuralCeilingBasis({ ...TERMS, panelSize: 2, depth: 1, length: guidanceAt("standard"),
+    engine: engineFor(2, false) });
 
   it("the preview estimate prices every debate call at least at a map call's allowance, 16,172", () => {
     expect(previewOutputTokensForBasis(OUTPUT, shapedLengthed).debate).toBe(16172);
@@ -122,18 +135,21 @@ describe("a shaped run with the length member prices the map's allowance (Task 1
   });
 
   it("the hosted picker seats debaters (POSITION) at least at a map call's allowance", () => {
-    const ceilings = answerTokenCeilingsForBasis(SEALED, shapedLengthed);
+    const ceilings = answerTokenCeilingsForBasis(SEALED, shapedMinted);
+    // The engine's map contracts include the answer check, so its map allowance is at least the older contracts' 16,172.
+    const engineMap = mapLengthAllowanceTokens(guidanceAt("standard"), Math.max(SEALED.POSITION, SHAPE.mapMergeBound, SHAPE.mapChooseBound), true);
+    expect(engineMap).toBeGreaterThanOrEqual(16172);
     expect(ceilings.POSITION).toBeGreaterThanOrEqual(16172);
-    expect(ceilings.POSITION).toBe(Math.max(16172, SHAPE.mapMergeBound, SHAPE.mapChooseBound,
+    expect(ceilings.POSITION).toBe(Math.max(engineMap, SHAPE.mapMergeBound, SHAPE.mapChooseBound,
       lengthGuidanceAllowanceTokens(guidanceAt("standard"), "opening", SEALED.POSITION)));
     // Only POSITION carries the map; every other role is as without the shape (the writer keeps its shape bound).
-    expect(ceilings.SUPPORT_ATTACK).toBe(answerTokenCeilingsForBasis(SEALED, basisAt("standard")).SUPPORT_ATTACK);
+    expect(ceilings.SUPPORT_ATTACK).toBe(answerTokenCeilingsForBasis(SEALED, unshapedMinted).SUPPORT_ATTACK);
   });
 
   // Task 6 review 3: shape and length together, every role: the writer is guided from the shape's own writer bound.
   it("shape and length together: the writer is guided from the shape's writer bound; the debate roles as without the shape", () => {
-    const ceilings = answerTokenCeilingsForBasis(SEALED, shapedLengthed);
-    const unshaped = answerTokenCeilingsForBasis(SEALED, basisAt("standard"));
+    const ceilings = answerTokenCeilingsForBasis(SEALED, shapedMinted);
+    const unshaped = answerTokenCeilingsForBasis(SEALED, unshapedMinted);
     expect(ceilings.ANSWER_WRITER).toBe(lengthGuidanceAllowanceTokens(guidanceAt("standard"), "answer_writer",
       Math.max(SEALED.ANSWER_WRITER, SHAPE.writerBound)));
     expect(ceilings.ANSWER_WRITER).toBeGreaterThanOrEqual(Math.max(SHAPE.writerBound, unshaped.ANSWER_WRITER));

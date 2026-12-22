@@ -3,7 +3,7 @@
  * docs/superpowers/specs/2026-10-15-engine-redesign-design.md §7.2 items 7, 8, 11, §14; plan INTERFACE §15.4, R1d rows).
  *
  * Plain words: after the debate, before the throwaway database goes, the practice reads what the story did:
- *  - the engine the run was admitted with (its own receipt: 1 today, 2 with the engine row);
+ *  - the engine the run was admitted with (its own receipt's `engine` member: 2; not recorded without one);
  *  - one row per story round: the storyteller's model, whether the checker found the draft misleading (a real problem:
  *    it starts round 2) or had only wording notes (served without a reservation, no second round), and whether the
  *    round revised its own draft (its request carried the earlier draft as the model's own turn);
@@ -18,7 +18,6 @@ import { decryptContentForRun, readCallPrompt } from "@debateai/db";
 import {
   decodeModelJson, isPatchPath, mergePatchReply, structureRepairOriginalKey, type PromptPacket
 } from "@debateai/providers";
-import { engineOfRun } from "@debateai/register";
 import type { StoryBackupRecord } from "@debateai/story";
 import { practiceIsRevisionPrompt, practiceModelOfRef, replyContentOf } from "./practice-lanes.js";
 
@@ -32,7 +31,8 @@ export type PracticeStoryRoundRow = Readonly<{
 export type PracticeStoryBackupRow = Readonly<{ firstModel: string; signal: StoryBackupRecord["signal"]; backupModel: string | null; outcome: string }>;
 export type PracticeStoryReadyRate = Readonly<{ ready: number; readyWithReservation: number; failed: number }>;
 export type PracticeStoryEngineBlock = Readonly<{
-  engine: 1 | 2;
+  /** 2: the receipt's `engine` member; null: the receipt has none (graded the older way), the report says "not recorded". */
+  engine: 2 | null;
   storyRounds: readonly PracticeStoryRoundRow[];
   storyBackups: readonly PracticeStoryBackupRow[];
   storyReadyRate: PracticeStoryReadyRate;
@@ -196,7 +196,7 @@ export function practiceStoryReadyRate(outcomes: readonly string[]): PracticeSto
 /** report.md lines: the engine, then counts and codes only. */
 export function practiceStoryEngineLines(block: PracticeStoryEngineBlock): readonly string[] {
   const yes = (value: boolean): string => (value ? "yes" : "no");
-  const lines = [block.engine === 2 ? "Engine: 2 (the engine row; the story is told with story v4)." : "Engine: 1 (today's engine; story v3).", ""];
+  const lines = [block.engine === 2 ? "Engine: 2 (the engine row; the story is told with story v4)." : "Engine: not recorded.", ""];
   if (block.storyRounds.length > 0) {
     lines.push("Story rounds (codes only; a wording note is served without a reservation and starts no second round):", "",
       "| model | round | outcome | misleading | wording note only | revised its own draft |", "|---|---|---|---|---|---|");
@@ -233,7 +233,7 @@ export async function collectPracticeStoryEngine(pool: Pool, runId: string,
   story: Readonly<{ outcome: string; backup?: StoryBackupRecord }> | null): Promise<PracticeStoryEngineBlock | null> {
   const run = (await pool.query<{ envelope_basis: unknown }>("SELECT envelope_basis FROM core.run WHERE run_id=$1", [runId])).rows[0];
   if (run === undefined) return null;
-  const engine = engineOfRun(parseCostEnvelopeBasis(run.envelope_basis)).engine;
+  const engine = parseCostEnvelopeBasis(run.envelope_basis).engine === undefined ? null : 2;
   const entries = (await pool.query<{ call_site_key: string; actor_ref: string; outcome: string; attempt_id: string | null;
     raw_artifact_ref: string | null; parse_status: string | null; reply_form: string | null; raw_text: string | null;
     content_ciphertext: unknown }>(

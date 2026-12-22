@@ -273,6 +273,20 @@ describe("W4-4 Add to researched", () => {
     expect((await servedPage(runId, pageId)).researched).toMatchObject({ state: "ADDS" });
   }, 120_000);
 
+  it("a debate run on the AIs of one company: a kept choice is settled FAILED, nobody asked, nothing searched or charged", async () => {
+    const { runId, pageId } = await settledDebate();
+    expect(await press(runId, pageId)).toBe("RECORDED");
+    const ais = readers();
+    const asked: string[] = [];
+    expect(await sweepWebResearched(settingsOf(ais.members, { oneCompanyOf: async (id) => { asked.push(id); return id === runId; } })))
+      .toMatchObject({ listed: 1, settled: 1 });
+    expect(asked).toEqual([runId]);
+    expect(ais.calls()).toBe(0);
+    expect((await servedPage(runId, pageId)).researched).toEqual({ state: "FAILED" });
+    expect((await database.pool.query("SELECT reader FROM identity.web_reading WHERE page_id=$1 AND reader > 1", [pageId])).rows).toEqual([]);
+    expect(await spend(runId)).toEqual([]);
+  }, 120_000);
+
   it("refuses a stranger and a page that is not an other page", async () => {
     const { runId, pageId } = await settledDebate();
     expect(await press(runId, pageId, randomUUID())).toBe("NOT_OWNED");

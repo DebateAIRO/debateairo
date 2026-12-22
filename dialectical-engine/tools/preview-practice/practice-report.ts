@@ -517,7 +517,8 @@ export function debateReport(input: Readonly<{
     register: r.register,
     // Hosted mode only: the room or the daily guard, billing (register / practice), the ceilings, the settings set aside.
     ...(r.deployment === undefined ? {} : { deployment: r.deployment }),
-    // Engine row (R1d): the engine the run was admitted with, from its own receipt (absent when it could not be read).
+    // Engine row (R1d): the engine the run was admitted with, from its own receipt (absent when it could not be read; null
+    // when the receipt has no engine member).
     ask: Object.freeze({ questionId: r.questionId, depth: r.depth, planTier: "premium",
       ...(r.storyEngine === undefined ? {} : { engine: Object.freeze({ engine: r.storyEngine.engine }) }) }),
     // Debate shape: only when the debate ran with a debate-shape row; absent otherwise, so today's report keeps its keys.
@@ -728,10 +729,11 @@ export function reportMarkdown(report: PracticeReport): string {
     lines.push(...practiceWriterPinsLines(report.writerPins as PracticeWriterPinsBlock));
   }
   const askEngine = report.mode === "debate" && typeof report.ask === "object" && report.ask !== null
-    ? (report.ask as { engine?: { engine: 1 | 2 } }).engine : undefined;
+    ? (report.ask as { engine?: { engine: unknown } }).engine : undefined;
   if (askEngine !== undefined && Array.isArray(report.storyRounds) && Array.isArray(report.storyBackups)
     && typeof report.storyReadyRate === "object" && report.storyReadyRate !== null) {
-    lines.push(...practiceStoryEngineLines({ engine: askEngine.engine,
+    // Only the new grading's engine is named; any other value (a report of a debate graded the older way) is not recorded.
+    lines.push(...practiceStoryEngineLines({ engine: askEngine.engine === 2 ? 2 : null,
       storyRounds: report.storyRounds as readonly PracticeStoryRoundRow[],
       storyBackups: report.storyBackups as readonly PracticeStoryBackupRow[],
       storyReadyRate: report.storyReadyRate as PracticeStoryReadyRate }));

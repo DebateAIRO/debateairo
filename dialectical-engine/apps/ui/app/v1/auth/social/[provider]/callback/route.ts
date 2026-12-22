@@ -7,9 +7,9 @@ import { GET as proxyGet } from "../../../../../api/[...path]/route.js";
  * and cookie rules unchanged) and gives the browser the API's redirect to a page of this site. Whatever else comes
  * back (a refusal, a limit, a provider that is off, an unreachable API) goes to the sign-in page, which says that
  * sign-in could not be completed: a person arriving from another site never lands on a bare API answer.
- * Apple returns by form post (POST), which this address does not take.
+ * Google is the one company this site signs people in with; any other name goes to the sign-in page without calling the API.
  */
-const PROVIDERS = new Set(["google", "facebook", "x"]);
+const PROVIDERS = new Set(["google"]);
 const FAILED = "/login?social=failed";
 
 type ReturnContext = Readonly<{ params: Promise<Readonly<{ provider: string }>> }>;

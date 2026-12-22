@@ -17,6 +17,7 @@ import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionH
 import { parsedPreviewApiEnvironment, previewApiOptionsOf } from "../support/previewAsksComposition.js";
 import { questionCheckPass } from "../support/questionCheckPass.js";
 import { testReleaseKey } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const MODEL = "zai-org/GLM-5.3-Flash";
 const PREVIEW_JSON = JSON.stringify({
@@ -59,6 +60,7 @@ function askApplication(counters: Counters): AskApplication {
       return [{ provider_ref: "preview:fixture-a", maker: "Z.AI", model_id: MODEL, probe_evidence_ref: "fixture:probe", probed_at: "2026-10-08T00:00:00Z" }];
     },
     resolveEnvelopeBasis: async (input: { panelSize: number }) => ({ panel_size: input.panelSize, max_model_attempts: 8 }),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier: string, tierSource: string, tierProvenanceRef: string) => ({ effectiveRiskTier, tierSource, tierProvenanceRef })
   } as unknown as RunCreationSettings;
   return new Proxy({}, {

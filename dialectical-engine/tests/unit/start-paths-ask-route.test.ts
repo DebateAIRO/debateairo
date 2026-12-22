@@ -14,7 +14,7 @@ import {
   type StartPaths
 } from "@debateai/contract";
 import {
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, type DebateShapePlanKey, type DebateShapePolicy
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePlanKey, type DebateShapePolicy
 } from "@debateai/register";
 import { digPickAuthorOf } from "../../apps/api/src/dig-admission.js";
 import { questionWithPurposeLines } from "../../apps/api/src/purpose-lines.js";
@@ -111,9 +111,8 @@ const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startS
 const POLICY_NARROW: DebateShapePolicy = { ...POLICY_ON,
   startStep: { widths: { ...POLICY_ON.startStep!.widths, premium: { options: [3, 5], default: 5 } } } };
 const POLICY_OFF: DebateShapePolicy = debateShapePolicyStartValues();
-const ENGINE = engineVersionPolicyStartValues();
 const viewOf = (policy: DebateShapePolicy): AdmissionView => Object.freeze({ registerVersion: ACTIVE, debateShapePolicy: policy,
-  engineVersionPolicy: ENGINE, modelScorecardInForce: false });
+  modelScorecardInForce: false });
 
 /*
  * Task 36b: a stranger's public page, made up. Its one path is "pos-1"; the run behind it is PUBLIC_PARENT_RUN_ID, which the page never
@@ -391,15 +390,12 @@ describe("where the step does not run, today's ask", () => {
     await h.api.close();
   });
 
-  it("startStepOnInView: the switch is the version's (its row, engine 2 in force, no valid scorecard), the same for every plan", () => {
+  it("startStepOnInView: the switch is the version's (its row, no valid scorecard), the same for every plan", () => {
     expect(startStepOnInView(viewOf(POLICY_ON))).toBe(true);
     expect(startStepOnInView(viewOf(POLICY_NARROW))).toBe(true);
     expect(startStepOnInView(viewOf(POLICY_OFF))).toBe(false);
     expect(startStepOnInView(viewOf({ ...POLICY_ON, enabled: false }))).toBe(false);
     expect(startStepOnInView({ ...viewOf(POLICY_ON), modelScorecardInForce: true })).toBe(false);
-    const { engineVersionPolicy: _engine, ...noEngine } = viewOf(POLICY_ON);
-    void _engine;
-    expect(startStepOnInView(noEngine)).toBe(false);
     expect(startStepOnInView({ modelScorecardInForce: false })).toBe(false);
     for (const plan of ["free", "plus", "pro", "max", "premium"] as const) {
       expect(startWidthsOfView(viewOf(POLICY_ON), plan), plan).not.toBeNull();

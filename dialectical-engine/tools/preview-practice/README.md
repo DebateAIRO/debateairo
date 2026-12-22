@@ -226,23 +226,22 @@ unavailable ("unavailable (call failed or money)": the call failed, or the money
 how many could not be looked into (no AI of another maker was left, the debate's cap was reached; an answer itself is
 never investigated, nor a point that bears on no answer, so these add up to at most the "cannot assess" count); how
 many investigations changed which answer leads ("standings moved"); and their money and time. A point a later copy set
-aside after a crash is not counted (the time and money still include that copy's calls: that money was spent). On
-engine 1 only the "cannot assess" count is not zero. The per-AI table names the investigator (`INVESTIGATOR`) and the
+aside after a crash is not counted (the time and money still include that copy's calls: that money was spent). The per-AI table names the investigator (`INVESTIGATOR`) and the
 comparing judges (`VERDICT_JUDGE`) as their own steps.
 
 A debate on engine 2 also carries the comparing judges' block (`judgeVotes`, `labels`, `judgesSeconds`,
 `conditionalWinner`, R2): each judge's vote (which AI, the answer letter it chose, conditional or not, counted or why
-not, the kind of question it named), the label and what triggered it, what today's label ladder would have said over the
-same final strengths, and how long the judging took. Counts and codes only, never a judge's reasons. Which votes count is
+not, the kind of question it named), the label and what triggered it, and how long the judging took. Counts and codes only, never a judge's reasons. Which votes count is
 counted again from the stored votes by the same code that chose the served answer (each answer lettered by its place in
 the debate's plan; the stored "counted" column is only a hint and is never read); when that cannot be done honestly a
 vote shows "not recounted" and `conditionalWinner` is null. Counts for the comparison (D1): `labels.label` is this
 debate's label (add them up across reports for the label mix) and `conditionalWinner` says whether a conditional answer
 won: a majority of the counted judges who chose the winning answer (the answers the judges grouped with it included)
 called it conditional. That is a count, not the label rule: one conditional voter already makes a unanimous vote a
-"Close call". Answer-check rejections and assumptions per answer come with R3, the reach check with R4. On engine 1 the
-block is absent. A refused judge's or investigator's reply is re-checked with its own step's reading in the format
-tables (the judge's letter checks need the letters it was shown, and are not re-run).
+"Close call". Answer-check rejections and assumptions per answer come with R3, the reach check with R4. A run whose
+receipt has no engine member (graded the older way) has no block. A refused judge's or investigator's reply is
+re-checked with its own step's reading in the format tables (the judge's letter checks need the letters it was shown,
+and are not re-run).
 
 ### The openings record (openings mode)
 
@@ -490,15 +489,16 @@ First it checks that the engine's own arithmetic gives back exactly the strength
 0.000000001 apart); a debate where it does not is listed as `PRACTICE_RESCORE_ENGINE1_MISMATCH` and not used. Then it scores
 each debate with engine 2's honest scores and link rules, a "cannot assess" link counting at 0.5, 0.66, 0.75 and 1.0, each
 with the investigations' outcomes applied and not, and writes `rescore.json` (every row) and `rescore.md` (counts and
-letters only): which answer leads by honest final strength, the gaps, whether the lead differs from what engine 1 served
-and from the start setting, and per debate how many investigations held, failed or stayed a dead end (`holds/fails/dead
-end`: what the "applied" rows applied). At 1.0 a point an investigation found to hold and a dead end weigh the same (both
+letters only): which answer leads by honest final strength, the gaps, whether the lead differs from the start setting,
+and per debate how many investigations held, failed or stayed a dead end (`holds/fails/dead end`: what the "applied" rows
+applied). At 1.0 a point an investigation found to hold and a dead end weigh the same (both
 links at full weight); only a point found to fail still weighs less there (its disputed score). The comparing judges are not
 asked (that needs AI calls). Under engine 2 the served answer is the comparing judges' choice, so the first check takes the
 recorded served answer as theirs (never requiring it to lead by honest strength), and a change of the strength lead in the
-sweep is not a change of the served answer (rescore.md says so too). A transcript written before R2 has no
-engine graph: it is rebuilt from its answer and its calls when it can be, else listed as
-`PRACTICE_RESCORE_INPUT_INCOMPLETE <what>`. `--engine-policy FILE` picks the settings the sweep starts from (default
+sweep is not a change of the served answer (rescore.md says so too). A debate graded the older way (engine 1) is never
+rescored: its graph says engine 1, or the run's receipt had no engine member, or the transcript was written before R2 kept
+a graph; it is listed as `PRACTICE_RESCORE_ENGINE_ONE engine 1` and the others go on. Any other input it lacks is listed
+as `PRACTICE_RESCORE_INPUT_INCOMPLETE <what>`. `--engine-policy FILE` picks the settings the sweep starts from (default
 `tools/preview-practice/engine-policy-start.json`). Exit 0 when every debate was rescored, 10 when some were listed, 20 when
 a debate's served numbers could not be given back, 30 when nothing could be rescored.
 
@@ -754,7 +754,7 @@ echo "exit: $?"
   a backup storyteller when the first cannot write at all). The rest of the debate is today's until the later phases.
 - Example (S-6's debate command plus): `--length-policy tools/preview-practice/length-policy-start.json --engine-policy tools/preview-practice/engine-policy-start.json`.
 - Every debate report now says which engine the run was admitted with (`report.json` `ask.engine`, from the run's own
-  receipt) and, counts and codes only: `storyRounds` (per story round: the storyteller's model, `MISLEADING`,
+  receipt; null, "not recorded" in `report.md`, when the receipt has no engine member) and, counts and codes only: `storyRounds` (per story round: the storyteller's model, `MISLEADING`,
   `WORDING_NOTE_ONLY`, `SATISFIED`, `NOT_SATISFIED` for today's checker, `NO_DRAFT`, `NO_VERDICT` or `VERDICT_UNREAD` (the
   checker answered through the short follow-up and its earlier reply could not be read), and whether the round revised
   its own draft), `storyBackups` (the first storyteller's model, the signal `UNREACHABLE`, `TOO_SLOW`,

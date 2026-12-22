@@ -167,6 +167,7 @@
   "public.report.investigation.sources": "Bronnen",
   "public.report.investigation.shortened": "Het onderzoek was erg groot, dus het rapport is geschreven op basis van een ingekorte versie.",
   "public.report.investigation.notOnWeb": "Niet op het web gecontroleerd.",
+  "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate, so no AI from another company checked it.",
   "public.report.investigation.followUp": "Vervolgdebat",
   "public.report.investigation.ownView": "De eigen mening van de vrager",
   "public.report.investigation.viewHelped": "Het heeft geholpen.",

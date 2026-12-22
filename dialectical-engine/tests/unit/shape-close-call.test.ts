@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  applyCorrelatedErrorDiscount, Judge, measureDispersion, runJudgePanel, selectReducedJudgement, type JudgementSelectionRule
-} from "@debateai/judgement";
+import { Judge, runJudgePanel } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import type { RoleAssignment, RoleSeat } from "@debateai/scorecard";
@@ -10,19 +8,6 @@ import { panelSpendStop } from "../../apps/runner/src/index.js";
 import {
   shapeCloseCallExtraSeats, shapeCloseCallFires, shapeCloseCallFold, shapeDistinctMakerOptions
 } from "../../apps/runner/src/shape-select.js";
-
-const ROW = { rowKey: "test", registerVersion: 1, sourceRef: "test" };
-const RULE = { kind: "MAXIMIZE_WEIGHTED_TAU", ...ROW } as JudgementSelectionRule;
-type Voice = { ref: string; tau: number; family: string | null };
-const reduce = (voices: readonly Voice[]) => {
-  const weighted = applyCorrelatedErrorDiscount(voices.map((voice) => ({ memberRole: voice.ref, earnedWeight: 1,
-    family: voice.family === null ? { kind: "UNKNOWN" as const, reason: "test" } : { kind: "KNOWN" as const, familyRef: voice.family } })),
-  { repeatedFamilyMultiplier: 0.5, ...ROW });
-  const selected = selectReducedJudgement(voices.map((voice, index) => ({ judgementRef: voice.ref, tau: voice.tau, effectiveWeight: weighted[index]!.effectiveWeight })), RULE);
-  const spread = measureDispersion(voices.map((voice) => ({ judgementRef: voice.ref, tau: voice.tau })), { scale: 1, ...ROW });
-  if (selected.kind !== "SELECTED") throw new Error("test");
-  return { score: selected.selectionScore, spread: spread.kind === "MEASURED" ? spread.value : 0 };
-};
 
 describe("the close-call extension (spec §3.3 step 6; §6: the highest-voice rule is unchanged)", () => {
   it("fires only on a measured spread at or above the threshold, with extras allowed", () => {
@@ -36,35 +21,6 @@ describe("the close-call extension (spec §3.3 step 6; §6: the highest-voice ru
     expect(shapeCloseCallExtraSeats({ seatMakers: ["a", "b", "c", "d", "e", "c"], called: [false, true, true, false, false, false],
       authorMaker: "a", onPanelMakers: ["b", "c"], extra: 2, offset: 4 })).toEqual([4, 3]);
     expect(shapeCloseCallExtraSeats({ seatMakers: ["a", "b"], called: [false, true], authorMaker: "a", onPanelMakers: ["b"], extra: 2, offset: 0 })).toEqual([]);
-  });
-
-  // Final review M-4: the FULL product, not a seeded pick (whose extras were always 0.9 and 0.1): every base panel of
-  // three voices (each tau, each family, in every order) × one or two extras (each tau, each family, in every order),
-  // the extras heard after the base as the fold adds them.
-  it("extra voices only RAISE the selected score or WIDEN the spread, never lower either (every order, every family mix)", () => {
-    const taus = [0.1, 0.35, 0.6, 0.9];
-    const families = [null, "f1", "f2"];
-    const voices = taus.flatMap((tau) => families.map((family) => ({ tau, family })));
-    const tuples = (length: number): (typeof voices)[] => length === 0 ? [[]]
-      : tuples(length - 1).flatMap((head) => voices.map((voice) => [...head, voice]));
-    const named = (from: number, list: typeof voices): Voice[] => list.map((voice, at) => ({ ref: `j${String(from + at)}`, ...voice }));
-    const extraSets = [...tuples(1), ...tuples(2)];
-    expect(extraSets).toHaveLength(12 + 144);
-    const lowered: string[] = [];
-    let compared = 0;
-    for (const baseVoices of tuples(3)) {
-      const base = named(0, baseVoices);
-      const before = reduce(base);
-      for (const extraVoices of extraSets) {
-        const after = reduce([...base, ...named(3, extraVoices)]);
-        compared += 1;
-        if (after.score < before.score || after.spread < before.spread) {
-          lowered.push(JSON.stringify({ base: baseVoices, extras: extraVoices, before, after }));
-        }
-      }
-    }
-    expect(compared).toBe(12 ** 3 * (12 + 144));
-    expect(lowered.slice(0, 5)).toEqual([]);
   });
 
   // Pre-flight PF-B32 (law: always an answer). The extension is a SECOND panel run on the same node; on root 0 it must

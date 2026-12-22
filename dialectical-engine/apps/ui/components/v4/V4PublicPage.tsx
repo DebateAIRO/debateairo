@@ -10,7 +10,8 @@ import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAn
 import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
-import { basisKey, TRUST_WORDS, type V4Map, type V4Selection } from "@/lib/v4/types";
+import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Selection } from "@/lib/v4/types";
+import { wordsOfMap } from "@/lib/v4/trust";
 import { DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM } from "./V4PublicSession";
 import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
 import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
@@ -101,11 +102,16 @@ function aiText(storyLocale: string): Readonly<{ "data-ai-generated": "true"; la
  * What each of the four trust words means, folded under the key. This page is where most readers first meet the words, so
  * their meaning is one press away from them. The sentences are the report's own, so a word means the same on both pages.
  */
-function TrustWordsMeaning({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
+function TrustWordsMeaning({ catalog, shown }: Readonly<{ catalog: MessageCatalog;
+  /** A one-company debate: only the words its page shows are explained (none: no list). Absent: all four, as on every other debate. */
+  shown?: ReadonlySet<TrustWord> }>) {
+  const words = shown === undefined ? TRUST_WORDS : TRUST_WORDS.filter((word) => shown.has(word));
+  if (words.length === 0) return null;
   return (
-    <Fold head={t(catalog, "v4.public.wordsMean")} className="pd-words">
+    // A one-company page explains only the words it shows: fewer than four, under a heading that does not count them.
+    <Fold head={t(catalog, shown !== undefined && words.length < TRUST_WORDS.length ? "v4.public.wordsMeanOneCompany" : "v4.public.wordsMean")} className="pd-words">
       <dl className="pd-wordsList" data-public-words-mean>
-        {TRUST_WORDS.map((word) => (
+        {words.map((word) => (
           <div key={word}>
             <dt className="b">{t(catalog, `v4.trust.${word}`)}</dt>
             <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED") : `v4.report.word.${word}`)}</dd>
@@ -129,11 +135,13 @@ function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4M
   const key = words ? (
     <>
       <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
-        argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} />
-      <TrustWordsMeaning catalog={catalog} />
+        argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
+      <TrustWordsMeaning catalog={catalog} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
     </>
   ) : null;
-  if (word === null && story === null) return words ? <><PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} />{key}</> : null;
+  if (word === null && story === null) {
+    return words ? <><PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} oneCompany={map.oneCompany === true} />{key}</> : null;
+  }
   return (
     <>
       {word === null ? null : (
@@ -459,6 +467,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         )}
         sure={<AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />}
         lang={storyLocale}
+        oneCompany={debate.one_company === true}
         openNow={debate.open_now ?? null}
         // Each item opens its place on the map, which comes into view; "and N more" brings the map into view.
         {...(props.reviewDoors === undefined ? {

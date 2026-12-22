@@ -119,6 +119,7 @@
   "mail.reportReady.noPdfLanguage": "PDF-tiedostoa ei ole vielä saatavilla tällä kielellä, joten tässä sähköpostissa on vain linkki raporttiisi.",
   "mail.reportReady.noPdfSize": "PDF-tiedosto on liian suuri lähetettäväksi sähköpostitse, joten tässä sähköpostissa on vain linkki raporttiisi.",
   "mail.reportReady.noPdf": "Emme pystyneet tekemään PDF-tiedostoa tällä kertaa, joten tässä sähköpostissa on vain linkki raporttiisi.",
+  "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
   "mail.reportReady.aiWritten": "Tämän raportin ovat kirjoittaneet tekoälymallit väittelyn argumenttien pohjalta, ja se voi olla epätarkka.",
   "mail.reportReady.notAdvice": "Se ei ole lääketieteellistä, psykologista, oikeudellista, taloudellista tai muuta ammatillista neuvontaa.",
   "mail.reportReady.why": "Saat tämän sähköpostin, koska raporttia pyytäessäsi valitsit ruudun, jolla saat raporttisi sähköpostitse.",

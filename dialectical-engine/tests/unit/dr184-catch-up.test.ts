@@ -3,6 +3,9 @@ import type { Pool } from "pg";
 import { Judge } from "@debateai/judgement";
 import type { ProviderCallRequest, ProviderCallResult, ProviderGateway } from "@debateai/providers";
 import type { RoleAssignment, RoleSeat, SeatCandidate } from "@debateai/scorecard";
+import { ONE_COMPANY_RECEIPT_MEMBER } from "@debateai/budget";
+import { computeStructuralCeilingBasis, debateShapePolicyStartValues, resolveDebateShapeV2 } from "@debateai/register";
+import { newGradingReceipt } from "../support/newGradingSettings.js";
 import {
   createPostgresReviewCatchUpDependencies,
   pinnedReviewerMembers,
@@ -374,7 +377,6 @@ describe("final review m5 · review catch-up on an assigned run uses the pinned 
       propagationContractHash: "contract:propagation",
       propagationNumberKind: "propagated-probability",
       propagationProducer: "propagation:test",
-      judgementSelectionRule: { kind: "MAXIMIZE_WEIGHTED_TAU" },
       compositionBudget: { tier: "low", bound: 1, registerRowKey: "compositionBundleBudget", registerVersion: 1, sourceRef: "test:m5" }
     });
   }
@@ -419,5 +421,42 @@ describe("final review m5 · review catch-up on an assigned run uses the pinned 
       .toEqual(pinnedReviewerMembers(assignment));
     await expect(postgresDependencies(pinRow({ scorecardVersion: 7 }), []).readPinnedReviewers("run:assigned"))
       .rejects.toMatchObject({ code: "RUN_ROLE_ASSIGNMENT_INVALID" });
+  });
+});
+
+/**
+ * A debate run on the AIs of one company has no review to catch up: no company checks its own AI's work, and its points stand on their
+ * authors' own grades. The catch-up probes nobody, asks nobody and prepares no version; it reports that no reviewer of another company
+ * is there. A receipt of several companies goes on as before.
+ */
+describe("the catch-up of a one-company debate", () => {
+  const TERMS = Object.freeze({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,
+    maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5,
+    reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3 });
+  const shapeV2 = resolveDebateShapeV2(debateShapePolicyStartValues(), "plus",
+    { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 3, pathsSource: "MENU" }, 2);
+  const { length, engine } = newGradingReceipt({ makers: 2, plan: "plus" });
+  const minted = computeStructuralCeilingBasis({ ...TERMS, panelSize: 2, depth: 1, shapeV2, length, engine }) as Record<string, Record<string, unknown>>;
+  const oneCompany = { ...minted, shape: { ...minted.shape, graders: 0, close_call_extra_graders: 0 },
+    call_sites: { ...minted.call_sites, panel: 0 }, [ONE_COMPANY_RECEIPT_MEMBER]: true };
+  const catchUp = (envelopeBasis: unknown, deps: ReviewCatchUpDependencies) => runReviewCatchUp({
+    runId: "run:1", answerId: "answer:1", fromVersion: 1, workItemId: "work:1", questionLine: "Question?", invocationId: "catch:1",
+    argumentLanguageTag: "en", envelopeBasis, pinnedPanel: [{ maker: "maker:b", providerRef: "provider:b" }],
+    judgeBound: { maxAttempts: 3, tokenCeiling: 256, deadlineMs: 1_000 }, judgeContractHash: "contract:judge",
+    runDeathPolicy: { cooldownMs: 1, finalRetryAttempts: 1, maxCooldownHoldsPerRun: 0 },
+    hold: { countCooldownHolds: async () => 0, record: async () => undefined, wait: async () => undefined }, dependencies: deps
+  });
+
+  it("no probe, no review, no version: DIFFERENT_MAKER_REVIEWER_UNAVAILABLE; several companies are reviewed as before", async () => {
+    const deps = dependencies();
+    const report = await catchUp(oneCompany, deps);
+    expect(report).toMatchObject({ reviewed: 0, toVersion: null, refusal: "DIFFERENT_MAKER_REVIEWER_UNAVAILABLE" });
+    expect(deps.probePinnedPanel).not.toHaveBeenCalled();
+    expect(deps.readPinnedReviewers).not.toHaveBeenCalled();
+    expect(deps.recordReviewWithMeasurements).not.toHaveBeenCalled();
+    expect(deps.prepareVersion).not.toHaveBeenCalled();
+    const several = dependencies();
+    expect(await catchUp(minted, several)).toMatchObject({ reviewed: 1, toVersion: 2, refusal: null });
+    expect(several.probePinnedPanel).toHaveBeenCalledTimes(1);
   });
 });

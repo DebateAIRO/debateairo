@@ -13,7 +13,7 @@ import type { PersonWindow, RunSettingsClass } from "@debateai/budget";
 import type { InternalGrant } from "@debateai/kernel";
 import { parsePreviewProviderTestConfig, type PreviewProviderTestConfig } from "@debateai/providers";
 import {
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, type DebateShapePolicy
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy
 } from "@debateai/register";
 import { AskRoom, wholeSharePercent, type AskRoomAnswer, type AskRoomReader, type RoomQuestion } from "../../apps/api/src/ask-room.js";
 import type { StartStepPort } from "../../apps/api/src/start-step/step.js";
@@ -163,7 +163,6 @@ describe("the room read's share for each number of paths", () => {
 
 const POLICY = debateShapePolicyStartValues();
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
-const ENGINE = engineVersionPolicyStartValues();
 const SHAPE_WORDS = { short: POLICY.answerLength.short.words, standard: POLICY.answerLength.standard.words, detailed: POLICY.answerLength.detailed.words };
 const PREVIEW_SEARCH = parsePreviewProviderTestConfig(JSON.stringify({
   deployment: "v3-preview", free_model_ids: ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
@@ -195,7 +194,7 @@ type RouteRead = Readonly<{ status: number; body: string; questions: RoomQuestio
 const unreached = async (): Promise<never> => { throw new Error("not reached: the room reads the route only"); };
 const stepOn = (route: "PREVIEW" | "NONE"): StartStepPort => Object.freeze({ route, lists: unreached, merge: unreached, combine: unreached, fit: unreached });
 async function readRoute(input: Readonly<{
-  url: string; route?: "PREVIEW" | "NONE"; signedIn?: boolean; reader?: boolean; noEngine?: boolean;
+  url: string; route?: "PREVIEW" | "NONE"; signedIn?: boolean; reader?: boolean;
   view?: Readonly<{ debateShapePolicy?: DebateShapePolicy; modelScorecardInForce?: boolean; previewProviderTestConfig?: PreviewProviderTestConfig }>;
   answer?: (question: RoomQuestion) => AskRoomAnswer;
 }>): Promise<RouteRead> {
@@ -208,8 +207,7 @@ async function readRoute(input: Readonly<{
         ...(question.start === undefined ? {} : { startShareByPaths: Object.freeze(Array.from({ length: question.start.maxPaths }, (_, index) => (index + 1) * 2)) }) });
     }
   };
-  const view: AdmissionView = Object.freeze({ registerVersion: 38, debateShapePolicy: POLICY_ON,
-    ...(input.noEngine === true ? {} : { engineVersionPolicy: ENGINE }), modelScorecardInForce: false, ...input.view });
+  const view: AdmissionView = Object.freeze({ registerVersion: 38, debateShapePolicy: POLICY_ON, modelScorecardInForce: false, ...input.view });
   const api = buildApi({
     application: fixtureApplication(), sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN,
     ...(input.reader === false ? {} : { askRoom }),
@@ -276,9 +274,9 @@ describe("GET /v1/asks/room says the start step", () => {
     expect(JSON.parse(read.body).dig_share_percent).toBe(10);
   });
 
-  it("today's body, byte for byte, without the switch, without engine 2 or with a VALID scorecard; a signed-out read never reaches the room", async () => {
+  it("today's body, byte for byte, without the switch or with a VALID scorecard; a signed-out read never reaches the room", async () => {
     const today = JSON.stringify({ ...FITS, shape_settings: true, answer_words: SHAPE_WORDS, settings_version: 38 });
-    for (const change of [{ view: { debateShapePolicy: POLICY } }, { noEngine: true }, { view: { modelScorecardInForce: true } }] as const) {
+    for (const change of [{ view: { debateShapePolicy: POLICY } }, { view: { modelScorecardInForce: true } }] as const) {
       const view = JSON.stringify(change);
       const read = await readRoute({ url: premiumUrl(), route: "PREVIEW", ...change });
       expect(read.body, view).toBe(today);

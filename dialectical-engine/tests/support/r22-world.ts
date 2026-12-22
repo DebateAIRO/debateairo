@@ -122,7 +122,10 @@ async function exportedRegister(): Promise<string> {
   const scratch = await startTestDatabase();
   try {
     await migrate(scratch.pool);
-    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null, null, null, null)];
+    // Like every live version from 20 to 50, version 5 carries the engine row in force and its length row (the kits refuse
+    // to compose a version without the engine row: engine-row-required).
+    const source = [...await buildPreviewSourceRowsV2(await loadBootstrapRegister(), OBSERVATION, undefined, "on", null, null, null,
+      lengthGuidancePolicyStartValues(), engineVersionPolicyStartValues(), null)];
     const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW]
       .map((row) => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
     const base = [...source.filter((row) => !["consumerRecoveryPolicy", "publicationCheckPolicy", "taxAuthorities", "answerRoleRotationPolicy"].includes(row.rowKey)), ...owned];

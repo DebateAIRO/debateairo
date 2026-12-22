@@ -32,10 +32,10 @@ it('scrubs a signup continuation before fetching prefill and renders the optiona
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
-    const client = { socialSignupStatus: async () => { expect(window.location.hash).toBe(''); return { provider: 'apple', email: 'relay@privaterelay.appleid.com', name: '<script>untrusted name</script>', expires_at: new Date(Date.now() + 300000).toISOString() }; } } as unknown as ContractClient;
+    const client = { socialSignupStatus: async () => { expect(window.location.hash).toBe(''); return { provider: 'google', email: 'person@gmail.com', name: '<script>untrusted name</script>', expires_at: new Date(Date.now() + 300000).toISOString() }; } } as unknown as ContractClient;
     try {
         await act(async () => root.render(<SocialCompleteFlow client={client}/>));
-        expect(host.querySelector<HTMLInputElement>('input[name=email]')?.value).toBe('relay@privaterelay.appleid.com');
+        expect(host.querySelector<HTMLInputElement>('input[name=email]')?.value).toBe('person@gmail.com');
         expect(host.querySelector<HTMLInputElement>('input[name=phone]')?.type).toBe('tel');
         expect(host.querySelector<HTMLInputElement>('input[name=phone]')?.required).toBe(false);
         expect(host.querySelector('input[type=password]')).toBeNull();
@@ -119,11 +119,11 @@ it('social login remains usable after Strict Mode effect replay',async()=>{
 
 it('Strict Mode replays signup status from the scrubbed in-memory authority',async()=>{
  window.history.replaceState(null,'','/social/complete#kind=signup&token='+'a'.repeat(43));
- const client={socialSignupStatus:vi.fn().mockResolvedValue({provider:'apple',email:'relay@privaterelay.appleid.com',name:'Person',expires_at:new Date(Date.now()+300000).toISOString()})};
+ const client={socialSignupStatus:vi.fn().mockResolvedValue({provider:'google',email:'person@gmail.com',name:'Person',expires_at:new Date(Date.now()+300000).toISOString()})};
  const {host,root}=await mount(<StrictMode><SocialCompleteFlow client={client as any}/></StrictMode>);
  try{
   expect(window.location.hash).toBe('');
-  expect(host.querySelector<HTMLInputElement>('[name=email]')?.value).toBe('relay@privaterelay.appleid.com');
+  expect(host.querySelector<HTMLInputElement>('[name=email]')?.value).toBe('person@gmail.com');
   expect(host.querySelector<HTMLInputElement>('[name=phone]')?.disabled).toBe(false);
  }finally{await unmount(root,host);window.history.replaceState(null,'','/');}
 });

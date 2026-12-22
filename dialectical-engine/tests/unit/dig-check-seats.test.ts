@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PREVIEW_MODEL_ROWS, previewThinkingLevelFor, previewThinkingStepOf } from "@debateai/providers";
 import { PublicDigCheckReplySchema, digCheckCallKindOf, framedPublicDigCheck, parseStructuredArtifact, replyIsThisCalls, digCheckCallValue } from "@debateai/judgement";
 import { CONTENT_CHECK_GATE_MODEL } from "../../apps/api/src/publication-check/gate-transport.js";
-import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_EARLIER_MODEL, DIG_CHECK_OFFER_READER_MODEL, digCheckMakerOrder, digCheckOfferByOf, digCheckReaderFirst, digOfferWritersOf, keptPartAnswerOf } from "../../apps/runner/src/public-contribution.js";
+import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_EARLIER_MODEL, DIG_CHECK_OFFER_READER_MODEL, digCheckMakerOrder, digCheckMakersOfRun, digCheckOfferByOf, digCheckReaderFirst, digOfferWritersOf, keptPartAnswerOf } from "../../apps/runner/src/public-contribution.js";
 import { PATH_REWRITE_CHECKER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 
 /**
@@ -117,5 +117,27 @@ describe("the one check's first AIs", () => {
     // An answer that did not copy the value is not this call's: the next AI in the order is asked.
     const uncopied = { ...own, call: "0".repeat(32) };
     expect(replyIsThisCalls(JSON.stringify(uncopied), PublicDigCheckReplySchema.parse(uncopied), framed.packet)).toBe(false);
+  });
+});
+
+describe("a dig run on the AIs of one company", () => {
+  const gateway = { call: async () => { throw new Error("not called"); } } as never;
+  const member = (providerRef: string) => Object.freeze({ provider: gateway, providerRef, maker: "DeepSeek" });
+  const today = [Object.freeze({ provider: gateway, providerRef: "ref-haiku" }), Object.freeze({ provider: gateway, providerRef: "ref-luna" })];
+  it("is checked within that company, its checker first, then each other member of it; never today's AIs of other companies", async () => {
+    const asked: string[] = [];
+    const roles = { oneCompanyOf: async (runId: string) => {
+      asked.push(runId);
+      return { writer: member("ref-ds-a"), checker: member("ref-ds-b"), members: [member("ref-ds-a"), member("ref-ds-b")] };
+    } };
+    expect(refs(await digCheckMakersOfRun(roles, "dig-1", () => today))).toEqual(["ref-ds-b", "ref-ds-a"]);
+    expect(asked).toEqual(["dig-1"]);
+    // One model: it checks alone.
+    const one = { oneCompanyOf: async () => ({ writer: member("ref-ds-a"), checker: member("ref-ds-a"), members: [member("ref-ds-a")] }) };
+    expect(refs(await digCheckMakersOfRun(one, "dig-1", () => today))).toEqual(["ref-ds-a"]);
+  });
+  it("every other dig keeps today's order: its receipt says several companies, or no receipt is read", async () => {
+    expect(refs(await digCheckMakersOfRun({ oneCompanyOf: async () => null }, "dig-2", () => today))).toEqual(["ref-haiku", "ref-luna"]);
+    expect(refs(await digCheckMakersOfRun({}, "dig-2", () => today))).toEqual(["ref-haiku", "ref-luna"]);
   });
 });

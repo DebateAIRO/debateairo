@@ -12,6 +12,7 @@ import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/dis
 import { createSystemTwin } from "../support/rls-logins.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { testReleaseKey } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /**
  * Side-by-side uploads spec 2026-10-21 §9, §13 (plan C task C8): at most SITE_CONCURRENT_DEBATES (8) debates across
@@ -92,7 +93,7 @@ function r17Application(dispatched: string[] = [], options: Readonly<{ active?: 
   const dispatcher: Dispatcher = { dispatch: async ({ runId }) => { dispatched.push(runId); } };
   // A version's members: its number over the same receipt and risk rules (the version, not its rows, is what is checked).
   const versionMembers = (version: number) => Object.freeze({
-    registerVersion: version, resolveEnvelopeBasis: settings.resolveEnvelopeBasis, resolveRisk: settings.resolveRisk
+    registerVersion: version, resolveEnvelopeBasis: settings.resolveEnvelopeBasis, ...NEW_GRADING_RUN_SETTINGS, resolveRisk: settings.resolveRisk
   });
   const active = options.active;
   const settings: RunCreationSettings = {
@@ -106,6 +107,7 @@ function r17Application(dispatched: string[] = [], options: Readonly<{ active?: 
       probe_evidence_ref: randomUUID(), probed_at: "2026-10-22T00:00:00.000Z"
     })),
     resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef
     }),

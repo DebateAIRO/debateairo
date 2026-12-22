@@ -138,21 +138,19 @@ describe("the label record of an engine-2 answer: rung 5", () => {
       .toMatchObject({ label: "SPLIT", rung: 5, trigger: "JUDGES_NO_MAJORITY" });
   });
 
-  it("is what the served answer carries: at most one of a ladder basis or the judges' derivation", () => {
+  it("is what the served answer carries: the judges' derivation, and no label is invented without it", () => {
     const judges = verdictDerivationOfJudges({ ...VERDICT, label: "SPLIT", trigger: "JUDGES_NO_MAJORITY" });
-    expect(deriveHonestVerdict({ usableBasis: true, reasonRef: "serve-gate:SERVED", labelBasis: null, judgesDerivation: judges }))
+    expect(deriveHonestVerdict({ usableBasis: true, reasonRef: "serve-gate:SERVED", judgesDerivation: judges }))
       .toEqual({ verdictState: "SPLIT", confidenceBand: null, unavailable: null, derivation: judges });
-    expect(deriveHonestVerdict({ usableBasis: false, reasonRef: "serve-gate:COMPONENTS_ONLY", labelBasis: null,
+    expect(deriveHonestVerdict({ usableBasis: false, reasonRef: "serve-gate:COMPONENTS_ONLY",
       judgesDerivation: judges })).toMatchObject({ verdictState: null, unavailable: { reasonRef: "serve-gate:COMPONENTS_ONLY" } });
-    const basis = { winner: 0.8, margin: { kind: "MEASURED", value: 0.2 }, disagreement: { kind: "MEASURED", value: 0.1 },
-      controls: { gamma: 0.05, highCut: 0.7, lowCut: 0.35, disagreementThreshold: 0.25 } } as const;
-    expect(() => deriveHonestVerdict({ usableBasis: true, reasonRef: "x", labelBasis: basis, judgesDerivation: judges }))
-      .toThrowError(expect.objectContaining({ code: "VERDICT_LABEL_BASIS_AMBIGUOUS" }));
-    expect(() => deriveHonestVerdict({ usableBasis: true, reasonRef: "x", labelBasis: null }))
+    expect(() => deriveHonestVerdict({ usableBasis: true, reasonRef: "x" }))
+      .toThrowError(expect.objectContaining({ code: "VERDICT_LABEL_BASIS_UNRESOLVED" }));
+    expect(() => deriveHonestVerdict({ usableBasis: true, reasonRef: "x", judgesDerivation: null }))
       .toThrowError(expect.objectContaining({ code: "VERDICT_LABEL_BASIS_UNRESOLVED" }));
     // pre-flight PF-R2b7.19 (a), pre-flight consistency R2b: an answer that carries no label (components only, or a
-    // review catch-up version: `supersedes` set) persists with neither record, as today.
-    expect(deriveHonestVerdict({ usableBasis: false, reasonRef: "serve-gate:COMPONENTS_ONLY", labelBasis: null,
+    // review catch-up version: `supersedes` set) persists with no record, as today.
+    expect(deriveHonestVerdict({ usableBasis: false, reasonRef: "serve-gate:COMPONENTS_ONLY",
       judgesDerivation: null })).toMatchObject({ verdictState: null, unavailable: { reasonRef: "serve-gate:COMPONENTS_ONLY" } });
   });
 });

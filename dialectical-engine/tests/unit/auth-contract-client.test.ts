@@ -384,7 +384,7 @@ it('publishes the optional sign-in and recovery-start proof fields, bounded like
 });
 
 describe("the age box on the wire", () => {
-  it("sign-up and the Google and Apple sign-up take only the literal ticked box, never a date of birth", () => {
+  it("sign-up and the Google sign-up take only the literal ticked box, never a date of birth", () => {
     for (const schema of [contract.RegisterRequestSchema, contract.CompleteSocialSignupRequestSchema]) {
       const base = schema === contract.RegisterRequestSchema
         ? REGISTRATION_INPUT

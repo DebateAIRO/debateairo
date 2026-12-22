@@ -2,18 +2,17 @@
  * Preview practice, mode "debate": the engine row (spec docs/superpowers/specs/2026-10-15-engine-redesign-design.md
  * §3.3 "Practice", §14; plan INTERFACE §15.1).
  *
- * Plain words: engine 2 is switched on by one register row, engineVersionPolicy, and no server has it. `--engine-policy
- * FILE` checks FILE with the register's own parser and puts the row into the practice's THROWAWAY register only, in the
- * same throwaway version as the --shape-policy and --length-policy rows (practice-register-import.ts
- * publishPracticeOverrideVersion). With --register-next the row goes into the code's next version instead, through the
- * kit's own source build, as the server's plan would. Engine 2 reads its word targets from the length row, so the flag
+ * Plain words: engine 2 reads its settings from one register row, engineVersionPolicy, which every settings version a
+ * debate runs on must carry. `--engine-policy FILE` checks FILE with the register's own parser and puts the row into the
+ * practice's THROWAWAY register only, in the same throwaway version as the --shape-policy and --length-policy rows
+ * (practice-register-import.ts publishPracticeOverrideVersion). With --register-next the row goes into the code's next
+ * version instead, through the kit's own source build, as the server's plan would. Engine 2 reads its word targets from the length row, so the flag
  * needs --length-policy or a length row in the exported register's newest version; without either it is refused before
  * anything is spent. The flag is debate-only; a refused file is named only by the place it is wrong, never by its content.
  */
 import { readFileSync } from "node:fs";
 import {
   LENGTH_GUIDANCE_POLICY_ROW_KEY,
-  engineInForce,
   parseEngineVersionPolicy,
   type EngineVersionPolicy
 } from "@debateai/register";
@@ -25,8 +24,8 @@ const POLICY_INVALID_PREFIX = "ENGINE_VERSION_POLICY_INVALID:";
 
 /**
  * The file's text, read and checked by the register's own parser. A refusal names only the place that is wrong ("$"
- * for a text that is not JSON). A row switched off (`enabled: false`) is read as no row by the ask side, so it could
- * never run engine 2: refused as "enabled".
+ * for a text that is not JSON). A row switched off (`enabled: false`) is refused by the ask side's settings loader, so
+ * no debate could run on it: refused as "enabled".
  */
 export function parsePracticeEnginePolicyText(text: string): EngineVersionPolicy {
   let value: unknown;
@@ -39,7 +38,7 @@ export function parsePracticeEnginePolicyText(text: string): EngineVersionPolicy
       ? error.message.slice(POLICY_INVALID_PREFIX.length) : "$";
     throw new PracticeRefusal("PRACTICE_ENGINE_POLICY_INVALID", path);
   }
-  if (engineInForce(policy) === null) throw new PracticeRefusal("PRACTICE_ENGINE_POLICY_INVALID", "enabled");
+  if (policy.enabled === false) throw new PracticeRefusal("PRACTICE_ENGINE_POLICY_INVALID", "enabled");
   return policy;
 }
 

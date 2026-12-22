@@ -23,17 +23,18 @@ describe("the runner hands the receipt's engine and length table to the story (R
     expect(end).toBeGreaterThan(start);
   });
 
-  it("passes the table beside the language lock, the engine only for engine 2, and the backups in panel order", () => {
+  it("passes the table beside the language lock, the engine, and the backups in panel order", () => {
     // R22 (owner N6, 2026-10-29): the V4 reading level rides between the language lock and the table.
     expect(snapshot).toMatch(
       /languageLocked: shapeLanguage !== null,\s*\n(?:\s*\/\/[^\n]*\n)*\s*readingLevel,\s*\n(?:\s*\/\/[^\n]*\n)*\s*\.\.\.\(lengthGuidance === null \? \{\} : \{ lengthGuidance \}\),/u);
-    expect(snapshot).toContain("engine: engine.engine === 2 ? engine : null,");
+    expect(snapshot).toMatch(/\n\s*engine,\n/u);
+    expect(snapshot).not.toContain("engine.engine");
     // Pre-flight PF-D7.3 (ruling "backup vs sit-out book"): the members the sit-out book has benched are not offered.
     // Whole-branch review Minor 1 (ruling W1): the maker rule reads every claim-eligible member's maker BEFORE the
     // sit-out filter (unfiltered `synthesisMakers`, out-of-panel register refs included), so a benched or out-of-panel
     // role still excludes its maker.
     expect(snapshot).toMatch(
-      /\.\.\.\(engine\.engine === 2\s*\?\s*\{\s*backupCandidates: storyBackupCandidatesFrom\(\{\s*panelRefs: run\.discoveredPanel\.map\(\(member\) => member\.provider_ref\),\s*claimEligible: synthesisMakers\.filter\(\(member\) => sitOut\?\.sitsOut\(member\.providerRef\) !== true\)\s*\}\),\s*backupMakers: storyBackupMakersFrom\(synthesisMakers\)\s*\}\s*:\s*\{\}\),/u);
+      /backupCandidates: storyBackupCandidatesFrom\(\{\s*panelRefs: run\.discoveredPanel\.map\(\(member\) => member\.provider_ref\),\s*claimEligible: synthesisMakers\.filter\(\(member\) => sitOut\?\.sitsOut\(member\.providerRef\) !== true\)\s*\}\),\s*backupMakers: storyBackupMakersFrom\(synthesisMakers\),/u);
   });
 
   it("never offers a backup storyteller the preview's sit-out book has benched (ruling: backup vs sit-out book)", () => {
@@ -49,5 +50,15 @@ describe("the runner hands the receipt's engine and length table to the story (R
 
   it("never reads a register row for the story", () => {
     expect(snapshot).not.toMatch(/readEngineVersionPolicy|readLengthGuidancePolicy|engineVersionPolicy|lengthGuidancePolicy|engineInForce/u);
+  });
+});
+
+describe("the runner hands the story the refs whose vendor counts a packet itself", () => {
+  // The story's checker backups read them (a checker the 100K line kept from the draft can be followed by one that counts it).
+  it("passes the settings' counted refs beside the backups, once", () => {
+    const counted = "...(settings.countedProviderRefs !== undefined ? { countedRefs: settings.countedProviderRefs } : {}),";
+    expect(source.split(counted)).toHaveLength(2);
+    expect(snapshot).toContain(counted);
+    expect(snapshot.indexOf(counted)).toBeGreaterThan(snapshot.indexOf("backupMakers: storyBackupMakersFrom(synthesisMakers),"));
   });
 });

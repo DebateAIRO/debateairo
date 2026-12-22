@@ -50,8 +50,10 @@ export function shadesOf(counts: TrustCounts): Parameters<typeof Mix>[0] {
 }
 
 /** "How sure: …" over the large bar (kit.howSure): the sentence in words, never a count (map-f8, map-f28). */
-export function PublicHowSure({ counts, unchecked, catalog }: Readonly<{ counts: TrustCounts; unchecked: number; catalog: MessageCatalog }>) {
-  return <HowSure label={t(catalog, "v4.panel.confidence")} sentence={howSureSentence(counts, catalog, unchecked)} shares={shadesOf(counts)} />;
+export function PublicHowSure({ counts, unchecked, catalog, oneCompany = false }: Readonly<{ counts: TrustCounts; unchecked: number; catalog: MessageCatalog;
+  /** Only AIs from one company took part: nothing checked is said without "yet". */
+  oneCompany?: boolean }>) {
+  return <HowSure label={t(catalog, "v4.panel.confidence")} sentence={howSureSentence(counts, catalog, unchecked, oneCompany)} shares={shadesOf(counts)} />;
 }
 
 /** The page's date, as written on it (a calendar day, read in UTC so it never moves a day), in the long form with the year. */
@@ -89,8 +91,8 @@ function sourcesLine(sources: readonly WebSource[], catalog: MessageCatalog, loc
  * What is listed under one point's words: its basis line, the second AI's reasons (Expert), what answered it (Expert, Didn't hold), and its
  * sources folded, each card with the code the words cite it by (`scope` gives the cards the ids the codes link to). Null when nothing is.
  */
-function publicPointMore({ point, word, level, scope, catalog, locale }: Readonly<{
-  point: V4Point; word: TrustWordName; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string;
+function publicPointMore({ point, word, level, scope, catalog, locale, oneCompany = false }: Readonly<{
+  point: V4Point; word: TrustWordName; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string; oneCompany?: boolean;
 }>): ReactNode {
   const basis = level === "plain" ? null : basisLine(point, catalog, locale);
   const sources = point.sources ?? [];
@@ -119,7 +121,7 @@ function publicPointMore({ point, word, level, scope, catalog, locale }: Readonl
                 date={source.published_on === null || source.published_on === undefined ? null : pageDate(locale, source.published_on)}
                 flags={[
                   ...(source.read_depth === "WHOLE" ? [] : [t(catalog, "v4.web.previewOnly")]),
-                  ...(source.fewer_readers === true ? [t(catalog, "v4.web.fewerReaders")] : [])
+                  ...(source.fewer_readers === true ? [t(catalog, oneCompany ? "v4.web.oneReader" : "v4.web.fewerReaders")] : [])
                 ]} />
             ))}
           </div>
@@ -141,7 +143,10 @@ function publicPointMore({ point, word, level, scope, catalog, locale }: Readonl
  * "What we found": a path's points under the four trust words, each word a fold; only words that have points. map-f1: the first word that has points
  * is open at first, in the words' order (Sure, then Sure for the case named, then Still argued); "Didn't hold" always starts folded.
  */
-export function PublicFound({ points, level, catalog, locale }: Readonly<{ points: readonly V4Point[]; level: ReadingLevel; catalog: MessageCatalog; locale: string }>) {
+export function PublicFound({ points, level, catalog, locale, oneCompany = false }: Readonly<{ points: readonly V4Point[]; level: ReadingLevel;
+  catalog: MessageCatalog; locale: string;
+  /** Only AIs from one company took part in this debate: a quote one AI read says so plainly. */
+  oneCompany?: boolean }>) {
   const groups = TRUST_WORDS.map((word) => ({ word, points: points.filter((point) => point.trust === word) })).filter((group) => group.points.length > 0);
   if (groups.length === 0) return null;
   const opened = groups.find((group) => group.word !== "DIDNT_HOLD")?.word ?? null;
@@ -157,7 +162,7 @@ export function PublicFound({ points, level, catalog, locale }: Readonly<{ point
               const scope = `pp-${point.id}`;
               return {
                 key: point.id, text: point.text, targets: pointSourceTargets(scope, point.sources),
-                more: publicPointMore({ point, word: group.word, level, scope, catalog, locale }),
+                more: publicPointMore({ point, word: group.word, level, scope, catalog, locale, oneCompany }),
                 marks: { "data-public-point": point.id }
               };
             })} />
@@ -177,7 +182,7 @@ export function PathHowSure({ path, view, words, catalog, publicCatalog }: Reado
 }>) {
   const sure = pathSureOf(path, view);
   if (sure === null) return null;
-  if (sure.kind === "counts") return <PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} />;
+  if (sure.kind === "counts") return <PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} oneCompany={path.oneCompany === true} />;
   if (sure.kind === "result") {
     // What the newest dig that rewrote or added it gave back, in place of the story's fate word ("Set aside" never shows beside it).
     return (
@@ -328,7 +333,7 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
   const line = path.line.replace(/\s+/gu, " ").trim();
   const ownWords = (view?.ownWords ?? []).filter((one) => one !== view?.title);
   const found = path.points.some((point) => point.trust !== null)
-    ? <PublicFound points={path.points} level={publicDebateLevel(debate)} catalog={catalog} locale={locale} />
+    ? <PublicFound points={path.points} level={publicDebateLevel(debate)} catalog={catalog} locale={locale} oneCompany={debate.one_company === true} />
     : null;
   // The open points that are this path's own checked points, by the id publicMap gives them ("p:" and the point's id): shown whole above.
   const foundIds = new Set(path.points.filter((point) => point.trust !== null).map((point) => `p:${point.id}`));
@@ -453,7 +458,7 @@ function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion;
         <p className="m4PanelText">{t(catalog, `v4.panel.whyOpen.${question.kind}`)}</p>
         {question.star ? <p className="sm b m4PanelText" data-public-star><span className="pd-star" aria-hidden="true">★</span> {t(catalog, "v4.map.starHint")}</p> : null}
       </Section>
-      {point === null ? null : <PublicFound points={[point]} level={publicDebateLevel(debate)} catalog={catalog} locale={locale} />}
+      {point === null ? null : <PublicFound points={[point]} level={publicDebateLevel(debate)} catalog={catalog} locale={locale} oneCompany={debate.one_company === true} />}
       {dug !== null ? (
         <p className="sm t2" data-public-card-dug={dug}>
           {t(catalog, "v4.public.card.dug")}{" "}

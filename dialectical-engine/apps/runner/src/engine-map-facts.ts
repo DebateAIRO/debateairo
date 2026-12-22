@@ -79,7 +79,7 @@ export function engineMaterialPointsWithMap<T extends Readonly<{ nodeId: string;
 /**
  * Cross-plan ruling PF-R41.7 (pre-flight PF-R35.9): R2's IN-MEMORY material (`engineMaterialSourceOf(...)`, at the
  * investigations and at the judges) with the map's assumptions and each point's basis. Words and case are R2's own (from
- * `mapWords`). Without the map (engine 1, today's opening, a map fallback) the very same object.
+ * `mapWords`). Without the map (a path debate, today's opening, a map fallback) the very same object.
  */
 export function engineSourceWithMap<S extends Readonly<{
   answers: readonly Readonly<{ rootNodeId: string; words: string; caseText: string | null; assumptions: readonly string[] }>[];

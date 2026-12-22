@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { migrate } from '@debateai/db';
-import { canonicalRegisterJson, createPostgresRegisterPublicationPort, loadBootstrapRegister, parseCanonicalRegisterJson, parseRegisterVersionText, type RegisterPublicationRow } from '@debateai/register';
+import { canonicalRegisterJson, createPostgresRegisterPublicationPort, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, loadBootstrapRegister, parseCanonicalRegisterJson, parseRegisterVersionText, type RegisterPublicationRow } from '@debateai/register';
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from '../../packages/register/src/staff-access-policy.js';
 import * as kit from '../../deploy/preview-auth-dev/v1/publish-register-v3.js';
 import * as verify from '../../deploy/preview-auth-dev/v1/verify-native.js';
@@ -42,8 +42,9 @@ const refusalLine = async (run: () => Promise<unknown>) => run().then(() => 'no 
  */
 async function olderVersionRows(observedAt: string): Promise<RegisterPublicationRow[]> {
   const observation = { nodeVersion: process.version, pnpmVersion: '11.20.0', sourceRevision: OLD_REVISION, sourceTree: OLD_TREE, operatorSha256: 'f'.repeat(64), observedAt };
+  // With the engine row in force and its length row, as every live version from 20 to 50 (engine-row-required).
   const built = [...await kit.buildPreviewSourceRowsV3(await loadBootstrapRegister(), observation, HOSTED, { checker: 'deepseek', deepseekEnabledOnGate: true }, 'on',
-    null, null, null, null, null, LINE_UP as never, null, null)] as Row[];
+    null, null, null, lengthGuidancePolicyStartValues(), engineVersionPolicyStartValues(), LINE_UP as never, null, null)] as Row[];
   const owned = [STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(row => ({ rowKey: row.rowKey, valueJsonText: canonicalRegisterJson(row.valueAst), sourceRef: row.sourceRef }));
   const older = (row: Row): Row => {
     const value = JSON.parse(row.valueJsonText);

@@ -671,7 +671,7 @@ export function composeInvestigationClose(input: Readonly<{
         if (sealed === null) throw new TypedDomainError("INVESTIGATION_REPORT_ENCRYPTION_REQUIRED", "A report is kept only under its root's run key");
         return sealed;
       }),
-    roles: configuredStepRoles({ members: input.members, targets: input.targets,
+    roles: configuredStepRoles({ members: input.members, targets: input.targets, pool,
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,
     checkerRoleRef,

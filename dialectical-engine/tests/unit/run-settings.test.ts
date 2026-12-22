@@ -26,6 +26,8 @@ import {
   COST_ENVELOPE_POLICY_DEPLOYMENT_REGISTER_ROW,
   costEnvelopeBand,
   costEnvelopePolicyFromValue,
+  engineVersionPolicyStartValues,
+  lengthGuidancePolicyStartValues,
   parseRunnerEnvironment,
   type CostEnvelopePolicy
 } from "@debateai/register";
@@ -57,11 +59,15 @@ import {
   runnerSettingsLine,
   runnerSettingsOfVersion,
   runnerSettingsSummary,
+  runVersionMapper,
+  createRunSettingsVersions,
   type RunnerSiteContext,
   type RunnerVersionReaders,
   type RunnerVersionSettings
 } from "../../apps/runner/src/run-settings.js";
 import { validRunnerEnvironmentFixture } from "../support/apiEnvironmentFixture.js";
+import { readEngineRunnerSettings } from "../../apps/runner/src/engine-boot.js";
+import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW } from "@debateai/register";
 
 const SITE_VERSION = 17;
@@ -144,7 +150,8 @@ function readers(expected: number, change: Partial<RunnerVersionReaders> = {}) {
     readStoryPolicyFromRegister: at("readStoryPolicyFromRegister", () => null),
     readPreviewLineUpPolicy: at("readPreviewLineUpPolicy", () => null),
     readDebateShapeRunnerSettings: at("readDebateShapeRunnerSettings", () => null),
-    readEngineRunnerSettings: at("readEngineRunnerSettings", () => null),
+    // The engine row is required (the loader refuses a version without it), so the injected reader answers its seal.
+    readEngineRunnerSettings: at("readEngineRunnerSettings", () => Object.freeze({ engineContractHash: engineContractHash() })),
     readModelScorecard: async (_pool, version) => {
       calls.push(["readModelScorecard", version]);
       if (version !== expected) throw new Error(`READER_GOT_${version}_NOT_${expected}`);
@@ -520,6 +527,47 @@ describe("createRunnerSettingsCache: each version once, for the life of the proc
     const conflict = lineUpCache(OLD_ENV, ROW);
     await expect(conflict.requireSettings(SITE_VERSION)).rejects.toMatchObject({ code: "PREVIEW_LINE_UP_ENV_CONFLICT" });
     expect(await conflict.settingsFor(VERSION)).toMatchObject({ kind: "SETTINGS" });
+  });
+});
+
+describe("the older grading is retired: the runner's loader and a version without the engine row", () => {
+  /** A register answering only the three engine rows by key (as tests/unit/engine-boot.test.ts's), as the database returns them. */
+  const engineRegister = (rows: Readonly<Record<string, unknown>>) => ({
+    query: async (_sql: string, values: unknown[]) => ({ rows: Object.hasOwn(rows, values[1] as string) ? [{ value_json: rows[values[1] as string] }] : [] })
+  }) as unknown as Pool;
+  const ENGINE = JSON.parse(JSON.stringify(engineVersionPolicyStartValues())) as Record<string, unknown>;
+  const LENGTH = JSON.parse(JSON.stringify(lengthGuidancePolicyStartValues())) as unknown;
+  const withEngineRows = (rows: Readonly<Record<string, unknown>>) => (version: number) => loadRunnerVersionSettings(POOL, version, site(),
+    { readers: readers(version, { readEngineRunnerSettings: async (_pool, at) => readEngineRunnerSettings(engineRegister(rows), at) }).readers });
+
+  it("an absent row: another version is UNSUPPORTED (ENGINE_ROW_REQUIRED, kept), the site version refuses the boot", async () => {
+    const cache = createRunnerSettingsCache({ log: () => undefined, load: withEngineRows({}) });
+    expect(await cache.settingsFor(VERSION)).toEqual({ kind: "UNSUPPORTED", code: "ENGINE_ROW_REQUIRED" });
+    await expect(cache.requireSettings(SITE_VERSION)).rejects.toMatchObject({ code: "ENGINE_ROW_REQUIRED" });
+    expect(cache.versions()).toEqual([{ version: SITE_VERSION, kind: "UNSUPPORTED" }, { version: VERSION, kind: "UNSUPPORTED" }]);
+  });
+
+  it("a row switched off (enabled: false) still loads in the runner, with its seal: debates admitted before the switch finish", async () => {
+    const off = { ...ENGINE, enabled: false };
+    const cache = createRunnerSettingsCache({ log: () => undefined,
+      load: withEngineRows({ engineVersionPolicy: off, lengthGuidancePolicy: LENGTH, engineContractHash: engineContractHash() }) });
+    const loaded = await cache.settingsFor(VERSION);
+    expect(loaded.kind).toBe("SETTINGS");
+    expect(cache.loaded(VERSION)?.engine).toEqual({ engineContractHash: engineContractHash() });
+  });
+
+  it("a late item pinned to a version without the row is written with today's settings, with one line naming the code", async () => {
+    const cache = createRunnerSettingsCache({ log: () => undefined, load: async (version) => version === VERSION
+      ? withEngineRows({})(version)
+      : withEngineRows({ engineVersionPolicy: ENGINE, lengthGuidancePolicy: LENGTH, engineContractHash: engineContractHash() })(version) });
+    const versions = createRunSettingsVersions({ log: () => undefined });
+    const lines: Readonly<Record<string, unknown>>[] = [];
+    const map = runVersionMapper({ readVersion: async () => VERSION, requireSettings: (version) => cache.requireSettings(version), versions,
+      switchedOnVersion: async () => SITE_VERSION, siteVersion: SITE_VERSION, log: (line) => { lines.push(line); } });
+    await map("run:late");
+    expect(versions.versionOf("run:late")).toBe(SITE_VERSION);
+    expect(lines).toEqual([{ kind: "DEBATEAI_RUNNER_RUN_SETTINGS_TODAY", runId: "run:late", ownVersion: String(VERSION),
+      usedVersion: String(SITE_VERSION), switchedOnVersion: String(SITE_VERSION), code: "ENGINE_ROW_REQUIRED" }]);
   });
 });
 

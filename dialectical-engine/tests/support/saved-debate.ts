@@ -1,7 +1,8 @@
 // What a run saved, read back with SQL with its random ids named, and the per-run database copies a finish-order proof
 // argues in — moved from tests/integration/parallel-calls-debate.test.ts (debate-shape plan, Task 15 Step 1; written in
 // Task 13). The one change: the maintenance-database pool (`admin`) is a first argument. `savedDebate` also reads the
-// debate shape's map rows (core.map_item, core.map_choice, core.map_position).
+// debate shape's map rows (core.map_item, core.map_choice, core.map_position) and the comparing judges' votes and the
+// points' investigations (ledger.verdict_vote, ledger.point_investigation).
 import type { Pool } from "@debateai/db";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
@@ -14,6 +15,11 @@ export type SavedDebate = Readonly<{
   answer: unknown; composed: unknown; factBundle: unknown;
   /** The debate shape's map (empty on a run without one): items, the choice, and which root argued each answer. */
   mapItems: readonly unknown[]; mapChoice: readonly unknown[]; mapPositions: readonly unknown[];
+  /**
+   * The comparing judges' votes and the points' investigations, by seat and by place in the order: what the new grading
+   * decided the answer with (empty on a debate graded the older way).
+   */
+  votes: readonly unknown[]; investigations: readonly unknown[];
 }>;
 
 /** Keys that are a row's own place on the clock or a digest over random ids: not content. */
@@ -54,9 +60,21 @@ export async function savedDebate(pool: Pool, runId: string, answerId: string): 
   const mapItems = await rows(`SELECT to_jsonb(item) AS row FROM core.map_item AS item WHERE run_id=$1 ORDER BY position, item_id`, [runId]);
   const mapChoice = await rows(`SELECT to_jsonb(choice) AS row FROM core.map_choice AS choice WHERE run_id=$1`, [runId]);
   const mapPositions = await rows(`SELECT to_jsonb(position) AS row FROM core.map_position AS position WHERE run_id=$1 ORDER BY root_index`, [runId]);
+  // What each judge and each investigation said and counted; the stored copy of an encrypted run's content is left out.
+  const votes = await rows(`SELECT jsonb_build_object('judge_seat', judge_seat, 'maker', maker, 'provider_ref', provider_ref,
+      'model_id', model_id, 'raw_artifact_ref', raw_artifact_ref, 'chosen_letter', chosen_letter,
+      'chosen_root_node_id', chosen_root_node_id, 'conditional', conditional, 'counted', counted,
+      'not_counted_reason', not_counted_reason, 'question_kind', question_kind, 'same_as', same_as, 'content', content) AS row
+    FROM ledger.verdict_vote WHERE run_id=$1 ORDER BY judge_seat`, [runId]);
+  const investigations = await rows(`SELECT jsonb_build_object('node_id', node_id, 'investigation_order', investigation_order,
+      'result', result, 'basis', basis, 'maker', maker, 'provider_ref', provider_ref, 'model_id', model_id,
+      'raw_artifact_ref', raw_artifact_ref, 'leader_without_root_node_id', leader_without_root_node_id,
+      'leader_with_root_node_id', leader_with_root_node_id, 'standings_moved', standings_moved, 'content', content) AS row
+    FROM ledger.point_investigation WHERE run_id=$1 ORDER BY investigation_order`, [runId]);
   return Object.freeze({
     nodes: named(nodes) as unknown[], edges: named(edges) as unknown[], reduced: named(reduced) as unknown[],
     reviews: named(reviews) as unknown[], answer: named(answer), composed: named(composed), factBundle: named(factBundle),
-    mapItems: named(mapItems) as unknown[], mapChoice: named(mapChoice) as unknown[], mapPositions: named(mapPositions) as unknown[]
+    mapItems: named(mapItems) as unknown[], mapChoice: named(mapChoice) as unknown[], mapPositions: named(mapPositions) as unknown[],
+    votes: named(votes) as unknown[], investigations: named(investigations) as unknown[]
   });
 }

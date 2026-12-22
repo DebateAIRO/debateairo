@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER } from "@debateai/budget";
+import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, ONE_COMPANY_RECEIPT_MEMBER } from "@debateai/budget";
 import { TypedDomainError } from "@debateai/kernel";
 import type { ProviderCallRequest, ProviderCallResult, ProviderGateway, StructureRepairRoute } from "@debateai/providers";
 
@@ -11,7 +11,9 @@ import type { ProviderCallRequest, ProviderCallResult, ProviderGateway, Structur
  * run id. The same AI has already been asked again by then, as for every run. Refused, the copy never reaches the repair
  * model and nothing is written for it; the wrapper then ends the call exactly as when the copy is unavailable: an
  * unusable reply with the original AI's own facts, so the caller's own backups take over, and no seat switch for this
- * refusal (it is not the vendor's). Every other run: the route as it was.
+ * refusal (it is not the vendor's). A run admitted on the AIs of one company (`ONE_COMPANY_RECEIPT_MEMBER`) is refused the copy the
+ * same way: the repair model is a fixed one, and an AI of another company would take part in its debate. Every other run: the route as
+ * it was.
  */
 
 /** The refusal a run without structure repair gets in place of its repair call (never sent, never billed). */
@@ -52,8 +54,9 @@ export function runReceiptRefusesStructureRepair(pool: Pick<Pool, "query">): (ru
     let refuses: boolean | null;
     try {
       const result = await pool.query<{ refuses: boolean | null }>(
-        `SELECT (envelope_basis -> $2::text) = 'true'::jsonb AS refuses FROM core.run WHERE run_id = $1::uuid`,
-        [runId, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]);
+        `SELECT ((envelope_basis -> $2::text) = 'true'::jsonb OR (envelope_basis -> $3::text) = 'true'::jsonb) AS refuses
+           FROM core.run WHERE run_id = $1::uuid`,
+        [runId, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, ONE_COMPANY_RECEIPT_MEMBER]);
       refuses = result.rows.length === 0 ? null : result.rows[0]!.refuses === true;
     } catch {
       return true;

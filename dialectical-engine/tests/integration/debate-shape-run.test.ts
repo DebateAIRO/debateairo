@@ -13,9 +13,9 @@ import {
 } from "@debateai/budget";
 import type { DebateShapeSettings } from "@debateai/contract";
 import { createPool, migrate, type Pool } from "@debateai/db";
-import { MAP_CONTRACT_IDS, mapPromptContractHash } from "@debateai/map";
+import { MAP_CONTRACT_IDS, MAP_ENGINE_CONTRACT_IDS, mapLimitsFor, mapPromptContractHash } from "@debateai/map";
 import { PREVIEW_REQUEST_BODY_MAX_BYTES, type ProviderCostEnvelopeSeam } from "@debateai/providers";
-import { debateShapeSiteCounts, type DebateShapeCeilingInput } from "@debateai/register";
+import { debateShapeSiteCounts, lengthGuidanceAllowanceTokens, type DebateShapeCeilingInput } from "@debateai/register";
 import { readFramedMaterial, wirePacket, type FramedMaterial } from "../support/framed-packet.js";
 import {
   OWNER_CALL_CONCURRENCY,
@@ -31,8 +31,9 @@ import { runShapeDebate, scriptedShapeAnswers, shapeForTest, type ShapeDebateOpt
 import { copyDatabase, dropDatabase, savedDebate, type SavedDebate } from "../support/saved-debate.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
-import { rootZeroKeepRoomMicros, rootZeroRoomAttempts } from "../../apps/runner/src/map-stage.js";
+import { rootZeroEngineMaterialCharsFor, rootZeroKeepRoomMicros, rootZeroRoomAttempts } from "../../apps/runner/src/map-stage.js";
 import { argumentLanguageDirective, questionLanguageFromRun } from "@debateai/kernel";
+import { newGradingReceipt } from "../support/newGradingSettings.js";
 
 let database: TestDatabase;
 /** A connection to the cluster's maintenance database, for making and dropping the per-run copies. */
@@ -60,6 +61,24 @@ const q = (pool: Pool, sql: string, id: string) => pool.query(sql, [id]).then((r
 const argue = (label: string, plan: "free" | "pro", settings: DebateShapeSettings, depth: number,
   script: ShapeScriptOptions = {}, concurrency = true, more: ShapeDebateOptions = {}) =>
   runShapeDebate(harness, { label, plan, settings, depth, script, concurrency, ...more });
+/**
+ * Root 0's first attempt and its retries as the runner sizes them on the new grading (`rootZeroRoomMicros` in
+ * apps/runner/src/index.ts), for a Free run at the standard length, priced by the caller:
+ *  - the completion bound is the opening's, guided by the run's length numbers: the larger of the sealed judge bound and
+ *    the opening's thinking room plus four times its words at three tokens a word (`lengthGuidanceAllowanceTokens`); at
+ *    the start values 4,096 + 4 x 300 x 3 = 7,696, under the sealed 8,192, so 8,192 and its length retry 16,384;
+ *  - the frame is the length variant's, holding the new grading's root material within the lengthed map limits
+ *    (`rootZeroEngineMaterialCharsFor(mapLimitsFor(true))`): the chosen words (4,000 characters), the map points and the
+ *    points raised (31,024 each) and the assumptions (6,032).
+ * The room is the first attempt plus the larger of the two retries (`rootZeroKeepRoomMicros`). For the locked question
+ * of the lock case, at one micro-unit per token: the first attempt ceil(295,645 / 2) + 8,192 = 156,015; the length retry
+ * ceil(295,646 / 2) + 16,384 = 164,207; the format repair ceil(331,001 / 2) + 8,192 = 173,693, the larger; so 329,708.
+ */
+const FREE_STANDARD_LENGTH = newGradingReceipt({ makers: PANEL_REFS.length, mapOpening: true, plan: "free", answerLength: "standard" }).length;
+const rootZeroAttemptsOnNewGrading = (questionLine: string, language: Readonly<{ tag: string; name: string }>) => rootZeroRoomAttempts({
+  questionLine, argumentLanguageName: language.name, questionLanguage: questionLanguageFromRun(language.tag, language.name),
+  tokenCeiling: lengthGuidanceAllowanceTokens(FREE_STANDARD_LENGTH, "opening", POLICY.bounds.JUDGE.tokenCeiling),
+  lengthed: true, materialChars: rootZeroEngineMaterialCharsFor(mapLimitsFor(true)) });
 
 /** The framed material a gate request carried (Haiku's system text put back in front of its turns). */
 const materialOf = (request: GateRequest): FramedMaterial => readFramedMaterial(wirePacket(stubChatBody(request.provider, request.body)));
@@ -82,7 +101,7 @@ const authorMakers = async (pool: Pool, runId: string): Promise<Map<string, stri
 
 describe("the debate shape in the runner (spec §3.3)", () => {
   it("argues P assigned positions, K points each, one cross-reply each, adaptive exchanges, and serves an answer", async () => {
-    const { debate, gates, shape, result, calls } = await argue("assigned", "free", STANDARD, 2);
+    const { debate, gates, shape, result, calls } = await argue("assigned", "free", STANDARD, 2, { chooseAnswers: 3 });
     const okKeys = calls.filter((call) => call.outcome === "OK").map((call) => call.call_site_key);
     expect(okKeys.filter((key) => key.startsWith("MAP:"))).toEqual(expect.arrayContaining(["MAP:angles", "MAP:merge", "MAP:choose"]));
     const assigned = gates.requests.filter((request) => request.kind === "JUDGE"
@@ -132,6 +151,10 @@ describe("the debate shape in the runner (spec §3.3)", () => {
     // Final review I-3: the choose names four answers, so the run argues every position the receipt priced (P = 4).
     const { debate, shape, calls } = await argue("ceiling", "pro", fixed, 2, { chooseAnswers: 4 });
     const priced = debateShapeSiteCounts(shape, 2);
+    // Not vacuous: the run argued every priced position (one root each), so the bounds below have no position's slack.
+    const roots = await q(database.pool, `SELECT count(*)::int AS n FROM core.node WHERE run_id=$1 AND parent_node_id IS NULL`, debate.runId);
+    expect(shape.answers).toBe(4);
+    expect(roots[0]!.n).toBe(shape.answers);
     const nodes = await q(database.pool, `SELECT count(*)::int AS n FROM core.node WHERE run_id=$1`, debate.runId);
     expect(nodes[0]!.n).toBeLessThanOrEqual(priced.nodes);
     const mapKeys = new Set(calls.filter((call) => call.call_site_key.startsWith("MAP:")).map((call) => call.call_site_key));
@@ -259,13 +282,13 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   }, 600_000);
 
   it.each([
-    ["the angle planner fails", new Set(["ANGLES"] as const), "MAP_ANGLES_FALLBACK"],
-    ["the merge fails", new Set(["MERGE"] as const), "MAP_MERGE_FALLBACK"],
-    ["the choose fails", new Set(["CHOOSE"] as const), "MAP_CHOOSE_FALLBACK"],
-    ["the choose names one answer", new Set(["CHOOSE_ONE_ANSWER"] as const), "ANSWERS_FILLED"],
-    ["only one list arrives", new Set(["LISTS_BUT_ONE"] as const), "MAP_UNAVAILABLE_TODAYS_OPENING"]
-  ])("%s: the run still ends with an answer, and the mark rides it with its record", async (_label, fail, mark) => {
-    const { debate, result } = await argue(`fallback-${mark}`, "free", STANDARD, 1, { fail });
+    ["the angle planner fails", new Set(["ANGLES"] as const), "MAP_ANGLES_FALLBACK", argue],
+    ["the merge fails", new Set(["MERGE"] as const), "MAP_MERGE_FALLBACK", argue],
+    ["the choose fails", new Set(["CHOOSE"] as const), "MAP_CHOOSE_FALLBACK", argue],
+    ["the choose names one answer", new Set(["CHOOSE_ONE_ANSWER"] as const), "ANSWERS_FILLED", argue],
+    ["only one list arrives", new Set(["LISTS_BUT_ONE"] as const), "MAP_UNAVAILABLE_TODAYS_OPENING", argue]
+  ])("%s: the run still ends with an answer, and the mark rides it with its record", async (_label, fail, mark, argueIt) => {
+    const { debate, result } = await argueIt(`fallback-${mark}`, "free", STANDARD, 1, { fail });
     expect(result.kind).toBe("COMPLETED");
     const rows = await q(database.pool, `SELECT mark, scope, call_site_key FROM serve.condition_mark WHERE answer_id=$1`, result.answerId);
     expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ mark, scope: "answer", call_site_key: null })]));
@@ -297,8 +320,15 @@ describe("the debate shape in the runner (spec §3.3)", () => {
   describe("a hosted runner's money during the map (T12-R0)", () => {
     /** One micro-unit per token each way: a call projects ceil(bytes / 2) + max_tokens; the stub bills 100 + 50 tokens. */
     const CHEAP = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
-    /** Four times dearer: the other makers when root 0's maker is the cheap one. */
-    const DEAR = Object.freeze({ inputMicrosPerMillionTokens: 4_000_000, outputMicrosPerMillionTokens: 4_000_000 });
+    /**
+     * Thirty-two times dearer: the other makers when root 0's maker is the cheap one. Every map call keeps root 0's room,
+     * priced at root 0's own (cheap) seat: on the new grading about 330,000 micro-units (its two attempts, sized in
+     * `rootZeroAttemptsOnNewGrading`). For a map call to be refused for MONEY rather than for the room, its own
+     * projection must outgrow every earlier map call's projection plus that room; a merge or choose call's 32,768-token
+     * bound does so only when its maker's price is this far above root 0's (at four times the room is always larger,
+     * and no such ceiling exists).
+     */
+    const DEAR = Object.freeze({ inputMicrosPerMillionTokens: 32_000_000, outputMicrosPerMillionTokens: 32_000_000 });
     type Price = Readonly<{ inputMicrosPerMillionTokens: number; outputMicrosPerMillionTokens: number }>;
     /** The answer's reserve (80%), so the BODY ceiling is a fifth of the run's and the answer has room to be written. */
     const RESERVE_BASIS_POINTS = 8_000;
@@ -468,9 +498,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
         expect(run.result.kind).toBe("COMPLETED");
         const rooms = [...new Set(probe.seamLog.filter((entry) => entry.phase === "BODY" && entry.room > 0).map((entry) => entry.room))];
         expect(rooms).toHaveLength(1);
-        const expected = rootZeroKeepRoomMicros({ prices: [CHEAP], ...rootZeroRoomAttempts({
-          questionLine: question, argumentLanguageName: language.name, tokenCeiling: POLICY.bounds.JUDGE.tokenCeiling,
-          questionLanguage: questionLanguageFromRun(language.tag, language.name) }) });
+        const expected = rootZeroKeepRoomMicros({ prices: [CHEAP], ...rootZeroAttemptsOnNewGrading(question, language) });
         expect(rooms[0]).toBe(expected);
         return rooms[0]!;
       };
@@ -496,8 +524,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       expect(run.result.kind).toBe("COMPLETED");
       const rooms = [...new Set(probe.seamLog.filter((entry) => entry.phase === "BODY" && entry.room > 0).map((entry) => entry.room))];
       expect(rooms).toHaveLength(1);
-      const attempts = rootZeroRoomAttempts({ questionLine: question, argumentLanguageName: language.name,
-        tokenCeiling: POLICY.bounds.JUDGE.tokenCeiling, questionLanguage: questionLanguageFromRun(language.tag, language.name) });
+      const attempts = rootZeroAttemptsOnNewGrading(question, language);
       expect(rooms[0]).toBe(rootZeroKeepRoomMicros({ prices: [CHEAP], ...attempts,
         structureRepair: { price: CHEAP, attempt: repairCeiling } }));
       // At one micro-unit per token: ceil(262,144 / 2) + 32,768 = 163,840 for the repair, added to root 0's own two attempts.
@@ -517,7 +544,9 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
       const debate = await harness.admittedRun("lost-claim-map", { panelRefs: PANEL_REFS, depth: 1, shape, settings: STANDARD });
       const scripted = scriptedShapeAnswers(debate.question);
-      const lists = new Set<string>([MAP_CONTRACT_IDS.listAngle, MAP_CONTRACT_IDS.listOpen, MAP_CONTRACT_IDS.listSnowball]);
+      // The list calls of either grading's map (the new grading's map has contracts of its own).
+      const lists = new Set<string>([MAP_CONTRACT_IDS.listAngle, MAP_CONTRACT_IDS.listOpen, MAP_CONTRACT_IDS.listSnowball,
+        MAP_ENGINE_CONTRACT_IDS.listAngle, MAP_ENGINE_CONTRACT_IDS.listOpen, MAP_ENGINE_CONTRACT_IDS.listSnowball]);
       const lost = new AbortController();
       const gates = await harness.startGates({}, undefined, (request, chat) => {
         // The claim is lost as the first list call arrives; that call (and any sent beside it) is still answered.
@@ -567,6 +596,73 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       expect(roles.filter((role) => role === panel.authorMaker)).toHaveLength(1);
       expect(panel.spendStop).toBeUndefined();
     }
+  }, 600_000);
+
+  /**
+   * The close-call threshold on the new grading, end to end. An honest grade is the sum of seven measures, each weighed
+   * 0.142857 at the start values (`honestGrade`; `engineVersionPolicyStartValues`), capped at 0.3 by a fatal flag and at
+   * 0.5 below a fidelity of 0.5. Here no voice has a fatal flag and every fidelity is 1, so neither cap applies:
+   *   every author:  fidelity 1, counter-resilience 1, evidence 1 and 1, fit 1, clarity 1, fallacy-resilience 1
+   *                  grade = 0.142857 x 7 = 0.999999
+   *   every grader:  the same but counter-resilience 0 (strength 1) and fallacy-resilience 1 - low
+   *                  grade = 0.142857 x (6 - low)
+   * so every node's spread (the author against its graders, `measureDispersion`, scale 1) is 0.142857 x (1 + low):
+   *   low = 0.74: 0.142857 x 1.74 = 0.24857118, under the 0.25 that opens the extension: no node is extended;
+   *   low = 0.76: 0.142857 x 1.76 = 0.25142832, over it: every node with graders is extended.
+   */
+  const gradedAt = (question: string, low: number) => {
+    const script = scriptedShapeAnswers(question);
+    return (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "JUDGE" && request.kind !== "PANEL") return null;
+      const answer = script(request, chat);
+      if (answer === null || !("content" in answer)) return answer;
+      const parsed = JSON.parse(answer.content) as Record<string, Record<string, unknown>>;
+      if (parsed.steelman === undefined) return answer;
+      const grader = request.kind === "PANEL";
+      return { content: JSON.stringify({ ...parsed,
+        steelman: { ...parsed.steelman, fidelity: 1 },
+        critic: { ...parsed.critic, counterargumentStrength: grader ? 1 : 0 },
+        evidence: { quality: 1, relevance: 1 },
+        context: { ...parsed.context, fit: 1, ambiguityFlags: [] },
+        fallacy: { ...parsed.fallacy, severity: grader ? low : 0, fatalFlags: [] } }) };
+    };
+  };
+  /** Every graded node's first spread (the author and its J graders) and its voices, read off the stored reduction. */
+  const gradedNodes = async (runId: string) => (await q(database.pool, `SELECT disagreement->'honest' AS honest,
+      (disagreement->'panel'->>'voiceCount')::int AS voices FROM ledger.reduced_judgement WHERE run_id=$1`, runId))
+    .map((row) => ({ voices: Number(row.voices), grades: ((row.honest as { voices?: { grade: number }[] } | null)?.voices ?? []).map((voice) => voice.grade) }))
+    .filter((node) => node.grades.length > 1);
+
+  it("the close-call threshold on the new grading: a spread just under 0.25 extends no node", async () => {
+    const question = "debate-shape-threshold-under-1234567890";
+    const { result, debate } = await argue("threshold-under", "free", STANDARD, 1, {}, true, { question, before: gradedAt(question, 0.74) });
+    const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
+    const graders = Math.min(shape.graders, PANEL_REFS.length - 1);
+    const nodes = await gradedNodes(debate.runId);
+    expect(nodes.length).toBeGreaterThan(0);
+    for (const node of nodes) {
+      // The author and its J graders only: no extra grader joined.
+      expect(node.voices).toBe(1 + graders);
+      expect(Math.max(...node.grades) - Math.min(...node.grades)).toBeCloseTo(0.24857118, 6);
+    }
+    expect(await q(database.pool, `SELECT 1 FROM serve.condition_mark WHERE answer_id=$1 AND mark='PANEL-CLOSE-CALL-EXTENDED'`, result.answerId)).toEqual([]);
+  }, 600_000);
+
+  it("the close-call threshold on the new grading: a spread just over 0.25 extends every node with graders", async () => {
+    const question = "debate-shape-threshold-over-1234567890";
+    const { result, debate } = await argue("threshold-over", "free", STANDARD, 1, {}, true, { question, before: gradedAt(question, 0.76) });
+    const shape = shapeForTest({ plan: "free", makers: PANEL_REFS.length, settings: STANDARD });
+    const graders = Math.min(shape.graders, PANEL_REFS.length - 1);
+    const nodes = await gradedNodes(debate.runId);
+    expect(nodes.length).toBeGreaterThan(0);
+    for (const node of nodes) {
+      // The first spread (the author and its J graders) is just over the threshold; the extra grader joined.
+      const first = node.grades.slice(0, 1 + graders);
+      expect(Math.max(...first) - Math.min(...first)).toBeCloseTo(0.25142832, 6);
+      expect(node.voices).toBeGreaterThan(1 + graders);
+    }
+    const records = await q(database.pool, `SELECT 1 FROM serve.condition_mark WHERE answer_id=$1 AND mark='PANEL-CLOSE-CALL-EXTENDED'`, result.answerId);
+    expect(records.length).toBe(nodes.length);
   }, 600_000);
 
   // Pre-flight PF-B32 (BLOCKER, law: always an answer): Task 11's unit row proves the fold; this is the runner-level row.
@@ -678,8 +774,15 @@ describe("the debate shape in the runner (spec §3.3)", () => {
       // the length field just before it.
       expect(frame.fields.at(-2)).toEqual({ name: "answer_length", content: `about ${String(shape.answerWords)} words` });
       expect(frame.fields.at(-1)?.name).toBe("question_language");
-      // Final review M-5: exactly max(sealed, writerBound), as the title says — never only "at least the writer bound".
-      expect(Number(writer.body.max_tokens)).toBe(Math.max(POLICY.synthesisRolePolicy.synthesizerBound.tokenCeiling, shape.writerBound));
+      // Final review M-5: exactly max(sealed, writerBound), as the title says, and on the new grading raised by the run's
+      // length numbers (`guidedCallBound` over `shapeWriterBound`, apps/runner/src/index.ts): the writer's thinking room
+      // plus four times its words at three tokens a word. Free at the detailed length: 16,384 + 4 x 1,000 x 3 = 28,384,
+      // above max(8,192 sealed, the shape's writer bound).
+      const length = newGradingReceipt({ makers: PANEL_REFS.length, mapOpening: true, plan: "free", answerLength: "detailed" }).length;
+      const guided = lengthGuidanceAllowanceTokens(length, "answer_writer",
+        Math.max(POLICY.synthesisRolePolicy.synthesizerBound.tokenCeiling, shape.writerBound));
+      expect(guided).toBe(28_384);
+      expect(Number(writer.body.max_tokens)).toBe(guided);
     }
   }, 600_000);
 
@@ -708,7 +811,7 @@ describe("the debate shape in the runner (spec §3.3)", () => {
 
   it("a position whose maker sits out before its first call goes to a maker no position uses (SWAP)", async () => {
     const busy = busyOnRootZero();
-    const { debate, shape, calls } = await argue("hand-over-swap", "free", STANDARD, 1, {}, false, { resilience: true, before: busy.before });
+    const { debate, shape, calls } = await argue("hand-over-swap", "free", STANDARD, 1, { chooseAnswers: 3 }, false, { resilience: true, before: busy.before });
     expect(busy.busy()).not.toBeNull();
     // Free argues 3 of the 4 makers' answers: the fourth maker's seat takes the busy one's position.
     const makers = await rootMakers(debate.runId);

@@ -41,6 +41,9 @@ vi.mock("node:crypto", async (importOriginal) => {
   return { ...actual, default: actual, randomUUID: randomUUIDWithFixedRunId(actual.randomUUID) };
 });
 
+/** Any id shaped like a node's: a story's models must never see one (they read P1…Pn). */
+const UUID_SHAPED = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
+
 let database: TestDatabase;
 const stubClosers: (() => Promise<void>)[] = [];
 const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
@@ -141,7 +144,7 @@ function catchUpDependencies() {
   return createPostgresReviewCatchUpDependencies({
     pool: database.pool, reviewers: [], scoringOperator: fixture.scoringOperator!,
     propagationContractHash: fixture.propagationContractHash, propagationNumberKind: fixture.propagationNumberKind,
-    propagationProducer: fixture.propagationProducer, judgementSelectionRule: { ...fixture.judgementPolicy!.selectionRule },
+    propagationProducer: fixture.propagationProducer,
     compositionBudget: fixture.servePolicy!.compositionBudgets.low
   });
 }
@@ -184,8 +187,8 @@ describe("engine 2 end to end (spec §14.2)", () => {
       expect(receipt.rule).toBe(SERVED_ROOT_SELECTION_RULE_JUDGES);
       expect(receipt.verdictLabel).toMatchObject({ label, rung: 5, trigger: counted === 3 ? "JUDGES_UNANIMOUS" : "JUDGES_MAJORITY" });
       expect(receipt.servedNodeId).toBe(votes[0]!.chosen_root_node_id);
-      // B11's record-only members, on a real engine-2 receipt: today's ladder over the same strengths, and the groups.
-      expect(receipt.engine1Ladder).toMatchObject({ label: expect.stringMatching(/^(SUPPORTED|CONTESTED|UNSUPPORTED)$/u) });
+      // B11's record-only member, on a real engine-2 receipt: the groups. The older ladder is no longer worked out beside it.
+      expect(Object.hasOwn(receipt, "engine1Ladder")).toBe(false);
       expect(receipt.judgesGroups).toEqual([]);
       expect(answer!.judges_comparison).toMatchObject({ judges_seated: 3, judges_counted: counted });
       expect(answer!.judges_comparison!.answers.find((entry) => entry.root_node_id === receipt.servedNodeId)?.judges_chose).toBe(counted);
@@ -204,6 +207,26 @@ describe("engine 2 end to end (spec §14.2)", () => {
       for (const row of ruleKeys) expect(row.rule_key).toBe(ENGINE_VERSION_POLICY_ROW_KEY);
       expect(story).toMatchObject({ outcome: "READY" });
       expect(story!.verdictBasis).toMatchObject({ label, rung: 5, winner_node_id: receipt.servedNodeId });
+      // The story of a debate the judges decided, as its models read it: every story request's material names the
+      // positions by their numbers only (no node id anywhere), shows every position the debate argued under its own
+      // number, and names the judges' winner as the verdict's winner.
+      const storyRequests = run.gates.requests.filter((request) => request.kind === "STORYTELLER" || request.kind === "STORY_CHECKER");
+      expect(storyRequests.length).toBeGreaterThanOrEqual(2);
+      const numbers = story!.pointNumbers!;
+      const winnerNumber = numbers[receipt.servedNodeId]!;
+      expect(winnerNumber).toMatch(/^P\d+$/u);
+      const argued = (await rows<{ node_id: string }>("SELECT node_id::text AS node_id FROM core.node WHERE run_id=$1 AND parent_node_id IS NULL", runId))
+        .map((row) => numbers[row.node_id]);
+      expect(argued.length).toBeGreaterThanOrEqual(2);
+      for (const request of storyRequests) {
+        const fields = readFramedMaterial(wirePacket(stubChatBody(request.provider, request.body))).fields;
+        for (const field of fields) expect(field.content, field.name).not.toMatch(UUID_SHAPED);
+        const positionIds = (JSON.parse(fields.find((field) => field.name === "positions")!.content) as { id: string }[]).map((entry) => entry.id);
+        expect(positionIds.length).toBeGreaterThanOrEqual(2);
+        expect(new Set(positionIds).size).toBe(positionIds.length);
+        expect(positionIds).toEqual(expect.arrayContaining(argued));
+        expect((JSON.parse(fields.find((field) => field.name === "verdict")!.content) as { winner_id: string | null }).winner_id).toBe(winnerNumber);
+      }
       if (shaped) {
         // Controller ruling R3-T14.2 (binding, R3 Task 17): the new shape under engine 2 drives the REAL v2 map. The gate
         // answered every request (an "unexpected" one is a vendor 500 that leaves the map unavailable, so the run argues

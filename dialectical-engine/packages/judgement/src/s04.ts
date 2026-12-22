@@ -963,23 +963,6 @@ export function applyCorrelatedErrorDiscount(judgements: readonly { readonly mem
 }
 
 export interface JudgementSelectionRule extends Provenance { readonly kind: "MAXIMIZE_WEIGHTED_TAU" }
-export function selectReducedJudgement(candidates: readonly { readonly judgementRef: string; readonly tau: number; readonly effectiveWeight: number }[], rule: JudgementSelectionRule):
-  | { readonly kind: "UNAVAILABLE"; readonly reason: "NO_USABLE_JUDGEMENTS" }
-  | { readonly kind: "SELECTED"; readonly selectedJudgementRef: string; readonly tau: number; readonly selectionScore: number; readonly rule: JudgementSelectionRule } {
-  if (candidates.length === 0) return Object.freeze({ kind: "UNAVAILABLE", reason: "NO_USABLE_JUDGEMENTS" });
-  const recordedRule = Object.freeze({ ...rule, ...provenance(rule) });
-  let selected = candidates[0]!;
-  assertUnitInterval(selected.tau, `tau ${selected.judgementRef}`); assertUnitInterval(selected.effectiveWeight, `weight ${selected.judgementRef}`);
-  // DR-077: earned weight multiplies the selection arithmetic; the selected tau itself is never averaged or rescaled.
-  let selectionScore = selected.tau * selected.effectiveWeight;
-  for (const candidate of candidates.slice(1)) {
-    assertUnitInterval(candidate.tau, `tau ${candidate.judgementRef}`); assertUnitInterval(candidate.effectiveWeight, `weight ${candidate.judgementRef}`);
-    const candidateScore = candidate.tau * candidate.effectiveWeight;
-    if (candidateScore > selectionScore) { selected = candidate; selectionScore = candidateScore; }
-  }
-  return Object.freeze({ kind: "SELECTED", selectedJudgementRef: selected.judgementRef, tau: selected.tau, selectionScore, rule: recordedRule });
-}
-
 export function applyDeclaredDisagreement(input: { readonly fires: boolean; readonly predicateRef: string; readonly observationRef: string; readonly certaintyBand: string | null; readonly downgradedBand: string | null }): { readonly flag: "DISAGREEMENT" | "NO_DISAGREEMENT"; readonly certaintyBand: string | null; readonly certaintyEffect: "DOWNGRADED" | "UNCHANGED"; readonly predicateRef: string; readonly observationRef: string; readonly abstention: false } {
   if (input.predicateRef.trim() === "" || input.observationRef.trim() === "") throw new TypeError("A disagreement decision requires declared predicate and observation provenance");
   if (input.fires && (input.certaintyBand === null || input.downgradedBand === null)) throw new TypeError("A firing disagreement requires a declared certainty downgrade");

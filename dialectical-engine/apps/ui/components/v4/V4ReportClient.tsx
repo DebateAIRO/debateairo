@@ -41,6 +41,7 @@ import {
   loadDigView, loadInvestigation, loadStory, loadV4, reopenInvestigation, storyReadFailed, writeReport, type FinishedReportVersion
 } from "@/lib/v4/load";
 import { buildV4Map } from "@/lib/v4/mapModel";
+import { oneCompanyReportPaths, wordsOfMap, wordsOfReportPaths } from "@/lib/v4/trust";
 import { answerSureKey, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
@@ -123,6 +124,8 @@ type ReportLoad =
   | Readonly<{
     kind: "SERVED"; runId: string; answer: Answer; story: AnswerStory | null; readFailures: number; language: string | null;
     level: ReadingLevel | null;
+    /** Only AIs from one company took part, as the debate's run read says (lib/v4/load.ts): the cover and "How this was checked" say so. */
+    oneCompany: boolean;
   }>;
 
 /** A dig as the report lists it; `view` is undefined while it loads and null when it could not be read just now. */
@@ -419,7 +422,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
             story: result.story,
             readFailures: storyReadFailed(result.story) ? 1 : 0,
             language: usableTag(result.language) ?? usableTag(result.story?.language),
-            level: loadedLevelOf(result)
+            level: loadedLevelOf(result),
+            oneCompany: result.oneCompany === true
           });
         } else {
           setLoad({ kind: "NOT_READY", failed: result.run.state === "FAILED" });
@@ -456,7 +460,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // written" until the page gives up).
   const gaveUp = storyGaveUp || (load.kind === "SERVED" && load.readFailures >= STORY_POLLING.readFailureLimit);
   const map: V4Map | null = useMemo(
-    () => load.kind === "SERVED" ? buildV4Map({ runId: load.runId, answer: load.answer, story: load.story, storyGaveUp: gaveUp }) : null,
+    () => load.kind === "SERVED" ? buildV4Map({ runId: load.runId, answer: load.answer, story: load.story, storyGaveUp: gaveUp,
+      ...(load.oneCompany ? { oneCompany: true } : {}) }) : null,
     [load, gaveUp]
   );
 
@@ -794,6 +799,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       first={first}
       firstFolded={firstFolded}
       firstToc={firstFolded ? [] : firstAnswerToc(map, level, digs, catalog)}
+      oneCompany={load.oneCompany}
+      firstWords={wordsOfMap(map)}
     />
   );
 }
@@ -921,11 +928,11 @@ function Part({ id, title, after, children }: Readonly<{ id: string; title: stri
   );
 }
 
-/** What the four shades mean, in the trust words (kit.key). */
-function Key({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
+/** What the four shades mean, in the trust words (kit.key). `only`: a one-company debate's, only the shades it shows. */
+function Key({ catalog, only }: Readonly<{ catalog: MessageCatalog; only?: ReadonlySet<TrustWord> }>) {
   return (
     <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
-      argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} />
+      argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} {...(only === undefined ? {} : { only })} />
   );
 }
 
@@ -938,11 +945,13 @@ function Word({ word, catalog }: Readonly<{ word: TrustWord; catalog: MessageCat
 }
 
 /** The four-shade bar (kit.mix) with its words for a screen reader: shades and words only, never a count (report-f18). */
-function Bar({ counts, unchecked = 0, catalog }: Readonly<{ counts: TrustCounts; unchecked?: number; catalog: MessageCatalog }>) {
+function Bar({ counts, unchecked = 0, catalog, oneCompany = false }: Readonly<{ counts: TrustCounts; unchecked?: number; catalog: MessageCatalog;
+  /** Only AIs from one company took part: nothing checked is said without "yet". */
+  oneCompany?: boolean }>) {
   return (
     <>
       <Mix sure={counts.SURE} cased={counts.SURE_FOR_CASE} argued={counts.STILL_ARGUED} fell={counts.DIDNT_HOLD} />
-      <span className="sr" data-report-bar="">{t(catalog, "v4.bar.label", { counts: howSureSentence(counts, catalog, unchecked) })}</span>
+      <span className="sr" data-report-bar="">{t(catalog, "v4.bar.label", { counts: howSureSentence(counts, catalog, unchecked, oneCompany) })}</span>
     </>
   );
 }
@@ -1093,7 +1102,8 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
       ) : null}
 
       {map.paths.length > 0 ? (
-        <Part id={`${ids}paths`} title={t(catalog, "v4.report.pathsHeading")} after={<Key catalog={catalog} />}>
+        <Part id={`${ids}paths`} title={t(catalog, "v4.report.pathsHeading")}
+          after={<Key catalog={catalog} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />}>
           <ReportWebNote note={map.webNote} catalog={catalog} />
           <ol className="cards two rp-paths">
             {map.paths.map((path) => (
@@ -1126,18 +1136,29 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
 /**
  * "How this was checked": what the four words mean, each under its own shade of the bar. report-f18: no counts, in words
  * only. report-f15: on Free only the words that can appear there (Free never looks anything up, so its best word is "Sure,
- * for the case named").
+ * for the case named"). `oneCompany`: only AIs from one company took part, so its lead says that no AI from another company checked
+ * the points, in place of "A second AI checked each point."; absent or false, as before.
  */
-export function CheckedSection({ free, catalog }: Readonly<{ free: boolean; catalog: MessageCatalog }>) {
-  const words = free ? TRUST_WORDS.filter((word) => word !== "SURE") : TRUST_WORDS;
+export function CheckedSection({ free, oneCompany = false, shown, catalog }: Readonly<{ free: boolean; oneCompany?: boolean;
+  /**
+   * With `oneCompany`: the trust words this report shows. Only those are explained (a one-company debate must not explain "Sure" as if it
+   * could appear), under "What these words mean:"; none shown, no list at all. Ignored on any other debate, which lists its words as before.
+   */
+  shown?: ReadonlySet<TrustWord>;
+  catalog: MessageCatalog }>) {
+  const words = oneCompany && shown !== undefined ? TRUST_WORDS.filter((word) => shown.has(word) && !(free && word === "SURE"))
+    : free ? TRUST_WORDS.filter((word) => word !== "SURE") : TRUST_WORDS;
+  const fewer = free || (oneCompany && shown !== undefined);
   return (
     <section className="rp-part" id="rp-checked" aria-labelledby="rp-checked-h">
       <div className="rp-row rp-ch rp-lead">
         <h2 className="q big" id="rp-checked-h">{t(catalog, "v4.report.checkedHeading")}</h2>
-        <p className="rp-text">{t(catalog, "v4.report.checkedSecondAi")}</p>
+        <p className="rp-text" {...(oneCompany ? { "data-report-one-company": "" } : {})}>
+          {t(catalog, oneCompany ? "v4.report.checkedOneCompany" : "v4.report.checkedSecondAi")}
+        </p>
       </div>
-      <div className="tray rp-wordsTray">
-        <div className="trayTop"><p className="b">{t(catalog, free ? "v4.report.checkedWordsIntroFree" : "v4.report.checkedWordsIntro")}</p></div>
+      {words.length === 0 ? null : <div className="tray rp-wordsTray">
+        <div className="trayTop"><p className="b">{t(catalog, fewer ? "v4.report.checkedWordsIntroFree" : "v4.report.checkedWordsIntro")}</p></div>
         <dl className="rp-words" data-report-words="">
           {words.map((word) => (
             <div key={word} className="panel tight" data-report-word={word}>
@@ -1150,7 +1171,7 @@ export function CheckedSection({ free, catalog }: Readonly<{ free: boolean; cata
             </div>
           ))}
         </dl>
-      </div>
+      </div>}
     </section>
   );
 }
@@ -1188,7 +1209,7 @@ function ReportPath({ path, level, catalog, locale, language, mapHref, debateNot
         <h3 className="q" {...ai}><Link className="cardLink" href={mapHref} data-report-path-line="">{path.line}</Link></h3>
         <CardGo />
       </div>
-      <Bar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
+      <Bar counts={path.counts} unchecked={path.unchecked} catalog={catalog} oneCompany={path.oneCompany === true} />
       {path.web !== undefined && !debateNote ? <V4SearchNote search={path.web.search} catalog={catalog} /> : null}
       <div className="row between rp-pathFoot">
         {word === null ? <span /> : <Word word={word} catalog={catalog} />}
@@ -1200,10 +1221,11 @@ function ReportPath({ path, level, catalog, locale, language, mapHref, debateNot
           {path.points.map((point) => (
             <li key={point.id} className="rp-point" data-report-point={point.trust ?? "UNCHECKED"}>
               {point.trust === null
-                ? <span className="tag line">{t(catalog, "v4.trust.unchecked")}</span>
+                ? <span className="tag line">{t(catalog, path.oneCompany === true ? "v4.trust.uncheckedOneCompany" : "v4.trust.unchecked")}</span>
                 : <Word word={point.trust} catalog={catalog} />}
               <p className="sm" {...ai}><CitedText text={point.text} targets={pointSourceTargets(`rp-${point.id}`, point.sources)} /></p>
-              <V4SourceList sources={point.sources} catalog={catalog} locale={locale} anchorScope={`rp-${point.id}`} />
+              <V4SourceList sources={point.sources} catalog={catalog} locale={locale} anchorScope={`rp-${point.id}`}
+                {...(path.oneCompany === true ? { oneCompany: true } : {})} />
             </li>
           ))}
         </ul>
@@ -1293,7 +1315,7 @@ function twoParts(text: string): readonly [string, string] {
  * to. No report yet: the cover says so, with "Write my report".
  */
 function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPublic, free, pdfRefused, mapHref, locale, language, catalog,
-  back, actsRow, take, pdfComing, steps, question, lead, first, firstFolded, firstToc }: Readonly<{
+  back, actsRow, take, pdfComing, steps, question, lead, first, firstFolded, firstToc, oneCompany, firstWords }: Readonly<{
   runId: string;
   investigation: Investigation;
   runningDig: string | null;
@@ -1323,6 +1345,10 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   first: ReactNode;
   firstFolded: boolean;
   firstToc: readonly TocItem[];
+  /** Only AIs from one company took part: the cover and "How this was checked" say so. */
+  oneCompany: boolean;
+  /** The trust words the first answer's map shows (with `oneCompany`, "How this was checked" explains only the words shown). */
+  firstWords: ReadonlySet<TrustWord>;
 }>) {
   const phone = useReportPhone();
   const [chosen, setChosen] = useState<number | null>(null);
@@ -1464,7 +1490,12 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
   const publicLine = publicToo
     ? <p className="sm rp-noPrint" data-report-public="">{t(catalog, "v4.report.publicToo")}</p>
     : null;
-  const checked = <CheckedSection free={free} catalog={catalog} />;
+  // A one-company debate's "How this was checked" explains only the words its page shows: the first answer's, and the shown version's.
+  const checkedWith = (version: FinishedReportVersion | null) => (
+    <CheckedSection free={free} oneCompany={oneCompany} catalog={catalog}
+      {...(oneCompany ? { shown: new Set([...firstWords, ...wordsOfReportPaths(version === null ? undefined : oneCompanyReportPaths(version.paths))]) } : {})} />
+  );
+  const checked = checkedWith(null);
   const firstFold = firstFolded ? (
     <div className="rp-first" data-report-first="">
       <Fold head={<span className="row nowrap"><Tile icon="tick" size="sm" /><span>{t(catalog, "v4.investigation.firstAnswer")}</span></span>}>
@@ -1650,7 +1681,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
         {statusPart}
         {finished !== null ? (
           <ReportVersion key={finished.report_version} version={finished} isCurrent={finished.report_version === current} webNote={webNote}
-            question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog}
+            question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog} oneCompany={oneCompany}
             versions={phone ? versions : null}
             actions={actsRow(take !== null && finished.report_version === current)}
             // The totals are those of now, so only the current version carries them: an earlier one was written with fewer digs.
@@ -1671,7 +1702,7 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
         ) : (firstFolded ? null : <div className="rp-open">{first}</div>)}
         {/* "How this was checked" explains what the document shows; with only a version being written above the closed row
             (the design's ReportBeingWritten) there is nothing yet for it to explain. */}
-        {finished === null && firstFolded ? null : checked}
+        {finished === null && firstFolded ? null : checkedWith(finished)}
         {firstFold}
       </article>
     </ReportFrame>
@@ -1837,8 +1868,8 @@ function versionBar(path: VersionPath): Readonly<{ counts: TrustCounts; unchecke
 }
 
 /** A path dug later, inside its first path's fold: its line, its one trust word, its bar, what changed, the person's view. */
-function DugPath({ path, language, catalog, publicWords }: Readonly<{
-  path: VersionPath; language: string | null; catalog: MessageCatalog; publicWords: MessageCatalog | undefined;
+function DugPath({ path, language, catalog, publicWords, oneCompany }: Readonly<{
+  path: VersionPath; language: string | null; catalog: MessageCatalog; publicWords: MessageCatalog | undefined; oneCompany: boolean;
 }>) {
   const ai = aiProps(language);
   const word = versionPathWord(path);
@@ -1850,7 +1881,7 @@ function DugPath({ path, language, catalog, publicWords }: Readonly<{
       <div className="rp-more">
         <h4 {...ai} data-report-path-line="">{path.line}</h4>
         {path.summary !== null ? <p className="sm t2" {...ai} data-report-path-summary="">{path.summary}</p> : null}
-        {bar === null ? null : <Bar counts={bar.counts} unchecked={bar.unchecked} catalog={catalog} />}
+        {bar === null ? null : <Bar counts={bar.counts} unchecked={bar.unchecked} catalog={catalog} oneCompany={oneCompany} />}
         {word === null ? null : <span className="rp-dugWord"><Word word={word} catalog={catalog} /></span>}
       </div>
       {changed.length > 0 ? <VersionPathChanged changed={changed} language={language} catalog={catalog} /> : null}
@@ -1867,8 +1898,8 @@ function DugPath({ path, language, catalog, publicWords }: Readonly<{
  * question, with the paths dug from them, are the last card: no path of their own (the question is the page's title), their
  * own fold, "Dug from your question".
  */
-function VersionPathCard({ group, mapHref, language, catalog, publicWords }: Readonly<{
-  group: ReportPathGroup; mapHref: string; language: string | null; catalog: MessageCatalog; publicWords: MessageCatalog | undefined;
+function VersionPathCard({ group, mapHref, language, catalog, publicWords, oneCompany }: Readonly<{
+  group: ReportPathGroup; mapHref: string; language: string | null; catalog: MessageCatalog; publicWords: MessageCatalog | undefined; oneCompany: boolean;
 }>) {
   const [open, setOpen] = useState(false);
   const ai = aiProps(language);
@@ -1886,7 +1917,7 @@ function VersionPathCard({ group, mapHref, language, catalog, publicWords }: Rea
             <h3 className="q" {...ai}><Link className="cardLink" href={mapHref} data-report-path-line="">{path.line}</Link></h3>
             <CardGo />
           </div>
-          {bar === null ? null : <Bar counts={bar.counts} unchecked={bar.unchecked} catalog={catalog} />}
+          {bar === null ? null : <Bar counts={bar.counts} unchecked={bar.unchecked} catalog={catalog} oneCompany={oneCompany} />}
           {path.summary !== null ? <p className="t2" {...ai} data-report-path-summary="">{path.summary}</p> : null}
           <div className="row between rp-pathFoot">
             {word === null ? <span /> : <Word word={word} catalog={catalog} />}
@@ -1901,7 +1932,8 @@ function VersionPathCard({ group, mapHref, language, catalog, publicWords }: Rea
           head={t(catalog, publicWords === undefined
             ? (path === null ? "v4.investigation.updatedByQuestionDig" : "v4.investigation.updatedByDig")
             : (path === null ? "v4.publicReport.updatedByQuestionDig" : "v4.publicReport.updatedByDig"))}>
-          {group.dug.map((dug, place) => <DugPath key={place} path={dug} language={language} catalog={catalog} publicWords={publicWords} />)}
+          {group.dug.map((dug, place) => <DugPath key={place} path={dug} language={language} catalog={catalog} publicWords={publicWords}
+            oneCompany={oneCompany} />)}
         </Fold>
       )}
     </li>
@@ -1912,7 +1944,9 @@ function VersionPathCard({ group, mapHref, language, catalog, publicWords }: Rea
  * report-f3: a version's own paths as it was written over them. A version written before R22 keeps no paths ("This earlier
  * version keeps only its written answer.").
  */
-function VersionPaths({ paths, isCurrent, mapHref, language, catalog, publicWords }: Readonly<{
+function VersionPaths({ paths, isCurrent, mapHref, language, catalog, publicWords, oneCompany = false }: Readonly<{
+  /** Only AIs from one company took part in the debate (its words are already capped; the bars' words say so plainly). */
+  oneCompany?: boolean;
   paths: readonly VersionPath[] | undefined;
   isCurrent: boolean;
   mapHref: string;
@@ -1929,10 +1963,11 @@ function VersionPaths({ paths, isCurrent, mapHref, language, catalog, publicWord
   }
   if (paths.length === 0) return null;
   return (
-    <Part id="rp-paths" title={t(catalog, "v4.investigation.heading.paths")} after={<Key catalog={catalog} />}>
+    <Part id="rp-paths" title={t(catalog, "v4.investigation.heading.paths")}
+      after={<Key catalog={catalog} {...(oneCompany ? { only: wordsOfReportPaths(paths) } : {})} />}>
       <ol className="cards two rp-paths" data-report-paths="">
         {versionPathGroups(paths).map((group, at) => (
-          <VersionPathCard key={at} group={group} mapHref={mapHref} language={language} catalog={catalog} publicWords={publicWords} />
+          <VersionPathCard key={at} group={group} mapHref={mapHref} language={language} catalog={catalog} publicWords={publicWords} oneCompany={oneCompany} />
         ))}
       </ol>
     </Part>
@@ -1967,8 +2002,8 @@ function versionCounts(version: FinishedReportVersion): Readonly<{ counts: Trust
  * report-f13), the short answer large, how sure, the shades' words, Free's web line and the shortened line. Then the answer's
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
  */
-export function ReportVersion({ version, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null, totals = null, byline = null,
-  publicWords }: Readonly<{
+export function ReportVersion({ version: given, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null,
+  totals = null, byline = null, publicWords, oneCompany = false }: Readonly<{
   version: FinishedReportVersion;
   /** Under the version line: who wrote it (a public report names its writer only as a reference). */
   byline?: ReactNode;
@@ -1992,14 +2027,18 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
   versions?: ReactNode;
   /** What follows the sources (the PDF line, Keep digging). */
   after: ReactNode;
+  /** Only AIs from one company took part in the debate: the cover says so, with the web line and the shortened line. Absent: no line. */
+  oneCompany?: boolean;
 }>) {
+  // A one-company debate's version: every word in it capped, as on its map (lib/v4/trust.ts), whatever the stored version says.
+  const version: FinishedReportVersion = oneCompany && given.paths !== undefined ? { ...given, paths: oneCompanyReportPaths(given.paths) } : given;
   const { story } = version;
   const ai = aiProps(language);
   const sure = versionCounts(version);
   // The answer's own word, as this version kept it, is the cover's sentence, as on the map's answer card: the count of the points can
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
   const answerWord = versionAnswerWord(version.paths);
-  const footed = sure !== null || webNote === "FREE" || version.shortened;
+  const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany;
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
       <div className="rp-open rise">
@@ -2028,11 +2067,12 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
               <div className="rp-covFoot">
                 {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
+                {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, "v4.oneCompany.head.done")}</p> : null}
                 {sure === null ? null : (
                   <>
                     <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}
                       shares={{ sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD }} />
-                    <Key catalog={catalog} />
+                    <Key catalog={catalog} {...(oneCompany ? { only: wordsOfReportPaths(version.paths) } : {})} />
                   </>
                 )}
               </div>
@@ -2071,7 +2111,7 @@ export function ReportVersion({ version, isCurrent, webNote, question, mapHref, 
       ) : null}
       {/* Keyed by the version (the review session's ruling): a fold opened on one version is closed again on the next one pressed. */}
       <VersionPaths key={version.report_version} paths={version.paths} isCurrent={isCurrent} mapHref={mapHref} language={language} catalog={catalog}
-        publicWords={publicWords} />
+        publicWords={publicWords} oneCompany={oneCompany} />
       {version.sources.length > 0 ? (
         <Part id="rp-sources" title={t(catalog, "v4.investigation.heading.sources")}>
           <ul className="cards three" data-report-sources="">

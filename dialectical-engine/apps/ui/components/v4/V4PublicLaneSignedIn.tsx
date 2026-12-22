@@ -200,11 +200,15 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         // One path for each candidate: the brief's signed candidates go as the dig's paths, with the line they were pressed for.
         // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
         const briefRef = press.brief?.wordsRef;
-        outcome = await (sent.startPaths === undefined && briefRef === undefined
-          ? submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about)
-          : submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about,
-            { questionLine: sent.questionLine, ...(sent.startPaths === undefined ? {} : { startPaths: sent.startPaths }), ownWords: [],
-              ...(briefRef === undefined ? {} : { digBriefRef: briefRef }) }));
+        const handOver = sent.startPaths === undefined && briefRef === undefined ? undefined
+          : { questionLine: sent.questionLine, ...(sent.startPaths === undefined ? {} : { startPaths: sent.startPaths }), ownWords: [],
+            ...(briefRef === undefined ? {} : { digBriefRef: briefRef }) };
+        // A dig held for the one-company notice and started anyway goes again as it was sent, with the notice's sign.
+        outcome = await (dig.oneCompany !== undefined
+          ? submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about, handOver, { oneCompany: dig.oneCompany })
+          : handOver === undefined
+            ? submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about)
+            : submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about, handOver));
       } catch {
         return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
       }
@@ -213,6 +217,10 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       if (outcome.kind === "REFUSED") {
         return { kind: "REFUSED", message: outcome.message, ...(outcome.startPathsStale === true && press.brief !== undefined ? { briefStale: true as const } : {}),
           ...(outcome.startPathsStale === true && press.brief !== undefined && goesPrivate ? { onPrivateCopy: true as const } : {}) };
+      }
+      // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
+      if (outcome.kind === "STOPPED" && outcome.oneCompany !== undefined) {
+        return { kind: "REFUSED", message: t(catalog, "v4.oneCompany.dig.body"), oneCompany: outcome.oneCompany };
       }
       // A screen took over: on this page it is on screen, so the note goes quietly. With the page gone nobody saw it, so
       // the note says the dig did not start and how to start it again (never a silent loss).

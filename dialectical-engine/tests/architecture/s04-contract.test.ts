@@ -65,7 +65,8 @@ describe("S04 DDL and runtime attachment contract", () => {
     expect(sql).toContain("judgement_selection_rule_register_version");
     expect(sql).toContain("judgement_selection_rule_source_ref");
     expect(runner).toContain("reduceAssessment(");
-    expect(runner).toContain("selectReducedJudgement(");
+    // The selection the runner attaches: the honest median over the panel's voices (engine-reduce.ts).
+    expect(runner).toContain("reduceHonest({");
     expect(runner).toContain("recordReduced(");
   });
 });

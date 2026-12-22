@@ -22,7 +22,7 @@ import { settingsVersionPassed, type ReleaseLifecycleState, type ReleaseState, t
 import { activeVersionAlarm, journalSettingsCode, type ActiveVersionAlarm } from "./admission-alarm.js";
 import type { BackupEmailApplication, MfaRecoveryApplication } from "./email-mfa-recovery.js";
 import type { SocialStepUpApplication } from './social-step-up.js';
-import { SocialAuthError, SOCIAL_BROWSER_COOKIE, SOCIAL_FLOW_COOKIE, SOCIAL_APPLE_FLOW_COOKIE, type SocialAuthApplication } from './social-auth.js';
+import { SocialAuthError, SOCIAL_BROWSER_COOKIE, SOCIAL_FLOW_COOKIE, type SocialAuthApplication } from './social-auth.js';
 import { socialBrowserHash } from './social-providers/hashes.js';
 import { SocialProviderSchema, CompleteSocialSignupRequestSchema } from '@debateai/contract';
 import type {ConsumerRecoveryApplication} from "./consumer-recovery.js";
@@ -1545,7 +1545,6 @@ export const authorizationPolicyInventory = Object.freeze([
   {route:'GET /v1/auth/providers',auth:'public',resource:'identity',action:'social-providers'},
   {route:'POST /v1/auth/social/{provider}/begin',auth:'public',origin:'trusted',resource:'identity',action:'social-begin'},
   {route:'GET /v1/auth/social/{provider}/callback',auth:'public',resource:'identity',action:'social-callback'},
-  {route:'POST /v1/auth/social/apple/callback',auth:'public',resource:'identity',action:'social-callback'},
   {route:'POST /v1/auth/social/login/status',auth:'public',origin:'trusted',resource:'identity',action:'social-signup'},
   {route:'POST /v1/auth/social/signup/status',auth:'public',origin:'trusted',resource:'identity',action:'social-signup'},
   {route:'POST /v1/auth/social/signup/complete',auth:'public',origin:'trusted',resource:'identity',action:'social-signup'},
@@ -2303,6 +2302,8 @@ export interface ApiOptions {
   readonly webResearched?: Readonly<{
     record(ownerRef: string, runId: string, pageId: string): Promise<"RECORDED" | "ALREADY" | "NOT_OWNED" | "NOT_OTHER_PAGE">;
     markActivity(ownerRef: string, runId: string): Promise<void>;
+    /** Whether the debate's receipt says one company (./web-researched.ts refuses such a press with the closed 404). Absent: never. */
+    readOneCompany?(runId: string): Promise<boolean>;
   }>;
   readonly accountErasure?: AccountErasureApplication;
   readonly dataExport?: DataExportApplication;
@@ -2477,8 +2478,6 @@ export type AdmissionView = Readonly<{
   registerVersion: number;
   debateShapePolicy?: DebateShapePolicy;
   lengthGuidancePolicy?: LengthGuidancePolicy;
-  /** V4 start step, Task 34: the version's engine-2 row in force (absent: none), which the start step needs (`startStepWidthsFor`). */
-  engineVersionPolicy?: EngineVersionPolicy;
   modelScorecardInForce: boolean;
   previewProviderTestConfig?: PreviewProviderTestConfig;
 }>;
@@ -2602,7 +2601,7 @@ export function askRefusalPublicMessage(code: string, message: string): string {
  * (the serve reserve, the serve leg's attempts, a size against the panel). They describe the engine's receipt, not
  * the ask the caller sent, so the caller is told the code and the operator's log keeps the message. Engine redesign R1d
  * (Task 6 review 2): the engine row in force without the length row names engine words (owner rule: no internals in
- * user-facing text), so it is told by its code too.
+ * user-facing text), so it is told by its code too, and so is an ask with no engine row in force (ENGINE_ROW_REQUIRED).
  */
 const ASK_REFUSALS_WITH_OPERATOR_FIGURES: ReadonlySet<string> = new Set([
   "DAILY_COST_ENVELOPE_REACHED",
@@ -2610,6 +2609,7 @@ const ASK_REFUSALS_WITH_OPERATOR_FIGURES: ReadonlySet<string> = new Set([
   "STRUCTURAL_CEILING_SHAPE_INVALID",
   "STRUCTURAL_CEILING_ENGINE_INVALID",
   "ENGINE_REQUIRES_LENGTH_POLICY",
+  "ENGINE_ROW_REQUIRED",
   ASK_MODEL_ASSIGNMENT_INVALID
 ]);
 
@@ -2864,7 +2864,6 @@ const SIGN_IN_ROUTES: ReadonlySet<string> = new Set([
   "/v1/auth/passkeys/login/options",
   "/v1/auth/passkeys/login/complete",
   "/v1/auth/social/:provider/begin",
-  "/v1/auth/social/apple/callback",
   "/v1/auth/social/login/status",
   "/v1/auth/recovery/start",
   "/v1/auth/recovery/prove",
@@ -3327,7 +3326,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : request.method === "GET" && route === "/v1/auth/social/:provider/callback";
     if (!isSignIn || options.countryGate.service(sourceFor(request)) === null) return;
     // A social callback is a browser navigation: the login page says why, in the visitor's language.
-    if (request.method === "GET" || route === "/v1/auth/social/apple/callback") return reply.redirect("/login", 303);
+    if (request.method === "GET") return reply.redirect("/login", 303);
     return reply.status(403).send({ error: COUNTRY_SERVICE_UNAVAILABLE });
   });
   /** Region picker S01 (SPEC R17, R18): parse the declared region after the IP gate and before age. */
@@ -3601,38 +3600,25 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     });
   });
 
-  const socialCookie = (name:string,value:string,expiresAt:string,sameSite:'Lax'|'None'='Lax') => `${name}=${value}; Path=/; Max-Age=${Math.max(0,Math.min(300,Math.floor((new Date(expiresAt).getTime()-Date.now())/1000)))}; HttpOnly; Secure; SameSite=${sameSite}`;
-  const clearedSocialCookie = (name:string,sameSite:'Lax'|'None'='Lax') => `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=${sameSite}`;
+  const socialCookie = (name:string,value:string,expiresAt:string) => `${name}=${value}; Path=/; Max-Age=${Math.max(0,Math.min(300,Math.floor((new Date(expiresAt).getTime()-Date.now())/1000)))}; HttpOnly; Secure; SameSite=Lax`;
+  const clearedSocialCookie = (name:string) => `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
   api.get('/v1/auth/providers',routePolicy('GET /v1/auth/providers'),async(request,reply)=>{if(!admitOrRefuse(reply,'publicReads','GET /v1/auth/providers',clientIpNetworkScope(sourceFor(request).ip)))return reply;return reply.send(await options.socialAuth?.authProviders() ?? {providers:[]});});
   api.post<{Params:{provider:string}}>('/v1/auth/social/:provider/begin',credentialRoutePolicy('POST /v1/auth/social/{provider}/begin'),async(request,reply)=>{
     const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success)throw new SocialAuthError('SOCIAL_PROOF_INVALID');if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');
     const result=await options.socialAuth.begin(provider.data,request.body??{},sourceFor(request));
-    reply.header('set-cookie',socialCookie(provider.data==='apple'?SOCIAL_APPLE_FLOW_COOKIE:SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt,provider.data==='apple'?'None':'Lax'));
+    reply.header('set-cookie',socialCookie(SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt));
     return reply.send({authorization_url:result.authorization_url});
   });
-  const socialCallback = async(provider:'google'|'apple'|'facebook'|'x',input:unknown,request:FastifyRequest,reply:FastifyReply)=>{
-    const cookieName=provider==='apple'?SOCIAL_APPLE_FLOW_COOKIE:SOCIAL_FLOW_COOKIE;
-    reply.header('set-cookie',clearedSocialCookie(cookieName,provider==='apple'?'None':'Lax'));
+  const socialCallback = async(provider:'google',input:unknown,request:FastifyRequest,reply:FastifyReply)=>{
+    reply.header('set-cookie',clearedSocialCookie(SOCIAL_FLOW_COOKIE));
     if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');
-    const result=await options.socialAuth.callback(provider,input,exactCookie(request.headers.cookie,cookieName),sourceFor(request));
+    const result=await options.socialAuth.callback(provider,input,exactCookie(request.headers.cookie,SOCIAL_FLOW_COOKIE),sourceFor(request));
     if(result.status==='linked')return reply.redirect(result.next,303);
-    reply.header('set-cookie',[clearedSocialCookie(cookieName,provider==='apple'?'None':'Lax'),socialCookie(SOCIAL_BROWSER_COOKIE,result.browserCookie,result.expiresAt)]);
+    reply.header('set-cookie',[clearedSocialCookie(SOCIAL_FLOW_COOKIE),socialCookie(SOCIAL_BROWSER_COOKIE,result.browserCookie,result.expiresAt)]);
     return reply.redirect('/social/complete#'+new URLSearchParams({kind:result.status==='mfa_required'?'login':result.status==='provider_step_up_required'?'stepup':'signup',token:result.token,next:result.next}),303);
   };
   api.get<{Params:{provider:string}}>('/v1/auth/social/:provider/callback',routePolicy('GET /v1/auth/social/{provider}/callback'),async(request,reply)=>{
-    const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success||provider.data==='apple')throw new SocialAuthError('SOCIAL_PROOF_INVALID');return socialCallback(provider.data,request.query,request,reply);
-  });
-  void api.register(async apple=>{
-    // Replace the inherited billing-only parser in this callback's encapsulated scope.
-    // The parent registers no form-body parser (its one extra parser is NETOPIA's notify route's), so form bodies
-    // stay refused everywhere else.
-    if (apple.hasContentTypeParser('application/x-www-form-urlencoded')) apple.removeContentTypeParser('application/x-www-form-urlencoded');
-    apple.addContentTypeParser('application/x-www-form-urlencoded',{parseAs:'string',bodyLimit:8192},(_request,body,done)=>{
-      try {const form=new URLSearchParams(body as string);const value:Record<string,string>={};for(const [key,member] of form){if(Object.hasOwn(value,key)||!['state','code','error','error_description','user'].includes(key))throw new SocialAuthError('SOCIAL_PROOF_INVALID');value[key]=member;}done(null,value);}catch{done(new SocialAuthError('SOCIAL_PROOF_INVALID'));}
-    });
-    apple.post('/v1/auth/social/apple/callback',{...routePolicy('POST /v1/auth/social/apple/callback'),bodyLimit:8192},async(request,reply)=>{
-      if(request.headers['content-type']?.split(';')[0]?.trim()!=='application/x-www-form-urlencoded')throw new SocialAuthError('SOCIAL_PROOF_INVALID');return socialCallback('apple',request.body,request,reply);
-    });
+    const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success)throw new SocialAuthError('SOCIAL_PROOF_INVALID');return socialCallback(provider.data,request.query,request,reply);
   });
   api.post('/v1/auth/social/login/status',credentialRoutePolicy('POST /v1/auth/social/login/status'),async(request,reply)=>{if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');return reply.send(await options.socialAuth.loginStatus(request.body,sourceFor(request)));});
   api.post('/v1/auth/social/signup/status',credentialRoutePolicy('POST /v1/auth/social/signup/status'),async(request,reply)=>{if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');return reply.send(await options.socialAuth.signupStatus(request.body,sourceFor(request)));});
@@ -3645,11 +3631,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.get('/v1/account/social-providers',routePolicy('GET /v1/account/social-providers'),async(request,reply)=>{if(!options.socialAuth)return reply.send({providers:[]});return reply.send(await options.socialAuth.linked(request.authenticatedSession!));});
   api.post<{Params:{provider:string}}>('/v1/account/social/:provider/link',credentialRoutePolicy('POST /v1/account/social/{provider}/link'),async(request,reply)=>{
     const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success)throw new SocialAuthError('SOCIAL_PROOF_INVALID');if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');
-    const result=await options.socialAuth.begin(provider.data,request.body,sourceFor(request),request.authenticatedSession!);reply.header('set-cookie',socialCookie(provider.data==='apple'?SOCIAL_APPLE_FLOW_COOKIE:SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt,provider.data==='apple'?'None':'Lax'));return reply.send({authorization_url:result.authorization_url});
+    const result=await options.socialAuth.begin(provider.data,request.body,sourceFor(request),request.authenticatedSession!);reply.header('set-cookie',socialCookie(SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt));return reply.send({authorization_url:result.authorization_url});
   });
   api.post<{Params:{provider:string}}>('/v1/account/social/:provider/step-up/begin',credentialRoutePolicy('POST /v1/account/social/{provider}/step-up/begin'),async(request,reply)=>{
     const provider=SocialProviderSchema.safeParse(request.params.provider);if(!provider.success)throw new SocialAuthError('SOCIAL_PROOF_INVALID');if(!options.socialAuth)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');
-    const result=await options.socialAuth.beginStepUp(provider.data,request.body,sourceFor(request),request.authenticatedSession!);reply.header('set-cookie',socialCookie(provider.data==='apple'?SOCIAL_APPLE_FLOW_COOKIE:SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt,provider.data==='apple'?'None':'Lax'));return reply.send({authorization_url:result.authorization_url});
+    const result=await options.socialAuth.beginStepUp(provider.data,request.body,sourceFor(request),request.authenticatedSession!);reply.header('set-cookie',socialCookie(SOCIAL_FLOW_COOKIE,result.flowCookie,result.expiresAt));return reply.send({authorization_url:result.authorization_url});
   });
   api.post('/v1/account/social/step-up/status',credentialRoutePolicy('POST /v1/account/social/step-up/status'),async(request,reply)=>{if(!options.socialStepUp)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');return reply.send(await options.socialStepUp.status(request.body,request.authenticatedSession!,sourceFor(request)));});
   api.post('/v1/account/social/step-up/passkey-options',credentialRoutePolicy('POST /v1/account/social/step-up/passkey-options'),async(request,reply)=>{if(!options.socialStepUp)throw new SocialAuthError('SOCIAL_PROVIDER_UNAVAILABLE');return reply.send(await options.socialStepUp.beginPasskey(request.body,request.authenticatedSession!,sourceFor(request)));});
@@ -6151,8 +6137,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // room estimates the debate an ask without chosen paths would run (`startRunBuiltPaths`: the default width), and the
     // room is asked for the share of each path count up to the widest, with the web part the ask itself would price
     // (`webSitesForAsk`: a search gate on a paid plan, QUICK below depth 2). Null: today's read, byte for byte.
-    const stepWidths = startStepWidthsFor({ policy: view.debateShapePolicy ?? null,
-      engineInForce: view.engineVersionPolicy !== undefined, scorecardInForce: view.modelScorecardInForce,
+    const stepWidths = startStepWidthsFor({ policy: view.debateShapePolicy ?? null, scorecardInForce: view.modelScorecardInForce,
       serverPrincipal: access.ownerRef !== null }, roomPlanKey);
     const startWidths = digParent !== undefined ? null : stepWidths;
     const searchGate = view.previewProviderTestConfig !== undefined && previewGateSocket(view.previewProviderTestConfig, "perplexity") !== undefined;
@@ -6160,7 +6145,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (startWidths === null) return {};
       const maxPaths = Math.max(...startWidths.options);
       const web = webSitesForAsk({ searchGate, shape: null,
-        shapeV2: { plan: roomPlanKey, paths: maxPaths }, engine: view.engineVersionPolicy ?? null, depth: query.data.depth, parent: undefined });
+        shapeV2: { plan: roomPlanKey, paths: maxPaths }, depth: query.data.depth, parent: undefined });
       return { start: Object.freeze({ maxPaths, web: web?.depth ?? null }) };
     })();
     // V4 start step, Task 79b (owner answer Q19 of 4 Nov, "a dig's share follows a combine"; spec 2026-11-03 §4.4): a dig's read where
@@ -6175,7 +6160,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const widest = Math.max(...stepWidths.options);
       const maxPaths = roomPlanKey === "free" ? Math.min(widest, START_STEP_LIMITS.freePathsMax) : widest;
       const web = webSitesForAsk({ searchGate, shape: null, shapeV2: { plan: roomPlanKey, paths: maxPaths },
-        engine: view.engineVersionPolicy ?? null, depth: query.data.depth, parent: { mode: dig.mode } });
+        depth: query.data.depth, parent: { mode: dig.mode } });
       return { dig: Object.freeze({ ...dig, paths: Object.freeze({ maxPaths, web: web?.depth ?? null }) }) };
     })();
     const answer: AskRoomAnswer = options.askRoom === undefined || decided === null
@@ -7351,7 +7336,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       readRunExists: async (runId) => (await options.application.readRun(runId, request.session, ownershipFor(request))) !== null,
       readRoom: () => roomOfPerson(request, target.ownerRef),
       record: store.record,
-      markActivity: store.markActivity
+      markActivity: store.markActivity,
+      ...(store.readOneCompany === undefined ? {} : { readOneCompany: store.readOneCompany })
     });
     switch (outcome.kind) {
       case "ADDED": return reply.status(202).send(outcome.body);
@@ -7790,8 +7776,8 @@ export interface RunCreationSettings {
     readonly length: LengthGuidance | null;
     /** W2-2 (R22): the web part (`webSitesForAsk`), or null where the debate cannot search. */
     readonly web: WebSites | null;
-    /** Engine redesign (INTERFACE §1.4): engine 2's settings for this panel (`engineForAsk`), or null without the row in force. */
-    readonly engine: EngineSettings | null;
+    /** Engine redesign (INTERFACE §1.4): engine 2's settings for this panel (`engineForAsk`; an ask without the row is refused). */
+    readonly engine: EngineSettings;
   }) => Promise<Readonly<Record<string, unknown>>>;
   readonly resolveRisk: (askerRiskTier: RiskTier, tierSource: AskRequest["tier_source"], provenanceRef: string) => {
     readonly effectiveRiskTier: RiskTier;
@@ -7822,8 +7808,9 @@ export interface RunCreationSettings {
    */
   readonly lengthGuidancePolicy?: LengthGuidancePolicy;
   /**
-   * Engine redesign (spec 2026-10-15 §3.2): present only when the register's optional engineVersionPolicy row is in force
-   * (absent or `enabled: false` = none). Absent: no receipt carries `engine`, every debate is engine 1, byte for byte.
+   * Engine redesign (spec 2026-10-15 §3.2): the register's engineVersionPolicy row in force. Every version this API admits on
+   * has it (its loader refuses one without it, ENGINE_ROW_REQUIRED); a composition that leaves it out has every ask refused
+   * with that code (`engineForAsk`).
    */
   readonly engineVersionPolicy?: EngineVersionPolicy;
   /** Question language (spec 2026-10-13): read only with `debateShapePolicy`; the first step of submit. */
@@ -8136,10 +8123,10 @@ async function admitWithScorecard(input: Readonly<{
         shape,
         shapeV2,
         length,
-        // Engine redesign (R1d; INTERFACE §1.4): engine 2's settings for this panel's makers, frozen on the receipt; null
-        // without the row in force (engine 1, today's receipt). The answer check is a site only when the map opens the debate.
+        // Engine redesign (R1d; INTERFACE §1.4): engine 2's settings for this panel's makers, frozen on the receipt; without
+        // the row in force the ask is refused (`engineForAsk`). The answer check is a site only when the map opens the debate.
         engine,
-        web: webOfAsk(settings, ask, shape, shapeV2, engine)
+        web: webOfAsk(settings, ask, shape, shapeV2)
       });
     } catch (error) {
       return markAskRefusal(error);
@@ -8241,11 +8228,9 @@ async function admitWithScorecard(input: Readonly<{
     // has a runner-up; any other run keeps DR-184-v4 exactly (no padding, V's
     // 2026-09-05 ruling). The receipt names the formula it was minted with.
     const backupSequencesProvisioned = backupSequencesFor(outcome.assignment);
-    // Debate shape: the seated debaters' own makers size the shape, so a shaped basis is always minted for them.
-    // Engine redesign (R1d): so are the comparing judges (min(judges.count, makers)).
-    const envelopeBasis = debaters.length === plannedDebaters && backupSequencesProvisioned === 0 && settings.debateShapePolicy === undefined && settings.engineVersionPolicy === undefined
-      ? plannedBasis
-      : await resolveBasis(debaters.length, backupSequencesProvisioned, new Set(debaters.map((seat) => seat.maker)).size);
+    // The seated debaters' own makers size the receipt: the comparing judges (min(judges.count, makers)) and the shape, so the
+    // basis is always minted again for them.
+    const envelopeBasis = await resolveBasis(debaters.length, backupSequencesProvisioned, new Set(debaters.map((seat) => seat.maker)).size);
     // Carry 15 (A20.2 review m3): a required input field does not force a
     // composition to read it. One that drops the provision would mint DR-184-v4
     // for a run whose runner-ups need v5's backup allowance, and that run could
@@ -8456,7 +8441,7 @@ export async function evaluateAskAdmission(
       length,
       // Engine redesign (R1d; INTERFACE §1.4): as admitWithScorecard's resolveBasis.
       engine,
-      web: webOfAsk(settings, ask, shape, shapeV2, engine)
+      web: webOfAsk(settings, ask, shape, shapeV2)
     });
   } catch (error) {
     markAskRefusal(error);
@@ -8855,8 +8840,8 @@ export class PostgresAskApplication implements AskApplication {
     let start: AskStart | null;
     try {
       start = startOfAsk({
-        widths: startStepWidthsFor({ policy: shapePolicy, engineInForce: settings.engineVersionPolicy !== undefined,
-          scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: principal.kind === "server" }, shapePlan),
+        widths: startStepWidthsFor({ policy: shapePolicy, scorecardInForce: settings.modelPicker?.scorecard.state === "VALID",
+          serverPrincipal: principal.kind === "server" }, shapePlan),
         plan: shapePlan, registerVersion: settings.registerVersion, ask, handOver: startHandOver ?? null
       });
     } catch (error) {
@@ -9636,8 +9621,7 @@ export class PostgresAskApplication implements AskApplication {
       evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
       startPaths,
       startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
-        engineInForce: settings.engineVersionPolicy !== undefined, scorecardInForce: settings.modelPicker?.scorecard.state === "VALID",
-        serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)
+        scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
@@ -10281,12 +10265,12 @@ export class PostgresAskApplication implements AskApplication {
  * level (absent: a dig of the first debate). The room read derives the same from its `start` or `dig` member, so a read and an ask with
  * the same choices are expected alike.
  */
-export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig" | "engineVersionPolicy">,
+export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">,
   ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">, shapePlan: DebateShapePlanKey, start: Pick<AskStart, "shape">,
   digRun: boolean, digLevel?: number): NonNullable<RoomQuestion["expected"]> {
   const config = settings.previewProviderTestConfig;
   const web = webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape: null,
-    shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource }, engine: settings.engineVersionPolicy ?? null,
+    shapeV2: { plan: shapePlan, paths: start.shape.paths, pathsSource: start.shape.pathsSource },
     depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
   return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource,
     digLevel: digRun ? digLevel ?? 1 : 1 });
@@ -10300,11 +10284,10 @@ export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previe
  */
 function webOfAsk(settings: Pick<RunCreationSettings, "previewProviderTestConfig">, ask: Pick<AskRequest, "depth_params" | "parent" | "public_parent">,
   shape: Readonly<{ plan: string; answers: number }> | null,
-  shapeV2: Readonly<{ plan: string; paths: number; pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS" }> | null,
-  engine: unknown): WebSites | null {
+  shapeV2: Readonly<{ plan: string; paths: number; pathsSource: "MENU" | "RUN_BUILT" | "DIG_PICKS" }> | null): WebSites | null {
   const config = settings.previewProviderTestConfig;
   return webSitesForAsk({ searchGate: config !== undefined && previewGateSocket(config, "perplexity") !== undefined, shape, shapeV2,
-    engine, depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
+    depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
 }
 
 /**

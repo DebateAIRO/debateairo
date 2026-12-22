@@ -51,6 +51,7 @@ import {
   testScorecard
 } from "../support/scorecardFixtures.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 /** EXAMPLE caps (micros per call), not production numbers. */
 const EXAMPLE_ECONOMY_CAP_MICROS = 300;
@@ -335,6 +336,7 @@ describe("S4b · a Free ask's seats and fallbacks come only from the Free roster
       resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned }) => computeStructuralCeilingBasis({
         ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned
       }),
+      ...NEW_GRADING_RUN_SETTINGS,
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource, tierProvenanceRef }),
       modelPicker
     };

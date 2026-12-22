@@ -12,7 +12,7 @@ import {
   previewCallShares, previewExpectedCalls, previewOutputTokensForBasis, type PreviewCallShares, type PreviewPanelMember
 } from "../../apps/api/src/preview-budget-estimate.js";
 import {
-  admittedEngineOf, answerTokenCeilingsForBasis, expectedCallsByRoleFromBasis
+  ASK_MODEL_ASSIGNMENT_INVALID, admittedEngineOf, answerTokenCeilingsForBasis, expectedCallsByRoleFromBasis
 } from "../../apps/api/src/ask-model-picker.js";
 
 const GLM = "zai-org/GLM-5.3-Flash";
@@ -176,9 +176,25 @@ describe("R2 B10: engine calls at their own steps' allowance (never under-counte
     const CEILINGS = Object.freeze({ POSITION: 4096, SUPPORT_ATTACK: 4096, CROSS_EXCHANGE: 4096, JUDGE: 4096,
       REVIEWER: 4096, ANSWER_WRITER: 8192, ANSWER_CHECKER: 4096 });
     const engine = answerTokenCeilingsForBasis(CEILINGS, roomy(true));
-    const plain = answerTokenCeilingsForBasis(CEILINGS, roomy(false));
-    expect(engine.JUDGE).toBe(Math.max(plain.JUDGE, lengthGuidanceAllowanceTokens(ROOMY, "comparing_judge", CEILINGS.JUDGE)));
-    expect(engine.REVIEWER).toBe(Math.max(plain.REVIEWER, lengthGuidanceAllowanceTokens(ROOMY, "investigator", CEILINGS.REVIEWER)));
-    expect({ ...engine, JUDGE: 0, REVIEWER: 0 }).toEqual({ ...plain, JUDGE: 0, REVIEWER: 0 });
+    // Each role at its own step's guided allowance (the picker's role-to-step table); JUDGE and REVIEWER also hold the
+    // comparing judge's and the investigator's, which think far longer here.
+    const plain = { POSITION: "opening", SUPPORT_ATTACK: "pros_cons", CROSS_EXCHANGE: "cross_exchange", JUDGE: "judge_panel",
+      REVIEWER: "reviewer", ANSWER_WRITER: "answer_writer", ANSWER_CHECKER: "answer_checker" } as const;
+    const guided = Object.fromEntries(Object.entries(plain).map(([role, step]) =>
+      [role, lengthGuidanceAllowanceTokens(ROOMY, step, CEILINGS[role as keyof typeof CEILINGS])]));
+    const judge = lengthGuidanceAllowanceTokens(ROOMY, "comparing_judge", CEILINGS.JUDGE);
+    const investigator = lengthGuidanceAllowanceTokens(ROOMY, "investigator", CEILINGS.REVIEWER);
+    expect(judge).toBeGreaterThan(guided.JUDGE!);
+    expect(investigator).toBeGreaterThan(guided.REVIEWER!);
+    expect(engine.JUDGE).toBe(Math.max(guided.JUDGE!, judge));
+    expect(engine.REVIEWER).toBe(Math.max(guided.REVIEWER!, investigator));
+    expect({ ...engine, JUDGE: 0, REVIEWER: 0 }).toEqual({ ...guided, JUDGE: 0, REVIEWER: 0 });
+  });
+
+  it("the picker reads only the receipt just minted, which always carries the engine: one without the member is refused", () => {
+    const CEILINGS = Object.freeze({ POSITION: 4096, SUPPORT_ATTACK: 4096, CROSS_EXCHANGE: 4096, JUDGE: 4096,
+      REVIEWER: 4096, ANSWER_WRITER: 8192, ANSWER_CHECKER: 4096 });
+    expect(() => answerTokenCeilingsForBasis(CEILINGS, roomy(false)))
+      .toThrowError(expect.objectContaining({ name: "TypedDomainError", code: ASK_MODEL_ASSIGNMENT_INVALID }));
   });
 });

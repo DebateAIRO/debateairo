@@ -7,6 +7,7 @@ import {
   admissionSettingsOfVersion, buildAdmissionSiteContext, createAdmissionSettingsCache, decideAskRoomReadiness, createAdmissionView, loadAdmissionSettings, type AdmissionSiteContext
 } from "./admission-settings.js";
 import { createActiveSettingsVersionReader, readActiveSettingsVersionOn } from "./active-settings-version.js";
+import { readRunReceiptOneCompany } from "./web-researched.js";
 import { activeVersionAlarm, checkActiveSettingsVersionAtBoot } from "./admission-alarm.js";
 import { PasswordResetService } from "./password-reset.js";
 import { PasswordResetNotificationWorker, SendmailPasswordResetSender } from "./password-reset-mail.js";
@@ -61,7 +62,7 @@ import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as wit
 import { createStartTransport } from "./start-step/transport.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
-import { continueRoomOf } from "./run-continue.js";
+import { continueRoomOf, failedRunContinueStoreOf } from "./run-continue.js";
 import { PostgresOutboundMailStore } from "../../../packages/db/src/outbound-mail.js";
 import { PostgresUnfinishedSignupExpiryRepository } from "../../../packages/db/src/unfinished-signup-expiry.js";
 import { ConsumerWebAuthnService } from "./consumer-webauthn.js";
@@ -1184,7 +1185,7 @@ const savedQuestionKeys = boot.runSync("saved-question-key-store", () => new Fil
 if (environment.CONTENT_ENCRYPTION_ENABLED === "true") {
   configureContentEncryption(pool, new ContentCipher(runKeyStore));
 }
-const socialProviders = (()=>{try{return new SocialProviders(socialConfigurations(environment.SOCIAL_PROVIDERS_JSON,environment.PUBLIC_APP_URL),environment.SOCIAL_SOCKET_PATH===undefined?undefined:new UnixSocialTransport(environment.SOCIAL_SOCKET_PATH));}catch{console.error('[SOCIAL_CONFIGURATION_INVALID]');return new SocialProviders([]);}})();
+const socialProviders = (()=>{try{return new SocialProviders(socialConfigurations(environment.SOCIAL_PROVIDERS_JSON,environment.PUBLIC_APP_URL,()=>console.error('[SOCIAL_CONFIGURATION_IGNORED]')),environment.SOCIAL_SOCKET_PATH===undefined?undefined:new UnixSocialTransport(environment.SOCIAL_SOCKET_PATH));}catch{console.error('[SOCIAL_CONFIGURATION_INVALID]');return new SocialProviders([]);}})();
 const socialRepository = new PostgresSocialIdentityRepository(authorizationPool,auditContextHasher,pool);
 // Open sign-up mail (owner decision G5, 2026-10-09): the DNS question at the three entry points, 2 s, fail open.
 // Ruling 2026-10-09: outside local mode the special-use endings (.test .example .invalid .localhost) are refused.
@@ -2451,7 +2452,9 @@ const api = buildApi({
     record: (ownerRef, runId, pageId) => new PostgresWebResearchedRepository(pool).record(ownerRef, runId, pageId),
     markActivity: async (ownerRef, runId) => {
       if (await investigations.open(ownerRef, runId) !== null) await investigations.touch(ownerRef, runId);
-    }
+    },
+    // A debate run on the AIs of one company (its receipt's member) offers no page to add.
+    readOneCompany: (runId) => readRunReceiptOneCompany(pool, runId)
   },
   // W3-7 (0135): a dig's picks, kept at start for its path rewrite, each text sealed under the dig's run key on this pool.
   digPicks: new PostgresDigPicksRepository(pool),
@@ -2545,13 +2548,8 @@ const api = buildApi({
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
     wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
   failedRunContinue: {
-    store: {
-      readContinue: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunContinue(ownerRef, runId),
-      // 0261: whether the team ended it, and whether the person's account is closing, inside the person's own request.
-      readEnd: (ownerRef, runId) => new PostgresDigModelRepository(pool).readRunEnd(ownerRef, runId),
-      reopen: (ownerRef, runId, destination) => new PostgresDigModelRepository(pool)
-        .continueFailedRun(ownerRef, runId, destination?.releaseKey ?? null, destination?.registerVersion ?? null)
-    },
+    // Every read inside the person's own request (./run-continue.ts `failedRunContinueStoreOf`, which says what an unseen run reads as).
+    store: failedRunContinueStoreOf(new PostgresDigModelRepository(pool)),
     ...(askRoom === undefined || askRoomComposition === undefined || askRoomReadiness === undefined ? {} : { room: continueRoomOf({
       personPool: (ownerRef, now) => askRoom.readPersonPool(ownerRef, now),
       daySpentMicros: (day) => askRoomComposition.spend.readDaySpentMicros(day),

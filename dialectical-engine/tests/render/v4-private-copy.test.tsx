@@ -1000,3 +1000,91 @@ describe("the copy's page", () => {
     expect(marks()).toHaveLength(1);
   });
 });
+
+describe("only AIs from one company took part (the public read's one_company)", () => {
+  const HEAD_DONE = V4["v4.oneCompany.head.done"]!;
+  const TRUST = V4["v4.oneCompany.trust"]!;
+  const oneCompanyLine = () => host!.querySelector("[data-debate-head] [data-one-company]");
+
+  it("the public page's head and its answer say so, from the public read, and say nothing without it", async () => {
+    await mount(<PublicDebatePageClient debate={{ ...debate(), one_company: true }} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC}
+      homeCatalog={HOME} chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} privateCopyOn />);
+    expect(oneCompanyLine()?.getAttribute("data-one-company")).toBe("DONE");
+    expect(oneCompanyLine()?.textContent).toBe(HEAD_DONE);
+    expect(host!.querySelector("[data-public-answer] [data-one-company-trust]")?.textContent).toBe(TRUST);
+    await act(async () => root?.unmount());
+    host?.remove();
+    await mount(publicPage());
+    expect(host!.querySelector("[data-one-company]")).toBeNull();
+    expect(host!.querySelector("[data-one-company-trust]")).toBeNull();
+    expect(host!.textContent).not.toContain(HEAD_DONE);
+  });
+
+  it("a public page's dig held for the notice: the site's note shows it, the box adds no line; its Start sends the same dig with the held ask",
+    async () => {
+      vi.useFakeTimers();
+      const held = Object.freeze({ args: ["A dig's question", {}, "cookie"] });
+      lane.submit = vi.fn().mockResolvedValueOnce({ kind: "STOPPED", oneCompany: held }).mockResolvedValue({ kind: "STARTED", runId: STARTED.runId });
+      await mount(publicPage());
+      await openPlace("path:p-fares");
+      await click(digOpen());
+      await click(startButton());
+      await undoRunsOut();
+      await arrive();
+      expect(lane.submit).toHaveBeenCalledTimes(1);
+      const notice = () => host!.querySelector<HTMLElement>("[data-one-company-notice='dig']");
+      expect(notice()?.textContent).toContain(V4["v4.oneCompany.dig.body"]);
+      // The box keeps the person's words and says nothing of its own: the notice is the one place that says it.
+      expect(panel().querySelector(".err")).toBeNull();
+      expect(panel().textContent).not.toContain(V4["v4.oneCompany.dig.body"]);
+      await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-start]")!);
+      await act(async () => { vi.advanceTimersByTime(10); });
+      await arrive();
+      expect(lane.submit).toHaveBeenCalledTimes(2);
+      const [first, second] = lane.submit.mock.calls as unknown[][];
+      for (const at of [0, 1, 2, 3, 4, 5]) expect(second![at], `argument ${String(at)}`).toEqual(first![at]);
+      expect(second![7]).toEqual({ oneCompany: held });
+      expect(notice()).toBeNull();
+      expect(host!.querySelector("[data-public-dig-card]")).not.toBeNull();
+    });
+
+  it("a public page's dig held for the notice, then \"Try again later\": the note goes, the box is as it was, nothing more is sent", async () => {
+    vi.useFakeTimers();
+    lane.submit = vi.fn().mockResolvedValueOnce({ kind: "STOPPED", oneCompany: Object.freeze({ args: ["q", {}, "cookie"] }) });
+    await mount(publicPage());
+    await openPlace("path:p-fares");
+    await click(digOpen());
+    await click(startButton());
+    await undoRunsOut();
+    await arrive();
+    await click(host!.querySelector<HTMLButtonElement>("[data-one-company-notice='dig'] [data-one-company-later]")!);
+    await arrive();
+    expect(host!.querySelector("[data-one-company-notice]")).toBeNull();
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    expect(startButton()).not.toBeNull();
+    expect(panel().querySelector(".err")).toBeNull();
+  });
+
+  it("the private copy draws the same head and answer from its own public read", async () => {
+    const client = copyClient("ONE_DIG");
+    const plain = client.readPrivateCopyDebate.getMockImplementation()!;
+    client.readPrivateCopyDebate.mockImplementation(async (ref: string) => {
+      const read = await plain(ref);
+      return PrivateCopyDebateSchema.parse({ ...read, debate: { ...read.debate, one_company: true } });
+    });
+    await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+      chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+    expect(oneCompanyLine()?.textContent).toBe(HEAD_DONE);
+    expect(host!.querySelector("[data-one-company-trust]")?.textContent).toBe(TRUST);
+    // Its words are capped as on the public page: no "Sure" and no "Sure, for the case named" anywhere on the copy.
+    const walker = document.createTreeWalker(host!, NodeFilter.SHOW_TEXT);
+    const sure: string[] = [];
+    for (let at = walker.nextNode(); at !== null; at = walker.nextNode()) if (/\bSure\b/u.test(at.textContent ?? "")) sure.push(at.textContent ?? "");
+    expect(sure).toEqual([]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    await copyPage("ONE_DIG");
+    expect(host!.querySelector("[data-one-company]")).toBeNull();
+    expect(host!.querySelector("[data-one-company-trust]")).toBeNull();
+  });
+});

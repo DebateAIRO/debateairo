@@ -327,7 +327,7 @@ export type RunnerVersionSettings = Readonly<{
   /** Addition D16: the version's own preview configuration (its line-up over the env's gate part); undefined off the preview. */
   previewConfig: PreviewProviderTestConfig | undefined;
   debateShape: DebateShapeRunnerSettings | null;
-  engine: EngineRunnerSettings | null;
+  engine: EngineRunnerSettings;
   callLaneLimits: Readonly<{ perDebate: number; perModelPerDebate: number }>;
   /** How the panel scores a path debate's arguments, from the version's panelScoringPolicy row (absent: PER_ARGUMENT). */
   panelScoring: "PER_ARGUMENT" | "PER_PATH";
@@ -346,7 +346,7 @@ export type RunnerVersionReaders = Readonly<{
   readStoryPolicyFromRegister: (pool: Pool, version: number) => Promise<StoryPolicy | null>;
   readPreviewLineUpPolicy: (pool: Pool, version: number) => Promise<PreviewLineUp | null>;
   readDebateShapeRunnerSettings: (pool: Pool, version: number) => Promise<DebateShapeRunnerSettings | null>;
-  readEngineRunnerSettings: (pool: Pool, version: number) => Promise<EngineRunnerSettings | null>;
+  readEngineRunnerSettings: (pool: Pool, version: number) => Promise<EngineRunnerSettings>;
   readModelScorecard: (pool: Pool, version: number, engineVersion: string) => Promise<ModelScorecardReadResult>;
   readEngineVersion: () => Promise<string>;
   readCostEnvelopePolicy: (pool: Pool, version: number) => Promise<CostEnvelopePolicy>;
@@ -467,9 +467,9 @@ export async function loadRunnerVersionSettings(pool: Pool, version: number, sit
    */
   const debateShape = await readDebateShapeRunnerSettings(pool, version);
   /**
-   * Engine redesign (spec 2026-10-15 §3.3; INTERFACE §1.5, §2.3): the optional engineVersionPolicy row (absent = engine 1,
-   * today's runner byte for byte, and neither the length row nor the seal is read; malformed = boot refused,
-   * ENGINE_VERSION_POLICY_INVALID) and, only with it (enabled or not), the length row's presence and the sealed
+   * Engine redesign (spec 2026-10-15 §3.3; INTERFACE §1.5, §2.3): the engineVersionPolicy row (absent = refused,
+   * ENGINE_ROW_REQUIRED: the site version's refusal refuses the boot, another version's makes it unsupported; malformed =
+   * refused, ENGINE_VERSION_POLICY_INVALID) and, with it (enabled or not), the length row's presence and the sealed
    * engineContractHash (ENGINE_REQUIRES_LENGTH_POLICY / ENGINE_CONTRACT_HASH_UNSEALED / ENGINE_CONTRACT_HASH_MISMATCH).
    * A run's engine is read from its own receipt, never from this row.
    */

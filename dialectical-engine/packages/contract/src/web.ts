@@ -592,13 +592,19 @@ export type TrustRulePoint = Readonly<{
 }>;
 export type TrustPlaced = Readonly<{ trust: TrustWord | null; basis: TrustRuleBasis | null }>;
 
-/** A point's trust word. `free`: its debate ran on Free (never "Sure"); `fell`: it is the position of a path that FELL. */
-export function trustOfPoint(point: TrustRulePoint, where: Readonly<{ free: boolean; fell: boolean }>): TrustPlaced {
+/**
+ * A point's trust word. `free`: its debate ran on Free (never "Sure"); `fell`: it is the position of a path that FELL;
+ * `oneCompany`: only AIs from one company took part, so no AI from another company checked the point: it is never "Sure" nor
+ * "Sure, for the case named", whatever the review says. An agreeing review is then still argued, with no basis line, because
+ * no line may say that a second AI agreed. Absent or false: the rule as always.
+ */
+export function trustOfPoint(point: TrustRulePoint, where: Readonly<{ free: boolean; fell: boolean; oneCompany?: boolean }>): TrustPlaced {
   if (where.fell) return { trust: "DIDNT_HOLD", basis: "FELL" };
   const review = point.review;
   if (review === null) return { trust: null, basis: null };
   if (review.outcome === "dispute") return { trust: "STILL_ARGUED", basis: "DISPUTED" };
   if (review.outcome === "cannot-assess") return { trust: "STILL_ARGUED", basis: "COULD_NOT_CHECK" };
+  if (where.oneCompany === true) return { trust: "STILL_ARGUED", basis: null };
   if (point.staleness_state !== "FRESH") return { trust: "SURE_FOR_CASE", basis: "AGREED_BUT_DATED" };
   if (point.way_of_knowing === "REASONING") return { trust: "SURE_FOR_CASE", basis: "ARGUED_AND_AGREED" };
   if (point.way_of_knowing === "LOOKED_UP" && point.looked_up_checked === true && !where.free) {
@@ -644,6 +650,8 @@ export type PublicTrustSource = Readonly<{
     dig_paths?: readonly PublicFatedPath[] | undefined;
     added_path?: boolean | undefined;
   }>)[] | undefined;
+  /** The debate ran on the AIs of one company (added by the API at each read, from its receipt): no point is ever "Sure". */
+  one_company?: true | undefined;
 }>;
 
 /**
@@ -680,7 +688,8 @@ const PUBLIC_TRUST_KEYS: Readonly<Record<TrustWord, Exclude<keyof PublicTrustCou
  * The ONE counting rule of a public debate's mix: every published point once (the first copy of a node id), worded by
  * `trustOfPoint`; a point no second AI checked is counted apart. A public snapshot carries no web part, so whether its debate
  * ran on Free cannot be read: "Sure" rests on the server's own checked flag, which a Free debate never has, so the rule counts
- * it as not Free. A point is "fell" when it is the position of a path whose newest fate is FELL (publicFellPositions). Null
+ * it as not Free. A point is "fell" when it is the position of a path whose newest fate is FELL (publicFellPositions). A debate the
+ * read marks one-company (`one_company`) counts no "Sure" point (`trustOfPoint`'s limit). Null
  * when the debate was published without its tree: nothing was published to count.
  */
 export function publicTrustCounts(debate: PublicTrustSource): PublicTrustCounts | null {
@@ -691,7 +700,7 @@ export function publicTrustCounts(debate: PublicTrustSource): PublicTrustCounts 
   for (const node of debate.answer.nodes ?? []) {
     if (seen.has(node.node_id)) continue;
     seen.add(node.node_id);
-    const { trust } = trustOfPoint(node, { free: false, fell: fell.has(node.node_id) });
+    const { trust } = trustOfPoint(node, { free: false, fell: fell.has(node.node_id), oneCompany: debate.one_company === true });
     if (trust === null) counts.unchecked += 1;
     else counts[PUBLIC_TRUST_KEYS[trust]] += 1;
   }

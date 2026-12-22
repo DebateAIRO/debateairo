@@ -10,6 +10,7 @@ import type { V4Map } from "@/lib/v4/types";
 import { scrollerOf, V4AnswerTeasers } from "./V4AnswerTeasers";
 import { shortText } from "./V4MapTree";
 import { V4TrustBar } from "./V4TrustBar";
+import { wordsOfMap } from "@/lib/v4/trust";
 import { I, ShadeKey } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 
@@ -399,6 +400,11 @@ export function V4AnswerCard(props: Readonly<{
   /** The debate's language, on the AI text the card draws (absent: none, as on the owner's map). */
   lang?: string;
   /**
+   * Only AIs from one company took part (the run read's or the public read's `one_company`): beside how sure the answer is, the line that
+   * one company's AIs wrote and checked it, so it is read with more care. Absent or false: no line.
+   */
+  oneCompany?: boolean;
+  /**
    * What would change the answer now, as the read gives it (its `open_now`): then the card says "now" and lists them, or, empty, that nothing
    * open is left that would change it. Absent: the first answer's own line, said without "now".
    */
@@ -515,16 +521,21 @@ export function V4AnswerCard(props: Readonly<{
             {props.sure !== undefined ? props.sure : (
               <>
                 <div className="m4AnswerSure">
-                  <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null} />
+                  <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null}
+                    {...(map.oneCompany === true ? { oneCompany: true } : {})} />
                 </div>
                 <ShadeKey
                   sure={t(catalog, "v4.trust.SURE")}
                   cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
                   argued={t(catalog, "v4.trust.STILL_ARGUED")}
                   fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+                  // A one-company debate: only the shades its map shows (never "Sure" nor "Sure, for the case named").
+                  {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})}
                 />
               </>
             )}
+            {/* (the one-company line is about how sure the answer is: it stays with the bar, in its box) */}
+            {props.oneCompany === true ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
             </div>
             <div className="mp-ansChange">
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that

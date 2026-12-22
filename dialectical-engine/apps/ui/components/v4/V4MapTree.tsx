@@ -31,6 +31,7 @@ import { digViewResult } from "@/lib/v4/digResult";
 import { V4TrustBar } from "./V4TrustBar";
 import { PathLineFoldHost, usePathLineFold } from "./V4PathLineFold";
 import { CardGo, I, State, Tile, cx } from "@/components/ui/kit";
+import { wordsOfMap } from "@/lib/v4/trust";
 
 /*
  * V4 initial (2026-10-28): the map (row D, D3 prototype) as a left-to-right tree drawn with plain HTML and CSS
@@ -594,7 +595,9 @@ export function OpenWord(props: Readonly<{ catalog: MessageCatalog }>) {
  * their own, beside the card's (never inside it), that shows or hides what a dot is; focus stays on it. Nothing unchecked is
  * ever shown. While the run waits (`running` false) the ring stands still. Null with no dot yet.
  */
-export function V4PathDots(props: Readonly<{ pathId: string; dots: readonly RunPathPointState[]; running: boolean; catalog: MessageCatalog }>) {
+export function V4PathDots(props: Readonly<{ pathId: string; dots: readonly RunPathPointState[]; running: boolean; catalog: MessageCatalog;
+  /** A one-company path: its points are never checked one by one, so the note says they can be read once the path is ready. */
+  oneCompany?: boolean }>) {
   const [open, setOpen] = useState(false);
   const noteId = useId();
   if (props.dots.length === 0) return null;
@@ -617,7 +620,7 @@ export function V4PathDots(props: Readonly<{ pathId: string; dots: readonly RunP
           <i key={at} className={`${DOT_LOOK[dot]}m4PathDot m4PathDot${dot}${dot === "BEING_CHECKED" ? " m4PathDotRing" : ""}`} aria-hidden="true" />
         ))}
       </button>
-      <p id={noteId} className="sm mp-ptsNote m4PathDotsNote" hidden={!open}>{t(props.catalog, "v4.paths.dotsNote")}</p>
+      <p id={noteId} className="sm mp-ptsNote m4PathDotsNote" hidden={!open}>{t(props.catalog, props.oneCompany === true ? "v4.paths.dotsNoteOneCompany" : "v4.paths.dotsNote")}</p>
     </div>
   );
 }
@@ -666,7 +669,8 @@ export function V4PathCard(props: Readonly<{
   const marks = digs === null ? { tag: null, seal: false } : pathMarks(path, digs, props.changed);
   const title = pathTitle(path, catalog);
   const line = path.line.replace(/\s+/gu, " ").trim();
-  const dots = progress === null ? null : <V4PathDots pathId={path.id} dots={progress.dots} running={props.running} catalog={catalog} />;
+  const dots = progress === null ? null : <V4PathDots pathId={path.id} dots={progress.dots} running={props.running} catalog={catalog}
+    {...(path.oneCompany === true ? { oneCompany: true } : {})} />;
   // V 2026-12-07: the line under the title stops after four lines; "Read it all" opens the rest (V4PathLineFold).
   const showLine = !looking && state !== "FAILED" && !compact && line.length > 0 && line !== branch?.title;
   const fold = usePathLineFold({ text: line, pathId: path.id, catalog, className: "sm t2 m4PathCardLine", extra: { "data-ai-generated": "true" } });
@@ -724,7 +728,8 @@ export function V4PathCard(props: Readonly<{
         ) : (
           <>
             {showLine ? fold.line : null}
-            <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} word={path.trust ?? null} />
+            <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} word={path.trust ?? null}
+              {...(path.oneCompany === true ? { oneCompany: true } : {})} />
             <span className="mp-cFoot">
               <span className={compact ? "mp-cWords m4OutMeta" : "mp-cWords m4MapPathMeta"}>
                 {compact && marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
@@ -1382,7 +1387,8 @@ export function V4MapTree(props: MapPiecesProps) {
                 >
                   <span className="q m4MapRootTitle" {...textLangOf(props.textLang)}>{firstCardQuestion(map)}</span>
                   {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
-                  {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null} />}
+                  {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null}
+                    {...(map.oneCompany === true ? { oneCompany: true } : {})} />}
                   {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
                   <LevelWords level={1} catalog={catalog} />
                 </button>
@@ -1449,7 +1455,7 @@ export function V4MapTree(props: MapPiecesProps) {
                           ) : null}
                           <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} lang={props.textLang} />
                           {lineNode}
-                          <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} />
+                          <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
                           <span className="mp-cFoot">
                             <span className="mp-cWords m4MapPathMeta">
                               {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}
@@ -1500,7 +1506,7 @@ export function V4MapTree(props: MapPiecesProps) {
       <div className="mp-legend m4MapLegendBox">
         <div className="mp-tHead"><Tile icon="info" size="sm" /><p className="sm b">{t(catalog, "v4.map.legendLabel")}</p></div>
         <ul className="key mp-keyList m4MapLegend" aria-label={t(catalog, "v4.map.legendLabel")}>
-          <MapLegendItems catalog={catalog} />
+          <MapLegendItems catalog={catalog} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
         </ul>
         {/* V4B-M1 (keyboard audit 2026-11-12): the map's keys. A read-only map (the hand-off map, a public debate) has no pick
             boxes: its line names only the keys that move. */}
@@ -1516,8 +1522,12 @@ export function V4MapTree(props: MapPiecesProps) {
  * v2: the marks of the ground first (open, the star, a dig at work, new), then the four trust shades on a line of their
  * own (the empty item between them only breaks the line; it is not read out).
  */
-export function MapLegendItems(props: Readonly<{ catalog: MessageCatalog }>) {
+export function MapLegendItems(props: Readonly<{ catalog: MessageCatalog;
+  /** A one-company debate: only the shades its map shows (none: no shade line). Absent: all four, as always. */
+  only?: ReadonlySet<TrustWord> }>) {
   const { catalog } = props;
+  const shows = (word: TrustWord): boolean => props.only === undefined || props.only.has(word);
+  const shades = props.only === undefined || props.only.size > 0;
   // The design's legend (12-map.js): the marks of the ground on one line (open ground, the star, a dig at work, new), then
   // the four shades (kit.key) on a line of their own (the empty item between them only breaks the line; it is not read).
   return (
@@ -1526,11 +1536,11 @@ export function MapLegendItems(props: Readonly<{ catalog: MessageCatalog }>) {
       <li><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(catalog, "v4.map.legendStar")}</li>
       <li><State kind="run" className="state run m4MapKey m4MapKeyLooking">{t(catalog, "v4.map.legendLooking")}</State></li>
       <li><i className="mp-kNew m4MapKey m4MapKeyNew" aria-hidden="true" />{t(catalog, "v4.map.legendNew")}</li>
-      <li className="mp-keyBreak m4MapLegendBreak" aria-hidden="true" />
-      <li><i className="sh-sure m4MapKey m4BarSure" aria-hidden="true" />{t(catalog, "v4.trust.SURE")}</li>
-      <li><i className="sh-case m4MapKey m4BarCase" aria-hidden="true" />{t(catalog, "v4.trust.SURE_FOR_CASE")}</li>
-      <li><i className="sh-argued m4MapKey m4BarArgued" aria-hidden="true" />{t(catalog, "v4.trust.STILL_ARGUED")}</li>
-      <li><i className="sh-fell m4MapKey m4BarFell" aria-hidden="true" />{t(catalog, "v4.trust.DIDNT_HOLD")}</li>
+      {shades ? <li className="mp-keyBreak m4MapLegendBreak" aria-hidden="true" /> : null}
+      {shows("SURE") ? <li><i className="sh-sure m4MapKey m4BarSure" aria-hidden="true" />{t(catalog, "v4.trust.SURE")}</li> : null}
+      {shows("SURE_FOR_CASE") ? <li><i className="sh-case m4MapKey m4BarCase" aria-hidden="true" />{t(catalog, "v4.trust.SURE_FOR_CASE")}</li> : null}
+      {shows("STILL_ARGUED") ? <li><i className="sh-argued m4MapKey m4BarArgued" aria-hidden="true" />{t(catalog, "v4.trust.STILL_ARGUED")}</li> : null}
+      {shows("DIDNT_HOLD") ? <li><i className="sh-fell m4MapKey m4BarFell" aria-hidden="true" />{t(catalog, "v4.trust.DIDNT_HOLD")}</li> : null}
     </>
   );
 }

@@ -398,7 +398,9 @@ export const RUN_SET_ASIDE = "RUN_SET_ASIDE";
 
 /**
  * Why a run was set aside — the reasons a spend waiver may carry, one list (plan A's `SPEND_WAIVER_REASONS`, the
- * `ledger.model_spend_waiver` CHECK; INTERFACE "Database"), so the waiver carries the word the FAILED row records.
+ * `ledger.model_spend_waiver` CHECK; INTERFACE "Database"), so the waiver carries the word the FAILED row records, except
+ * for a set-aside with its own cause (RUN_SET_ASIDE_CAUSES), whose FAILED row names the cause and whose waiver names the
+ * reason the cause stands for.
  */
 export type SetAsideReason = SpendWaiverReason;
 
@@ -421,6 +423,34 @@ async function waiveSetAsideRuns(
 export function runSetAsideReason(reason: SetAsideReason): string {
   if (!SET_ASIDE_REASONS.has(reason)) throw new TypeError("SET_ASIDE_REASON_INVALID");
   return `RUN_SET_ASIDE:${reason}`;
+}
+
+/**
+ * A set-aside whose FAILED row names its own cause instead of a waiver reason, each with the waiver reason it is written
+ * with (the waiver's reasons are a closed list in the database). ENGINE_ONE_RETIRED: a debate graded the older way,
+ * which this release no longer runs; like a settings version this release cannot run, it is set aside with that waiver.
+ * ONE_COMPANY_NOT_SUPPORTED: a one-company receipt this release cannot read; set aside the same way, with the same waiver, so it
+ * uses none of the person's quota, and Continue moves it where a release that reads it is current.
+ * ONE_COMPANY_AT_PICKUP: a path debate admitted with several companies that had only one company's AIs left when the runner first
+ * picked it up, so it was stopped before any AI was asked. None of the closed list of waiver reasons says that; OWNER_STOPPED, a stop
+ * the site made on purpose by the owner's rule, is the least untrue: it names no update, no release and no settings version. The
+ * waiver gives the person's whole quota for it back, the charges before Start included.
+ */
+export const RUN_SET_ASIDE_CAUSES = Object.freeze({
+  ENGINE_ONE_RETIRED: "SETTINGS_VERSION_UNSUPPORTED",
+  ONE_COMPANY_NOT_SUPPORTED: "SETTINGS_VERSION_UNSUPPORTED",
+  ONE_COMPANY_AT_PICKUP: "OWNER_STOPPED"
+} as const satisfies Readonly<Record<string, SetAsideReason>>);
+export type RunSetAsideCause = keyof typeof RUN_SET_ASIDE_CAUSES;
+
+/**
+ * The FAILED row's terminal reason and the waiver reason of one set-aside: without a cause `RUN_SET_ASIDE:<reason>` and the
+ * reason itself; with one `RUN_SET_ASIDE:<cause>` and the reason, which must be the one the cause stands for.
+ */
+export function setAsideOfCause(cause: RunSetAsideCause | undefined, reason: SetAsideReason): Readonly<{ terminalReason: string; waiver: SetAsideReason }> {
+  if (cause === undefined) return Object.freeze({ terminalReason: runSetAsideReason(reason), waiver: reason });
+  if (!Object.hasOwn(RUN_SET_ASIDE_CAUSES, cause) || RUN_SET_ASIDE_CAUSES[cause] !== reason) throw new TypeError("SET_ASIDE_REASON_INVALID");
+  return Object.freeze({ terminalReason: `RUN_SET_ASIDE:${cause}`, waiver: reason });
 }
 
 /** One work item a set-aside wrote FAILED, and its run (whose waiver was written on the same transaction). */
@@ -1077,7 +1107,8 @@ export class WorkItemRepository {
   }
 
   /**
-   * Spec §4, §9: sets one open work item of `runId` aside — FAILED with `runSetAsideReason(reason)` — only when its run
+   * Spec §4, §9: sets one open work item of `runId` aside — FAILED with `runSetAsideReason(reason)`, or with
+   * `RUN_SET_ASIDE:<cause>` when a cause is given (RUN_SET_ASIDE_CAUSES, whose waiver reason `reason` must be) — only when its run
    * belongs to this fence's release and it is not settled. `readyOnly` limits it to a job never claimed; otherwise a
    * CLAIMED item qualifies too, except under another worker's live claim (D2). On the caller's transaction, with the
    * run's waiver (spec §9) when it wrote the item, so both commit together. True when this call wrote it. Plan C's
@@ -1086,9 +1117,9 @@ export class WorkItemRepository {
    */
   async setAsideWorkItemOn(
     client: PoolClient,
-    input: Readonly<{ runId: string; workItemId: string; reason: SetAsideReason; readyOnly: boolean }>
+    input: Readonly<{ runId: string; workItemId: string; reason: SetAsideReason; cause?: RunSetAsideCause; readyOnly: boolean }>
   ): Promise<boolean> {
-    const terminalReason = runSetAsideReason(input?.reason);
+    const { terminalReason, waiver } = setAsideOfCause(input?.cause, input?.reason);
     if (typeof input.readyOnly !== "boolean") throw new TypeError("Set-aside readyOnly must be a boolean");
     const result = await client.query(
       `UPDATE core.work_item AS item
@@ -1102,7 +1133,7 @@ export class WorkItemRepository {
       [input.workItemId, input.runId, terminalReason, this.#fence.releaseKey, this.#fence.workerId, input.readyOnly]
     );
     if (result.rowCount !== 1) return false;
-    await waiveSetAsideRuns(client, [input.runId], input.reason);
+    await waiveSetAsideRuns(client, [input.runId], waiver);
     // 0254: the set-aside's failure row, on the same transaction, after its waiver.
     await recordReasonFailureOn(client, input.workItemId, terminalReason, input.runId);
     return true;
@@ -1110,7 +1141,7 @@ export class WorkItemRepository {
 
   /** `setAsideWorkItemOn` in its own write transaction: the FAILED row and the run's waiver commit together. */
   async setAsideWorkItem(
-    input: Readonly<{ runId: string; workItemId: string; reason: SetAsideReason; readyOnly: boolean }>
+    input: Readonly<{ runId: string; workItemId: string; reason: SetAsideReason; cause?: RunSetAsideCause; readyOnly: boolean }>
   ): Promise<boolean> {
     return withWriteTransaction(this.pool, (client) => this.setAsideWorkItemOn(client, input));
   }

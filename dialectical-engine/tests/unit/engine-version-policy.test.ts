@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import type { CompositionMetric } from "@debateai/judgement";
 import {
   COMPOSITION_METRICS, ENGINE_JUDGE_MAKER_RULES, ENGINE_RIVAL_REPLIES, ENGINE_SCORING_COMBINES, ENGINE_VERSION_LIMITS,
-  ENGINE_VERSION_POLICY_ROW_KEY, ENGINE_VERSION_START, claimTypeCompositionMemberSchema, engineInForce,
+  ENGINE_ROW_REQUIRED, ENGINE_VERSION_POLICY_ROW_KEY, ENGINE_VERSION_START, claimTypeCompositionMemberSchema, engineRowInForce,
   engineVersionPolicyRow, engineVersionPolicyStartValues, parseEngineVersionPolicy, readEngineVersionPolicy,
   type CompositionMetricName
 } from "@debateai/register";
@@ -154,13 +154,15 @@ describe("engineVersionPolicy: row, read, in force", () => {
       .rejects.toThrowError(/^ENGINE_VERSION_POLICY_INVALID:/u);
   });
 
-  it("enabled:false reads as no row on the ask side; absent or true is the row", () => {
-    expect(engineInForce(null)).toBeNull();
-    expect(engineInForce(START)).toBe(START);
-    const on = parseEngineVersionPolicy({ ...plain(), enabled: true });
-    expect(engineInForce(on)).toBe(on);
+  it("the older grading is retired: engineRowInForce refuses an absent or switched-off row ENGINE_ROW_REQUIRED, else the row", () => {
+    expect(ENGINE_ROW_REQUIRED).toBe("ENGINE_ROW_REQUIRED");
     const off = parseEngineVersionPolicy({ ...plain(), enabled: false });
     expect(off.enabled).toBe(false);
-    expect(engineInForce(off)).toBeNull();
+    for (const policy of [null, off]) {
+      expect(() => engineRowInForce(policy)).toThrowError(expect.objectContaining({ code: "ENGINE_ROW_REQUIRED" }));
+    }
+    expect(engineRowInForce(START)).toBe(START);
+    const on = parseEngineVersionPolicy({ ...plain(), enabled: true });
+    expect(engineRowInForce(on)).toBe(on);
   });
 });

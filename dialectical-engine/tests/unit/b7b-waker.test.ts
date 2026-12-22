@@ -25,6 +25,7 @@ import type { ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 import { economyCaps, roleNumbers, testCandidate, testEntry, testScorecard } from "../support/scorecardFixtures.js";
+import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 
 const NOW = new Date("2026-10-01T00:00:30.000Z");
 const MONTH_RESET = new Date("2026-10-15T00:00:00.000Z");
@@ -186,6 +187,7 @@ function arrange(input: {
   const settings: RunCreationSettings = {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "b7b", settlementWatchHandle: "b7b",
     resolveDiscoveredPanel: async () => [], resolveEnvelopeBasis: async () => ({}),
+    ...NEW_GRADING_RUN_SETTINGS,
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     ...input.extra,
     waitingLine
@@ -485,8 +487,10 @@ describe("side-by-side C11: the waker re-admits a run another release admitted",
     // re-admission condition and the pointer read on the START transaction.
     const a = waitingRun({ legacyAskerId: "legacy:a" }, { releaseKey: OLD_RELEASE });
     const pointer = vi.fn(async () => 2);
-    const versionTwo: Pick<RunCreationSettings, "registerVersion" | "resolveEnvelopeBasis" | "resolveRisk"> = {
+    const versionTwo: Pick<RunCreationSettings, "registerVersion" | "resolveEnvelopeBasis" | "resolveRisk" | "engineVersionPolicy"
+      | "lengthGuidancePolicy"> = {
       registerVersion: 2,
+      ...NEW_GRADING_RUN_SETTINGS,
       resolveEnvelopeBasis: async ({ panelSize }) => ({ ...fixtureStructuralCeiling(12, panelSize, 1), version_mark: 2 }),
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) =>
         ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef: `${tierProvenanceRef}:v2` })
