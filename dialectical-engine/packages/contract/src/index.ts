@@ -68,6 +68,10 @@ export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
+// Stage 1 "one answer": the thing the person asked for, as the answer, and the notebook it is written from.
+import { EndGameSchema } from "./end-game.js";
+export * from "./end-game.js";
+export * from "./notebook.js";
 // Intent first, part 3a: the result a debate hands the person, when they asked to be given a thing.
 import { DebateResultSchema } from "./result.js";
 export * from "./result.js";
@@ -2304,6 +2308,8 @@ export const PublicDebateSchema = z.object({
   // gave back anything yet, and the page reads as before.
   dug_cards: DugCardsSchema.optional(),
   open_now: OpenNowSchema.optional(),
+  // The end game (./end-game.ts): the thing the person asked for, as the answer. Optional: every snapshot published before it parses.
+  end_game: EndGameSchema.optional(),
   // Intent first, part 3a (./result.ts): the result the person asked to be given, when the debate built one. Last and optional: every
   // snapshot published before it parses, and a page without it shows no result.
   result: DebateResultSchema.optional()
@@ -2496,6 +2502,8 @@ export const AnswerSchema = z.object({
   // V4 start step, Task 57a (./run-paths.ts), last: the part a carry-on debate is running once its answer is served (digs, then the
   // report); absent on every R22 answer.
   carry_on_part: z.enum(CARRY_ON_PARTS).optional(),
+  // The end game (./end-game.ts): the thing the person asked for, as the answer; absent on every answer that asked for no thing.
+  end_game: EndGameSchema.optional(),
   // Intent first, part 3a (./result.ts), last: the result the person asked to be given, when the debate built one; absent on every answer
   // that asked for no thing, and on one whose build failed.
   result: DebateResultSchema.optional()

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { WEB_CONTRACT_LIMITS } from "./web.js";
+import { EndGameSourceSchema, oneLineText as oneLine } from "./end-game.js";
 
 /**
  * THE RESULT A DEBATE HANDS THE PERSON (intent first, part 3a; spec 2026-12-21 §6 part 4, plan decision 1). When the person asked to be
@@ -29,12 +29,6 @@ export const DEBATE_RESULT_LIMITS = Object.freeze({
   buildsOnMax: 12
 });
 
-/**
- * A text that holds no line break: a line, a heading or a list item of the result is one line on the page. Every break a page or a
- * PDF may draw is refused: line feed, carriage return, vertical tab, form feed, next line (U+0085), line and paragraph separators.
- */
-const ONE_LINE = /^[^\n\r\u000B\u000C\u0085\u2028\u2029]*$/u;
-const oneLine = (max: number) => z.string().trim().min(1).max(max).regex(ONE_LINE);
 const item = oneLine(DEBATE_RESULT_LIMITS.listItemMaxChars);
 
 /** One part of the result: its heading (null: a result with one part needs none) and its lines. */
@@ -45,11 +39,7 @@ export const DebateResultPartSchema = z.object({
 export type DebateResultPart = z.infer<typeof DebateResultPartSchema>;
 
 /** One page the result builds on, as the page names it: its title, its site and its address (each as the sources carry them). */
-export const DebateResultSourceSchema = z.object({
-  title: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.titleMaxChars).nullable(),
-  site: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.siteMaxChars),
-  link: z.url({ protocol: /^https?$/u }).max(WEB_CONTRACT_LIMITS.linkMaxChars).nullable()
-}).strict();
+export const DebateResultSourceSchema = EndGameSourceSchema;
 export type DebateResultSource = z.infer<typeof DebateResultSourceSchema>;
 
 export const DebateResultSchema = z.object({
