@@ -459,6 +459,22 @@ describe("0276 the person's Delete", () => {
     expect(minus(await counted(), before)).toEqual(adds(false, false));
   }, 120_000);
 
+  it("set aside, continued and then ended for good before the Delete, everything stays given back", async () => {
+    const before = await counted();
+    const tryRef = await question();
+    const run = await debate();
+    await link(tryRef, run);
+    const id = await setAside(run, "BACKSTOP", "RUN_SET_ASIDE:BACKSTOP");
+    await continuesSetAside(run, id);
+    await small(tryRef, 55);
+    await link(tryRef, run);
+    await seeded(["UPDATE core.work_item SET state='FAILED', claimed_by=NULL, claim_deadline=NULL, terminal_reason=$2, failed_at=clock_timestamp() WHERE work_item_id=$1", [id, OURS]],
+      ["INSERT INTO ledger.run_end_waiver (run_id) VALUES ($1)", [run]]);
+    expect(minus(await counted(), before)).toEqual(adds(false, false));
+    await deletes(run);
+    expect(minus(await counted(), before)).toEqual(adds(false, false));
+  }, 120_000);
+
   it("a failure with no time on record is read as before the Delete, so the person's total never rises", async () => {
     const before = await counted();
     const run = await debate();
