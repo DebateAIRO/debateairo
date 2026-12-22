@@ -408,15 +408,12 @@ export type V4StartHandOver = Readonly<{
   digBriefRef?: string;
   /** A dig of the person's own debate once it is public: it reads a refusal named text by text, as a public page's dig does. */
   digOnPublic?: true;
+  /**
+   * The reading step ran for this question, whichever button sends it and whether or not a check or a list came of it: its calls were
+   * counted, so what the page says of this ask never says that nothing was used from the quota. For the page only, never on the wire.
+   */
+  readingRan?: true;
 }>;
-
-/**
- * The reading step ran for this ask (its hand-over carries the reading's check or the chosen paths, whether or not a list came of it), so
- * that reading was counted: what the page says of this ask never says that nothing was used from the quota.
- */
-export function readingRanFor(handOver: V4StartHandOver | undefined): boolean {
-  return handOver?.startCheck !== undefined || handOver?.startPaths !== undefined;
-}
 
 /**
  * What the page saw earlier, per item id: the item's word (a trust word, a fate or a dig state). In memory for this visit;

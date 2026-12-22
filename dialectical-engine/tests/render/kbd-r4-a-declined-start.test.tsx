@@ -486,3 +486,102 @@ describe("the busy AIs' refusal after the reading step", () => {
     expect(refusals()).toEqual([AT_START]);
   });
 });
+
+/*
+ * Step 1's "Just answer it" pressed after the reading step ran for the same words (Back from step 2): the reading was counted all the same, so
+ * neither the busy AIs' refusal nor the one-company notice names the quota, and what is sent stays step 1's ask, with no check and no paths.
+ * Other words start another question, for which nothing was read: a first ask's lines.
+ */
+describe("step 1's \"Just answer it\" after the reading step", () => {
+  const BUSY = () => new ContractHttpError("UNPROCESSABLE", 422, "ASK_PLAN_TIER_MODEL_UNAVAILABLE: x", "ASK_PLAN_TIER_MODEL_UNAVAILABLE");
+  const HELD = () => new ContractHttpError("UNPROCESSABLE", 409, "ASK_ONE_COMPANY_NOTICE_REQUIRED", "ASK_ONE_COMPANY_NOTICE_REQUIRED");
+  const justOne = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4AskJust")!;
+  const refusals = (): string[] => [...host!.querySelectorAll(".a4AskRefusal")].map((line) => line.textContent ?? "");
+  const noticeText = (): string | null => host!.querySelector("[data-one-company-notice='ask'] [role='alert']")?.textContent ?? null;
+  async function agreeIfAsked(): Promise<void> {
+    const agree = consentScreen()?.querySelector<HTMLButtonElement>('[data-part="agree"]');
+    if (agree != null) await press(agree);
+  }
+  async function typeQuestion(words: string): Promise<void> {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(stepOneBox(), words);
+      stepOneBox().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+  }
+  async function justAnswer(): Promise<void> {
+    expect(onStepTwo()).toBe(false);
+    await press(justOne());
+    await agreeIfAsked();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(lane()?.startCheck).toBeUndefined();
+    expect(lane()?.startPaths).toBeUndefined();
+  }
+  /** Typed words, then Next: step 2 is open and its reading was asked for. */
+  async function nextWith(words: string): Promise<void> {
+    await mount();
+    await typeQuestion(words);
+    await click(host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!);
+    await agreeIfAsked();
+    expect(onStepTwo()).toBe(true);
+    expect(server.lists).toHaveLength(1);
+  }
+  const first = { busy: [CATALOG["v4.askError.aisBusy"]], held: `${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.body"]}` };
+  const after = { busy: [CATALOG["v4.askError.aisBusyAtStart"]], held: `${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.bodyAtStart"]}` };
+
+  it("a path list, Back, the same words, the AIs busy: the debate has not started, and no word of the quota", async () => {
+    server.createDebate.mockRejectedValueOnce(BUSY());
+    keep();
+    await pickedUp();
+    await browserBack();
+    await justAnswer();
+    expect(refusals()).toEqual(after.busy);
+  });
+
+  it("a path list, Back, the same words, one company: the notice's short form, kept through a busy refusal of its own Start", async () => {
+    server.createDebate.mockRejectedValueOnce(HELD());
+    server.createDebate.mockRejectedValueOnce(BUSY());
+    keep();
+    await pickedUp();
+    await browserBack();
+    await justAnswer();
+    expect(noticeText()).toBe(after.held);
+    await press(host!.querySelector<HTMLButtonElement>("[data-one-company-start]")!);
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect(refusals()).toEqual(after.busy);
+  });
+
+  it.each([["busy", BUSY], ["held", HELD]] as const)("Next, then Back before the reading's check came, the same words (%s): the same, its first calls were already made", async (kind, refusal) => {
+    server.createDebate.mockRejectedValueOnce(refusal());
+    await nextWith(Q);
+    await browserBack();
+    await justAnswer();
+    expect(lane(), "what is sent is a plain step-1 ask").toBeUndefined();
+    if (kind === "busy") expect(refusals()).toEqual(after.busy);
+    else expect(noticeText()).toBe(after.held);
+  });
+
+  it.each([["busy", BUSY], ["held", HELD]] as const)("other words after Back (%s): a first ask, whose lines name the quota as before", async (kind, refusal) => {
+    server.createDebate.mockRejectedValueOnce(refusal());
+    keep();
+    await pickedUp();
+    await browserBack();
+    await typeQuestion("Should Harbour Town light the pier at night?");
+    await justAnswer();
+    if (kind === "busy") expect(refusals()).toEqual(first.busy);
+    else expect(noticeText()).toBe(first.held);
+  });
+
+  it.each([["busy", BUSY], ["held", HELD]] as const)("step 2's Start after a reading that ended before its check (%s): the short lines there too", async (kind, refusal) => {
+    server.createDebate.mockRejectedValueOnce(refusal());
+    await nextWith(Q);
+    await act(async () => { server.lists[0]!.onEvent({ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }); });
+    await settle();
+    await press(startButton());
+    await agreeIfAsked();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(lane()?.startCheck).toBeUndefined();
+    if (kind === "busy") expect(refusals()).toEqual(after.busy);
+    else expect(noticeText()).toBe(after.held);
+  });
+});

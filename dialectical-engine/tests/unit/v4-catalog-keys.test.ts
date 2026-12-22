@@ -1547,6 +1547,17 @@ describe("plain words before the first friends' test: a Start refused for busy A
       "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.");
   });
 
+  it("and that line is there in every language, as the refusal it stands in for is", () => {
+    const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
+    expect(languages.length).toBeGreaterThan(30);
+    const missing = languages.flatMap((language) => {
+      const lines = JSON.parse(readFileSync(join(ui, "messages", language, "v4.json"), "utf8")) as Record<string, unknown>;
+      return ["v4.askError.aisBusy", "v4.askError.aisBusyAtStart"].filter((key) => typeof lines[key] !== "string" || (lines[key] as string).trim() === "")
+        .map((key) => `${language}: ${key}`);
+    });
+    expect(missing).toEqual([]);
+  });
+
   it("the header's link to /help is called Help: that page is the help chat, not an explainer of how V4 works", () => {
     expect(catalog["v4.header.nav.how"]).toBe("Help");
   });
