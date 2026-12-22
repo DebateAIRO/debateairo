@@ -3,9 +3,9 @@
  * whose AIs all come from one company. The result's testers are AIs of companies OTHER than the builder's, so such a debate has none, on
  * every plan: one definition, in the shape (`resolveDebateShapeV2` caps the plan's testers by the makers other than the writer's, 0 for
  * one company), held by the shape's check and the whole receipt's parser, read by the estimate and the runner from the receipt. The
- * result is still built, and repaired after the answer's check, as on Free. Nothing mints a one-company receipt yet (the ceiling passes
- * no `oneCompany`; the runner sets such a debate aside before any call: tests/integration/one-company-set-aside.test.ts), so each
- * receipt here is the minted several-company one rewritten as admission would write it for one company. Every value is made up.
+ * result is still built, and repaired after the answer's check, as on Free. Each receipt here is minted by the register as the door
+ * mints it (`computeStructuralCeilingBasis` with `oneCompany`); the door itself, on a database, is walked by
+ * tests/integration/one-company-result-door.test.ts. Every value is made up.
  */
 import { describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis, receiptIsOneCompany } from "@debateai/budget";
@@ -44,36 +44,24 @@ const shapeRefusalOf = (shape: DebateShapeV2Input, panel: number, oneCompany: bo
   return null;
 };
 
-/** A path debate's receipt as admission mints it for `makers` companies (engine 2, length guidance), for `shapeV2`. */
-function mintedBasis(shapeV2: DebateShapeV2Input, makers: number, plan: DebateShapePlanKey): Receipt {
-  return computeStructuralCeilingBasis({ ...TERMS, panelSize: makers, depth: 1, shapeV2,
+/** A path debate's receipt as admission mints it for `members` AIs of `makers` companies (engine 2, length guidance), for `shapeV2`. */
+function mintedBasis(shapeV2: DebateShapeV2Input, makers: number, plan: DebateShapePlanKey, members = makers): Receipt {
+  return computeStructuralCeilingBasis({ ...TERMS, panelSize: members, depth: 1, shapeV2, ...(makers === 1 ? { oneCompany: true } : {}),
     length: resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan, answerLength: "standard" }),
     engine: engineSettingsOf(engineVersionPolicyStartValues(), { makers, mapOpening: false }) }) as unknown as Receipt;
 }
 type Receipt = Readonly<Record<string, unknown>> & { shape: Record<string, unknown>; call_sites: Record<string, unknown> };
 /**
- * The one-company receipt of `plan` for a panel of `members` AIs of one company, as admission would write it: the several-company receipt
- * of the same ask with no grader, no close-call extra, no grading leg, the result's testers as the one-company shape resolves them, and
- * the member. `testers` (default: the one-company shape's own, 0) rewrites the result's testers and its sites, to see what refuses.
+ * The one-company receipt of `plan` for a panel of `members` AIs of one company, as the door mints it. `testers` rewrites the result's
+ * testers and its sites on it by hand (nothing mints that), to see what refuses.
  */
 function oneCompanyResultBasis(plan: DebateShapePlanKey, members: number, options: Readonly<{ testers?: number; result?: boolean }> = {}): Receipt {
-  const result = options.result ?? true;
-  const one = resolveDebateShapeV2(POLICY, plan, askedOn(plan, result), 1, true);
-  // The ceiling mints only a shape with a grader (it passes no `oneCompany`): mint the several-company shape of the same ask, then write
-  // what one company changes.
-  const makers = Math.max(2, members);
-  const minted = mintedBasis(resolveDebateShapeV2(POLICY, plan, askedOn(plan, result), makers), makers, plan);
-  const testers = options.testers ?? one.resultTesters;
-  const sites = testers === undefined ? 0 : debateShapeSiteCountsV2({ ...one, resultTesters: testers }, 1).resultSites;
-  const mintedSites = (minted.shape.result_sites as number | undefined) ?? 0;
-  return {
-    ...minted,
-    panel_size: members,
-    shape: { ...minted.shape, graders: 0, close_call_extra_graders: 0,
-      ...(testers === undefined ? {} : { result_testers: testers, result_sites: sites }) },
-    call_sites: { ...minted.call_sites, panel: 0, author: (minted.call_sites.author as number) - mintedSites + sites },
-    [ONE_COMPANY_RECEIPT_MEMBER]: true
-  };
+  const one = resolveDebateShapeV2(POLICY, plan, askedOn(plan, options.result ?? true), 1, true);
+  const minted = mintedBasis(one, 1, plan, members);
+  if (options.testers === undefined) return minted;
+  const sites = debateShapeSiteCountsV2({ ...one, resultTesters: options.testers }, 1).resultSites;
+  return { ...minted, shape: { ...minted.shape, result_testers: options.testers, result_sites: sites },
+    call_sites: { ...minted.call_sites, author: (minted.call_sites.author as number) - (minted.shape.result_sites as number) + sites } };
 }
 
 describe("one definition: a one-company result debate has no tester, on every plan", () => {
@@ -128,6 +116,9 @@ describe("one definition: a one-company result debate has no tester, on every pl
   });
 
   it("the receipt: one company with a tester is refused, as is a tester's site billed without the tester", () => {
+    // The register never mints one: its own check of the shape refuses the tester first.
+    const one = resolveDebateShapeV2(POLICY, "max", askedOn("max", true), 1, true);
+    expect(() => mintedBasis({ ...one, resultTesters: 1 }, 1, "max", 2)).toThrow("The debate shape's result testers does not fit");
     for (const testers of [1, 3]) {
       expect(refusalOf(oneCompanyResultBasis("max", 2, { testers })), String(testers)).toContain("a one-company debate's result has no tester");
     }

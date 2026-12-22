@@ -858,6 +858,6 @@ export function previewDebateHarness(input: Readonly<{
   }
 
   return {
-    startGates, fixtureSettings, previewRunner, admittedRun, modelCalls, completedRun, disclosureOf, bodyFactsOf, servedAnswer
+    startGates, fixtureSettings, previewRunner, panelMember, admittedRun, modelCalls, completedRun, disclosureOf, bodyFactsOf, servedAnswer
   };
 }

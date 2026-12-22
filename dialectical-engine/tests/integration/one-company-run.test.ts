@@ -8,8 +8,9 @@
 //  3. the off-panel register roles: a sealed role whose probe fails ends a debate of several companies at the claim (as before), and
 //     is neither probed nor required for a one-company debate;
 //  4. a resumed pass and a continued pass read the same receipt and keep the same seats and rules.
-// No door writes the receipt yet: the harness mints it by hand, as the door will. Integration suites are skipped by the CI gate:
-// run this file by hand, alone. Every question is made up.
+// The harness mints the receipt with the door's own register call; the door itself is walked by one-company-ask and (for a debate that
+// hands over a thing) one-company-result-door. Integration suites are skipped by the CI gate: run this file by hand, alone. Every
+// question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
 import { debateResultText, type PurposeLines } from "@debateai/contract";
@@ -261,9 +262,21 @@ describe("a one-company debate that asked for a thing: its result is built and r
   }, 900_000);
 
   it("a receipt that names a tester beside one company is refused before any call: no result is built or stored", async () => {
-    // No door writes this (the shape gives one company 0 testers); here the receipt is minted with one and cut to one company by hand.
-    const refused = await refusedPathsRun(harness, database.pool, options("result-tester", { panelRefs: [DS, DS_OLDER],
-      enabledModels: WITH_OLDER_DEEPSEEK, resultTesters: 1, purposeLines: RESULT_LINES }));
+    // Nothing mints this (the shape gives one company 0 testers, and the register's own check refuses one): the minted receipt is
+    // rewritten by hand to hold a tester and its sites (the build, the tester, the repair after it, the check's repair).
+    const opts = options("result-tester", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, resultTesters: 0, purposeLines: RESULT_LINES });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    const client = await database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query(`UPDATE core.run SET envelope_basis = envelope_basis
+        || jsonb_build_object('shape', envelope_basis->'shape' || '{"result_testers":1,"result_sites":4}'::jsonb)
+        || jsonb_build_object('call_sites', envelope_basis->'call_sites'
+          || jsonb_build_object('author', (envelope_basis->'call_sites'->>'author')::int + 2)) WHERE run_id = $1`, [debate.runId]);
+      await client.query("COMMIT");
+    } finally { client.release(); }
+    const refused = await refusedPathsRun(harness, database.pool, { ...opts, debate });
     const stored = (await q(database.pool, "SELECT envelope_basis FROM core.run WHERE run_id=$1", refused.runId))[0]!.envelope_basis;
     expect(() => parseCostEnvelopeBasis(stored)).toThrow("a one-company debate's result has no tester");
     // The runner's reader refuses it as this release cannot read it: set aside before any probe or call, no quota used.

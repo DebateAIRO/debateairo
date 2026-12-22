@@ -292,7 +292,9 @@ const waiting: WaitingRun = Object.freeze({
 });
 
 type Waker = Readonly<{ policy?: DebateShapePolicy; panel?: readonly DiscoveredPanelMember[]; set?: StoredStartPathSet | null;
-  copy?: "COPIED" | "NONE"; store?: boolean; stored?: StoredAsk; run?: WaitingRun; receipt?: Readonly<Record<string, unknown>> }>;
+  copy?: "COPIED" | "NONE"; store?: boolean; stored?: StoredAsk; run?: WaitingRun; receipt?: Readonly<Record<string, unknown>>;
+  /** The person's plan as the room reads it now; absent, none (the tier decides). */
+  planId?: "PLUS" }>;
 
 function arrangeWaker(input: Waker = {}) {
   const order: string[] = [];
@@ -347,7 +349,7 @@ function arrangeWaker(input: Waker = {}) {
     startWaiting: async <T,>(run: WaitingRun, enqueue: (tx: PoolClient, runId: string) => Promise<T>, readmission?: Readmission):
       Promise<WaitingStart<T>> => {
       calls += 1;
-      if (calls === 1) return { kind: "NEEDS_READMISSION", planId: null };
+      if (calls === 1) return { kind: "NEEDS_READMISSION", planId: input.planId ?? null };
       if (readmission?.plan.kind !== "READMIT") return { kind: "ASK_AGAIN" };
       const runId = await readmission.createRun();
       return { kind: "STARTED", runId, value: await enqueue(TX, runId) };
@@ -484,6 +486,26 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
     expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2" });
     expect(started[0]!.envelopeBasis).not.toHaveProperty("one_company");
+  });
+
+  // The one-company door joined with intent first: a waiting one-company debate whose lines ask for a thing keeps both facts, with no
+  // tester while one company is left, and gets its plan's testers (here capped by the one other company) once several are back.
+  it("a run admitted on one company whose lines ask for a thing: one company, a result, no tester; several companies back: the testers", async () => {
+    const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
+      result: true as const, brief: "A full panettone recipe" })] });
+    const paid = { policy: POLICY_RESULT, receipt: { one_company: true }, planId: "PLUS" as const };
+    const alone = arrangeWaker({ ...paid, panel: ONE_MAKER });
+    parent.lines = recipe;
+    await expect(alone.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(alone.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result", one_company: true, no_structure_repair: true,
+      shape: { plan: "plus", graders: 0, result_testers: 0, result_sites: 2 } });
+    expect(alone.recordedLines).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: recipe }]);
+    vi.restoreAllMocks();
+    const back = arrangeWaker(paid);
+    parent.lines = recipe;
+    await expect(back.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(back.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result", shape: { plan: "plus", result_testers: 1 } });
+    expect(back.started[0]!.envelopeBasis).not.toHaveProperty("one_company");
   });
 
   it("a set where the start step is off: ASK_AGAIN; no set there: today's re-admission, byte for byte", async () => {

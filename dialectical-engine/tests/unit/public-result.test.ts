@@ -267,7 +267,8 @@ describe("the application writes the result beside the first copy right after ea
 describe("the public read merges the first result in, and serves the page without it when the row cannot be read or opened", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  async function readHarness(read: (cipher: PublicationCipher) => (publicationRef: string) => Promise<CryptoEnvelope | null>, extra: Partial<PublicPageReader> = {}) {
+  async function readHarness(read: (cipher: PublicationCipher) => (publicationRef: string) => Promise<CryptoEnvelope | null>, extra: Partial<PublicPageReader> = {},
+    releases: ConstructorParameters<typeof PostgresPublicationApplication>[6] = null) {
     const cipher = keys();
     const created = await cipher.create(PUBLICATION, RUN);
     const page = await pageOf(answerWith(RESULT));
@@ -279,7 +280,7 @@ describe("the public read merges the first result in, and serves the page withou
       revalidatePublic: async () => true
     } as unknown as PostgresPublicationRepository;
     const calls: PageCalls = { recorded: [] };
-    return new PostgresPublicationApplication(repository, cipher, () => new Date(), repository, undefined, undefined, null, { ...pageReader(calls, { read: read(cipher) }), ...extra });
+    return new PostgresPublicationApplication(repository, cipher, () => new Date(), repository, undefined, undefined, releases, { ...pageReader(calls, { read: read(cipher) }), ...extra });
   }
   const sealedWith = (cipher: PublicationCipher, value: unknown) => async (): Promise<CryptoEnvelope> => {
     const prepared = await cipher.open(PUBLICATION, RUN);
@@ -289,6 +290,25 @@ describe("the public read merges the first result in, and serves the page withou
   it("the page shows the result its row holds", async () => {
     const application = await readHarness((cipher) => sealedWith(cipher, RESULT));
     expect((await application.readPublicDebate(PUBLICATION))?.result).toEqual(RESULT);
+  });
+
+  // The one-company work joined with this one: the page's one-company fact (its run's receipt) and its first result (its own row) are read
+  // side by side, and a dig's copy moves each by its own rule.
+  it("a one-company debate's page shows its result and says one company; a several-company dig's copy drops the fact and brings its own result", async () => {
+    const releases = { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: async (runId: string) => runId === RUN };
+    let sealer: PublicationCipher | null = null;
+    const first = (cipher: PublicationCipher) => { sealer = cipher; return sealedWith(cipher, RESULT); };
+    const alone = await (await readHarness(first, {}, releases)).readPublicDebate(PUBLICATION);
+    expect(alone).toMatchObject({ one_company: true, result: RESULT });
+    const answered = (extra: Record<string, unknown>) => ({ v: 1, segments: ["Bake it in two doughs, with more flour."], written_at: "2026-12-21T11:00:00.000Z", result: LATER, ...extra });
+    const withCopy = async (copy: unknown) => (await readHarness(first, { readUpdates: async () => [updateRow(1, await sealedWith(sealer!, copy)())] }, releases))
+      .readPublicDebate(PUBLICATION);
+    const own = await withCopy(answered({ one_company: true }));
+    expect(own).toMatchObject({ one_company: true, result: LATER, main_answer_update: { one_company: true } });
+    const several = await withCopy(answered({}));
+    expect(several).toMatchObject({ result: LATER });
+    expect(several).not.toHaveProperty("one_company");
+    expect(several!.main_answer_update).not.toHaveProperty("one_company");
   });
 
   describe("a page staff corrected (fix round 2): its first result goes at once; a result rebuilt after a dig keeps its own rules", () => {

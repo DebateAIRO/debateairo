@@ -161,6 +161,10 @@ export type PathsDebateOptions = Readonly<{
   noRotation?: true;
   /** Each model's claim probes in turn (the stubs' `probeScripts`: UNBILLED makes the member absent at the claim); absent, all OK. */
   probeScripts?: Readonly<Record<string, readonly ("OK" | "UNBILLED")[]>>;
+  /** The gates' debate scripts; `{ unbilled: [] }` serves GLM as every other model. Absent, a GLM request is a billed vendor 500 (startGates). */
+  gateDebate?: Parameters<PathsHarness["startGates"]>[1];
+  /** The release the runner is (a run the real door admitted is stamped with the door's own); absent, `legacy`. */
+  releaseKey?: string;
   /** What each gate says it serves; absent, the stubs' default (the five reviewed models). */
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
 }>;
@@ -232,7 +236,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const scripted = scriptedShapeAnswers(debate.question);
   const before = options.before;
   const planSearch = options.web?.planSearch === true;
-  const gates = await harness.startGates(options.probeScripts ?? {}, undefined, (request, chat) => before?.(request, chat)
+  const gates = await harness.startGates(options.probeScripts ?? {}, options.gateDebate, (request, chat) => before?.(request, chat)
     ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), undefined, undefined,
   options.enabledModels);
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
@@ -246,7 +250,8 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.pathResults === undefined ? {} : { pathResults: options.pathResults }),
     ...(options.finalWriterTier === true ? { gateRemaining: { anthropic: async () => FINAL_WRITER_ROOM } } : {}),
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
-    ...(options.reword === undefined ? {} : { reword: options.reword })
+    ...(options.reword === undefined ? {} : { reword: options.reword }),
+    ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey })
   });
   return { gates, composed, web };
 }
