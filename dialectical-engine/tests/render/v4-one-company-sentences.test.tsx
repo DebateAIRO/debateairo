@@ -7,8 +7,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  InvestigationReportsSchema, type InvestigationReports, type RunProjection, type WebSource
+  DebateResultSchema, InvestigationReportsSchema, type InvestigationReports, type RunProjection, type WebSource
 } from "../../packages/contract/src/index.js";
+import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { CATALOG, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap, type MapWidth } from "./v4-debate-harness.js";
 
 const one = vi.hoisted(() => ({ company: false, reports: null as unknown }));
@@ -257,5 +258,35 @@ describe("on the owner's pages", () => {
     expect(fact).toContain(A);
     expect(fact).not.toContain(CATALOG["v4.web.fewerReaders"]);
     void flags;
+  });
+
+  /*
+   * Intent first × one company (integration, fourth joining): a one-company debate that asked for a thing shows its result above the
+   * answer (V4ResultBlock, outside the answer card, so the card's index layout never holds it), and the sentences above stand beside it.
+   */
+  it("beside a result: the block stands before the answer card, the same with the fact, and the panel's quote says (a)", async () => {
+    const runId = crypto.randomUUID();
+    const seeded = seededAnswer(runId);
+    const result = DebateResultSchema.parse(RESULT_SCENES[0].result);
+    harness.answer = { ...seeded, result, nodes: seeded.nodes.map((node) => ({ ...node, sources: [source("S1-1", { fewer_readers: true })] })) } as typeof seeded;
+    const block = (): Element => {
+      const all = page().querySelectorAll("section.m4Result");
+      expect(all).toHaveLength(1);
+      return all[0]!;
+    };
+    await mountMap(1600, runId, "n-nuclear");
+    const plain = block().textContent;
+    await unmountMap();
+    one.company = true;
+    await mountMap(1600, runId, "n-nuclear");
+    expect(plain).toContain(result.parts[0]!.heading);
+    expect(block().textContent).toBe(plain);
+    const card = page().querySelector(".mp-ans")!;
+    expect(card).not.toBeNull();
+    expect(card.contains(block())).toBe(false);
+    expect(block().compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const panel = page().querySelector(".m4DebPanelCol")?.textContent ?? "";
+    expect(panel).toContain(A);
+    expect(panel).not.toContain(CATALOG["v4.web.fewerReaders"]);
   });
 });

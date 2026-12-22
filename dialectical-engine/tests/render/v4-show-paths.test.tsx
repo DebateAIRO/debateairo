@@ -292,6 +292,83 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
   });
 });
 
+/*
+ * Intent first × one company (integration, fourth joining; dev's PR #707): the server holds the ask because only one company's AIs can be
+ * reached. In this flow the reading has always run by then (its check at Next, its lists at "Show me the paths"), so the notice says only
+ * that the debate has not started yet, never that nothing was used from the quota. The first ask with no reading keeps the other body:
+ * v4-one-company-ask.test.tsx.
+ */
+describe("the one-company notice after Next, the questions and \"Show me the paths\"", () => {
+  const HELD = () => new ContractHttpError("UNPROCESSABLE", 409, "ASK_ONE_COMPANY_NOTICE_REQUIRED", "ASK_ONE_COMPANY_NOTICE_REQUIRED");
+  const notice = (): HTMLElement | null => host!.querySelector<HTMLElement>("[data-one-company-notice='ask']");
+  const laneOf = (call: number) => server.createDebate.mock.calls[call]![8] as { startCheck?: unknown; startPaths?: { chosen_by: string } } | undefined;
+  async function sent(): Promise<void> {
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+  }
+  function saysNotStartedYet(): void {
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(notice()!.querySelector("[role='alert']")!.textContent)
+      .toBe(`${CATALOG["v4.oneCompany.ask.title"]!}${CATALOG["v4.oneCompany.ask.bodyAtStart"]!}`);
+    expect(notice()!.textContent).not.toMatch(/quota/u);
+  }
+
+  it("Start with the paths shown: the notice, then \"Start with one company\" sends the same ask with its sign; no list is asked again", async () => {
+    server.createDebate.mockRejectedValueOnce(HELD());
+    await checked();
+    expect(notice()).toBeNull();
+    await click(showButton()!);
+    await emitLists(list(1), list(2), cut(2));
+    await answerMerge();
+    expect(rows().length).toBeGreaterThan(0);
+    await click(startButton());
+    await sent();
+    expect(laneOf(0)?.startCheck).toEqual({ ref: "chk.sig" });
+    expect(laneOf(0)?.startPaths).toMatchObject({ chosen_by: "PERSON" });
+    saysNotStartedYet();
+    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-start]")!);
+    await sent();
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    const [first, second] = server.createDebate.mock.calls as unknown[][];
+    for (const at of [0, 1, 2, 3, 4, 5, 6]) expect(second![at], `argument ${String(at)}`).toBe(first![at]);
+    expect(second![7]).toEqual({ ...(first![7] as object | undefined), oneCompanyNotice: true });
+    expect(second![8]).toEqual(first![8]);
+    expect(notice()).toBeNull();
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toHaveLength(1);
+    expect(router.push).toHaveBeenCalledWith("/debates/11111111-1111-4111-8111-111111111111");
+  });
+
+  it("\"Try again later\": the notice goes and the paths and the answers stay; nothing else is sent", async () => {
+    server.createDebate.mockRejectedValueOnce(HELD());
+    await checked();
+    await click(showButton()!);
+    await emitLists(list(1), list(2), cut(2));
+    await answerMerge();
+    const shown = rows().map((row) => row.textContent);
+    await click(startButton());
+    await sent();
+    saysNotStartedYet();
+    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-later]")!);
+    expect(notice()).toBeNull();
+    expect(rows().map((row) => row.textContent)).toEqual(shown);
+    expect(showButton()).toBeUndefined();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.lists).toHaveLength(1);
+  });
+
+  it("'Just answer it' before any list, the lists ending with none: the ask carries the check alone, and the notice says the same", async () => {
+    server.createDebate.mockRejectedValueOnce(HELD());
+    await checked();
+    await click(justLink());
+    await emitLists({ event: "none", data: { reason: "TRANSPORT" } });
+    await sent();
+    expect(laneOf(0)?.startCheck).toEqual({ ref: "chk.sig" });
+    expect(laneOf(0)?.startPaths).toBeUndefined();
+    saysNotStartedYet();
+  });
+});
+
 describe("a kept step 2 remembers whether the lists were asked", () => {
   const reading = (listsAsked: boolean): V4StartReading => ({
     check: { ref: "chk.sig" }, menu: listsAsked ? signedMenu(NUCLEAR_MENU) : null, lateLists: [], end: listsAsked ? "READY" : "LEFT_EARLY",
