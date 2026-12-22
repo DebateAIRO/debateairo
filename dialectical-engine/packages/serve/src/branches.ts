@@ -105,6 +105,12 @@ const erasedOr = <T>(otherwise: T) => (error: unknown): T => {
   return otherwise;
 };
 
+/** A failure as a log may name it: its code when it has one in a code's shape (ours, or the database's SQLSTATE), else its class; never its words. */
+const diagnosticOf = (error: unknown): string => {
+  const code = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
+  return typeof code === "string" && /^[A-Z0-9][A-Z0-9_]{0,95}$/u.test(code) ? code : error instanceof Error ? error.name : "UNKNOWN";
+};
+
 /** One structure withheld, told by the run and a code or a class, never by a text. */
 const tellEndGameUnread = (runId: string, diagnostic: string): void => {
   console.error(JSON.stringify({ event: "serve.end_game_unread", run_id: runId, diagnostic }));
@@ -118,7 +124,7 @@ const tellEndGameUnread = (runId: string, diagnostic: string): void => {
 export function readEndGameOf(ports: Pick<EndGameReadPorts, "readEndGame">, runId: string, version: AnswerVersionKey): Promise<EndGame | null> {
   return ports.readEndGame(runId, version).catch((error: unknown) => {
     const none = erasedOr(null)(error);
-    tellEndGameUnread(runId, error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNKNOWN");
+    tellEndGameUnread(runId, diagnosticOf(error));
     return none;
   });
 }

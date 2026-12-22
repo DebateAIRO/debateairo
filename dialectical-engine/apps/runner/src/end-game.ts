@@ -1,6 +1,6 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
 import {
-  END_GAME_LIMITS, EndGameSourceSchema, WEB_CONTRACT_LIMITS, endGamePlainFits, endGamePlainTexts, type EndGame, type EndGameSource, type Notebook,
+  END_GAME_LIMITS, EndGameSchema, EndGameSourceSchema, WEB_CONTRACT_LIMITS, endGamePlainFits, endGamePlainTexts, type EndGame, type EndGameSource, type Notebook,
   type NotebookEntry, type PathGapRound
 } from "@debateai/contract";
 import { runMayBeTriedAgain } from "@debateai/battery";
@@ -540,6 +540,16 @@ const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStandi
   .map(({ line, entry, found, why }) => Object.freeze({ line, entry, text: said(found, why).join(" ") }));
 
 /**
+ * The finished answer as its row will be read back: the contract takes the spaces off the edges of its texts, so what is served and stored
+ * is said from this one, and the text of a version is always the text of its structure. One the contract refuses is left as it is: its
+ * texts are served all the same.
+ */
+export function endGameAsReadBack(endGame: EndGame): EndGame {
+  const read = EndGameSchema.safeParse(endGame);
+  return read.success ? read.data : endGame;
+}
+
+/**
  * THE ANSWER IS WRITTEN, FINISHED AND STORED, once. An answer a copy already stored is read back and nobody is asked. Else the loop writes it,
  * its earlier turns' calls going to the site as soon as this turn's writer answers; code finishes it; and it is stored with its notebook in
  * one write, before anything is served. When another copy stored first, that one is the debate's answer; when its row does not read, the one
@@ -601,9 +611,10 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
   const finished = finish(draft, standingOf(written.standing), await buildsOnOf([...restsOn, ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)],
     built, input.pageLinkOf));
   const writing = { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs], checked: written.checked };
-  const answer = servedOf(input, finished.endGame, finished.notebook, writing);
+  const endGame = endGameAsReadBack(finished.endGame);
+  const answer = servedOf(input, endGame, finished.notebook, writing);
   try {
-    const recorded = await input.store.recordEndGame({ runId: input.runId, version: "first", endGame: finished.endGame,
+    const recorded = await input.store.recordEndGame({ runId: input.runId, version: "first", endGame,
       notebook: { ...finished.notebook, written: writing } });
     if (recorded === "RECORDED") return answer;
     log("END_GAME_NOT_RECORDED", { outcome: recorded });

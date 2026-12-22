@@ -1862,6 +1862,27 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect(copy.gates.requests.filter((request) => request.kind === "STORY_PATHS").map((request) => materialOf(request).contractId)).toEqual(["story.paths.end-game.v1"]);
   }, 900_000);
 
+  it("an end game stored while an ordinary answer is on record too: the next copy reads it first, buys no call of the answer and serves it", async () => {
+    const other = await recipeRun("end-game-both-on-record-other", { before: faultless });
+    const theirs = (await storedEndGame(other.runId))!;
+    const options: PathsDebateOptions = { label: "end-game-both-on-record", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES, before: tooWide };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    // One copy is lost after it bought the ordinary answer's writing; another stored its end game and was lost too.
+    const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (request.callSiteKey.startsWith("POST_COMPOSE_R9:")) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      return request;
+    } });
+    expect(await endedWith(lost.composed, debate.workItemId), "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    expect(await repository().recordEndGame({ runId: debate.runId, version: "first", endGame: theirs, notebook: (await storedNotebook(other.runId))! })).toBe("RECORDED");
+    await lapse(debate.workItemId);
+    const before = await answerKeys(debate.runId);
+    expect(before).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK"]);
+    const next = await composedPathsRunner(harness, debate, options);
+    const result = await harness.completedRun(next.composed, debate, next.gates);
+    expect(await answerKeys(debate.runId)).toEqual(before);
+    expect(await servedTexts(result.answerId)).toEqual([...endGamePlainTexts(theirs)]);
+  }, 900_000);
+
   it("a copy whose arguing ended in a failure writes no answer and stores none", async () => {
     const options: PathsDebateOptions = { label: "end-game-arguing-failed", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES,
       // A failure that ends a debate, met by every reply of the arguing before the call reaches the vendor.

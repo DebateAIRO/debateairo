@@ -13154,7 +13154,8 @@ export class WalkingSkeletonRunner {
           try {
             const calls = await mainAnswerCallsOnce();
             if (pathsFinalSeats === null) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate has no writer and checker for its answer");
-            ordinary = ordinaryAnswerOnRecord(calls.mainAnswerBook);
+            // An end game already stored is the debate's answer all the same: `runEndGame` reads it first and asks nobody.
+            ordinary = ordinaryAnswerOnRecord(calls.mainAnswerBook) && await pathsStops.store.readEndGame(run.runId, "first") === null;
             if (ordinary) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate's ordinary answer is already on record");
             const answeredBy = endGameAnsweredBy(calls.mainAnswerBook);
             const turn = endGameTurnOf(answeredBy, began.turn);

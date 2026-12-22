@@ -82,8 +82,17 @@ describe("the end game of one version (readEndGameOf)", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     for (const structure of BROKEN) expect(await readEndGameOf(portsOf({ first: FIRST }, null, { structure }).ports, RUN, "first")).toBeNull();
     const told = errors.mock.calls.map((call) => JSON.parse(String(call[0])) as unknown);
-    expect(told).toEqual(["Error", "CryptoAuthenticationError", "CONTENT_DECRYPT_FAILED"].map((diagnostic) =>
+    expect(told).toEqual(["Error", "CRYPTO_AUTHENTICATION_FAILED", "CONTENT_DECRYPT_FAILED"].map((diagnostic) =>
       ({ event: "serve.end_game_unread", run_id: RUN, diagnostic })));
+    // The database's own error calls itself "error": its code is told; a code of another shape is not, its class is.
+    errors.mockClear();
+    for (const [code, name] of [["57014", "error"], ["ECONNRESET", "Error"], ["a text of a person", "error"], [undefined, "error"]] as const) {
+      const structure = Object.assign(new Error("canceling statement"), { code, name });
+      expect(await readEndGameOf(portsOf({ first: FIRST }, null, { structure }).ports, RUN, "first")).toBeNull();
+    }
+    expect(errors.mock.calls.map((call) => (JSON.parse(String(call[0])) as { diagnostic: string }).diagnostic)).toEqual(["57014", "ECONNRESET", "error", "error"]);
+    errors.mockClear();
+    for (const structure of BROKEN) await readEndGameOf(portsOf({ first: FIRST }, null, { structure }).ports, RUN, "first");
     // A version that has none is no fault.
     expect(await readEndGameOf(portsOf({ first: FIRST }).ports, RUN, idOf(1))).toBeNull();
     await expect(readEndGameOf(portsOf({ first: FIRST }, null, { structure: ERASED }).ports, RUN, "first")).rejects.toBe(ERASED);

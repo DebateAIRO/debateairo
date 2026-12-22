@@ -19,9 +19,9 @@ import type { DebateWebPacks, WebPack, WebPackPage } from "./web-packs.js";
 
 type NewEntry = Omit<NotebookEntry, "ref">;
 
-/** An entry with the members given; the others are the empty ones. */
+/** An entry with the members given; the others are the empty ones. Its text has no space at its edges, as the contract reads it back. */
 const entryOf = (entry: Pick<NewEntry, "kind" | "status" | "text"> & Partial<NewEntry>): NewEntry =>
-  ({ path_id: null, path: null, attack: null, page: null, reason: null, node_ids: [], ...entry });
+  ({ path_id: null, path: null, attack: null, page: null, reason: null, node_ids: [], ...entry, text: entry.text.trim() });
 
 /** The entries numbered N<after + 1>, N<after + 2>, … */
 const numberedAfter = (after: number, entries: readonly NewEntry[]): NotebookEntry[] =>
@@ -123,7 +123,7 @@ export function exampleSourcesOf(notebook: Notebook, packs: DebateWebPacks | nul
   return new Map(notebook.entries.flatMap((entry): (readonly [string, Readonly<{ pageId: string; quote: string }>])[] => {
     const named = entry.kind === "EXAMPLE" ? entry.page : null;
     const pack = named === null || entry.path_id === null ? undefined : packs?.packOf(entry.path_id);
-    const page = examplePagesOf(pack).find((candidate) => candidate.title === named!.title && candidate.site === named!.site
+    const page = examplePagesOf(pack).find((candidate) => candidate.title?.trim() === named!.title?.trim() && candidate.site.trim() === named!.site.trim()
       && (named!.link === null || linkIn(linkOf, candidate.pageId) === named!.link) && !taken.some((kept) => samePage(kept, candidate, linkOf)));
     if (pack === undefined || page === undefined) return [];
     taken.push(page);
