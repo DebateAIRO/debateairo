@@ -22,13 +22,12 @@ import {
  * Tiers S02 changed what a "mono-lineage day" can be (86bfa432, 2026-09-12).
  * An ask names its plan, and admission needs EVERY model on that plan's roster
  * discovered healthy: with only one maker reachable, the ask is refused at the
- * door, naming the missing model, before any debate call (V's ruling C1). So
- * DR-182's served mono panel — capped, its depth not expanded, both marks
- * disclosed — is reached only when the second maker is lost AFTER admission:
- * both roster relays answer at the ask, and the Anthropic relay then fails the
- * runner's claim-time probe. The runner revises the panel to one maker and
- * serves it under exactly DR-182's disclosures, naming the revision first.
- * This file asserts both halves: the refusal, and the capped served day.
+ * door, naming the missing model, before any debate call (V's ruling C1). A
+ * second maker lost AFTER admission (both roster relays answer at the ask, and
+ * the Anthropic relay then fails the runner's claim-time probe) leaves the
+ * debate with one company at its first pickup: the runner sets it aside before
+ * any AI is asked, with nothing of the person's quota counted.
+ * This file asserts both halves: the refusal, and the debate set aside.
  */
 const CRITIC_PROVIDER_REF = "acceptance:claude-cli";
 
@@ -257,7 +256,7 @@ describe("DR-182 live mono-panel composition", () => {
     }
   });
 
-  it("boots and serves high-stakes depth 4 with the ruled cap and disclosures when the second maker is lost after admission", async () => {
+  it("sets a high-stakes depth 4 debate aside, before any AI is asked, when the second maker is lost after admission", async () => {
     const runtime = await createAcceptanceRuntime({
       // Model scorecard A20.4: this suite stays on the plan rosters, whatever scorecards/current.json holds.
       modelScorecard: { state: "ABSENT" },
@@ -289,42 +288,24 @@ describe("DR-182 live mono-panel composition", () => {
     expect(ask.statusCode).toBe(202);
     const runId = (ask.json() as { run_ref: string }).run_ref;
     await vi.waitFor(async () => {
-      const work = await database.pool.query<{ state: string; terminal_reason: string | null }>(
-        "SELECT state, terminal_reason FROM core.work_item WHERE run_id=$1",
-        [runId]
-      );
-      if (work.rows[0]?.state === "FAILED") throw new Error(`MONO_WORK_FAILED:${work.rows[0].terminal_reason}`);
-      expect(work.rows[0]?.state).toBe("DONE");
+      const work = await database.pool.query<{ state: string }>("SELECT state FROM core.work_item WHERE run_id=$1", [runId]);
+      expect(work.rows).toEqual([{ state: "FAILED" }]);
       // An explicit bound: vi.waitFor's default is one second, and giving up
       // early closes the runtime (destroying the test user's key) mid-run.
     }, { timeout: 30_000, interval: 100 });
     // DR-182(6): the lost maker's absence is RECORDED, with its evidence.
     const [criticProbe] = await new ProviderProbeRepository(database.pool).readLatest([CRITIC_PROVIDER_REF]);
     expect(criticProbe).toMatchObject({ state: "ABSENT", failureCode: "PROVIDER_PROBE_FAILED", modelId: null });
-    const answer = await runtime.api.inject({
-      method: "GET",
-      url: `/v1/runs/${runId}/answer`,
-      headers: acceptanceServiceRequestHeaders(runtime.serviceSession, origin, false)
-    });
-    expect(answer.statusCode).toBe(200);
-    const payload = answer.json() as {
-      confidence_band: string;
-      condition_marks: string[];
-      condition_mark_records: { mark: string; reason: string; lift_path: string | null }[];
-    };
-    expect(payload.confidence_band).toBe("CAPPED");
-    expect(payload.condition_marks).toEqual(expect.arrayContaining(["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE"]));
-    expect(payload.condition_marks.filter((mark) => mark === "CRITIQUE-UNAVAILABLE")).toHaveLength(1);
-    expect(payload.condition_mark_records).toEqual(expect.arrayContaining([
-      expect.objectContaining({ mark: "SINGLE-LINEAGE", lift_path: "RUN_DIFFERENT_MAKER_CRITIQUE" }),
-      expect.objectContaining({
-        mark: "CRITIQUE-UNAVAILABLE",
-        // The revision is named FIRST: which maker the claim lost, and why.
-        reason: `CLAIM_PANEL_REVISED:${CRITIC_PROVIDER_REF}=PROVIDER_PROBE_FAILED`
-          + "|MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=4",
-        lift_path: "RUN_DIFFERENT_MAKER_CRITIQUE"
-      })
-    ]));
+    // One company is left at the first pickup: never its lone answer, and the person's whole quota is given back. (This runtime's own
+    // dispatcher writes its terminal reason over the set-aside's, so the stop is read from the failure the runner recorded.)
+    const recorded = await database.pool.query<{ stop: string | null; waivers: string[]; model_calls: number; answers: number }>(
+      `SELECT (SELECT code FROM core.run_failure WHERE run_id=$1 ORDER BY failure_no LIMIT 1) AS stop,
+              ARRAY(SELECT reason FROM ledger.model_spend_waiver WHERE run_id=$1) AS waivers,
+              (SELECT count(*)::int FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL') AS model_calls,
+              (SELECT count(*)::int FROM serve.answer WHERE run_id=$1) AS answers`,
+      [runId]
+    );
+    expect(recorded.rows).toEqual([{ stop: "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", waivers: ["OWNER_STOPPED"], model_calls: 0, answers: 0 }]);
     // The lost maker was asked exactly once — the claim-time probe — and never
     // handed a debate call after it failed.
     expect(lostCritic.calls()).toBe(1);

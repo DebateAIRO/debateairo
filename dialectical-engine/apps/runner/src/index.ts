@@ -6941,16 +6941,28 @@ export class WalkingSkeletonRunner {
       );
     }
     /**
-     * ONE COMPANY LEFT AT THE FIRST PICKUP. A path debate admitted with several companies (a v2 receipt without the one-company member)
-     * whose panel members that passed the probe above are all of one company (companies counted, so two models of one company are one)
-     * is stopped here, before any AI is asked: the person was never told it would run on one company's AIs. It is set aside with a
+     * ONE COMPANY LEFT AT THE FIRST PICKUP. A debate admitted with several companies, with paths or without (its stored panel's
+     * companies; under a scorecard's assignment its debater seats, no two of one company), whose members that passed the probe above are
+     * all of one company (companies counted, so two models of one company are one; a seat its runner-up saved is that runner-up's) is
+     * stopped here, before any AI is asked: the person was never told it would run on one company's AIs. It is set aside with a
      * waiver (the task's catch, ONE_COMPANY_AT_PICKUP), so none of their quota is counted, and they ask again. Only at the first
-     * pickup: a debate with any AI call on its record (an earlier copy's, answered or not) keeps today's rules for a company lost
-     * later. Every member absent was refused above, as before. No retry, no AI call.
+     * pickup: a debate with any AI call on its record (an earlier copy's, answered or not) stops the other way, below. Every member
+     * absent was refused above, as before. No retry, no AI call.
+     *
+     * ONE COMPANY LEFT AT A LATER PICKUP. The same debate, with an AI call on its record (its server restarted, its automatic retry or
+     * the person's Continue picked it up again), never ends as one company's lone answer: it stops here as a failure of ours
+     * (ONE_COMPANY_LEFT_LATER), before any AI is asked and before anything it saved is set aside. The task parks it for its one automatic
+     * retry, and a second stop is FAILED with Continue offered, so a copy that finds the other companies back goes on from what was
+     * saved, each call already answered replayed and never bought twice.
      */
-    if (shapeV2 !== null && !oneCompany && new Set(configuredMakers.map((member) => member.maker)).size === 1
-      && !(await runHasRecordedAiCall(this.pool, run.runId))) {
-      throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the path debate was first picked up");
+    const companiesOf = (members: readonly Readonly<{ maker: string }>[]): number => new Set(members.map((member) => member.maker)).size;
+    const companiesAdmitted = roleAssignment === null ? companiesOf(run.discoveredPanel) : roleAssignment.roles.POSITION.length;
+    const companiesLeft = assignedSeats === null ? companiesOf(configuredMakers) : assignedSeats.book.position.length;
+    if (!oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {
+      if (!(await runHasRecordedAiCall(this.pool, run.runId))) {
+        throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the debate was first picked up");
+      }
+      throw new TypedDomainError("ONE_COMPANY_LEFT_LATER", "Only one company's AIs were left when the debate was picked up again");
     }
     // Role rotation: a debate is never refused because the AI chosen at Start for an answer role failed its check at pickup.
     // The role goes to a stand-in that passed its check: the SEALED register ref for that role first, when it is one of the
@@ -14284,7 +14296,7 @@ export class WalkingSkeletonRunner {
       }
       if (error instanceof TypedDomainError && error.code === "ONE_COMPANY_AT_PICKUP") {
         /**
-         * A PATH DEBATE ADMITTED WITH SEVERAL COMPANIES THAT HAD ONE COMPANY LEFT AT ITS FIRST PICKUP: stopped before any AI was
+         * A DEBATE ADMITTED WITH SEVERAL COMPANIES THAT HAD ONE COMPANY LEFT AT ITS FIRST PICKUP: stopped before any AI was
          * asked, FAILED with `RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP` (the page reads this exact code for its own sentence) and the run's
          * OWNER_STOPPED waiver, on one transaction, so none of the person's quota is counted, the charges before Start included. It
          * is never continued nor reopened (the person asks again), and never retried: the task's catch writes nothing over it.

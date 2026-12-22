@@ -226,6 +226,8 @@ export type PreviewRunnerMoney = Readonly<{
   /** The seam builder of one target's gateway (main.ts builds it with that target's own price). */
   buildCostEnvelopeSeam: (providerRef: string) => NonNullable<Parameters<typeof createPostgresProviderGateway>[1]["buildCostEnvelopeSeam"]>;
   buildStoryCostEnvelopeSeam?: (providerRef: string) => NonNullable<Parameters<typeof createPostgresProviderGateway>[1]["buildStoryCostEnvelopeSeam"]>;
+  /** The seam of a settled dig's own later steps (its path rewrite, the climb, the main answer's update), one for the three; absent, those steps are refused. */
+  buildDigStepsCostEnvelopeSeam?: () => NonNullable<Parameters<typeof createPostgresProviderGateway>[1]["buildPathRewriteCostEnvelopeSeam"]>;
   providerPrices: ProviderPriceMap;
   /** LG-A (Task 14 carry): the runner's `structureRepairCeiling`, as main.ts passes it when the route is wired; absent: none. */
   structureRepairCeiling?: Readonly<{ providerRef: string; requestBytes: number; completionTokenCeiling: number }>;
@@ -535,7 +537,12 @@ export function previewDebateHarness(input: Readonly<{
         ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(PREVIEW, target), inFlight: gatewayInFlight,
         ...(options.money === undefined ? {} : {
           buildCostEnvelopeSeam: options.money.buildCostEnvelopeSeam(target.providerRef),
-          ...(options.money.buildStoryCostEnvelopeSeam === undefined ? {} : { buildStoryCostEnvelopeSeam: options.money.buildStoryCostEnvelopeSeam(target.providerRef) })
+          ...(options.money.buildStoryCostEnvelopeSeam === undefined ? {} : { buildStoryCostEnvelopeSeam: options.money.buildStoryCostEnvelopeSeam(target.providerRef) }),
+          ...(options.money.buildDigStepsCostEnvelopeSeam === undefined ? {} : {
+            buildPathRewriteCostEnvelopeSeam: options.money.buildDigStepsCostEnvelopeSeam(),
+            buildPathClimbCostEnvelopeSeam: options.money.buildDigStepsCostEnvelopeSeam(),
+            buildAnswerUpdateCostEnvelopeSeam: options.money.buildDigStepsCostEnvelopeSeam()
+          })
         }),
         ...versionSeams(target)
       }),
