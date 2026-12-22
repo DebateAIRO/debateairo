@@ -1,0 +1,485 @@
+// tests/unit/end-game-loop.test.ts
+// The end game, stage 1, Task 7 (design 2026-12-22, parts 6 and 7): THE WRITING LOOP. One writer, code's checks, a checker, the attackers,
+// at most one repair by the same writer, and on paid plans a second reading: which calls are asked, in which order and never more; what each
+// call reads; what a reply is refused for, and with which sentence; what stands at the end; and what a failure at each step leaves. The
+// instructions are stand-ins (the real ones are Task 8's) and so are the AIs. Data made up.
+import { createHash } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { END_GAME_LIMITS } from "@debateai/contract";
+import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
+import {
+  CONTENT_FOLLOW_UP_SENTENCES, ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type PromptContract, type PromptPacket,
+  type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
+} from "@debateai/providers";
+import {
+  END_GAME_FINDING_FIELDS, END_GAME_PROSE, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairAfterDigReplySchema,
+  EndGameRepairReplySchema, EndGameWriteAfterDigReplySchema, EndGameWriteReplySchema, endGameOrdinaryRefWordsOf, writeEndGame, type EndGameCall,
+  type EndGameDraft, type EndGameFinding, type EndGameWritten, type StoryBackupCandidate, type StoryRoleMaker
+} from "@debateai/story";
+
+const QUESTION = "How do I bake one large panettone at home that stays soft for a week?";
+const contract = (step: string): PromptContract => ({ contractId: `t.${step}`, instruction: `Stand-in instruction: ${step}.`, answerForm: `Stand-in form: ${step}.` });
+const CONTRACTS = { write: contract("write"), check: contract("check"), attack: contract("attack"), repair: contract("repair") };
+
+/* ----------------------------------------------------------------- what the stand-in AIs reply */
+
+const line = (text: string, over: Record<string, unknown> = {}) => ({ text, state: "settled", other: null, why: null, rests_on: ["N2"], ...over });
+const ANSWER = {
+  title: "One large panettone",
+  parts: [{ heading: "Dough", lines: [line("Butter: 180 g"), line("Sugar: 120 g", { state: "still_open", other: "150 g", why: "The two paths gave different amounts." }),
+    line("Rest it overnight in the fridge", { state: "not_argued", rests_on: [] })] }],
+  choices: [{ choice: "A cold rise", why: "It keeps the crumb soft for longer.", rests_on: ["A1"] }],
+  entries: [{ entry: "N1", used: true, why: null }, { entry: "N2", used: true, why: null }, { entry: "N3", used: false, why: "It is meant for a small tin." }],
+  why_this_version: "It stays soft the longest.", stands_against: "", what_next: "Buy strong flour first."
+};
+const withLine = (over: Record<string, unknown>) => ({ ...ANSWER, parts: [{ heading: "Dough", lines: [line("Butter: 180 g", over)] }] });
+const REPAIRED = { ...ANSWER, title: "One large panettone, repaired", checking_changed: "The oven temperature was added." };
+const DIG_PARTS = { moved: "The butter went down to 180 g.", settled: "Less butter keeps the crumb standing.",
+  still_open: { text: "Whether honey helps as well.", would_settle: "Two loaves baked side by side." } };
+const NO_GAPS = { gaps: [] };
+const GAP = { gap: "The oven temperature is missing.", entry: "N3", line: "L2", change: "Add a line: bake at 170 degrees." };
+const attackersWhy = "A thin tin burns the base before the middle is baked.";
+const ATTACK = { found: "The base will burn.", why: attackersWhy, fix: "Put a tray under the tin after 20 minutes.", line: "L3" };
+const NOTHING = { found: null, why: null, fix: null, line: null };
+const gap: EndGameFinding = { by: "CODE", line: null, entry: "N3", found: "A stand-in for code's sentence.", why: null, change: null };
+
+/* ----------------------------------------------------------------- the run */
+
+const down = () => new ProviderCallFailedError(new Error("down"), 1, "FAILED", "ledger:down");
+const copyStop = new TypedDomainError("RUN_CLAIM_LOST", "this copy of the run must stop");
+/** A reply, or a function of the call that gives one (or throws); a list: the first try's reply, the next one's, the last for every later one. */
+type Script = unknown;
+type Options = Readonly<{
+  gaps?: readonly EndGameFinding[]; gapsAfterRepair?: readonly EndGameFinding[];
+  check?: "none" | "gap" | "stops the copy"; checkAgain?: "none" | "gap"; attack?: "none" | "finds" | "fails" | "finds, the first is down";
+  repair?: "ok" | "fails" | "down"; repairStillBad?: boolean; attackers?: number; secondReading?: boolean; afterDig?: boolean;
+  writer?: "ok" | "down" | "stops the copy" | "spent"; backup?: "ok" | "down"; checker?: "ok" | "down"; checkerBackup?: "ok" | "down";
+  /** The replies at one key, in the place of what the options above say. */
+  replies?: Readonly<Record<string, Script>>;
+  over?: Partial<EndGameCall>;
+}>;
+
+let asked: { request: ProviderCallRequest; packets: PromptPacket[] }[] = [];
+let logged: { event: string; detail: Record<string, unknown> }[] = [];
+afterEach(() => { asked = []; logged = []; });
+
+/** The answer as another AI reads it: numbered lines, as the caller's `textOf` gives them. */
+const textOf = (draft: EndGameDraft): string => [draft.title, ...draft.parts.flatMap((part) => part.lines).map((item, at) => `L${String(at + 1)} ${item.text}`)].join("\n");
+const LANGUAGE = replyLanguageCheckFor(QUESTION, { code: "en", name: "English" }, END_GAME_PROSE);
+
+function scriptOf(options: Options): (key: string, ref: string) => Script {
+  const parts = options.afterDig === true ? DIG_PARTS : {};
+  const fail = (error: unknown) => () => { throw error; };
+  return (key, ref) => {
+    const own = options.replies?.[key];
+    if (own !== undefined) return own;
+    const step = key.replace(/ BACKUP$/u, "");
+    if (step === "WRITE") {
+      const state = ref === "writer" ? options.writer ?? "ok" : options.backup ?? "ok";
+      return state === "ok" ? { ...ANSWER, ...parts } : state === "stops the copy" ? fail(copyStop)
+        : state === "spent" ? fail(new TypedDomainError("CALL_BUDGET_EXHAUSTED", "spent")) : fail(down());
+    }
+    if (step === "REPAIR") return options.repair === "fails" ? { broken: true } : options.repair === "down" ? fail(down()) : { ...REPAIRED, ...parts };
+    if (step === "CHECK" || step === "CHECK_AGAIN") {
+      if ((ref === "checker" ? options.checker : options.checkerBackup) === "down") return fail(down());
+      if (options.check === "stops the copy") return fail(copyStop);
+      const says = step === "CHECK_AGAIN" ? options.checkAgain ?? (options.repairStillBad === true ? "gap" : "none") : options.check ?? "none";
+      return says === "gap" ? { gaps: [GAP] } : NO_GAPS;
+    }
+    if (options.attack === "fails") return { broken: true };
+    if (options.attack === "finds, the first is down") return key === "ATTACK 1" ? fail(down()) : ATTACK;
+    return options.attack === "finds" ? ATTACK : NOTHING;
+  };
+}
+
+/** A gateway as the real one behaves for this loop: a refused reply is sent back once with its follow-up, then refused for good. */
+function gatewayOf(script: ReturnType<typeof scriptOf>): ProviderGateway {
+  return { async call(request): Promise<ProviderCallResult> {
+    const packets = [request.packet];
+    asked.push({ request, packets });
+    await request.vendorPacketOf?.(request.packet);
+    const said = script(request.callSiteKey, request.providerRef);
+    for (let attempt = 1; ; attempt += 1) {
+      const one: unknown = Array.isArray(said) ? said[Math.min(attempt, said.length) - 1] : said;
+      const content = JSON.stringify(typeof one === "function" ? (one as () => unknown)() : one);
+      const read = request.classifyContent!(content, { finishReason: "stop" });
+      if (read.parseStatus === "PARSED") {
+        return { rawArtifactRef: `raw:${request.callSiteKey}`, ledgerEntryRef: "ledger", content, provider: "openai-compatible-http",
+          model: `${request.providerRef}/model`, maker: `${request.providerRef} company`, modelVersion: "test" };
+      }
+      if (attempt === 2) throw new ProviderContentUnacceptedError(attempt, read.parseStatus, read.parseError, "raw:refused", "ledger:refused");
+      packets.push(request.buildRepairPacket!({ rawText: content, parseStatus: read.parseStatus, parseError: read.parseError, failureClass: "CONTENT" }));
+    }
+  } };
+}
+
+const field = (name: string, content: string) => ({ name, content });
+const SHARED = [field("question", QUESTION), field("wanted", "A full recipe for one large panettone."), field("notebook", "[{\"ref\":\"N1\"},{\"ref\":\"N2\"},{\"ref\":\"N3\"}]")];
+
+async function run(options: Options = {}): Promise<EndGameWritten> {
+  asked = [];
+  logged = [];
+  const provider = gatewayOf(scriptOf(options));
+  const maker = (providerRef: string): StoryRoleMaker => ({ provider, providerRef });
+  const member = (providerRef: string): StoryBackupCandidate => ({ ...maker(providerRef), maker: `${providerRef} company` });
+  let codeRead = 0;
+  return await writeEndGame({
+    runId: "run-1", subjectItemId: "paths-main-answer", contractHash: "hash", lane: "served", contracts: CONTRACTS,
+    keyOf: (step, backup) => (backup ? `${step} BACKUP` : step), attackKeyOf: (n) => `ATTACK ${String(n)}`,
+    writer: maker("writer"), checker: maker("checker"),
+    writerBackups: { candidates: options.backup === undefined ? [] : [member("backup")], makers: [member("writer"), member("checker"), member("backup")] },
+    checkerBackups: { candidates: options.checkerBackup === undefined ? [] : [member("second checker")], makers: [member("writer"), member("checker"), member("second checker")] },
+    attackers: Array.from({ length: options.attackers ?? (options.attack === undefined ? 0 : 1) }, (_, at) => ({ n: at + 1, seat: maker(`attacker ${String(at + 1)}`) })),
+    secondReading: options.secondReading ?? false, afterDig: options.afterDig ?? false,
+    material: { shared: SHARED, closing: [field("reader", "An adult.")], refs: new Set(["N1", "N2", "N3", "A1", "P4"]), questionLine: QUESTION },
+    codeGaps: () => { codeRead += 1; return codeRead === 1 ? options.gaps ?? [] : options.gapsAfterRepair ?? (options.repairStillBad === true ? [gap] : []); },
+    fits: (draft) => draft.title.length + draft.parts.flatMap((part) => part.lines).reduce((sum, item) => sum + item.text.length, 0) <= 1_000,
+    textOf, send: (to, request) => to.provider.call(request), guard: async (packet) => packet, languageCheck: LANGUAGE,
+    randomBytes: (size) => createHash("sha512").update("one seed").digest().subarray(0, size),
+    writerBound: { maxAttempts: 3, tokenCeiling: 16_000, deadlineMs: 300_000 }, checkerBound: { maxAttempts: 2, tokenCeiling: 4_000, deadlineMs: 120_000 },
+    endsCopy: (error) => error === copyStop, log: (event, detail) => { logged.push({ event, detail }); }, ...options.over
+  });
+}
+
+/** The keys the last run asked, in order. */
+const keysOf = (_written: EndGameWritten): string[] => asked.map(({ request }) => request.callSiteKey);
+const callAt = (key: string) => asked.find(({ request }) => request.callSiteKey === key)!;
+const framesOf = (packet: PromptPacket) => readPromptFrame({ messages: packet.messages });
+const fieldsOf = (key: string): string[] => framesOf(callAt(key).request.packet).fields.map((entry) => entry.name);
+const fieldOf = (key: string, name: string): string => framesOf(callAt(key).request.packet).fields.find((entry) => entry.name === name)!.content;
+const reasonAt = (key: string): string | undefined => {
+  const again = callAt(key).packets[1];
+  return again === undefined ? undefined : framesOf(again).fields.find((entry) => entry.name === "machine_rejection_reason")?.content;
+};
+/** The sentence the writer is asked again with after `firstReply`; its second reply is a good one. */
+async function followUpAfter(input: Readonly<{ firstReply: unknown }>, options: Options = {}): Promise<string | undefined> {
+  const good = options.afterDig === true ? { ...ANSWER, ...DIG_PARTS } : ANSWER;
+  expect(await run({ ...options, replies: { WRITE: [input.firstReply, good] } })).toMatchObject({ outcome: "WRITTEN" });
+  return reasonAt("WRITE");
+}
+const written = (result: EndGameWritten) => {
+  if (result.outcome !== "WRITTEN") throw new Error(`not written: ${result.failureCode} ${result.cause}`);
+  return result;
+};
+const firstDraft: EndGameDraft = { ...ANSWER, checking_changed: null, parts: [{ heading: "Dough", lines: [
+  { text: "Butter: 180 g", state: "SETTLED", other: null, why: null, rests_on: ["N2"] },
+  { text: "Sugar: 120 g", state: "STILL_OPEN", other: "150 g", why: "The two paths gave different amounts.", rests_on: ["N2"] },
+  { text: "Rest it overnight in the fridge", state: "NOT_ARGUED", other: null, why: null, rests_on: [] }] }] };
+
+/* ----------------------------------------------------------------- the tests */
+
+describe("which calls are asked, and in which order", () => {
+  it("nothing found: the writer, the checker and the attackers, and no repair", async () => {
+    expect(keysOf(await run({ gaps: [], check: "none", attackers: 2 }))).toEqual(["WRITE", "CHECK", "ATTACK 1", "ATTACK 2"]);
+    expect(await run({ attackers: 2, secondReading: true })).toMatchObject({ outcome: "WRITTEN", standing: [], repaired: false, checked: true, attempt: 1 });
+    expect(asked).toHaveLength(4);
+  });
+
+  it("anything found, by code, the checker or an attacker: one repair, then the second reading where the plan has it", async () => {
+    expect(keysOf(await run({ check: "gap", attackers: 2, secondReading: true }))).toEqual(["WRITE", "CHECK", "ATTACK 1", "ATTACK 2", "REPAIR", "CHECK_AGAIN"]);
+    expect(keysOf(await run({ check: "none", attack: "finds", attackers: 2, secondReading: true })).at(-1)).toBe("CHECK_AGAIN");
+    expect(keysOf(await run({ gaps: [gap], check: "none", attackers: 0, secondReading: false }))).toEqual(["WRITE", "CHECK", "REPAIR"]);
+  });
+
+  it("the most calls each plan can make, with everything found at every step: never a second repair, never a second round of attacks", async () => {
+    const worst = { gaps: [gap], check: "gap", attack: "finds", repairStillBad: true } as const;
+    const most = async (attackers: number, secondReading: boolean) => keysOf(await run({ ...worst, attackers, secondReading }));
+    expect(await most(0, false)).toEqual(["WRITE", "CHECK", "REPAIR"]);
+    expect(await most(2, true)).toEqual(["WRITE", "CHECK", "ATTACK 1", "ATTACK 2", "REPAIR", "CHECK_AGAIN"]);
+    expect(await most(3, true)).toEqual(["WRITE", "CHECK", "ATTACK 1", "ATTACK 2", "ATTACK 3", "REPAIR", "CHECK_AGAIN"]);
+    // After a dig on a paid plan: no attackers.
+    expect(await most(0, true)).toEqual(["WRITE", "CHECK", "REPAIR", "CHECK_AGAIN"]);
+    expect(keysOf(await run({ check: "gap", repairStillBad: true, secondReading: true })).filter((key) => key === "REPAIR")).toHaveLength(1);
+  });
+
+  it("a repair that failed is never read again and never asked of another AI", async () => {
+    for (const repair of ["fails", "down"] as const) {
+      expect(keysOf(await run({ gaps: [gap], repair, backup: "ok", secondReading: true }))).toEqual(["WRITE", "CHECK", "REPAIR"]);
+    }
+  });
+
+  it("each call carries its role, its bound, its lane and its contract", async () => {
+    await run({ check: "gap", attackers: 1, secondReading: true, over: { lane: "story" } });
+    expect(asked.map(({ request }) => [request.callSiteKey, request.role, request.bound.tokenCeiling, framesOf(request.packet).contractId])).toEqual([
+      ["WRITE", "SYNTHESIZER", 16_000, "t.write"], ["CHECK", "EVALUATOR", 4_000, "t.check"], ["ATTACK 1", "EVALUATOR", 4_000, "t.attack"],
+      ["REPAIR", "SYNTHESIZER", 16_000, "t.repair"], ["CHECK_AGAIN", "EVALUATOR", 4_000, "t.check"]]);
+    for (const { request } of asked) {
+      expect(request).toMatchObject({ runId: "run-1", subjectItemId: "paths-main-answer", contractHash: "hash", lane: "story", sharedFirstFieldCount: SHARED.length });
+    }
+  });
+});
+
+describe("what each call reads", () => {
+  it("the shared fields first and the closing ones last, with the answer, and for the repair what was found, between them", async () => {
+    await run({ check: "gap", attack: "finds", attackers: 2, secondReading: true });
+    const shared = SHARED.map((entry) => entry.name);
+    expect(fieldsOf("WRITE")).toEqual([...shared, "reader"]);
+    expect(fieldsOf("ATTACK 1")).toEqual(expect.arrayContaining(["question", "wanted", "notebook", "candidate_answer"]));
+    for (const key of ["CHECK", "ATTACK 1", "ATTACK 2", "CHECK_AGAIN"]) expect(fieldsOf(key)).toEqual([...shared, "candidate_answer", "reader"]);
+    expect(fieldsOf("REPAIR")).toEqual([...shared, "your_answer", "findings", "reader"]);
+  });
+
+  it("the checker and the attackers read the same answer, and no attacker reads what another AI found", async () => {
+    await run({ check: "gap", attack: "finds", attackers: 2, secondReading: true });
+    for (const key of ["CHECK", "ATTACK 1", "ATTACK 2"]) expect(fieldOf(key, "candidate_answer")).toBe(textOf(firstDraft));
+    for (const key of ["ATTACK 1", "ATTACK 2"]) {
+      expect(JSON.stringify(callAt(key).request.packet)).not.toContain(GAP.gap);
+      expect(JSON.stringify(callAt(key).request.packet)).not.toContain(attackersWhy);
+    }
+    expect(fieldOf("CHECK_AGAIN", "candidate_answer")).toContain(REPAIRED.title);
+  });
+
+  it("the repair reads the answer it wrote and every finding, code's first, under the approved names", async () => {
+    await run({ gaps: [gap], check: "gap", attack: "finds", attackers: 2 });
+    expect(fieldOf("REPAIR", "findings")).toContain(attackersWhy);
+    expect(fieldOf("REPAIR", "your_answer")).toBe(textOf(firstDraft));
+    expect(END_GAME_FINDING_FIELDS).toEqual(["line", "entry", "found", "why", "change"]);
+    const attacked = { line: "L3", entry: null, found: ATTACK.found, why: ATTACK.why, change: ATTACK.fix };
+    expect(JSON.parse(fieldOf("REPAIR", "findings"))).toEqual([
+      { line: null, entry: "N3", found: gap.found, why: null, change: null },
+      { line: "L2", entry: "N3", found: GAP.gap, why: null, change: GAP.change }, attacked, attacked]);
+  });
+
+  it("a material that holds the seeded fence takes a fresh one, and the call is still made", async () => {
+    const seeded = framesOf((await run(), callAt("WRITE").request.packet)).fence;
+    expect(await run({ over: { material: { shared: [...SHARED, field("pages", seeded)], closing: [], refs: new Set(["N1", "N2", "N3", "A1"]), questionLine: QUESTION } } }))
+      .toMatchObject({ outcome: "WRITTEN" });
+    expect(framesOf(callAt("WRITE").request.packet).fence).not.toBe(seeded);
+  });
+});
+
+describe("what stands at the end", () => {
+  it("without a successful repair, every finding stands on the first draft", async () => {
+    expect((written(await run({ check: "gap", repair: "fails" }))).standing).toHaveLength(1);
+    expect((written(await run({ attack: "finds", repair: "fails" }))).standing[0]).toMatchObject({ by: "ATTACK", why: attackersWhy });
+    const kept = written(await run({ gaps: [gap], check: "gap", attack: "finds", repair: "down" }));
+    expect(kept.standing.map((finding) => finding.by)).toEqual(["CODE", "CHECK", "ATTACK"]);
+    expect(kept).toMatchObject({ draft: firstDraft, repaired: false, writerArtifactRef: "raw:WRITE", attempt: 1 });
+  });
+
+  it("after a repair, only what code and the second reading find on the repaired answer stands", async () => {
+    const clean = written(await run({ gaps: [gap], check: "gap", attack: "finds", secondReading: true }));
+    expect(clean).toMatchObject({ standing: [], repaired: true, checked: true, writerArtifactRef: "raw:REPAIR", attempt: 2,
+      checkerArtifactRefs: ["raw:CHECK", "raw:CHECK_AGAIN"] });
+    expect(clean.draft).toMatchObject({ title: REPAIRED.title, checking_changed: REPAIRED.checking_changed });
+    const bad = written(await run({ check: "gap", repairStillBad: true, secondReading: true }));
+    expect(bad.standing).toEqual([gap, { by: "CHECK", line: "L2", entry: "N3", found: GAP.gap, why: null, change: GAP.change }]);
+    // Free: code's checks alone after the repair.
+    expect(written(await run({ check: "gap", repairStillBad: true })).standing).toEqual([gap]);
+  });
+
+  it("the reply's states are the contract's, and the first draft has nothing that checking changed", async () => {
+    expect(written(await run()).draft).toEqual(firstDraft);
+  });
+});
+
+describe("when an AI cannot be had", () => {
+  it("a backup writer writes, and repairs what it wrote, at the backups' keys", async () => {
+    expect(await run({ writer: "down", backup: "ok" })).toMatchObject({ outcome: "WRITTEN", writerLineage: { provider_ref: "backup" }, attempt: 3 });
+    expect(await run({ writer: "down", backup: "ok", check: "gap" })).toMatchObject({ repaired: true, attempt: 4, writerLineage: { provider_ref: "backup" } });
+    expect(asked.map(({ request }) => [request.callSiteKey, request.providerRef])).toEqual([
+      ["WRITE", "writer"], ["WRITE BACKUP", "backup"], ["CHECK", "checker"], ["REPAIR BACKUP", "backup"]]);
+  });
+
+  it("a writer whose tries an earlier copy spent goes to its backup too", async () => {
+    expect(await run({ writer: "spent", backup: "ok" })).toMatchObject({ outcome: "WRITTEN", writerLineage: { provider_ref: "backup" } });
+  });
+
+  it("no writer at all: failed, with a code and a cause, and nothing else is asked", async () => {
+    expect(await run({ writer: "down", backup: "down" })).toEqual({ outcome: "FAILED", failureCode: "STORY_TRANSPORT_DEATH", cause: "PROVIDER_CALL_FAILED" });
+    expect(asked).toHaveLength(2);
+    expect(await run({ replies: { WRITE: { broken: true } } })).toMatchObject({ outcome: "FAILED", failureCode: "STORY_WRITE_REJECTED" });
+  });
+
+  it("at most two backups are asked for one answer and for one check, however many are handed in", async () => {
+    const provider = gatewayOf(() => () => { throw down(); });
+    const many = { candidates: ["b1", "b2", "b3", "b4"].map((ref) => ({ provider, providerRef: ref, maker: `${ref} company` })) };
+    await run({ writer: "down", over: { writerBackups: many } });
+    expect(asked.map(({ request }) => request.providerRef)).toEqual(["writer", "b1", "b2"]);
+    await run({ checker: "down", over: { checkerBackups: many } });
+    expect(asked.map(({ request }) => request.providerRef)).toEqual(["writer", "checker", "b1", "b2"]);
+  });
+
+  it("no checker: the answer is written unchecked, and the attackers are still asked", async () => {
+    expect(await run({ checker: "down", checkerBackup: "down" })).toMatchObject({ outcome: "WRITTEN", checked: false, checkerLineage: null, checkerArtifactRefs: [] });
+    expect(keysOf(await run({ checker: "down", attackers: 1 }))).toEqual(["WRITE", "CHECK", "ATTACK 1"]);
+  });
+
+  it("a backup checker checks at its own key, and reads the repaired answer too", async () => {
+    expect(await run({ checker: "down", checkerBackup: "ok", check: "gap", secondReading: true }))
+      .toMatchObject({ checked: true, checkerLineage: { provider_ref: "second checker" }, checkerArtifactRefs: ["raw:CHECK BACKUP", "raw:CHECK_AGAIN BACKUP"] });
+    expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK", "CHECK BACKUP", "REPAIR", "CHECK_AGAIN BACKUP"]);
+  });
+
+  it("a second reading that cannot be had leaves the repaired answer, checked once", async () => {
+    const fail = () => { throw down(); };
+    expect(await run({ check: "gap", secondReading: true, replies: { CHECK_AGAIN: fail } }))
+      .toMatchObject({ outcome: "WRITTEN", repaired: true, checked: true, standing: [], checkerArtifactRefs: ["raw:CHECK"] });
+  });
+
+  it("no checker for the first answer: the second reading asks the planned checker again, never a backup that failed", async () => {
+    const first = () => { throw down(); };
+    expect(await run({ gaps: [gap], checkerBackup: "down", secondReading: true, replies: { CHECK: first } }))
+      .toMatchObject({ repaired: true, checked: true, checkerLineage: { provider_ref: "checker" }, checkerArtifactRefs: ["raw:CHECK_AGAIN"] });
+    expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK", "CHECK BACKUP", "REPAIR", "CHECK_AGAIN"]);
+    await run({ gaps: [gap], checker: "down", checkerBackup: "down", secondReading: true });
+    expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK", "CHECK BACKUP", "REPAIR", "CHECK_AGAIN"]);
+  });
+
+  it("an attacker that fails or is refused finds nothing, and the others still count", async () => {
+    expect(await run({ attack: "fails", attackers: 2 })).toMatchObject({ outcome: "WRITTEN", standing: [], repaired: false });
+    expect(written(await run({ attack: "finds, the first is down", attackers: 2, repair: "fails" })).standing).toHaveLength(1);
+  });
+
+  it("a stop that ends this copy leaves as it came, at every step", async () => {
+    await expect(run({ check: "stops the copy" })).rejects.toBe(copyStop);
+    await expect(run({ writer: "stops the copy", backup: "ok" })).rejects.toBe(copyStop);
+    const stops = () => { throw copyStop; };
+    await expect(run({ attackers: 2, replies: { "ATTACK 2": stops } })).rejects.toBe(copyStop);
+    await expect(run({ check: "gap", replies: { REPAIR: stops } })).rejects.toBe(copyStop);
+    await expect(run({ check: "gap", secondReading: true, replies: { CHECK_AGAIN: stops } })).rejects.toBe(copyStop);
+  });
+
+  it("the log says ids, counts and codes, never a text, and a log that throws costs nothing", async () => {
+    await run({ gaps: [gap], check: "gap", attack: "finds", repair: "fails", writer: "down", backup: "ok" });
+    const all = JSON.stringify(logged);
+    expect(logged.length).toBeGreaterThan(0);
+    for (const text of [QUESTION, ANSWER.title, "Butter", gap.found, GAP.gap, GAP.change, ATTACK.found, attackersWhy, ATTACK.fix]) expect(all).not.toContain(text);
+    expect(await run({ attack: "fails", over: { log: () => { throw new Error("the sink is gone"); } } })).toMatchObject({ outcome: "WRITTEN" });
+  });
+});
+
+describe("what a reply is refused for: always one of the sentences there are", () => {
+  const { SCHEMA_FAILED, INVESTIGATION_REPORT_REF_NOT_IN_THE_MATERIAL: UNKNOWN_REF, INVESTIGATION_REPORT_REF_IN_PROSE: REF_IN_PROSE,
+    TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE: PROCESS_TALK, TEXT_NOT_IN_QUESTION_LANGUAGE: OTHER_LANGUAGE } = CONTENT_FOLLOW_UP_SENTENCES;
+  const ROMANIAN = "Aluatul trebuie lăsat la rece peste noapte, pentru că altfel miezul se usucă foarte repede și nu mai este bun după două zile.";
+
+  it("an answer longer than the plain text may be", async () => {
+    const longerThanThePlainTextLimit = { ...ANSWER, parts: [{ heading: null, lines: Array.from({ length: 40 }, (_, at) => line(`Knead the dough well, step ${String(at)}`)) }] };
+    expect(await followUpAfter({ firstReply: longerThanThePlainTextLimit })).toBe(SCHEMA_FAILED);
+  });
+
+  it("an entry set aside without a reason, a blank one included; a reason is not needed for one that was used", async () => {
+    const anEntryNotUsedWithoutAReason = { ...ANSWER, entries: [{ entry: "N3", used: false, why: null }] };
+    expect(await followUpAfter({ firstReply: anEntryNotUsedWithoutAReason })).toBe(SCHEMA_FAILED);
+    expect(await followUpAfter({ firstReply: { ...ANSWER, entries: [{ entry: "N3", used: false, why: " " }] } })).toBe(SCHEMA_FAILED);
+    expect(await followUpAfter({ firstReply: ANSWER })).toBeUndefined();
+  });
+
+  it.each([
+    ["still open without saying why", { state: "still_open", other: "150 g", why: null }],
+    ["settled, with another option", { other: "150 g" }],
+    ["settled, with a reason why it is open", { why: "The paths differ." }],
+    ["not argued, and resting on something", { state: "not_argued", rests_on: ["N2"] }],
+    ["a state that is not one", { state: "SETTLED" }],
+    ["a line of two lines", { text: "Butter: 180 g\nSugar: 120 g" }],
+    ["a line that is too long", { text: "x".repeat(END_GAME_LIMITS.lineMaxChars + 1) }],
+    ["another option that is too long", { state: "still_open", why: "They differ.", other: "x".repeat(END_GAME_LIMITS.noteMaxChars + 1) }],
+    ["a reason that is too long", { state: "still_open", why: "x".repeat(END_GAME_LIMITS.noteMaxChars + 1) }]
+  ])("a line %s", async (_name, over) => {
+    expect(await followUpAfter({ firstReply: withLine(over) })).toBe(SCHEMA_FAILED);
+  });
+
+  it("still open with no other option is allowed, and a blank text where null is meant reads as null", async () => {
+    expect(await followUpAfter({ firstReply: withLine({ state: "still_open", other: "", why: "The paths differ." }) })).toBeUndefined();
+    expect(written(await run({ replies: { WRITE: withLine({ other: "", why: " " }) } })).draft.parts[0]!.lines[0]).toMatchObject({ other: null, why: null });
+  });
+
+  it("a ref the material does not give, wherever a reply names one", async () => {
+    expect(await followUpAfter({ firstReply: withLine({ rests_on: ["N9"] }) })).toBe(UNKNOWN_REF);
+    expect(await followUpAfter({ firstReply: { ...ANSWER, choices: [{ ...ANSWER.choices[0]!, rests_on: ["A7"] }] } })).toBe(UNKNOWN_REF);
+    expect(await followUpAfter({ firstReply: { ...ANSWER, entries: [{ entry: "N9", used: true, why: null }] } })).toBe(UNKNOWN_REF);
+    for (const wrong of [{ entry: "N9" }, { line: "L4" }, { line: "N2" }]) {
+      await run({ replies: { CHECK: [{ gaps: [{ ...GAP, ...wrong }] }, NO_GAPS] } });
+      expect(reasonAt("CHECK"), JSON.stringify(wrong)).toBe(UNKNOWN_REF);
+    }
+    await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, line: "L4" }, NOTHING] } });
+    expect(reasonAt("ATTACK 1")).toBe(UNKNOWN_REF);
+  });
+
+  it("a ref in a text a person may read, the checker's and the attackers' included", async () => {
+    for (const firstReply of [withLine({ text: "Butter as in N2: 180 g" }), { ...ANSWER, title: "The cake of A1" }, { ...ANSWER, what_next: "Do what P4 says." },
+      { ...ANSWER, entries: [{ entry: "N3", used: false, why: "N2 says it better." }] }]) expect(await followUpAfter({ firstReply })).toBe(REF_IN_PROSE);
+    await run({ replies: { CHECK: [{ gaps: [{ ...GAP, gap: "Line L2 gives no temperature." }] }, NO_GAPS] } });
+    expect(reasonAt("CHECK")).toBe(REF_IN_PROSE);
+    for (const wrong of [{ found: "The base in L3 burns." }, { why: "Because N2 is wrong." }]) {
+      await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, ...wrong }, NOTHING] } });
+      expect(reasonAt("ATTACK 1")).toBe(REF_IN_PROSE);
+    }
+    await run({ check: "gap", replies: { REPAIR: [{ ...REPAIRED, checking_changed: "The oven line L2 changed." }, REPAIRED] } });
+    expect(reasonAt("REPAIR")).toBe(REF_IN_PROSE);
+  });
+
+  it("the exact change is for the writer alone, so it may name a ref; and a word the material uses itself is no ref", async () => {
+    await run({ replies: { CHECK: { gaps: [{ ...GAP, change: "Take the amount from N2 into L2." }] } } });
+    expect(reasonAt("CHECK")).toBeUndefined();
+    const ordinary = endGameOrdinaryRefWordsOf(["{\"ref\":\"N2\",\"text\":\"Wear an N3 mask, not an N1 one\"}", "[\"L1\"]"]);
+    expect([...ordinary].sort()).toEqual(["N1", "N3"]);
+    expect(await followUpAfter({ firstReply: { ...ANSWER, what_next: "Wear an N3 mask." } }, { over: { material: { shared: SHARED, closing: [],
+      refs: new Set(["N1", "N2", "N3", "A1"]), questionLine: QUESTION, ordinaryRefWords: ordinary } } })).toBeUndefined();
+  });
+
+  it("a text about how the answer was made, and a text in another language", async () => {
+    expect(await followUpAfter({ firstReply: { ...ANSWER, why_this_version: "Compared with the earlier answer it stays soft longer." } })).toBe(PROCESS_TALK);
+    expect(await followUpAfter({ firstReply: { ...ANSWER, why_this_version: ROMANIAN } })).toBe(OTHER_LANGUAGE);
+    for (const [wrong, sentence] of [["The earlier answer had a temperature.", PROCESS_TALK], [ROMANIAN, OTHER_LANGUAGE]] as const) {
+      await run({ replies: { CHECK: [{ gaps: [{ ...GAP, gap: wrong }] }, NO_GAPS] } });
+      expect(reasonAt("CHECK")).toBe(sentence);
+      for (const member of ["found", "why"]) {
+        await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, [member]: wrong }, NOTHING] } });
+        expect(reasonAt("ATTACK 1")).toBe(sentence);
+      }
+    }
+  });
+
+  it("a finding whose texts are too long, and one that is only half there", async () => {
+    const long = "x".repeat(END_GAME_LIMITS.reasonMaxChars + 1);
+    for (const member of ["gap", "change"]) {
+      await run({ replies: { CHECK: [{ gaps: [{ ...GAP, [member]: long }] }, NO_GAPS] } });
+      expect(reasonAt("CHECK")).toBe(SCHEMA_FAILED);
+    }
+    for (const wrong of [{ found: long }, { why: long }, { fix: long }, { why: null }, { fix: null }, { found: null }]) {
+      await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, ...wrong }, NOTHING] } });
+      expect(reasonAt("ATTACK 1")).toBe(SCHEMA_FAILED);
+    }
+  });
+});
+
+describe("after a dig", () => {
+  it("the reply says what moved, what was settled and what is still open; before one it may not", async () => {
+    expect(await run({ afterDig: true })).toMatchObject({ outcome: "WRITTEN", update: { moved: expect.any(String) } });
+    expect(written(await run({ afterDig: true })).update).toEqual(DIG_PARTS);
+    expect(written(await run({ afterDig: true, check: "gap" }))).toMatchObject({ repaired: true, update: DIG_PARTS });
+    expect(written(await run()).update).toBeNull();
+    expect(await followUpAfter({ firstReply: { ...ANSWER, ...DIG_PARTS } })).toBe(CONTENT_FOLLOW_UP_SENTENCES.SCHEMA_FAILED);
+    expect(await followUpAfter({ firstReply: ANSWER }, { afterDig: true })).toBe(CONTENT_FOLLOW_UP_SENTENCES.SCHEMA_FAILED);
+  });
+
+  it("one of the three that breaks a rule is left out alone: it never sends the whole answer back", async () => {
+    const updateOf = async (over: Record<string, unknown>) => {
+      const update = written(await run({ afterDig: true, replies: { WRITE: { ...ANSWER, ...DIG_PARTS, ...over } } })).update;
+      expect(callAt("WRITE").packets).toHaveLength(1);
+      return update;
+    };
+    expect(await updateOf({ moved: "The butter of N2 went down." })).toEqual({ ...DIG_PARTS, moved: "" });
+    expect(await updateOf({ settled: "The earlier answer was wrong." })).toEqual({ ...DIG_PARTS, settled: "" });
+    expect(await updateOf({ still_open: { text: "Whether A1 holds.", would_settle: "A test." } })).toEqual({ ...DIG_PARTS, still_open: null });
+    expect(await updateOf({ settled: "", still_open: null })).toEqual({ ...DIG_PARTS, settled: "", still_open: null });
+  });
+});
+
+describe("the forms' shapes", () => {
+  it("each form reads its own members and no other", () => {
+    const forms = [[EndGameWriteReplySchema, ANSWER], [EndGameRepairReplySchema, REPAIRED], [EndGameWriteAfterDigReplySchema, { ...ANSWER, ...DIG_PARTS }],
+      [EndGameRepairAfterDigReplySchema, { ...REPAIRED, ...DIG_PARTS }], [EndGameCheckReplySchema, { gaps: [GAP] }], [EndGameAttackReplySchema, ATTACK]] as const;
+    for (const [schema, reply] of forms) {
+      expect(schema.safeParse(reply).success).toBe(true);
+      expect(schema.safeParse({ ...reply, extra: 1 }).success).toBe(false);
+      for (const name of Object.keys(reply)) {
+        const { [name]: _gone, ...rest } = reply as Record<string, unknown>;
+        expect(schema.safeParse(rest).success, name).toBe(false);
+      }
+    }
+    expect(EndGameAttackReplySchema.safeParse(NOTHING).success).toBe(true);
+  });
+});
