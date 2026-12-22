@@ -198,6 +198,11 @@ export type EndGameCall = Readonly<{
    * and after a dig.
    */
   attackersFor: (writerRef: string, failedRefs: readonly string[]) => readonly EndGameAttacker[];
+  /**
+   * Present once the repair of this answer is on record: a new first check could only change what the repair is asked and buy it a second
+   * time, so nobody is asked for one. `checkerRef`: the checker whose first reading is on record, which is read back; null: nobody's is.
+   */
+  checkOnRecord?: Readonly<{ checkerRef: string | null }>;
   /** Whether the checker reads a repaired answer once more (paid plans). */
   secondReading: boolean;
   afterDig: boolean;
@@ -535,7 +540,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   const failed = new Set(first.failedRefs);
   const checks: Checked[] = [];
   /** What a checker found, or null when nobody could check. */
-  const check = async (step: "CHECK" | "CHECK_AGAIN", round: number, candidate: Draft): Promise<readonly EndGameFinding[] | null> => {
+  const check = async (step: "CHECK" | "CHECK_AGAIN", round: number, candidate: Draft, backups = true): Promise<readonly EndGameFinding[] | null> => {
     for (;;) {
       try {
         const checked = await checkWith(step, checking.maker, checking.backup)({ candidate });
@@ -547,7 +552,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
         failed.add(checking.maker.providerRef);
         if (checking.backup) failedCheckers.push(checking.maker.providerRef);
         const signal = storyCheckerBackupSignalOf(error);
-        const next = signal === null ? null : storyBackupCheckerOf<Draft>({
+        const next = signal === null || !backups ? null : storyBackupCheckerOf<Draft>({
           candidates: call.checkerBackups.candidates, makers: call.checkerBackups.makers, checkerRef: call.checker.providerRef, avoidRefs: first.failedRefs,
           limit: ANSWER_BACKUP_POLICY.perSite, step: `END_GAME_${step}`, checkWith: (maker) => checkWith(step, maker, true), log
         })({ round, writerRef: first.maker.providerRef, signal, failedRefs: failedCheckers });
@@ -557,6 +562,17 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
         if (maker === undefined) return null;
       }
     }
+  };
+
+  /** The first check: asked, or, once the repair is bought, only read back (`EndGameCall.checkOnRecord`). */
+  const firstCheck = (): Promise<readonly EndGameFinding[] | null> => {
+    const { checkOnRecord } = call;
+    if (checkOnRecord === undefined || checkOnRecord.checkerRef === call.checker.providerRef) return check("CHECK", 1, first, checkOnRecord === undefined);
+    const backup = call.checkerBackups.candidates.find((member) => member.providerRef === checkOnRecord.checkerRef);
+    log("END_GAME_CHECK_NOT_ASKED", { step: "CHECK", readBack: backup !== undefined });
+    if (backup === undefined) return Promise.resolve(null);
+    checking = { maker: backup, backup: true };
+    return check("CHECK", 1, first, false);
   };
 
   /* ---- the attackers, side by side: none reads what another AI found */
@@ -590,7 +606,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   };
 
   const byCode = call.codeGaps(first.draft);
-  const byChecker = await check("CHECK", 1, first) ?? [];
+  const byChecker = await firstCheck() ?? [];
   const attacks = (await Promise.all(attackers().map(attack))).filter((found) => found !== null);
   const byAttackers = attacks.flat();
   const findings = [...byCode, ...byChecker, ...byAttackers];

@@ -230,7 +230,8 @@ import {
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 // The end game: in a debate that asks for a thing, the main answer is that thing.
 import {
-  END_GAME_WRITE_FAILED, endGameAttackersFor, endGameTurnOf, pageLinkReaderOf, runEndGame, type EndGameServed
+  END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor, endGameKeysOfTurn, endGameLastTryOf,
+  endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame
 } from "./end-game.js";
 import { purposeLinesHarm, resultBriefOf, type EndGame } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
@@ -13132,30 +13133,47 @@ export class WalkingSkeletonRunner {
         /**
          * THE END GAME (./end-game.ts): in a debate that asks for a thing, that thing is the main answer, on the main answer's own calls and
          * its own money. Nobody could write it, or no two AIs are there to: the debate stops with END_GAME_WRITE_FAILED before anything is
-         * served, a stop of ours, so it is tried again and can be carried on. A debate whose receipt holds no end game (one started before it)
-         * or whose purpose lines name no thing takes the main answer below, as ever; so does one too wide for the end game (null: nobody was
-         * asked and nothing is stored), so it always gets an answer: its story is then told of no answer asked for either.
+         * served, a stop of ours, so it is tried again and can be carried on, since waiting can cure it. When no further try is possible
+         * (`endGameLastTryOf`) it takes the main answer below, its end game's failed calls the site's, and ends at worst in its paths' own
+         * lines. A debate whose receipt holds no end game (one started before it) or whose purpose lines name no thing takes the main answer
+         * below, as ever; so does one too wide for the end game (null: nobody was asked and nothing is stored). So it always gets an answer;
+         * without an end game its story is told of no answer asked for either.
          */
         const endGameAttackers = pathsShape?.endGameAttackers;
         const endGameBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
         const endGameAskedFor = pathsPurposeLines?.answers?.find((answer) => answer.result === true)?.answer;
-        let endGame: EndGameServed | null = null;
-        if (endGameAttackers !== undefined && endGameBrief !== null && endGameAskedFor !== undefined) {
-          if (pathsFinalSeats === null) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate has no writer and checker for its answer");
-          const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+        let endGame: Awaited<ReturnType<typeof endGameStoredMeanwhile>> = null;
+        const writesEndGame = endGameAttackers !== undefined && endGameBrief !== null && endGameAskedFor !== undefined;
+        if (writesEndGame) {
+          const began = await settings.pathResults!.readEndGameTurn(run.runId);
           const calls = await mainAnswerCallsOnce();
-          const answeredBy: ReplayBook["answeredBy"] = (matches) => calls.mainAnswerBook.answeredBy(matches);
-          const turn = endGameTurnOf(answeredBy, await settings.pathResults!.readEndGameTurn(run.runId));
-          endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
-            seats: pathsFinalSeats, gateway: calls.mainAnswerGateway, writerBackups: calls.mainAnswerWriterBackups,
-            checkerBackups: calls.mainAnswerCheckerBackups, tokenCount: pathsTokenCount, log: pathsLog, brief: endGameBrief,
-            askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
-            pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
-            rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
-            attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany,
-              modelOf: (providerRef) => pathsFinalMembers.find((member) => member.providerRef === providerRef)?.model ?? providerRef }),
-            turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
-          pathsStops.throwIfStopped();
+          try {
+            if (pathsFinalSeats === null) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate has no writer and checker for its answer");
+            const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+            const answeredBy = endGameAnsweredBy(calls.mainAnswerBook);
+            const turn = endGameTurnOf(answeredBy, began.turn);
+            endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
+              seats: pathsFinalSeats, gateway: calls.mainAnswerGateway, writerBackups: calls.mainAnswerWriterBackups,
+              checkerBackups: calls.mainAnswerCheckerBackups, tokenCount: pathsTokenCount, log: pathsLog, brief: endGameBrief,
+              askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
+              pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
+              rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
+              attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany,
+                modelOf: (providerRef) => pathsFinalMembers.find((member) => member.providerRef === providerRef)?.model ?? providerRef }),
+              turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
+            pathsStops.throwIfStopped();
+          } catch (error) {
+            if (!(error instanceof TypedDomainError) || error.code !== END_GAME_WRITE_FAILED) throw error;
+            pathsStops.throwIfStopped();
+            const lastTry = await endGameLastTryOf(began, () => this.#budget.assertModelAttemptAllowed(run.runId, "SERVE"));
+            if (lastTry === null) throw error;
+            pathsLog(END_GAME_LAST_TRY, { runId: run.runId, reason: lastTry, turn: began.turn });
+            // The person pays the main answer below as a debate without an end game does, never the end game that gave them nothing. The first
+            // turn's keys are the main answer's own: an earlier copy's answer there, on this same way out, stays theirs.
+            for (let turn = ordinaryAnswerOnRecord(calls.mainAnswerBook) ? 1 : 0; turn <= began.turn; turn += 1) {
+              for (const key of endGameKeysOfTurn(turn)) await waiveMainAnswerCall(key);
+            }
+          }
         }
         if (endGame === null && pathsFinalSeats !== null) {
           try {
@@ -13176,7 +13194,6 @@ export class WalkingSkeletonRunner {
             pathsLog("PATHS_MAIN_ANSWER_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
           }
         }
-        pathsServedEndGame = endGame?.endGame ?? null;
         const written = main?.written.outcome ?? null;
         const servedRoundOf = written !== null && written.outcome !== "FAILED" ? main!.written.rounds.find((round) => round.round === written.servedRound) : undefined;
         if (endGame !== null) {
@@ -13199,6 +13216,17 @@ export class WalkingSkeletonRunner {
             artifactRef: main?.written.rounds.at(-1)?.writer.artifactRef ?? lines[0]?.root.provenanceRef ?? null, attempt: 1, checkRefs: Object.freeze([])
           });
         }
+        // Another copy may have written the end game this one could not: once stored, it is the answer.
+        if (writesEndGame && endGame === null) {
+          endGame = await endGameStoredMeanwhile({ runId: run.runId, question: pathsQuestion, paths, answerWords: mainAnswerWords,
+            store: pathsStops.store }, pathsServed);
+          if (endGame !== null) {
+            pathsLog(END_GAME_STORED_MEANWHILE, { runId: run.runId });
+            pathsServed = Object.freeze({ segments: endGame.segments, artifactRef: endGame.served.artifactRef, attempt: endGame.served.attempt,
+              checkRefs: endGame.served.checkRefs });
+          }
+        }
+        pathsServedEndGame = endGame?.endGame ?? null;
         const projections = Object.freeze({ reversalPoint: factBundle.reversalPoint, buildsOnPrevious: factBundle.buildsOnPrevious,
           memoryDisclosure: factBundle.memoryDisclosure });
         const compositionBudget = servePolicy.compositionBudgets[run.compositionBudgetTier];

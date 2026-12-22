@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
-import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
+import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS, runMayBeTriedAgain } from "@debateai/battery";
 import {
   AskRequestSchema, RUN_CONTINUE_NO_ROOM, RUN_NOT_CONTINUABLE, RunNotContinuedSchema, RunProjectionSchema, createContractClient, type RunProjection
 } from "@debateai/contract";
@@ -327,6 +327,18 @@ describe("Task 57m: after two continues that fail, Continue is no longer offered
     const setAside = { ...STOPPED, terminal_reason: "RUN_SET_ASIDE:BACKSTOP", waived: true, failed_continues: 3, reopened: true };
     expect(failedRunKeepsFailing(setAside, true)).toBe(true);
     expect(failedRunKeepsFailing(setAside, false)).toBe(false);
+  });
+
+  it("the runner, while a copy runs, foresees what the read says once that copy failed (the end game's last try)", () => {
+    // Its automatic retry used, the copy that runs is the first turn's retry or the `n`th Continue's: failing again adds one failed continue to the latter.
+    for (const before of [0, 1, 2, 3]) for (const reopened of [false, true]) {
+      if (!reopened && before > 0) continue;
+      const failed = { ...STOPPED, reopened, failed_continues: before + (reopened ? 1 : 0) };
+      expect(runMayBeTriedAgain({ retried: true, reopened, failedContinues: before }), `${String(before)} ${String(reopened)}`).toBe(failedRunContinuable(failed));
+    }
+    // Before the automatic retry it is always tried again; a debate nobody owns is never continued.
+    expect(runMayBeTriedAgain({ retried: false, reopened: true, failedContinues: 5 })).toBe(true);
+    expect(runMayBeTriedAgain({ retried: true, reopened: false, failedContinues: null })).toBe(false);
   });
 
   it("Task 57m-fix: `failed_continues` is the database's exact count (0168 leaves out every re-open an update set aside, the newest and the earlier ones), so nothing more is taken off here", () => {

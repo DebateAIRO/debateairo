@@ -2519,7 +2519,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "billing.read_run_funding_basis(uuid)":
       "0092's funding basis of a debate, a refusal: an owner question would read a mismatch as no basis, which the runner's admission admits; ids alone",
     "core.read_end_game_turn(uuid)":
-      "0275's one number of a run id, executable by the same runtime role as 0275's parts reader: how often the debate's newest task was retried or re-opened, erased or not",
+      "0275's counts and flags of a run id, executable by the same runtime role as 0275's parts reader: how often the debate's newest task was retried or re-opened and how many of its owner's continues failed, erased or not; no owner, no text",
     "core.read_path_result_parts(uuid,text)":
       "0275's reader of one kind of a debate's parts, of any run id whose content is live, executable by the same runtime role as 0160's gap round reader (in the fifth list): each part's name, a code, and its envelope only, which opens under the run's own key alone",
     "core.run_has_end_game(uuid)":

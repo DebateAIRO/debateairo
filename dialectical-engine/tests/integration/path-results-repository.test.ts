@@ -447,9 +447,10 @@ describe("an answer version's end game and its notebook (0275)", () => {
     expect(await partsOf(runId)).toEqual([]);
   });
 
-  it("the copy's turn counts its newest task's retries and re-openings", async () => {
+  it("the copy's turn counts its newest task's retries and re-openings, and says what decides whether it can begin again", async () => {
     const runId = await encrypted();
-    expect(await store.readEndGameTurn(runId)).toBe(0);
+    const FIRST = { turn: 0, retried: false, reopened: false, failedContinues: 0 };
+    expect(await store.readEndGameTurn(runId)).toEqual(FIRST);
     const task = async (): Promise<string> => {
       const id = randomUUID();
       await past(`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq)
@@ -457,16 +458,16 @@ describe("an answer version's end game and its notebook (0275)", () => {
       return id;
     };
     const first = await task();
-    expect(await store.readEndGameTurn(runId)).toBe(0);
+    expect(await store.readEndGameTurn(runId)).toEqual(FIRST);
     await past("INSERT INTO core.work_item_reopen (work_item_id,reopen_no,run_id) VALUES ($1,1,$2)", [first, runId]);
-    expect(await store.readEndGameTurn(runId)).toBe(1);
+    expect(await store.readEndGameTurn(runId)).toEqual({ turn: 1, retried: false, reopened: true, failedContinues: 0 });
     await past("INSERT INTO core.work_item_retry (work_item_id,run_id,retry_after) VALUES ($1,$2,now())", [first, runId]);
     await past("INSERT INTO core.work_item_reopen (work_item_id,reopen_no,run_id) VALUES ($1,2,$2)", [first, runId]);
-    expect(await store.readEndGameTurn(runId)).toBe(3);
+    expect(await store.readEndGameTurn(runId)).toEqual({ turn: 3, retried: true, reopened: true, failedContinues: 1 });
     // A newer task starts from nothing.
     await task();
-    expect(await store.readEndGameTurn(runId)).toBe(0);
-    expect(await store.readEndGameTurn(await encrypted())).toBe(0);
+    expect(await store.readEndGameTurn(runId)).toEqual(FIRST);
+    expect(await store.readEndGameTurn(await encrypted())).toEqual(FIRST);
   });
 
   it("an erased debate answers RUN_ERASED and neither part opens; that it had an end game is still told, and nothing more", async () => {

@@ -45,6 +45,12 @@ export type PathResultWrite = "INSERTED" | "ALREADY_PRESENT" | "REPOINTED" | "RU
 export type PathResultRow = Readonly<{ kind: "NONE" } | { kind: "UNPARSED" } | { kind: "RESULT"; result: DebateResult }>;
 export type PathRootInForce = Readonly<{ pathId: PathId; rootIndex: number; rootNodeId: string; maker: string; stale: boolean }>;
 
+/**
+ * How often this copy of the debate began again (`turn`), and what tells whether it can begin again after this one, as the rule of the
+ * automatic retry and of Continue reads it (packages/battery `runMayBeTriedAgain`). `failedContinues` null: the debate has no owner.
+ */
+export type EndGameTurn = Readonly<{ turn: number; retried: boolean; reopened: boolean; failedContinues: number | null }>;
+
 export interface PathResultsStore {
   writePathRoot(input: Readonly<{ runId: string; pathId: PathId; rootIndex: number; rootNodeId: string; maker: string }>): Promise<PathResultWrite>;
   /** In force, by root_index. */
@@ -59,8 +65,8 @@ export interface PathResultsStore {
   readEndGame(runId: string, version: AnswerVersionKey): Promise<EndGame | null>;
   /** As `readEndGame`, for the notebook. */
   readNotebook(runId: string, version: AnswerVersionKey): Promise<Notebook | null>;
-  /** How often this copy of the debate began again: its newest task's retries and re-openings; 0 when it has no task. */
-  readEndGameTurn(runId: string): Promise<number>;
+  /** How often this copy of the debate began again (its newest task's retries and re-openings; 0 when it has no task), and whether it can again. */
+  readEndGameTurn(runId: string): Promise<EndGameTurn>;
   /** removed in Task 11: throws. */
   recordPathResult(input: Readonly<{ runId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;
   /** removed in Task 11: null. */
@@ -240,8 +246,10 @@ export class PostgresPathResultsRepository implements PathResultsStore {
     }
   }
 
-  async readEndGameTurn(runId: string): Promise<number> {
-    return (await this.pool.query<{ turn: number }>("SELECT core.read_end_game_turn($1) AS turn", [runId])).rows[0]!.turn;
+  async readEndGameTurn(runId: string): Promise<EndGameTurn> {
+    const read = (await this.pool.query<{ read: { turn: number; retried: boolean; reopened: boolean; failed_continues: number | null } }>(
+      "SELECT core.read_end_game_turn($1) AS read", [runId])).rows[0]!.read;
+    return Object.freeze({ turn: read.turn, retried: read.retried, reopened: read.reopened, failedContinues: read.failed_continues });
   }
 
   // removed in Task 11

@@ -15,7 +15,8 @@
 --        "report:<report id>"                       what a report's answer was told of.
 --   §2 its two content guards (0160's model): the plaintext guard and the attestation guard.
 --   §3 its writer and its reader (one kind of part at a time), and two reads that open nothing: how often this copy of the debate began
---      again (the writing and its checks are asked anew each time), and whether a debate has an end game at all.
+--      again (the writing and its checks are asked anew each time) and whether it can begin again after this one, and whether a debate has
+--      an end game at all.
 --   §4 the grants: only the runtime calls the four; no role reads the table.
 --
 -- n1 (side-by-side spec §5, the database rule):
@@ -179,9 +180,11 @@ BEGIN
 END;
 $$;
 
--- How often this copy of the debate began again: the retries and the re-openings (0165) of its newest task, 0 when it has none. A number
--- only.
-CREATE OR REPLACE FUNCTION core.read_end_game_turn(p_run_id uuid) RETURNS integer
+-- How often this copy of the debate began again: the retries and the re-openings (0165) of its newest task, 0 when it has none (`turn`); and
+-- what the rule of Continue reads, for whether it can begin again once more: whether its one automatic retry is used (`retried`), and
+-- 0168's facts as Continue itself reads them, asked with the debate's latest owner: whether Continue re-opened it (`reopened`) and how many
+-- of its continues failed (`failed_continues`, null when it has no owner). Numbers and flags only.
+CREATE OR REPLACE FUNCTION core.read_end_game_turn(p_run_id uuid) RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
@@ -189,11 +192,20 @@ SET search_path=pg_catalog
 AS $$
 DECLARE
   v_item uuid;
+  v_retries bigint;
+  v_owner uuid;
+  v_continue jsonb;
 BEGIN
   SELECT item.work_item_id INTO v_item FROM core.work_item AS item WHERE item.run_id = p_run_id
   ORDER BY item.created_at_seq DESC LIMIT 1;
-  RETURN (SELECT count(*) FROM core.work_item_retry AS retry WHERE retry.work_item_id = v_item)
-    + (SELECT count(*) FROM core.work_item_reopen AS reopen WHERE reopen.work_item_id = v_item);
+  SELECT count(*) INTO v_retries FROM core.work_item_retry AS retry WHERE retry.work_item_id = v_item;
+  SELECT event.owner_ref INTO v_owner FROM core.run_ownership_event AS event WHERE event.run_id = p_run_id ORDER BY event.at_seq DESC LIMIT 1;
+  v_continue := core.read_run_continue(v_owner, p_run_id);
+  RETURN pg_catalog.jsonb_build_object(
+    'turn', v_retries + (SELECT count(*) FROM core.work_item_reopen AS reopen WHERE reopen.work_item_id = v_item),
+    'retried', v_retries > 0,
+    'reopened', COALESCE((v_continue->>'reopened')::boolean, false),
+    'failed_continues', (v_continue->>'failed_continues')::integer);
 END;
 $$;
 

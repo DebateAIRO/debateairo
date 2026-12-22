@@ -1,4 +1,4 @@
-import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
+import { FAILED_CONTINUES_MAX, RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
 import { costEnvelopeDay } from "@debateai/budget";
 import { exhaustive } from "@debateai/kernel";
 import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
@@ -151,13 +151,6 @@ export function setAsideNeverContinued(terminalReason: string | null): boolean {
 export function setAsideMoves(terminalReason: string | null, moves: boolean): boolean {
   return moves && stopIsSetAside(terminalReason) && !setAsideNeverContinued(terminalReason);
 }
-
-/**
- * Task 57m (owner 8 Nov: "We should stop after 2 continues that fail"; "Yes, same rule" for a whole debate): after this many continues that
- * ended FAILED again on our side (0168's `failed_continues`, which never counts an update's set-aside), a debate or a dig is no longer
- * continued.
- */
-const FAILED_CONTINUES_MAX = 2;
 
 /** Every condition of the rule below but the count of failed continues. */
 function continuableButForRepeats(facts: RunContinueFacts | null, moves: boolean): facts is RunContinueFacts {

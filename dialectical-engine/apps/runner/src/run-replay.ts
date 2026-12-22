@@ -58,6 +58,11 @@ export interface RecordedAttempt {
    * it was asked under another release's wording. Absent: never answers a request whose words differ.
    */
   readonly contractHash?: string;
+  /**
+   * An answer's own call only (`ANSWER_CALL_KEYS`): the contract its recorded prompt names (`report.answer.v6`, `end-game.repair.v1`), what
+   * tells the calls of an end game from an ordinary answer's at the same key. Null when the prompt was not kept or cannot be read.
+   */
+  readonly contractId?: string | null;
   /** The scorecard's canonical fingerprint of the attempt's prompt (`ledger.call_prompt`); null when none was kept. */
   readonly promptFingerprint: string | null;
   readonly artifact: RecordedArtifact | null;
@@ -87,6 +92,9 @@ export interface LostSend {
   readonly fingerprint: string;
   readonly messages: PromptPacket["messages"];
 }
+
+/** The calls of a debate's answer: its writer's, its checks' and an end game's attackers'. */
+const ANSWER_CALL_KEYS = /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME):/u;
 
 /** The key prefix of a structure-repair call (the copy of another call's reply whose form was broken). */
 const STRUCTURE_REPAIR_KEY_PREFIX = "REPAIR:STRUCTURE:";
@@ -354,9 +362,10 @@ export interface ReplayBook {
   /**
    * R22 (owner ruling 2026-10-30, "Yes, use the spare debater"): the routes whose recorded answer at a site `matches`
    * accepts is still to be replayed, in record order, each once. The runner reads it for a position an earlier copy
-   * handed to a spare debater, so the copy hands it over again before any call (`shapeSpareThatAnswered`).
+   * handed to a spare debater, so the copy hands it over again before any call (`shapeSpareThatAnswered`). `matches` is also told the
+   * contract the answered call was asked under, null where it is not known (`RecordedAttempt.contractId`).
    */
-  answeredBy(matches: (callSiteKey: string) => boolean): readonly string[];
+  answeredBy(matches: (callSiteKey: string, contractId: string | null) => boolean): readonly string[];
   /** Nothing is replayed any more and the recorded content is dropped (the run's content lease is over). */
   close(): void;
   /** V4 start step, Task 57f: how many calls earlier copies paid for are not settled yet (neither replayed nor taken over by the site). */
@@ -592,7 +601,8 @@ export function createReplayBook(input: Readonly<{
       askedAnew.add(callSiteKey);
     },
     answeredBy(matches) {
-      return Object.freeze([...new Set(pending.filter((call) => matches(call.callSiteKey)).map((call) => call.actorRef))]);
+      return Object.freeze([...new Set(pending.filter((call) => matches(call.callSiteKey, call.attempts.at(-1)?.contractId ?? null))
+        .map((call) => call.actorRef))]);
     },
     close() {
       if (stood > 0 && input.runId !== undefined) {
@@ -859,6 +869,16 @@ export function copiedReplyOf(promptText: string | null): string | null {
   }
 }
 
+/** The contract a recorded prompt names, or null when it cannot be read. */
+export function contractIdOf(promptText: string | null): string | null {
+  if (promptText === null) return null;
+  try {
+    return readPromptFrame({ messages: JSON.parse(promptText) as PromptPacket["messages"] }).contractId;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The book for one claimed work item, read inside the run's content lease (prompts and replies are debate content):
  * every model call the run's earlier copies recorded for it, and every node they saved. Empty on a first claim. Given
@@ -1076,6 +1096,7 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
         attemptId: row.attempt_id,
         charged: row.charged,
         ...(wipedReply(opened[index] ?? null) ? { replyWiped: true } : {}),
+        ...(ANSWER_CALL_KEYS.test(row.call_site_key) ? { contractId: contractIdOf(typeof prompt?.promptText === "string" ? prompt.promptText : null) } : {}),
         promptFingerprint: typeof prompt?.promptFingerprint === "string" ? prompt.promptFingerprint : null,
         artifact: replyText === null ? null : Object.freeze({
           rawText: replyText, provider: row.provider!, modelId: row.model_id!, maker: row.maker!,

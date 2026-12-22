@@ -3,9 +3,10 @@ import {
   END_GAME_LIMITS, EndGameSourceSchema, WEB_CONTRACT_LIMITS, endGamePlainFits, endGamePlainTexts, type EndGame, type EndGameSource, type Notebook,
   type NotebookEntry, type PathGapRound
 } from "@debateai/contract";
+import { runMayBeTriedAgain } from "@debateai/battery";
 import {
   PostgresWebEvidenceRepository, WEB_EVIDENCE_CARRIERS, decryptLeasedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease,
-  type PathResultsStore, type Pool, type WebEvidenceRead
+  type EndGameTurn, type PathResultsStore, type Pool, type WebEvidenceRead
 } from "@debateai/db";
 import { QUESTION_LANGUAGE_FIELD, READER_FIELD, TypedDomainError, cutOnWholeCharacters, replyLanguageCheckFor } from "@debateai/kernel";
 import type { FramedMaterialField, ProviderCallRequest } from "@debateai/providers";
@@ -23,6 +24,7 @@ import { closingRandomBytes } from "./investigation-close.js";
 import { dossierFieldsWith, dossierRefsOf, investigationReportGuard, type Dossier } from "./investigation-dossier.js";
 import { examplePageIdsOf, exampleSourcesOf, notebookOf, withExamplesNotRead, type PageLinks } from "./notebook.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, refToNodeOf, type PathsDossierPath, type PathsMainAnswerInput } from "./paths-main-answer.js";
+import type { ReplayBook } from "./run-replay.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type WebPackPage } from "./web-packs.js";
 
@@ -37,14 +39,19 @@ import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type 
  * asked again, and the failed turns' calls become the site's once the new turn's writer answers (`waiveTurn`).
  *
  * WHAT A FAILURE LEAVES: nothing stored and nothing served. The debate stops with END_GAME_WRITE_FAILED, a stop of ours: it is tried again
- * by itself, and the person can carry it on. A debate too wide for this writing, whatever is cut, is no failure: there is no end game, nobody
- * was asked, and the run writes the ordinary main answer, so a person always gets one. Logs ids, counts, sizes and codes only.
+ * by itself, and the person can carry it on. When no further try is possible (`endGameLastTryOf`), the run writes the ordinary main answer
+ * instead, which ends at worst in the paths' own lines. A debate too wide for this writing, whatever is cut, is no failure: there is no end
+ * game, nobody was asked, and the run writes the ordinary main answer too. So a person always gets one. Logs ids, counts, sizes and codes only.
  */
 
 export const END_GAME_WRITE_FAILED = "END_GAME_WRITE_FAILED" as const;
-/** Logged when the material fits only without the room for code's gaps (`GapRoom`), and when it does not fit even so: no end game. */
+/** Logged when the material fits only without the room for code's gaps (`gapRoomBytes`), and when it does not fit even so: no end game. */
 export const END_GAME_GAP_ROOM_GIVEN_UP = "END_GAME_GAP_ROOM_GIVEN_UP" as const;
 export const END_GAME_MATERIAL_TOO_LARGE = "END_GAME_MATERIAL_TOO_LARGE" as const;
+/** Logged when nobody could write it and no further try is possible: the run goes on to the ordinary main answer. */
+export const END_GAME_LAST_TRY = "END_GAME_LAST_TRY" as const;
+/** Logged when another copy stored its end game while this one wrote the ordinary main answer: the stored one is served. */
+export const END_GAME_STORED_MEANWHILE = "END_GAME_STORED_MEANWHILE" as const;
 
 /** The rounds one turn takes: the writer's two and a backup writer's two. */
 const ROUNDS_PER_TURN = 4;
@@ -61,13 +68,41 @@ export function endGameCallSiteKey(step: EndGameStep, backup: boolean, turn: num
 }
 
 /** Every key a turn may have asked. */
-function keysOfTurn(turn: number): readonly string[] {
+export function endGameKeysOfTurn(turn: number): readonly string[] {
   return [...STEPS.flatMap((step) => [endGameCallSiteKey(step, false, turn), endGameCallSiteKey(step, true, turn)]),
     ...Array.from({ length: ATTACKERS_MAX }, (_, at) => endGameAttackKey(at + 1, turn))];
 }
 
-/** Who an earlier copy's record holds an answer of, still to be handed back, at the keys `matches` accepts (`ReplayBook.answeredBy`). */
+/** Who an earlier copy's record holds an end game's answer of, still to be handed back, at the keys `matches` accepts. */
 export type AnsweredBy = (matches: (callSiteKey: string) => boolean) => readonly string[];
+
+/** The ids of an end game's own contracts begin so; no other step's does (packages/story end-game-prompts.ts). */
+const END_GAME_CONTRACT = /^end-game\./u;
+/**
+ * The end game's own calls on record. An ordinary main answer of the same debate (its other fallbacks) was asked at the same keys, its second
+ * round at the repair's: the contract each recorded prompt names tells them apart, so an ordinary round is never read as a repair.
+ */
+export function endGameAnsweredBy(book: Pick<ReplayBook, "answeredBy">): AnsweredBy {
+  return (matches) => book.answeredBy((callSiteKey, contractId) => contractId !== null && END_GAME_CONTRACT.test(contractId) && matches(callSiteKey));
+}
+/** Whether an ordinary main answer's call is on record, answered and not read back yet. */
+export const ordinaryAnswerOnRecord = (book: Pick<ReplayBook, "answeredBy">): boolean =>
+  book.answeredBy((callSiteKey, contractId) => callSiteKey.startsWith("COMPOSER:SYNTHESIZER:") && contractId !== null && !END_GAME_CONTRACT.test(contractId)).length > 0;
+
+/**
+ * Why no further try of a writing that failed is possible, or null while one is: the run used every AI attempt its receipt allows, so no
+ * writer may be asked now or later (`mayAsk`, the gate every call of the answer passes); or this is the last turn the debate gets by itself
+ * or from its person (`runMayBeTriedAgain`: the automatic retry's and Continue's own rule).
+ */
+export async function endGameLastTryOf(began: EndGameTurn, mayAsk: () => Promise<void>): Promise<"ATTEMPT_CEILING" | "LAST_TURN" | null> {
+  try {
+    await mayAsk();
+  } catch (error) {
+    if (!(error instanceof TypedDomainError) || error.code !== "RUN_COST_ENVELOPE_EXHAUSTED") throw error;
+    return "ATTEMPT_CEILING";
+  }
+  return runMayBeTriedAgain(began) ? null : "LAST_TURN";
+}
 
 /**
  * The turn this copy writes in: the newest one up to `now` whose writer already answered (that answer is paid: it is read back and the turn
@@ -122,7 +157,7 @@ export type EndGameRunInput = PathsMainAnswerInput & Readonly<{
   attackersFor: EndGameCall["attackersFor"];
   /** This writing's turn (`endGameTurnOf`). */
   turn: number;
-  /** Who an earlier copy's record still holds an answer of (`ReplayBook.answeredBy`). Absent: there is no record. */
+  /** Who an earlier copy's record still holds an end game's answer of (`endGameAnsweredBy`). Absent: there is no record. */
   answeredBy?: AnsweredBy;
   /** Hands an earlier turn's calls at one key to the site; it never throws. Absent: nothing to hand over. */
   waiveTurn?: (callSiteKey: string) => Promise<void>;
@@ -242,7 +277,7 @@ function pointCutsOf(built: Dossier, paths: readonly PathsDossierPath[]): readon
 }
 
 /** The run's nodes behind each ref a line may rest on. The refs come from the whole input, so a copy that reads the answer back gets the same. */
-function nodesOfRefs(input: EndGameRunInput, notebook: Notebook): ReadonlyMap<string, readonly string[]> {
+function nodesOfRefs(input: Pick<EndGameRunInput, "runId" | "question" | "paths" | "answerWords">, notebook: Notebook): ReadonlyMap<string, readonly string[]> {
   const nodes = refToNodeOf(pathsDossierInput(input), input.paths);
   return new Map<string, readonly string[]>([...[...nodes].map(([ref, node]) => [ref, [node]] as const), ...notebook.entries.map((entry) => [entry.ref, entry.node_ids] as const)]);
 }
@@ -429,7 +464,10 @@ export function pageLinkReaderOf(pool: Pool, runId: string, endsCopy: (error: un
 export type EndGameServed = Readonly<{ endGame: EndGame; segments: readonly ComposedSegment[];
   served: Readonly<{ artifactRef: string; attempt: number; checkRefs: readonly string[]; checked: boolean }> }>;
 
-function servedOf(input: EndGameRunInput, endGame: EndGame, notebook: Notebook, written: NonNullable<Notebook["written"]>): EndGameServed {
+/** What a stored answer is read back with. */
+type EndGameReadInput = Pick<EndGameRunInput, "runId" | "question" | "paths" | "answerWords" | "store">;
+
+function servedOf(input: EndGameReadInput, endGame: EndGame, notebook: Notebook, written: NonNullable<Notebook["written"]>): EndGameServed {
   const nodesOfRef = nodesOfRefs(input, notebook);
   const nodesOf = (refs: readonly string[]): readonly string[] => Object.freeze([...new Set(refs.flatMap((ref) => nodesOfRef.get(ref) ?? []))]);
   const [answer, details] = endGamePlainTexts(endGame);
@@ -449,13 +487,31 @@ function servedOf(input: EndGameRunInput, endGame: EndGame, notebook: Notebook, 
  * copy stored first: the stored texts are the debate's answer, and what their notebook does not say (it does not read, or names no reply) is
  * said by this writing's.
  */
-async function storedAnswer(input: EndGameRunInput, ours: Readonly<{ notebook: Notebook; written: NonNullable<Notebook["written"]> }> | null = null)
+async function storedAnswer(input: EndGameReadInput, ours: Readonly<{ notebook: Notebook; written: NonNullable<Notebook["written"]> }> | null = null)
   : Promise<EndGameServed | null> {
   const endGame = await input.store.readEndGame(input.runId, "first");
   if (endGame === null) return null;
   const notebook = await input.store.readNotebook(input.runId, "first");
   if (notebook !== null && notebook.written !== null) return servedOf(input, endGame, notebook, notebook.written);
   return ours === null ? null : servedOf(input, endGame, ours.notebook, ours.written);
+}
+
+/**
+ * The end game another copy stored while this one wrote the ordinary main answer, or null. It is the debate's answer: its two texts are served
+ * and its structure told, never ordinary text beside it. A notebook that does not read, or names no reply, leaves its lines resting on the
+ * paths' roots and its reply named by the ordinary answer's (`ordinary`), not checked.
+ */
+export async function endGameStoredMeanwhile(input: EndGameReadInput, ordinary: Readonly<{ artifactRef: string | null; attempt: number;
+  checkRefs: readonly string[] }>): Promise<Readonly<{ endGame: EndGame; segments: readonly ComposedSegment[];
+    served: Readonly<{ artifactRef: string | null; attempt: number; checkRefs: readonly string[]; checked: boolean }> }> | null> {
+  const stored = await storedAnswer(input);
+  if (stored !== null) return stored;
+  const endGame = await input.store.readEndGame(input.runId, "first");
+  if (endGame === null) return null;
+  const roots = Object.freeze(input.paths.flatMap((path) => path.rootNodeId === null ? [] : [path.rootNodeId]));
+  return Object.freeze({ endGame, segments: Object.freeze(endGamePlainTexts(endGame).map((text, at): ComposedSegment =>
+    Object.freeze({ segmentId: `s${String(at + 1)}`, text, loadBearing: at === 0, assertedNodeRefs: roots, servedNumberRefs: Object.freeze([]) }))),
+    served: Object.freeze({ artifactRef: ordinary.artifactRef, attempt: ordinary.attempt, checkRefs: ordinary.checkRefs, checked: false }) });
 }
 
 /** What code found, as the writer reads it: the entry's text, or the line's for an amount nothing holds. */
@@ -468,17 +524,13 @@ function codeFindingsOf(draft: EndGameDraft, notebook: Notebook, sources: Pick<P
   });
 }
 
-/**
- * A check that is not asked: this turn's repair is recorded and this checker's reading is not, so a new one could only change what the repair
- * is asked and buy it a second time. It is refused as a checker that already used up its tries, so the next checker's recorded reading, when
- * there is one, is handed back.
- */
-function lateCheckRefused(input: EndGameRunInput, caller: StoryRoleMaker, callSiteKey: string): boolean {
-  const keys = (step: EndGameStep): readonly string[] => [endGameCallSiteKey(step, false, input.turn), endGameCallSiteKey(step, true, input.turn)];
-  if (input.answeredBy === undefined || !keys("CHECK").includes(callSiteKey)) return false;
-  const repair = keys("REPAIR");
-  return input.answeredBy((key) => repair.includes(key)).length > 0
-    && !input.answeredBy((key) => key === callSiteKey).includes(caller.providerRef);
+/** Once this turn's repair is on record: whose first check is too, the planned checker's before a backup's (`EndGameCall.checkOnRecord`). */
+function checkOnRecordOf(input: EndGameRunInput): Pick<EndGameCall, "checkOnRecord"> {
+  const at = (step: EndGameStep, backup: boolean): readonly string[] =>
+    input.answeredBy?.((key) => key === endGameCallSiteKey(step, backup, input.turn)) ?? [];
+  if ([...at("REPAIR", false), ...at("REPAIR", true)].length === 0) return {};
+  const planned = input.seats.checker.providerRef;
+  return { checkOnRecord: Object.freeze({ checkerRef: at("CHECK", false).includes(planned) ? planned : at("CHECK", true)[0] ?? null }) };
 }
 
 /** What the checker and the attackers still object to, for a person: what was found and why, never the change it asked the writer for. */
@@ -491,7 +543,9 @@ const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStandi
  * one write, before anything is served. When another copy stored first, that one is the debate's answer; when its row does not read, the one
  * just written is served and the row stays as it is.
  * Null: the debate is too wide for this writing (`endGameMaterialOf`). Nobody was asked and nothing is stored; the caller serves the ordinary
- * main answer. It follows from the debate's stored material, never from the turn.
+ * main answer. It follows from the debate's stored material, never from the turn, but for one thing: material that fits by its bytes is
+ * counted in tokens near the line, and that count can fail, or differ, from copy to copy. So two copies may decide differently: the caller
+ * looks for a stored end game once more after the ordinary answer (`endGameStoredMeanwhile`).
  */
 export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed | null> {
   const log: EndGameRunInput["log"] = (event, detail) => {
@@ -519,13 +573,10 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
   let earlierTurnsWaived = input.turn === 0 || input.waiveTurn === undefined;
   const writeKeys = new Set([endGameCallSiteKey("WRITE", false, input.turn), endGameCallSiteKey("WRITE", true, input.turn)]);
   const send = async (caller: StoryRoleMaker, request: ProviderCallRequest) => {
-    if (lateCheckRefused(input, caller, request.callSiteKey)) {
-      throw new TypedDomainError("CALL_BUDGET_EXHAUSTED", "The repair of this answer is bought: no new check is asked for it");
-    }
     const answered = await caller.provider.call(request);
     if (!earlierTurnsWaived && writeKeys.has(request.callSiteKey)) {
       earlierTurnsWaived = true;
-      for (let turn = 0; turn < input.turn; turn += 1) for (const key of keysOfTurn(turn)) await input.waiveTurn!(key);
+      for (let turn = 0; turn < input.turn; turn += 1) for (const key of endGameKeysOfTurn(turn)) await input.waiveTurn!(key);
     }
     return answered;
   };
@@ -534,7 +585,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
     contracts: endGameContractsOf({ afterDig: false }), keyOf: (step, backup) => endGameCallSiteKey(step, backup, input.turn),
     attackKeyOf: (n) => endGameAttackKey(n, input.turn), writer: maker(input.seats.writer.providerRef), checker: maker(input.seats.checker.providerRef),
     writerBackups: input.writerBackups ?? none, checkerBackups: input.checkerBackups ?? none, attackersFor: input.attackersFor,
-    secondReading: !input.free, afterDig: false, material: built.material,
+    ...checkOnRecordOf(input), secondReading: !input.free, afterDig: false, material: built.material,
     codeGaps: (draft) => codeFindingsOf(draft, notebook, { textsOfRef, alwaysArgued }),
     fits: (draft) => endGamePlainFits(finish(draft, [], null).endGame), textOf: endGameText, send, guard: investigationReportGuard,
     languageCheck: replyLanguageCheckFor(question.line, question.language, END_GAME_PROSE), randomBytes: closingRandomBytes(cryptoRandomBytes(32)),

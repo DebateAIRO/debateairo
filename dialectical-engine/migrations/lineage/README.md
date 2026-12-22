@@ -5306,7 +5306,9 @@ release before never looks.
   - `core.read_path_result_parts(uuid,text)`: the parts of one kind (`settled`, `report`, `endgame` or `notebook`), `[{part, content}]` in
     part order, `[]` when none, NULL when the debate is erased; `PATH_RESULTS_INVALID` for another kind, before any read.
   - `core.read_end_game_turn(uuid)`: how often this copy of the debate began again, the rows its newest task has in 0165's
-    `core.work_item_retry` and `core.work_item_reopen`; 0 when it has no task. A number only.
+    `core.work_item_retry` and `core.work_item_reopen`; 0 when it has no task. Beside it, what decides whether it can begin again after
+    this turn: whether its one automatic retry is used, and 0168's `core.read_run_continue` facts of its latest owner's Continue (re-opened,
+    how many continues failed). Numbers and flags only.
   - `core.run_has_end_game(uuid)`: whether the debate has a part whose name starts with `endgame:`. It reads the names alone and, unlike the
     parts' reader, answers for an erased debate too: an erased debate's names stay, and nothing opens.
   - Grants as 0160's gap-round functions stand after 0171: the writer and the three reads `SECURITY DEFINER`, kept by the migration's owner

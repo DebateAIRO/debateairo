@@ -14,9 +14,10 @@ import {
   type StoryBackupCandidate
 } from "@debateai/story";
 import {
-  END_GAME_WRITE_FAILED, buildsOnOf, endGameAttackersFor, endGameCallSiteKey, endGameMaterialOf, endGameTurnOf, pageLinkReaderOf, runEndGame, type EndGameRunInput,
-  type EndGameServed
+  END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameCallSiteKey, endGameLastTryOf, endGameMaterialOf, endGameStoredMeanwhile,
+  endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameRunInput, type EndGameServed
 } from "../../apps/runner/src/end-game.js";
+import { contractIdOf, createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { attackerSeats } from "../../apps/runner/src/end-game-seats.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import { pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewritePoint, type PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
@@ -227,6 +228,50 @@ describe("who attacks the answer", () => {
     const two = { candidates: backups.candidates.slice(0, 2) };
     const named = endGameAttackersFor({ backups: two, count: 3, turn: 0, answeredBy: () => [], oneCompany: true, modelOf: (ref) => ref });
     expect(named(CHECKER, []).map(({ n, seat }) => [n, seat.providerRef])).toEqual([[1, THIRD], [2, CHECKER]]);
+  });
+});
+
+describe("what is on record at the answer's keys", () => {
+  /** An earlier copy's book: each answered call as the ledger keeps it, `[key, AI, the contract its prompt names]`. */
+  const bookOf = (...held: readonly (readonly [string, string, string | null])[]) => createReplayBook({ earlierNodes: [], calls: recordedCalls(held.map(([callSiteKey, actorRef,
+    contractId], at): RecordedAttempt => ({ callSiteKey, actorRef, contractId, outcome: "OK", ledgerEntryRef: `ledger:${String(at)}`, rawArtifactRef: `raw:${String(at)}`,
+    thinkingLevel: null, promptFingerprint: `fp:${String(at)}`, artifact: null }))) });
+  const [FIRST, SECOND] = ["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:2"] as const;
+  const seated = (book: ReturnType<typeof bookOf>): number => endGameAttackersFor({ turn: 0, oneCompany: false, modelOf: (ref) => ref, count: 2, answeredBy: endGameAnsweredBy(book),
+    backups: { candidates: [CHECKER, THIRD, FOURTH].map((providerRef) => ({ provider: gatewayOf(says()).gateway, providerRef, maker: COMPANY[providerRef]! })) } })(WRITER, []).length;
+
+  it("an ordinary answer's second round is never read as the end game's own repair, nor its first as the end game's writer", () => {
+    const ordinary = bookOf([FIRST, WRITER, "report.answer.v6"], [SECOND, WRITER, "report.answer.v6"]);
+    expect([seated(ordinary), endGameTurnOf(endGameAnsweredBy(ordinary), 1), ordinaryAnswerOnRecord(ordinary)]).toEqual([2, 1, true]);
+    const own = bookOf([FIRST, WRITER, END_GAME_WRITE_CONTRACT_ID], [SECOND, WRITER, END_GAME_REPAIR_CONTRACT_ID]);
+    expect([seated(own), endGameTurnOf(endGameAnsweredBy(own), 1), ordinaryAnswerOnRecord(own)]).toEqual([0, 0, false]);
+    // A prompt that was not kept is nobody's.
+    const unknown = bookOf([SECOND, WRITER, null]);
+    expect([seated(unknown), ordinaryAnswerOnRecord(unknown)]).toEqual([2, false]);
+  });
+
+  it("reads the contract from the prompt as it was sent, for each call of the end game", async () => {
+    const copy = copyOf({ script: says((key) => (key.startsWith("POST_COMPOSE_R9:EVALUATOR:1") ? { gaps: [GAP] } : undefined)) });
+    await copy.run();
+    expect(copy.requests.map((request) => contractIdOf(JSON.stringify(request.packet.messages)))).toEqual([END_GAME_WRITE_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID,
+      END_GAME_ATTACK_CONTRACT_ID, END_GAME_ATTACK_CONTRACT_ID, END_GAME_REPAIR_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID]);
+    for (const text of [null, "", "not json", "[]"]) expect(contractIdOf(text)).toBeNull();
+  });
+});
+
+describe("whether a debate whose end game failed is tried again", () => {
+  const may = async (): Promise<void> => undefined;
+  const turnOf = (turn: number, retried: boolean, reopened: boolean, failedContinues: number | null) => ({ turn, retried, reopened, failedContinues });
+
+  it("the first turn, its retry and the first Continue are; the second Continue is the last, and so is a retry nobody can continue", async () => {
+    for (const again of [turnOf(0, false, false, 0), turnOf(0, false, false, null), turnOf(1, true, false, 0), turnOf(2, true, true, 0)]) expect(await endGameLastTryOf(again, may)).toBeNull();
+    for (const last of [turnOf(3, true, true, 1), turnOf(4, true, true, 2), turnOf(1, true, false, null)]) expect(await endGameLastTryOf(last, may)).toBe("LAST_TURN");
+  });
+
+  it("none is once the run used every attempt its receipt allows, on any turn; any other error leaves as it came", async () => {
+    const refusing = (error: Error) => async (): Promise<void> => { throw error; };
+    expect(await endGameLastTryOf(turnOf(0, false, false, 0), refusing(new TypedDomainError("RUN_COST_ENVELOPE_EXHAUSTED", "test-layer")))).toBe("ATTEMPT_CEILING");
+    await expect(endGameLastTryOf(turnOf(3, true, true, 1), refusing(STOP))).rejects.toBe(STOP);
   });
 });
 
@@ -531,6 +576,22 @@ describe("runEndGame", () => {
     }
   });
 
+  it("an end game another copy stored while the ordinary answer was written is what is served, also when its notebook does not read", async () => {
+    const theirs = storeOf();
+    const first = await copyOf({ store: theirs.store }).run();
+    const ordinary = { artifactRef: "raw:ordinary", attempt: 2, checkRefs: ["raw:check"] };
+    const read = (store: EndGameRunInput["store"]) => endGameStoredMeanwhile({ runId: RUN, question: QUESTION, paths: PATHS, answerWords: 300, store }, ordinary);
+    expect(await read(storeOf().store)).toBeNull();
+    expect(await read(theirs.store)).toEqual(first);
+    for (const notebook of [null, { ...theirs.held.notebook!, written: null }]) {
+      const told = (await read(storeOf("ALREADY", { endGame: theirs.held.endGame, notebook }).store))!;
+      expect(told.endGame).toEqual(first.endGame);
+      expect(told.segments.map((segment) => [segment.text, segment.assertedNodeRefs])).toEqual([...endGamePlainTexts(first.endGame)].map((text) => [text, ["root-1", "root-2"]]));
+      expect(told.segments.filter((segment) => segment.loadBearing)).toHaveLength(1);
+      expect(told.served).toEqual({ ...ordinary, checked: false });
+    }
+  });
+
   it("buys one repair for a debate whose check nobody answered: a copy that comes back after the repair asks no new check for it", async () => {
     // Copy 1: every checker is down, an attack is found, the repair is bought; then the copy ends.
     const book = new Map<string, string>();
@@ -544,6 +605,9 @@ describe("runEndGame", () => {
     const repairs = () => second.requests.filter((request) => request.callSiteKey === "COMPOSER:SYNTHESIZER:RETRY:2").map((request) => request.packet);
     const served = await second.run();
     expect(second.bought).toEqual([`POST_COMPOSE_R9:EVALUATOR:2 ${CHECKER}`]);
+    // Nobody was asked for the first check, and the log says that once: no check failed and no backup checker was used.
+    const checksIn = (logged: readonly string[]) => logged.map((entry) => JSON.parse(entry) as { event: string }).filter(({ event }) => /CHECK/u.test(event));
+    expect(checksIn(second.logged)).toEqual([{ event: "END_GAME_CHECK_NOT_ASKED", runId: RUN, step: "CHECK", readBack: false }]);
     const sent = first.requests.find((request) => request.callSiteKey === "COMPOSER:SYNTHESIZER:RETRY:2")!.packet;
     expect(repairs().map((packet) => readPromptFrame(packet).fields)).toEqual([readPromptFrame(sent).fields]);
     expect(served.served.attempt).toBe(2);
@@ -554,6 +618,7 @@ describe("runEndGame", () => {
     const back = copyOf({ book: held });
     await back.run();
     expect(back.bought.map((at) => at.split(" ")[0])).toEqual(["POST_COMPOSE_R9:EVALUATOR:2:BACKUP"]);
+    expect(checksIn(back.logged)).toEqual([{ event: "END_GAME_CHECK_NOT_ASKED", runId: RUN, step: "CHECK", readBack: true }]);
   });
 
   it("ends an answer too large for its row as one nobody could write, and any other store error as it came", async () => {

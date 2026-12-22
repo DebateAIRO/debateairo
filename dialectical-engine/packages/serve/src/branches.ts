@@ -93,8 +93,8 @@ export async function readAnswerBranches(ports: BranchReadPorts, runId: string, 
 
 /**
  * `runHasEndGame`: whether the debate's answer is the thing its person asked for: any version ever had an end game, from the parts' names
- * (0275), nothing opened, an erased debate's too; or its receipt holds one (`end_game_attackers`) and it was too wide to be written as one, so
- * it was given the ordinary answer and keeps no part (apps/runner end-game.ts).
+ * (0275), nothing opened, an erased debate's too; or its receipt holds one (`end_game_attackers`) and it was too wide to be written as one, or
+ * nobody could write it to the last try, so it was given the ordinary answer and keeps no part (apps/runner end-game.ts).
  */
 export type EndGameReadPorts = Pick<PathResultsStore, "readEndGame">
   & Readonly<{ runHasEndGame(runId: string): Promise<boolean>; readPurposeLines(runId: string): Promise<PurposeLines | null> }>;
