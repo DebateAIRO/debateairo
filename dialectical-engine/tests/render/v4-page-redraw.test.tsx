@@ -198,6 +198,7 @@ describe("the public page", () => {
       ["a 404 of a route that is not there", () => Response.json({ error: "Not Found", message: "Route GET:/v1/public/debates/x not found", statusCode: 404 }, { status: 404 })],
       ["a 404 that speaks of something else", route("RUN_NOT_FOUND")],
       ["a 500", () => Response.json({ error: "INTERNAL_ERROR" }, { status: 500 })],
+      ["the API's 503 for a debate it cannot read for the moment", () => Response.json({ error: "SERVICE_BUSY", message: "SERVICE_BUSY" }, { status: 503, headers: { "retry-after": "2" } })],
       ["a 503 that names the debate", () => Response.json({ error: "DEBATE_NOT_FOUND" }, { status: 503 })],
       ["no connection", () => Promise.reject(new TypeError("fetch failed"))]
     ] as const)("%s: nothing is removed and nothing is claimed", async (_name, answer) => {
