@@ -1,4 +1,4 @@
-import { PostgresInvestigationRunnerRepository, type Pool } from "@debateai/db";
+import { PostgresInvestigationRunnerRepository, crossAccount, type Pool } from "@debateai/db";
 import type { Answer } from "@debateai/contract";
 import { mainAnswerWithCompanies, runAndDigsBelow } from "@debateai/serve";
 import { readRunReceiptOneCompany } from "./web-researched.js";
@@ -60,26 +60,61 @@ export async function readOneCompanyShown(pool: Pick<Pool, "query">, runId: stri
   return oneCompanyShownOf({ ownMember: true, isDig, digs });
 }
 
-/** Each main-answer version of a run (by its number) with its trigger run and whether that run's own receipt says one company. */
+/**
+ * Each main-answer version of a run (by its number) with its trigger run, whether the reader owns that run (`owned`, $2 and $3:
+ * `core.run_is_owned_by`) and, when it does, whether that run's own receipt says one company. The same answer inside a request and
+ * outside one: another account's run gives no yes here.
+ */
 const MAIN_ANSWER_COMPANIES_SQL = `SELECT (version->>'answer_seq')::int AS answer_seq, lower(version->>'trigger_run_id') AS trigger_run_id,
-    COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS one_company
+    run.run_id IS NOT NULL AS owned, COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS one_company
   FROM jsonb_array_elements(COALESCE(identity.read_main_answer_updates_of_run($1), '[]'::jsonb)) AS version
-  LEFT JOIN core.run AS run ON run.run_id = (version->>'trigger_run_id')::uuid`;
+  LEFT JOIN core.run AS run ON run.run_id = (version->>'trigger_run_id')::uuid
+    AND COALESCE(core.run_is_owned_by(run.run_id, $2::uuid, $3), false)`;
+
+/**
+ * Of these runs, those whose own receipt says one company: the ids asked for, each back only when its answer is yes, and nothing else of
+ * the run (no owner, no time, no other column). Asked on the API's system login (X46) with ids taken from the requested run's own
+ * main-answer versions alone.
+ */
+const RECEIPTS_ONE_COMPANY_SQL = `SELECT lower(run.run_id::text) AS run_id FROM core.run AS run
+  WHERE run.run_id = ANY($1::uuid[]) AND run.envelope_basis->'one_company' = 'true'::jsonb`;
 
 /**
  * The owner's answer with each version of its main answer a dig of one company wrote saying so (`one_company`): the runner wrote and
  * checked that version within the dig's company, whatever the debate's own. Read only when a version is shown, in one query: each
- * version's trigger run (through the reader serve's answer read uses) beside that run's receipt. A read that fails marks every version,
- * the cautious way: each then reads as written by one company, with its note, rather than claiming a check by several companies it may
- * not have had. Read after the caller's own check that the run is the reader's.
+ * version's trigger run (through the reader serve's answer read uses) beside that run's receipt.
+ *
+ * A visitor's dig on the owner's public page writes versions of the owner's main answer too, and inside the owner's request the row
+ * rules hide the visitor's run (and the first read keys every trigger run to the reader). For the versions whose trigger run is not the
+ * reader's, and only when there is one, a second read asks the API's system login (X46) whether each of those runs' receipts says one
+ * company: run ids taken from the requested run's own versions, never from the request, and only that yes or no comes back, one per
+ * version. The public page already carries the same fact on its copy of such a version.
+ *
+ * A read that fails marks every version it could not read, the cautious way, and writes one log line: each then reads as written by
+ * one company, so no page shows "Clear answer" or "Sure" over it, rather than claiming a check by several companies it may not have
+ * had. Read after the caller's own check that the run is the reader's.
  */
-export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: string, answer: Answer | null): Promise<Answer | null> {
+export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: string,
+  ownership: Readonly<{ ownerRef: string | null; legacyAskerId: string | null }>, answer: Answer | null): Promise<Answer | null> {
   const main = answer?.main_answer;
   if (answer === null || main === undefined || main.history.length === 0) return answer;
-  const rows = await pool.query<{ answer_seq: number; trigger_run_id: string; one_company: boolean }>(MAIN_ANSWER_COMPANIES_SQL, [runId])
-    .then((read) => read.rows, () => null);
-  const triggers = new Map(rows === null ? main.history.map((version) => [version.version, "unread"] as const)
-    : rows.map((row) => [row.answer_seq, row.trigger_run_id] as const));
-  const oneCompany = new Set(rows === null ? ["unread"] : rows.filter((row) => row.one_company).map((row) => row.trigger_run_id));
+  const rows = await pool.query<{ answer_seq: number; trigger_run_id: string; owned: boolean; one_company: boolean }>(MAIN_ANSWER_COMPANIES_SQL,
+    [runId, ownership.ownerRef, ownership.legacyAskerId]).then((read) => read.rows, (error: unknown) => unread("VERSIONS", error));
+  if (rows === null) {
+    const all = new Map(main.history.map((version) => [version.version, "unread"] as const));
+    return { ...answer, main_answer: mainAnswerWithCompanies(main, all, new Set(["unread"])) };
+  }
+  const triggers = new Map(rows.map((row) => [row.answer_seq, row.trigger_run_id] as const));
+  const others = [...new Set(rows.filter((row) => !row.owned).map((row) => row.trigger_run_id))];
+  const othersOne = others.length === 0 ? [] : await crossAccount("X46", () => pool.query<{ run_id: string }>(RECEIPTS_ONE_COMPANY_SQL, [others]))
+    .then((read) => read.rows.map((row) => row.run_id), (error: unknown) => unread("OTHERS_TRIGGERS", error) ?? others);
+  const oneCompany = new Set([...rows.filter((row) => row.owned && row.one_company).map((row) => row.trigger_run_id), ...othersOne]);
   return { ...answer, main_answer: mainAnswerWithCompanies(main, triggers, oneCompany) };
+}
+
+/** One content-free log line for a version read that failed; the caller then marks what it could not read. */
+function unread(read: "VERSIONS" | "OTHERS_TRIGGERS", error: unknown): null {
+  console.error(JSON.stringify({ event: "api.answer.main_answer_companies_unread", read,
+    diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
+  return null;
 }

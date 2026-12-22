@@ -683,6 +683,7 @@ export interface PublicationApplication {
       trust_counts?: PublicTrustCounts;
       totals?: RunTotals;
       language?: string;
+      main_answer_one_company?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -1435,6 +1436,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       trust_counts?: PublicTrustCounts;
       totals?: RunTotals;
       language?: string;
+      main_answer_one_company?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -1474,6 +1476,10 @@ export class PostgresPublicationApplication implements PublicationApplication {
       if (debate === null) continue;
       // The row's "how sure" mix (owner, 30 Nov 2026), counted from the page just read by the contract's one public rule, the
       // rule the page itself counts with, so the row and its page agree. None for a debate published without its tree.
+      // Counted without the page's one-company fact (the list reads no receipt), and still the page's mix: that fact changes only a
+      // point a second AI agreed on (`trustOfPoint`), and a one-company debate has no such point, since the database refuses a review
+      // by the point's own maker (ledger.reject_same_maker_node_review, PRODUCER_GRADING_FORBIDDEN). Both halves are pinned:
+      // one-company-later-digs (the rule) and tests/integration/database.test.ts (the refusal).
       const trust = publicTrustCounts(debate);
       items.push(Object.freeze({
         public_ref: debate.public_ref,
@@ -1492,7 +1498,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
         ...(trust === null ? {} : { trust_counts: Object.freeze(trust) }),
         // The page's own totals line, from the page just read (its digs counted in as their copies counted them): nothing more is read.
         ...(debate.calls?.totals === undefined ? {} : { totals: debate.calls.totals }),
-        ...(page.languageOf?.[publicationRef] === undefined ? {} : { language: page.languageOf[publicationRef] })
+        ...(page.languageOf?.[publicationRef] === undefined ? {} : { language: page.languageOf[publicationRef] }),
+        // The answer the page shows now was rewritten by a dig of one company: from the copy just read, so nothing more is read.
+        ...(debate.main_answer_update?.one_company === true ? { main_answer_one_company: true as const } : {})
       }));
     }
     return Object.freeze({
