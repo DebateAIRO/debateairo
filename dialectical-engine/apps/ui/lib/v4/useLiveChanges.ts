@@ -15,6 +15,8 @@ const readOpen = (): boolean => liveLine().isOpen();
  * nothing is redrawn by it: what to read and when to draw is the caller's (`useLiveReading` in `liveReading.ts` is what goes between). `watch` null: not listening.
  * A part that wants a debate and the list calls it twice; the tab still holds one line.
  *
+ * After a sign-out nothing more is told of the account's list and debates; when another account signs in, whoever shows them is told once to look.
+ *
  * A change is told once. A caller whose read then fails tries it again itself, as `useLiveReading` does.
  */
 export function useLiveChanges(watch: LiveWatch | null, onChange: (change: LiveChange) => void): void {

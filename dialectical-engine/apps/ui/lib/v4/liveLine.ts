@@ -5,6 +5,8 @@ import { createLiveWire, LIVE_SPREAD_MAX_MS, livePath, type LiveAddress, type Li
  * The tab's one live line to the server. Every part of the page that wants to hear of a change listens here (`useLiveChanges`), and they
  * share one connection. The line only ever says "something changed": it reads nothing for the page and draws nothing.
  *
+ * News belongs to an account: when the person signs out, or another one signs in, what waits and what is asked for the old one is dropped.
+ *
  * It is quiet about its own troubles. When there is no line (too many are open, an older server, a network that holds answers back) the tab
  * looks once a minute instead, while it is on screen and when it comes back to the front, and the listeners hear of changes later.
  */
@@ -25,10 +27,14 @@ export const RETURN_LONGEST_MS = 60_000;
 export const LIVED_MS = 30_000;
 /** Without a line, one look this often. */
 export const LOOK_EVERY_MS = 60_000;
+/** A look without an answer for this long is given up. */
+export const LOOK_LIMIT_MS = 30_000;
 /** After "too many lines", an older server or a network that holds answers back, the line is tried again this much later, */
 export const ASIDE_MS = 15 * 60_000;
 /** and up to this much later still: tabs refused together do not come back together. */
 export const ASIDE_SPREAD_MS = 3 * 60_000;
+/** The longest wait a server can ask for. A browser's timer that is set for weeks ahead fires at once. */
+export const ASIDE_LONGEST_MS = 60 * 60_000;
 /** No listener is told more often than this: each telling may cost a read and a redraw. */
 export const TELL_GAP_MS = 10_000;
 /** Data read at most this long before the line opened counts as read at its opening. */
@@ -82,6 +88,8 @@ type Listener = {
   freshAt: number;
   toldAt: number;
   pending: { kinds: Set<LiveKind>; certain: boolean; due: number } | null;
+  /** The account whose list or debate this listener shows, by its session; null for none. Of no meaning for a public debate. */
+  account: string | null;
 };
 
 const PUBLIC_KINDS: readonly LiveKind[] = ["PAGE", "CARDS"];
@@ -98,8 +106,8 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
   const openWatchers = new Set<() => void>();
   let leaveSurroundings: (() => void) | null = null;
 
-  /** Where the line goes now, and `key`, which also changes with the session. Null: nothing here can be listened to. */
-  let target: Readonly<{ address: LiveAddress; key: string; session: string | null }> | null = null;
+  /** Where the line goes now, and for which account: `key` changes with both. Null: nothing here can be listened to. */
+  let target: Readonly<{ address: LiveAddress; key: string; account: string | null }> | null = null;
   let token: Token | null = null;
   let current: Line | null = null;
   /** No line for now: why, and until when. */
@@ -115,7 +123,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
   let look: AbortController | null = null;
 
   // One timer per name, so there is one return, one look and one telling ahead at a time, never two.
-  const timers = new Map<"aim" | "open" | "linger" | "hide" | "watchdog" | "look" | "tell", ReturnType<typeof setTimeout>>();
+  const timers = new Map<"aim" | "open" | "linger" | "hide" | "watchdog" | "look" | "lookLimit" | "tell", ReturnType<typeof setTimeout>>();
   type Timer = Parameters<typeof timers.set>[0];
   const drop = (...names: readonly Timer[]): void => {
     for (const name of names) {
@@ -131,6 +139,35 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
     }, Math.max(0, ms)));
   };
   const between = (from: number, to: number): number => from + surroundings.random() * (to - from);
+
+  // ---- the account ----
+
+  /** The session this browser holds, unless the server said that it is over. */
+  const accountNow = (): string | null => {
+    const session = surroundings.session();
+    return session === endedSession ? null : session;
+  };
+  /** Signed out, or another person signed in, here or in another tab, since the line was aimed or a listener was last told whose it is. */
+  const accountMoved = (): boolean => {
+    const account = accountNow();
+    return (target !== null && target.account !== account) || listeners.some((one) => !("publicRef" in one.watch) && one.account !== account);
+  };
+  /**
+   * What waits to be told of the old account's list and debates is dropped. When there is a new account, whoever shows them is told once to
+   * look, so that nothing of the old one stays on the screen. After a sign-out nobody is told: there is nothing to read.
+   */
+  const handOver = (): void => {
+    const account = accountNow();
+    for (const one of listeners) {
+      if ("publicRef" in one.watch || one.account === account) continue;
+      one.account = account;
+      one.pending = null;
+      if (account === null) continue;
+      one.toldAt = Number.NEGATIVE_INFINITY;
+      maybeChanged(one);
+      one.freshAt = Date.now();
+    }
+  };
 
   const isOpen = (): boolean => current?.alive === true;
   const tellOpen = (): void => {
@@ -150,6 +187,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
   const tell = (): void => {
     drop("tell");
     if (surroundings.hidden()) return;
+    if (accountMoved()) replan();
     const now = Date.now();
     let next = Number.POSITIVE_INFINITY;
     for (const listener of [...listeners]) {
@@ -202,56 +240,61 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
     else if (anew || !timers.has("look")) later("look", ms, () => void lookNow());
   };
 
+  const endLook = (): void => {
+    look?.abort();
+    look = null;
+    drop("lookLimit");
+  };
+
+  /** A look takes the place of one that is still waiting: whatever became of the last one, there is a next. */
   const lookNow = async (): Promise<void> => {
-    if (look !== null || !looksNeeded()) return;
+    if (accountMoved()) return replan();
+    if (!looksNeeded()) return;
+    endLook();
     lookedAt = Date.now();
     planLook(LOOK_EVERY_MS, true);
     // A second debate on the same page is not what the line watches: its listener reads for itself.
     const apart = listeners.filter((one) => !heardByLine(one));
     // Without a session the person's own list and debates have nothing to read.
-    for (const one of apart) if ("publicRef" in one.watch || signedInNow()) maybeChanged(one);
-    if (!isOpen() && target !== null) {
-      const watched = target;
-      const known = token;
-      if (aside?.why === "MISSING") listeners.filter(heardByLine).forEach(maybeChanged);
-      else {
-        const asking = new AbortController();
-        look = asking;
-        const answer = await wire.once(watched.address, known?.value ?? null, asking.signal);
-        look = null;
-        if (asking.signal.aborted || watched !== target || isOpen()) return tell();
-        const mine = listeners.filter(heardByLine);
-        if (answer.kind !== "OVER") refusedLooks = 0;
-        if (answer.kind === "TOKEN") {
-          const moved = known !== null && answer.token !== known.value;
-          for (const one of mine) {
-            if (moved || missedSomething(one, known)) maybeChanged(one);
-            one.freshAt = Date.now();
-          }
-          token = { value: answer.token, from: "LINE", at: Date.now() };
-        } else if (answer.kind === "SIGNED_OUT") signedOut();
-        else if (answer.kind === "MISSING") {
-          setAside("MISSING");
-          mine.forEach(maybeChanged);
-        } else if (answer.kind === "OVER") {
-          // The looks have a limit of their own. One refused look is passed over; when they keep being refused, the listeners read for themselves.
-          refusedLooks += 1;
-          if (refusedLooks > 1) mine.forEach(maybeChanged);
-        } else if (answer.answered) mine.forEach(maybeChanged);
+    for (const one of apart) if ("publicRef" in one.watch || accountNow() !== null) maybeChanged(one);
+    if (!isOpen() && aside?.why === "MISSING") listeners.filter(heardByLine).forEach(maybeChanged);
+    tell();
+    if (isOpen() || target === null || aside?.why === "MISSING") return;
+
+    const watched = target;
+    const known = token;
+    const asking = new AbortController();
+    look = asking;
+    later("lookLimit", LOOK_LIMIT_MS, endLook);
+    const answer = await wire.once(watched.address, known?.value ?? null, asking.signal);
+    if (look !== asking) return;
+    endLook();
+    if (watched !== target || isOpen()) return;
+    const mine = listeners.filter(heardByLine);
+    if (answer.kind !== "OVER") refusedLooks = 0;
+    if (answer.kind === "TOKEN") {
+      const moved = known !== null && answer.token !== known.value;
+      for (const one of mine) {
+        if (moved || missedSomething(one, known)) maybeChanged(one);
+        one.freshAt = Date.now();
       }
-    }
+      token = { value: answer.token, from: "LINE", at: Date.now() };
+    } else if (answer.kind === "SIGNED_OUT") signedOut();
+    else if (answer.kind === "MISSING") {
+      setAside("MISSING");
+      mine.forEach(maybeChanged);
+    } else if (answer.kind === "OVER") {
+      // The looks have a limit of their own. One refused look is passed over; when they keep being refused, the listeners read for themselves.
+      refusedLooks += 1;
+      if (refusedLooks > 1) mine.forEach(maybeChanged);
+    } else if (answer.answered) mine.forEach(maybeChanged);
     tell();
   };
 
   // ---- the line ----
 
-  const signedInNow = (): boolean => {
-    const session = surroundings.session();
-    return session !== null && session !== endedSession;
-  };
-
   const setAside = (why: "OVER" | "MISSING" | "HELD_BACK", atLeastMs = 0): void => {
-    const ms = Math.max(ASIDE_MS, atLeastMs) + between(0, ASIDE_SPREAD_MS);
+    const ms = Math.min(ASIDE_LONGEST_MS, Math.max(ASIDE_MS, atLeastMs)) + between(0, ASIDE_SPREAD_MS);
     aside = { why, until: Date.now() + ms };
     planOpen(ms);
   };
@@ -267,7 +310,8 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
   /** Now, unless the line was put aside, or failed a moment ago: neither a quick change of tabs nor of pages may hammer a server in trouble. */
   const openWhenAllowed = (): void => {
     const now = Date.now();
-    planOpen(aside !== null ? aside.until - now : failures > 0 ? Math.min(RETURN_GAP_MS, triedAt + RETURN_GAP_MS - now) : 0);
+    if (aside !== null) planOpen(Math.min(ASIDE_LONGEST_MS + ASIDE_SPREAD_MS, aside.until - now));
+    else planOpen(failures > 0 ? Math.min(RETURN_GAP_MS, triedAt + RETURN_GAP_MS - now) : 0);
   };
 
   const close = (): void => {
@@ -286,7 +330,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
     if (!mayOpen() || target === null) return;
     drop("open");
     aside = null;
-    look?.abort();
+    endLook();
     const now = Date.now();
     const line: Line = { stop: new AbortController(), startedAt: now, byteAt: now, alive: false, sent: token, heardAt: null };
     current = line;
@@ -298,11 +342,12 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
     watchdog();
     void wire.open(target.address, token?.value ?? null, {
       onByte: mine(() => {
+        // The line belongs to the account it was opened for.
+        if (accountMoved()) replan();
+        if (current !== line) return;
         line.byteAt = Date.now();
         watchdog();
         if (!line.alive) lineIsOpen(line);
-        // The session ended, or another person signed in, in another tab: the line belongs to the session it was opened with.
-        if (surroundings.session() !== target?.session) replan();
       }),
       onToken: (value) => mine(() => {
         token = { value, from: "LINE", at: Date.now() };
@@ -357,20 +402,20 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
   };
 
   const signedOut = (): void => {
-    endedSession = target?.session ?? null;
+    endedSession = target?.account ?? null;
     replan();
   };
 
   /** Goes where the listeners now point: the debate last asked for, and the account when there is a session. */
   const replan = (): void => {
-    const session = surroundings.session();
-    const signedIn = signedInNow();
+    const account = accountNow();
+    const signedIn = account !== null;
     const debates = listeners.map((one) => debateOf(one.watch)).filter((debate) => debate !== null && (signedIn || "publicRef" in debate));
     const address: LiveAddress = { signedIn, debate: debates.at(-1) ?? null };
     const path = listeners.length === 0 ? null : livePath(address);
-    const next = path === null ? null : { address, key: `${path} ${signedIn ? session : ""}`, session };
+    const next = path === null ? null : { address, key: `${path} ${account ?? ""}`, account };
     if (next?.key !== target?.key) {
-      look?.abort();
+      endLook();
       close();
       drop("open");
       // "Too many" is about this browser, so it stands for the next debate too; "not here" was about that debate or that server.
@@ -378,6 +423,11 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
       target = next;
       token = null;
     } else target = next;
+    // After the close: that one counts what is on the screen as fresh, and it is the old account's.
+    if (accountMoved()) {
+      handOver();
+      tell();
+    }
     if (target === null) return planLook(LOOK_EVERY_MS);
     if (token === null) {
       const read = listeners.find((one) => heardByLine(one) && "publicRef" in one.watch && one.watch.token !== null)?.watch;
@@ -413,7 +463,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
   };
 
   const putAway = (): void => {
-    look?.abort();
+    endLook();
     close();
     drop("aim", "open", "hide", "watchdog", "look", "tell");
   };
@@ -453,7 +503,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
 
   return Object.freeze({
     listen(watch, heard) {
-      const listener: Listener = { watch, heard, freshAt: freshnessOf(watch), toldAt: Number.NEGATIVE_INFINITY, pending: null };
+      const listener: Listener = { watch, heard, freshAt: freshnessOf(watch), toldAt: Number.NEGATIVE_INFINITY, pending: null, account: accountNow() };
       listeners.push(listener);
       drop("linger");
       leaveSurroundings ??= surroundings.watch(heardFromTab);

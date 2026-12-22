@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ASIDE_MS, ASIDE_SPREAD_MS, createLiveLine, HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, SILENT_DEAD_MS, TELL_GAP_MS,
+  ASIDE_LONGEST_MS, ASIDE_MS, ASIDE_SPREAD_MS, createLiveLine, HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, LOOK_LIMIT_MS, SETTLE_MS, SILENT_DEAD_MS, TELL_GAP_MS,
   type LiveChange, type LiveSurroundings, type LiveWatch
 } from "../../apps/ui/lib/v4/liveLine.js";
 import { createLiveWire } from "../../apps/ui/lib/v4/liveWire.js";
@@ -15,7 +15,7 @@ const RUN = "run-1";
 
 type Heard = "shown" | "hidden" | "online" | "putAway" | "session";
 
-function openTab(server: LiveLineStandIn, options: { random?: () => number; session?: string | null } = {}) {
+function openTab(server: LiveLineStandIn, options: { random?: () => number; session?: string | null; fetchOne?: typeof fetch } = {}) {
   let hidden = false;
   let session = options.session ?? null;
   let tell: (what: Heard) => void = () => undefined;
@@ -28,7 +28,7 @@ function openTab(server: LiveLineStandIn, options: { random?: () => number; sess
       return () => { tell = () => undefined; };
     }
   };
-  const line = createLiveLine(surroundings, createLiveWire(liveLineFetch(server, () => session !== null)));
+  const line = createLiveLine(surroundings, createLiveWire(options.fetchOne ?? liveLineFetch(server, () => session !== null)));
   return {
     line,
     listen(watch: LiveWatch) {
@@ -583,6 +583,119 @@ describe("without a line: the slow look, and not a word", () => {
     expect(page.told).toHaveLength(1);
   });
 
+  it.each(["ends when it is given up", "never ends at all"])("a look that hangs and %s: the looks go on once a minute, and a change is told", async (how) => {
+    server.mode = "OVER";
+    const real = liveLineFetch(server);
+    let asked = 0;
+    const tab = openTab(server, { fetchOne: ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).includes("once=1")) return real(input, init);
+      asked += 1;
+      if (asked > 2) return real(input, init);
+      return new Promise((_answer, fail) => {
+        if (how.startsWith("ends")) init!.signal!.addEventListener("abort", () => fail(new DOMException("Aborted", "AbortError")));
+      });
+    }) as typeof fetch });
+    const page = tab.listen(tab.read());
+    await pass(SETTLE_MS + LOOK_EVERY_MS);
+    server.change("PAGE", REF);
+    await pass(LOOK_EVERY_MS);
+    expect(page.told).toHaveLength(0);
+    await pass(LOOK_EVERY_MS);
+    expect(page.told).toMatchObject([{ certain: false }]);
+    await pass(7 * LOOK_EVERY_MS);
+    expect(asked).toBe(10);
+  });
+
+  it("a look is given up after half a minute, and what it answers later is not listened to", async () => {
+    server.mode = "OVER";
+    const real = liveLineFetch(server);
+    let answer: (response: Response) => void = () => undefined;
+    let signal: AbortSignal | undefined;
+    const tab = openTab(server, { fetchOne: ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).includes("once=1") || signal !== undefined) return real(input, init);
+      signal = init!.signal!;
+      return new Promise((done) => { answer = done; });
+    }) as typeof fetch });
+    const page = tab.listen(tab.read());
+    await pass(SETTLE_MS + LOOK_EVERY_MS / 2 + LOOK_LIMIT_MS - 1);
+    expect(signal!.aborted).toBe(false);
+    await pass(1);
+    expect(signal!.aborted).toBe(true);
+    answer(Response.json({ token: "late" }));
+    await pass(5 * LOOK_EVERY_MS);
+    expect(page.told).toHaveLength(0);
+  });
+
+  it("back online while a look hangs: another is asked at once", async () => {
+    server.mode = "OVER";
+    const real = liveLineFetch(server);
+    let asked = 0;
+    const tab = openTab(server, { fetchOne: ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).includes("once=1")) return real(input, init);
+      asked += 1;
+      return asked === 1 ? new Promise(() => undefined) : real(input, init);
+    }) as typeof fetch });
+    const page = tab.listen(tab.read());
+    server.change("PAGE", REF);
+    await pass(SETTLE_MS + LOOK_EVERY_MS / 2 + LOOK_LIMIT_MS / 2);
+    expect(asked).toBe(1);
+    tab.event("online");
+    await pass(0);
+    expect(asked).toBe(2);
+    expect(page.told).toHaveLength(1);
+  });
+
+  it("a second debate on the page is told at once, whatever becomes of the look for the first", async () => {
+    server.mode = "OVER";
+    const real = liveLineFetch(server);
+    const tab = openTab(server, { fetchOne: ((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("once=1") ? new Promise(() => undefined) : real(input, init)) as typeof fetch });
+    const second = tab.listen({ publicRef: "pub-2", token: null });
+    tab.listen(tab.read());
+    await pass(SETTLE_MS + LOOK_EVERY_MS / 2);
+    expect(second.told).toHaveLength(1);
+  });
+
+  it("a wait beyond all reason: no storm, and the line is tried again within the longest wait", async () => {
+    server.mode = "OVER";
+    server.retryAfterSeconds = 3_000_000;
+    const tab = openTab(server);
+    tab.listen(tab.read());
+    await pass(ASIDE_LONGEST_MS - 1_000);
+    expect(lines(server)).toHaveLength(1);
+    server.mode = "ON";
+    await pass(ASIDE_SPREAD_MS);
+    expect(lines(server)).toHaveLength(2);
+    // Put aside, and the device's clock set back by two months: the same.
+    server.mode = "OVER";
+    server.closeAll();
+    await pass(10_000);
+    tab.hide();
+    vi.setSystemTime(Date.now() - 60 * 24 * 60 * 60_000);
+    tab.show();
+    await pass(5_000);
+    expect(lines(server)).toHaveLength(3);
+  });
+
+  it("a hundred tabs refused together do not try the line again together", async () => {
+    server.mode = "OVER";
+    let seed = 7;
+    const random = () => { seed = (seed * 16_807) % 2_147_483_647; return seed / 2_147_483_647; };
+    for (let count = 0; count < 100; count += 1) {
+      const tab = openTab(server, { random });
+      tab.listen(tab.read());
+    }
+    await pass(SETTLE_MS);
+    const refused = Date.now();
+    expect(lines(server)).toHaveLength(100);
+    await pass(ASIDE_MS + ASIDE_SPREAD_MS);
+    const returns = lines(server).slice(100).map((one) => one.at - refused);
+    expect(returns).toHaveLength(100);
+    for (let from = ASIDE_MS; from < ASIDE_MS + ASIDE_SPREAD_MS; from += 30_000) {
+      expect(returns.filter((at) => at >= from && at < from + 30_000).length).toBeLessThan(35);
+    }
+  });
+
   it("a server fault that lasts: the returns go on, and the looks are not put off by them", async () => {
     server.mode = "DOWN";
     const tab = openTab(server);
@@ -662,15 +775,122 @@ describe("the session", () => {
     expect(refused).toBe(2);
   });
 
-  it("the token and the refs go nowhere but the two routes: nothing is stored, nothing is logged", async () => {
+  it.each(["here", "in another tab"])("signed out %s while news waits: none of the account's is told, and the public debate's still is", async (where) => {
+    const tab = openTab(server, { session: "s1", random: () => 0.5 });
+    const list = tab.listen({ list: true, readAt: Date.now() });
+    // Without a token of its own, nothing but the waiting news can tell this one that its page changed.
+    const page = tab.listen({ publicRef: REF, token: null });
+    await pass(SETTLE_MS);
+    expect(page.told).toMatchObject([{ certain: false }]);
+    server.change("LIST");
+    await pass(0);
+    expect(list.told).toHaveLength(1);
+    // The next one waits for the ten seconds between two tellings, and for the server's spread.
+    await pass(2_000);
+    server.spreadMs = 20_000;
+    server.change("LIST");
+    server.change("PAGE", REF);
+    await pass(0);
+    tab.signIn(null);
+    if (where === "here") tab.event("session");
+    await pass(10 * 60_000);
+    expect(list.told).toHaveLength(1);
+    // The visitor's line that follows may ask it to look once more.
+    expect(page.told.slice(0, 2)).toMatchObject([{ certain: false }, { kinds: ["PAGE"], certain: true }]);
+  });
+
+  it("one's own debate, and news that arrives after the sign-out in another tab: not told either", async () => {
+    const tab = openTab(server, { session: "s1" });
+    const own = tab.listen({ runId: RUN, readAt: Date.now() });
+    await pass(SETTLE_MS);
+    tab.signIn(null);
+    server.change("DEBATE", RUN);
+    await pass(10 * 60_000);
+    expect(own.told).toHaveLength(0);
+    expect(server.openLines).toBe(0);
+  });
+
+  it.each(["here", "in another tab", "in another tab, after a sign-out"])(
+    "another account signs in %s: the old one's line and news end, and each part is told once to look, for the new one", async (where) => {
+      const tab = openTab(server, { session: "s1" });
+      const list = tab.listen({ list: true, readAt: Date.now() });
+      const own = tab.listen({ runId: RUN, readAt: Date.now() });
+      await pass(SETTLE_MS);
+      server.change("LIST");
+      await pass(0);
+      expect(list.told).toHaveLength(1);
+      await pass(2_000);
+      server.change("LIST");
+      server.change("DEBATE", RUN);
+      await pass(0);
+      expect(own.told).toHaveLength(1);
+      if (where.endsWith("sign-out")) {
+        tab.signIn(null);
+        await pass(60_000);
+        expect(server.openLines).toBe(0);
+      }
+      tab.signIn("s2");
+      // After a sign-out there is no line that would notice: the tab was elsewhere, and is looked at again.
+      if (where === "here") tab.event("session");
+      else if (where.endsWith("sign-out")) tab.show();
+      const from = Date.now();
+      await pass(15_000);
+      expect(lines(server)).toHaveLength(2);
+      expect(lines(server)[1]).toMatchObject({ lastEventId: null });
+      expect(server.openLines).toBe(1);
+      await pass(10 * 60_000);
+      expect(list.told).toMatchObject([{ certain: true }, { kinds: ["LIST"], certain: false }]);
+      expect(own.told).toMatchObject([{ certain: true }, { certain: false }]);
+      expect(own.told[1]!.kinds).toContain("DEBATE");
+      if (where === "here") expect(list.told[1]!.at).toBe(from);
+      server.change("LIST");
+      await pass(0);
+      expect(list.told.at(-1)).toMatchObject({ certain: true });
+    });
+
+  it("a slow look asked for the old account says nothing to the new one", async () => {
+    server.mode = "OVER";
+    const answers: ((response: Response) => void)[] = [];
+    const tab = openTab(server, { session: "s1", fetchOne: ((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("once=1") ? new Promise((done) => { answers.push(done); }) : liveLineFetch(server, () => true)(input, init)) as typeof fetch });
+    const list = tab.listen({ list: true, readAt: Date.now() });
+    await pass(SETTLE_MS + LOOK_EVERY_MS / 2);
+    expect(answers).toHaveLength(1);
+    tab.signIn("s2");
+    answers[0]!(Response.json({ token: "of the old account" }));
+    await pass(0);
+    // Told to look as the new account; the old account's token is not kept for it.
+    expect(list.told).toMatchObject([{ certain: false }]);
+    server.mode = "ON";
+    await pass(ASIDE_MS + ASIDE_SPREAD_MS);
+    expect(server.openLines).toBe(1);
+    expect(lines(server).map((one) => one.lastEventId)).not.toContain("of the old account");
+  });
+
+  it("the token and the refs go nowhere but the two routes: nothing is stored, nothing is logged, and the token is in no address", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
-    const tab = openTab(server);
+    const stored: string[] = [];
+    const store = (name: string) => new Proxy({}, {
+      get: (_store, key) => { stored.push(`${name}.${String(key)}`); return () => undefined; },
+      set: (_store, key) => { stored.push(`${name}.${String(key)} =`); return true; }
+    });
+    for (const name of ["localStorage", "sessionStorage", "indexedDB", "caches"]) vi.stubGlobal(name, store(name));
+    vi.stubGlobal("document", { get cookie() { return ""; }, set cookie(value: string) { stored.push(`cookie ${value}`); } });
+    const asked: string[] = [];
+    const real = liveLineFetch(server);
+    const tab = openTab(server, { fetchOne: ((input: RequestInfo | URL, init?: RequestInit) => { asked.push(String(input)); return real(input, init); }) as typeof fetch });
     tab.listen(tab.read());
     await pass(SETTLE_MS);
     server.change("PAGE", REF);
     server.closeAll();
     server.mode = "DOWN";
     await pass(5 * 60_000);
+    server.mode = "OVER";
+    await pass(5 * 60_000);
+    expect(looks(server).some((one) => one.status === 200)).toBe(true);
+    expect([...new Set(asked)].sort()).toEqual([`/api/v1/public/debates/${REF}/live`, `/api/v1/public/debates/${REF}/live?once=1`]);
+    expect(stored).toEqual([]);
+    vi.unstubAllGlobals();
     for (const spy of spies) {
       expect(spy).not.toHaveBeenCalled();
       spy.mockRestore();
