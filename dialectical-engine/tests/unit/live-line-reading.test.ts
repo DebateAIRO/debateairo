@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ContractHttpError } from "@debateai/contract";
-import { createDrawGate, createReadFirst, READ_AGAIN_LONGEST_MS, READ_AGAIN_MS, type LiveReading } from "../../apps/ui/lib/v4/liveReading.js";
+import { createLiveReader, READ_AGAIN_LONGEST_MS, READ_AGAIN_MS, type LiveRedraw } from "../../apps/ui/lib/v4/liveReading.js";
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const later = <T>(ms: number, value: T) => new Promise<T>((done) => setTimeout(() => done(value), ms));
+const SAME: LiveRedraw = { kind: "SAME" };
+const FAILED: LiveRedraw = { kind: "NOT_DRAWN" };
 let visibility: DocumentVisibilityState = "visible";
 beforeEach(() => {
   vi.useFakeTimers();
@@ -15,87 +17,39 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("a box is open: the change is held", () => {
-  it("draws at once with no box open; under a box it waits, says so once, and is drawn when the last box closes", () => {
-    const gate = createDrawGate();
-    const drawn: string[] = [];
-    const said: boolean[] = [];
-    gate.onChange(() => said.push(gate.isWaiting()));
-    gate.offer(() => drawn.push("one"));
-    expect(drawn).toEqual(["one"]);
-    const box = gate.hold();
-    const field = gate.hold();
-    gate.offer(() => drawn.push("two"));
-    gate.offer(() => drawn.push("three"));
-    expect(drawn).toEqual(["one"]);
-    box();
-    box();
-    expect(gate.isWaiting()).toBe(true);
-    field();
-    // Only the newest: the one before it is out of date.
-    expect(drawn).toEqual(["one", "three"]);
-    expect(said).toEqual([true, false]);
+function reader(readNews: () => Promise<LiveRedraw>) {
+  const waiting: ((() => void) | null)[] = [];
+  return { waiting, ...createLiveReader({ readNews, onHeld: (showNow) => waiting.push(showNow) }) };
+}
+
+describe("from the news to the page's own read-and-draw", () => {
+  it("a version held back is passed on, a failed read leaves it, and any other answer ends it", async () => {
+    const showNow = vi.fn();
+    for (const kind of ["DRAWN", "SAME", "GONE"] as const) {
+      const answers: LiveRedraw[] = [{ kind: "HELD", showNow }, FAILED, { kind }];
+      const page = reader(async () => answers.shift()!);
+      page.again();
+      await pass(0);
+      page.again();
+      await pass(0);
+      expect(page.waiting).toEqual([showNow]);
+      page.again();
+      await pass(0);
+      expect(page.waiting).toEqual([showNow, null]);
+      page.stop();
+    }
   });
 
-  it("\"show now\" draws under the open box, once", () => {
-    const gate = createDrawGate();
-    const draw = vi.fn();
-    const close = gate.hold();
-    gate.offer(draw);
-    gate.showNow();
-    gate.showNow();
-    close();
-    expect(draw).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("read in the browser first, then redraw", () => {
-  function reader(read: () => Promise<LiveReading>) {
-    const gate = createDrawGate();
-    const gone: boolean[] = [];
-    return { gate, gone, ...createReadFirst({ read, gate, onGone: (held) => gone.push(held) }) };
-  }
-
-  it("the same as on the screen draws nothing, and a version waiting behind a box that no longer holds is let go", async () => {
-    const draw = vi.fn();
-    const answers: LiveReading[] = [{ state: "CHANGED", draw }, { state: "SAME" }];
-    const page = reader(async () => answers.shift()!);
-    const close = page.gate.hold();
-    page.again();
-    await pass(0);
-    expect(page.gate.isWaiting()).toBe(true);
-    page.again();
-    await pass(0);
-    expect(page.gate.isWaiting()).toBe(false);
-    close();
-    expect(draw).not.toHaveBeenCalled();
-  });
-
-  it("a debate that is gone is never held back, and its page is told whether words may be lost", async () => {
-    const draw = vi.fn();
-    const answers: LiveReading[] = [{ state: "CHANGED", draw }, { state: "GONE" }];
-    const page = reader(async () => answers.shift()!);
-    const close = page.gate.hold();
-    page.again();
-    await pass(0);
-    page.again();
-    await pass(0);
-    expect(page.gone).toEqual([true]);
-    close();
-    expect(draw).not.toHaveBeenCalled();
-  });
-
-  it("one read at a time; changes heard during it are one more read after it", async () => {
+  it("one read of the news at a time; news heard during it is one more read after it", async () => {
     let running = 0;
     let most = 0;
     let reads = 0;
     const page = reader(async () => {
       reads += 1;
-      running += 1;
-      most = Math.max(most, running);
-      await new Promise((done) => setTimeout(done, 1_000));
+      most = Math.max(most, running += 1);
+      await later(1_000, null);
       running -= 1;
-      return { state: "SAME" };
+      return SAME;
     });
     page.again();
     page.again();
@@ -105,46 +59,90 @@ describe("read in the browser first, then redraw", () => {
     expect(most).toBe(1);
   });
 
-  it("a failed read is tried again, slower each time, and as late as the server asks; the change is drawn in the end", async () => {
-    const draw = vi.fn();
+  it("a refused press reads at once and has its answer; beside a read of the news it brings one more, so the page ends with the newest", async () => {
+    let reads = 0;
+    const page = reader(() => { reads += 1; return later(1_000, SAME); });
+    const showNow = vi.fn();
+    const alone = page.noted(async () => ({ kind: "HELD" as const, showNow }));
+    await expect(alone).resolves.toEqual({ kind: "HELD", showNow });
+    expect(page.waiting).toEqual([showNow]);
+    await pass(10_000);
+    expect(reads).toBe(0);
+    page.again();
+    void page.noted(() => later(10, { kind: "DRAWN" as const }));
+    await pass(10_000);
+    expect(reads).toBe(2);
+    // And news heard during the refusal's own read.
+    void page.noted(() => later(10, { kind: "DRAWN" as const }));
+    page.again();
+    expect(reads).toBe(2);
+    await pass(10_000);
+    expect(reads).toBe(3);
+  });
+
+  it("a refused press whose read fails is not tried again: some pages never know whether they drew", async () => {
+    let reads = 0;
+    const page = reader(async () => { reads += 1; return SAME; });
+    await page.noted(async () => FAILED);
+    await expect(page.noted(async () => { throw new Error("fault"); })).rejects.toThrow("fault");
+    await pass(10 * READ_AGAIN_LONGEST_MS);
+    expect(reads).toBe(0);
+    page.again();
+    await pass(0);
+    expect(reads).toBe(1);
+  });
+
+  it("failed news is tried again, slower each time up to a minute, and quickly again after one that worked", async () => {
     const at: number[] = [];
     const from = Date.now();
     const page = reader(async () => {
       at.push((Date.now() - from) / 1_000);
-      if (at.length === 1) throw new ContractHttpError("NETWORK_FAILURE", 0, "offline");
-      if (at.length === 2) throw new ContractHttpError("RATE_LIMITED", 429, "too many", null, null, null, 120_000);
-      if (at.length < 7) throw new Error("fault");
-      return { state: "CHANGED", draw };
+      if (at.length === 1) throw new Error("fault");
+      return at.length < 7 ? FAILED : SAME;
     });
     page.again();
-    await pass(READ_AGAIN_MS * 1.25);
-    expect(at).toHaveLength(2);
-    await pass(116_000);
-    expect(at).toHaveLength(2);
     await pass(10 * READ_AGAIN_LONGEST_MS);
-    expect(draw).toHaveBeenCalledTimes(1);
+    expect(at).toHaveLength(7);
     const waits = at.slice(1).map((one, place) => one - at[place]!);
-    expect(Math.max(...waits.slice(2))).toBeLessThanOrEqual((READ_AGAIN_LONGEST_MS * 1.25) / 1_000);
+    [10, 20, 40, 60, 60, 60].forEach((least, place) => {
+      expect(waits[place]).toBeGreaterThanOrEqual(least);
+      expect(waits[place]).toBeLessThanOrEqual(least * 1.25);
+    });
+    at.splice(1);
+    page.again();
+    await pass(READ_AGAIN_MS * 1.25);
+    expect(at).toHaveLength(3);
+  });
+
+  it("a press that drew the page meanwhile ends the tries", async () => {
+    let reads = 0;
+    const page = reader(async () => { reads += 1; return FAILED; });
+    page.again();
+    await pass(0);
+    await page.noted(async () => ({ kind: "DRAWN" as const }));
+    await pass(10 * READ_AGAIN_LONGEST_MS);
+    expect(reads).toBe(1);
   });
 
   it("out of sight nothing is tried again until the tab is looked at; an ended session is not asked with twice; a left page stops", async () => {
     let reads = 0;
-    let failure: Error = new Error("fault");
-    const page = reader(async () => { reads += 1; throw failure; });
+    let answer: LiveRedraw = FAILED;
+    const page = reader(async () => { reads += 1; return answer; });
     page.again();
     await pass(0);
     visibility = "hidden";
     await pass(10 * READ_AGAIN_LONGEST_MS);
     expect(reads).toBe(1);
     visibility = "visible";
-    failure = new ContractHttpError("SESSION_REQUIRED", 401, "signed out");
+    answer = { kind: "NOT_DRAWN", again: false };
     document.dispatchEvent(new Event("visibilitychange"));
     await pass(10 * READ_AGAIN_LONGEST_MS);
     expect(reads).toBe(2);
-    failure = new Error("fault");
+    answer = FAILED;
     page.again();
     await pass(0);
     page.stop();
+    page.again();
     await pass(10 * READ_AGAIN_LONGEST_MS);
     expect(reads).toBe(3);
     expect(vi.getTimerCount()).toBe(0);

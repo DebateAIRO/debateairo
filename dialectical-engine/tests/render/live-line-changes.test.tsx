@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, StrictMode, useState } from "react";
+import { act, StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { LINGER_MS, SETTLE_MS } from "../../apps/ui/lib/v4/liveLine.js";
-import { useDrawGate, useHoldWhile, useReadFirst } from "../../apps/ui/lib/v4/liveReading.js";
+import { useLiveReading, type LiveRedraw } from "../../apps/ui/lib/v4/liveReading.js";
 import { useLiveChanges, useLiveLineOpen, type LiveChange, type LiveWatch } from "../../apps/ui/lib/v4/useLiveChanges.js";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
 
@@ -12,7 +12,8 @@ import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-lin
 
 /*
  * The hooks a page uses, on the real line of the tab, with the browser's own events. A small page stands in for the ones that will use
- * them: it shows a number the server holds, and has a box one can type in.
+ * them: it shows a number the server holds, and has a box one can type in. Its function that reads and draws has the form of the site's own
+ * (a held version draws itself when the box closes, and tells nobody).
  */
 const REF = "pub-1";
 let server: LiveLineStandIn;
@@ -26,23 +27,27 @@ let draws = 0;
 function Page() {
   const [read, setRead] = useState(() => ({ token: server.publicToken(REF), shows: serverHolds }));
   const [box, setBox] = useState(false);
-  const [left, setLeft] = useState<boolean | null>(null);
-  const { gate, waiting } = useDrawGate();
-  useHoldWhile(gate, box);
-  const again = useReadFirst(gate, async () => {
+  const [left, setLeft] = useState(false);
+  const held = useRef<(() => void) | null>(null);
+  useEffect(() => { if (!box) held.current?.(); }, [box]);
+  const { again, showNow } = useLiveReading(async (): Promise<LiveRedraw> => {
     const found = { token: server.publicToken(REF), shows: serverHolds };
-    if (gone) return { state: "GONE" };
-    if (found.shows === read.shows) return { state: "SAME" };
-    return { state: "CHANGED", draw: () => { draws += 1; setRead(found); } };
-  }, setLeft);
+    held.current = null;
+    if (gone) { setLeft(true); return { kind: "GONE" }; }
+    if (found.shows === read.shows) return { kind: "SAME" };
+    const draw = (): void => { held.current = null; draws += 1; setRead(found); };
+    if (!box) { draw(); return { kind: "DRAWN" }; }
+    held.current = draw;
+    return { kind: "HELD", showNow: draw };
+  }, read);
   useLiveChanges({ publicRef: REF, token: read.token }, again);
   return (
     <main>
       <output>{read.shows}</output>
-      {waiting ? <button id="show" onClick={gate.showNow}>held</button> : null}
+      {showNow === null ? null : <button id="show" onClick={showNow}>held</button>}
       <button id="box" onClick={() => setBox(!box)}>box</button>
       {box ? <textarea defaultValue="" /> : null}
-      {left === null ? null : <p>gone, box open: {String(left)}</p>}
+      {left ? <p>gone</p> : null}
     </main>
   );
 }
@@ -116,16 +121,22 @@ describe("useLiveChanges", () => {
     await press("show");
     expect(host.querySelector("output")!.textContent).toBe("1");
     expect(host.querySelector("textarea")!.value).toBe("my own words");
+    expect(host.querySelector("#show")).toBeNull();
+    expect(draws).toBe(1);
   });
 
-  it("a debate that is gone: the page hears it, and that a box is open, and the words are still there", async () => {
+  it("a debate that is gone: nothing is waiting any more, and the words are still there", async () => {
     await render(<Page />);
     await pass(SETTLE_MS);
     await press("box");
     host.querySelector("textarea")!.value = "my own words";
-    gone = true;
     await change();
-    expect(host.querySelector("p")!.textContent).toBe("gone, box open: true");
+    expect(host.querySelector("#show")).not.toBeNull();
+    gone = true;
+    await pass(10_000);
+    await change();
+    expect(host.querySelector("p")!.textContent).toBe("gone");
+    expect(host.querySelector("#show")).toBeNull();
     expect(host.querySelector("textarea")!.value).toBe("my own words");
   });
 

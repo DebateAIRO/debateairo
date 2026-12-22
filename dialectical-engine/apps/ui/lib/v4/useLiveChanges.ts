@@ -12,10 +12,10 @@ const readOpen = (): boolean => liveLine().isOpen();
 
 /**
  * "Tell me when this debate, or my list, changed." `onChange` is called in the browser only, never during a render, and at most every 10 s;
- * nothing is redrawn by it: what to read and when to draw is the caller's (`liveReading.ts` has both halves). `watch` null: not listening.
+ * nothing is redrawn by it: what to read and when to draw is the caller's (`useLiveReading` in `liveReading.ts` is what goes between). `watch` null: not listening.
  * A part that wants a debate and the list calls it twice; the tab still holds one line.
  *
- * A change is told once. A caller whose read then fails tries it again itself, as `useReadFirst` does.
+ * A change is told once. A caller whose read then fails tries it again itself, as `useLiveReading` does.
  */
 export function useLiveChanges(watch: LiveWatch | null, onChange: (change: LiveChange) => void): void {
   const newest = useRef({ watch, onChange });
