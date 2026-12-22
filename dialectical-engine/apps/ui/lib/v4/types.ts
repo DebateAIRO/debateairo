@@ -411,6 +411,14 @@ export type V4StartHandOver = Readonly<{
 }>;
 
 /**
+ * The reading step ran for this ask (its hand-over carries the reading's check or the chosen paths, whether or not a list came of it), so
+ * that reading was counted: what the page says of this ask never says that nothing was used from the quota.
+ */
+export function readingRanFor(handOver: V4StartHandOver | undefined): boolean {
+  return handOver?.startCheck !== undefined || handOver?.startPaths !== undefined;
+}
+
+/**
  * What the page saw earlier, per item id: the item's word (a trust word, a fate or a dig state). In memory for this visit;
  * N7: the account keeps the last one per debate (lib/v4/accountMemory.ts), never the browser.
  */

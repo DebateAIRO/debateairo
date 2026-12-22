@@ -101,7 +101,7 @@ const ro: ReplayCopy = {
   demoLabel: "Exemplu",
   loginLabel: "Intrați în cont",
   title: "Luați o decizie pe care o puteți argumenta.",
-  intro: "Puneți o întrebare. Mai multe modele IA își analizează reciproc argumentele. Vedeți ce recomandă, unde nu sunt de acord și ce ar schimba concluzia.",
+  intro: "Puneți o întrebare. Mai multe modele de IA își analizează reciproc argumentele. Vedeți ce recomandă, unde nu sunt de acord și ce ar schimba concluzia.",
   signup: "Creați un cont gratuit",
   terms: "Circa 5 dezbateri publice pe lună. Fără card.",
   skip: "Vedeți răspunsul",

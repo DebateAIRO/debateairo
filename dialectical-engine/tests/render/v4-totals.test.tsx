@@ -111,7 +111,7 @@ describe("the totals line", () => {
     // The same words in the report's PDF, which says the line from the same helper.
     expect(totalsLine(digsOnly, CATALOG, "en")).toBe(totalsParts(digsOnly, CATALOG, "en").join(" · "));
     expect(totalsParts(digsOnly, RO, "ro")).toEqual([
-      "4 modele IA, fiecare de la altă companie", "60 de apeluri către modelele IA", "prima dezbatere fără verificare pe web",
+      "4 modele de IA, fiecare de la altă companie", "60 de apeluri către modelele de IA", "prima dezbatere fără verificare pe web",
       "5 căutări pe web în aprofundări", "12 pagini citite", "inclusiv cele 2 aprofundări ale sale"
     ]);
   });
@@ -124,11 +124,11 @@ describe("the totals line", () => {
 
   it("is real Romanian, with its three plural forms", () => {
     expect(totalsParts(TOTALS, RO, "ro")).toEqual([
-      "5 modele IA, fiecare de la altă companie", "198 de apeluri către modelele IA", "16 căutări pe web", "47 de pagini citite",
+      "5 modele de IA, fiecare de la altă companie", "198 de apeluri către modelele de IA", "16 căutări pe web", "47 de pagini citite",
       "inclusiv cele 3 aprofundări ale sale"
     ]);
     expect(totalsParts({ ais: 1, calls: 1, searches: 0, pages: 0, digs: 1 }, RO, "ro"))
-      .toEqual(["1 model IA", "1 apel către un model IA", "fără verificare pe web", "inclusiv aprofundarea sa"]);
+      .toEqual(["1 model de IA", "1 apel către un model de IA", "fără verificare pe web", "inclusiv aprofundarea sa"]);
   });
 });
 
