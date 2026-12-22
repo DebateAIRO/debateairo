@@ -163,8 +163,9 @@ describe("the owner's debate page", () => {
       const head = page().querySelector("[data-debate-head]")!;
       const card = page().querySelector(".m4AnswerCard")!;
       const plainHead = sameIds(head.outerHTML);
-      // The card without its trust words (the bar's line and the key), which the fact caps: compared whole below.
-      const plainRest = without(card, ".m4AnswerSure, .mp-ansR > .key");
+      // The card without its trust words (the bar's line and the key), which the fact caps: compared whole below. (The bar and the key
+      // stand in the trust column's own box, `.mp-ansSure`, since the answer's paragraphs became an index and a page, V 2026-12-18.)
+      const plainRest = without(card, ".m4AnswerSure, .mp-ansSure > .key");
       expect(page().querySelector("[data-one-company], [data-one-company-trust]")).toBeNull();
       await unmountMap();
 
@@ -189,13 +190,13 @@ describe("the owner's debate page", () => {
       expect(flat(factHead.querySelector("[data-one-company='DONE']"))).toBe(S6);
       expect(flat(factCard.querySelector("[data-one-company-trust]"))).toBe(S7);
       // Beside how sure the answer is: in the answer's trust column, after its words and shades.
-      expect(factCard.querySelector(".mp-ansR [data-one-company-trust]")).not.toBeNull();
+      expect(factCard.querySelector(".mp-ansR > .mp-ansSure > .key + [data-one-company-trust]")).not.toBeNull();
       expect(without(factHead, "[data-one-company]")).toBe(plainHead);
       // The card's trust words are capped: its bar and its line are the capped expectation, its key shows only the shades it shows, and
       // everything else in the card is the card without the fact.
       expect(sameIds(factCard.querySelector(".m4AnswerSure")!.outerHTML)).toBe(cappedSure);
-      expect(factCard.querySelector(".mp-ansR > .key")?.outerHTML ?? "").toBe(cappedKey);
-      expect(without(factCard, "[data-one-company-trust], .m4AnswerSure, .mp-ansR > .key")).toBe(plainRest);
+      expect(factCard.querySelector(".mp-ansSure > .key")?.outerHTML ?? "").toBe(cappedKey);
+      expect(without(factCard, "[data-one-company-trust], .m4AnswerSure, .mp-ansSure > .key")).toBe(plainRest);
     });
 
     it(`a debate still running says S5 from its first screen; one without the fact says nothing (${width} px)`, async () => {
