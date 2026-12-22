@@ -7,11 +7,13 @@
 //     bought again, no charge is made twice, no charge made before the stop changed;
 //  2. a dig of a finished debate: the same dig goes on, no second one started, and it rewrites the path it was dug from;
 //  3. the companies still away when Continue is pressed: it stops again, still continuable, and the next Continue finishes it;
-//  4. a debate paused at the month wall and continued, and one without paths: the same stop, and Continue finishes it.
+//  4. a debate paused at the month wall and continued, and one without paths: the same stop, and Continue finishes it;
+//  5. the companies back by the automatic retry: it finishes by itself, nobody pressing anything;
+//  6. a long outage: two Continues that meet it use up the person's Continues, and nothing is asked or charged by any of them.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and figure is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { WorkItemRepository } from "@debateai/battery";
+import { WORK_ITEM_RETRY, WorkItemRepository } from "@debateai/battery";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import {
   PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository,
@@ -25,7 +27,7 @@ import {
   DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, PANEL_REFS, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
 import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
-import { GONE, dispatchedUntilEnded, lostAfterSomeCalls, markOf, pressedContinue, savedWork } from "../support/stopped-debate-harness.js";
+import { GONE, dispatchedOnce, dispatchedUntilEnded, lapse, lostAfterSomeCalls, markOf, pressedContinue, savedWork } from "../support/stopped-debate-harness.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -98,15 +100,17 @@ async function stoppedWithOneLeft(debate: AdmittedRun, opts: PathsDebateOptions,
   return saved;
 }
 
-/** The next copy, every company back, runs the continued debate to its end and what it had saved is kept and paid once. */
-async function finishedAfterContinue(debate: AdmittedRun, opts: PathsDebateOptions, paths: number | null, terminal = "SERVED"): Promise<void> {
+/** The next copy, every company back, runs the stopped debate to its end (`finish`) and what it had saved is kept and paid once. */
+async function finishedKeepingWork(debate: AdmittedRun, opts: PathsDebateOptions, paths: number | null, terminal = "SERVED",
+  finish = async (): Promise<string> => {
+    const { gates, composed } = await composedPathsRunner(harness, debate, opts);
+    return (await harness.completedRun(composed, debate, gates)).kind;
+  }): Promise<void> {
   const callsBefore = await callsOf(debate.runId);
   const chargesBefore = await chargesOf(debate.runId);
   const answeredBefore = new Set(callsBefore.filter((call) => call.ok).map((call) => call.site));
   expect(answeredBefore.size).toBeGreaterThan(0);
-  const { gates, composed } = await composedPathsRunner(harness, debate, opts);
-  const result = await harness.completedRun(composed, debate, gates);
-  expect(result.kind).toBe("COMPLETED");
+  expect(await finish()).toBe("COMPLETED");
 
   // It ended as the path debate it is: every path has its answer and its root, one main answer is served, nothing is left to continue.
   expect(await rows("SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1", debate.workItemId)).toEqual([{ state: "DONE", terminal_reason: null }]);
@@ -160,7 +164,7 @@ describe("a debate stopped because one company was left: Continue finishes it on
       if (after === "REPORT_ANSWER") expect(stored).toHaveLength(3);
       expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
       expect(await reopens(debate)).toEqual([1]);
-      await finishedAfterContinue(debate, opts, 3);
+      await finishedKeepingWork(debate, opts, 3);
     }, 900_000);
   }
 
@@ -176,7 +180,50 @@ describe("a debate stopped because one company was left: Continue finishes it on
     expect(await savedWork(world, debate.runId)).toEqual(saved);
     expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
     expect(await reopens(debate)).toEqual([1, 2]);
-    await finishedAfterContinue(debate, opts, 3);
+    await finishedKeepingWork(debate, opts, 3);
+  }, 900_000);
+
+  it("the companies back by the automatic retry, a few minutes later: it finishes by itself, no Continue pressed", async () => {
+    const opts: PathsDebateOptions = { label: "retry-finishes", owner: owner!, question: "preview-retry-finishes", money: hostedMoney() };
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, 20);
+    const saved = await savedWork(world, debate.runId);
+    expect(await dispatchedOnce(world, debate, { ...opts, probeScripts: ONLY_DEEPSEEK })).toEqual({ answer: "RETRY_PARKED", asked: 0 });
+    expect(await savedWork(world, debate.runId)).toEqual(saved);
+    // Parked: still held for the retry's few minutes, so no copy takes it early, and it reads as running, never as failed.
+    const [held] = await rows("SELECT state, extract(epoch FROM claim_deadline - clock_timestamp())::float8 AS seconds FROM core.work_item WHERE work_item_id=$1",
+      debate.workItemId);
+    expect(held!.state).toBe("CLAIMED");
+    expect(held!.seconds).toBeGreaterThan(WORK_ITEM_RETRY.delaySeconds - 60);
+    expect(held!.seconds).toBeLessThanOrEqual(WORK_ITEM_RETRY.delaySeconds);
+    const items = new WorkItemRepository(database.pool);
+    expect(await items.claimableWorkItemOfRun(debate.runId)).toBeNull();
+    expect(await markOf(world, personOf(debate))).toBeNull();
+    await lapse(world, debate.workItemId);
+    expect(await items.claimableWorkItemOfRun(debate.runId)).toBe(debate.workItemId);
+    await finishedKeepingWork(debate, opts, 3, "SERVED", async () => (await dispatchedOnce(world, debate, opts)).answer);
+    expect(await reopens(debate)).toEqual([]);
+    expect(await rows("SELECT code, outcome FROM core.run_failure WHERE run_id=$1 ORDER BY failure_no", debate.runId))
+      .toEqual([{ code: CODE, outcome: "PARKED" }]);
+  }, 900_000);
+
+  it("a long outage: two Continues that find one company left use up the person's Continues; a third is refused, nothing asked, nothing charged", async () => {
+    const opts: PathsDebateOptions = { label: "long-outage", owner: owner!, question: "preview-long-outage", money: hostedMoney() };
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    const saved = await stoppedWithOneLeft(debate, opts, 20, ONLY_DEEPSEEK);
+    const charges = await chargesOf(debate.runId);
+    for (const mark of ["CONTINUABLE", "KEEPS_FAILING"]) {
+      expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
+      const again = await dispatchedUntilEnded(world, debate, { ...opts, probeScripts: ONLY_DEEPSEEK });
+      expect(again.answers).toEqual([`FAILED ${CODE}`]);
+      expect(again).toMatchObject({ asked: 0, mark, served: [], waivers: [] });
+    }
+    expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "NOT_CONTINUABLE" });
+    expect(await reopens(debate)).toEqual([1, 2]);
+    expect(await rows("SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1", debate.workItemId))
+      .toEqual([{ state: "FAILED", terminal_reason: `RUNNER_EXECUTION_FAILED:${CODE}` }]);
+    expect(await savedWork(world, debate.runId)).toEqual(saved);
+    expect(await chargesOf(debate.runId)).toEqual(charges);
   }, 900_000);
 
   it("a debate without paths (the start step switched off): the same stop, and Continue finishes it", async () => {
@@ -189,7 +236,7 @@ describe("a debate stopped because one company was left: Continue finishes it on
     const uninterrupted = await composedPathsRunner(harness, control, { ...opts, label: "no-paths-control", money: hostedMoney() });
     await harness.completedRun(uninterrupted.composed, control, uninterrupted.gates);
     const [served] = await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", control.runId);
-    await finishedAfterContinue(debate, opts, null, served!.terminal as string);
+    await finishedKeepingWork(debate, opts, null, served!.terminal as string);
   }, 900_000);
 
   it("a debate paused at the month wall and continued with one company left: the same stop, and Continue finishes it", async () => {
@@ -207,7 +254,7 @@ describe("a debate stopped because one company was left: Continue finishes it on
     expect(ended).toMatchObject({ asked: 0, mark: "CONTINUABLE", served: [], waivers: [] });
     expect(await savedWork(world, debate.runId)).toEqual(saved);
     expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
-    await finishedAfterContinue(debate, opts, 3);
+    await finishedKeepingWork(debate, opts, 3);
   }, 900_000);
 });
 
@@ -245,7 +292,7 @@ describe("a dig stopped because one company was left: Continue finishes the same
     const [runs, items] = [await runsOfOwner(), await rows("SELECT work_item_id FROM core.work_item WHERE run_id=$1", debate.runId)];
 
     expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
-    await finishedAfterContinue(debate, opts, 2);
+    await finishedKeepingWork(debate, opts, 2);
     expect(await rewriteOf()).toMatchObject({ position_ref: "b2", state: "READY" });
     // The same dig, never a second one.
     expect(await runsOfOwner()).toBe(runs);

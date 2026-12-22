@@ -25,7 +25,8 @@ export type StoppedDebateWorld = Readonly<{
   personal: () => Pool;
 }>;
 
-const lapse = (world: StoppedDebateWorld, workItemId: string) =>
+/** The work item's claim lapsed now: a lost copy's, or a parked debate's as the retry's few minutes would. */
+export const lapse = (world: StoppedDebateWorld, workItemId: string) =>
   world.pool().query("UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1", [workItemId]);
 
 /**
@@ -61,25 +62,32 @@ export const markOf = (world: StoppedDebateWorld, input: Readonly<{ ownerRef: st
 export const pressedContinue = (world: StoppedDebateWorld, input: Readonly<{ ownerRef: string; runId: string }>) =>
   continueFailedRun({ ...input, now: new Date() }, { store: failedRunContinueStoreOf(new PostgresDigModelRepository(world.personal())) });
 
+/** The debate dispatched once through the runner's own task, as Hatchet runs it: what it answered, and the AI calls the gates saw. */
+export async function dispatchedOnce(world: StoppedDebateWorld, debate: AdmittedRun, options: PathsDebateOptions) {
+  const work = new WorkItemRepository(world.pool(), { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
+  const { composed, gates } = await composedPathsRunner(world.harness, debate, options);
+  let fn: ((dispatch: unknown) => Promise<unknown>) | null = null;
+  declareHatchetWalkingSkeletonTask({
+    client: { task: (definition: { fn: (dispatch: unknown) => Promise<unknown> }) => { fn = definition.fn; return definition as never; } } as never,
+    runner: composed.runner, failures: work, workflowName: "runner:stopped-debate", engineRetries: 0
+  });
+  const answer = await fn!({ runId: debate.runId, workItemId: debate.workItemId })
+    .then((ok) => (ok as { kind: string }).kind, (error: { code?: string }) => `FAILED ${String(error.code)}`);
+  return { answer, asked: gates.requests.filter((request) => request.kind !== "PROBE").length };
+}
+
 /**
  * The debate dispatched through the runner's own task until its work item is no longer held, the claim of a parked one lapsed in between as
  * the retry's few minutes would: what each dispatch answered, and what the debate reads like at its end. `asked`: the AI calls the gates saw.
  */
 export async function dispatchedUntilEnded(world: StoppedDebateWorld, debate: AdmittedRun, options: PathsDebateOptions) {
   const pool = world.pool();
-  const work = new WorkItemRepository(pool, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
   const answers: unknown[] = [];
   let asked = 0;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const { composed, gates } = await composedPathsRunner(world.harness, debate, options);
-    let fn: ((dispatch: unknown) => Promise<unknown>) | null = null;
-    declareHatchetWalkingSkeletonTask({
-      client: { task: (definition: { fn: (dispatch: unknown) => Promise<unknown> }) => { fn = definition.fn; return definition as never; } } as never,
-      runner: composed.runner, failures: work, workflowName: "runner:stopped-debate", engineRetries: 0
-    });
-    answers.push(await fn!({ runId: debate.runId, workItemId: debate.workItemId })
-      .then((ok) => (ok as { kind: string }).kind, (error: { code?: string }) => `FAILED ${String(error.code)}`));
-    asked += gates.requests.filter((request) => request.kind !== "PROBE").length;
+    const dispatched = await dispatchedOnce(world, debate, options);
+    answers.push(dispatched.answer);
+    asked += dispatched.asked;
     const state = (await pool.query<{ state: string }>("SELECT state FROM core.work_item WHERE work_item_id=$1", [debate.workItemId])).rows[0]!.state;
     if (state !== "CLAIMED") break;
     await lapse(world, debate.workItemId);
