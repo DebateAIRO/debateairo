@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { purposeLinesAskForResult } from "@debateai/contract";
 import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debateai/judgement";
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
-import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS } from "@debateai/story";
+import { END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS, RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { DIG_RUN_ASK_CONTRACT_MEMBER, digRunOfAskContract, resultDebateOf, resultDebateOfRun, resultLegMark } from "../../apps/runner/src/result-debate.js";
 import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
@@ -181,15 +181,15 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
 });
 
 describe("the seal: the result contracts are one block near the end of the engine seal, in the plan's order", () => {
-  it("start list, the 20 legs, the web three, the outcome pair, contiguous, just before part 3a's fourteen (the last block)", () => {
+  it("start list, the 20 legs, the web three, the outcome pair, contiguous, just before part 3a's fourteen and the end game's twelve (the last two blocks)", () => {
     const block = [...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS,
       ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS];
     expect(block).toHaveLength(26);
-    // Intent first, part 3a's block (the result's fourteen) is sealed after this one, last.
-    const tail = RESULT_SEALED_CONTRACTS.length;
-    expect(tail).toBe(14);
+    // Intent first, part 3a's block (the result's fourteen) is sealed after this one, then the end game's twelve (stage 1), last.
+    const tail = RESULT_SEALED_CONTRACTS.length + END_GAME_SEALED_CONTRACTS.length;
+    expect(tail).toBe(14 + 12);
     expect(engineSealedContracts().slice(-block.length - tail, -tail)).toEqual(block);
-    expect(engineSealedContracts().slice(-tail)).toEqual(RESULT_SEALED_CONTRACTS);
+    expect(engineSealedContracts().slice(-tail)).toEqual([...RESULT_SEALED_CONTRACTS, ...END_GAME_SEALED_CONTRACTS]);
     expect(ENGINE_SEALED_CONTRACT_IDS.slice(-block.length - tail, -tail)).toEqual(block.map((contract) => contract.contractId));
     expect(ENGINE_SEALED_CONTRACT_IDS.at(-block.length - tail)).toBe("start.list.result.v1");
     expect(ENGINE_SEALED_CONTRACT_IDS.at(-tail - 1)).toBe("path.outcome-check.result.v1");

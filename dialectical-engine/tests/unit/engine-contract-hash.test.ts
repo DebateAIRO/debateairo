@@ -146,7 +146,12 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "report.answer-check.result.v1",
   "answer-update.result.v1", "answer-update.follow-ups.result.v1", "answer-update.later.result.v1", "answer-update.later.follow-ups.result.v1",
   "answer-update-check.result.v1",
-  "story.paths.result.v1"];
+  "story.paths.result.v1",
+  // The end game, stage 1: the answer's writer (also after a dig), its check, its attack, its repair (also after a dig); then the first
+  // debate's story, the report's four answers and its check, told the end game is there.
+  "end-game.write.v1", "end-game.write.after-dig.v1", "end-game.check.v1", "end-game.attack.v1", "end-game.repair.v1", "end-game.repair.after-dig.v1",
+  "story.paths.end-game.v1", "report.answer.end-game.v1", "report.answer.follow-ups.end-game.v1", "report.answer.later.end-game.v1",
+  "report.answer.later.follow-ups.end-game.v1", "report.answer-check.end-game.v1"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -206,8 +211,9 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // its check's and the story's variants told of the result (b63c545ef320d0688187cab265c96d9022f4332aeca327f96f512cfe847c76f8, parts 2 and
 // 3a without part 1, history). Parts 1, 2 and 3a joined: all of the above (86fa7ae359b7d25a1628bb12126089d61b78679b1d93a624f8e4b19b33566104, history). Integration step 1, fix B:
 // result.repair.v1's reply form names only what its instruction names ("Still argued"; the "Not argued in this debate" clause taken out),
-// its id kept, since it is new on this branch and shipped nowhere.
-const ENGINE_CONTRACT_HASH_SEALED = "8b000afd05a694ce1db40842ed3060b149c63c623de26af326032a175a086311";
+// its id kept, since it is new on this branch and shipped nowhere (8b000afd05a694ce1db40842ed3060b149c63c623de26af326032a175a086311, history).
+// Then + the end game's twelve, last (design 2026-12-22, stage 1): nothing before them moved (tests/unit/end-game-prompts.test.ts).
+const ENGINE_CONTRACT_HASH_SEALED = "26fb5eaf3bd6ebb0c9d7511d029c9fd3bf8a58fc6c1ae755b2ee216139c1a02c";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };

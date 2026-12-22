@@ -11,13 +11,14 @@ import { mapContractNameOf, mapEngineContractNameOf, startCombineReplySchema, st
 // V4 start step (Task 23): the step before Start's call sites, and the map's engine-2 angle planner its own planner asks.
 import { START_CALL_SITES, mapEnginePromptContracts, startListCallSiteKey } from "@debateai/map";
 import { engineMapScriptedContent } from "../support/engine-map-script.js";
-import { lockedReplyLanguageExpectation, questionLanguageFromRun, replyLanguageExpectation } from "@debateai/kernel";
+import { lockedReplyLanguageExpectation, processTalkIssues, questionLanguageFromRun, replyLanguageExpectation } from "@debateai/kernel";
 import type { StartMenu } from "@debateai/contract";
 import { buildFramedPrompt, type FramedMaterialField, type PromptContract } from "@debateai/providers";
 import {
   ReportAnswerCheckReplySchema, ReportStoryCheckReplySchema, answerUpdateCallSiteKey, classifyAnswerUpdateContent, classifyPathRewriteCheckerContent, classifyPathRewriteContent,
   classifyReportAnswerContent, classifyReportGraphicContent, classifyReportStoryContent, classifyStoryChartsContent, investigationReportCallSiteKey, pathRewriteCallSiteKey,
-  endGameAttackKey, pathRewriteSuggestCallSiteKey, publicReportCallSiteKey, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema, resultReplyIssues
+  END_GAME_PROSE, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairAfterDigReplySchema, EndGameRepairReplySchema,
+  EndGameWriteAfterDigReplySchema, EndGameWriteReplySchema, endGameAttackKey, pathRewriteSuggestCallSiteKey, publicReportCallSiteKey, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema, resultReplyIssues
 } from "@debateai/story";
 // V4 start step (Task 52): the path steps after Start, read by their own readers.
 import { PATH_GAP_LIMITS, pathGapCallSiteKey, pathGapSpec } from "@debateai/map";
@@ -171,6 +172,12 @@ const builtFields = (fields: readonly FramedMaterialField[]): readonly FramedMat
 /** A problem list: empty means the code's own reader takes the default reply. */
 const issuesOf = (read: Readonly<{ parseStatus: string; parseError?: string | null }>): readonly string[] => read.parseStatus === "PARSED" ? [] : [read.parseError ?? read.parseStatus];
 const zodIssues = (read: Readonly<{ success: boolean }>): readonly string[] => read.success ? [] : ["SCHEMA"];
+/** The end game's replies: each read by its own schema, then by the process-talk check over every text a person may read. */
+const endGameIssues = (schema: Readonly<{ safeParse: (value: unknown) => Readonly<{ success: boolean }> }>) => (content: string): readonly string[] => {
+  const reply: unknown = JSON.parse(content);
+  return schema.safeParse(reply).success ? processTalkIssues(reply, END_GAME_PROSE).map((issue) => issue.message) : ["SCHEMA"];
+};
+const END_GAME_NOTEBOOK = field("notebook", [{ ref: "N1" }, { ref: "N2" }]);
 type Row = Readonly<{ kind: LaterGateKind; id: string; material: readonly FramedMaterialField[]; accept: (content: string, language: StubLanguage) => readonly string[] }>;
 const ROWS: readonly Row[] = [
   { kind: "STORY_CHARTS", id: "story.charts.v2", material: [], accept: (content) => issuesOf(classifyStoryChartsContent(content)) },
@@ -201,6 +208,13 @@ const ROWS: readonly Row[] = [
   } },
   { kind: "REPORT_ANSWER", id: "answer-update.result.v1", material: [],
     accept: (content) => issuesOf(classifyAnswerUpdateContent(content, { ...REPORT_INDEX, update: { addsPath: false, dugText: null } })) },
+  // The end game, stage 1: its writer and its repair, each also after a dig, its check and an attack on it.
+  { kind: "END_GAME_WRITE", id: "end-game.write.v1", material: [END_GAME_NOTEBOOK], accept: endGameIssues(EndGameWriteReplySchema) },
+  { kind: "END_GAME_WRITE", id: "end-game.write.after-dig.v1", material: [END_GAME_NOTEBOOK], accept: endGameIssues(EndGameWriteAfterDigReplySchema) },
+  { kind: "END_GAME_CHECK", id: "end-game.check.v1", material: [], accept: endGameIssues(EndGameCheckReplySchema) },
+  { kind: "END_GAME_ATTACK", id: "end-game.attack.v1", material: [], accept: endGameIssues(EndGameAttackReplySchema) },
+  { kind: "END_GAME_REPAIR", id: "end-game.repair.v1", material: [END_GAME_NOTEBOOK], accept: endGameIssues(EndGameRepairReplySchema) },
+  { kind: "END_GAME_REPAIR", id: "end-game.repair.after-dig.v1", material: [END_GAME_NOTEBOOK], accept: endGameIssues(EndGameRepairAfterDigReplySchema) },
   { kind: "CONTRIBUTION_CHECK", id: "public.contribution-check.v1", material: [], accept: (content) => zodIssues(PublicContributionCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "DIG_CHECK", id: "public.dig-check.v1", material: [], accept: (content) => zodIssues(PublicDigCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "PUBLIC_REPORT_CHECK", id: "public.report-check.v1", material: [], accept: (content) => zodIssues(PublicReportCheckReplySchema.safeParse(JSON.parse(content))) },

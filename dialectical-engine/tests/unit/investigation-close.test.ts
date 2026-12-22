@@ -155,14 +155,14 @@ describe("W5-1 Write my report: the closing", () => {
     // Then the dig brief v2 (one more). Then the three writers whose form says the code's rules (three more). Then the one check on a dig
     // of a public debate, last (one more). Then the first debate's story v7, last (one more). Then the report's graphics, last (one more).
     // Then ask.clarify.v5 beside ask.clarify.v4 (the v1 and v2 slices one more). Then intent first, part 2's 26, last (a result debate's
-    // wordings: twenty-six more). Then the result's fourteen, last (intent first, part 3a: fourteen more).
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-130, -125)).toEqual(["report.answer.v1", "report.answer.later.v1", "report.answer-check.v1",
+    // wordings: twenty-six more). Then the result's fourteen (intent first, part 3a: fourteen more). Then the end game's twelve, last (stage 1: twelve more).
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-142, -137)).toEqual(["report.answer.v1", "report.answer.later.v1", "report.answer-check.v1",
       "report.story.v1", "report.story-check.v1"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-122, -119)).toEqual(["report.answer.v2", "report.answer.later.v2", "report.answer-check.v2"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-111, -108)).toEqual(["report.answer.v3", "report.answer.later.v3", "report.answer-check.v3"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-108, -106)).toEqual(["report.answer.v4", "report.answer.later.v4"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-106, -103)).toEqual(["report.answer.v5", "report.answer.later.v5", "report.answer-check.v4"]);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-50, -48)).toEqual(["report.story.v3", "report.story-check.v3"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-134, -131)).toEqual(["report.answer.v2", "report.answer.later.v2", "report.answer-check.v2"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-123, -120)).toEqual(["report.answer.v3", "report.answer.later.v3", "report.answer-check.v3"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-120, -118)).toEqual(["report.answer.v4", "report.answer.later.v4"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-118, -115)).toEqual(["report.answer.v5", "report.answer.later.v5", "report.answer-check.v4"]);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-62, -60)).toEqual(["report.story.v3", "report.story-check.v3"]);
   });
 
   it("F5: one fence and canary for the whole closing, so a step's second round opens with its first round's bytes", async () => {

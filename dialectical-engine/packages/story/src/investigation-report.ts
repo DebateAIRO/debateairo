@@ -560,9 +560,9 @@ export const REPORT_PLAIN_SEALED_CONTRACTS: readonly PromptContract[] = Object.f
  * dig settled and the narrower point it left open (`settled`, `still_open`). Its check is its own (answer-update-check.v1): the v5
  * check's words and one criterion on the three, with `this_dig` in its material, so the update makes the same number of calls as before.
  * Code checks the three texts too, each best-effort: one that breaks a rule is left out, never a reason to fail the version. The
- * report itself keeps the v6 writers and the v5 check. DRAFT WORDING, the owner's to approve.
+ * report itself keeps the v6 writers and the v5 check. The lines below: APPROVED 22 Dec 2026.
  */
-// DRAFT WORDING — for the owner's review.
+// APPROVED 22 Dec 2026.
 export const ANSWER_UPDATE_MOVED_LINES = "This answer is a new version, written because of one follow-up debate, which `this_dig` names. "
   + "Besides the answer, write \"What moved\": one plain sentence saying what changed in the answer because of that follow-up debate, "
   + "in terms of the question itself, or, when the answer did not change, that it did not and why. When `this_dig` is marked "

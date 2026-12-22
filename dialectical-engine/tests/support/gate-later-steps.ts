@@ -22,7 +22,9 @@ export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITE
   // The report PDF's graphics (design 2026-12-17).
   | "REPORT_GRAPHIC"
   // Intent first, part 3a: the result the person asked to be given, its build, a tester's reply and its repair.
-  | "RESULT_BUILD" | "RESULT_TEST" | "RESULT_REPAIR";
+  | "RESULT_BUILD" | "RESULT_TEST" | "RESULT_REPAIR"
+  // The end game, stage 1: its writer, its check, an attack on it and its repair.
+  | "END_GAME_WRITE" | "END_GAME_CHECK" | "END_GAME_ATTACK" | "END_GAME_REPAIR";
 
 /** Every version is a row of its own: a new version may ask for a new form, so it is new to the stand-in until someone looks. */
 export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Object.freeze({
@@ -105,7 +107,14 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "report.answer.later.follow-ups.result.v1": "REPORT_ANSWER", "report.answer-check.result.v1": "REPORT_ANSWER_CHECK",
   "answer-update.result.v1": "REPORT_ANSWER", "answer-update.follow-ups.result.v1": "REPORT_ANSWER", "answer-update.later.result.v1": "REPORT_ANSWER",
   "answer-update.later.follow-ups.result.v1": "REPORT_ANSWER", "answer-update-check.result.v1": "REPORT_ANSWER_CHECK",
-  "story.paths.result.v1": "STORY_PATHS"
+  "story.paths.result.v1": "STORY_PATHS",
+  // The end game, stage 1: the writing's four calls, each its own kind (after a dig the writer and the repair also say what moved, which
+  // the kind's default reads from the contract id); the story, the report's answers and its check keep today's forms.
+  "end-game.write.v1": "END_GAME_WRITE", "end-game.write.after-dig.v1": "END_GAME_WRITE", "end-game.check.v1": "END_GAME_CHECK",
+  "end-game.attack.v1": "END_GAME_ATTACK", "end-game.repair.v1": "END_GAME_REPAIR", "end-game.repair.after-dig.v1": "END_GAME_REPAIR",
+  "story.paths.end-game.v1": "STORY_PATHS",
+  "report.answer.end-game.v1": "REPORT_ANSWER", "report.answer.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer.later.end-game.v1": "REPORT_ANSWER",
+  "report.answer.later.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer-check.end-game.v1": "REPORT_ANSWER_CHECK"
 });
 
 const LATER_PROSE = Object.freeze({
@@ -298,5 +307,16 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
     case "RESULT_TEST": return JSON.stringify({ found: prose.change, why: prose.why, fix: prose.changed });
     case "RESULT_REPAIR": return JSON.stringify({ parts: [{ heading: null, lines: [prose.line] }], not_argued: [], still_argued: [], rests_on: [],
       testing_changed: prose.changed });
+    // The end game, stage 1: an answer of one line that no ref is claimed for, every notebook entry given taken as used; the check finds no
+    // gap and an attack nothing; the repair returns the same answer and says what checking changed. After a dig, nothing settled or left open.
+    case "END_GAME_WRITE":
+    case "END_GAME_REPAIR": return JSON.stringify({ title: prose.pathTitle,
+      parts: [{ heading: null, lines: [{ text: prose.line, state: "not_argued", other: null, why: null, rests_on: [] }] }], choices: [],
+      entries: list<{ ref: string }>("notebook").map((entry) => ({ entry: entry.ref, used: true, why: null })),
+      why_this_version: prose.why, stands_against: "", what_next: prose.change,
+      ...(kind === "END_GAME_REPAIR" ? { checking_changed: prose.why } : {}),
+      ...(contractId.includes(".after-dig.") ? { moved: prose.change, settled: "", still_open: null } : {}) });
+    case "END_GAME_CHECK": return JSON.stringify({ gaps: [] });
+    case "END_GAME_ATTACK": return JSON.stringify({ found: null, why: null, fix: null, line: null });
   }
 }

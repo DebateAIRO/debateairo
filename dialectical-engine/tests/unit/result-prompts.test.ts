@@ -146,11 +146,11 @@ describe("the variants that are told of the result", () => {
 });
 
 describe("the result's sealed block", () => {
-  it("holds the fourteen in order, frozen, and is the engine seal's last block", () => {
+  it("holds the fourteen in order, frozen, and is the engine seal's block right before the end game's twelve", () => {
     expect(RESULT_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(IDS);
     expect(Object.isFrozen(RESULT_SEALED_CONTRACTS)).toBe(true);
     for (const contract of RESULT_SEALED_CONTRACTS) expect(Object.isFrozen(contract), contract.contractId).toBe(true);
-    expect(engineSealedContracts().slice(-IDS.length)).toEqual(RESULT_SEALED_CONTRACTS);
+    expect(engineSealedContracts().slice(-IDS.length - 12, -12)).toEqual(RESULT_SEALED_CONTRACTS);
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
     for (const id of IDS) expect(sealed.filter((one) => one === id), id).toHaveLength(1);
   });
