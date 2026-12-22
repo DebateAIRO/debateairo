@@ -131,6 +131,29 @@ export function addressWith(href: string, selection: V4Selection, picks: readonl
 }
 
 /**
+ * The picks this tab kept over a reload (lib/v4/digKept.ts), on the map as it is now: a suggestion or an open question the map no longer has
+ * is left out, one it has is the map's own; the person's own views are as they wrote them. Null: nothing to bring back, or the person has
+ * picked something else meanwhile.
+ */
+export function draftWithKept(map: V4Map, kept: unknown, now: V4DigDraft): V4DigDraft | null {
+  const held = kept as Partial<V4DigDraft> | null | undefined;
+  const picks = Array.isArray(held?.picks) ? held.picks as readonly (V4DigPick | null | undefined)[] : [];
+  const group = typeof held?.group === "string" ? held.group : null;
+  const keys = new Set(picks.map((pick) => pick?.key));
+  if (now.picks.some((pick) => !keys.has(pick.key))) return null;
+  const back = picks.flatMap((pick): readonly V4DigPick[] => {
+    if (pick === null || pick === undefined || typeof pick.key !== "string") return [];
+    if (pick.kind === "OWN_VIEW") return typeof pick.text === "string" && (pick.group === "root" || map.paths.some((path) => path.id === pick.group)) ? [pick] : [];
+    if (pick.kind === "MORE") return [pick];
+    if (pick.kind === "OPEN") return draftFromAddress(map, [{ kind: "OPEN", id: pick.question.id }]).picks;
+    // A suggestion's words may be the person's own edit of it.
+    return draftFromAddress(map, [{ kind: "SUGGESTION", id: pick.suggestion.suggestion_id }]).picks
+      .map((fresh) => (fresh.kind === "SUGGESTION" ? { ...fresh, text: pick.text } : fresh));
+  });
+  return back.length === 0 ? null : { group: back[0]!.group ?? group, picks: back };
+}
+
+/**
  * The draft the address's ticks make on this map: each suggestion on the path that offers it, each open question as the
  * map has it, by the same rules as a tick on the page (owner Q-D1: one path; a pick of another path is left out). A tick
  * the map no longer has is left out. The paid plan's cap: the address was written by the person's own page.

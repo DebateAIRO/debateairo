@@ -17,6 +17,8 @@ import { sharePeriodOf } from "./money.js";
 import { digPathsPercentOf } from "./digBriefWide.js";
 import { askParentOf, digPickKeysOf, placesOf, removePick } from "./suggestions.js";
 import { countedBeforeDig } from "./digBrief.js";
+import { briefPlaceOf } from "./digBriefPlace.js";
+import { digBoxKey, digPicksKey, dropDigBriefs, dropDigKept } from "./digKept.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
 import { rememberSentDig } from "./useSentDigs.js";
 import type { useV4Ask, V4AskOutcome } from "./useV4Ask.js";
@@ -169,6 +171,13 @@ export function useDigQueue(input: Readonly<{
     } catch {
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     }
+    // What this tab keeps of the dig's box goes with the dig that started; a brief found out of date goes alone.
+    const place = briefPlaceOf(dig.target);
+    if (outcome.kind === "STARTED") {
+      if (place !== null) dropDigKept(digBoxKey(parentRunId, place));
+      const sent = dig.target.kind === "picks" ? new Set(dig.target.picks.map((pick) => pick.key)) : null;
+      if (sent !== null && draftRef.current.picks.every((pick) => sent.has(pick.key))) dropDigKept(digPicksKey(parentRunId));
+    } else if (outcome.kind === "REFUSED" && outcome.startPathsStale === true && place !== null) dropDigBriefs(digBoxKey(parentRunId, place));
     if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
       // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.
       const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString() };
