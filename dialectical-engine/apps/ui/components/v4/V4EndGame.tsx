@@ -192,17 +192,13 @@ export function V4EndGameCard(props: Readonly<{
           <div className="m4ResultHead">
             {title === null ? null : (
               // The page's ready moment brings the reader here (useV4Ready), so the title can take focus.
-              // The badge says that AIs wrote it, as on every answer card.
-              <div className="m4EndGameTitleRow">
-                <span className="aiBadge" aria-hidden="true">AI</span>
-                <h2 id={titleId} className="h-sec m4ResultTitle m4ResultWrap m4EndGameTitle" tabIndex={-1}>
-                  {props.folded ? (
-                    <button type="button" className="m4ResultFold" aria-expanded={opened} aria-controls={bodyId} onClick={() => setOpened((now) => !now)}>
-                      {title}<I.chev />
-                    </button>
-                  ) : title}
-                </h2>
-              </div>
+              <h2 id={titleId} className="h-sec m4ResultTitle m4ResultWrap m4EndGameTitle" tabIndex={-1}>
+                {props.folded ? (
+                  <button type="button" className="m4ResultFold" aria-expanded={opened} aria-controls={bodyId} onClick={() => setOpened((now) => !now)}>
+                    {title}<I.chev />
+                  </button>
+                ) : title}
+              </h2>
             )}
             {!shown ? null : (
               <div className="m4EndGameBasis" dir={siteDir}>
