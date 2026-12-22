@@ -544,7 +544,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
     expect(textCount(KEPT_LINE)).toBe(1);
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q, tried: TRY } });
+    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
     noAiCall();
   });
 });
@@ -571,7 +571,7 @@ describe("Pick up from My questions: /debates?pickup=<id>", () => {
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
     expect(`${window.location.pathname}${window.location.search}`).toBe("/debates");
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q, tried: TRY } });
+    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
     // Once only: back on step 1 (the page's own Pick up is offered again) nothing is read by itself.
     await settle();
     expect(reads()).toBe(1);

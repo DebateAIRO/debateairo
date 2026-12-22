@@ -1179,8 +1179,9 @@ const runKeyStore = boot.runSync("run-content-key-store", () =>
   ));
 // V4 start step, Task 39e (saved questions spec 2026-11-04 §3.1; owner answer S4 A): each question not started yet has a key of its own,
 // wrapped by the person's user key exactly as a debate's run key is, in its own saved-questions/ folder under the same root. It opens a
-// key only with the caller's own { userId, ownerRef } (the session's, or the export claim's), so it looks no owner up: no cross-account
-// site. The account closing, the saved-question service and the data export all use this one store.
+// key only with the caller's own { userId, ownerRef } (the session's, the export claim's, or the account startResumeTick finishes a stopped
+// reading for), so it looks no owner up itself: no cross-account site. The account closing, the saved-question service and the data export
+// all use this one store.
 const savedQuestionKeys = boot.runSync("saved-question-key-store", () => new FileSavedQuestionKeyStore(environment.USER_DEK_STORE_PATH, dekStore));
 if (environment.CONTENT_ENCRYPTION_ENABLED === "true") {
   configureContentEncryption(pool, new ContentCipher(runKeyStore));
@@ -2513,6 +2514,9 @@ const api = buildApi({
   ownClosings: new PostgresOwnClosingsReader(pool),
   // V4 start step, Task 39e: the questions not started yet, their five routes and the removal at Start.
   savedQuestions,
+  // Read outside any request, by startResumeTick below, so on the API's system login, as every background pass.
+  keptQuestionOwners: { list: () => savedQuestionKeys.owners(), userOf: async (ownerRef) => (await pool.query<{ user_id: string }>(
+    `SELECT user_id FROM identity."user" WHERE owner_ref=$1 AND state='active'`, [ownerRef])).rows[0]?.user_id ?? null },
   // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on marks on the same chosen paths store, and the one room
   // (the same object as `askRoom` below) for the look before each dig; the tick below drives them.
   carryOn: startPaths,
@@ -2681,6 +2685,16 @@ const api = buildApi({
 // V4 start step, Task 56 ("Let the AIs carry on to the report"): one carry-on pass at a time (single flight: an overlapping tick is
 // only said, content-free), every whole minute while this release is current (below, beside the ask waker); stopped on close.
 const triggerCarryOn = createSingleFlightErasureReconciler(async () => { await api.carryOnTick(); }, () => console.error("[CARRY_ON_TICK_PENDING]"));
+/**
+ * A reading before Start whose server stopped in the middle is finished by the process that takes over (./start-step/resume.ts). Only a
+ * process that ended leaves one behind, and it is known to have stopped a few minutes after it was last heard of, so the pass runs each
+ * minute for the first half hour after this release becomes current, and not after that.
+ */
+const START_RESUME_FOR_MS = 1_800_000;
+let startResumeUntil = 0;
+const triggerStartResume = createSingleFlightErasureReconciler(async () => { if (Date.now() < startResumeUntil) await api.startResumeTick(); },
+  () => console.error("[START_RESUME_TICK_PENDING]"));
+let startResumeLoop: Readonly<{ stop(): void }> | undefined;
 let carryOnLoop: Readonly<{ stop(): void }> | undefined;
 // The report by email (0198): every minute while this release is current, one pass at a time, on the pool outside any request
 // (the system login, which the sweep's functions are granted to). The report is read as the owner's own download reads it and the
@@ -2765,6 +2779,7 @@ api.addHook("onClose",async () => clearInterval(askClarifyReservationSweepTimer)
 api.addHook("onClose",async () => clearInterval(unfinishedSignupExpiryTimer));
 api.addHook("onClose",async () => askWaker?.stop());
 api.addHook("onClose",async () => carryOnLoop?.stop());
+api.addHook("onClose",async () => startResumeLoop?.stop());
 api.addHook("onClose",async () => staffAlerts?.close());
 api.addHook("onClose",async()=>{
  if(emailSignInMailTimer)clearInterval(emailSignInMailTimer);
@@ -2858,6 +2873,7 @@ console.info(`DEBATEAI_API_READY ${JSON.stringify({ releaseKey: environment.RELE
 if (askRoom !== undefined) askWaker = everyWholeMinute(gatedTrigger(releaseWatcher, triggerAskWake));
 // V4 start step, Task 56: the carry-on's whole-minute tick, gated the same way (its claims and DONE marks are single in the database).
 carryOnLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerCarryOn));
+startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));
 // Decision 13: what allowed contributions wrote goes on the public page, and a finished Free debate goes public. Single-flight, gated: rows are claimed by what they already say, so an overlap at a
 // switch copies nothing twice.
 if (publications !== undefined) {
@@ -2966,6 +2982,7 @@ endBecameCurrent = releaseWatcher.onBecameCurrent(() => {
   triggerHelpChatExpiry();
   triggerAskClarifyReservationSweep();
   triggerUnfinishedSignupExpiry();
+  startResumeUntil = Date.now() + START_RESUME_FOR_MS;
   billingRuntime?.start({ when: () => releaseWatcher.ownIsCurrent() });
   providerOnlyJobs?.start({ when: () => releaseWatcher.ownIsCurrent() });
   // N9 (spec 2026-10-05 §2.7.4 step 2): the trusted keys were read at this start, so every quarantined NETOPIA message

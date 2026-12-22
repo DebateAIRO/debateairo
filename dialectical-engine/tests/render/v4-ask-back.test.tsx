@@ -304,7 +304,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     await browserMove("back");
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
-    expect(entry()).toEqual({ step: "ask", words: Q, tried: TRY });
+    expect(entry()).toEqual({ step: "ask", words: Q });
     expect(window.location.search).toBe("");
     expect(host!.textContent).toContain(KEPT);
     await click(nextButton());
@@ -335,7 +335,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(onStepTwo()).toBe(false);
     await act(async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((done) => realImmediate(done)); });
     await settle();
-    expect(entry()).toEqual({ step: "ask", words: Q, tried: TRY });
+    expect(entry()).toEqual({ step: "ask", words: Q });
     await browserMove("forward");
     expect(onStepTwo()).toBe(true);
     expect(rows()).toHaveLength(5);

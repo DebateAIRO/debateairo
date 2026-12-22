@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
-  CRISIS_SUPPORT_OFFERED, SAVED_QUESTION_LIMITS, SENSITIVE_DATA_CONSENT_REQUIRED, START_PATHS_STALE, SavedQuestionCreateSchema,
+  CRISIS_SUPPORT_OFFERED, PurposeAnswerSchema, QuestionLanguageChoiceSchema, SAVED_QUESTION_LIMITS, WEB_CONTRACT_LIMITS, SENSITIVE_DATA_CONSENT_REQUIRED, START_PATHS_STALE, SavedQuestionCreateSchema,
   SavedQuestionDocSchema, SavedQuestionSaveSchema, crisisCheckOverlong, detectCrisis, savedQuestionDocFits, savedQuestionOwnWords, savedQuestionTitleOf,
-  START_STEP_LIMITS, startListNosOfMenu, type AskClarifyResponse, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
+  START_STEP_LIMITS, startListNosOfMenu, type AskClarifyResponse, type PurposeAnswer, type QuestionLanguageChoice, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
   type SavedQuestionRefusal, type SavedQuestionWritten, type SignedStartList, type SignedStartMenu, type StartStepNoneReason
 } from "@debateai/contract";
 import {
@@ -16,6 +16,8 @@ import {
   startQuestionHashOf, startRefQuestionOf, startRefVersionOf, startTryRefOfCheck, verifyStartCheck, verifyStartList, verifyStartMenu, type StartRefCheck,
   type StartStepKey
 } from "../start-step/signing.js";
+import type { MapAngle } from "@debateai/map";
+import type { StartListsKept, StartListsSoFar } from "../start-step/step.js";
 import type { SavedQuestionStore } from "./store.js";
 
 /**
@@ -52,11 +54,11 @@ export class SavedQuestionRefused extends Error {
 }
 
 /**
- * What the AIs finished after the person's page had gone, for the question the account already keeps. The lists and the menu name the
- * reading they are of by its check (which carries the reading's try); the clarifying questions, asked for the line alone, by the line.
+ * What the AIs have given, for the question the account already keeps. The lists and the menu name the reading they are of by its check
+ * (which carries the reading's try); the clarifying questions, asked for the line alone, by the line.
  */
 export type SavedQuestionFinished =
-  | Readonly<{ kind: "LISTS"; readLine: string; readingLevel: string; checkRef: string; lists: readonly SignedStartList[]; noneReason: StartStepNoneReason | null }>
+  | Readonly<{ kind: "LISTS"; readLine: string; readingLevel: string }> & StartListsSoFar
   | Readonly<{ kind: "MENU"; readLine: string; readingLevel: string; checkRef: string; menu: SignedStartMenu }>
   | Readonly<{ kind: "CLARIFY"; readLine: string; clarify: AskClarifyResponse }>;
 
@@ -67,14 +69,39 @@ export interface SavedQuestionService {
   /** null: no such question of this person (missing, another person's, or its key already gone, which deletes the row). */
   read(caller: SavedQuestionCaller, id: string, gate: SavedQuestionGate): Promise<SavedQuestionRead | null>;
   /**
-   * What the AIs finished once the page had gone, put into this person's kept copy of the same reading, so a reload finds it and nothing
+   * What the AIs have given, as each answer comes, put into this person's kept copy of the same reading, so a reload finds it and nothing
    * is asked twice. It only ever completes a copy that is there (one is made by the page's first save, after the check has passed): it
    * makes none, changes nothing of the person's own, and leaves another person's alone. KEPT: a copy took it. Never throws.
    */
   finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished): Promise<"KEPT" | "NOTHING">;
+  /**
+   * How far the reading of these very words at this level has come, as this person's kept copy holds it; null: no such copy, or one that
+   * no longer verifies on today's plan. Never throws.
+   */
+  keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>):
+    Promise<StartListsKept | null>;
+  /**
+   * This person's readings that stopped with their server: begun, with no paths yet, nothing heard of them for `quietMs`, and not taken up
+   * again before. Ids only; it changes nothing.
+   */
+  interrupted(caller: SavedQuestionCaller, now: Date): Promise<readonly string[]>;
+  /** One of them taken up, once ever: written into the copy before anything is asked. null: it is no longer one, or another server took it. */
+  takeUp(caller: SavedQuestionCaller, binding: SavedQuestionBinding, id: string, now: Date): Promise<InterruptedReading | null>;
   /** Delete and the removal at Start: the key destroyed and read back absent, then the row. Another person's id destroys nothing. */
   remove(caller: SavedQuestionCaller, id: string): Promise<void>;
 }
+
+/** What a reading that stopped was asked with, as its copy holds it. `clarifyMissing`: its clarifying questions had not come either. */
+export type InterruptedReading = Readonly<{ readLine: string; readingLevel: SavedQuestionDoc["reading"]["reading_level"];
+  choice: QuestionLanguageChoice | null; clarifyMissing: boolean }>;
+
+/**
+ * A reading that still runs is heard of at least this often (a list writer has two and a half minutes at most, START_STEP_TIMING), so one
+ * not heard of for longer has stopped with its server; one older than a day is left for the person's own Next.
+ */
+export const INTERRUPTED_READING = Object.freeze({ quietMs: 180_000, withinMs: 86_400_000 });
+/** How often the copy says again that its reading runs, with nothing new to keep. */
+const HEARD_AGAIN_MS = 60_000;
 
 export type SavedQuestionServiceDeps = Readonly<{
   store: SavedQuestionStore;
@@ -82,6 +109,7 @@ export type SavedQuestionServiceDeps = Readonly<{
   /** Task 31's start-step key (what signs the references), never a question's key. Absent: SAVED_QUESTIONS_OFF. */
   key: StartStepKey | undefined;
   newId?: () => string;
+  clock?: () => Date;
   /** One content-free log line: a code, and at most the question's id. */
   report(code: string, id?: string): void;
 }>;
@@ -134,22 +162,36 @@ function readingOf(key: StartStepKey, binding: SavedQuestionBinding, reading: Pa
   return stale ? "STALE" : "READY";
 }
 
+/** Whether a copy's reading has stopped with its server (INTERRUPTED_READING). */
+function interruptedAt(reading: SavedQuestionDoc["reading"], now: Date): boolean {
+  const { unfinished } = reading;
+  if (reading.menu !== null || unfinished === undefined || unfinished.resumed === true) return false;
+  const quiet = now.getTime() - Date.parse(unfinished.at);
+  return quiet >= INTERRUPTED_READING.quietMs && quiet < INTERRUPTED_READING.withinMs;
+}
+
+/** The reading as a page may send it: what only the server writes is left out. */
+function fromPage(doc: SavedQuestionDoc): SavedQuestionDoc {
+  const { unfinished: _server, ...reading } = doc.reading;
+  return { ...doc, reading };
+}
+
 /** A copy the page saves at the same moment moves its revision on; it is read again and completed as it then is, at most this often. */
 const FINISH_TRIES = 4;
 
 /**
- * The reading of a kept copy with what the AIs finished, or null when this is not its reading or it already holds it. The lists wait
- * beside the menu for the page to put together (at most what the wire carries); a menu is taken when there is none yet, or as a later
- * revision of the one there. With lists and no menu yet the reading is unfinished (LEFT_EARLY), whatever the page last heard; a page
- * from before opens such a copy as it always did.
+ * The reading of a kept copy with what the AIs gave, or null when this is not its reading or it already holds it. The lists wait
+ * beside the menu for the page to put together (at most what the wire carries), and until there is a menu the copy also holds what the
+ * lists still missing are written from; a menu is taken when there is none yet, or as a later revision of the one there. With lists and no
+ * menu yet the reading is unfinished (LEFT_EARLY), whatever the page last heard; a page from before opens such a copy as it always did.
  */
-function finishedReading(key: StartStepKey, ownerScope: string, reading: SavedQuestionDoc["reading"], finished: SavedQuestionFinished):
+function finishedReading(key: StartStepKey, ownerScope: string, reading: SavedQuestionDoc["reading"], finished: SavedQuestionFinished, now: Date):
   SavedQuestionDoc["reading"] | null {
   if (reading.read_line !== finished.readLine) return null;
   if (finished.kind === "CLARIFY") return reading.clarify !== null ? null : { ...reading, clarify: finished.clarify };
   const tried = startTryRefOfCheck(key, ownerScope, finished.checkRef);
   if (tried === null || startTryRefOfCheck(key, ownerScope, reading.check.ref) !== tried || reading.reading_level !== finished.readingLevel) return null;
-  const { none_reason: _missing, ...rest } = reading;
+  const { none_reason: _missing, unfinished: _unfinished, ...rest } = reading;
   if (finished.kind === "MENU") {
     const { menu } = finished;
     const before = reading.menu;
@@ -157,20 +199,61 @@ function finishedReading(key: StartStepKey, ownerScope: string, reading: SavedQu
     const held = new Set(startListNosOfMenu(menu.menu));
     return { ...rest, menu, late_lists: reading.late_lists.filter((one) => !held.has(one.list.list_no)), end: before === null ? "LEFT_EARLY" : reading.end };
   }
+  const before = reading.unfinished;
+  const unfinished = reading.menu !== null ? undefined : {
+    angles: finished.angles.length === 0 ? before?.angles ?? []
+      : finished.angles.map((angle) => ({ angle_id: angle.angleId, kind: angle.kind, label: angle.label, focus: angle.focus })),
+    lists_ended: finished.ended, at: now.toISOString(), ...(before?.resumed === true ? { resumed: true as const } : {}) };
+  const further = unfinished !== undefined && (before === undefined || unfinished.lists_ended !== before.lists_ended
+    || (unfinished.angles.length > 0 && before.angles.length === 0) || now.getTime() - Date.parse(before.at) >= HEARD_AGAIN_MS);
   if (finished.lists.length === 0) {
-    return finished.noneReason === null || reading.end !== "LEFT_EARLY" || reading.menu !== null || reading.late_lists.length > 0 ? null
-      : { ...reading, end: "NONE", none_reason: finished.noneReason };
+    if (finished.noneReason !== null && reading.end === "LEFT_EARLY" && reading.menu === null && reading.late_lists.length === 0) {
+      return { ...reading, ...(unfinished === undefined ? {} : { unfinished }), end: "NONE", none_reason: finished.noneReason };
+    }
+    return further ? { ...reading, unfinished } : null;
   }
   const there = new Set([...(reading.menu === null ? [] : startListNosOfMenu(reading.menu.menu)), ...reading.late_lists.map((one) => one.list.list_no)]);
   const fresh = finished.lists.filter((one) => !there.has(one.list.list_no)).slice(0, Math.max(0, START_STEP_LIMITS.lateListsMax - reading.late_lists.length));
-  if (fresh.length === 0) return null;
+  if (fresh.length === 0) return further ? { ...reading, unfinished } : null;
   return reading.menu !== null ? { ...reading, late_lists: [...reading.late_lists, ...fresh] }
-    : { ...rest, late_lists: [...reading.late_lists, ...fresh], end: "LEFT_EARLY" };
+    : { ...rest, late_lists: [...reading.late_lists, ...fresh], ...(unfinished === undefined ? {} : { unfinished }), end: "LEFT_EARLY" };
+}
+
+/**
+ * The reading a page saves, with whatever the copy already holds of the same reading and the page does not: a page that lost its
+ * connection saves the person's next change without the lists the server kept meanwhile, and they must not go with it. Another reading of
+ * the words (another try, line or level) replaces the one there whole.
+ */
+function withWhatIsThere(key: StartStepKey, ownerScope: string, mine: SavedQuestionDoc["reading"], there: SavedQuestionDoc["reading"]): SavedQuestionDoc["reading"] {
+  const tried = startTryRefOfCheck(key, ownerScope, mine.check.ref);
+  if (tried === null || startTryRefOfCheck(key, ownerScope, there.check.ref) !== tried || mine.read_line !== there.read_line
+    || mine.reading_level !== there.reading_level) return mine;
+  const sameMenu = mine.menu === null || there.menu === null || mine.menu.menu.menu_id === there.menu.menu.menu_id;
+  if (!sameMenu) return mine;
+  const later = there.menu !== null && (mine.menu === null || there.menu.menu.revision > mine.menu.menu.revision);
+  const menu = later ? there.menu : mine.menu;
+  const inMenu = new Set(menu === null ? [] : startListNosOfMenu(menu.menu));
+  const lists = new Map([...there.late_lists, ...mine.late_lists].filter((one) => !inMenu.has(one.list.list_no)).map((one) => [one.list.list_no, one]));
+  const { none_reason: reason, ...rest } = mine;
+  const waits = menu === null ? lists.size > 0 : mine.menu === null;
+  const unfinished = menu === null ? there.unfinished : undefined;
+  return { ...rest, clarify: mine.clarify ?? there.clarify, menu, late_lists: [...lists.values()].slice(0, START_STEP_LIMITS.lateListsMax),
+    end: waits ? "LEFT_EARLY" : mine.end, ...(waits || reason === undefined ? {} : { none_reason: reason }), ...(unfinished === undefined ? {} : { unfinished }) };
+}
+
+/** The answers a page's half holds, as the lists are put together with (one line each, an empty one left out). */
+function answersOf(page: SavedQuestionDoc["page"]): readonly PurposeAnswer[] {
+  const line = (text: string): string => text.replace(/\s+/gu, " ").trim().slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
+  return page.sent_goal.answers.flatMap((given) => {
+    const answer = PurposeAnswerSchema.safeParse({ question: line(given.question), answer: line(given.answer) });
+    return answer.success ? [answer.data] : [];
+  }).slice(0, WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2);
 }
 
 export function createSavedQuestionService(deps: SavedQuestionServiceDeps): SavedQuestionService {
   const { store, keys } = deps;
   const newId = deps.newId ?? randomUUID;
+  const clock = deps.clock ?? (() => new Date());
 
   /** Steps 2 to 7 of a first or later save, in the spec's order; nothing is stored or made before they all pass. */
   async function admitted(body: unknown, gate: SavedQuestionGate, first: boolean): Promise<Readonly<{ raw: SavedQuestionDoc; parsed: Parsed;
@@ -178,7 +261,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     const shape = first ? SavedQuestionCreateSchema.safeParse(body) : SavedQuestionSaveSchema.safeParse(body);
     if (!shape.success) return refused("MALFORMED_REQUEST");
     // The document as received: what is stored, and what is measured (a parse is a check, never the stored value).
-    const raw = (body as Readonly<{ doc: SavedQuestionDoc }>).doc;
+    const raw = fromPage((body as Readonly<{ doc: SavedQuestionDoc }>).doc);
     const parsed = shape.data.doc;
     if (savedQuestionDocFits(raw) !== "FITS") return refused("SAVED_QUESTION_TOO_LARGE");
     // Only the person's own words. Each text is held to the check's cap for one text (a text that spells past it is answered as
@@ -245,6 +328,40 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     return deps.key === undefined || binding === null ? refused("SAVED_QUESTIONS_OFF") : Object.freeze({ key: deps.key, binding });
   }
 
+  /** A kept copy opened: its row's revision and its document; null when it is gone or cannot be read. */
+  async function openedDoc(caller: SavedQuestionCaller, id: string): Promise<Readonly<{ revision: number; raw: SavedQuestionDoc }> | null> {
+    const row = await store.read(caller.ownerRef, id);
+    if (row === null || row.content === null) return null;
+    const own = await keyOf(caller, id);
+    if (typeof own === "string") return null;
+    try {
+      const raw = JSON.parse(opened(own, row.content, "content", id, caller)) as SavedQuestionDoc;
+      return SavedQuestionDocSchema.safeParse(raw).success ? Object.freeze({ revision: row.revision, raw }) : null;
+    } finally {
+      own.fill(0);
+    }
+  }
+
+  /** What a page saves, completed with what the copy it was made from already holds (withWhatIsThere); as sent when that cannot be told or kept. */
+  async function wholeOf(caller: SavedQuestionCaller, id: string, revision: number, raw: SavedQuestionDoc, parsed: Parsed, gate: SavedQuestionGate):
+    Promise<Readonly<{ raw: SavedQuestionDoc; parsed: Parsed }>> {
+    const sent = { raw, parsed };
+    const { key, binding } = await bindingFor(gate);
+    const there = await openedDoc(caller, id).catch(() => null);
+    // Another revision: the save itself is refused.
+    if (there === null || there.revision !== revision) return sent;
+    const whole: SavedQuestionDoc = { ...raw, reading: withWhatIsThere(key, binding.ownerScope, raw.reading, there.raw.reading) };
+    const checked = SavedQuestionDocSchema.safeParse(whole);
+    if (!checked.success || savedQuestionDocFits(whole) !== "FITS") return sent;
+    try {
+      readingOf(key, binding, checked.data.reading);
+    } catch (error) {
+      if (error instanceof SavedQuestionRefused) return sent;
+      throw error;
+    }
+    return { raw: whole, parsed: checked.data };
+  }
+
   /** One kept copy completed with what the AIs finished: KEPT, not this copy's (OTHER), or saved by the page meanwhile (AGAIN). */
   async function finishOne(key: StartStepKey, caller: SavedQuestionCaller, binding: SavedQuestionBinding, id: string,
     finished: SavedQuestionFinished): Promise<"KEPT" | "OTHER" | "AGAIN"> {
@@ -255,7 +372,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     try {
       const raw = JSON.parse(opened(own, row.content, "content", id, caller)) as SavedQuestionDoc;
       if (!SavedQuestionDocSchema.safeParse(raw).success) return "OTHER";
-      const reading = finishedReading(key, binding.ownerScope, raw.reading, finished);
+      const reading = finishedReading(key, binding.ownerScope, raw.reading, finished, clock());
       if (reading === null) return "OTHER";
       const doc: SavedQuestionDoc = { ...raw, reading };
       const parsed = SavedQuestionDocSchema.safeParse(doc);
@@ -271,6 +388,66 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
   }
 
   return Object.freeze({
+    async keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>):
+      Promise<StartListsKept | null> {
+      const { key } = deps;
+      if (key === undefined) return null;
+      try {
+        for (const row of await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept)) {
+          const held = await openedDoc(caller, row.id).catch(() => null);
+          const reading = held?.raw.reading;
+          if (held === null || reading === undefined || reading.read_line !== asked.readLine || reading.reading_level !== asked.readingLevel) continue;
+          try {
+            if (readingOf(key, binding, SavedQuestionDocSchema.parse(held.raw).reading) !== "READY") continue;
+          } catch (error) {
+            if (error instanceof SavedQuestionRefused) continue;
+            throw error;
+          }
+          const angles = (reading.unfinished?.angles ?? []).map((angle): MapAngle => ({ angleId: angle.angle_id, kind: angle.kind, label: angle.label, focus: angle.focus }));
+          return Object.freeze({ checkRef: reading.check.ref, menu: reading.menu !== null, angles: angles.length === 0 ? null : angles,
+            lists: reading.menu === null ? reading.late_lists : [], ended: reading.unfinished?.lists_ended ?? false, answers: answersOf(held.raw.page) });
+        }
+      } catch {
+        deps.report("api.saved_question.kept_reading_failed");
+      }
+      return null;
+    },
+
+    async interrupted(caller: SavedQuestionCaller, now: Date): Promise<readonly string[]> {
+      const stopped: string[] = [];
+      for (const row of await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept)) {
+        // Only a copy changed within the day is opened at all.
+        if (now.getTime() - row.updatedAt.getTime() >= INTERRUPTED_READING.withinMs) continue;
+        const held = await openedDoc(caller, row.id).catch(() => null);
+        if (held !== null && interruptedAt(held.raw.reading, now)) stopped.push(row.id);
+      }
+      return Object.freeze(stopped);
+    },
+
+    async takeUp(caller: SavedQuestionCaller, binding: SavedQuestionBinding, id: string, now: Date): Promise<InterruptedReading | null> {
+      const { key } = deps;
+      const held = key === undefined ? null : await openedDoc(caller, id);
+      if (key === undefined || held === null || !interruptedAt(held.raw.reading, now)) return null;
+      const { reading } = held.raw;
+      const doc: SavedQuestionDoc = { ...held.raw, reading: { ...reading, unfinished: { ...reading.unfinished!, at: now.toISOString(), resumed: true } } };
+      const parsed = SavedQuestionDocSchema.parse(doc);
+      if (readingOf(key, binding, parsed.reading) !== "READY") return null;
+      const own = await keyOf(caller, id);
+      if (typeof own === "string") return null;
+      let parts: ReturnType<typeof sealed>;
+      try {
+        parts = sealed(own, id, caller, doc, parsed);
+      } finally {
+        own.fill(0);
+      }
+      if ((await store.save(caller.ownerRef, id, held.revision, parts.title, parts.content)).outcome !== "SAVED") return null;
+      const original = reading.check.original_question_line;
+      const choice = QuestionLanguageChoiceSchema.safeParse({ ...(held.raw.page as Readonly<{ choice?: object }>).choice,
+        ...(original === undefined ? {} : { original_question_line: original }) });
+      return Object.freeze({ readLine: reading.read_line, readingLevel: reading.reading_level, choice: choice.success ? choice.data : null,
+        clarifyMissing: reading.clarify === null });
+    },
+
     async finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished): Promise<"KEPT" | "NOTHING"> {
       if (deps.key === undefined) return "NOTHING";
       let rows: Awaited<ReturnType<SavedQuestionStore["list"]>>;
@@ -346,7 +523,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     },
 
     async save(caller: SavedQuestionCaller, id: string, body: unknown, gate: SavedQuestionGate): Promise<SavedQuestionWritten> {
-      const { raw, parsed, revision } = await admitted(body, gate, false);
+      const { raw: sent, parsed: sentParsed, revision } = await admitted(body, gate, false);
       const key = await keyOf(caller, id);
       if (key === "GONE") {
         await removeKeyless(caller, id);
@@ -355,6 +532,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
       if (key === "UNAVAILABLE") return refused("SAVED_QUESTIONS_UNAVAILABLE");
       let parts: ReturnType<typeof sealed>;
       try {
+        const { raw, parsed } = await wholeOf(caller, id, revision, sent, sentParsed, gate);
         parts = sealed(key, id, caller, raw, parsed);
       } finally {
         key.fill(0);

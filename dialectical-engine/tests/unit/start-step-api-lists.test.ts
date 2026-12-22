@@ -21,10 +21,10 @@ import { QuestionLanguageChoiceNeeded, type QuestionLanguageLock, type QuestionL
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
-  newStartStepKey, startCheckJudgedAsPublicText, startTryRefOfCheck, verifyStartCheck, verifyStartList
+  newStartStepKey, startCheckJudgedAsPublicText, type StartStepKey, startTryRefOfCheck, verifyStartCheck, verifyStartList
 } from "../../apps/api/src/start-step/signing.js";
 import {
-  START_LISTS_REUSE, createStartStep, startStepRouteOf, type StartListsInput, type StartListsLeft, type StartStepSettings
+  START_LISTS_REUSE, createStartStep, startStepRouteOf, type StartListsInput, type StartKeeper, type StartListsKept, type StartListsSoFar, type StartStepSettings
 } from "../../apps/api/src/start-step/step.js";
 import { START_STEP_CALL_BOUNDS, preStartKindOfCallSite, type StartTransport } from "../../apps/api/src/start-step/transport.js";
 
@@ -95,9 +95,9 @@ type Harness = ReturnType<typeof harness>;
 function harness(options: Readonly<{
   times?: Readonly<Record<string, number>>; plannerMs?: number; route?: "PREVIEW" | "NONE"; transport?: boolean; config?: PreviewProviderTestConfig;
   policy?: DebateShapePolicy | null; outcome?: (line: string) => QuestionCheckOutcome; questionCheck?: boolean; language?: boolean; lineUp?: boolean;
-  report?: (line: Readonly<Record<string, string | number>>) => void;
+  report?: (line: Readonly<Record<string, string | number>>) => void; key?: StartStepKey;
 }> = {}) {
-  const key = newStartStepKey();
+  const key = options.key ?? newStartStepKey();
   const requests: { callSiteKey: string; aiRef: string }[] = [];
   const entries: PreStartChargeEntry[] = [];
   const reports: Readonly<Record<string, string | number>>[] = [];
@@ -162,11 +162,10 @@ function harness(options: Readonly<{
     settingsFor: async (version) => { versions.push(version); return settings(); },
     questionCheck: options.questionCheck === false ? undefined : questionCheck, transport: options.transport === false ? null : transport, charges,
     report: (line) => { reports.push(line); options.report?.(line); } });
-  const read = (input: StartListsInput, signal: AbortSignal = new AbortController().signal) => {
+  const read = (input: StartListsInput, signal: AbortSignal = new AbortController().signal, keeper?: StartKeeper) => {
     const events: StartListsEvent[] = [];
-    const left: StartListsLeft[] = [];
-    const done = step.lists(input, (event) => { events.push(event); }, signal, (finished) => { left.push(finished); });
-    return { events, done, left };
+    const done = step.lists(input, (event) => { events.push(event); }, signal, keeper);
+    return { events, done };
   };
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey.startsWith(callSite)).length;
   return { step, key, requests, entries, reports, checks, checkArgs, decided, versions, read, count };
@@ -683,90 +682,191 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
   });
 });
 
-describe("what a reading came to once its page had gone", () => {
+/** The account's copy of a question, as the step uses it: `there` from the start or once the check is told; what it is told goes into it. */
+function copyOf(there: StartListsKept | null | "FROM_CHECK" = "FROM_CHECK", allowed = true) {
+  const told: StartListsSoFar[] = [];
+  const menus: { checkRef: string; menu: unknown }[] = [];
+  const state = { copy: there === "FROM_CHECK" ? null : there, gone: there === null };
+  const keeper: StartKeeper = {
+    kept: async () => state.copy,
+    lists: (soFar) => {
+      told.push(soFar);
+      if (!state.gone) state.copy = { checkRef: soFar.checkRef, menu: false, angles: soFar.angles.length === 0 ? null : soFar.angles, lists: soFar.lists, ended: soFar.ended, answers: [] };
+    },
+    menu: (checkRef, menu) => {
+      menus.push({ checkRef, menu });
+      if (state.copy !== null) state.copy = { ...state.copy, menu: true, lists: [] };
+    },
+    mayAsk: async () => allowed
+  };
+  return { keeper, told, menus, state, deleted: () => { state.copy = null; state.gone = true; } };
+}
+
+describe("what the AIs of a reading give goes into the account's copy as it comes", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it("told once, at the end, with the check and every list; never while the page still listens", async () => {
+  it("the plan, then each list, each under the reading's check, while the page listens too", async () => {
     const h = harness({ times: ORDER_TIMES });
-    const stays = h.read(INPUT);
-    await vi.advanceTimersByTimeAsync(200_000);
-    await stays.done;
-    expect(stays.left).toEqual([]);
-
-    const other = harness({ times: ORDER_TIMES });
-    const page = new AbortController();
-    const goes = other.read(INPUT, page.signal);
+    const copy = copyOf();
+    const { events, done } = h.read(INPUT, undefined, copy.keeper);
     await vi.advanceTimersByTimeAsync(16_000);
-    page.abort();
-    await vi.advanceTimersByTimeAsync(24_500);
-    // The third list is in, the fourth still written: nothing is told yet.
-    expect(goes.left).toEqual([]);
-    await vi.advanceTimersByTimeAsync(200_000);
-    await goes.done;
-    expect(goes.left).toHaveLength(1);
-    expect(goes.left[0]!.checkRef).toBe(checkOf(goes.events).check_ref);
-    expect(goes.left[0]!.noneReason).toBeNull();
-    expect(goes.left[0]!.lists.map((one) => one.list.list_no)).toEqual([1, 2, 3]);
-    for (const one of goes.left[0]!.lists) {
-      expect(verifyStartList(other.key, { ownerScope: INPUT.ownerScope, questionLine: Q, planKey: "plus", settingsVersion: 30, signed: one })).toEqual(one.list);
-    }
-  });
-
-  it("a page that came back and stayed to the end is told by its stream alone; the last one to leave is the one told", async () => {
-    const h = harness({ times: ORDER_TIMES });
-    const first = new AbortController();
-    const second = new AbortController();
-    const one = h.read(INPUT, first.signal);
-    await vi.advanceTimersByTimeAsync(16_000);
-    first.abort();
-    const two = h.read(INPUT, second.signal);
-    await vi.advanceTimersByTimeAsync(1_000);
-    second.abort();
-    await vi.advanceTimersByTimeAsync(200_000);
-    await Promise.all([one.done, two.done]);
-    expect(one.left).toEqual([]);
-    expect(two.left).toHaveLength(1);
-  });
-
-  it("nothing is told of a question the check refused, one it could not check, or one whose lists were never asked", async () => {
-    const refusal: QuestionCheckOutcome = { outcome: "REFUSE", kind: "made-up-subject", screen: "REFUSE", emergencyNumber: false };
-    for (const outcome of [refusal, { outcome: "CRISIS" }, { outcome: "UNAVAILABLE" }, { outcome: "PASS" }]) {
-      const page = new AbortController();
-      // The page goes as soon as its reading has begun.
-      const h = harness({ times: ORDER_TIMES, plannerMs: 5_000, outcome: () => outcome as QuestionCheckOutcome,
-        report: (line) => { if (line.step === "STARTED") page.abort(); } });
-      const reading = h.read(INPUT, page.signal);
-      await vi.advanceTimersByTimeAsync(300_000);
-      await reading.done;
-      expect(page.signal.aborted).toBe(true);
-      expect(h.count("START:angles")).toBe(1);
-      expect(h.count("START:list:")).toBe(0);
-      expect(reading.left, outcome.outcome).toEqual([]);
-    }
-  });
-
-  it("every list writer failed after the page went: told that there are none", async () => {
-    const h = harness({ times: { [HAIKU]: 999_000, [DEEPSEEK]: 999_000, [QWEN]: 999_000, [GLM]: 999_000 } });
-    const page = new AbortController();
-    const reading = h.read(INPUT, page.signal);
-    await vi.advanceTimersByTimeAsync(5_000);
-    page.abort();
-    await vi.advanceTimersByTimeAsync(600_000);
-    await reading.done;
-    expect(reading.left).toEqual([{ checkRef: expect.any(String) as string, lists: [], noneReason: "NO_LISTS" }]);
-  });
-
-  it("a `left` that throws ends the reading all the same", async () => {
-    const h = harness({ times: ORDER_TIMES });
-    const page = new AbortController();
-    const done = h.step.lists(INPUT, () => undefined, page.signal, () => { throw new Error("made up"); });
-    await vi.advanceTimersByTimeAsync(16_000);
-    page.abort();
+    expect(copy.told.at(-1)).toMatchObject({ checkRef: checkOf(events).check_ref, ended: false, noneReason: null });
+    expect(copy.told.at(-1)!.angles.length).toBeGreaterThan(0);
+    expect(copy.told.at(-1)!.lists.map((one) => one.list.list_no)).toEqual([1]);
     await vi.advanceTimersByTimeAsync(200_000);
     await done;
-    const again = await readToEnd(h, INPUT);
-    expect(endOf(again)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(copy.told.at(-1)).toMatchObject({ ended: true });
+    for (const one of copy.told.at(-1)!.lists) {
+      expect(verifyStartList(h.key, { ownerScope: INPUT.ownerScope, questionLine: Q, planKey: "plus", settingsVersion: 30, signed: one })).toEqual(one.list);
+    }
+  });
+
+  it("nothing is told of a question the check refused or could not check", async () => {
+    const refusal: QuestionCheckOutcome = { outcome: "REFUSE", kind: "made-up-subject", screen: "REFUSE", emergencyNumber: false };
+    for (const outcome of [refusal, { outcome: "CRISIS" }, { outcome: "UNAVAILABLE" }]) {
+      const h = harness({ times: ORDER_TIMES, plannerMs: 5_000, outcome: () => outcome as QuestionCheckOutcome });
+      const copy = copyOf();
+      const { done } = h.read(INPUT, undefined, copy.keeper);
+      await vi.advanceTimersByTimeAsync(300_000);
+      await done;
+      expect(copy.told, outcome.outcome).toEqual([]);
+      expect(h.count("START:list:")).toBe(0);
+    }
+  });
+
+  it("every list writer failed: told that there are none", async () => {
+    const h = harness({ times: { [HAIKU]: 999_000, [DEEPSEEK]: 999_000, [QWEN]: 999_000, [GLM]: 999_000 } });
+    const copy = copyOf();
+    const { done } = h.read(INPUT, undefined, copy.keeper);
+    await vi.advanceTimersByTimeAsync(600_000);
+    await done;
+    expect(copy.told.at(-1)).toMatchObject({ lists: [], ended: true, noneReason: "NO_LISTS" });
+    expect(copy.menus).toEqual([]);
+  });
+
+  it("a keeper that throws ends the reading all the same", async () => {
+    const h = harness({ times: ORDER_TIMES });
+    const broken = (): never => { throw new Error("made up"); };
+    const { events, done } = h.read(INPUT, undefined, { kept: async () => broken(), lists: broken, menu: broken, mayAsk: async () => broken() });
+    await vi.advanceTimersByTimeAsync(200_000);
+    await done;
+    expect(endOf(events)).toEqual({ event: "end", data: { reason: "DONE" } });
+  });
+
+  it("a copy made after the first answers came is told them at once", async () => {
+    const h = harness({ times: ORDER_TIMES });
+    const copy = copyOf();
+    const { events, done } = h.read(INPUT, undefined, copy.keeper);
+    await vi.advanceTimersByTimeAsync(16_000);
+    const before = copy.told.length;
+    h.step.copyMade("another.check");
+    expect(copy.told).toHaveLength(before);
+    h.step.copyMade(checkOf(events).check_ref);
+    expect(copy.told).toHaveLength(before + 1);
+    expect(copy.told.at(-1)!.lists).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200_000);
+    await done;
+  });
+});
+
+describe("what Next started is carried to its end with the page closed", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const goneAt = async (ms: number, copy: ReturnType<typeof copyOf>, before?: () => void) => {
+    const h = harness({ times: ORDER_TIMES, plannerMs: 5_000 });
+    const page = new AbortController();
+    const { done } = h.read(INPUT, page.signal, copy.keeper);
+    await vi.advanceTimersByTimeAsync(ms);
+    page.abort();
+    before?.();
+    await vi.advanceTimersByTimeAsync(300_000);
+    await done;
+    return h;
+  };
+
+  it("gone in the middle of the lists: every list and the one last step, once", async () => {
+    const copy = copyOf();
+    const h = await goneAt(16_000, copy);
+    expect(h.count(START_CALL_SITES.angles)).toBe(1);
     expect(h.count("START:list:")).toBe(4);
+    expect(h.count(START_CALL_SITES.merge)).toBe(1);
+    expect(copy.menus).toHaveLength(1);
+  });
+
+  it("gone while the first AI plans: the lists are asked for when the account keeps the question, and not when it does not", async () => {
+    const kept = copyOf();
+    const h = await goneAt(1_000, kept);
+    expect(h.count("START:list:")).toBe(4);
+    expect(h.count(START_CALL_SITES.merge)).toBe(1);
+    const none = await goneAt(1_000, copyOf(null));
+    expect(none.count(START_CALL_SITES.angles)).toBe(1);
+    expect(none.count("START:list:")).toBe(0);
+    expect(none.count(START_CALL_SITES.merge)).toBe(0);
+  });
+
+  it("the question deleted meanwhile, or no room left in the allowance: the last step is not asked", async () => {
+    const deleted = copyOf();
+    const h = await goneAt(16_000, deleted, deleted.deleted);
+    expect(h.count("START:list:")).toBe(4);
+    expect(h.count(START_CALL_SITES.merge)).toBe(0);
+    const full = await goneAt(16_000, copyOf("FROM_CHECK", false));
+    expect(full.count(START_CALL_SITES.merge)).toBe(0);
+  });
+
+  it("gone right after the cut, before it asked for the last step: the step asks for it a few seconds later; a page that asked is not doubled", async () => {
+    const h = harness({ times: ORDER_TIMES });
+    const copy = copyOf();
+    const page = new AbortController();
+    const { events, done } = h.read(INPUT, page.signal, copy.keeper);
+    while (!events.some((event) => event.event === "cut")) await vi.advanceTimersByTimeAsync(1_000);
+    page.abort();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(h.count(START_CALL_SITES.merge)).toBe(0);
+    await vi.advanceTimersByTimeAsync(200_000);
+    await done;
+    expect(h.count(START_CALL_SITES.merge)).toBe(1);
+
+    const other = harness({ times: ORDER_TIMES });
+    const stays = other.read(INPUT, undefined, copyOf().keeper);
+    while (!stays.events.some((event) => event.event === "cut")) await vi.advanceTimersByTimeAsync(1_000);
+    const lists = stays.events.flatMap((event) => event.event === "list" ? [event.data.list] : []);
+    const { country: _country, textGoesPublic: _public, site_language: _site, ...who } = INPUT;
+    const asked = other.step.merge({ ...who, check_ref: checkOf(stays.events).check_ref, lists }, new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(300_000);
+    await Promise.all([asked, stays.done]);
+    expect(other.count(START_CALL_SITES.merge)).toBe(1);
+  });
+});
+
+describe("a reading that stopped with its server goes on from the account's copy", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("only the lists that had not come are asked for, under the same try, and then the last step; with no copy nothing is", async () => {
+    const h = harness({ times: ORDER_TIMES });
+    const copy = copyOf();
+    void h.read(INPUT, undefined, copy.keeper).done;
+    await vi.advanceTimersByTimeAsync(21_000);
+    const stopped = copy.state.copy!;
+    expect(stopped.lists.map((one) => one.list.list_no)).toEqual([1, 2]);
+
+    const next = harness({ times: ORDER_TIMES, key: h.key });
+    const taken = copyOf(stopped);
+    const resumed = next.step.resume(INPUT, taken.keeper);
+    await vi.advanceTimersByTimeAsync(400_000);
+    await resumed;
+    expect(next.checks).toEqual([]);
+    expect(next.count(START_CALL_SITES.angles)).toBe(0);
+    expect(next.count("START:list:")).toBe(2);
+    expect(next.count(START_CALL_SITES.merge)).toBe(1);
+    expect(taken.menus.map((one) => one.checkRef)).toEqual([stopped.checkRef]);
+    expect(new Set(next.entries.map((entry) => entry.tryRef))).toEqual(new Set(h.entries.map((entry) => entry.tryRef)));
+
+    const without = harness({ times: ORDER_TIMES });
+    const nothing = without.step.resume(INPUT, copyOf(null).keeper);
+    await vi.advanceTimersByTimeAsync(400_000);
+    await nothing;
+    expect(without.requests).toHaveLength(0);
   });
 });

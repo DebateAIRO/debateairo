@@ -357,6 +357,30 @@ describe("the question-key store", () => {
     expect((await store.listByOwner(randomUUID()))).toEqual([]);
   });
 
+  it("names every account that keeps a question, once each, without any user key; what cannot be read is left out, never a stop", async () => {
+    const { root, person, stores } = await both();
+    const all = new Set<string>();
+    for (const [kind, store] of stores) {
+      expect(await store.owners(), kind).toEqual([]);
+      const [ana, bo] = [await person(), await person()];
+      const id = randomUUID();
+      for (const one of [randomUUID(), id]) await store.store(one, ana, generateDek());
+      const last = randomUUID();
+      await store.store(last, bo, generateDek());
+      expect(await store.owners(), kind).toEqual([ana.ownerRef, bo.ownerRef].sort());
+      await store.destroy(last);
+      expect(await store.owners(), kind).toEqual([ana.ownerRef]);
+      all.add(ana.ownerRef);
+    }
+    const store = new FileSavedQuestionKeyStore(root, (await world()).users);
+    const before = await store.owners();
+    await mkdir(join(root, FOLDER, "not-an-id"), { mode: 0o700 });
+    await mkdir(join(root, FOLDER, randomUUID()), { mode: 0o700 });
+    await symlink(join(root, "users"), join(root, FOLDER, randomUUID()));
+    expect(await store.owners()).toEqual(before);
+    expect(before.every((one) => all.has(one))).toBe(true);
+  });
+
   it("refuses a non-v4 id, user id or owner ref before any file is touched, and a second key for one id", async () => {
     const { root, users, person } = await world();
     const owner = await person();

@@ -43,8 +43,11 @@ function failureOf(error: unknown): Readonly<{ stop: SaveStop }> | Readonly<{ re
   return { retryOnline: error.status === 0 || error.status >= 500 };
 }
 
-/** A copy the server completed is taken up this often in a row at most, so two that keep changing it never go round for ever. */
-const ADOPTED_IN_A_ROW = 3;
+/**
+ * A copy the server completed is taken up this often in a row at most, so two that keep changing it never go round for ever. The server
+ * writes each AI's answer as it comes, so a whole reading's answers may come between two saves.
+ */
+const ADOPTED_IN_A_ROW = 12;
 
 type Wanted = Readonly<{ doc: SavedQuestionDoc; text: string }>;
 
@@ -157,8 +160,8 @@ export function useSavedQuestion(input: Readonly<{
       box.flight = null;
       if (id !== null && box.landedPage !== null && box.adopted < ADOPTED_IN_A_ROW && error instanceof ContractHttpError
         && error.serverCode === "SAVED_QUESTION_REVISION") {
-        // The server may have put into the copy what the AIs finished while the page was away. Then the person's own half is still
-        // the one this page last knew, and the page goes on over it; any other change is another window's.
+        // The server puts each answer of the AIs into the copy as it comes. Then the person's own half is still the one this page last
+        // knew, and the page goes on over it (the server keeps the answers the page does not have); any other change is another window's.
         box.adopted += 1;
         const known = box.landedPage;
         box.flight = client.readSavedQuestion(id).then((read) => {

@@ -2917,8 +2917,9 @@ export class FileRunContentKeyStore implements RunContentKeyStore {
  * sits beside the debates' keys, in a folder of its own (<root>/saved-questions/<id>/question-key.v1.json), so it never
  * counts, lists or opens as a debate's key: account erasure counts the debates' keys one by one. The stores below copy
  * the run-key stores step for step (custody modes, the `wx` temporary, fsync and rename, durableRemoveDirectory); they
- * differ in one way: a key opens only with the caller's own { userId, ownerRef } (the session's, or the export claim's),
- * checked against the file's owner_ref, and never by resolving an owner in the database.
+ * differ in one way: a key opens only with the caller's own { userId, ownerRef } (the session's, the export claim's, or, for a
+ * question whose reading stopped with its server, the account the API's own pass is finishing it for), checked against the file's
+ * owner_ref; the store itself never resolves an owner.
  */
 export function savedQuestionKeyId(id: string): string {
   return `saved-question:${id}:v1`;
@@ -2934,6 +2935,8 @@ export interface SavedQuestionKeyStore {
   ownerRef(id: string): Promise<string>;
   /** Every id whose file names ownerRef, sorted, read without the user key (account erasure lists them so). */
   listByOwner(ownerRef: string): Promise<readonly string[]>;
+  /** Every account that keeps a question, sorted, each once; read without any user key. A file that cannot be read is left out. */
+  owners(): Promise<readonly string[]>;
   destroy(id: string): Promise<KeyDestroyResult>;
 }
 
@@ -3088,6 +3091,10 @@ export class MemorySavedQuestionKeyStore implements SavedQuestionKeyStore {
       .filter(([, record]) => record.owner_ref === ownerRef)
       .map(([id]) => id)
       .sort());
+  }
+
+  async owners(): Promise<readonly string[]> {
+    return Object.freeze([...new Set([...this.#records.values()].map((record) => record.owner_ref))].sort());
   }
 
   async destroy(id: string): Promise<KeyDestroyResult> {
@@ -3270,6 +3277,23 @@ export class FileSavedQuestionKeyStore implements SavedQuestionKeyStore {
       if (await this.ownerRef(entry.name) === ownerRef) owned.push(entry.name);
     }
     return Object.freeze(owned.sort());
+  }
+
+  async owners(): Promise<readonly string[]> {
+    let entries: Dirent<string>[];
+    try {
+      entries = await this.fileSystem.readdir(join(this.root, SAVED_QUESTION_KEY_FOLDER), { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return Object.freeze([]);
+      throw new SavedQuestionKeyUnresolvedError();
+    }
+    const owners = new Set<string>();
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !UUID_V4.test(entry.name)) continue;
+      const owner = await this.ownerRef(entry.name).catch(() => null);
+      if (owner !== null) owners.add(owner);
+    }
+    return Object.freeze([...owners].sort());
   }
 
   async destroy(id: string): Promise<KeyDestroyResult> {

@@ -58,7 +58,10 @@ export class FakeSavedQuestionStore implements SavedQuestionStore {
   removeFails = false;
   #clock = Date.parse("2026-11-04T09:00:00.000Z");
 
+  constructor(private readonly clock?: () => Date) {}
+
   #now(): Date {
+    if (this.clock !== undefined) return this.clock();
     this.#clock += 60_000;
     return new Date(this.#clock);
   }

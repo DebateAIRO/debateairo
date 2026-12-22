@@ -1125,7 +1125,9 @@ export const AskClarifyEarlierSchema = z.object({
 export type AskClarifyEarlier = z.infer<typeof AskClarifyEarlierSchema>;
 
 /** POST /v1/asks/clarify: the question as typed. Nothing else; the person is the session's. Task 76d (read-f1): and, after a new wording, `earlier`. */
-export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional() }).strict();
+export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional(),
+  /** Only what is still being written, or was just written, for this line (as StartListsRequestSchema's): no AI is asked for it. */
+  join_only: z.literal(true).optional() }).strict();
 export type AskClarifyRequest = z.infer<typeof AskClarifyRequestSchema>;
 
 /**

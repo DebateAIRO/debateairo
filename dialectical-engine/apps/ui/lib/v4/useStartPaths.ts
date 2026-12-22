@@ -82,9 +82,9 @@ import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
  * again is the person's choice) and nothing is left picked. `reading` is what the server signed for this reading, which
  * Task 76f saves.
  * Every call is the contract client's; nothing is kept in the browser.
- *  - A kept step 2 whose reading had not finished goes on from where it was (`kept.goOn`, startGoOnOf): its menu is shown, its lists
- *    are put together, or the same request is sent again, which the server answers from what it has or still waits for. So a reload
- *    while the AIs write asks no AI twice.
+ *  - A kept step 2 whose reading had not finished goes on from where it was (`kept.goOn`, startGoOnOf): its menu is shown, the page
+ *    listens to the AIs that still write (`join_only`: such a page asks none, and with nothing to hear it shows step 2 as it was kept), or,
+ *    when the person pressed Next, the same request is sent and the server asks only for what is missing.
  */
 
 /** The page's waits: the server's START_STEP_TIMING plus 5 s each (the page cannot import packages/map; a unit test pins them). */
@@ -236,8 +236,10 @@ type Run = {
   /** The combines being asked, by path key: the members they were asked for. */
   readonly combining: Map<string, Readonly<{ members: string; call: AbortController }>>;
   /** A kept reading that goes on by asking, until the room is read and it has asked; and the level such a reading was read at. */
-  goOn: Readonly<{ how: "JOIN" | "MERGE"; kept: V4StartKept }> | null;
+  goOn: Readonly<{ how: "JOIN" | "ASK"; kept: V4StartKept }> | null;
   level: ReadingLevel | null;
+  /** A page that came back: the kept step 2 it listens for, and shows again when there is nothing to hear. It asks no AI by itself. */
+  joining: V4StartKept | null;
 };
 
 const WAITING: ReadonlySet<ReadingPhase> = new Set(["CHECKING", "READING", "MERGING"]);
@@ -315,10 +317,10 @@ function keptReading(kept: V4StartKept, line: string, level: ReadingLevel, writt
 }
 
 /** A kept reading as it goes on by asking: waiting, as when the person left; its lists stay with it until they come again. */
-function goingOnReading(kept: V4StartKept, line: string, how: "JOIN" | "MERGE", level: ReadingLevel, written: readonly V4StartWritten[]): Reading {
+function goingOnReading(kept: V4StartKept, line: string, level: ReadingLevel, written: readonly V4StartWritten[]): Reading {
   return {
-    ...keptReading(kept, line, level, written, false), phase: how === "JOIN" ? "CHECKING" : "MERGING", merging: how === "MERGE", noneReason: null,
-    noneLine: null, leftEarly: false, wantedWidth: kept.width, choiceMade: how === "MERGE" || kept.choice !== undefined, lists: [], late: [],
+    ...keptReading(kept, line, level, written, false), phase: "CHECKING", noneReason: null,
+    noneLine: null, leftEarly: false, wantedWidth: kept.width, choiceMade: kept.choice !== undefined, lists: [], late: [],
     carried: [...kept.lateLists]
   };
 }
@@ -354,7 +356,7 @@ function endOf(reading: Reading): V4StartEnd {
 
 function freshRun(): Run {
   return { controller: new AbortController(), posts: 0, giveUp: null, merge: null, landed: null, waits: new Set(), lateBusy: false,
-    lateAsked: new Set(), written: new Map(), combining: new Map(), goOn: null, level: null };
+    lateAsked: new Set(), written: new Map(), combining: new Map(), goOn: null, level: null, joining: null };
 }
 
 /** One call's own stop: by its own wait, and with the whole reading. */
@@ -514,6 +516,17 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     run.giveUp = null;
   }, []);
 
+  /** Nothing to hear for a page that came back: step 2 as it was kept, with whatever has come meanwhile (saved with it). */
+  const showKept = useCallback((run: Run): void => {
+    const kept = run.joining;
+    if (kept === null) return;
+    clearGiveUp(run);
+    if (run.merge !== null) clearTimeout(run.merge);
+    run.merge = null;
+    commit(run, (current) => ({ ...keptReading(kept, current.line, current.level, current.written, false), lists: current.lists, late: current.late,
+      carried: kept.lateLists, language: current.language, seats: current.seats }));
+  }, [clearGiveUp, commit]);
+
   /** The list is missing: one reason, one line. A missing list never waits for anything more. */
   const endNone = useCallback((run: Run, reason: StartStepNoneReason, line: StartNoneLine): void => {
     clearGiveUp(run);
@@ -564,7 +577,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
    */
   const mergeLate = useCallback((run: Run): void => {
     const current = readingRef.current;
-    if (current === null || runRef.current !== run || run.lateBusy || current.phase !== "READY" || current.menu === null
+    if (current === null || runRef.current !== run || run.lateBusy || run.joining !== null || current.phase !== "READY" || current.menu === null
       || current.checkRef === null || current.checkedLine === null || current.menu.menu.revision >= START_STEP_LIMITS.menuRevisionsMax) return;
     const lists = lateListsOf(current);
     if (lists.every((one) => run.lateAsked.has(one.list.list_no))) return;
@@ -645,7 +658,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const answers = latest.current.clarify?.answers;
     const request: StartMergeRequest = {
       question_line: current.checkedLine, check_ref: current.checkRef, reading_level: run.level ?? latest.current.readingLevel, lists: [...lists],
-      ...(answers === undefined || answers.length === 0 ? {} : { clarify: { answers: [...answers] } })
+      ...(answers === undefined || answers.length === 0 ? {} : { clarify: { answers: [...answers] } }), ...(run.joining === null ? {} : { join_only: true })
     };
     run.merge = setTimeout(() => {
       run.merge = null;
@@ -655,20 +668,23 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     }, START_PAGE_WAITS.mergeMs);
     contractClient.startPathMerge(request, run.controller.signal).then((answer) => {
       if (run.controller.signal.aborted || runRef.current !== run || readingRef.current?.phase !== "MERGING") return;
-      if (answer.source === "NONE") endNone(run, answer.reason, noneLineOf(answer.reason));
-      else land(run, answer.menu);
+      if (answer.source !== "NONE") land(run, answer.menu);
+      else if (run.joining !== null) showKept(run);
+      else endNone(run, answer.reason, noneLineOf(answer.reason));
     }, (error: unknown) => {
       if (run.controller.signal.aborted || isAbort(error) || runRef.current !== run || readingRef.current?.phase !== "MERGING") return;
-      endFailed(run, error);
+      if (run.joining !== null) showKept(run);
+      else endFailed(run, error);
     });
-  }, [endFailed, endNone, land]);
+  }, [endFailed, endNone, land, showKept]);
 
   /** The stream ended (its `end`, or the connection closed): with no cut, no list came; a running merge decides by itself. */
   const settleEnd = useCallback((run: Run, reason: StartStepNoneReason): void => {
     const current = readingRef.current;
     if (current === null || runRef.current !== run || !WAITING.has(current.phase) || current.merging) return;
-    endNone(run, reason, noneLineOf(reason));
-  }, [endNone]);
+    if (run.joining !== null) showKept(run);
+    else endNone(run, reason, noneLineOf(reason));
+  }, [endNone, showKept]);
 
   const onEvent = useCallback((run: Run, postNo: number, event: StartListsEvent, posted: string, original: string | null): void => {
     if (run.controller.signal.aborted || runRef.current !== run || run.posts !== postNo) return;
@@ -703,12 +719,14 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     } else if (event.event === "none") {
       const current = readingRef.current;
       if (current === null || !WAITING.has(current.phase) || current.merging) return;
-      endNone(run, event.data.reason, noneLineOf(event.data.reason));
+      // Before the check: there was no reading to hear. After it: how that reading ended.
+      if (run.joining !== null && current.seats === null) showKept(run);
+      else endNone(run, event.data.reason, noneLineOf(event.data.reason));
     } else if (event.event === "end") {
       if (event.data.reason === "LANGUAGE_CHOICE" || event.data.reason === "REFUSED") return;
       settleEnd(run, event.data.reason === "DRAINING" ? "DRAINING" : "NO_LISTS");
     }
-  }, [clearGiveUp, commit, endNone, merge, mergeLate, settleEnd]);
+  }, [clearGiveUp, commit, endNone, merge, mergeLate, settleEnd, showKept]);
 
   /** One lists post; the page gives up after the stream's whole life (the 215-second line), and nothing is asked again by itself. */
   const post = useCallback((run: Run, request: StartListsRequest): void => {
@@ -730,9 +748,10 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       const current = readingRef.current;
       if (run.controller.signal.aborted || isAbort(error) || current === null || runRef.current !== run || run.posts !== postNo) return;
       if (!WAITING.has(current.phase) || current.merging) return;
-      endFailed(run, error);
+      if (run.joining !== null) showKept(run);
+      else endFailed(run, error);
     });
-  }, [clearGiveUp, endFailed, endNone, onEvent, settleEnd]);
+  }, [clearGiveUp, endFailed, endNone, onEvent, settleEnd, showKept]);
 
   /** A new reading of `line`; with `choice` ("Use my words instead"), the language choice goes with its one lists post. */
   const begin = useCallback((line: string, choice?: QuestionLanguageChoice): void => {
@@ -750,22 +769,19 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       ...(choice === undefined ? {} : { question_language_choice: choice }) });
   }, [endNone, post]);
 
-  /** A kept reading goes on: the same lists post as before (its events come again from their first), or the one merge of its lists. */
-  const goOn = useCallback((run: Run, { how, kept }: Readonly<{ how: "JOIN" | "MERGE"; kept: V4StartKept }>): void => {
+  /** A kept reading goes on: the same lists post as before, whose events come again from their first; only listening unless Next was pressed. */
+  const goOn = useCallback((run: Run, { how, kept }: Readonly<{ how: "JOIN" | "ASK"; kept: V4StartKept }>): void => {
     run.goOn = null;
     if (browserOffline()) {
       endNone(run, "TRANSPORT", "OFFLINE");
       return;
     }
-    if (how === "MERGE") {
-      clearGiveUp(run);
-      merge(run, kept.lateLists);
-      return;
-    }
+    if (how === "JOIN") run.joining = kept;
     const original = kept.check.original_question_line;
     post(run, { question_line: kept.readLine, site_language: latest.current.siteLanguage, reading_level: run.level ?? latest.current.readingLevel,
-      ...(kept.choice === undefined ? {} : { question_language_choice: { ...kept.choice, ...(original === undefined ? {} : { original_question_line: original }) } }) });
-  }, [clearGiveUp, endNone, merge, post]);
+      ...(kept.choice === undefined ? {} : { question_language_choice: { ...kept.choice, ...(original === undefined ? {} : { original_question_line: original }) } }),
+      ...(how === "JOIN" ? { join_only: true as const } : {}) });
+  }, [endNone, post]);
 
   const stop = useCallback((): void => {
     const run = runRef.current;
@@ -801,7 +817,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     if (goes !== undefined && goes.how !== "LAND") {
       run.goOn = { how: goes.how, kept };
       run.level = goes.level;
-      restored = goingOnReading(kept, questionLine, goes.how, goes.level, written);
+      restored = goingOnReading(kept, questionLine, goes.level, written);
       // It asks once the room is read; a room that never comes does not hold the card for ever.
       run.giveUp = setTimeout(() => {
         run.giveUp = null;

@@ -40,7 +40,7 @@ import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
 import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
-import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
 import { DIG_CHECK_LIMITS } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
@@ -418,7 +418,9 @@ import {
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
 import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
-import { startStepBindingOf, type StartCombineInput, type StartListsLeft, type StartStepContext, type StartStepPort } from "./start-step/step.js";
+import { createStartKeeping } from "./start-step/keeping.js";
+import { resumeStoppedReadings, type StartResumeDeps } from "./start-step/resume.js";
+import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
@@ -1923,6 +1925,11 @@ declare module "fastify" {
   // every whole minute while this release is current. Without ApiOptions.carryOn it answers zeros.
   interface FastifyInstance {
     carryOnTick(): Promise<CarryOnTick>;
+    /**
+     * One pass over the kept questions whose reading stopped with its server (./start-step/resume.ts): how many it took up. Decorated by
+     * buildApi; main.ts runs it for a while after this release becomes current. Without ApiOptions.keptQuestionOwners it takes up none.
+     */
+    startResumeTick(): Promise<number>;
     /** The report by email: the owner's current finished report, as the PDF route reads it (./report-mail.ts). */
     readReportForMail(ownerRef: string, runId: string): Promise<ReportForMail | null>;
   }
@@ -2444,6 +2451,8 @@ export interface ApiOptions {
    * names one. Absent: the five routes are mounted all the same and answer 503 SAVED_QUESTIONS_UNAVAILABLE; Start removes nothing.
    */
   readonly savedQuestions?: SavedQuestionService;
+  /** Whose kept questions `startResumeTick` looks through: the accounts that keep one, and the active account behind each (null: none). */
+  readonly keptQuestionOwners?: Readonly<{ list(): Promise<readonly string[]>; userOf(ownerRef: string): Promise<string | null> }>;
   /**
    * Settings' "Help us improve" (0235, ./improve-setting.ts): the person's own switch, on unless they turn it off, shown only
    * while the server's IMPROVE_READING_OFFERED is on. Absent: the three routes are mounted all the same and answer 503
@@ -4236,7 +4245,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     sessionOf: (request) => request.authenticatedSession,
     sourceFor: (request) => sourceFor(request)
   });
+  /** The answers the AIs give before Start, kept on the account as they come, and whose they are. */
+  const startKeeping = createStartKeeping({ savedQuestions: options.savedQuestions, readPersonPool: options.askRoom?.readPersonPool?.bind(options.askRoom),
+    bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }) });
+  /**
+   * Whether a question read at Next will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan its binding
+   * decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
+   */
+  const nextTextGoesPublic = (planKey: string): boolean => askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
+    freePlan: planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
+  const callerOfAsker = (asker: AuthenticatedSession) => Object.freeze({ ownerRef: asker.ownerRef, userId: asker.userId });
   registerSavedQuestionRoutes(api, {
+    created: (checkRef) => { options.startStep?.copyMade?.(checkRef); },
     routePolicy: (route) => routePolicy(route),
     service: options.savedQuestions,
     callerOf: (request) => request.authenticatedSession === undefined ? null
@@ -5579,7 +5599,6 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!body.success || Buffer.byteLength(body.data.question_line, "utf8") > ASK_QUESTION_MAX_BYTES) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
-    const clientGone = startClientGoneOf(reply);
     const question = body.data.question_line;
     // V4 start step, Task 76d (read-f1): the questions shown for an earlier wording and the person's answers (a typed "Other…" answer is
     // their own words, so it is read for crisis words too); the reading frames them only once version 2 of the call is sealed.
@@ -5595,12 +5614,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       && await options.sessions.readSensitiveDataConsent(asker) === "given";
     if (!mayAsk) return reply.send(none);
     // A pool that cannot be read is treated as empty: nothing is spent that cannot be counted, and the person carries on.
+    // A page that came back only hears what is still being written or was just written: it spends nothing, so no pool is read for it.
+    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question) ?? none));
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
     const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier));
-    // The page went while the AI was writing: its questions wait in the kept question, as the lists do.
-    if (clientGone.aborted && answer.source === "AI") void keepFinished(asker, null, { kind: "CLARIFY", readLine: question, clarify: answer });
+    // An answer given is kept with the question at once, whether or not the page is still there to save it.
+    if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });
     return reply.send(answer);
   });
 
@@ -5878,7 +5899,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    */
   const startStepAdmitted = (reply: FastifyReply, route: AuthorizationRoute, asker: AuthenticatedSession): boolean =>
     options.admission?.configured("startStepCalls") !== true || admitOrRefuse(reply, "startStepCalls", route, asker.ownerRef);
-  const startFront = async (request: FastifyRequest, asker: AuthenticatedSession, ownWords: readonly string[]): Promise<StartFront> => {
+  const startFront = async (request: FastifyRequest, asker: AuthenticatedSession, ownWords: readonly string[], joinOnly = false): Promise<StartFront> => {
     // The person's words are screened together under the same caps as the ask's (crisisCheckTexts): a text or a request past
     // its cap is answered as a crisis would be, none NOT_ASKED.
     const mayAsk = !crisisCheckTexts(ownWords)
@@ -5895,7 +5916,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       registerVersion: (await admissionView()).registerVersion });
     if (binding === null) return { none: "OFF" };
     // A pool that cannot be read is treated as empty, as the clarify call's: nothing is spent that cannot be counted.
-    const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+    // A page that only joins spends nothing, so an empty pool never keeps from it what was already written.
+    const pool = joinOnly || options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return { none: "POOL_EMPTY" };
     return { port, key, context: Object.freeze({ ownerRef: asker.ownerRef, ...binding, funding: pool.funding }) };
@@ -5921,23 +5943,6 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     heartbeatMs: options.startStepTiming?.heartbeatMs ?? START_STEP_TIMING.heartbeatMs,
     maxLifeMs: options.startStepTiming?.streamMaxLifeMs ?? START_STEP_TIMING.streamMaxLifeMs,
     draining: () => options.readiness?.draining() ?? false, onStop, clientGone });
-  /**
-   * What the AIs finished once the person's page had gone goes into the copy the account keeps of that question, if there is one, so it
-   * is there on their way back and is not asked, or counted, twice. `binding`: whose reading it is, as the call itself was bound; null
-   * for the clarifying call, which has none of its own. It never holds an answer up and never fails one.
-   */
-  const keepFinished = async (asker: AuthenticatedSession, binding: SavedQuestionBinding | null, finished: SavedQuestionFinished): Promise<void> => {
-    const kept = options.savedQuestions;
-    if (kept?.finish === undefined) return;
-    try {
-      const bound = binding ?? await startStepBindingOf({ ownerRef: asker.ownerRef, askBilling: options.askBilling,
-        registerVersion: (await admissionView()).registerVersion });
-      if (bound === null) return;
-      await kept.finish({ ownerRef: asker.ownerRef, userId: asker.userId }, { ownerScope: bound.ownerScope, planKey: bound.planKey }, finished);
-    } catch {
-      console.error(JSON.stringify(Object.freeze({ event: "api.saved_question.finish_failed" })));
-    }
-  };
   const streamNone = (stream: StartStream, reason: StartStepNoneReason): void => {
     stream.write("none", { reason });
     stream.end("end", { reason: "NONE" });
@@ -5952,7 +5957,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!body.success || startLineTooLong(body.data.question_line)) return startMalformed(reply);
     const asked = body.data;
     const original = asked.question_language_choice?.original_question_line;
-    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original]);
+    const front = await startFront(request, asker, original === undefined ? [asked.question_line] : [asked.question_line, original], asked.join_only === true);
     // Draining: the lists end DRAINING (the page reads again from the next process); past the stream's longest life: none DEADLINE.
     const stream = startStreamOf(request, reply, clientGone, front, (cause, open) => {
       if (cause === "DRAINING") open.end("end", { reason: "DRAINING" });
@@ -5967,15 +5972,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       else stream.write(read.data.event, read.data.data);
     };
     try {
-      // Whether this question will be public, by the rule Start reads (askTextGoesPublic): a new question, on the plan this binding
-      // decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
-      const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
-        freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
-      // Told in this request's own context, so what is kept is written as this person.
-      const left = AsyncResource.bind((finished: StartListsLeft): void => {
-        void keepFinished(asker, front.context, { kind: "LISTS", readLine: asked.question_line, readingLevel: asked.reading_level, ...finished });
-      });
-      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal, left);
+      const textGoesPublic = nextTextGoesPublic(front.context.planKey);
+      const keeper = startKeeping.keeperFor(callerOfAsker(asker), { ownerScope: front.context.ownerScope, planKey: front.context.planKey },
+        { readLine: asked.question_line, readingLevel: asked.reading_level });
+      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal, keeper);
     } catch {
       startStepFailed("POST /v1/asks/paths/lists");
     }
@@ -5992,7 +5992,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const asked = body.data;
     // The person's own words: the line, their answers to the clarifying questions and what matters to them (the lists are the AIs').
     const front = await startFront(request, asker, [asked.question_line, ...(asked.clarify?.answers ?? []).map((one) => one.answer),
-      ...(asked.clarify?.matters === undefined ? [] : [asked.clarify.matters])]);
+      ...(asked.clarify?.matters === undefined ? [] : [asked.clarify.matters])], asked.join_only === true);
     // Verified before the stream opens, as the step will verify them: the line read at Next compared, the version not (answer Q8).
     if (!("none" in front)) {
       try {
@@ -6015,8 +6015,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       startStepFailed("POST /v1/asks/paths/merge");
       answer = { source: "NONE", reason: "TRANSPORT" };
     }
-    if (clientGone.aborted && answer.source !== "NONE") {
-      void keepFinished(asker, front.context, { kind: "MENU", readLine: asked.question_line, readingLevel: asked.reading_level,
+    if (answer.source !== "NONE") {
+      void startKeeping.finish(callerOfAsker(asker), front.context, { kind: "MENU", readLine: asked.question_line, readingLevel: asked.reading_level,
         checkRef: asked.check_ref, menu: answer.menu });
     }
     // A stream already ended (drained, too old, the page gone) writes nothing more; a menu the contract refuses: none TRANSPORT.
@@ -7462,6 +7462,25 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // routes' own steps (askPreflight, askAsOwner, writeReportAsOwner) and the room's look; ./carry-on.ts drives them. The person acts
   // with no live sign-in: the first debate's session, and each dig's server principal carries its carry-on dig (the one place a
   // principal gets one), so 0163 provisions its key from that debate's binding. Without the marks the tick answers zeros.
+  const { keptQuestionOwners, startStep: resumedStep, savedQuestions: resumedFrom } = options;
+  if (keptQuestionOwners === undefined || resumedStep?.resume === undefined || resumedFrom?.takeUp === undefined) {
+    api.decorate("startResumeTick", async (): Promise<number> => 0);
+  } else {
+    const deps: StartResumeDeps = {
+      owners: () => keptQuestionOwners.list(), userOf: (ownerRef) => keptQuestionOwners.userOf(ownerRef),
+      savedQuestions: resumedFrom, step: resumedStep, keeping: startKeeping,
+      mayAsk: async ({ userId }) => previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, userId)
+        && options.sessions?.readSensitiveDataConsent !== undefined && await options.sessions.readSensitiveDataConsent({ userId }) === "given",
+      bindingOf: async (ownerRef) => startStepBindingOf({ ownerRef, askBilling: options.askBilling, registerVersion: (await admissionView()).registerVersion }),
+      readPersonPool: async (ownerRef, now) => options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
+        : options.askRoom.readPersonPool(ownerRef, now),
+      textGoesPublic: (planKey) => nextTextGoesPublic(planKey),
+      clarify: async (ownerRef, line, funding) => options.askClarify === undefined ? { source: "NONE" } : options.askClarify.read(ownerRef, line, funding),
+      clock: () => new Date(),
+      report: (line) => { console.error(JSON.stringify(line)); }
+    };
+    api.decorate("startResumeTick", () => outsideRequestScope(() => resumeStoppedReadings(deps)));
+  }
   const carryOnMarks = options.carryOn;
   if (carryOnMarks === undefined) {
     api.decorate("carryOnTick", async (): Promise<CarryOnTick> => Object.freeze({ begun: 0, digs: 0, pressed: 0, waiting: 0 }));

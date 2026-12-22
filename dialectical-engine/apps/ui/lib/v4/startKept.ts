@@ -39,11 +39,12 @@ export type V4StartTry = Readonly<{ id: string; at: number }>;
 export type V4StartChoice = Pick<QuestionLanguageChoice, "check_ref" | "choice">;
 
 /**
- * How a kept reading that had not finished goes on when it is opened. LAND: its menu is there, so it only has to be shown. JOIN: its
- * AIs were asked a few minutes ago, so the same request is sent, which the server answers from what it has or still waits for. MERGE:
- * its lists are there and only have to be put together. AGAIN: nothing came of it and the person pressed Next again, so it is read anew.
+ * How a kept reading that had not finished goes on when it is opened. LAND: its menu is there, so it only has to be shown. JOIN (a reload
+ * or Pick up): its AIs were asked a few minutes ago, so the page listens to what they still write or have just written, and asks none.
+ * ASK (the person pressed Next): the same request is sent, and the server asks only the AIs whose answers the copy does not hold. AGAIN:
+ * the copy no longer stands on today's plan and the person pressed Next, so the words are read anew.
  */
-export type V4StartGoOn = "LAND" | "JOIN" | "MERGE" | "AGAIN";
+export type V4StartGoOn = "LAND" | "JOIN" | "ASK" | "AGAIN";
 
 /** The server remembers a reading for ten minutes from its first word; a page that counts from Next stays a minute inside that. */
 export const START_JOIN_WITHIN_MS = 540_000;
@@ -75,7 +76,7 @@ export type V4StartKept = Readonly<{
   /** Absent in a copy kept before questions carried a try. */
   tried?: V4StartTry;
   choice?: V4StartChoice;
-  /** Set as the copy is opened, never kept: how its reading goes on, and the level it was read at (startGoOnOf). */
+  /** Set as the copy is opened, never kept: how its reading goes on, and the level it is read at (startGoOnOf). */
   goOn?: Readonly<{ how: V4StartGoOn; level: ReadingLevel }>;
 }>;
 
@@ -106,9 +107,14 @@ export function keptLineOf(kept: V4StartKept): string {
   return kept.check.original_question_line ?? kept.readLine;
 }
 
-/** The words with their spaces and capitals closed up, as one question typed twice is told. */
+/** The words with their spaces closed up, as one question typed twice is told. */
+export function sameWords(line: string): string {
+  return line.normalize("NFC").trim().replace(/\s+/gu, " ");
+}
+
+/** The same with their capitals closed up too: a question typed again in other capitals is the same one, unless the very words are kept as well. */
 export function closedWords(line: string): string {
-  return line.normalize("NFC").trim().replace(/\s+/gu, " ").toLocaleLowerCase();
+  return sameWords(line).toLocaleLowerCase();
 }
 
 /** Whether a kept reading's AIs were asked recently enough for the server to answer the same request from memory. */
@@ -119,21 +125,18 @@ export function startJoinable(kept: V4StartKept, now: number): boolean {
 }
 
 /**
- * How a kept reading goes on as it is opened; null: as it was kept. `pressed`: the person pressed Next on its words (a reading that came
- * to nothing is then asked for again, as Next always did); a reload or Pick up asks for nothing that already ended. `readable`: its
- * references still hold on today's plan.
+ * How a kept reading goes on as it is opened; null: as it was kept. `pressed`: the person pressed Next on its words, the only thing that
+ * ever asks an AI; a reload or Pick up only shows what is there or listens to what is still being written. `readable`: its references
+ * still hold on today's plan.
  */
-export function startGoOnOf(kept: V4StartKept, input: Readonly<{ pressed: boolean; readable: boolean; seats: number | null; now: number }>): V4StartGoOn | null {
+export function startGoOnOf(kept: V4StartKept, input: Readonly<{ pressed: boolean; readable: boolean; now: number }>): V4StartGoOn | null {
   if (!input.readable) return input.pressed ? "AGAIN" : null;
   if (kept.end === "READY") return null;
   if (kept.menu !== null) return "LAND";
+  if (input.pressed) return "ASK";
   // TRANSPORT: the page lost its connection, which says nothing about the AIs.
-  if (kept.end === "NONE" && kept.noneReason !== "TRANSPORT" && !input.pressed) return null;
-  // Every AI's list is in the copy: nothing is waited for, and a server started anew since would ask them all again.
-  if (input.seats !== null && kept.lateLists.length >= input.seats) return "MERGE";
-  if (startJoinable(kept, input.now)) return "JOIN";
-  if (kept.lateLists.length > 0) return "MERGE";
-  return input.pressed ? "AGAIN" : null;
+  if (kept.end === "NONE" && kept.noneReason !== "TRANSPORT") return null;
+  return startJoinable(kept, input.now) ? "JOIN" : null;
 }
 
 function finiteTime(value: unknown): value is number {

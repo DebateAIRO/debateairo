@@ -10,7 +10,7 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
 // Design Document v2 (16b): the service over the real store (D13).
 import { SavedQuestionDocSchema, type AskClarifyResponse } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
-import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
+import { INTERRUPTED_READING, createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
 import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
 import { MemoryUserDekStore, newStartStepKey, savedDocOf, savedScopeOf, savedSigner } from "../support/saved-questions.js";
 
@@ -431,7 +431,7 @@ describe("0162 what the AIs finished once the page had gone", () => {
   }
   const listsOf = (one: Readonly<{ signs: ReturnType<typeof savedSigner>; tryRef: string; doc: Readonly<{ reading: Readonly<{ read_line: string }> }> }>, tryRef = one.tryRef) => ({
     kind: "LISTS" as const, readLine: one.doc.reading.read_line, readingLevel: "plain", checkRef: one.signs.check({ tryRef }), lists: [one.signs.late(1), one.signs.late(2)],
-    noneReason: null });
+    angles: [], ended: true, noneReason: null });
 
   it("D14 the lists land in the copy of that person and that try only: no other person's, no other reading's, and none is made for a question not kept", async () => {
     const { service, ana, ben } = await twoPeople();
@@ -469,5 +469,23 @@ describe("0162 what the AIs finished once the page had gone", () => {
     await database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [ben.person.userId]);
     expect(await rows(ben.person.ownerRef)).toBe(0);
     expect(await service.finish(ben.person, ben.binding, listsOf(ben))).toBe("NOTHING");
+  });
+
+  it("D16 a reading that stopped with its server: found and taken up once, by one server, with nobody signed in; deleted meanwhile, it is nobody's", async () => {
+    const { service, ana, ben } = await twoPeople();
+    const angles = [{ angleId: "g1", kind: "OPPOSITE_CASE" as const, label: "The case against", focus: "Why it could be a mistake." }];
+    for (const one of [ana, ben]) expect(await service.finish(one.person, one.binding, { ...listsOf(one), angles, ended: false })).toBe("KEPT");
+    expect(await service.interrupted(ana.person, new Date())).toEqual([]);
+    const later = new Date(Date.now() + INTERRUPTED_READING.quietMs + 60_000);
+    expect(await service.interrupted(ana.person, later)).toEqual([ana.id]);
+    expect(await service.takeUp(ben.person, ben.binding, ana.id, later)).toBeNull();
+    const both = await Promise.all([1, 2].map(() => service.takeUp(ana.person, ana.binding, ana.id, later)));
+    expect(both.filter((one) => one !== null)).toHaveLength(1);
+    expect(await service.interrupted(ana.person, new Date(later.getTime() + INTERRUPTED_READING.quietMs + 60_000))).toEqual([]);
+    const kept = await service.keptReading(ana.person, ana.binding, { readLine: ana.doc.reading.read_line, readingLevel: "plain" });
+    expect(kept!.lists.map((one) => one.list.list_no)).toEqual([1, 2]);
+    await service.remove(ben.person, ben.id);
+    expect(await service.interrupted(ben.person, later)).toEqual([]);
+    expect(await service.takeUp(ben.person, ben.binding, ben.id, later)).toBeNull();
   });
 });

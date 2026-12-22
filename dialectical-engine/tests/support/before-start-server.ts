@@ -2,7 +2,8 @@
  * The site's own server for the part before Start, with every AI stood in and COUNTED: the real API (buildApi) over the real start step,
  * the real clarifying port and the real saved-question service, listening on this computer. Only the AIs' answers, the database (a store
  * in memory) and the account's settings are stood in, so "how many AIs were asked" is the server's own answer, its ten-minute memory
- * included. `hold(kind)` keeps an AI's answer back until `letGo(kind)`, so a page can be reloaded while the AIs are still writing.
+ * included. `hold(kind)` keeps an AI's answer back until `letGo(kind)`, so a page can be reloaded while the AIs are still writing;
+ * `restarted()` ends the server's process: an answer still held then never comes, and nothing asked before Start is remembered.
  */
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -117,8 +118,9 @@ export async function beforeStartServer(options: Readonly<{
   let running = fresh();
   /** One step for the API, over whichever process answers now. */
   const step: ReturnType<typeof fresh> = { route: running.route, lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
-    combine: (...given) => running.combine(...given), fit: (...given) => running.fit(...given) };
-  const askClarify = createAskClarify({ limits: { perHour: 50, perDay: 100 },
+    combine: (...given) => running.combine(...given), resume: (...given) => running.resume(...given), copyMade: (...given) => { running.copyMade(...given); },
+    fit: (...given) => running.fit(...given) };
+  const freshClarify = () => createAskClarify({ limits: { perHour: 50, perDay: 100 },
     transportFor: (onUsage) => async ({ packet }) => {
       asked.push({ kind: "CLARIFY", line: JSON.stringify(packet) });
       await answered("CLARIFY");
@@ -127,18 +129,23 @@ export async function beforeStartServer(options: Readonly<{
         purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] } });
     },
     reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined, sealed: [] });
-  const store = new FakeSavedQuestionStore();
+  let clarifying = freshClarify();
+  const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
+  const store = new FakeSavedQuestionStore(() => new Date());
   const users = new MemoryUserDekStore();
   for (const identity of identities) await users.store(identity.authenticated.userId, generateDek());
   const keys = new MemorySavedQuestionKeyStore(users);
+  /** The active accounts, by their owner_ref. */
+  const owners = new Map(identities.map(({ authenticated }) => [authenticated.ownerRef, authenticated.userId]));
   const reports: string[] = [];
   const service = createSavedQuestionService({ store, keys, key, report: (code: string) => { reports.push(code); } });
-  const { finish: _finish, ...before } = service as typeof service & { finish?: unknown };
+  const { finish: _finish, keptReading: _kept, interrupted: _stopped, takeUp: _takeUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
   const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false });
   const api = buildApi({
     application: { readRunAnswer: async () => null } as unknown as AskApplication, sessions: testSessionApplication(identities),
-    allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify
+    allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
+    keptQuestionOwners: { list: () => keys.owners(), userOf: async (ownerRef: string) => owners.get(ownerRef) ?? null }
   } as never);
   await api.listen({ port: 0, host: "127.0.0.1" });
   const { port } = api.server.address() as AddressInfo;
@@ -149,7 +156,8 @@ export async function beforeStartServer(options: Readonly<{
     const method = (init.method ?? "GET").toUpperCase();
     const headers = { ...Object.fromEntries(new Headers(init.headers)), ...testSessionHeaders(identity, method !== "GET") };
     return new Promise<Response>((resolve, reject) => {
-      const gone = (): DOMException => new DOMException("The operation was aborted.", "AbortError");
+      // An abort with a reason of its own is a connection that broke, not one the page closed.
+      const gone = (): Error => init.signal?.reason instanceof TypeError ? init.signal.reason : new DOMException("The operation was aborted.", "AbortError");
       if (init.signal?.aborted === true) { reject(gone()); return; }
       const out = httpRequest({ host: "127.0.0.1", port, method, path: `${url.pathname}${url.search}`, headers }, (incoming) => {
         const status = incoming.statusCode ?? 500;
@@ -171,16 +179,25 @@ export async function beforeStartServer(options: Readonly<{
   }) as typeof fetch;
 
   return {
-    maria, key, store, keys, step, service, api, reports, fetchAs,
+    /** The pass the server makes by itself, once a minute after it starts, over the readings that stopped with the one before. */
+    resumeTick: (): Promise<number> => api.startResumeTick(),
+    owners, maria, key, store, keys, step, service, api, reports, fetchAs,
     /** How many times an AI was asked, of one kind or of all. */
     asked: (kind?: AiKind): number => asked.filter((one) => kind === undefined || one.kind === kind).length,
-    /** The server is another process now (an upload, a restart): nothing asked before Start is remembered. */
-    restarted: (): void => { running = fresh(); },
+    /** What the AIs of one kind were given to read, all of them together. */
+    wordsOf: (kind: AiKind): string => asked.filter((one) => one.kind === kind).map((one) => one.line).join("\n"),
+    /** The server is another process now (an upload, a restart): nothing asked before Start is remembered, and what was still being written never comes. */
+    restarted: (): void => {
+      running = fresh();
+      clarifying = freshClarify();
+      for (const kind of held.keys()) held.set(kind, []);
+    },
     hold: (kind: AiKind): void => { if (!held.has(kind)) held.set(kind, []); },
-    letGo: (kind: AiKind): void => {
+    /** Every answer held of this kind, or only the first `count` of them (the others stay held). */
+    letGo: (kind: AiKind, count?: number): void => {
       const waiting = held.get(kind) ?? [];
-      held.delete(kind);
-      for (const go of waiting) go();
+      if (count === undefined) held.delete(kind);
+      for (const go of waiting.splice(0, count ?? waiting.length)) go();
     },
     close: async (): Promise<void> => {
       for (const kind of [...held.keys()]) for (const go of held.get(kind) ?? []) go();
