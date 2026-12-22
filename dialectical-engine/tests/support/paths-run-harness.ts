@@ -21,7 +21,7 @@ import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { framedPromptsOf, scriptedShapeAnswers, type ShapePrompt } from "./debate-shape-harness.js";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
 import {
-  OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, type AdmittedRun, type PreviewGates, type previewDebateHarness
+  OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, type AdmittedRun, type PreviewGates, type PreviewRunnerMoney, type previewDebateHarness
 } from "./preview-debate-harness.js";
 import { NEW_GRADING_RUNNER, newGradingReceipt } from "./newGradingSettings.js";
 import { stubChatBody, type GateOverride, type GateRequest } from "./preview-gate-stubs.js";
@@ -165,6 +165,8 @@ export type PathsDebateOptions = Readonly<{
   gateDebate?: Parameters<PathsHarness["startGates"]>[1];
   /** The release the runner is (a run the real door admitted is stamped with the door's own); absent, `legacy`. */
   releaseKey?: string;
+  /** A hosted runner's money (its guard and prices); absent, no money bound. */
+  money?: PreviewRunnerMoney;
   /** What each gate says it serves; absent, the stubs' default (the five reviewed models). */
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
 }>;
@@ -245,6 +247,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.panelScoring === undefined ? {} : { panelScoring: options.panelScoring }),
     debateShape: { mapContractHash: mapPromptContractHash() },
     engine: NEW_GRADING_RUNNER,
+    ...(options.money === undefined ? {} : { money: options.money }),
     ...(web === null ? {} : { webSearch: web.settings }),
     ...(options.pathProgress === undefined ? {} : { pathProgress: options.pathProgress }),
     ...(options.pathResults === undefined ? {} : { pathResults: options.pathResults }),

@@ -8,7 +8,7 @@
 // investigations' share of the debate's cap per path, the first debate's suggestions keyed by path on a path run, and the story's
 // paths input (Task 51). A scripted lane (fake timers) and scripted gateways; every name and text is made up.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PathGapRound, PathOutcome, TrustWord } from "@debateai/contract";
+import type { EndGame, Notebook, PathGapRound, PathOutcome, TrustWord } from "@debateai/contract";
 import type { StoredStartPathSet } from "@debateai/db";
 import { readFile } from "node:fs/promises";
 import { TypedDomainError, type PathId } from "@debateai/kernel";
@@ -332,15 +332,36 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
     expect(() => { stops.throwIfStopped(); }).toThrow(stop);
   });
 
+  it("the end game goes through the same store: read as it is, written only while no stop was kept, and left out of a store without it", async () => {
+    const written: string[] = [];
+    const stop = new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer");
+    const { world, gateway } = refusing("COMPOSER:", stop);
+    const store = { ...world.base.store,
+      readEndGame: async (runId: string, version: string) => { written.push(`read ${runId} ${version}`); return null; },
+      readNotebook: async () => null,
+      recordEndGame: async (input: Readonly<{ version: string }>) => { written.push(`record ${input.version}`); return "RECORDED" as const; } };
+    const stops = pathCopyStops(gateway, store, endsCopy);
+    const row = { runId: RUN, version: "first", endGame: {} as EndGame, notebook: {} as Notebook };
+    expect(await stops.store.readEndGame!(RUN, "first")).toBeNull();
+    expect(await stops.store.readNotebook!()).toBeNull();
+    expect(await stops.store.recordEndGame!(row)).toBe("RECORDED");
+    await expect(stops.gateway.call({ callSiteKey: "COMPOSER:SYNTHESIZER:INITIAL:1" } as ProviderCallRequest)).rejects.toBe(stop);
+    await expect(stops.store.recordEndGame!(row)).rejects.toBe(stop);
+    expect(written).toEqual([`read ${RUN} first`, "record first"]);
+    expect(Object.keys(pathCopyStops(gateway, world.base.store, endsCopy).store).sort()).toEqual(["readPathOutcomes", "recordPathOutcome"]);
+  });
+
   it("the runner keeps the stops of every path's and the main answer's calls, and handles a chain that rejects from the start", async () => {
     const source = await readFile(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
     expect(source).toContain("const pathsStops = pathCopyStops(");
     // The paths' store under the stops refuses every write once this copy's arguing has failed (`pathsOutcomeStore`): its one
     // direct write to the repository is the only one in the runner.
     expect(source).toContain("}), pathsOutcomeStore, (error) => endsThisCopy(error) || keepAliveStop(error));");
-    expect(source).toMatch(/const pathsOutcomeStore: PathOutcomesJob\["store"\] & Pick<PathResultsStore, "readPathResult" \| "readPathResultRow" \| "recordPathResult"> = Object\.freeze\(\{[\s\S]*?recordPathOutcome: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordPathOutcome\(input\)/u);
-    // Intent first, part 3a, Task 2: the result is stored through the same port, by the same rule.
-    expect(source).toMatch(/recordPathResult: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordPathResult\(input\)/u);
+    expect(source).toMatch(/const pathsOutcomeStore: PathOutcomesJob\["store"\] & Pick<PathResultsStore, "readEndGame" \| "readNotebook" \| "recordEndGame"> = Object\.freeze\(\{[\s\S]*?recordPathOutcome: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordPathOutcome\(input\)/u);
+    // The end game is stored through the same port, by the same rule.
+    expect(source).toMatch(/recordEndGame: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordEndGame\(input\)/u);
+    expect(source).toContain("turn, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });");
+    expect(source.match(/settings\.pathResults!\.recordEndGame\(/gu)).toHaveLength(1);
     expect(source).toContain("const pathsGateway: ProviderGateway = pathsStops.gateway;");
     expect(source).toContain("seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store,");
     expect(source).toContain("const recorded = await pathsStops.store.recordPathOutcome({ runId: run.runId, pathId, outcome: PATH_OUTCOME_FAILED });");

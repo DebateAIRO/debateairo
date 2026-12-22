@@ -394,10 +394,10 @@ export async function runPathOutcomes(job: PathOutcomesJob): Promise<ReadonlyMap
  * never writes that path. Over the paths' gateway and store: the first such stop a call meets is kept (`stopped`), every later write
  * is refused with it (so `runPathOutcomeFor` rejects with it, the chain rethrows it and stores nothing), and `throwIfStopped` throws
  * it, for the main answer, whose loop ends FAILED the same way: the stop leaves as it came, as at every other step of the runner.
- * Intent first, part 3a: the debate's result goes through the same store when it has one: read as it is, written only while no stop
- * was kept (a result built by a copy that has lost the run is never stored).
+ * The end game goes through the same store when it has one: read as it is, written only while no stop was kept (an answer written by a
+ * copy that has lost the run is never stored).
  */
-export type PathCopyStore = PathOutcomesJob["store"] & Partial<Pick<PathResultsStore, "readPathResult" | "readPathResultRow" | "recordPathResult">>;
+export type PathCopyStore = PathOutcomesJob["store"] & Partial<Pick<PathResultsStore, "readEndGame" | "readNotebook" | "recordEndGame">>;
 export function pathCopyStops<S extends PathCopyStore>(gateway: ProviderGateway, store: S, endsCopy: (error: unknown) => boolean): Readonly<{
   gateway: ProviderGateway;
   store: S;
@@ -405,9 +405,7 @@ export function pathCopyStops<S extends PathCopyStore>(gateway: ProviderGateway,
   throwIfStopped: () => void;
 }> {
   let stop: Readonly<{ error: unknown }> | null = null;
-  const readPathResult = store.readPathResult;
-  const readPathResultRow = store.readPathResultRow;
-  const recordPathResult = store.recordPathResult;
+  const { readEndGame, readNotebook, recordEndGame } = store;
   return Object.freeze({
     gateway: Object.freeze({
       call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
@@ -424,11 +422,11 @@ export function pathCopyStops<S extends PathCopyStore>(gateway: ProviderGateway,
       readPathOutcomes: (runId: string) => store.readPathOutcomes(runId),
       recordPathOutcome: (input: Parameters<PathOutcomesJob["store"]["recordPathOutcome"]>[0]) =>
         stop === null ? store.recordPathOutcome(input) : Promise.reject(stop.error),
-      ...(readPathResult === undefined ? {} : { readPathResult: (runId: string) => readPathResult.call(store, runId) }),
-      ...(readPathResultRow === undefined ? {} : { readPathResultRow: (runId: string) => readPathResultRow.call(store, runId) }),
-      ...(recordPathResult === undefined ? {} : {
-        recordPathResult: (input: Parameters<NonNullable<PathCopyStore["recordPathResult"]>>[0]) =>
-          stop === null ? recordPathResult.call(store, input) : Promise.reject(stop.error)
+      ...(readEndGame === undefined ? {} : { readEndGame: (...asked: Parameters<PathResultsStore["readEndGame"]>) => readEndGame.apply(store, asked) }),
+      ...(readNotebook === undefined ? {} : { readNotebook: (...asked: Parameters<PathResultsStore["readNotebook"]>) => readNotebook.apply(store, asked) }),
+      ...(recordEndGame === undefined ? {} : {
+        recordEndGame: (input: Parameters<PathResultsStore["recordEndGame"]>[0]) =>
+          stop === null ? recordEndGame.call(store, input) : Promise.reject(stop.error)
       })
     }) as PathCopyStore as S,
     stopped: () => stop,

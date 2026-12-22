@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND, ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, createAnthropicTokenCounter, type PromptContract, type PromptPacket, type TokenCounter } from "@debateai/providers";
 import {
-  ANSWER_RESULT_FIELD, REPORT_STORY_V4_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS, STORY_PATHS_RESULT_PROMPT_CONTRACT,
+  ANSWER_RESULT_FIELD, REPORT_STORY_V4_PROMPT_CONTRACT, STORY_PATHS_END_GAME_PROMPT_CONTRACT, STORY_PATHS_LADDER, STORY_PATHS_LIMITS,
   STORY_PATHS_V7_PROMPT_CONTRACT, storyPathsBodyBytes, storyPathsMaterial, type ReportAnswerDraft, type ReportCallMaterial
 } from "@debateai/story";
 import {
@@ -118,8 +118,8 @@ export async function fitStoryPathsToTokenLine(input: Parameters<typeof storyPat
   let built = storyPathsMaterial(input);
   if (tokenCount === undefined) return built;
   const room = STORY_PATHS_LIMITS.roundTwoRoomBytes;
-  // Part 3a: a story told of the result asks its own variant (story.paths.result.v1), so its packet is the one counted.
-  const contract = input.result === undefined ? STORY_PATHS_V7_PROMPT_CONTRACT : STORY_PATHS_RESULT_PROMPT_CONTRACT;
+  // The story of a debate that asks for a thing asks its own variant (story.paths.end-game.v1), so its packet is the one counted.
+  const contract = input.answerAskedFor === undefined ? STORY_PATHS_V7_PROMPT_CONTRACT : STORY_PATHS_END_GAME_PROMPT_CONTRACT;
   while (built.ladderStep < STORY_PATHS_LADDER.length) {
     const packet = countedPacket(contract, built.fields);
     if (packet === null || !looksClose(storyPathsBodyBytes(packet) + room)) return built;

@@ -1,12 +1,12 @@
 // The one-company door (dev) and the result debate (intent first) joined, end to end on a real database with stand-in AIs: a signed-in
 // person's ask through PostgresAskApplication.submit as the preview composes it (its roster, its money gates' reading, the register's own
-// receipt minting, the start step on, a settings version that builds results), then the admitted run argued by the real runner to its
+// receipt minting, the start step on, a settings version with the end game), then the admitted run argued by the real runner to its
 // answer. On the free line-up and on the paid one:
 //  1. one company reachable, the ask wants a thing: it starts with the person's sign; its receipt parses, with no grader and
 //     the plan's attackers (end game, stage 1, Task 5: that company's own AIs); the money needed is read and only that company's gate is asked for room;
-//  2. its result is built and repaired by that company's AI alone; no RESULT:TEST call is planned or made;
+//  2. its answer is written, checked, attacked (on the paid line-up, once: the company has one AI here) and repaired by that company's AI alone;
 //  3. one company, the ask wants a judgement: dev's own receipt and debate, with nothing of a result;
-//  4. several companies, the ask wants a thing: the plan's testers, never from the builder's company.
+//  4. several companies, the ask wants a thing: the plan's attackers, never from the writer's company.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -51,12 +51,10 @@ const DS_REF = SEALED_CHECKER_REF;
 const THING: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
   result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
 const JUDGEMENT: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A judgement" }] }) as PurposeLines;
-const BUILT = Object.freeze([{ heading: "Dough", lines: ["Flour: 500 g", "Butter: 180 g"] }]);
-const REPAIRED = Object.freeze([...BUILT, { heading: "Bake", lines: ["Bake at 170 °C for 50 minutes."] }]);
 
 type Tier = "free" | "premium";
 /** Each line-up's attackers on the receipt, for several companies or for one (premium 3, Free none). */
-const TESTERS: Readonly<Record<Tier, number>> = Object.freeze({ free: END_GAME_ATTACKERS_START.free, premium: END_GAME_ATTACKERS_START.premium });
+const ATTACKERS: Readonly<Record<Tier, number>> = Object.freeze({ free: END_GAME_ATTACKERS_START.free, premium: END_GAME_ATTACKERS_START.premium });
 const LINE_UP: Readonly<Record<Tier, readonly string[]>> = Object.freeze({ free: [SEALED_WRITER_REF, DS_REF], premium: FIVE_MAKER_REFS });
 const modelOf = (ref: string): string => harness.panelMember(ref, "2026-12-22T00:00:00.000Z").model_id;
 
@@ -118,18 +116,13 @@ async function askThroughTheDoor(tier: Tier, refs: readonly string[], lines: Pur
 }
 
 const reply = (body: unknown): GateOverride => ({ content: JSON.stringify(body) });
-/** The result's calls scripted; the answer's first check names the result, so the check's own repair is asked for. */
-function resultScript(): (request: GateRequest) => GateOverride | null {
+/** The answer's first check names a gap, so the one repair is asked for. */
+function endGameScript(): (request: GateRequest) => GateOverride | null {
   let checks = 0;
   return (request) => {
-    if (request.kind === "RESULT_BUILD") return reply({ parts: BUILT, not_argued: [], still_argued: [], rests_on: [] });
-    if (request.kind === "RESULT_TEST") return reply({ found: "The oven heat is missing.", why: "The person cannot bake it.", fix: "Bake at 170 °C." });
-    if (request.kind === "RESULT_REPAIR") {
-      return reply({ parts: REPAIRED, not_argued: [], still_argued: [], rests_on: [], testing_changed: "The recipe now says how hot the oven is." });
-    }
-    if (request.kind !== "REPORT_ANSWER_CHECK") return null;
+    if (request.kind !== "END_GAME_CHECK") return null;
     checks += 1;
-    return checks === 1 ? reply({ satisfied: false, problem: "The recipe never says how hot the oven should be.", part: "result" }) : null;
+    return checks === 1 ? reply({ gaps: [{ gap: "The answer never says how hot the oven should be.", entry: null, line: "L1", change: "Give the oven's heat." }] }) : null;
   };
 }
 const run = (tier: Tier, debate: AdmittedRun, before?: PathsDebateOptions["before"]) => runPathsDebate(harness, database.pool, {
@@ -137,26 +130,29 @@ const run = (tier: Tier, debate: AdmittedRun, before?: PathsDebateOptions["befor
   // GLM answers as every other model does (the free line-up is GLM and DeepSeek).
   gateDebate: { unbilled: [] }, ...(before === undefined ? {} : { before })
 });
-const resultKeys = (calls: Awaited<ReturnType<typeof runPathsDebate>>["calls"]) =>
-  calls.filter((call) => call.call_site_key.startsWith("RESULT:")).map((call) => `${call.call_site_key} ${call.outcome}`);
+/** The answer's calls in key order: the writer's, the checks' and the attackers' (none of the RESULT: keys of the first build). */
+const answerKeys = (calls: Awaited<ReturnType<typeof runPathsDebate>>["calls"]) =>
+  calls.filter((call) => /^(COMPOSER|POST_COMPOSE_R9|ENDGAME|RESULT):/u.test(call.call_site_key)).map((call) => `${call.call_site_key} ${call.outcome}`).sort();
+const storedEndGame = (runId: string) => new PostgresPathResultsRepository(database.pool).readEndGame(runId, "first");
 const asked = (requests: readonly GateRecord[], kind: string) => requests.filter((request) => request.kind === kind).map((request) => request.model);
 
 describe.each(["free", "premium"] as const)("the door and a debate that hands over a thing, on the %s line-up", (tier) => {
-  it("one company, a thing: refused only without the sign; with it, it starts, its receipt has the plan's attackers, its result is built and repaired by that company alone", async () => {
+  it("one company, a thing: refused only without the sign; with it, it starts, its receipt has the plan's attackers, its answer is written and repaired by that company alone", async () => {
     await expect(askThroughTheDoor(tier, [DS_REF], THING, false)).rejects.toMatchObject({ code: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
     const { debate, receipt, reads } = await askThroughTheDoor(tier, [DS_REF], THING, true);
     // The price was read before Start, from this company's gate; with every other model switched off, it needs none of them.
     expect(reads).toContain("deepinfra");
     expect(receipt).toMatchObject({ formula_version: DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, panel_size: 1, [ONE_COMPANY_RECEIPT_MEMBER]: true,
-      no_structure_repair: true, shape: { graders: 0, close_call_extra_graders: 0, end_game_attackers: TESTERS[tier] },
-      serve_leg: { attack_sites: TESTERS[tier] } });
-    expect(parseCostEnvelopeBasis(receipt).shapeV2).toMatchObject({ graders: 0, endGameAttackers: TESTERS[tier] });
-    const done = await run(tier, debate, resultScript());
+      no_structure_repair: true, shape: { graders: 0, close_call_extra_graders: 0, end_game_attackers: ATTACKERS[tier] },
+      serve_leg: { attack_sites: ATTACKERS[tier] } });
+    expect(parseCostEnvelopeBasis(receipt).shapeV2).toMatchObject({ graders: 0, endGameAttackers: ATTACKERS[tier] });
+    const done = await run(tier, debate, endGameScript());
     expect(new Set(done.calls.map((call) => call.actor_ref))).toEqual(new Set([DS_REF]));
-    expect(resultKeys(done.calls)).toEqual(["RESULT:BUILD OK", "RESULT:REPAIR:2 OK"]);
-    expect([asked(done.gates.requests, "RESULT_BUILD"), asked(done.gates.requests, "RESULT_REPAIR"), asked(done.gates.requests, "RESULT_TEST")])
-      .toEqual([[DEEPSEEK], [DEEPSEEK], []]);
-    expect((await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId))!.parts).toEqual(REPAIRED);
+    // One AI in the company: on the paid line-up it attacks once, on a fresh call; Free has no attacker and no second reading.
+    expect(answerKeys(done.calls)).toEqual(tier === "free"
+      ? ["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "COMPOSER:SYNTHESIZER:RETRY:2 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK"]
+      : ["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "COMPOSER:SYNTHESIZER:RETRY:2 OK", "ENDGAME:ATTACK:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK", "POST_COMPOSE_R9:EVALUATOR:2 OK"]);
+    expect((await storedEndGame(debate.runId))!.checking_changed).not.toBeNull();
   }, 900_000);
 
   it("one company, a judgement: dev's receipt and debate, with nothing of a result", async () => {
@@ -165,27 +161,30 @@ describe.each(["free", "premium"] as const)("the door and a debate that hands ov
       no_structure_repair: true, shape: { graders: 0, close_call_extra_graders: 0 } });
     expect(receipt.shape).not.toHaveProperty("end_game_attackers");
     expect(receipt.serve_leg).not.toHaveProperty("attack_sites");
-    const done = await run(tier, debate, resultScript());
+    const done = await run(tier, debate, endGameScript());
     expect(new Set(done.calls.map((call) => call.actor_ref))).toEqual(new Set([DS_REF]));
-    expect(resultKeys(done.calls)).toEqual([]);
-    expect(await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId)).toBeNull();
+    expect(answerKeys(done.calls)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK"]);
+    expect(done.gates.requests.filter((request) => request.kind.startsWith("END_GAME_"))).toEqual([]);
+    expect(await storedEndGame(debate.runId)).toBeNull();
   }, 900_000);
 
-  it("several companies, a thing: the plan's testers, none of them the builder's company", async () => {
+  it("several companies, a thing: the plan's attackers, none of them the writer's company", async () => {
     // The person's sign changes nothing when several companies answered.
     const { debate, receipt } = await askThroughTheDoor(tier, LINE_UP[tier], THING, true);
     expect(receipt).toMatchObject({ formula_version: DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, panel_size: LINE_UP[tier].length,
-      shape: { end_game_attackers: TESTERS[tier] }, serve_leg: { attack_sites: TESTERS[tier] } });
+      shape: { end_game_attackers: ATTACKERS[tier] }, serve_leg: { attack_sites: ATTACKERS[tier] } });
     expect(receipt).not.toHaveProperty(ONE_COMPANY_RECEIPT_MEMBER);
-    const done = await run(tier, debate, resultScript());
-    const [builder, ...more] = asked(done.gates.requests, "RESULT_BUILD");
+    const done = await run(tier, debate, endGameScript());
+    const [writer, ...more] = asked(done.gates.requests, "END_GAME_WRITE");
     expect(more).toEqual([]);
-    const testers = asked(done.gates.requests, "RESULT_TEST");
-    expect(testers).toHaveLength(TESTERS[tier]);
-    expect(new Set(testers).size).toBe(TESTERS[tier]);
+    const attackers = asked(done.gates.requests, "END_GAME_ATTACK");
+    expect(attackers).toHaveLength(ATTACKERS[tier]);
+    expect(new Set(attackers).size).toBe(ATTACKERS[tier]);
     // Each model of the line-up is its own company's only one.
     const makers = LINE_UP[tier].map((ref) => configured(ref).maker);
     expect(new Set(makers).size).toBe(makers.length);
-    expect(testers).not.toContain(builder);
+    expect(attackers).not.toContain(writer);
+    // Free: write, check, repair. Paid, three attackers: seven calls.
+    expect(done.gates.requests.filter((request) => request.kind.startsWith("END_GAME_"))).toHaveLength(tier === "free" ? 3 : 7);
   }, 900_000);
 });

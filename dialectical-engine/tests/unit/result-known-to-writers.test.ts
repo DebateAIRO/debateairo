@@ -3,12 +3,12 @@
 // the answer's material carries it as one field (`result`, right after the dossier's shared fields) for the writer and the check, and both
 // ask the variant contracts (wordings L and N); the fit counts it. A check that names the part "result" ends the answer's loop as
 // satisfied and hands its problem on (`resultObjection`), and the builder then repairs the result ONCE (`repairPathsResult`,
-// result.repair.v1, at the key it is given). What testing changed is joined, the first then the second, and always fits. On Free the
-// answer's words are lowered by the result's, never under 60. With no result every packet is today's (pinned in paths-main-answer and
-// story-paths-v5 by hash). Data made up.
+// result.repair.v1, at the key it is given). What testing changed is joined, the first then the second, and always fits. A first answer has
+// no result any more (the end game): these are the update's and the report's of a debate that has one. With no result every packet is today's
+// (pinned in paths-main-answer and story-paths-v5 by hash). Data made up.
 import { describe, expect, it } from "vitest";
 import { DEBATE_RESULT_LIMITS, DebateResultSchema, debateResultText, type DebateResult, type PathOutcome } from "@debateai/contract";
-import { TypedDomainError, proseWordCount, type PathId } from "@debateai/kernel";
+import { TypedDomainError, type PathId } from "@debateai/kernel";
 import {
   ANTHROPIC_TOKEN_COUNT, PREVIEW_V2_FINAL_SEATS, ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type TokenCounter
@@ -20,10 +20,8 @@ import {
 } from "@debateai/story";
 import { buildInvestigationDossier, investigationReportGuard, type Dossier, type DossierInput } from "../../apps/runner/src/investigation-dossier.js";
 import type { PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
-import { pathsDossierInput, runPathsMainAnswer, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
-import {
-  RESULT_FREE_ANSWER_WORDS_FLOOR, answerWordsWithResult, joinTestingChanged, pathsResultMaterial, repairPathsResult, type ResultMaterial
-} from "../../apps/runner/src/paths-result.js";
+import { pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
+import { joinTestingChanged, rebuildResult, repairPathsResult, type ResultMaterial } from "../../apps/runner/src/paths-result.js";
 import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
 
 /* ----------------------------------------------------------------- the world */
@@ -229,79 +227,6 @@ describe("writeOverallAnswer with a result", () => {
   });
 });
 
-describe("runPathsMainAnswer with a result", () => {
-  it("passes the result's text and asks the variants, and returns the check's objection to the result", async () => {
-    const { gateway, requests } = team(() => ON_RESULT);
-    const main = await runPathsMainAnswer({ runId: RUN, free: true, answerWords: 200, question: QUESTION, paths: PATHS, seats: { writer: HAIKU, checker: GLM },
-      gateway, tokenCount: undefined, log: () => undefined, result: RESULT });
-    expect(requests.map((request) => frameOf(request.packet).contractId)).toEqual([REPORT_ANSWER_RESULT_CONTRACT_ID, REPORT_ANSWER_CHECK_RESULT_CONTRACT_ID]);
-    expect(requests.map((request) => fieldOf(request, "result"))).toEqual([RESULT_TEXT, RESULT_TEXT]);
-    expect(main.resultObjection).toBe(RESULT_PROBLEM);
-    expect(main.written.resultObjection).toBe(RESULT_PROBLEM);
-    expect(main.segments).toHaveLength(1);
-  });
-
-  // Final review B-M4: as a main-answer update does, a dossier that cannot hold the result's text is fitted once more without it: the
-  // answer is written and checked under today's contracts (the result still shows above it), never FAILED for the result's size.
-  it("a result too large for the dossier: fitted again without it, today's contracts, logged, never FAILED", async () => {
-    const huge = DebateResultSchema.parse({ ...RESULT, parts: Array.from({ length: DEBATE_RESULT_LIMITS.partsMax }, (_, part) => ({ heading: null,
-      lines: Array.from({ length: DEBATE_RESULT_LIMITS.linesPerPartMax }, (_, line) => `${String(part)}-${String(line)} ${"x".repeat(DEBATE_RESULT_LIMITS.lineMaxChars - 12)}`) })) });
-    expect(buildInvestigationDossier(withResult(debateResultText(huge))).kind).toBe("TOO_LARGE");
-    const { gateway, requests } = team(() => SATISFIED);
-    const logged: string[] = [];
-    const main = await runPathsMainAnswer({ runId: RUN, free: true, answerWords: 200, question: QUESTION, paths: PATHS, seats: { writer: HAIKU, checker: GLM },
-      gateway, tokenCount: undefined, log: (event) => { logged.push(event); }, result: huge });
-    expect(logged).toContain("PATHS_MAIN_ANSWER_RESULT_LEFT_OUT");
-    expect(requests.map((request) => frameOf(request.packet).contractId)).toEqual(["report.answer.v6", "report.answer-check.v5"]);
-    expect(requests.some((request) => fieldOf(request, "result") !== undefined)).toBe(false);
-    expect(main.written.outcome.outcome).toBe("READY");
-    expect(main.segments).toHaveLength(1);
-    expect(main.resultObjection).toBeNull();
-  });
-
-  // Final review B-M4 (completion round): the answer fitted again without the result is not told of it, so it gets today's full length,
-  // not the figure shortened by the result's words; kept, the result's answer keeps the shortened one.
-  it("on Free, the answer fitted again without the result gets today's full length; one told of the result keeps the shorter", async () => {
-    const huge = DebateResultSchema.parse({ ...RESULT, parts: Array.from({ length: DEBATE_RESULT_LIMITS.partsMax }, (_, part) => ({ heading: null,
-      lines: Array.from({ length: DEBATE_RESULT_LIMITS.linesPerPartMax }, (_, line) => `${String(part)}-${String(line)} ${"x".repeat(DEBATE_RESULT_LIMITS.lineMaxChars - 12)}`) })) });
-    const left = team(() => SATISFIED);
-    await runPathsMainAnswer({ runId: RUN, free: true, answerWords: answerWordsWithResult({ free: true, answerWords: 200, result: huge }),
-      answerWordsWithoutResult: 200, question: QUESTION, paths: PATHS, seats: { writer: HAIKU, checker: GLM }, gateway: left.gateway,
-      tokenCount: undefined, log: () => undefined, result: huge });
-    expect(answerWordsWithResult({ free: true, answerWords: 200, result: huge })).toBe(60);
-    expect(fieldOf(left.requests[0]!, "answer_length")).toBe("about 200 words");
-    const kept = team(() => SATISFIED);
-    await runPathsMainAnswer({ runId: RUN, free: true, answerWords: 170, answerWordsWithoutResult: 200, question: QUESTION, paths: PATHS,
-      seats: { writer: HAIKU, checker: GLM }, gateway: kept.gateway, tokenCount: undefined, log: () => undefined, result: RESULT });
-    expect(fieldOf(kept.requests[0]!, "answer_length")).toBe("about 170 words");
-  });
-});
-
-/* ----------------------------------------------------------------- Free's words (decision 8) */
-
-describe("answerWordsWithResult: Free's answer is shorter by the result's words, never under 60", () => {
-  const ofWords = (count: number): DebateResult => Object.freeze({ ...RESULT, still_argued: [], builds_on: null,
-    parts: [{ heading: null, lines: [Array.from({ length: count }, (_, at) => `word${String(at)}`).join(" ")] }] });
-
-  it("Free with a 150-word result and 200 words: 60; with a 30-word result: 170; paid, or no result: unchanged", () => {
-    expect(RESULT_FREE_ANSWER_WORDS_FLOOR).toBe(60);
-    expect(proseWordCount(debateResultText(ofWords(150)))).toBe(150);
-    expect(answerWordsWithResult({ free: true, answerWords: 200, result: ofWords(150) })).toBe(60);
-    expect(answerWordsWithResult({ free: true, answerWords: 200, result: ofWords(30) })).toBe(170);
-    expect(answerWordsWithResult({ free: false, answerWords: 200, result: ofWords(150) })).toBe(200);
-    expect(answerWordsWithResult({ free: true, answerWords: 200, result: null })).toBe(200);
-  });
-
-  it("the main answer's length line then says 60 on Free; 200 on a paid plan", async () => {
-    for (const [free, words] of [[true, "about 60 words"], [false, "about 200 words"]] as const) {
-      const { gateway, requests } = team();
-      await runPathsMainAnswer({ runId: RUN, free, answerWords: answerWordsWithResult({ free, answerWords: 200, result: ofWords(150) }), question: QUESTION,
-        paths: PATHS, seats: { writer: HAIKU, checker: GLM }, gateway, tokenCount: undefined, log: () => undefined, result: ofWords(150) });
-      expect(fieldOf(requests[0]!, "answer_length")).toBe(words);
-    }
-  });
-});
-
 /* ----------------------------------------------------------------- the repair (decisions 4 and 11) */
 
 describe("joinTestingChanged: what testing changed, the first then the second", () => {
@@ -322,14 +247,22 @@ describe("joinTestingChanged: what testing changed, the first then the second", 
 });
 
 describe("repairPathsResult: one call by the builder, result.repair.v1, at the key it is given", () => {
-  const materialP = pathsResultMaterial({ runId: RUN, question: QUESTION, paths: PATHS, answerWords: 200, brief: "A full panettone recipe.", harm: false,
-    packs: null, tokenCount: undefined, log: () => undefined });
+  /** The material a result is built again over, as one that names no page (its own pages and the earlier result's are result-after-dig's). */
+  const materialP = (async (): Promise<ResultMaterial> => {
+    const input = withResult(null);
+    const { gateway } = scripted(() => JSON.stringify({ parts: RESULT.parts, not_argued: [], still_argued: [], rests_on: ["A1"] }));
+    const built = await rebuildResult({ runId: RUN, subjectItemId: "paths-result", input, dossier: dossierOf(input), earlier: RESULT,
+      basis: { brief: "A full panettone recipe.", settled: PATHS.map((path) => ({ ref: path.pathId, settled: path.outcome!.settled! })), roots: [] },
+      writer: { provider: gateway, providerRef: HAIKU.providerRef }, send: (maker, request) => maker.provider.call(request), log: () => undefined });
+    const { afterDig: _earlierPages, ...material } = built!.material;
+    return material;
+  })();
   const REPAIRED = Object.freeze({ parts: [{ heading: "Dough", lines: ["Flour: 500 g", "Butter: 180 g, in three stages"] },
     { heading: "Steps", lines: ["Rise it for 12 hours.", "Bake at 170 °C for 50 minutes."] }], not_argued: [], still_argued: ["How long the second rise takes"],
     rests_on: ["A1"], testing_changed: "The recipe now says how hot the oven is and for how long." });
   const finding = Object.freeze({ found: RESULT_PROBLEM, why: null, fix: null });
   const repair = async (answer: Answer, over: Partial<Parameters<typeof repairPathsResult>[0]> = {}) => {
-    const material = (await materialP) as ResultMaterial;
+    const material = await materialP;
     const { gateway, requests } = scripted(answer);
     const events: string[] = [];
     const done = await repairPathsResult({ runId: RUN, callSiteKey: "RESULT:REPAIR:2", send: (maker, request) => maker.provider.call(request),
@@ -338,7 +271,7 @@ describe("repairPathsResult: one call by the builder, result.repair.v1, at the k
     return { repaired: done?.result ?? null, restsOn: done?.restsOn ?? null, requests, material, events };
   };
 
-  it("asks the builder at the key, over the build's material then the result and the findings; the repaired result replaces it", async () => {
+  it("asks the builder at the key, over the material it was built from, then the result and the findings; the repaired result replaces it", async () => {
     const { repaired, restsOn, requests, material } = await repair(() => JSON.stringify(REPAIRED));
     expect(requests).toHaveLength(1);
     const [request] = requests;

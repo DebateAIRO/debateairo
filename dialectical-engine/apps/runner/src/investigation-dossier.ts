@@ -1059,9 +1059,9 @@ export function dossierFieldsOf(dossier: Dossier): readonly FramedMaterialField[
 }
 
 /**
- * Intent first, part 3a: the result build's material (apps/runner/src/paths-result.ts). The dossier's own fields as the main answer reads
- * them (the same input and the same fit), then `extra` (what the person wants, what each path settled, the pages), then the reader and
- * locked-language fields, last, as every step's material ends.
+ * The dossier's own fields as the main answer reads them (the same input and the same fit), then `extra`, then the reader and
+ * locked-language fields, last, as every step's material ends: the end game's material (./end-game.ts: what the person wants, the notebook,
+ * the pages), and the result built again after a dig (./paths-result.ts).
  */
 export function dossierFieldsWith(input: DossierInput, dossier: Dossier, extra: readonly FramedMaterialField[]): readonly FramedMaterialField[] {
   return closingFields(input, [...dossierFieldsOf(dossier), ...extra]);

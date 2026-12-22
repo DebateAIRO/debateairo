@@ -77,7 +77,10 @@ import {
   PATH_OUTCOME_CALL_SITE_PREFIX, PathOutcomeCheckerReplySchema, PathOutcomeReplySchema, PathOutcomeResultCheckerReplySchema, PathOutcomeResultReplySchema
 } from "@debateai/story";
 // Intent first, part 3a: the result's build, testers and repairs (a family of their own).
-import { END_GAME_ATTACK_PREFIX, RESULT_CALL_SITE_PREFIX, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema } from "@debateai/story";
+import {
+  END_GAME_ATTACK_PREFIX, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairReplySchema, EndGameWriteReplySchema
+} from "@debateai/story";
+import { RESULT_CALL_SITE_PREFIX, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema } from "@debateai/story";
 import {
   PREVIEW_PROVIDER_REF_MODELS,
   decodedRepairsOf,
@@ -245,7 +248,7 @@ export function callFamilyOf(callSiteKey: string): PracticeCallFamily {
   if (callSiteKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "PATH_OUTCOME";
   // Intent first, part 3a.
   if (callSiteKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "RESULT";
-  // The end game, stage 1: the family; its step is the answer checker's (`lengthCallStepOf`), its reply's form comes with the runner's step.
+  // The end game, stage 1: the family; its step is the answer checker's (`lengthCallStepOf`), its reply's form the attack's.
   if (callSiteKey.startsWith(END_GAME_ATTACK_PREFIX)) return "ENDGAME";
   if (callSiteKey.startsWith("STORY:STORYTELLER:")) return "STORYTELLER";
   if (callSiteKey.startsWith("STORY:CHECKER:")) return "STORY_CHECKER";
@@ -648,6 +651,8 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   // Intent first, part 3a: the result's build and repairs, and its testers (the refs are the call's).
   const result = /^RESULT:(BUILD|TEST|REPAIR)(?::|$)/u.exec(site);
   if (result !== null) return result[1] === "BUILD" ? ResultBuildReplySchema : result[1] === "TEST" ? ResultTestReplySchema : ResultRepairReplySchema;
+  // The end game's attackers (the answer's own writer and checker calls: `endGameAnswerIssues`).
+  if (site.startsWith(END_GAME_ATTACK_PREFIX)) return EndGameAttackReplySchema;
   const report = /^(?:INVESTIGATION_REPORT|ANSWER_UPDATE|PUBLIC_REPORT):(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):/u.exec(site);
   // The report's graphics (report.graphic.v1): the outer shape; what each graphic says is read by code at the call.
   if (site.startsWith("INVESTIGATION_REPORT:GRAPHIC:")) return ReportGraphicReplySchema;
@@ -668,6 +673,19 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   if (site.startsWith("WEB:prepick:")) return webPrePickReplySchema;
   if (site.startsWith("WEB:read-top:") || site.startsWith("WEB_RESEARCHED:read-top:")) return webReadTopReplySchema;
   return null;
+}
+
+/**
+ * The end game is written, repaired and checked on the main answer's own keys, so a stored reply says which form it is: `entries` (what
+ * became of the notebook) stands in every end game its writer gives, `gaps` in every check of one, and neither in an ordinary main answer's
+ * two forms. Null: not an end game's reply, read as ever.
+ */
+function endGameAnswerIssues(role: "SYNTHESIZER" | "EVALUATOR", content: string): readonly string[] | null {
+  const decoded = decodeModelJson(content);
+  if (!decoded.ok || typeof decoded.value !== "object" || decoded.value === null) return null;
+  if (role === "EVALUATOR") return Object.hasOwn(decoded.value, "gaps") ? fromZod(EndGameCheckReplySchema.safeParse(decoded.value)) : null;
+  if (!Object.hasOwn(decoded.value, "entries")) return null;
+  return fromZod((Object.hasOwn(decoded.value, "checking_changed") ? EndGameRepairReplySchema : EndGameWriteReplySchema).safeParse(decoded.value));
 }
 
 /**
@@ -693,8 +711,8 @@ export function recheckReply(callSiteKey: string, content: string, reviewEdgeCou
       const read = structuredReadingOf(key, content, undefined, { known: reviewEdgeCount ?? null, whenMissing: null });
       return { family, issues: read === null ? Object.freeze(["UNMAPPED"]) : fromStructured(read) };
     }
-    case "SYNTHESIZER": return { family, issues: fromClassification(classifySynthesisRoleContent("SYNTHESIZER", content)) };
-    case "EVALUATOR": return { family, issues: fromClassification(classifyEvaluatorContent(content)) };
+    case "SYNTHESIZER": return { family, issues: endGameAnswerIssues("SYNTHESIZER", content) ?? fromClassification(classifySynthesisRoleContent("SYNTHESIZER", content)) };
+    case "EVALUATOR": return { family, issues: endGameAnswerIssues("EVALUATOR", content) ?? fromClassification(classifyEvaluatorContent(content)) };
     case "STORY_CHECKER": return { family, issues: fromClassification(classifyCheckerContent(content)) };
     case "STORY_CHARTS": return { family, issues: fromClassification(classifyStoryChartsContent(content)) };
     case "STORYTELLER": {

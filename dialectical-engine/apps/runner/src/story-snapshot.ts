@@ -2,11 +2,12 @@ import {
   DEBATE_SHAPE_MARKS, type CompositionBudgetTier, type DebateShapeMark, type EngineCitedExtract, type EngineQuestionKind, type PathId,
   type ReadingLevel, type WayOfKnowing
 } from "@debateai/kernel";
-import { debateResultText, type DebateResult, type PathGapRound, type PathOutcome, type TrustWord, type VerdictState } from "@debateai/contract";
+import type { EndGame, PathGapRound, PathOutcome, TrustWord, VerdictState } from "@debateai/contract";
 import type { StoredStartPathSet } from "@debateai/db";
 import { MAP_ENGINE_INTERNAL_FIELD_NAMES, mapAlsoRaisedOf, type MapResult } from "@debateai/map";
 import type { EngineSettings, LengthGuidance } from "@debateai/register";
 import {
+  endGameText,
   storyPathsPointsOf,
   withoutStoryNodeIds,
   type StoryAnswersNoteKind,
@@ -245,8 +246,8 @@ export function storyPathsInputOf(input: Readonly<{
   mainAnswer: readonly string[];
   mainTrust: TrustWord | null;
   gap: PathGapRound | null;
-  /** Intent first, part 3a: the run's result (the one stored, a repair included); null or absent: none, today's input. */
-  result?: DebateResult | null;
+  /** The end game the debate serves as its main answer; null or absent: it has none, today's input. */
+  endGame?: EndGame | null;
 }>): StoryPathsInput {
   return Object.freeze({
     paths: Object.freeze([...input.set.paths].sort((left, right) => left.pathNo - right.pathNo).map((path) => Object.freeze({
@@ -256,7 +257,7 @@ export function storyPathsInputOf(input: Readonly<{
     mainAnswer: Object.freeze([...input.mainAnswer]),
     mainTrust: input.mainTrust,
     alsoRaised: Object.freeze((input.gap?.points ?? []).filter((point) => point.path_id === null).map((point) => point.text)),
-    ...(input.result === undefined || input.result === null ? {} : { result: debateResultText(input.result) })
+    ...(input.endGame === undefined || input.endGame === null ? {} : { answerAskedFor: endGameText(input.endGame) })
   });
 }
 
@@ -296,8 +297,8 @@ function storyPathsFrom(paths: StoryPathsInput): StoryPathsInput {
     mainAnswer: Object.freeze(paths.mainAnswer.map(withoutNodeIds)),
     mainTrust: paths.mainTrust,
     alsoRaised: Object.freeze(paths.alsoRaised.map(withoutNodeIds)),
-    // Part 3a: the result's text, written by a model after the debate, as every free text here.
-    ...(paths.result === undefined ? {} : { result: withoutNodeIds(paths.result) })
+    // Written by a model after the debate, as every free text here.
+    ...(paths.answerAskedFor === undefined ? {} : { answerAskedFor: withoutNodeIds(paths.answerAskedFor) })
   });
 }
 

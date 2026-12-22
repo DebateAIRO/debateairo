@@ -1,0 +1,516 @@
+import { randomBytes as cryptoRandomBytes } from "node:crypto";
+import {
+  END_GAME_LIMITS, EndGameSourceSchema, WEB_CONTRACT_LIMITS, endGamePlainFits, endGamePlainTexts, type EndGame, type EndGameSource, type Notebook,
+  type NotebookEntry, type PathGapRound
+} from "@debateai/contract";
+import {
+  PostgresWebEvidenceRepository, WEB_EVIDENCE_CARRIERS, decryptLeasedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease,
+  type PathResultsStore, type Pool, type WebEvidenceRead
+} from "@debateai/db";
+import { QUESTION_LANGUAGE_FIELD, READER_FIELD, TypedDomainError, cutOnWholeCharacters, replyLanguageCheckFor } from "@debateai/kernel";
+import type { FramedMaterialField, ProviderCallRequest } from "@debateai/providers";
+import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
+import type { ComposedSegment } from "@debateai/serve";
+import {
+  END_GAME_PROSE, endGameAttackKey, endGameContractsOf, endGameOrdinaryRefWordsOf, endGameText, gapSentenceOf, notebookForAi, writeEndGame,
+  type EndGameCall, type EndGameDraft, type EndGameFinding, type EndGameMaterial, type EndGameStep, type StoryCheckerBackups, type StoryRoleMaker
+} from "@debateai/story";
+import { endGameGaps, finishEndGame, type EndGameStanding } from "./end-game-checks.js";
+import { attackerSeats, oneCompanyAttackerSeats } from "./end-game-seats.js";
+import { endsThisCopy } from "./engine-judging.js";
+import { engineContractHash } from "./engine-contracts.js";
+import { closingRandomBytes } from "./investigation-close.js";
+import { dossierFieldsWith, dossierRefsOf, investigationReportGuard, type Dossier } from "./investigation-dossier.js";
+import { examplePageIdsOf, exampleSourcesOf, notebookOf, withExamplesNotRead, type PageLinks } from "./notebook.js";
+import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, refToNodeOf, type PathsDossierPath, type PathsMainAnswerInput } from "./paths-main-answer.js";
+import { fitDossierToTokenLine } from "./token-line.js";
+import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type WebPackPage } from "./web-packs.js";
+
+/**
+ * THE RUN WRITES ONE ANSWER (design 2026-12-22, stage 1). When the person asked to be given a thing (a recipe, a plan, a letter), the main
+ * answer IS that thing: written from the notebook by one AI, checked by code and by another AI, attacked on paid plans, repaired at most once
+ * (packages/story `writeEndGame`), then finished by code (`finishEndGame`) and stored with its notebook, sealed, before anything is served.
+ *
+ * ITS CALLS are the debate's own answer calls: the writer's and the checker's keys and subject are the main answer's, the attackers' are
+ * ENDGAME:ATTACK:<n>, all on the served lane, so they draw on the answer's own money and are never walled. A TURN is one attempt at the whole
+ * answer, four rounds of keys: a debate that is run again because nobody could write it starts a new turn, so no key of a failed turn is
+ * asked again, and the failed turns' calls become the site's once the new turn's writer answers (`waiveTurn`).
+ *
+ * WHAT A FAILURE LEAVES: nothing stored and nothing served. The debate stops with END_GAME_WRITE_FAILED, a stop of ours: it is tried again
+ * by itself, and the person can carry it on. Logs ids, counts and codes only.
+ */
+
+export const END_GAME_WRITE_FAILED = "END_GAME_WRITE_FAILED" as const;
+
+/** The rounds one turn takes: the writer's two and a backup writer's two. */
+const ROUNDS_PER_TURN = 4;
+const STEPS: readonly EndGameStep[] = ["WRITE", "REPAIR", "CHECK", "CHECK_AGAIN"];
+const ATTACKERS_MAX = 3;
+
+/** One step's key at its turn (0 the first). `backup`: a writing step by a backup writer, a checking step by a backup checker. */
+export function endGameCallSiteKey(step: EndGameStep, backup: boolean, turn: number): string {
+  if (!Number.isSafeInteger(turn) || turn < 0) throw new RangeError("END_GAME_TURN_INVALID");
+  const writes = step === "WRITE" || step === "REPAIR";
+  const round = ROUNDS_PER_TURN * turn + (step === "WRITE" || step === "CHECK" ? 1 : 2) + (writes && backup ? 2 : 0);
+  return writes ? `COMPOSER:SYNTHESIZER:${round === 1 ? "INITIAL" : "RETRY"}:${String(round)}`
+    : `POST_COMPOSE_R9:EVALUATOR:${String(round)}${backup ? ":BACKUP" : ""}`;
+}
+
+/** Every key a turn may have asked. */
+function keysOfTurn(turn: number): readonly string[] {
+  return [...STEPS.flatMap((step) => [endGameCallSiteKey(step, false, turn), endGameCallSiteKey(step, true, turn)]),
+    ...Array.from({ length: ATTACKERS_MAX }, (_, at) => endGameAttackKey(at + 1, turn))];
+}
+
+/** Who an earlier copy's record holds an answer of, still to be handed back, at the keys `matches` accepts (`ReplayBook.answeredBy`). */
+export type AnsweredBy = (matches: (callSiteKey: string) => boolean) => readonly string[];
+
+/**
+ * The turn this copy writes in: the newest one up to `now` whose writer already answered (that answer is paid: it is read back and the turn
+ * goes on), else `now`, the debate's own count of its tries. Read before any call.
+ */
+export function endGameTurnOf(answeredBy: AnsweredBy, now: number): number {
+  for (let turn = now; turn >= 0; turn -= 1) {
+    const written = new Set([endGameCallSiteKey("WRITE", false, turn), endGameCallSiteKey("WRITE", true, turn)]);
+    if (answeredBy((key) => written.has(key)).length > 0) return turn;
+  }
+  return now;
+}
+
+/**
+ * Who attacks the answer, once it is known who wrote it (`EndGameCall.attackersFor`): at most `count`, the plan's number the debate's receipt
+ * holds, never the writer, and no AI that failed on this answer. An AI whose attack is already recorded at a seat of this turn keeps that
+ * seat even when it failed since at another step: its paid answer is handed back at its own key, so no other AI is asked there. Once this
+ * turn's repair is recorded, only the recorded attacks are asked: a new finding would change the repair's words and buy it again.
+ */
+export function endGameAttackersFor(input: Readonly<{ backups: StoryCheckerBackups; count: number; turn: number; answeredBy: AnsweredBy;
+  oneCompany: boolean; modelOf: (providerRef: string) => string }>): EndGameCall["attackersFor"] {
+  const recordedAt = (n: number): readonly string[] => input.answeredBy((key) => key === endGameAttackKey(n, input.turn));
+  const repairKeys = new Set([endGameCallSiteKey("REPAIR", false, input.turn), endGameCallSiteKey("REPAIR", true, input.turn)]);
+  return (writerRef, failedRefs) => {
+    const repairBought = input.answeredBy((key) => repairKeys.has(key)).length > 0;
+    const recorded = new Set(Array.from({ length: input.count }, (_, at) => recordedAt(at + 1)).flat());
+    const failed = new Set(failedRefs);
+    const backups: StoryCheckerBackups = Object.freeze({ ...input.backups,
+      candidates: Object.freeze(input.backups.candidates.filter(({ providerRef }) => !failed.has(providerRef) || recorded.has(providerRef))) });
+    const seats = input.oneCompany ? oneCompanyAttackerSeats(backups, writerRef, input.count, input.modelOf, recordedAt)
+      : attackerSeats(backups, writerRef, input.count, recordedAt);
+    return repairBought ? seats.filter(({ n, seat }) => recordedAt(n).includes(seat.providerRef)) : seats;
+  };
+}
+
+/* ----------------------------------------------------------------- the material */
+
+export type EndGameRunInput = PathsMainAnswerInput & Readonly<{
+  /** What the person said the answer should give them (`resultBriefOf`), and the answer they chose, as stored. */
+  brief: string;
+  askedFor: string;
+  /** Whether the question was marked as able to harm (`purposeLinesHarm`). */
+  harm: boolean;
+  /** The gap round; null: it had none. */
+  gap: PathGapRound | null;
+  /** The debate's packs; null: it kept no page. */
+  packs: DebateWebPacks | null;
+  /** A page's address from its sealed row; null when it has none or it cannot be read. */
+  pageLinkOf: (pageId: string) => Promise<string | null>;
+  /** Each path's root statement as the root argued it, by path id: what a line that rests on the path may take an amount from. */
+  rootStatements: ReadonlyMap<string, string>;
+  attackersFor: EndGameCall["attackersFor"];
+  /** This writing's turn (`endGameTurnOf`). */
+  turn: number;
+  /** Hands an earlier turn's calls at one key to the site; it never throws. Absent: nothing to hand over. */
+  waiveTurn?: (callSiteKey: string) => Promise<void>;
+  store: Pick<PathResultsStore, "recordEndGame" | "readEndGame" | "readNotebook">;
+  /** A stop that ends this copy: it leaves as it came. */
+  endsCopy: (error: unknown) => boolean;
+}>;
+
+/** What a ref of the material names a page by: a pack's page (its address is asked by its id) or a source of the dossier. */
+export type AnswerSourceRef = Readonly<{ title: string | null; site: string; link: string | null } & ({ pageId: string } | { pageId?: undefined })>;
+
+/** What was left out to stay under the size line, in this order. No entry of the notebook is ever among it. */
+export type EndGameCut = "POINTS_SIX" | "NO_POINTS" | "PAGE_TEXTS" | "UNUSED_EXAMPLES";
+export type EndGameMaterialBuilt = Readonly<{
+  material: EndGameMaterial;
+  notebook: Notebook;
+  /** The texts behind every ref a line may rest on (the amounts check). */
+  textsOfRef: ReadonlyMap<string, readonly string[]>;
+  /** The run's nodes behind a ref: a path's root, a point, an entry's points; a page has none. */
+  nodesOfRef: ReadonlyMap<string, readonly string[]>;
+  /** Every ref that names a page. */
+  sources: ReadonlyMap<string, AnswerSourceRef>;
+  /** Whether the debate's pages were given. */
+  pages: boolean;
+  cuts: readonly EndGameCut[];
+}>;
+
+const field = (name: string, content: string): FramedMaterialField => Object.freeze({ name, content });
+const bytesOf = (text: string): number => Buffer.byteLength(JSON.stringify(text), "utf8");
+const said = (...texts: readonly (string | null | undefined)[]): string[] => texts.filter((text): text is string => typeof text === "string" && text.trim() !== "");
+
+/** An example as `pages` may hold it: the page and the text to keep whole, and whether a path of the debate cites that page. */
+type Example = Readonly<{ pathId: string; pageId: string; quote: string; cited: boolean }>;
+/** How much of the pages goes: every text a pack shows and every example; the examples alone; the examples a path cites. */
+type PageTexts = "ALL" | "EXAMPLES" | "CITED_EXAMPLES";
+
+/** A quote of the dossier may end in an ellipsis (`cutQuoteAtWordEdge`). */
+const quoteStart = (quote: string): string => quote.replace(/\s*…$/u, "");
+/** Whether a path's points cite the page: by its site and title, or, with no title, by the words quoted from it. */
+function citesPage(path: PathsDossierPath, page: WebPackPage, pack: WebPack): boolean {
+  return path.sources.some((source) => source.site === page.site && source.title === page.title && (page.title !== null
+    || pack.extracts.some((extract) => extract.pageId === page.pageId && extract.quote.startsWith(quoteStart(source.quote)))));
+}
+
+/**
+ * The pages, under the path whose pack holds them, each page one ref `W<n>` numbered from `firstRef`: what a pack shows within the packs'
+ * shared size, and every example whole, also one that size left out. Null when no path kept a pack.
+ */
+function pagesOf(input: Readonly<{ paths: readonly PathsDossierPath[]; packs: DebateWebPacks | null; pathRefOf: ReadonlyMap<string, string>;
+  firstRef: number; examples: readonly Example[]; texts: PageTexts }>)
+  : Readonly<{ json: string; sources: ReadonlyMap<string, AnswerSourceRef>; textsOf: ReadonlyMap<string, readonly string[]> }> | null {
+  const kept = input.paths.flatMap((path): { ref: string; pathId: string; pack: WebPack }[] => {
+    const pack = input.packs?.packOf(path.pathId);
+    const ref = input.pathRefOf.get(path.pathId);
+    return pack === undefined || ref === undefined ? [] : [{ ref, pathId: path.pathId, pack }];
+  });
+  if (kept.length === 0) return null;
+  const refOfPage = new Map<string, string>();
+  const sources = new Map<string, AnswerSourceRef>();
+  const textsOf = new Map<string, readonly string[]>();
+  const entries = kept.map(({ ref: pathRef, pathId, pack }) => {
+    const shown = webPackShown(pack, webDigPackBytes(kept.length));
+    const shownPages = new Set(shown.pages.map((page) => page.page));
+    const shownExtracts = new Set(shown.extracts.map((extract) => extract.id));
+    const examples = input.examples.filter((example) => example.pathId === pathId);
+    const pages = pack.pages.flatMap((page) => {
+      const whole = examples.filter((example) => example.pageId === page.pageId);
+      if (!shownPages.has(page.rank) && whole.length === 0) return [];
+      const extracts = pack.extracts.filter((extract) => extract.pageId === page.pageId).filter((extract) => {
+        const example = whole.find(({ quote }) => quote === extract.quote);
+        return example === undefined ? input.texts === "ALL" && shownExtracts.has(extract.label) : input.texts !== "CITED_EXAMPLES" || example.cited;
+      }).map((extract) => extract.quote);
+      const ref = refOfPage.get(page.pageId) ?? `W${String(input.firstRef + refOfPage.size)}`;
+      refOfPage.set(page.pageId, ref);
+      sources.set(ref, Object.freeze({ pageId: page.pageId, title: page.title, site: page.site, link: null }));
+      textsOf.set(ref, [...new Set([...textsOf.get(ref) ?? said(page.title), ...extracts])]);
+      return [{ ref, title: page.title, site: page.site, date: page.date, ...(extracts.length === 0 ? {} : { extracts }) }];
+    });
+    return { path: pathRef, pages };
+  });
+  return Object.freeze({ json: JSON.stringify(entries), sources, textsOf });
+}
+
+/** A field's bytes in the packet, with room for its frame. */
+const fieldBytes = (fields: readonly FramedMaterialField[]): number =>
+  fields.reduce((sum, entry) => sum + Buffer.byteLength(entry.name, "utf8") + bytesOf(entry.content) + 256, 0);
+/** What a gap that code finds adds to the repair beside its entry's text: its sentence and the names of its members. */
+const GAP_ROOM_BYTES = 256;
+/**
+ * Room for the largest call, the repair, beyond the dossier's own room for a second round (the answer and what the AIs found, an AI's
+ * replies): code's gaps may each repeat a whole entry, and the instructions may be longer than the one the dossier is fitted under.
+ */
+function repairRoomBytes(notebook: Notebook): number {
+  const gaps = notebook.entries.filter((entry) => entry.kind !== "BRIEF" && entry.kind !== "GAP")
+    .reduce((sum, entry) => sum + bytesOf(entry.text) + GAP_ROOM_BYTES, 0);
+  const { write, check, attack, repair } = endGameContractsOf({ afterDig: false });
+  return gaps + Math.max(...[write, check, attack, repair].map((contract) => bytesOf(contract.instruction) + bytesOf(contract.answerForm)));
+}
+
+/** The fields every call ends with: the reader's and the locked language's. */
+const CLOSING_FIELDS: ReadonlySet<string> = new Set([READER_FIELD, QUESTION_LANGUAGE_FIELD]);
+
+/** How far the dossier's own ladder went with the points: to six a path or fewer, and to none at all. */
+function pointCutsOf(built: Dossier, paths: readonly PathsDossierPath[]): readonly EndGameCut[] {
+  if (built.leftOut === 0) return [];
+  const none = paths.some((path) => path.points.length > 0) && ![...built.material.index.refs].some((ref) => ref.startsWith("P"));
+  return none ? ["POINTS_SIX", "NO_POINTS"] : ["POINTS_SIX"];
+}
+
+/** The run's nodes behind each ref a line may rest on. The refs come from the whole input, so a copy that reads the answer back gets the same. */
+function nodesOfRefs(input: EndGameRunInput, notebook: Notebook): ReadonlyMap<string, readonly string[]> {
+  const nodes = refToNodeOf(pathsDossierInput(input), input.paths);
+  return new Map<string, readonly string[]>([...[...nodes].map(([ref, node]) => [ref, [node]] as const), ...notebook.entries.map((entry) => [entry.ref, entry.node_ids] as const)]);
+}
+
+/** The texts behind the refs of the dossier and of the notebook's entries. */
+function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleText: (entry: NotebookEntry) => string | null): Map<string, readonly string[]> {
+  const refs = dossierRefsOf(pathsDossierInput(input), []);
+  const pointText = new Map(input.paths.flatMap((path) => path.points).map((point) => [point.id.toLowerCase(), point.text]));
+  const texts = new Map<string, readonly string[]>();
+  for (const path of input.paths) {
+    const { outcome } = path;
+    texts.set(refs.pathRef.get(path.pathId)!, said(path.title, path.question, ...path.ownWords, outcome?.text?.line, outcome?.text?.summary, outcome?.settled,
+      input.rootStatements.get(path.pathId), ...path.points.map((point) => point.text)));
+    for (const point of path.points) {
+      const quotes = path.sources.filter((source) => source.pointId.toLowerCase() === point.id.toLowerCase()).map((source) => source.quote);
+      texts.set(refs.pointRef.get(point.id.toLowerCase())!, [point.text, ...quotes]);
+    }
+  }
+  refs.sources.forEach(({ source }, at) => texts.set(`W${String(at + 1)}`, said(source.title, source.quote, source.line)));
+  for (const entry of notebook.entries) {
+    // An attack's entry is the attack and its fix: the points that answer it hold the fix.
+    const answers = entry.kind === "ATTACK" ? entry.node_ids.map((id) => pointText.get(id.toLowerCase())) : [];
+    texts.set(entry.ref, said(entry.text, ...answers, exampleText(entry)));
+  }
+  return texts;
+}
+
+/**
+ * What every call of the answer reads: the main answer's dossier, what the person asked for, the notebook, the pages and the length line, with
+ * the examples whole. Over the size line it is cut (`EndGameCut`), the notebook never: an example whose text had to go is marked as not read
+ * in full, so no example is said to be read that was not. Null when it is too large after every cut.
+ */
+export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGameMaterialBuilt | null> {
+  const linkOf: PageLinks = new Map(await Promise.all(examplePageIdsOf(input.paths, input.packs).map(async (pageId) =>
+    [pageId, await input.pageLinkOf(pageId)] as const)));
+  const whole = notebookOf({ brief: input.brief, paths: input.paths, gap: input.gap, packs: input.packs, linkOf });
+  const sourceOf = exampleSourcesOf(whole, input.packs, linkOf);
+  const examples = whole.entries.flatMap((entry): Example[] => {
+    const source = sourceOf.get(entry.ref);
+    const pack = entry.path_id === null ? undefined : input.packs?.packOf(entry.path_id);
+    const page = pack?.pages.find((candidate) => candidate.pageId === source?.pageId);
+    return source === undefined || pack === undefined || page === undefined ? []
+      : [{ pathId: entry.path_id!, ...source, cited: input.paths.some((path) => citesPage(path, page, pack)) }];
+  });
+  const dossierInput = pathsDossierInput(input);
+  const refs = dossierRefsOf(dossierInput, []);
+  let last: string | null = null;
+  const pageCuts: EndGameCut[] = [];
+  for (const [texts, cut] of [["ALL", null], ["EXAMPLES", "PAGE_TEXTS"], ["CITED_EXAMPLES", "UNUSED_EXAMPLES"]] as const) {
+    const pages = pagesOf({ paths: input.paths, packs: input.packs, pathRefOf: refs.pathRef, firstRef: refs.sources.length + 1, examples, texts });
+    // A cut that takes nothing away is none.
+    if (cut !== null && (pages?.json ?? null) === last) continue;
+    last = pages?.json ?? null;
+    if (cut !== null) pageCuts.push(cut);
+    const isGiven = ({ pageId, quote }: Readonly<{ pageId: string; quote: string }>): boolean => [...pages?.sources ?? []]
+      .some(([ref, source]) => source.pageId === pageId && pages!.textsOf.get(ref)!.includes(quote));
+    const notRead = whole.entries.filter((entry) => entry.kind === "EXAMPLE").map((entry) => entry.ref)
+      .filter((ref) => { const source = sourceOf.get(ref); return source === undefined || !isGiven(source); });
+    const notebook = withExamplesNotRead(whole, notRead);
+    const extra = [field("wanted", input.brief), field("notebook", notebookForAi(notebook)), ...(pages === null ? [] : [field("pages", pages.json)])];
+    const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, input.log, fieldBytes(extra) + repairRoomBytes(notebook));
+    if (built.kind === "TOO_LARGE") continue;
+    const length = built.material.answerWriter.filter((entry) => entry.name === "answer_length");
+    const fields = dossierFieldsWith(dossierInput, built, [...extra, ...length]);
+    const shared = fields.filter((entry) => !CLOSING_FIELDS.has(entry.name));
+    const textsOfRef = textsOfRefs(input, notebook, (entry) => {
+      const source = sourceOf.get(entry.ref);
+      return source !== undefined && isGiven(source) ? source.quote : null;
+    });
+    for (const [ref, held] of pages?.textsOf ?? []) textsOfRef.set(ref, held);
+    const sources = new Map<string, AnswerSourceRef>(refs.sources.map(({ source }, at) =>
+      [`W${String(at + 1)}`, Object.freeze({ title: source.title, site: source.site, link: source.link })]));
+    for (const [ref, source] of pages?.sources ?? []) sources.set(ref, source);
+    for (const entry of notebook.entries) {
+      const source = sourceOf.get(entry.ref);
+      if (source !== undefined && entry.page !== null) sources.set(entry.ref, Object.freeze({ ...entry.page, pageId: source.pageId }));
+    }
+    return Object.freeze({
+      material: Object.freeze({ shared, closing: fields.filter((entry) => CLOSING_FIELDS.has(entry.name)),
+        refs: new Set([...built.material.index.refs, ...pages?.sources.keys() ?? [], ...notebook.entries.map((entry) => entry.ref)]),
+        questionLine: input.question.line, ordinaryRefWords: endGameOrdinaryRefWordsOf(shared.map((entry) => entry.content)) }),
+      notebook, textsOfRef, nodesOfRef: nodesOfRefs(input, notebook), sources, pages: pages !== null,
+      cuts: Object.freeze([...pointCutsOf(built, input.paths), ...pageCuts])
+    });
+  }
+  return null;
+}
+
+/* ----------------------------------------------------------------- the pages the answer names */
+
+/** A page as an answer names it, cut to the contract's sizes; null when it has no site. */
+export function resultSourceOf(source: Readonly<{ title: string | null; site: string; link: string | null }>): EndGameSource | null {
+  const title = source.title === null ? "" : cutOnWholeCharacters(source.title.trim(), WEB_CONTRACT_LIMITS.titleMaxChars).trim();
+  const site = cutOnWholeCharacters(source.site.trim(), WEB_CONTRACT_LIMITS.siteMaxChars).trim();
+  const link = source.link !== null && EndGameSourceSchema.shape.link.safeParse(source.link).success ? source.link : null;
+  const parsed = EndGameSourceSchema.safeParse({ title: title === "" ? null : title, site, link });
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The pages an answer rests on, as it names them, at most twelve; null when no page was given. Each page once: a pack's page by its id; and
+ * one page named twice (a pack's page that is also a point's source, with and without its address, or the same address) by its site and
+ * title, the entry that has an address kept, in the place the page was first named. `afterDig`: the earlier answer's pages come first.
+ */
+export async function buildsOnOf(restsOn: readonly string[], material: Readonly<{ pages: boolean; sources: ReadonlyMap<string, AnswerSourceRef>;
+  afterDig?: Readonly<{ buildsOn: readonly EndGameSource[] | null }> }>, pageLinkOf: EndGameRunInput["pageLinkOf"]): Promise<EndGameSource[] | null> {
+  const before = material.afterDig;
+  if (!material.pages && before === undefined) return null;
+  const named: EndGameSource[] = [...(before?.buildsOn ?? [])];
+  const pageIds = new Set<string>();
+  for (const ref of new Set(restsOn)) {
+    const source = material.sources.get(ref);
+    if (source === undefined) continue;
+    if (source.pageId !== undefined) {
+      if (pageIds.has(source.pageId)) continue;
+      pageIds.add(source.pageId);
+    }
+    const link = source.pageId === undefined || source.link !== null ? source.link : await pageLinkOf(source.pageId);
+    const entry = resultSourceOf({ title: source.title, site: source.site, link });
+    if (entry === null) continue;
+    const same = named.findIndex((kept) => kept.site === entry.site && kept.title === entry.title
+      && (kept.link === entry.link || kept.link === null || entry.link === null));
+    if (same >= 0) {
+      if (named[same]!.link === null && entry.link !== null) named[same] = entry;
+      continue;
+    }
+    if (named.length >= END_GAME_LIMITS.buildsOnMax) break;
+    named.push(entry);
+  }
+  // Own knowledge before and no page now: still own knowledge.
+  return before !== undefined && before.buildsOn === null && named.length === 0 ? null : named;
+}
+
+/**
+ * A page's address as `pageLinkOf` reads it: the debate's web evidence read once, then the page's sealed row opened under the debate's
+ * content lease (as investigation-close-sources.ts reads a source's link); null when the page is not there, has no address or cannot be
+ * opened. `endsCopy`'s stops leave as they came.
+ */
+export function pageLinkReaderOf(pool: Pool, runId: string, endsCopy: (error: unknown) => boolean = endsThisCopy)
+  : (pageId: string) => Promise<string | null> {
+  let evidence: Promise<WebEvidenceRead | null> | null = null;
+  return async (pageId) => {
+    try {
+      const read = await (evidence ??= new PostgresWebEvidenceRepository(pool).read(runId));
+      const page = read?.pages.find((candidate) => candidate.page_id === pageId);
+      if (page === undefined) return null;
+      return await withRunContentLease(pool, [runId], async () => {
+        const cipher = await prepareLeasedContentEncryptionForRun(pool, runId);
+        try {
+          const about = decryptLeasedContentForRun<unknown>(cipher, WEB_EVIDENCE_CARRIERS.page, page.page_id, page.content, null);
+          await cipher.assertLive();
+          const url = typeof about === "object" && about !== null ? (about as Readonly<{ url?: unknown }>).url : undefined;
+          return typeof url === "string" && url !== "" ? url : null;
+        } finally {
+          await cipher.close();
+        }
+      });
+    } catch (error) {
+      if (endsCopy(error)) throw error;
+      return null;
+    }
+  };
+}
+
+/* ----------------------------------------------------------------- the run */
+
+/**
+ * The debate's answer. `segments`: its two plain texts as the run serves them, `s1` the thing itself, load-bearing, with the nodes its lines
+ * rest on, `s2` its reasons and lists, with every entry's nodes. `served`: the reply that was served, for the serve step.
+ */
+export type EndGameServed = Readonly<{ endGame: EndGame; segments: readonly ComposedSegment[];
+  served: Readonly<{ artifactRef: string; attempt: number; checkRefs: readonly string[]; checked: boolean }> }>;
+
+function servedOf(input: EndGameRunInput, endGame: EndGame, notebook: Notebook, written: NonNullable<Notebook["written"]>): EndGameServed {
+  const nodesOfRef = nodesOfRefs(input, notebook);
+  const nodesOf = (refs: readonly string[]): readonly string[] => Object.freeze([...new Set(refs.flatMap((ref) => nodesOfRef.get(ref) ?? []))]);
+  const [answer, details] = endGamePlainTexts(endGame);
+  const segment = (segmentId: string, text: string, loadBearing: boolean, refs: readonly string[]): ComposedSegment =>
+    Object.freeze({ segmentId, text, loadBearing, assertedNodeRefs: nodesOf(refs), servedNumberRefs: Object.freeze([]) });
+  return Object.freeze({
+    endGame,
+    segments: Object.freeze([segment("s1", answer, true, notebook.rests_on.flatMap((line) => line.refs)),
+      segment("s2", details, false, notebook.entries.map((entry) => entry.ref))]),
+    served: Object.freeze({ artifactRef: written.artifact_ref, attempt: written.attempt, checkRefs: Object.freeze([...written.check_refs]),
+      checked: written.checked })
+  });
+}
+
+/** The first answer a copy already stored, or null: none is there, or the row does not read as one. */
+async function storedAnswer(input: EndGameRunInput): Promise<EndGameServed | null> {
+  const endGame = await input.store.readEndGame(input.runId, "first");
+  if (endGame === null) return null;
+  const notebook = await input.store.readNotebook(input.runId, "first");
+  if (notebook === null || notebook.written === null) return null;
+  return servedOf(input, endGame, notebook, notebook.written);
+}
+
+/** What code found, as the writer reads it: the entry's text, or the line's for an amount nothing holds. */
+function codeFindingsOf(draft: EndGameDraft, notebook: Notebook, sources: Pick<Parameters<typeof endGameGaps>[0], "textsOfRef" | "alwaysArgued">)
+  : readonly EndGameFinding[] {
+  const lines = draft.parts.flatMap((part) => part.lines);
+  return endGameGaps({ draft, notebook, ...sources }).map(({ kind, entry, line }): EndGameFinding => {
+    const text = entry === null ? lines[Number(line!.slice(1)) - 1]!.text : notebook.entries.find((candidate) => candidate.ref === entry)!.text;
+    return Object.freeze({ by: "CODE", line, entry, found: gapSentenceOf(kind, text), why: null, change: null });
+  });
+}
+
+/** What the checker and the attackers still object to, for a person: what was found and why, never the change it asked the writer for. */
+const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStanding[] => findings.filter((finding) => finding.by !== "CODE")
+  .map(({ line, entry, found, why }) => Object.freeze({ line, entry, text: said(found, why).join(" ") }));
+
+/**
+ * THE ANSWER IS WRITTEN, FINISHED AND STORED, once. An answer a copy already stored is read back and nobody is asked. Else the loop writes it,
+ * its earlier turns' calls going to the site as soon as this turn's writer answers; code finishes it; and it is stored with its notebook in
+ * one write, before anything is served. When another copy stored first, that one is the debate's answer; when its row does not read, the one
+ * just written is served and the row stays as it is.
+ */
+export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed> {
+  const log: EndGameRunInput["log"] = (event, detail) => {
+    try {
+      input.log(event, { runId: input.runId, ...detail });
+    } catch {
+      // A failing log sink never costs the run its answer.
+    }
+  };
+  const stored = await storedAnswer(input);
+  if (stored !== null) return stored;
+  const built = await endGameMaterialOf({ ...input, log });
+  if (built === null) {
+    log(END_GAME_WRITE_FAILED, { failureCode: "END_GAME_MATERIAL_TOO_LARGE" });
+    throw new TypedDomainError(END_GAME_WRITE_FAILED, "The answer's material is over the size line after every cut");
+  }
+  const withoutSettled = input.paths.filter((path) => path.outcome !== null && path.outcome.state !== "FAILED" && path.outcome.settled === undefined).length;
+  if (withoutSettled > 0) log("END_GAME_PATHS_WITHOUT_SETTLED", { paths: withoutSettled });
+  log("END_GAME_MATERIAL", { entries: built.notebook.entries.length, cuts: built.cuts, pages: built.pages, turn: input.turn });
+
+  const { question } = input;
+  const { notebook, textsOfRef } = built;
+  const alwaysArgued = said(question.line, question.place, question.time, question.purpose, input.askedFor, input.brief);
+  const finish = (draft: EndGameDraft, standing: readonly EndGameStanding[], buildsOn: EndGame["builds_on"]) =>
+    finishEndGame({ draft, notebook, standing, askedFor: input.askedFor, harm: input.harm, buildsOn, textsOfRef, alwaysArgued });
+  const maker = (providerRef: string): StoryRoleMaker => Object.freeze({ provider: input.gateway, providerRef });
+  const none: StoryCheckerBackups = Object.freeze({ candidates: Object.freeze([]) });
+  let earlierTurnsWaived = input.turn === 0 || input.waiveTurn === undefined;
+  const writeKeys = new Set([endGameCallSiteKey("WRITE", false, input.turn), endGameCallSiteKey("WRITE", true, input.turn)]);
+  const send = async (caller: StoryRoleMaker, request: ProviderCallRequest) => {
+    const answered = await caller.provider.call(request);
+    if (!earlierTurnsWaived && writeKeys.has(request.callSiteKey)) {
+      earlierTurnsWaived = true;
+      for (let turn = 0; turn < input.turn; turn += 1) for (const key of keysOfTurn(turn)) await input.waiveTurn!(key);
+    }
+    return answered;
+  };
+  const written = await writeEndGame({
+    runId: input.runId, subjectItemId: PATHS_MAIN_ANSWER_SUBJECT, contractHash: engineContractHash(), lane: "served",
+    contracts: endGameContractsOf({ afterDig: false }), keyOf: (step, backup) => endGameCallSiteKey(step, backup, input.turn),
+    attackKeyOf: (n) => endGameAttackKey(n, input.turn), writer: maker(input.seats.writer.providerRef), checker: maker(input.seats.checker.providerRef),
+    writerBackups: input.writerBackups ?? none, checkerBackups: input.checkerBackups ?? none, attackersFor: input.attackersFor,
+    secondReading: !input.free, afterDig: false, material: built.material,
+    codeGaps: (draft) => codeFindingsOf(draft, notebook, { textsOfRef, alwaysArgued }),
+    fits: (draft) => endGamePlainFits(finish(draft, [], null).endGame), textOf: endGameText, send, guard: investigationReportGuard,
+    languageCheck: replyLanguageCheckFor(question.line, question.language, END_GAME_PROSE), randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
+    writerBound: INVESTIGATION_REPORT_POLICY.answerBound, checkerBound: INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound,
+    endsCopy: input.endsCopy, log
+  });
+  if (written.outcome === "FAILED") throw new TypedDomainError(END_GAME_WRITE_FAILED, "No AI could write the answer");
+
+  const { draft } = written;
+  const restsOn = [...draft.parts.flatMap((part) => part.lines), ...draft.choices].flatMap((item) => item.rests_on);
+  const finished = finish(draft, standingOf(written.standing), await buildsOnOf([...restsOn, ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)],
+    built, input.pageLinkOf));
+  const writing = { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs], checked: written.checked };
+  const answer = servedOf(input, finished.endGame, finished.notebook, writing);
+  try {
+    const recorded = await input.store.recordEndGame({ runId: input.runId, version: "first", endGame: finished.endGame,
+      notebook: { ...finished.notebook, written: writing } });
+    if (recorded === "RECORDED") return answer;
+    log("END_GAME_NOT_RECORDED", { outcome: recorded });
+    // An erased debate serves nothing: the serve step's own write is refused.
+    return recorded === "ALREADY" ? await storedAnswer(input) ?? answer : answer;
+  } catch (error) {
+    if (!(error instanceof TypedDomainError) || error.code !== "END_GAME_PART_TOO_LARGE") throw error;
+    log(END_GAME_WRITE_FAILED, { failureCode: error.code });
+    throw new TypedDomainError(END_GAME_WRITE_FAILED, "The answer is larger than its row may be");
+  }
+}

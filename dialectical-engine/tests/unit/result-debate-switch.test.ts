@@ -87,9 +87,9 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
   });
 
   it("the flag reaches exactly these six sites and its one assignment", () => {
-    // Declaration, assignment, menu, web step, opening, leg mark, answer so far, and (part 3a, Task 2) the result's build.
+    // Declaration, assignment, menu, web step, opening, leg mark, answer so far, and the end game.
     expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(8);
-    expect(RUNNER).toContain("const resultBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;");
+    expect(RUNNER).toContain("const endGameBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;");
   });
 });
 

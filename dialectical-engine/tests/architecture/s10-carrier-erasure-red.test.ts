@@ -225,6 +225,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // ROOT run key inside withRunContentLease.
       // W4-3 (0141): a set of suggestions sealed under the run that paid, inside withRunContentLease.
       "apps/runner/src/dig-suggestions-step.ts",
+      // The end game: a page the answer builds on is named by its address, its sealed web row opened under the debate's own key inside
+      // withRunContentLease (pageLinkReaderOf).
+      "apps/runner/src/end-game.ts",
       // 0256: a dig kept on a person's private copy: its own paths, its line's rows and the copy's main-answer versions sealed under the
       // dig's key, and the copy's rows and what Start sealed for it opened under the key of the dig that wrote each, inside withRunContentLease.
       "apps/runner/src/held-copy-dig.ts",
@@ -245,9 +248,6 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       "apps/runner/src/path-climb-sources.ts",
       "apps/runner/src/path-rewrite-composition.ts",
       "apps/runner/src/path-rewrite-sources.ts",
-      // Intent first, part 3a (0275's result): a page the result builds on is named by its address, its sealed web row opened under the
-      // debate's own key inside withRunContentLease (pageLinkReaderOf).
-      "apps/runner/src/paths-result.ts",
       // The public tree (0147): a dig's or a report's material opened, and a dig's paths and a report sealed, under the dig's or the carrier's key inside withRunContentLease.
       "apps/runner/src/public-contribution.ts",
       // A public dig's sources: its checked extracts, its pages and reader 1's notes opened under the dig's own key through
@@ -330,6 +330,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // member's gateway it wraps, once a slot is free, in the caller's own async context (its lease and keep-alive).
       // It opens no lease and reads no content.
       "apps/runner/src/call-lane-gateway.ts",
+      // The end game: its writer, checker and attackers are called through the gateway the paths' serve step hands it (the run's leased
+      // gateway, replaying the main answer's own record), on the served lane, naming the run; the pages it builds on are opened above.
+      "apps/runner/src/end-game.ts",
       "apps/runner/src/index.ts",
       // W5-1: the closing sends each answer, story and check call through the configured member's gateway (or the replay
       // book over it), naming the investigation's root run. It reads no content itself; its sources and its seal open and
@@ -356,9 +359,6 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // job hands it (Task 54: the run's leased gateway) on the served lane, naming the run. It opens no lease and reads no
       // content of its own; its dossier is built by code from the paths' stored outcomes.
       "apps/runner/src/paths-main-answer.ts",
-      // Intent first, part 3a: a result debate's one build call goes through the gateway the paths' serve step hands it (the run's
-      // leased gateway, replaying its own subject's record), on the served lane, naming the run; the pages it builds on are opened above.
-      "apps/runner/src/paths-result.ts",
       // The public tree (0147): the AI check on a contribution goes through the gateway the settled dig's snapshot hands it, naming the dig's run.
       "apps/runner/src/public-contribution.ts",
       // L4-F9 repair: the keep-alive hands each runner call, unchanged, to the

@@ -172,11 +172,25 @@ const builtFields = (fields: readonly FramedMaterialField[]): readonly FramedMat
 /** A problem list: empty means the code's own reader takes the default reply. */
 const issuesOf = (read: Readonly<{ parseStatus: string; parseError?: string | null }>): readonly string[] => read.parseStatus === "PARSED" ? [] : [read.parseError ?? read.parseStatus];
 const zodIssues = (read: Readonly<{ success: boolean }>): readonly string[] => read.success ? [] : ["SCHEMA"];
-/** The end game's replies: each read by its own schema, then by the process-talk check over every text a person may read. */
-const endGameIssues = (schema: Readonly<{ safeParse: (value: unknown) => Readonly<{ success: boolean }> }>) => (content: string): readonly string[] => {
-  const reply: unknown = JSON.parse(content);
-  return schema.safeParse(reply).success ? processTalkIssues(reply, END_GAME_PROSE).map((issue) => issue.message) : ["SCHEMA"];
-};
+const END_GAME_REFS: ReadonlySet<string> = new Set(["N1", "N2"]);
+/** Every ref a reply of the end game names, wherever its form has one. */
+const endGameRefsOf = (value: unknown, name = ""): readonly string[] => typeof value === "string"
+  ? (["rests_on", "entry"].includes(name) ? [value] : [])
+  : Array.isArray(value) ? value.flatMap((item) => endGameRefsOf(item, name))
+    : value === null || typeof value !== "object" ? [] : Object.entries(value).flatMap(([member, held]) => endGameRefsOf(held, member));
+/**
+ * The end game's replies: each read by its own schema, then, over every text a person may read, by the process-talk check and in the
+ * question's language, and by the refs it names: only those given, and for a writer every notebook entry once.
+ */
+const endGameIssues = (schema: Readonly<{ safeParse: (value: unknown) => Readonly<{ success: boolean }> }>) =>
+  (content: string, language: StubLanguage): readonly string[] => {
+    const reply = JSON.parse(content) as { entries?: { entry: string }[] };
+    if (!schema.safeParse(reply).success) return ["SCHEMA"];
+    return [...processTalkIssues(reply, END_GAME_PROSE).map((issue) => issue.message),
+      ...replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), END_GAME_PROSE)(reply).map((issue) => issue.message),
+      ...endGameRefsOf(reply).filter((ref) => !END_GAME_REFS.has(ref)).map((ref) => `REF ${ref}`),
+      ...(reply.entries === undefined || reply.entries.map((one) => one.entry).join() === [...END_GAME_REFS].join() ? [] : ["ENTRIES"])];
+  };
 const END_GAME_NOTEBOOK = field("notebook", [{ ref: "N1" }, { ref: "N2" }]);
 type Row = Readonly<{ kind: LaterGateKind; id: string; material: readonly FramedMaterialField[]; accept: (content: string, language: StubLanguage) => readonly string[] }>;
 const ROWS: readonly Row[] = [
@@ -294,7 +308,7 @@ describe("the stand-in's default replies pass the code's own readers", () => {
   }
 
   // V4 start step (Task 52): not vacuous: the path rows read the reply's language, so the English reply to a Romanian question is refused.
-  it.each(["PATH_GAP", "PATH_OUTCOME_WRITER", "STORY_PATHS"] as const)("%s: the English reply to a Romanian question is refused", (kind) => {
+  it.each(["PATH_GAP", "PATH_OUTCOME_WRITER", "STORY_PATHS", "END_GAME_WRITE", "END_GAME_REPAIR"] as const)("%s: the English reply to a Romanian question is refused", (kind) => {
     const row = ROWS.find((candidate) => candidate.kind === kind)!;
     const chat = chatOf(contractOf(row.id), [...row.material, field("question_line", "Q")]);
     expect(row.accept(laterStepContent(kind, chat, "en"), "ro")).not.toEqual([]);
@@ -329,7 +343,11 @@ const SITES: readonly (readonly [string, string, LaterGateKind | null])[] = [
   [START_CALL_SITES.mergeLate, "START", "START_MERGE_LATE"], [START_CALL_SITES.combine, "START", "START_COMBINE"], [START_CALL_SITES.fit, "START", "START_FIT"],
   // V4 start step (Task 52): the gap round after Start is a map call; a path's answer so far has a family of its own.
   [pathGapCallSiteKey(1), "MAP", "PATH_GAP"], [pathOutcomeCallSiteKey("WRITER", 1, 1), "PATH_OUTCOME", "PATH_OUTCOME_WRITER"],
-  [pathOutcomeCallSiteKey("CHECKER", 3, 2), "PATH_OUTCOME", "PATH_OUTCOME_CHECKER"]
+  [pathOutcomeCallSiteKey("CHECKER", 3, 2), "PATH_OUTCOME", "PATH_OUTCOME_CHECKER"],
+  // The end game: an attacker's call; the answer's own writer, repair and check, on the main answer's keys.
+  [endGameAttackKey(1, 0), "ENDGAME", "END_GAME_ATTACK"], [endGameAttackKey(2, 2), "ENDGAME", "END_GAME_ATTACK"],
+  ["COMPOSER:SYNTHESIZER:INITIAL:1", "SYNTHESIZER", "END_GAME_WRITE"], ["COMPOSER:SYNTHESIZER:RETRY:2", "SYNTHESIZER", "END_GAME_REPAIR"],
+  ["POST_COMPOSE_R9:EVALUATOR:1", "EVALUATOR", "END_GAME_CHECK"]
 ];
 const SITE_CHAT = (kind: LaterGateKind): string => {
   const row = ROWS.find((candidate) => candidate.kind === kind)!;
@@ -373,7 +391,13 @@ describe("the practice's report names every call site", () => {
     expect(refused).not.toContain("UNMAPPED");
   });
 
-  // The end game, stage 1 (Task 6): the family and the step only; its reply is re-checked by its own form from Task 9.
+  it("an answer's reply is read by its own form: an end game with a member missing is refused as an end game, an ordinary answer as ever", () => {
+    const broken = JSON.stringify({ ...JSON.parse(SITE_REPLY("END_GAME_WRITE")) as object, title: undefined });
+    expect(recheckReply("COMPOSER:SYNTHESIZER:INITIAL:1", broken).issues).toEqual(["invalid_type@title"]);
+    expect(recheckReply("POST_COMPOSE_R9:EVALUATOR:1", "{\"gaps\":[{}]}").issues.join()).toContain("gaps.0.gap");
+    expect(recheckReply("POST_COMPOSE_R9:EVALUATOR:1", "{\"satisfied\":true}").issues.join()).not.toContain("gaps");
+  });
+
   it("an attack on the answer has its own family and runs at the answer checker's step", () => {
     for (const key of [endGameAttackKey(1, 0), endGameAttackKey(2, 2)]) {
       expect(callFamilyOf(key)).toBe("ENDGAME");

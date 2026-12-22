@@ -21,6 +21,7 @@ import {
   type ServeDisclosureFloorState,
   type ServeDisclosureRecord,
   type PathProgressStore,
+  type AnswerVersionKey,
   type PathResultsStore,
   type RunFailureFacts,
   type RunFailureOutcome,
@@ -227,12 +228,11 @@ import {
   runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
-// Intent first, part 3a: a result debate's result, built once from what the paths settled and stored once.
+// The end game: in a debate that asks for a thing, the main answer is that thing.
 import {
-  PATHS_RESULT_SUBJECT, PATH_RESULT_UNREADABLE, answerWordsWithResult, pageLinkReaderOf, repairPathsResult, resultTesterSeats, runPathsResult,
-  storeBuiltPathResult, testPathsResult, type ResultMaterial
-} from "./paths-result.js";
-import { purposeLinesHarm, resultBriefOf, type DebateResult } from "@debateai/contract";
+  END_GAME_WRITE_FAILED, endGameAttackersFor, endGameTurnOf, pageLinkReaderOf, runEndGame, type EndGameServed
+} from "./end-game.js";
+import { purposeLinesHarm, resultBriefOf, type EndGame } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
 // (Named for the paths here: the debate's own body never names the dig's rewrite, tests/unit/dig-no-story.test.ts.)
@@ -380,7 +380,7 @@ import {
   pathClimbCallSiteRole, pathRewriteCallSiteRole
 } from "./path-rewrite-scope.js";
 // V4 start step, Task 49: PATH_OUTCOME_CALL_SITE_PREFIX, each path's answer so far, booked on the debate's attempts and never walled.
-import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX, RESULT_CALL_SITE_PREFIX, investigationReportCallSiteRole, pathOutcomeCallSiteKey, resultCallSiteKey } from "@debateai/story";
+import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX, investigationReportCallSiteRole, pathOutcomeCallSiteKey } from "@debateai/story";
 // Side-by-side spec §13 (S6): the per-version settings types (type-only: run-settings.ts imports this module) and the one
 // debate-member mapping, from its own module so this one never loads the loader.
 import type { RunFinalWriterTerms, RunnerSettingsResolution, RunSettingsVersions } from "./run-settings.js";
@@ -6421,6 +6421,14 @@ export class WalkingSkeletonRunner {
         callWaiverAlarm("CALL_WAIVER_NOT_WRITTEN", { runId: run.runId, subjectItemId: claimed.workItemId, callSiteKey: siteKey }, error);
       }
     };
+    /** As `waiveTurn`, for one call of the main answer (its own subject): an earlier turn of the end game that nobody could write. */
+    const waiveMainAnswerCall = async (siteKey: string): Promise<void> => {
+      try {
+        await waiveTurnCalls(this.pool, run.runId, PATHS_MAIN_ANSWER_SUBJECT, siteKey);
+      } catch (error) {
+        callWaiverAlarm("CALL_WAIVER_NOT_WRITTEN", { runId: run.runId, subjectItemId: PATHS_MAIN_ANSWER_SUBJECT, callSiteKey: siteKey }, error);
+      }
+    };
     /** The skipped turn's row on the team's list (core.run_turn_skip), once per turn; a row that could not be written leaves one line. */
     const recordTurnSkip = async (step: OwnErrorSkipStep, cause: "IN_TURN" | "NOT_SAVED", siteKey: string, error: unknown): Promise<void> => {
       const code = runnerFailureCodeOf(error);
@@ -11449,17 +11457,17 @@ export class WalkingSkeletonRunner {
      * record: every call an earlier copy got answered is replayed, so nothing is bought twice. A FAILED a path earns on its own,
      * while the arguing is sound, is stored as before.
      */
-    const pathsOutcomeStore: PathOutcomesJob["store"] & Pick<PathResultsStore, "readPathResult" | "readPathResultRow" | "recordPathResult"> = Object.freeze({
+    const pathsOutcomeStore: PathOutcomesJob["store"] & Pick<PathResultsStore, "readEndGame" | "readNotebook" | "recordEndGame"> = Object.freeze({
       readPathOutcomes: (runId: string) => settings.pathResults!.readPathOutcomes(runId),
       recordPathOutcome: (input: Parameters<PathOutcomesJob["store"]["recordPathOutcome"]>[0]) => arguingHasFailed()
         ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no path's answer so far is stored"))
         : settings.pathResults!.recordPathOutcome(input),
-      // Intent first, part 3a: the debate's result, by the same rule: a copy whose arguing failed stores none.
-      readPathResult: (runId: string) => settings.pathResults!.readPathResult(runId),
-      readPathResultRow: (runId: string) => settings.pathResults!.readPathResultRow(runId),
-      recordPathResult: (input: Parameters<PathResultsStore["recordPathResult"]>[0]) => arguingHasFailed()
-        ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no result is stored"))
-        : settings.pathResults!.recordPathResult(input)
+      // The end game, by the same rule: a copy whose arguing failed stores none.
+      readEndGame: (runId: string, version: AnswerVersionKey) => settings.pathResults!.readEndGame(runId, version),
+      readNotebook: (runId: string, version: AnswerVersionKey) => settings.pathResults!.readNotebook(runId, version),
+      recordEndGame: (input: Parameters<PathResultsStore["recordEndGame"]>[0]) => arguingHasFailed()
+        ? Promise.reject(new TypedDomainError(PATHS_ARGUING_ENDED, "The arguing ended in a failure: no answer is stored"))
+        : settings.pathResults!.recordEndGame(input)
     });
     /** Each path's investigations (its rows and the facts they settled), for the debate's record after the serve decision. */
     const pathInvestigations = new Map<PathId, Awaited<ReturnType<typeof investigatePointsIn>>>();
@@ -12568,8 +12576,8 @@ export class WalkingSkeletonRunner {
       memoryDisclosure
     });
     let finalSegments: readonly ComposedSegment[] = [];
-    /** Intent first, part 3a: a path debate's result as its serve step ended it (stored, repaired or read back): its story is told of it. */
-    let pathsServedResult: DebateResult | null = null;
+    /** The end game this debate serves as its main answer: its story is told of it. */
+    let pathsServedEndGame: EndGame | null = null;
     let compositionRawArtifactRef: string | null = null;
     let compositionAttempt = 0;
     const conformanceRawArtifactRefs: string[] = [];
@@ -13097,136 +13105,60 @@ export class WalkingSkeletonRunner {
             ownWords: path.ownWords, outcome: outcomes.get(path.pathId) ?? null, points: jobPath?.points ?? [], sources: jobPath?.sources ?? [] });
         });
         let main: Awaited<ReturnType<typeof runPathsMainAnswer>> | null = null;
+        const mainAnswerWords = lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords;
         /**
-         * Intent first, part 3a: a result debate's result. The one a copy already stored is read back and never built again; else it is
-         * built here (`runPathsResult`, its own subject, so an earlier copy's answered build comes back from the record), before the
-         * main answer, and kept in `pathsResult`; it is stored once, at the end of the result's work below (`pathsResultBuilt`).
+         * What the main answer's writer and checks are asked through. A resumed copy: what an earlier copy's calls got answered (their own
+         * subject, counted across copies) comes back from the record, the backups' calls too, so a backup writer the resumed copy is owed
+         * is never bought twice.
          */
-        let pathsResult: DebateResult | null = null;
-        let pathsResultBuilt: DebateResult | null = null;
-        /** Decision 7: what the amounts check looks the built result's amounts up in (the build's material's `amountSources`). */
-        let pathsResultSources: readonly string[] = [];
-        /** The build's material and its gateway (replaying what an earlier copy's result calls got answered), for its repair. */
-        let pathsResultMaterial: ResultMaterial | null = null;
-        let pathsResultGateway: ProviderGateway | null = null;
-        /** The result's replay book (what an earlier copy's result calls got answered): who tests comes first by it. */
-        let pathsResultBook: ReplayBook | null = null;
-        /** The refs the reply that wrote `pathsResultBuilt` rests on (the build's, then a repair's): what a repair is shown it rested on. */
-        let pathsResultRestsOn: readonly string[] = [];
-        const pathsResultEndsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
-        /** A page's address from its sealed row (the debate's web evidence read once, on first use): the build's and its repairs' `builds_on`. */
-        const pathsResultPageLinkOf = pageLinkReaderOf(this.pool, run.runId, pathsResultEndsCopy);
-        const resultBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
-        if (pathsFinalSeats !== null && resultBrief !== null) {
-          try {
-            // A row that is there but does not parse is never built over (each copy would buy the build again): no result, logged.
-            const storedRow = await pathsStops.store.readPathResultRow(run.runId);
-            if (storedRow.kind === "UNPARSED") {
-              throw new TypedDomainError(PATH_RESULT_UNREADABLE, "The debate's stored result does not read as a result: it is not built again");
-            }
-            pathsResult = storedRow.kind === "RESULT" ? storedRow.result : null;
-            if (storedRow.kind === "NONE") {
-              const resultBook = await readReplayBook(this.pool, run.runId, PATHS_RESULT_SUBJECT);
-              const resultGateway: ProviderGateway = resultBook.pending === 0 && (resultBook.redoCredits ?? 0) === 0 ? pathsGateway
-                : replayingGateway(resultBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
-              const built = await runPathsResult({ runId: run.runId, question: pathsQuestion, paths,
-                answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords, brief: resultBrief,
-                harm: purposeLinesHarm(pathsPurposeLines), packs: webPacks, pageLinkOf: pathsResultPageLinkOf,
-                seats: pathsFinalSeats, gateway: resultGateway, tokenCount: pathsTokenCount, log: pathsLog, endsCopy: pathsResultEndsCopy,
-                // Decision 7: the roots' own answers, a source of the amounts check (the material does not carry them).
-                rootStatements: paths.flatMap((path) => { const statement = pathJobPaths.get(path.pathId)?.statement;
-                  return statement === undefined ? [] : [statement]; }) });
-              pathsStops.throwIfStopped();
-              pathsResult = built?.result ?? null;
-              pathsResultBuilt = pathsResult;
-              pathsResultSources = built?.material.amountSources ?? [];
-              pathsResultMaterial = built?.material ?? null;
-              pathsResultRestsOn = built?.restsOn ?? [];
-              pathsResultGateway = resultGateway;
-              pathsResultBook = resultBook;
-            }
-          } catch (error) {
-            if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
-            pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
-            pathsResult = null;
-            pathsResultBuilt = null;
-            pathsResultSources = [];
-            pathsResultMaterial = null;
-          }
-        }
+        const mainAnswerCallsOnce = async () => {
+          const mainAnswerBook = await mainAnswerBookOnce();
+          const mainAnswerGateway: ProviderGateway = mainAnswerBook.pending === 0 && (mainAnswerBook.redoCredits ?? 0) === 0 ? pathsGateway
+            : replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+          // Who an earlier copy already asked as a backup writer, or as a backup checker, and got answered, comes first, in the
+          // order it was asked, so its recorded answer is handed back whatever a newer release's price rows say; the members
+          // never asked follow cheapest first (`askedFirstThenCheapest`).
+          const mainAnswerBackupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,
+            candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
+              (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
+              .map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
+          const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
+          // A one-company debate: a backup writer of the company (never the writer nor its checker), and no backup checker at all.
+          const mainAnswerWriterBackups = oneCompany ? Object.freeze({ ...writersAsked, sameCompany: true as const }) : writersAsked;
+          const mainAnswerCheckerBackups = oneCompany ? Object.freeze({ candidates: Object.freeze([]) })
+            : mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));
+          return Object.freeze({ mainAnswerBook, mainAnswerGateway, mainAnswerBackupsOf, mainAnswerWriterBackups, mainAnswerCheckerBackups });
+        };
         /**
-         * Intent first, part 3a, Task 6 (plan decision 3): on a paid plan AIs of other companies test the result this copy built, before the
-         * main answer: as many as the debate's receipt holds (`end_game_attackers`, the count its spending is checked against; a receipt
-         * without the result's members: none), each of a company other than the builder's and every one before it, seated before any
-         * call (`resultTesterSeats`): seat n keeps the AI an earlier copy's record answered at RESULT:TEST:<n>, so it is asked at that key
-         * again and its recorded answer comes back; the empty seats are filled asked-first-then-cheapest; all through the result's own
-         * gateway. With at least one finding the builder repairs the result once, at
-         * RESULT:REPAIR:1 (then the check's repair, RESULT:REPAIR:2, joins what testing changed after this one's). A repair that fails, or
-         * that its row would refuse, leaves the built result. A result read back from its row is final: no tester, no repair.
+         * THE END GAME (./end-game.ts): in a debate that asks for a thing, that thing is the main answer, on the main answer's own calls and
+         * its own money. Nobody could write it, or no two AIs are there to: the debate stops with END_GAME_WRITE_FAILED before anything is
+         * served, a stop of ours, so it is tried again and can be carried on. A debate whose receipt holds no end game (one started before it)
+         * or whose purpose lines name no thing takes the main answer below, as ever.
          */
-        const endGameAttackers = pathsShape?.endGameAttackers ?? 0;
-        if (endGameAttackers > 0 && resultBrief !== null && pathsResultBuilt !== null && pathsResultMaterial !== null && pathsResultGateway !== null
-          && pathsResultBook !== null && pathsFinalSeats !== null) {
+        const endGameAttackers = pathsShape?.endGameAttackers;
+        const endGameBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
+        const endGameAskedFor = pathsPurposeLines?.answers?.find((answer) => answer.result === true)?.answer;
+        let endGame: EndGameServed | null = null;
+        if (endGameAttackers !== undefined && endGameBrief !== null && endGameAskedFor !== undefined) {
+          if (pathsFinalSeats === null) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate has no writer and checker for its answer");
+          const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+          const calls = await mainAnswerCallsOnce();
+          const answeredBy: ReplayBook["answeredBy"] = (matches) => calls.mainAnswerBook.answeredBy(matches);
+          const turn = endGameTurnOf(answeredBy, await settings.pathResults!.readEndGameTurn(run.runId));
+          endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
+            seats: pathsFinalSeats, gateway: calls.mainAnswerGateway, writerBackups: calls.mainAnswerWriterBackups,
+            checkerBackups: calls.mainAnswerCheckerBackups, tokenCount: pathsTokenCount, log: pathsLog, brief: endGameBrief,
+            askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
+            pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
+            rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
+            attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany,
+              modelOf: (providerRef) => pathsFinalMembers.find((member) => member.providerRef === providerRef)?.model ?? providerRef }),
+            turn, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
+          pathsStops.throwIfStopped();
+        } else if (pathsFinalSeats !== null) {
           try {
-            const testerGateway = pathsResultGateway;
-            const book = pathsResultBook;
-            // Fix round 1 of Task 6's review: each seat's key is fixed before any call. Seat n keeps whom an earlier copy's record
-            // answered at RESULT:TEST:<n>, so that answer is replayed at its own key; the empty seats take the rest in today's order.
-            const recordedAt = (n: number): readonly string[] => book.answeredBy((callSiteKey) => callSiteKey === resultCallSiteKey("TEST", n));
-            const askedBefore = Array.from({ length: endGameAttackers }, (_, at) => recordedAt(at + 1)).flat();
-            const ordered = askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
-              (candidate) => pathsFinalMembers.find((entry) => entry.providerRef === candidate.providerRef)?.model, askedBefore);
-            const testers = resultTesterSeats(Object.freeze({ ...pathsCheckerBackups,
-              candidates: Object.freeze(ordered.map((candidate) => Object.freeze({ ...candidate, provider: testerGateway }))) }),
-            pathsFinalSeats.writer.providerRef, endGameAttackers, recordedAt);
-            const findings = await testPathsResult({ runId: run.runId, question: pathsQuestion, brief: resultBrief, result: pathsResultBuilt,
-              testers, send: (maker, request) => maker.provider.call(request), log: pathsLog, endsCopy: pathsResultEndsCopy });
-            pathsStops.throwIfStopped();
-            if (findings.length > 0) {
-              const repaired = await repairPathsResult({ runId: run.runId, callSiteKey: resultCallSiteKey("REPAIR", 1),
-                send: (maker, request) => maker.provider.call(request), material: pathsResultMaterial, result: pathsResultBuilt,
-                restsOn: pathsResultRestsOn, pageLinkOf: pathsResultPageLinkOf, findings,
-                builder: Object.freeze({ provider: testerGateway, providerRef: pathsFinalSeats.writer.providerRef }), log: pathsLog,
-                endsCopy: pathsResultEndsCopy });
-              pathsStops.throwIfStopped();
-              if (repaired !== null) {
-                pathsResult = repaired.result;
-                pathsResultBuilt = repaired.result;
-                pathsResultRestsOn = repaired.restsOn;
-              }
-            }
-          } catch (error) {
-            if (pathsResultEndsCopy(error)) throw error;
-            pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
-          }
-        }
-        if (pathsFinalSeats !== null) {
-          try {
-            // A resumed copy: what an earlier copy's main-answer calls got answered (their own subject, counted across copies) comes
-            // back from the record, the backups' calls too, so a backup writer the resumed copy is owed is never bought twice.
-            const mainAnswerBook = await mainAnswerBookOnce();
-            const mainAnswerGateway: ProviderGateway = mainAnswerBook.pending === 0 && (mainAnswerBook.redoCredits ?? 0) === 0 ? pathsGateway
-              : replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
-            // Who an earlier copy already asked as a backup writer, or as a backup checker, and got answered, comes first, in the
-            // order it was asked, so its recorded answer is handed back whatever a newer release's price rows say; the members
-            // never asked follow cheapest first (`askedFirstThenCheapest`).
-            const mainAnswerBackupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,
-              candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
-                (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
-                .map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
-            const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
-            // A one-company debate: a backup writer of the company (never the writer nor its checker), and no backup checker at all.
-            const mainAnswerWriterBackups = oneCompany ? Object.freeze({ ...writersAsked, sameCompany: true as const }) : writersAsked;
-            const mainAnswerCheckerBackups = oneCompany ? Object.freeze({ candidates: Object.freeze([]) })
-              : mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));
-            main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree,
-              // Decision 8: on Free, beside a result, the answer is shorter by the result's words (never under 60).
-              answerWords: answerWordsWithResult({ free: pathsFree, answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
-                result: pathsResult, ...(lengthGuidance === null ? {} : { charactersPerWord: lengthGuidance.charactersPerWord }) }),
-              // Part 3a: the writer and its check are told of the result shown above the answer. Final review B-M4 (completion round):
-              // a dossier that cannot hold it writes the answer as for a debate with none, at today's full length.
-              ...(pathsResult === null ? {} : { result: pathsResult,
-                answerWordsWithoutResult: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords }),
+            const { mainAnswerGateway, mainAnswerWriterBackups, mainAnswerCheckerBackups } = await mainAnswerCallsOnce();
+            main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords,
               // Task 50's note: the main answer reads the language lock and the reading level from its question.
               question: pathsQuestion, paths, seats: pathsFinalSeats, gateway: mainAnswerGateway, checkerBackups: mainAnswerCheckerBackups,
               // A writer of another company when Haiku's draft cannot be had: the same members.
@@ -13242,48 +13174,13 @@ export class WalkingSkeletonRunner {
             pathsLog("PATHS_MAIN_ANSWER_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
           }
         }
-        // Intent first, part 3a, decision 4: the answer's check named the part "result" (the answer stands as written): the builder repairs
-        // the result once, at RESULT:REPAIR:2, through the result's own gateway (a resumed copy's answered repair comes back from the
-        // record). Only a result this copy built and has not stored: one read back from its row is final (insert-once), so no call. A
-        // repair that fails, or that its row would refuse, leaves the result as it was; one that succeeds is what the write step stores
-        // (its amounts listed there, last) and what the story is told.
-        const resultObjection = main?.resultObjection ?? null;
-        if (resultObjection !== null && pathsResultBuilt !== null && pathsResultMaterial !== null && pathsResultGateway !== null && pathsFinalSeats !== null) {
-          try {
-            const repaired = await repairPathsResult({ runId: run.runId, callSiteKey: resultCallSiteKey("REPAIR", 2),
-              send: (maker, request) => maker.provider.call(request), material: pathsResultMaterial, result: pathsResultBuilt,
-              restsOn: pathsResultRestsOn, pageLinkOf: pathsResultPageLinkOf, findings: [{ found: resultObjection, why: null, fix: null }],
-              builder: Object.freeze({ provider: pathsResultGateway, providerRef: pathsFinalSeats.writer.providerRef }), log: pathsLog,
-              endsCopy: pathsResultEndsCopy });
-            pathsStops.throwIfStopped();
-            if (repaired !== null) {
-              pathsResult = repaired.result;
-              pathsResultBuilt = repaired.result;
-              pathsResultRestsOn = repaired.restsOn;
-            }
-          } catch (error) {
-            if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
-            pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
-          }
-        }
-        // Intent first, part 3a: the end of the result's work. A result this copy built is stored once, through the paths' store (refused
-        // after a stop this copy kept, and when its arguing failed); the first stored stays, and is the run's result from here on.
-        // Decision 7: the lines whose amounts nobody argued are listed there, last, on the result as it is stored
-        // (`storeBuiltPathResult`); a result read back from its row is never checked again.
-        if (pathsResultBuilt !== null) {
-          try {
-            pathsResult = await storeBuiltPathResult({ runId: run.runId, built: pathsResultBuilt, amountSources: pathsResultSources,
-              store: pathsStops.store, log: pathsLog });
-          } catch (error) {
-            if (endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error)) throw error;
-            pathsLog("PATHS_RESULT_UNEXPECTED_ERROR", { runId: run.runId, code: pointInvestigationFailureCode(error) });
-            pathsResult = null;
-          }
-        }
-        pathsServedResult = pathsResult;
+        pathsServedEndGame = endGame?.endGame ?? null;
         const written = main?.written.outcome ?? null;
         const servedRoundOf = written !== null && written.outcome !== "FAILED" ? main!.written.rounds.find((round) => round.round === written.servedRound) : undefined;
-        if (main !== null && servedRoundOf !== undefined && main.segments.length > 0) {
+        if (endGame !== null) {
+          pathsServed = Object.freeze({ segments: endGame.segments, artifactRef: endGame.served.artifactRef, attempt: endGame.served.attempt,
+            checkRefs: endGame.served.checkRefs });
+        } else if (main !== null && servedRoundOf !== undefined && main.segments.length > 0) {
           pathsServed = Object.freeze({ segments: main.segments, artifactRef: servedRoundOf.writer.artifactRef, attempt: servedRoundOf.round,
             checkRefs: Object.freeze(main.written.rounds.filter((round) => round.round <= servedRoundOf.round)
               .flatMap((round) => round.checker === null ? [] : [round.checker.artifactRef])) });
@@ -13322,7 +13219,7 @@ export class WalkingSkeletonRunner {
             REASONING: citedNodes.filter((node) => node.wayOfKnowing === "REASONING").length },
           candidateConfidenceBand, row: servePolicy.bandCeiling
         });
-        const checked = written !== null && written.outcome === "READY";
+        const checked = endGame !== null ? endGame.served.checked : written !== null && written.outcome === "READY";
         return Object.freeze({ terminal: "SERVED" as const, answerForm: Object.freeze({ kind: "VERDICT" as const, text: segments.map((segment) => segment.text).join("\n") }),
           factBundle,
           gateTrace: Object.freeze([pathsServed.attempt > 1 ? "RECOMPOSED_ONCE" as const : "COMPOSED" as const,
@@ -14192,8 +14089,8 @@ export class WalkingSkeletonRunner {
       if (pathOutcomes !== null && pathsSetStored !== null && storyWriter !== undefined && (answerCarriesLabel || floorRecorded)) {
         try {
           const storyPaths = storyPathsInputOf({ set: pathsSetStored, outcomes: pathOutcomes, mainAnswer: finalSegments.map((segment) => segment.text),
-            // Part 3a: the result shown above the answer, as the serve step ended it; none: today's story.
-            mainTrust: pathsMainTrust, gap: pathsGapRound, result: pathsServedResult });
+            // The thing the person asked for, when that is the main answer; none: today's story.
+            mainTrust: pathsMainTrust, gap: pathsGapRound, endGame: pathsServedEndGame });
           const disputed = new Set(await this.#judgements.readDisputedNodeIds(run.runId));
           const fitted = await fitStoryPathsToTokenLine({ ...storyPaths,
             // Task 54c (W1-5): the points the writer will send, each looked-up point with the extract it cites, so the extracts count in the fit.
@@ -16066,10 +15963,9 @@ export function providerCallCostEnvelopePhase(
   // V4 start step, Task 49 (decided 3 Nov): a path's answer so far is the writer and the checker on the served lane, but it draws on
   // the debate's attempts (the receipt counts it among the author sites), so the answer's reserve stays whole for the main answer.
   // LG-A: a structure-repair call is its original's. A request without a key keeps today's answer.
-  // Intent first, part 3a (plan decision 3): the result's build, testers and repairs draw on the debate's attempts as a path's answer so far
-  // does: the answer's reserve stays whole for the main answer.
+  // The end game's calls are the main answer's own, its attackers' too (ENDGAME:ATTACK:<n>): the answer's reserve holds them.
   const originalKey = structureRepairOriginalKey(request.callSiteKey ?? "");
-  if (originalKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) || originalKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "BODY";
+  if (originalKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "BODY";
   return (request.role === "SYNTHESIZER" || request.role === "EVALUATOR") && request.lane === "served"
     ? "SERVE"
     : "BODY";
@@ -16107,9 +16003,8 @@ export function providerCallSharedWall(
   // V4 start step, Task 49 (decided 3 Nov): a path's answer so far is answer writing, never the debate's arguing, so neither the
   // shared wall nor the person's month ever refuses it mid-debate, while its phase stays BODY (the owner's rule that the budget never
   // hard-stops a debate), as the dig rewrite's never-walled seam is.
-  // Intent first, part 3a: the result's calls are answer writing too, never walled.
   const originalKey = structureRepairOriginalKey(request.callSiteKey);
-  if (originalKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) || originalKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "EXEMPT";
+  if (originalKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "EXEMPT";
   if (request.lane !== "served" || providerCallCostEnvelopePhase(request) !== "BODY") return "EXEMPT";
   // Paid plans S1a: an assigned run's first call carries its seat marker. LG-A: a structure-repair call is its original's.
   return seatBaseCallSiteKey(structureRepairOriginalKey(request.callSiteKey)) === FIRST_POSITION_CALL_SITE_KEY ? "EXEMPT" : "APPLY";

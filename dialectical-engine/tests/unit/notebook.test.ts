@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { NotebookSchema, type Notebook, type PathOutcome } from "@debateai/contract";
 import type { PathId } from "@debateai/kernel";
-import { isExampleExtract, notebookAfterDig, notebookOf, withExamplesNotRead } from "../../apps/runner/src/notebook.js";
+import { examplePageIdsOf, exampleSourcesOf, isExampleExtract, notebookAfterDig, notebookOf, withExamplesNotRead } from "../../apps/runner/src/notebook.js";
 import type { PathRewritePoint } from "../../apps/runner/src/path-rewrite-material.js";
 import type { PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import { debateWebPacks, type WebPack, type WebPackPage } from "../../apps/runner/src/web-packs.js";
@@ -134,6 +134,33 @@ describe("the examples found on pages", () => {
   it("keeps two pages apart when their titles differ, or when neither has a title to tell them by", () => {
     expect(examplesOf(packsOf(pack("b1", page("page-1")), pack("b2", page("page-2", { title: "Another page" }))))).toHaveLength(2);
     expect(examplesOf(packsOf(pack("b1", page("page-1", { title: null })), pack("b2", page("page-2", { title: null }))))).toHaveLength(2);
+  });
+
+  it("keeps two pages of one site and title apart when their addresses differ, or, with an address not known, their dates", () => {
+    const two = (links: readonly (string | null)[], dates: readonly (string | null)[] = [null, null]) => {
+      const packs = packsOf(pack("b1", page("page-1", { date: dates[0]! })), pack("b2", page("page-2", { date: dates[1]! })));
+      return notebookOf({ ...BASE, packs, linkOf: new Map([["page-1", links[0]!], ["page-2", links[1]!]]) }).entries.filter((e) => e.kind === "EXAMPLE");
+    };
+    expect(two(["https://a.example/1", "https://a.example/2"])).toHaveLength(2);
+    expect(two(["https://a.example/1", "https://a.example/1"], ["2024-01-01", "2025-01-01"])).toHaveLength(1);
+    expect(two([null, null], ["2024-01-01", "2025-01-01"])).toHaveLength(2);
+    expect(two(["https://a.example/1", null], ["2024-01-01", "2024-01-01"])).toHaveLength(1);
+    // An address the contract refuses is not known: the dates decide, and the entry names none.
+    expect(two(["not an address", "https://a.example/2"], ["2024-01-01", "2025-01-01"]).map((e) => e.page!.link)).toEqual([null, "https://a.example/2"]);
+  });
+
+  it("finds an example's text again: its own page, each page for one entry, that page's longest extract that is an example", () => {
+    const longer = padded("Flour 500 g, butter 180 g, 4 eggs, 7 g yeast.", 700);
+    const onePack: WebPack = { pathRef: "b1", pages: [page("p1", { date: "2024-01-01" }), page("p1 again", { rank: 2, date: "2024-01-01" }), page("p2", { rank: 3, date: "2025-01-01" })],
+      extracts: [["p1", threeAmounts400Chars], ["p1", longer], ["p1", "A fact."], ["p1 again", threeAmounts400Chars], ["p2", threeAmounts400Chars]]
+        .map(([pageId, quote], at) => ({ label: `S1-${String(at + 1)}`, pageId: pageId!, quote: quote! })) };
+    const packs = packsOf(onePack);
+    const notebook = notebookOf({ ...BASE, packs, linkOf: new Map() });
+    const sources = exampleSourcesOf(notebook, packs, new Map());
+    expect([...sources].map(([ref, source]) => [ref, source.pageId])).toEqual([["N8", "p1"], ["N9", "p2"]]);
+    expect(sources.get("N8")!.quote).toBe(longer);
+    expect(exampleSourcesOf(notebook, null, new Map()).size).toBe(0);
+    expect(examplePageIdsOf(PATHS, packs)).toEqual(["p1", "p1 again", "p2"]);
   });
 
   it("takes the page from the path whose extract is an example, and no page without one", () => {

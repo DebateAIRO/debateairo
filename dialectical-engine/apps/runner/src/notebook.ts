@@ -1,8 +1,8 @@
-import type { Notebook, NotebookEntry, PathGapRound } from "@debateai/contract";
+import { EndGameSourceSchema, type Notebook, type NotebookEntry, type PathGapRound } from "@debateai/contract";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
 import { amountRunsOf } from "./result-amounts.js";
-import type { DebateWebPacks, WebPackPage } from "./web-packs.js";
+import type { DebateWebPacks, WebPack, WebPackPage } from "./web-packs.js";
 
 /**
  * THE NOTEBOOK OF A DEBATE (design 2026-12-22, part 4), built by code from what the run already stores, with no AI call: everything the
@@ -66,36 +66,86 @@ export function isExampleExtract(quote: string): boolean {
   return quote.length >= EXAMPLE_CHARS_MIN && amountRunsOf(quote).length >= EXAMPLE_AMOUNTS_MIN;
 }
 
-/**
- * The pages that hold an example, each once, under the first path whose pack shows one. A page's id comes from the search that found it,
- * so a page two paths found by different searches has two ids: it is told by its site and title, as the answer's list of pages tells it. The
- * entry is the page's title (its site when it has none); the extract itself travels with the page in the writer's material.
- */
-function exampleEntriesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks | null): NewEntry[] {
-  const listed: WebPackPage[] = [];
-  return paths.flatMap((path) => {
-    const pack = packs?.packOf(path.pathId);
-    if (pack === undefined) return [];
-    const holding = new Set(pack.extracts.filter((extract) => isExampleExtract(extract.quote)).map((extract) => extract.pageId));
-    return pack.pages.filter((page) => holding.has(page.pageId)).flatMap((page) => {
-      if (listed.some((kept) => kept.pageId === page.pageId || (page.title !== null && kept.title === page.title && kept.site === page.site))) return [];
-      listed.push(page);
-      return [entryOf({ kind: "EXAMPLE", status: "FOUND", path_id: path.pathId, path: path.title, text: page.title ?? page.site,
-        page: { title: page.title, site: page.site, link: null } })];
-    });
-  });
+/** A page's address by its id, as the caller read it: null, or no entry, when it is not known. */
+export type PageLinks = ReadonlyMap<string, string | null>;
+const NO_LINKS: PageLinks = new Map();
+/** A page's address as the notebook may hold it; one the contract refuses counts as not known. */
+function linkIn(linkOf: PageLinks, pageId: string): string | null {
+  const parsed = EndGameSourceSchema.shape.link.safeParse(linkOf.get(pageId) ?? null);
+  return parsed.success ? parsed.data : null;
 }
 
-/** The notebook of a debate, before the writing. `packs`: null when the debate kept no page; `gap`: null when it had no gap round. */
+/**
+ * Whether two pages of the packs are one. A page's id comes from the search that found it, so a page two paths found by different searches
+ * has two ids: it is told by its site and title, unless something says they differ: their addresses, or, when one is not known, their dates.
+ */
+function samePage(one: WebPackPage, other: WebPackPage, linkOf: PageLinks): boolean {
+  if (one.pageId === other.pageId) return true;
+  if (one.title === null || one.title !== other.title || one.site !== other.site) return false;
+  const [link, otherLink] = [linkIn(linkOf, one.pageId), linkIn(linkOf, other.pageId)];
+  return link !== null && otherLink !== null ? link === otherLink : one.date === other.date;
+}
+
+/** A pack's pages that hold an example, in the pack's order. */
+function examplePagesOf(pack: WebPack | undefined): readonly WebPackPage[] {
+  if (pack === undefined) return [];
+  const holding = new Set(pack.extracts.filter((extract) => isExampleExtract(extract.quote)).map((extract) => extract.pageId));
+  return pack.pages.filter((page) => holding.has(page.pageId));
+}
+
+/** The ids of the pages whose address decides which examples are one: every page of the paths' packs that holds an example, each once. */
+export function examplePageIdsOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks | null): readonly string[] {
+  return [...new Set(paths.flatMap((path) => examplePagesOf(packs?.packOf(path.pathId)).map((page) => page.pageId)))];
+}
+
+/**
+ * The pages that hold an example, each once (`samePage`), under the first path whose pack shows one. The entry is the page's title (its site
+ * when it has none); the extract itself travels with the page in the writer's material (`exampleSourcesOf`).
+ */
+function exampleEntriesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks | null, linkOf: PageLinks): NewEntry[] {
+  const listed: WebPackPage[] = [];
+  return paths.flatMap((path) => examplePagesOf(packs?.packOf(path.pathId)).flatMap((page) => {
+    if (listed.some((kept) => samePage(kept, page, linkOf))) return [];
+    listed.push(page);
+    return [entryOf({ kind: "EXAMPLE", status: "FOUND", path_id: path.pathId, path: path.title, text: page.title ?? page.site,
+      page: { title: page.title, site: page.site, link: linkIn(linkOf, page.pageId) } })];
+  }));
+}
+
+/**
+ * Where each EXAMPLE entry's text is: its page, and that page's longest extract that is an example. An entry names no page id, so its page is
+ * found again: in the pack of the entry's path, in the pack's order, the page of its site, title and (when the entry has one) address, no
+ * page and no copy of it for two entries. An entry whose page is not there has none.
+ */
+export function exampleSourcesOf(notebook: Notebook, packs: DebateWebPacks | null, linkOf: PageLinks)
+  : ReadonlyMap<string, Readonly<{ pageId: string; quote: string }>> {
+  const taken: WebPackPage[] = [];
+  return new Map(notebook.entries.flatMap((entry): (readonly [string, Readonly<{ pageId: string; quote: string }>])[] => {
+    const named = entry.kind === "EXAMPLE" ? entry.page : null;
+    const pack = named === null || entry.path_id === null ? undefined : packs?.packOf(entry.path_id);
+    const page = examplePagesOf(pack).find((candidate) => candidate.title === named!.title && candidate.site === named!.site
+      && (named!.link === null || linkIn(linkOf, candidate.pageId) === named!.link) && !taken.some((kept) => samePage(kept, candidate, linkOf)));
+    if (pack === undefined || page === undefined) return [];
+    taken.push(page);
+    const quote = pack.extracts.filter((extract) => extract.pageId === page.pageId && isExampleExtract(extract.quote)).map((extract) => extract.quote)
+      .reduce((longest, one) => (one.length > longest.length ? one : longest), "");
+    return [[entry.ref, Object.freeze({ pageId: page.pageId, quote })]];
+  }));
+}
+
+/**
+ * The notebook of a debate, before the writing. `packs`: null when the debate kept no page; `gap`: null when it had no gap round; `linkOf`:
+ * the addresses of the pages that hold an example (`examplePageIdsOf`), absent when none is known.
+ */
 export function notebookOf(input: Readonly<{ brief: string; paths: readonly PathsDossierPath[]; gap: PathGapRound | null;
-  packs: DebateWebPacks | null }>): Notebook {
+  packs: DebateWebPacks | null; linkOf?: PageLinks }>): Notebook {
   const titleOf = new Map<string, string>(input.paths.map((path) => [path.pathId, path.title]));
   const gaps = (input.gap?.points ?? []).map((point) => entryOf({ kind: "GAP", status: point.path_id === null ? "NOT_ARGUED" : "FOUND",
     path_id: point.path_id, path: point.path_id === null ? null : titleOf.get(point.path_id) ?? null, text: point.text }));
   return {
     v: 1,
     entries: numberedAfter(0, [entryOf({ kind: "BRIEF", status: "FOUND", text: input.brief }), ...input.paths.flatMap(pathEntriesOf),
-      ...exampleEntriesOf(input.paths, input.packs), ...gaps]),
+      ...exampleEntriesOf(input.paths, input.packs, input.linkOf ?? NO_LINKS), ...gaps]),
     rests_on: [],
     written: null
   };

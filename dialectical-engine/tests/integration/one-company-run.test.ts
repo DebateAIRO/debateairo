@@ -13,11 +13,11 @@
 // question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
-import { debateResultText, type PurposeLines } from "@debateai/contract";
+import type { PurposeLines } from "@debateai/contract";
 import { DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION } from "@debateai/register";
 import { PostgresPathResultsRepository, migrate, type Pool } from "@debateai/db";
 import { ServeRepository } from "@debateai/serve";
-import { StoryRepository } from "@debateai/story";
+import { StoryRepository, endGameText } from "@debateai/story";
 import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-sources.js";
 import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
 import { postgresTrustWordReads, trustWordsOf } from "../../apps/runner/src/trust-words.js";
@@ -204,65 +204,61 @@ describe("a one-company debate claimed again reads the same receipt", () => {
 });
 
 /*
- * Intent first × one company (integration step 4, 21 Dec): the result's work stays within the company. The result is built by the
- * company's writer and, when the answer's check names it, repaired by the same writer (RESULT:REPAIR:2); no RESULT:TEST seat is ever
- * planned or asked; the answer, its check and the story are told of the result and asked of the company's own models. A one-company
- * receipt keeps its plan's attackers, 0 to 3 (end game, stage 1, Task 5); one that holds more (no door writes that) is refused by the
- * receipt's own reader before any call.
+ * The end game × one company: the answer the person asked for is made within the company. Its writer writes and repairs it, another of its
+ * models checks it, and on a paid plan its own models attack it, each once: the other models first, then the writer's own on a fresh call, so
+ * a company of fewer models than the plan's attackers has fewer attackers, and that is no error. A one-company receipt keeps its plan's
+ * attackers, 0 to 3; one that holds more (no door writes that) is refused by the receipt's own reader before any call.
  */
-describe("a one-company debate that asked for a thing: its result is built and repaired within the company, never tested", () => {
+describe("a one-company debate that asked for a thing: its answer is written, checked, attacked and repaired within the company", () => {
   const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
     result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
-  const BUILT = Object.freeze([{ heading: "Dough", lines: ["Flour: 500 g", "Butter: 180 g"] }]);
-  const REPAIRED = Object.freeze([{ heading: "Dough", lines: ["Flour: 500 g", "Butter: 180 g"] }, { heading: "Bake", lines: ["Bake at 170 °C for 50 minutes."] }]);
-  const CHANGED = "The recipe now says how hot the oven is and for how long.";
-  const PROBLEM = "The recipe never says how hot the oven should be, so the person cannot bake it as it stands.";
+  const GAP = "The answer never says how hot the oven should be.";
   const reply = (body: unknown): GateOverride => ({ content: JSON.stringify(body) });
-  const resultRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("RESULT_"));
-  const resultCalls = (runId: string) => q(database.pool, `SELECT call_site_key, actor_ref, outcome FROM ledger.ledger_entry WHERE run_id=$1
-    AND action_kind='MODEL_CALL' AND call_site_key LIKE 'RESULT:%' ORDER BY sequence`, runId);
+  const endGameRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("END_GAME_"));
 
-  it("two models of one company: built and repaired by its writer, no tester, the answer, check and story told of it by the company", async () => {
+  it("two models of one company, three attackers on the receipt: both models attack, the writer repairs once, the checker reads again, the story is told of it", async () => {
     let checks = 0;
     const run = await runPathsDebate(harness, database.pool, options("result", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK,
-      endGameAttackers: 0, purposeLines: RESULT_LINES,
+      endGameAttackers: 3, purposeLines: RESULT_LINES,
       before: (request) => {
-        if (request.kind === "RESULT_BUILD") return reply({ parts: BUILT, not_argued: [], still_argued: [], rests_on: [] });
-        if (request.kind === "RESULT_REPAIR") return reply({ parts: REPAIRED, not_argued: [], still_argued: [], rests_on: [], testing_changed: CHANGED });
-        if (request.kind !== "REPORT_ANSWER_CHECK") return null;
+        if (request.kind !== "END_GAME_CHECK") return null;
         checks += 1;
-        return checks === 1 ? reply({ satisfied: false, problem: PROBLEM, part: "result" }) : null;
+        return checks === 1 ? reply({ gaps: [{ gap: GAP, entry: null, line: "L1", change: "Give the oven's heat." }] }) : null;
       } }));
     const runId = run.debate.runId;
-    // The receipt: the result's formula, one company, no grader and, here, no attacker.
+    // The receipt: the end game's formula, one company, no grader, the plan's attackers.
     const stored = (await q(database.pool, "SELECT envelope_basis FROM core.run WHERE run_id=$1", runId))[0]!.envelope_basis as
       Readonly<Record<string, unknown>> & { shape: Readonly<Record<string, unknown>> };
     expect(stored.formula_version).toBe(DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION);
     const basis = parseCostEnvelopeBasis(stored);
-    expect([basis.wire[ONE_COMPANY_RECEIPT_MEMBER], basis.shapeV2?.graders, basis.shapeV2?.endGameAttackers]).toEqual([true, 0, 0]);
+    expect([basis.wire[ONE_COMPANY_RECEIPT_MEMBER], basis.shapeV2?.graders, basis.shapeV2?.endGameAttackers]).toEqual([true, 0, 3]);
     // Every one-company rule of the debate holds (every call on the company's two models, no grade, review or look-up, never Sure).
     await expectOneCompanyDebate(run, [DS, DS_OLDER]);
-    // The result's calls: the build and the check's repair, both by the main answer's writer; no tester was asked or recorded.
-    const writer = run.gates.requests.find((request) => request.kind === "REPORT_ANSWER")!.model;
-    expect(resultRequests(run.gates.requests).map((request) => [request.kind, request.model, request.answer]))
-      .toEqual([["RESULT_BUILD", writer, "OK"], ["RESULT_REPAIR", writer, "OK"]]);
-    const ledger = await resultCalls(runId);
-    expect(ledger.map((row) => `${String(row.call_site_key)} ${String(row.outcome)}`)).toEqual(["RESULT:BUILD OK", "RESULT:REPAIR:2 OK"]);
-    expect(new Set(ledger.map((row) => String(row.actor_ref))).size).toBe(1);
-    expect([DS, DS_OLDER]).toContain(String(ledger[0]!.actor_ref));
-    expect(run.calls.filter((call) => call.call_site_key.startsWith("RESULT:TEST"))).toEqual([]);
-    // The repaired result is stored, and the answer, its check and the story were told of a result (the company's own models).
-    const result = await new PostgresPathResultsRepository(database.pool).readPathResult(runId);
-    expect([result!.parts, result!.testing_changed]).toEqual([REPAIRED, CHANGED]);
-    const told = run.gates.requests.filter((request) => ["REPORT_ANSWER", "REPORT_ANSWER_CHECK", "STORY_PATHS"].includes(request.kind))
-      .map((request) => [request.kind, materialOf(request).fields.some((entry) => entry.name === "result")]);
-    expect(told.length).toBeGreaterThanOrEqual(3);
-    expect(told.every(([, has]) => has === true)).toBe(true);
-    expect(materialOf(run.gates.requests.filter((request) => request.kind === "STORY_PATHS").at(-1)!).fields
-      .find((entry) => entry.name === "result")!.content).toBe(debateResultText(result!));
+    const calls = run.calls.filter((call) => /^(COMPOSER|POST_COMPOSE_R9|ENDGAME|RESULT):/u.test(call.call_site_key));
+    expect(calls.map((call) => `${call.call_site_key} ${call.outcome}`).sort()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "COMPOSER:SYNTHESIZER:RETRY:2 OK",
+      "ENDGAME:ATTACK:1 OK", "ENDGAME:ATTACK:2 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK", "POST_COMPOSE_R9:EVALUATOR:2 OK"]);
+    const by = (key: string) => calls.find((call) => call.call_site_key === key)!.actor_ref;
+    const [writer, checker] = [by("COMPOSER:SYNTHESIZER:INITIAL:1"), by("POST_COMPOSE_R9:EVALUATOR:1")];
+    expect(new Set([writer, checker])).toEqual(new Set([DS, DS_OLDER]));
+    expect([by("COMPOSER:SYNTHESIZER:RETRY:2"), by("POST_COMPOSE_R9:EVALUATOR:2"), by("ENDGAME:ATTACK:1"), by("ENDGAME:ATTACK:2")]).toEqual([writer, checker, checker, writer]);
+    // The answer is stored, and the story was told of it by the company's own models.
+    const endGame = await new PostgresPathResultsRepository(database.pool).readEndGame(runId, "first");
+    expect(endGame).not.toBeNull();
+    const told = run.gates.requests.filter((request) => request.kind === "STORY_PATHS").map((request) => materialOf(request).fields
+      .find((entry) => entry.name === "answer_asked_for")?.content);
+    expect(told.length).toBeGreaterThan(0);
+    expect(new Set(told)).toEqual(new Set([endGameText(endGame!)]));
+    expect(endGameRequests(run.gates.requests)).toHaveLength(6);
   }, 900_000);
 
-  it("a one-company receipt with more than 3 attackers is refused before any call: no result is built or stored", async () => {
+  it("one model, three attackers on the receipt: one attack, the writer's own model on a fresh call", async () => {
+    const run = await runPathsDebate(harness, database.pool, options("result-one-model", { panelRefs: [DS], endGameAttackers: 3, purposeLines: RESULT_LINES }));
+    expect(run.calls.filter((call) => call.call_site_key.startsWith("ENDGAME:")).map((call) => [call.call_site_key, call.actor_ref, call.outcome]))
+      .toEqual([["ENDGAME:ATTACK:1", DS, "OK"]]);
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).not.toBeNull();
+  }, 900_000);
+
+  it("a one-company receipt with more than 3 attackers is refused before any call: no answer is written or stored", async () => {
     // Nothing mints this (the policy's own counts stop at 3, and the register's check refuses one): the minted receipt is rewritten by
     // hand to hold 4 attackers, with the serve leg, its sites and the answer's reserve that 4 would make.
     const opts = options("result-attackers", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, endGameAttackers: 0, purposeLines: RESULT_LINES });
