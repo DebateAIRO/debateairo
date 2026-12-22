@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { ContractHttpError, type PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
@@ -22,7 +21,7 @@ import chromeEnglish from "@/messages/en/chrome.json";
 import v4English from "@/messages/en/v4.json";
 import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
-import { boundedRead, type DigPageChange } from "@/lib/v4/digPageChange";
+import { useReadPublicPageAgain } from "@/lib/v4/pageRedraw";
 import { takeRetried } from "./CouldNotLoad";
 import { PublicPageNote } from "./PublicPageNote";
 
@@ -98,38 +97,14 @@ export function PublicDebatePageClient({
   );
 }
 
-/** What a dig's refusal made the page read since the server drew it: the debate as it is now, or the note that stands where it went. */
-type ReadSince = Readonly<{ drawn: PublicDebate; debate: PublicDebate } | { drawn: PublicDebate; gone: "UNDER_REVIEW" | "NOT_PUBLIC" }>;
-
 /** The page inside the session's one read, so the owner's own read can follow it. */
 function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane: baseLane, plansHref,
   privateCopyOn }: Readonly<{
   debate: PublicDebate; locale: LocaleCode; storyLocale: LocaleCode; storyCatalog: MessageCatalog; publicCatalog: MessageCatalog;
   homeCatalog: MessageCatalog; chromeCatalog: MessageCatalog; v4Catalog: MessageCatalog; lane: V4PublicLaneConfig; plansHref?: string; privateCopyOn: boolean;
 }>) {
-  // A dig refused because this page is out of date: the debate is read again here, in place, and the page draws what came back. A read that
-  // fails changes nothing on the page. The next page the server draws stands over it.
-  const [readSince, setReadSince] = useState<ReadSince | null>(null);
-  const since = readSince !== null && readSince.drawn === drawn ? readSince : null;
-  const debate = since !== null && "debate" in since ? since.debate : drawn;
-  const gone = since !== null && "gone" in since ? since.gone : null;
-  const drawnRef = useRef(drawn);
-  useEffect(() => { drawnRef.current = drawn; });
-  const readAgain = useCallback(async (change: DigPageChange): Promise<void> => {
-    const at = drawnRef.current;
-    let next: ReadSince;
-    try {
-      next = { drawn: at, debate: await boundedRead(contractClient.readPublicDebate(at.public_ref)) };
-    } catch (failure) {
-      // Hidden for a review, as the read itself says; no longer public, when the refusal said so and the read finds nothing either.
-      const held = failure instanceof ContractHttpError && failure.serverCode === "DEBATE_UNDER_REVIEW";
-      const left = failure instanceof ContractHttpError && failure.status === 404 && change.cause === "PUBLIC_DIG_NOT_PUBLIC";
-      if (!held && !left) return;
-      next = { drawn: at, gone: held ? "UNDER_REVIEW" : "NOT_PUBLIC" };
-    }
-    // Drawn before this answers: what the refusal says is said on the page it speaks of.
-    flushSync(() => setReadSince(next));
-  }, []);
+  // What says that this page is out of date (a refused dig) reads the debate again and draws it in place.
+  const { debate, gone, readAgain } = useReadPublicPageAgain(drawn);
   useEffect(() => {
     if (gone !== null && focusIsLost()) document.getElementById("page-content")?.focus();
   }, [gone]);

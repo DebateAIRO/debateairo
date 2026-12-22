@@ -43,7 +43,7 @@ import { V4DigBrief } from "@/components/v4/V4DigBrief";
 import { V4KeepPrivateBox } from "@/components/v4/V4KeepPrivateBox";
 import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
-import type { DigPageChange } from "@/lib/v4/digPageChange";
+import type { ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { openPointPathOf, type DigBriefRequest } from "@debateai/contract";
 import {
   branchIsTheirs,
@@ -182,7 +182,7 @@ type PanelProps = Readonly<{
   /** The block answered `openBrief`: the page clears it, so a block drawn again later does not open the brief again for the same press. */
   onBriefOpened?: () => void;
   /** A brief was refused because this map of a public debate is out of date: the page reads it again and redraws (useDigQueue onPageChanged). */
-  onPageChanged?: (change: DigPageChange) => Promise<void>;
+  onPageChanged?: ReadPageAgain;
   /** The redrawn map no longer holds the place that brief was for: the reason, for the site's note. */
   onBriefLeftBehind?: (target: DigTarget, message: string) => void;
   digBusy: boolean;

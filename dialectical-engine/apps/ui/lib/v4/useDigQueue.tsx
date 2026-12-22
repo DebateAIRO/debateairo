@@ -17,7 +17,8 @@ import { sharePeriodOf } from "./money.js";
 import { digPathsPercentOf } from "./digBriefWide.js";
 import { askParentOf, digPickKeysOf, placesOf, removePick } from "./suggestions.js";
 import { countedBeforeDig, typedInBrief } from "./digBrief.js";
-import type { DigPageChange } from "./digPageChange.js";
+import { redrawnDigCauseKey } from "./digPageChange.js";
+import { NOT_DRAWN, type ReadPageAgain } from "./pageRedraw.js";
 import { findPath } from "./mapModel.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
 import { rememberSentDig } from "./useSentDigs.js";
@@ -115,9 +116,9 @@ export function useDigQueue(input: Readonly<{
   onKeptPrivate?: () => void;
   /**
    * A dig of a public debate was refused because this map is out of date: the page reads what it shows of the debate again and redraws, and
-   * answers once that is on screen or could not be read. Never rejects.
+   * answers once that is on screen, or could not be read, or waits for an open box. Never rejects.
    */
-  onPageChanged?: (change: DigPageChange) => Promise<void>;
+  onPageChanged?: ReadPageAgain;
 }>): DigQueue {
   const {
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
@@ -225,7 +226,8 @@ export function useDigQueue(input: Readonly<{
     if (outcome.kind === "REFUSED") {
       if (outcome.pageChanged === undefined) return { kind: "REFUSED", message: outcome.message };
       // This map is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of.
-      if (mounted.current) await pageChangedRef.current?.(outcome.pageChanged);
+      const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, null) ?? NOT_DRAWN : NOT_DRAWN;
+      const redrawn = redrawnDigCauseKey(outcome.pageChanged, shown, askParentOf(parentRunId, dig.target, dig.mode)?.places ?? []);
       // The brief closed at Start, so what was written in it goes with the note. A view still picked at a place the map still shows stays
       // there and is not said twice; one whose path went from the map has no other place left.
       const placeShown = dig.target.kind !== "picks" || dig.target.path === null
@@ -234,7 +236,7 @@ export function useDigQueue(input: Readonly<{
       const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
         (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
       const typed = [...views, ...typedInBrief(dig.brief)];
-      return { kind: "REFUSED", message: outcome.message, ...(typed.length === 0 ? {} : { typed }) };
+      return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }) };
     }
     // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
     if (outcome.oneCompany !== undefined) return { kind: "REFUSED", message: t(catalog, "v4.oneCompany.dig.body"), oneCompany: outcome.oneCompany };

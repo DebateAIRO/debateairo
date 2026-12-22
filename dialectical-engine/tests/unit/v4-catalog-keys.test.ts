@@ -699,7 +699,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.start.undo.note",
   "v4.start.undo.noteNoShare",
   "v4.start.undo.announce",
-  "v4.start.undo.done",
   "v4.ask.checkingPlan",
   "v4.ask.planUnknown",
   // V4 start step, Task 76c (read-f2, choose-f2, choose-f21; the spec's words for answers Q2 and Q3): step 1's line after Back,
@@ -1245,15 +1244,21 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
   "v4.public.refusal.digGone":
     "The dig you wanted to continue from is no longer on this page.",
   "v4.public.refusal.placeGone":
-    "What you chose is no longer on this page.",
+    "What you chose is no longer in this debate.",
+  "v4.public.refusal.placeGoneRedrawn":
+    "What you chose is no longer in this debate. The page now shows what is there.",
   "v4.public.refusal.questionChanged":
-    "This open question has changed since you opened the page.",
+    "This open question has changed.",
+  "v4.public.refusal.questionChangedRedrawn":
+    "This open question has changed. The page now shows the new one.",
   "v4.failed.stoppedKept":
     "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this debate took from your quota.",
   "v4.digFailed.stoppedKept":
     "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.undo.cancelled":
     "Cancelled. Your dig did not start.",
+  "v4.start.undo.done":
+    "Cancelled. Your debate did not start.",
   "v4.ask.personalDetails.nothingUsed":
     "Nothing was started.",
   "v4.digBrief.ready":
@@ -1267,15 +1272,21 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
   "v4.public.refusal.digGone":
     "Aprofundarea de la care voiați să continuați nu mai este pe această pagină.",
   "v4.public.refusal.placeGone":
-    "Ce ați ales nu mai este pe această pagină.",
+    "Ce ați ales nu mai este în această dezbatere.",
+  "v4.public.refusal.placeGoneRedrawn":
+    "Ce ați ales nu mai este în această dezbatere. Pagina arată acum ce există.",
   "v4.public.refusal.questionChanged":
-    "Această întrebare deschisă s-a schimbat de când ați deschis pagina.",
+    "Această întrebare deschisă s-a schimbat.",
+  "v4.public.refusal.questionChangedRedrawn":
+    "Această întrebare deschisă s-a schimbat. Pagina o arată acum pe cea nouă.",
   "v4.failed.stoppedKept":
     "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această dezbatere din cota dumneavoastră.",
   "v4.digFailed.stoppedKept":
     "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această aprofundare din cota dumneavoastră.",
   "v4.undo.cancelled":
     "Anulat. Aprofundarea dumneavoastră nu a pornit.",
+  "v4.start.undo.done":
+    "Anulat. Dezbaterea dumneavoastră nu a pornit.",
   "v4.ask.personalDetails.nothingUsed":
     "Nu am pornit nimic.",
   "v4.digBrief.ready":

@@ -34,7 +34,10 @@ export function stalePageOf(debate: Json, scene: Exclude<DigStaleScene, "OFF">, 
     next.contributions = (next.contributions ?? []).filter((one: Json) => one.position_ref !== path);
     if (next.open_now !== undefined) next.open_now = next.open_now.filter((one: Json) => one.under !== path);
   } else if (scene === "QUESTION_CHANGED") {
-    if (next.open_now !== undefined) next.open_now = next.open_now.map((one: Json) => (one.kind === "STILL_OPEN" ? { ...one, text: "Whether the same holds in towns with no evening service." } : one));
+    // The narrower point and the dig that left it open say the same, as on the API's page.
+    const text = "Whether the same holds in towns with no evening service.";
+    if (next.open_now !== undefined) next.open_now = next.open_now.map((one: Json) => (one.kind === "STILL_OPEN" ? { ...one, text } : one));
+    if (next.contributions !== undefined) next.contributions = next.contributions.map((one: Json) => (one.still_open ? { ...one, still_open: { ...one.still_open, text } } : one));
     if (next.story_short?.change !== undefined) next.story_short.change = { ...next.story_short.change, text: "The answer would change if evening services were cut in the smaller towns." };
   }
   return next;

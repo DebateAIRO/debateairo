@@ -42,7 +42,7 @@ import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/Pub
 import { DIG_REDRAW_WAIT_MS } from "../../apps/ui/lib/v4/digPageChange.js";
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
-import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { PUBLIC_REF, PUBLIC_REF_FOUR_DAY, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { stalePageOf } from "../../tools/v4-mock-api/stale-page.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -116,12 +116,13 @@ afterEach(async () => {
 
 describe("Start refused because the page is out of date", () => {
   it.each([
-    ["v4.public.refusal.questionChanged", { cause: "PUBLIC_DIG_QUESTION_CHANGED" }],
-    ["v4.public.refusal.digGone", { cause: "PUBLIC_DIG_PARENT_GONE" }],
-    ["v4.public.refusal.placeGone", { cause: "PUBLIC_DIG_PLACE_GONE" }],
-    ["v4.public.refusal.cardDigging", { cause: null }],
-    ["v4.public.refusal.cardDug", { cause: null }]
-  ] as const)("%s: the new page is drawn first, then the box says it, with the words still in it", async (key, change) => {
+    // The box here is a path's, so the page read again shows no new open question at its place: the sentence does not say that it does.
+    ["v4.public.refusal.questionChanged", "v4.public.refusal.questionChanged", { cause: "PUBLIC_DIG_QUESTION_CHANGED" }],
+    ["v4.public.refusal.digGone", "v4.public.refusal.digGone", { cause: "PUBLIC_DIG_PARENT_GONE" }],
+    ["v4.public.refusal.placeGone", "v4.public.refusal.placeGoneRedrawn", { cause: "PUBLIC_DIG_PLACE_GONE" }],
+    ["v4.public.refusal.cardDigging", "v4.public.refusal.cardDigging", { cause: null }],
+    ["v4.public.refusal.cardDug", "v4.public.refusal.cardDug", { cause: null }]
+  ] as const)("%s: the new page is drawn first, then the box says it, with the words still in it", async (key, said, change) => {
     refusedWith(key, change);
     let answer: (debate: PublicDebate) => void = () => undefined;
     lane.readPublicDebate = vi.fn(() => new Promise<PublicDebate>((done) => { answer = done; }));
@@ -137,13 +138,50 @@ describe("Start refused because the page is out of date", () => {
     await act(async () => { answer(changed()); });
     await flush();
     expect(text()).toContain(NEW_QUESTION);
-    expect(box()!.querySelector("[role='alert']")!.textContent).toContain(V4[key]!);
+    expect(box()!.querySelector("[role='alert']")!.textContent).toBe(V4[said]!);
     expect(view().value).toBe(typed);
     expect(view().readOnly).toBe(false);
     // Taken into the box: no second copy in a note, and no reload of any kind.
     expect(note()).toBeNull();
     expect(lane.refresh).not.toHaveBeenCalled();
     expect(text()).not.toMatch(/nothing was used|reload|refresh/iu);
+  });
+
+  describe("a narrower point a dig left open", () => {
+    const fourDay = (): PublicDebate => PublicDebateSchema.parse(structuredClone(seedPublicDebates().find((debate) => debate.public_ref === PUBLIC_REF_FOUR_DAY)!));
+    const OPEN = "open:s:b1@path:b1";
+    const NEWER = "Whether the same holds in towns with no evening service.";
+    async function digThePoint(next: PublicDebate): Promise<void> {
+      refusedWith("v4.public.refusal.questionChanged", { cause: "PUBLIC_DIG_QUESTION_CHANGED" });
+      lane.readPublicDebate = vi.fn(async () => next);
+      await mount(fourDay());
+      await click(host!.querySelector<HTMLElement>(`[data-row="${OPEN}"]`)!);
+      await click(host!.querySelector<HTMLElement>("[data-public-panel] [data-public-dig-open]")!);
+      await write(typed);
+      await start();
+      await undoRunsOut();
+    }
+    it("another one is open there now: the page shows it, and the sentence says so", async () => {
+      await digThePoint(stalePageOf(fourDay(), "QUESTION_CHANGED", { public_ref: PUBLIC_REF_FOUR_DAY, places: ["open:b1"] }) as PublicDebate);
+      expect(host!.querySelector(`[data-row="${OPEN}"]`)!.textContent).toContain(NEWER);
+      expect(box()!.querySelector("[role='alert']")!.textContent).toBe(V4["v4.public.refusal.questionChangedRedrawn"]);
+      expect(view().value).toBe(typed);
+    });
+    it("it was settled and nothing is open there, or the page cannot place the new one: only that it changed", async () => {
+      const settled = fourDay();
+      const none = { ...settled, open_now: settled.open_now!.filter((item) => item.kind !== "STILL_OPEN") };
+      const unplaced = { ...settled, open_now: settled.open_now!.map((item) => (item.kind === "STILL_OPEN" ? { ...item, text: NEWER } : item)) };
+      for (const next of [none, unplaced]) {
+        await digThePoint(next);
+        expect(host!.querySelector(`[data-row="${OPEN}"]`)).toBeNull();
+        expect(note()!.textContent).toContain(V4["v4.public.refusal.questionChanged"]!);
+        expect(note()!.textContent).not.toContain(V4["v4.public.refusal.questionChangedRedrawn"]!);
+        expect(kept()).toEqual([typed]);
+        await act(async () => root!.unmount());
+        host!.remove();
+        resetDigUndo();
+      }
+    });
   });
 
   it("the place is gone from the new page: the box goes with it, and the note says why with the typed words to copy", async () => {
@@ -157,13 +195,32 @@ describe("Start refused because the page is out of date", () => {
     expect(text()).toContain(NEW_QUESTION);
     expect(host!.querySelector(`[data-row="${GONE}"], [data-row^="${GONE}@"]`)).toBeNull();
     expect(box()).toBeNull();
-    expect(note()!.textContent).toContain(V4["v4.public.refusal.placeGone"]!);
+    expect(note()!.textContent).toContain(V4["v4.public.refusal.placeGoneRedrawn"]!);
     expect(kept()).toEqual([typed]);
     const field = host!.querySelector<HTMLTextAreaElement>("[data-dig-typed-kept] textarea")!;
     expect(field.readOnly).toBe(true);
     expect(host!.querySelector(`label[for="${field.id}"]`)!.textContent).toBe(V4["v4.suggest.ownViewLabel"]);
     await act(async () => { field.focus(); });
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, typed.length]);
+  });
+
+  it("the person writes somewhere else meanwhile: the reason comes at once and claims nothing of the page, which is drawn anew when they are done", async () => {
+    refusedWith("v4.public.refusal.placeGone", { cause: "PUBLIC_DIG_PLACE_GONE" });
+    await mount();
+    const before = host!.querySelector("h1")!.textContent;
+    await openBox();
+    await start();
+    const elsewhere = document.createElement("textarea");
+    elsewhere.value = "A report half written";
+    document.body.append(elsewhere);
+    await undoRunsOut();
+    expect(host!.querySelector("h1")!.textContent).toBe(before);
+    expect(box()!.querySelector("[role='alert']")!.textContent).toBe(V4["v4.public.refusal.placeGone"]!);
+    elsewhere.remove();
+    await click(host!.querySelector<HTMLElement>("[data-dig-brief-cancel]")!);
+    await arrive();
+    expect(box()).toBeNull();
+    expect(text()).toContain(NEW_QUESTION);
   });
 
   it.each([
@@ -183,7 +240,8 @@ describe("Start refused because the page is out of date", () => {
       await flush();
     }
     expect(host!.querySelector("h1")!.textContent).toBe(before);
-    expect(box()!.querySelector("[role='alert']")!.textContent).toContain(V4["v4.public.refusal.placeGone"]!);
+    // The page could not be read, so nothing says what it shows now.
+    expect(box()!.querySelector("[role='alert']")!.textContent).toBe(V4["v4.public.refusal.placeGone"]!);
     expect(view().value).toBe(typed);
   });
 
@@ -277,7 +335,7 @@ describe("the brief refused because the page is out of date", () => {
     await act(async () => { refuse(); });
     await flush();
     expect(box()).toBeNull();
-    expect(note()!.textContent).toContain(V4["v4.public.refusal.placeGone"]!);
+    expect(note()!.textContent).toContain(V4["v4.public.refusal.placeGoneRedrawn"]!);
     expect(kept()).toEqual([typed]);
     expect(readDigUndo()).toHaveLength(1);
     await undoRunsOut();

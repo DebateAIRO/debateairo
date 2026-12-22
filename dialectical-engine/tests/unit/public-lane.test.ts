@@ -8,7 +8,7 @@ import {
   contributorName, ownMapPublicDigRefusalWords, pressPublicReport, publicCardPathOf, publicCardView, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst
 } from "../../apps/ui/lib/v4/publicPage.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
-import { digPageChangeOf } from "../../apps/ui/lib/v4/digPageChange.js";
+import { digPageChangeOf, openPlacesOf, redrawnDigCauseKey } from "../../apps/ui/lib/v4/digPageChange.js";
 import { ownViewPick } from "../../apps/ui/lib/v4/suggestions.js";
 import { readDigBrief } from "../../apps/ui/lib/v4/digBrief.js";
 import { seedPublicDebates, PUBLIC_REF, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
@@ -360,6 +360,21 @@ describe("refusals in plain words", () => {
     }
     // A message that is no cause this page knows (a newer server's) falls to the general sentence of its code.
     expect(publicDigRefusalWords(named(404, "RUN_NOT_FOUND", "SOMETHING_NEWER"), CATALOG, null, "en")).toBe(CATALOG["v4.public.refusal.notFound"]);
+  });
+  it("what the page shows now is said only once it was read and drawn, and a new open question only when there is one at that place", () => {
+    const open = { kind: "DRAWN" as const, openPlaces: openPlacesOf([{ kind: "STILL_OPEN", text: "A newer point.", would_settle: "A count.", under: "p-1", place: "open:p-1" }]) };
+    const none = { kind: "DRAWN" as const, openPlaces: [] };
+    const held = { kind: "HELD" as const, showNow: () => undefined };
+    const place = { cause: "PUBLIC_DIG_PLACE_GONE" } as const;
+    const question = { cause: "PUBLIC_DIG_QUESTION_CHANGED" } as const;
+    expect(redrawnDigCauseKey(place, none, ["path:p-1"])).toBe("v4.public.refusal.placeGoneRedrawn");
+    for (const read of [held, { kind: "GONE" }, { kind: "NOT_DRAWN" }] as const) expect(redrawnDigCauseKey(place, read, ["path:p-1"])).toBeNull();
+    expect(redrawnDigCauseKey(question, open, ["open:p-1"])).toBe("v4.public.refusal.questionChangedRedrawn");
+    // The point was settled and nothing narrower is open there: there is no new one to show.
+    expect(redrawnDigCauseKey(question, none, ["open:p-1"])).toBeNull();
+    expect(redrawnDigCauseKey(question, open, ["open:p-2"])).toBeNull();
+    expect(redrawnDigCauseKey(question, held, ["open:p-1"])).toBeNull();
+    for (const cause of ["PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE", null] as const) expect(redrawnDigCauseKey({ cause }, open, ["open:p-1"])).toBeNull();
   });
   it("which refusals say that the page is out of date: on the owner's map only what is sure", () => {
     expect(digPageChangeOf(refusal(404, "RUN_NOT_FOUND"), "PUBLIC")).toEqual({ cause: null });

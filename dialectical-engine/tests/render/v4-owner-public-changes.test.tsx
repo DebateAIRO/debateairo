@@ -116,6 +116,7 @@ describe("the owner's map of a public debate", () => {
 
 describe("a dig on the owner's map refused because the map is out of date", () => {
   const GONE = CATALOG["v4.public.refusal.placeGone"]!;
+  const REDRAWN = CATALOG["v4.public.refusal.placeGoneRedrawn"]!;
   const refused = () => vi.fn(async () => ({ kind: "REFUSED" as const, message: GONE, pageChanged: { cause: "PUBLIC_DIG_PLACE_GONE" as const } }));
   const without = (): OwnerPublicChanges => ({ ...changes(false), added_paths: [] });
   const kept = (): string[] => [...page().querySelectorAll<HTMLTextAreaElement>("[data-dig-typed-kept] textarea")].map((field) => field.value);
@@ -148,7 +149,7 @@ describe("a dig on the owner's map refused because the map is out of date", () =
     answer(without());
     await settle();
     expect(pathCard()).toBeNull();
-    expect(page().textContent).toContain(GONE);
+    expect(page().textContent).toContain(REDRAWN);
     expect(page().textContent).not.toMatch(/reload|refresh|nothing was used/iu);
   });
 
@@ -160,6 +161,7 @@ describe("a dig on the owner's map refused because the map is out of date", () =
     await settle();
     expect(pathCard()).not.toBeNull();
     expect(page().textContent).toContain(GONE);
+    expect(page().textContent).not.toContain(REDRAWN);
     expect(readDigUndo().map((entry) => entry.phase)).toEqual(["REFUSED"]);
   });
 
@@ -178,7 +180,7 @@ describe("a dig on the owner's map refused because the map is out of date", () =
     await advance(DIG_UNDO_MS + 100);
     await settle();
     expect(pathCard()).toBeNull();
-    expect(page().textContent).toContain(GONE);
+    expect(page().textContent).toContain(REDRAWN);
     expect(kept()).toEqual(["Ferries get cheaper."]);
   });
 

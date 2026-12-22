@@ -5,7 +5,8 @@ import { PublicDigRefusalCauseSchema, type ClarifyQuestion, type DigBriefRequest
 import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { candidateStartPaths, useDigBrief, type DigBriefRefusal } from "@/lib/v4/digBrief";
-import { publicDigCauseKey, type DigPageChange } from "@/lib/v4/digPageChange";
+import { publicDigCauseKey, redrawnDigCauseKey, type DigPageChange } from "@/lib/v4/digPageChange";
+import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
@@ -101,9 +102,9 @@ export function V4DigBrief(props: Readonly<{
   refusalWords?: "MAP" | "PUBLIC";
   /**
    * The brief was refused because the page around it is out of date: the host reads its page again and redraws it. The reason is said once
-   * that is done (or could not be), so it stands beside what it speaks of. Absent: the reason is said at once.
+   * that is done (or could not be, or waits for another box), so it stands beside what it speaks of. Absent: the reason is said at once.
    */
-  onPageChanged?: (change: DigPageChange) => Promise<void>;
+  onPageChanged?: ReadPageAgain;
   /** The redrawn page no longer holds this box: the reason, for the host to say elsewhere. */
   onLeftBehind?: (message: string) => void;
   /** What the host adds before Start (a public card's box: the person's own views and the Quick look / Thorough choice). */
@@ -173,7 +174,7 @@ export function V4DigBrief(props: Readonly<{
   }, []);
   // A refusal that says the page is out of date is told only once the page was read again; meanwhile the box waits as for its brief.
   const change = state.kind === "REFUSED" ? pageChangeOf(state.code) : null;
-  const [toldFor, setToldFor] = useState<unknown>(null);
+  const [told, setTold] = useState<Readonly<{ state: unknown; key: string }> | null>(null);
   const here = useRef(true);
   useLayoutEffect(() => {
     here.current = true;
@@ -183,17 +184,20 @@ export function V4DigBrief(props: Readonly<{
   useEffect(() => { host.current = props; });
   useEffect(() => {
     if (state.kind !== "REFUSED" || change === null) return;
-    const { onPageChanged, refusalWords } = host.current;
+    const { onPageChanged, refusalWords, request: { place } } = host.current;
     if (onPageChanged === undefined) return;
-    const message = t(catalog, refusalKey(state.code, refusalWords ?? "PUBLIC"));
-    void onPageChanged(change).catch(() => undefined).then(() => {
-      if (here.current) setToldFor(state);
-      else host.current.onLeftBehind?.(message);
+    const plain = refusalKey(state.code, refusalWords ?? "PUBLIC");
+    // The box this brief stands in: on a public page it also holds the person's views.
+    const own = status.current?.closest("[data-public-dig]") ?? status.current?.closest("[data-dig-brief]") ?? null;
+    void onPageChanged(change, own).catch(() => NOT_DRAWN).then((read) => {
+      const key = redrawnDigCauseKey(change, read, [place]) ?? plain;
+      if (here.current) setTold({ state, key });
+      else host.current.onLeftBehind?.(t(catalog, key));
     });
     // Once for each refusal read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
-  const redrawing = change !== null && props.onPageChanged !== undefined && toldFor !== state;
+  const redrawing = change !== null && props.onPageChanged !== undefined && told?.state !== state;
   const waiting = state.kind === "WAITING" || redrawing;
   const refused = state.kind === "REFUSED" && !redrawing;
   // The person's own words stay theirs once they changed the question; until then it follows the brief as it arrives.
@@ -235,7 +239,7 @@ export function V4DigBrief(props: Readonly<{
       <p ref={status} tabIndex={-1} className="sm t2 m4DigBriefStatus" role={refused ? "alert" : "status"}
         {...(waiting ? { "data-dig-brief-waiting": "" } : state.kind === "NONE" ? { "data-dig-brief-none": "" } : refused ? { "data-dig-brief-refused": "" } : {})}>
         {waiting ? t(catalog, "v4.digBrief.preparing") : state.kind === "NONE" ? t(catalog, "v4.digBrief.none")
-          : refused && state.kind === "REFUSED" ? t(catalog, refusalKey(state.code, props.refusalWords ?? "PUBLIC")) : t(catalog, "v4.digBrief.ready")}
+          : refused && state.kind === "REFUSED" ? t(catalog, told?.state === state ? told.key : refusalKey(state.code, props.refusalWords ?? "PUBLIC")) : t(catalog, "v4.digBrief.ready")}
       </p>
       {props.againWords === undefined || (state.kind !== "READY" && state.kind !== "NONE") ? null : (
         <p className="err" role="alert" data-dig-brief-again="">{state.kind === "READY" ? props.againWords.ready : props.againWords.none}</p>

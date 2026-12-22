@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { flushSync } from "react-dom";
 import {
   canDigFromLevel,
   type Answer,
@@ -139,7 +138,7 @@ import {
 } from "@/lib/v4/suggestions";
 import { levelHref } from "@/lib/v4/storage";
 import { briefPlaceOf } from "@/lib/v4/digBrief";
-import { boundedRead, type DigPageChange } from "@/lib/v4/digPageChange";
+import { useReadOwnMapAgain } from "@/lib/v4/pageRedraw";
 import type {
   DigBriefChoice,
   DigLink,
@@ -1403,26 +1402,19 @@ function V4Debate({
   });
   useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
     `${String(answerVersion)}/${String(served?.answer.main_answer?.current?.version ?? 0)}`, onPublicRead);
-  const readMapAgain = useCallback(async (change: DigPageChange): Promise<void> => {
-    const run = servedRunId;
-    if (run === null) return;
-    const redraw = async (): Promise<void> => {
-      const changes = await boundedRead(contractClient.readOwnerPublicChanges(run));
-      // On screen before this answers: what the refusal says is said on the map it speaks of.
-      flushSync(() => {
-        setPublicRead({ runId: run, changes });
-        setPublicRound((round) => round + 1);
-      });
-    };
-    // Whether the debate is public now is asked again only when the refusal says it is not, or is hidden; a failed read keeps what is shown.
-    const stage = async (): Promise<void> => {
-      if (change.cause !== "PUBLIC_DIG_NOT_PUBLIC" && change.cause !== "PUBLIC_DIG_UNDER_REVIEW") return;
-      await boundedRead(contractClient.readRunVisibility(run));
+  const readMapAgain = useReadOwnMapAgain({
+    runId: servedRunId,
+    draw: (runId, changes) => {
+      setPublicRead({ runId, changes });
+      setPublicRound((round) => round + 1);
+    },
+    readDigs: () => Promise.all([indexLoop.current?.read(), recordsLoop.current?.read()]),
+    // Asked once first: a read that fails keeps what the map says of the debate's stage.
+    readStage: async (runId) => {
+      await contractClient.readRunVisibility(runId);
       setStageRound((round) => round + 1);
-    };
-    const digsAgain = boundedRead(Promise.all([indexLoop.current?.read(), recordsLoop.current?.read()]));
-    await Promise.all([redraw(), stage(), digsAgain].map((read) => read.catch(() => undefined)));
-  }, [servedRunId]);
+    }
+  });
   // Where the person types something that may go public (lib/v4/publicNotes.ts): the debate's own state decides, never the
   // person's plan today (the wave-2 review, 4 Nov: a Free person's private debate never says it will be public).
   const publicNotes = typedPublicNotes({

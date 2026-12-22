@@ -32,7 +32,7 @@ import { levelHref } from "@/lib/v4/storage";
 import { picksMax } from "@/lib/v4/suggestions";
 import type { DigBriefChoice, DigMode, ReadingLevel } from "@/lib/v4/types";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
-import type { DigPageChange } from "@/lib/v4/digPageChange";
+import type { ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { V4TypedTextNote, type TypedNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
@@ -97,9 +97,9 @@ export type V4PublicLaneConfig = Readonly<{
   onPrivateDigStarted?: () => void;
   /**
    * A dig was refused because the page is out of date: the page reads the debate again and draws what it finds, and answers once that is on
-   * screen, or once the read failed (the page then stays as it is). Never rejects. Absent: the page has no read of its own.
+   * screen, with what it found, or null once the read failed (the page then stays as it is). Never rejects. Absent: no read of its own.
    */
-  readAgain?: (change: DigPageChange) => Promise<void>;
+  readAgain?: ReadPageAgain;
 }>;
 
 /** A press that could not be put in its Undo window: nothing was built to send (the plain line). */
@@ -152,7 +152,7 @@ export type LaneActions = Readonly<{
    */
   startDig(path: PublicPathView, press: DigPress): Promise<number | DigRefused | null>;
   /** A brief was refused because the page is out of date: the page is read again and redrawn (V4PublicLaneConfig readAgain). */
-  readAgain?(change: DigPageChange): Promise<void>;
+  readAgain?: ReadPageAgain;
   /** The box of `path` went with the redraw: the site's note says why, with the views typed in it. */
   sayLeftBehind?(path: PublicPathView, message: string, views: readonly string[]): void;
   writeReport(): Promise<PublicReportPress>;

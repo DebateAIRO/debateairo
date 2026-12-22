@@ -236,6 +236,11 @@ export function unfinishedDigs(page: PrivateCopyPage): number {
   return page.digs.filter((dig) => dig.state === "PARTLY" || dig.state === "NOT_WRITTEN").length;
 }
 
+/** The dig box open at `place` (its `data-public-dig-place`), or null. */
+export function digBoxAt(place: string, root: ParentNode = document): Element | null {
+  return [...root.querySelectorAll("[data-public-dig]")].find((box) => box.getAttribute("data-public-dig-place") === place) ?? null;
+}
+
 /**
  * Whether the person is typing in another dig box than the one a dig was sent from (`origin`, the box's `data-public-dig-place`): a box on
  * the page with words in one of its own-words fields (`data-own-words`). Then a dig kept private does not take them away to the copy's page.
