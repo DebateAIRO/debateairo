@@ -154,23 +154,30 @@ const uncoveredEntries = (draft: EndGameDraft, notebook: Notebook, items: Readon
 /** `listed`: the number before the line counts a list, so it is no amount. */
 type NumberedLine = Readonly<{ ref: string; line: DraftLine; listed: boolean }>;
 
-/** The last number of the list a part holds: its lines' leading numbers run from 1 to it, in any order. 0 when none is 1. */
-function listEndOf(lines: readonly DraftLine[]): number {
+/**
+ * The list a part holds, as the first and last of its numbers: its lines' leading numbers run, in any order, from 1 or, in a part without a
+ * 1, on from `before`, the highest list number of the parts before it. Null when they start anywhere else.
+ */
+function listOf(lines: readonly DraftLine[], before: number): Readonly<{ first: number; last: number }> | null {
   const numbers = new Set(lines.map((line) => Number(leadOf(line.text).number ?? Number.NaN)));
-  let end = 0;
-  while (numbers.has(end + 1)) end += 1;
-  return end;
+  const first = numbers.has(1) ? 1 : before + 1;
+  if (!numbers.has(first)) return null;
+  let last = first;
+  while (numbers.has(last + 1)) last += 1;
+  return { first, last };
 }
 
-/** The draft's parts, their lines numbered L1, L2, … over all parts; a list is counted within its part. */
+/** The draft's parts, their lines numbered L1, L2, … over all parts. */
 function numberedParts(draft: EndGameDraft): { heading: string | null; lines: NumberedLine[] }[] {
   let count = 0;
+  let highest = 0;
   return draft.parts.map((part) => {
-    const listEnd = listEndOf(part.lines);
+    const list = listOf(part.lines, highest);
+    highest = Math.max(highest, list?.last ?? 0);
     return { heading: part.heading, lines: part.lines.map((line) => {
       count += 1;
-      const number = Number(leadOf(line.text).number ?? 0);
-      return { ref: `L${String(count)}`, line, listed: number >= 1 && number <= listEnd };
+      const number = Number(leadOf(line.text).number ?? Number.NaN);
+      return { ref: `L${String(count)}`, line, listed: list !== null && number >= list.first && number <= list.last };
     }) };
   });
 }

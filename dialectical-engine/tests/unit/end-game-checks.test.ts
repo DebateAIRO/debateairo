@@ -223,15 +223,16 @@ describe("endGameGaps: a settled item with an amount", () => {
   });
 });
 
-/** An answer whose first part is `answer` (each line with the refs it rests on), from a path that settled `settled` as N2, N3, … */
-function listCase(settled: readonly string[], answer: readonly (readonly [text: string, ...restsOn: string[]])[], more: readonly string[] = []): Finish {
+/** An answer whose first part is `answer` (each line with the refs it rests on) and whose later parts are `more`, from a path that settled `settled` as N2, N3, … */
+function listCase(settled: readonly string[], answer: readonly (readonly [text: string, ...restsOn: string[]])[],
+  ...more: readonly (readonly string[])[]): Finish {
   const entries = [entry(1, "BRIEF", "FOUND", "A plan."), ...settled.map((text, at) => entry(at + 2, "SETTLED", "SETTLED", text, { path_id: "b1", path: "The plan" }))];
   const base = caseWith("Butter: 180 g", "Butter: 180 g");
   return {
     ...base,
     draft: { ...base.draft, entries: entries.map((item) => used(item.ref)), parts: [
       { heading: null, lines: answer.map(([text, ...restsOn]) => line(text, { rests_on: restsOn })) },
-      ...(more.length === 0 ? [] : [{ heading: "Then", lines: more.map((text) => line(text)) }])] },
+      ...more.map((texts) => ({ heading: "Then", lines: texts.map((text) => line(text)) }))] },
     notebook: { v: 1, rests_on: [], written: null, entries },
     textsOfRef: new Map(entries.map((item) => [item.ref, [item.text]]))
   };
@@ -282,11 +283,24 @@ describe("a number before a line: a list's own, or a date's, a week's", () => {
     expect(steps.map((one) => one.unargued_amount)).toEqual([false, false, false]);
   });
 
-  it("a list runs from 1 within its part; a number outside such a list is an amount", () => {
+  it("a list runs from 1; a number outside such a list is an amount", () => {
     const butter = [["1. Butter: 180 g", "N2"], ["Rest it"], ["2. Knead"]] as const;
     expect(gapNames(listCase(["Butter: 180 g"], butter, ["1. Bake", "2. Cool"]))).toEqual([]);
-    expect(gapNames(listCase(["Butter: 180 g"], butter, ["3. Bake"]))).toEqual(["AMOUNT_NOT_FOUND L4"]);
+    expect(gapNames(listCase(["Butter: 180 g"], butter, ["4. Bake"]))).toEqual(["AMOUNT_NOT_FOUND L4"]);
     expect(gapNames(listCase(["Butter: 180 g"], [["1. Butter: 180 g", "N2"], ["4. Knead"], ["5. Bake"]]))).toEqual(["AMOUNT_NOT_FOUND L2", "AMOUNT_NOT_FOUND L3"]);
+  });
+
+  it("a list may run on in a later part, from one more than the highest list number before it", () => {
+    const three = [["1. Butter: 180 g", "N2"], ["2. Knead"], ["3. Rest"]] as const;
+    const runsOn = listCase(["Butter: 180 g"], three, ["4. Shape", "5. Bake", "6. Cool"]);
+    expect(gapNames(runsOn)).toEqual([]);
+    expect(storedStates(runsOn)).toEqual(Array.from({ length: 6 }, () => "SETTLED"));
+    // In any order, past a part without numbers, and again in a third part.
+    expect(gapNames(listCase(["Butter: 180 g"], three, ["5. Bake", "4. Shape"], ["Dust with sugar"], ["6. Cool"]))).toEqual([]);
+    // A part that starts anywhere else is no list, and does not move the count.
+    expect(gapNames(listCase(["Butter: 180 g"], three, ["5. Bake", "6. Cool"]))).toEqual(["AMOUNT_NOT_FOUND L4", "AMOUNT_NOT_FOUND L5"]);
+    expect(gapNames(listCase(["Butter: 180 g"], three, ["24. Dezember"], ["25. Dezember"], ["4. Shape"]))).toEqual(["AMOUNT_NOT_FOUND L4", "AMOUNT_NOT_FOUND L5"]);
+    expect(gapNames(listCase(["Butter: 180 g"], [["Butter: 180 g", "N2"]], ["12. Knead"]))).toEqual(["AMOUNT_NOT_FOUND L2"]);
   });
 
   it("the list number of a settled item is not taken for the amount a line gives of it", () => {
