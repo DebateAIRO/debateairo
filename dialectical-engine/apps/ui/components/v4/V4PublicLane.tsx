@@ -748,7 +748,7 @@ export function V4PublicPathNote({ path, catalog, locale, actions = true, depth 
         </Fold>
       )}
       {/* The sources of this path's own points, right under them: before the deeper digs, which carry their own lists. */}
-      <PublicDigPathSources sources={path.sources} targets={cited} catalog={catalog} locale={locale} />
+      <PublicDigPathSources sources={path.sources} targets={cited} catalog={catalog} locale={locale} oneCompany={path.oneCompany === true} />
       {digs.map((dig, at) => (
         <div key={dig.ref ?? at} className="stack g4" data-public-dig-paths={depth === 0 ? "" : "deeper"}
           {...(dig.ref === null ? {} : { id: publicDigAnchor(dig.ref), tabIndex: -1 })}>
@@ -798,7 +798,7 @@ function PublicDigCheckedPoint({ text, extractId, path, targets, level, catalog,
             <PublicSourceCard key={source.extract_id} code={source.extract_id} catalog={catalog} site={source.site} link={source.link} title={source.title}
               about={source.explanation?.text ?? null} aboutLang={source.explanation?.language} quote={source.quote}
               date={source.published_on === null ? null : formatDate(locale, `${source.published_on}T00:00:00Z`, { dateStyle: "long", timeZone: "UTC" })}
-              flags={[...(source.read_depth === "WHOLE" ? [] : [t(catalog, "v4.web.previewOnly")]), ...(source.fewer_readers === true ? [t(catalog, "v4.web.fewerReaders")] : [])]} />
+              flags={[...(source.read_depth === "WHOLE" ? [] : [t(catalog, "v4.web.previewOnly")]), ...(source.fewer_readers === true ? [t(catalog, fewerReadersKey(path.oneCompany === true))] : [])]} />
           ))}
         </div>
       </Fold>
@@ -810,8 +810,10 @@ function PublicDigCheckedPoint({ text, extractId, path, targets, level, catalog,
  * A dig path's sources: each checked extract its points cite, under the code their text writes ("S1-22"), so a code in the text is found here.
  * Open at first, so the codes can be searched for on the page. Each dig has its own list: the codes start again at S1-1 in every dig.
  */
-function PublicDigPathSources({ sources, targets, catalog, locale }: Readonly<{
+function PublicDigPathSources({ sources, targets, catalog, locale, oneCompany = false }: Readonly<{
   sources: PublicPathView["sources"]; targets: ReadonlyMap<string, string>; catalog: MessageCatalog; locale: string;
+  /** The dig these sources are of was written by one company's AIs (its contribution's `one_company`). */
+  oneCompany?: boolean;
 }>) {
   if (sources.length === 0) return null;
   return (
@@ -821,11 +823,16 @@ function PublicDigPathSources({ sources, targets, catalog, locale }: Readonly<{
           <PublicSourceCard key={source.extract_id} code={source.extract_id} anchorId={targets.get(source.extract_id)} catalog={catalog} site={source.site} link={source.link} title={source.title}
             about={source.explanation?.text ?? null} aboutLang={source.explanation?.language} quote={source.quote}
             date={source.published_on === null ? null : formatDate(locale, `${source.published_on}T00:00:00Z`, { dateStyle: "long", timeZone: "UTC" })}
-            flags={[...(source.read_depth === "WHOLE" ? [] : [t(catalog, "v4.web.previewOnly")]), ...(source.fewer_readers === true ? [t(catalog, "v4.web.fewerReaders")] : [])]} />
+            flags={[...(source.read_depth === "WHOLE" ? [] : [t(catalog, "v4.web.previewOnly")]), ...(source.fewer_readers === true ? [t(catalog, fewerReadersKey(oneCompany))] : [])]} />
         ))}
       </div>
     </Fold>
   );
+}
+
+/** A page fewer AIs read than usual: on a dig of one company, that only one AI read it and no second AI checked it. */
+function fewerReadersKey(oneCompany: boolean): string {
+  return oneCompany ? "v4.web.oneReader" : "v4.web.fewerReaders";
 }
 
 /**

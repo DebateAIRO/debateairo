@@ -1275,6 +1275,7 @@ apps/ui/lib/v4/mapShelf.ts
 apps/ui/lib/v4/money.ts
 apps/ui/lib/v4/monthPause.ts
 apps/ui/lib/v4/oneCompany.ts
+apps/ui/lib/v4/oneCompanyFollow.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/ownWords.ts
 apps/ui/lib/v4/pathPlan.ts

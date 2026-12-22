@@ -690,6 +690,7 @@
   "v4.totals.label": "Kaj je šlo v ta odgovor:",
   "v4.totals.ais.one": "{n} model UI",
   "v4.totals.ais.other": "modeli UI: {n}, vsak iz drugega podjetja",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} klic modela UI",
   "v4.totals.calls.other": "klici modelov UI: {n}",
   "v4.totals.searches.one": "{n} spletno iskanje",

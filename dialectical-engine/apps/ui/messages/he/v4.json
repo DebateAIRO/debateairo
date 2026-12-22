@@ -682,6 +682,7 @@
   "v4.totals.ais.one": "{n} מודל",
   "v4.totals.ais.two": "{n} מודלים, כל אחד מחברה אחרת",
   "v4.totals.ais.other": "{n} מודלים, כל אחד מחברה אחרת",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} קריאה למודל",
   "v4.totals.calls.two": "{n} קריאות למודלים",
   "v4.totals.calls.other": "{n} קריאות למודלים",

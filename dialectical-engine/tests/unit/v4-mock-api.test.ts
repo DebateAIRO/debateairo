@@ -1114,9 +1114,12 @@ describe("V4 mock API: one path per path sent at Start, filling in one by one (T
     // The answer, the run read and the answer read.
     expect(between("function settledRun(", "settledRun({")).toContain("mockAnswerPathsPart({ run: input.paths, positionNodeIds: POSITION_NODE_IDS, web: base.web })");
     expect(between("function runProjection(", "const MOCK_RUN_SHARE_BASIS_POINTS")).toContain("mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,");
-    // A one-company run's path steps follow the same fact as its `one_company` (onecompany=ALL, or started with the sign).
-    expect(between("function runProjection(", "const MOCK_RUN_SHARE_BASIS_POINTS"))
-      .toContain('sinceAnswerMs: now - (run.settleAt ?? now),\n      ...(oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef) ? { oneCompany: true } : {}) })),');
+    // A one-company run's path steps follow the same fact as its `one_company` (onecompany=ALL, started with the sign, or `mixed=`).
+    const projection = between("function runProjection(", "const MOCK_RUN_SHARE_BASIS_POINTS");
+    expect(projection).toContain('sinceAnswerMs: now - (run.settleAt ?? now),\n      ...(runOneCompanyNow(run, now) ? { oneCompany: true } : {}) })),');
+    expect(projection).toContain("...(runOneCompanyNow(run, now) ? { one_company: true } : {}),");
+    // `mixed=REVERSE` reaches the public page, its list row and the private copy's debate read through the one page reading.
+    expect(between("function mockReviewed(", "function reviewedAsIs(")).toContain("return { ...reviewed, ...mixedPagePart(reviewed) };");
     expect(between("function answerNow(", "function withClimb(")).toContain("mockAnswerCarryOn({ run: run.paths, sinceAnswerMs: now - (run.settleAt ?? now) })");
     // #reportwaits: the investigation read's flag, and the press refused before anything closes.
     expect(between("function investigationReports(", "function startupCheck(")).toContain("first_closing_left: mockFirstClosingLeft({ question: root?.question ?? \"\", versions: versions.length })");

@@ -182,7 +182,9 @@ function digView(link: DigLink, state: DigView["state"], run?: RunProjection): D
   return {
     link, state, headline: null, counts: null,
     ...(pause === undefined ? {} : { pausedUntil: pause.until, canContinue: pause.can_continue }),
-    ...failed
+    ...failed,
+    // Its own run read's fact (a dig of one company inside any debate).
+    ...(run?.one_company === true ? { oneCompany: true as const } : {})
   };
 }
 
@@ -216,17 +218,19 @@ export async function loadDigView(link: DigLink, client: DigClient = contractCli
     if (isNotFound(failure)) return digView(link, "RUNNING");
     throw failure;
   }
+  // Only AIs from one company wrote this dig (its own run read): its points and counts capped as its own page shows them.
+  const oneCompany = run.one_company === true ? { oneCompany: true as const } : {};
   // W4-6 (Q-D13): a dig of the new model writes no story: it rewrites the path it came from, and keeps its points.
   if (answer.dig !== undefined) {
-    const own = buildV4Map({ runId: link.childRunId, answer, story: null });
+    const own = buildV4Map({ runId: link.childRunId, answer, story: null, ...oneCompany });
     // map-f29 / dig-f20: what it looked into, in its own words and by whom, titles the dig on the map above.
     const picks = answer.dig.picks.map((pick) => ({ text: pick.text, by: pick.by }));
-    return { link, state: "DONE", headline: null, counts: own.counts, rewrite: answer.dig.rewrite, points: own.points, picks };
+    return { link, state: "DONE", headline: null, counts: own.counts, rewrite: answer.dig.rewrite, points: own.points, picks, ...oneCompany };
   }
   // A failed story read leaves the dig DONE without a headline; the page reads it again later (TIME-5, TIME-8).
   const story = await loadStory(answer.answer_id, client, answer.answer_version);
-  const map = buildV4Map({ runId: link.childRunId, answer, story });
-  return { link, state: "DONE", headline: map.headline, counts: map.counts };
+  const map = buildV4Map({ runId: link.childRunId, answer, story, ...oneCompany });
+  return { link, state: "DONE", headline: map.headline, counts: map.counts, ...oneCompany };
 }
 
 /**

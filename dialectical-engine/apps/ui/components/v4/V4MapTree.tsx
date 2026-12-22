@@ -963,7 +963,8 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
       {dig.state === "DONE" && dig.headline !== null && dig.headline.trim().length > 0
         ? <span className="sm t2 m4MapDigHeadline" data-ai-generated="true">{dig.headline}</span>
         : null}
-      {dig.state === "DONE" && dig.counts !== null ? <V4TrustBar counts={dig.counts} catalog={catalog} /> : null}
+      {/* A dig of one company (its own run read) says so in its bar's words, whatever the debate above it is. */}
+      {dig.state === "DONE" && dig.counts !== null ? <V4TrustBar counts={dig.counts} catalog={catalog} {...(dig.oneCompany === true ? { oneCompany: true } : {})} /> : null}
     </>
   );
 }
@@ -1388,7 +1389,7 @@ export function V4MapTree(props: MapPiecesProps) {
                   <span className="q m4MapRootTitle" {...textLangOf(props.textLang)}>{firstCardQuestion(map)}</span>
                   {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
                   {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null}
-                    {...(map.oneCompany === true ? { oneCompany: true } : {})} />}
+                    {...(map.oneCompany === true ? { oneCompany: true } : {})} {...(map.answerOneCompany === true ? { answerOneCompany: true } : {})} />}
                   {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
                   <LevelWords level={1} catalog={catalog} />
                 </button>

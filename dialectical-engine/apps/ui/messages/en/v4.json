@@ -672,6 +672,7 @@
   "v4.totals.label": "What went into this answer:",
   "v4.totals.ais.one": "{n} AI",
   "v4.totals.ais.other": "{n} AIs, each from a different company",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} AI call",
   "v4.totals.calls.other": "{n} AI calls",
   "v4.totals.searches.one": "{n} web search",

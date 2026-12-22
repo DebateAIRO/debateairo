@@ -140,6 +140,9 @@ function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4M
     </>
   ) : null;
   if (word === null && story === null) {
+    // The answer as it stands is one company's while the points are several companies': the count of the points never speaks for it (it
+    // could say "Sure."), so the shades are drawn with no sentence.
+    if (map.answerOneCompany === true) return words ? <><Mix {...shadesOf(map.counts)} />{key}</> : null;
     return words ? <><PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} oneCompany={map.oneCompany === true} />{key}</> : null;
   }
   return (

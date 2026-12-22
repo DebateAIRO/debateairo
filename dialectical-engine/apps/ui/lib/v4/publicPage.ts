@@ -118,6 +118,11 @@ export type PublicPathView = {
   edited?: PublicPathEdits;
   /** Migration 0260: the text the path shows now is a dig's own rewrite served with no check; absent when it was checked. */
   notChecked?: true;
+  /**
+   * On a dig's own path: that dig was written by one company's AIs (its contribution's `one_company`): no point of it is marked checked,
+   * and a page only one AI read says so. Absent: several companies, a copy kept before the mark, or not a dig's path.
+   */
+  oneCompany?: true;
 };
 
 /**
@@ -174,11 +179,13 @@ export function digSourceTargets(path: Pick<PublicPathView, "digRef" | "ref" | "
 export type PublicDigView = { ref: string | null; paths: PublicPathView[]; calls: PublicDigCalls | null };
 
 function digPathView(path: NonNullable<PublicContribution["dig_paths"]>[number], digRef: string | null, basis: PublicContribution["basis"],
-  edited: PublicPathEdits | null = null): PublicPathView {
-  // A contribution whose result rests on reasoning alone marks none of its points, whatever its paths say.
-  const checked = publicDigCheckedPoints(path, basis);
+  edited: PublicPathEdits | null = null, oneCompany = false): PublicPathView {
+  // A contribution whose result rests on reasoning alone marks none of its points, whatever its paths say; nor does a dig of one company,
+  // whose points no AI of another company checked (a checked point reads "Sure").
+  const checked = oneCompany ? [] : publicDigCheckedPoints(path, basis);
   return { ref: path.position_ref, digRef, canDig: digRef !== null, line: path.line, fate: path.fate, title: null, ownWords: [], summary: null, points: path.points,
-    sources: path.sources ?? [], ...(checked.length === 0 ? {} : { checked }), additions: [], digs: [], ...(edited === null ? {} : { edited }) };
+    sources: path.sources ?? [], ...(checked.length === 0 ? {} : { checked }), additions: [], digs: [], ...(edited === null ? {} : { edited }),
+    ...(oneCompany ? { oneCompany: true as const } : {}) };
 }
 
 /** Task 63: a chosen path's title and the person's own words in it; none for a story path that is no chosen path. */
@@ -217,7 +224,8 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     const edits = authorEdits(contribution);
     if (contribution.own_rewrite === true || (contribution.dig_paths?.length ?? 0) > 0) {
       const ref = contribution.update_ref ?? null;
-      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own, at) => digPathView(own, ref, contribution.basis, pathEditsOf(edits, `dig_paths/${String(at)}/`, false))),
+      const dig: PublicDigView = { ref, paths: (contribution.dig_paths ?? []).map((own, at) => digPathView(own, ref, contribution.basis,
+        pathEditsOf(edits, `dig_paths/${String(at)}/`, false), contribution.one_company === true)),
         calls: contribution.calls ?? null };
       digs.push(dig);
       path.digs.push(dig);

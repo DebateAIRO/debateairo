@@ -9,6 +9,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { LandingCta } from "./LandingCta";
 import { VERDICT_CHIP } from "./cards";
+import { rowLabelOf } from "@/lib/v4/trust";
 
 /*
  * The closing section (build/landing/gen.js): why this and not one model; the five public debates readers upvoted
@@ -38,7 +39,8 @@ export function LandingSample({ catalog, locale = "en", top = [], priceLineId }:
             </div>
             <ol className="topList" aria-labelledby="top-title">
               {top.map((debate, i) => {
-                const label = debate.verdict ?? debate.floor_verdict ?? null;
+                // The answer its page shows now was rewritten by a dig of one company: never "Supported" (lib/v4/trust.ts rowLabelOf).
+                const label = rowLabelOf(debate, debate.verdict ?? debate.floor_verdict ?? null);
                 const chip = label === null ? null : VERDICT_CHIP[label];
                 return (
                   <li key={debate.public_ref} className={`topItem${i === 0 ? " topLead" : ""}`}>

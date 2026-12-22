@@ -11,7 +11,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { contributorName, reportsNewestFirst } from "@/lib/v4/publicPage";
 import { asFinishedReport, newestPublicReport, publicReportHref, publicReportOf, publicReportPdfHref, publicReportWebChecked } from "@/lib/v4/publicReport";
 import { publicPageHref } from "@/lib/v4/publicState";
-import { oneCompanyReportPaths, wordsOfReportPaths } from "@/lib/v4/trust";
+import { mainAnswerOneCompany, oneCompanyReportPaths, wordsOfReportPaths } from "@/lib/v4/trust";
 
 /*
  * The full report of a public debate, for everyone, signed in or not: the same document the owner's report page shows (the answer, what
@@ -143,6 +143,10 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
         <ReportVersion key={shown.report_version} version={asFinishedReport(shown)} isCurrent={isNewest} webNote={webChecked ? null : "FREE"} question={question}
           // Only AIs from one company took part (the public read's `one_company`): its cover says so, as the owner's report does.
           oneCompany={debate.one_company === true}
+          // The page's main answer as it stands one company's AIs rewrote, and this version was written after it: capped, with the note.
+          // An earlier version, or one the page cannot place, keeps its words (the page knows only the newest main answer's fact).
+          answerOneCompany={debate.one_company !== true && mainAnswerOneCompany(debate.main_answer_update)
+            && Date.parse(shown.written_at) >= Date.parse(debate.main_answer_update!.updated_at)}
           // A path card opens the debate's map, on its public page.
           mapHref={`${debateHref}?view=map`} locale={locale} language={language} catalog={catalog} publicWords={publicCatalog}
           byline={(

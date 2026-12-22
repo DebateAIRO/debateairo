@@ -690,6 +690,7 @@
   "v4.totals.label": "Čo sa vložilo do tejto odpovede:",
   "v4.totals.ais.one": "{n} model AI",
   "v4.totals.ais.other": "modely AI: {n}, každý od inej firmy",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} volanie AI",
   "v4.totals.calls.other": "volania AI: {n}",
   "v4.totals.searches.one": "{n} vyhľadávanie na webe",
