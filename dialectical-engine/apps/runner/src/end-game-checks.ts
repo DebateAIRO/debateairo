@@ -31,19 +31,20 @@ const AMOUNT_START = /^[~≈<>±]?(?:\.?\p{Nd}|[\u00BC-\u00BE\u2150-\u215E])/u;
 
 /**
  * A list marker at the very start of a text, with the spaces after it: a bullet (a dash or an asterisk is one only before a space), or a
- * number and "." or ")" with no digit after them, so "1.5 l tin" and "2 eggs" start with none. Texts are stored with their markers.
+ * number written "1.", "1)", "1.)", "1、" or "(1)", its signs full-width or not, with no digit after it. So "1.5 l tin", "2 eggs",
+ * "(180 g)" and "2、3 分钟" start with none. Texts are stored with their markers.
  *
  * Many languages write a date or a week the same way ("24. Dezember", "1. Woche"), so a number is left out of a comparison only where it
  * counts a list: `NumberedLine.listed` for an answer's line, `settledItemsOf` for a settled item's name.
  */
 const BULLET = /^\s*(?:[•‣◦▪●]\s*|[-–—*]\s+)(?=\S)/u;
-const LEADING_NUMBER = /^\s*(\p{Nd}+)[.)](?!\p{Nd})\s*(?=[^\s:])/u;
+const LEADING_NUMBER = /^\s*(?:(\p{Nd}+)(?:[.．]?[)）]|[.．、](?![)）]))|[(（](\p{Nd}+)[)）])(?!\p{Nd})\s*(?=[^\s:])/u;
 
 /** A text's leading number in ASCII digits, or null, and the text after its marker. */
 function leadOf(text: string): Readonly<{ number: string | null; rest: string }> {
   const numbered = LEADING_NUMBER.exec(text);
   return numbered === null ? { number: null, rest: text.replace(BULLET, "") }
-    : { number: amountRunsOf(numbered[1]!)[0]!, rest: text.slice(numbered[0].length) };
+    : { number: amountRunsOf(numbered[1] ?? numbered[2]!)[0]!, rest: text.slice(numbered[0].length) };
 }
 const numberedText = (number: string, rest: string): string => `${number}. ${rest}`;
 
@@ -92,11 +93,9 @@ function runsWithout(runs: readonly string[], taken: readonly string[]): string[
   return left;
 }
 
-/**
- * A settled item with an amount. `toldByNumber`: the number before it is part of `name`. `listNumber`: that number when it is not, so it
- * only counts a list; null when it is, or when there is none.
- */
-type SettledItem = Item & Readonly<{ toldByNumber: boolean; listNumber: string | null }>;
+/** A settled item with an amount. `number`: the number before it, or null. `toldByNumber`: that number is part of `name`; else it only
+ *  counts a list. */
+type SettledItem = Item & Readonly<{ number: string | null; toldByNumber: boolean }>;
 
 /**
  * The settled items with an amount, by their entry's ref. The number before an item is part of its name when the same path settled another
@@ -111,8 +110,8 @@ function settledItemsOf(notebook: Notebook): ReadonlyMap<string, SettledItem> {
     const toldApart = read.some((other) => other.entry.path_id === one.entry.path_id && other.form === one.form
       && other.number !== null && other.number !== one.number);
     return [one.entry.ref, one.number !== null && toldApart
-      ? { name: numberedText(one.number, one.item.name), amounts: one.item.amounts, toldByNumber: true, listNumber: null }
-      : { ...one.item, toldByNumber: false, listNumber: one.number }];
+      ? { name: numberedText(one.number, one.item.name), amounts: one.item.amounts, number: one.number, toldByNumber: true }
+      : { ...one.item, number: one.number, toldByNumber: false }];
   }));
 }
 
@@ -190,7 +189,7 @@ const amountsOfLine = (numbered: NumberedLine, open: boolean): string[] =>
 
 /**
  * Whether a line gives an amount that no text of what it rests on holds, nor any of `alwaysArgued`. When the line names a settled item and
- * gives another amount of it, the item's list number is not taken for that amount ("3. Eggs: 2" does not argue "Eggs: 3").
+ * gives another amount of it, the number before the item is not taken for that amount ("3. Eggs: 2" does not argue "Eggs: 3").
  */
 function amountNotFound(numbered: NumberedLine, open: boolean, sources: AmountSources, items: ReadonlyMap<string, SettledItem>): boolean {
   const { line } = numbered;
@@ -200,14 +199,14 @@ function amountNotFound(numbered: NumberedLine, open: boolean, sources: AmountSo
   for (const ref of new Set(line.rests_on)) {
     const held = sources.textsOfRef.get(ref) ?? [];
     const item = items.get(ref);
-    const listNumber = item?.listNumber ?? null;
-    if (item === undefined || listNumber === null || !holdsName(line.text, item.name) || holdsAmounts(line, item)) {
+    const number = item?.number ?? null;
+    if (item === undefined || number === null || !holdsName(line.text, item.name) || holdsAmounts(line, item)) {
       texts.push(...held);
       continue;
     }
     // The line may still say the number with the name ("Am 24. Dezember …"): said so, it is the item's own.
-    if (holdsName(wordsOf(numbered), numberedText(listNumber, item.name))) amounts = runsWithout(amounts, [listNumber]);
-    texts.push(...held.map((text) => (leadOf(text).number === listNumber ? leadOf(text).rest : text)));
+    if (holdsName(wordsOf(numbered), item.toldByNumber ? item.name : numberedText(number, item.name))) amounts = runsWithout(amounts, [number]);
+    texts.push(...held.map((text) => (leadOf(text).number === number ? leadOf(text).rest : text)));
   }
   const argued = new Set(texts.flatMap(amountRunsOf));
   return amounts.some((amount) => !argued.has(amount));

@@ -303,6 +303,37 @@ describe("a number before a line: a list's own, or a date's, a week's", () => {
     expect(gapNames(listCase(["Butter: 180 g"], [["Butter: 180 g", "N2"]], ["12. Knead"]))).toEqual(["AMOUNT_NOT_FOUND L2"]);
   });
 
+  it.each([["1、", "2、"], ["１．", "２．"], ["1）", "2）"], ["(1) ", "(2) "], ["（1）", "（2）"], ["1.) ", "2.) "]])(
+    "a list numbered %j, %j is read as one numbered 1., 2.", (first, second) => {
+      expect(itemOf(`${first}Butter: 180 g`)).toEqual({ name: "Butter", amounts: ["180"] });
+      const settled = [`${first}黄油: 180克`, `${second}バター: 90 g`];
+      for (const from of [settled, ["黄油: 180克", "バター: 90 g"]]) {
+        const sample = listCase(from, [[settled[0]!, "N2"], [settled[1]!, "N3"], ["黄油: 180克", "N2"]]);
+        expect(gapNames(sample)).toEqual([]);
+        expect(storedStates(sample)).toEqual(["SETTLED", "SETTLED", "SETTLED"]);
+      }
+      // Rules (a) and (b) as for "1.": a lone number that starts no list is an amount, and a number that tells two items apart is their name's.
+      expect(gapNames(listCase(["Butter: 180 g"], [[`${second}Butter: 180 g`, "N2"]]))).toEqual(["AMOUNT_NOT_FOUND L1"]);
+      expect(gapNames(listCase([`${first}Woche: 10 km`, `${second}Woche: 20 km`], [["1. Woche: 20 km", "N3"], ["2. Woche: 10 km", "N2"]])))
+        .toEqual(["SETTLED_MISSING N2", "SETTLED_MISSING N3"]);
+    });
+
+  it("an amount, a range or a decimal at the start of a line is no marker", () => {
+    for (const name of ["(180 g) butter", "(2 eggs) dough", "2、3 分钟", "1．5 kg flour", "(1.5) l milk", "2)3 parts"]) {
+      expect(itemOf(`${name}: 10 g`)?.name, name).toBe(name);
+    }
+    // Even beside a line numbered 1, the 2 and the 3 are looked up.
+    expect(gapNames(listCase(["黄油: 180克", "揉面"], [["1、黄油: 180克", "N2"], ["2、3 分钟", "N3"]]))).toEqual(["AMOUNT_NOT_FOUND L2"]);
+  });
+
+  it("a number that is part of a settled item's name is not taken for the amount a line gives of it", () => {
+    const weeks = ["1. Woche: 2 Läufe", "3. Woche: 4 Läufe"];
+    const wrong = listCase(weeks, [["1. Woche: 2 Läufe", "N2"], ["3. Woche: 3 Läufe", "N3"]]);
+    expect(gapNames(wrong)).toEqual(["SETTLED_AMOUNT_DIFFERS N3", "AMOUNT_NOT_FOUND L2"]);
+    expect(storedStates(wrong)).toEqual(["SETTLED", "NOT_ARGUED!"]);
+    expect(gapNames(listCase(weeks, [["1. Woche: 2 Läufe", "N2"], ["3. Woche: 4 Läufe", "N3"], ["In der 3. Woche gut schlafen", "N3"]]))).toEqual([]);
+  });
+
   it("the list number of a settled item is not taken for the amount a line gives of it", () => {
     for (const answer of ["Eggs: 3", "3. Eggs: 3"]) {
       const sample = listCase(["3. Eggs: 2"], [[answer, "N2"]]);
