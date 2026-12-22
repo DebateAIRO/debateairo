@@ -39,17 +39,19 @@ import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type 
  * asked again, and the failed turns' calls become the site's once the new turn's writer answers (`waiveTurn`).
  *
  * WHAT A FAILURE LEAVES: nothing stored and nothing served. The debate stops with END_GAME_WRITE_FAILED, a stop of ours: it is tried again
- * by itself, and the person can carry it on. When no further try is possible (`endGameLastTryOf`), the run writes the ordinary main answer
- * instead, which ends at worst in the paths' own lines. A debate too wide for this writing, whatever is cut, is no failure: there is no end
- * game, nobody was asked, and the run writes the ordinary main answer too. So a person always gets one. Logs ids, counts, sizes and codes only.
+ * by itself, and the person can carry it on. When no further try is possible (`endGameLastTryOf`), whatever failed, or when an earlier copy
+ * already went on to it and got it answered, the run writes the ordinary main answer instead, which ends at worst in the paths' own lines. A
+ * debate too wide for this writing, whatever is cut, is no failure: there is no end game, nobody was asked, and the run writes the ordinary main answer too. So a person always gets one. Logs ids, counts, sizes and codes only.
  */
 
 export const END_GAME_WRITE_FAILED = "END_GAME_WRITE_FAILED" as const;
 /** Logged when the material fits only without the room for code's gaps (`gapRoomBytes`), and when it does not fit even so: no end game. */
 export const END_GAME_GAP_ROOM_GIVEN_UP = "END_GAME_GAP_ROOM_GIVEN_UP" as const;
 export const END_GAME_MATERIAL_TOO_LARGE = "END_GAME_MATERIAL_TOO_LARGE" as const;
-/** Logged when nobody could write it and no further try is possible: the run goes on to the ordinary main answer. */
+/** Logged when it failed and no further try is possible, or an earlier copy's ordinary main answer is on record: the run goes on to that one. */
 export const END_GAME_LAST_TRY = "END_GAME_LAST_TRY" as const;
+/** Logged before `END_GAME_LAST_TRY` when what failed is a fault of ours (its code or class only), not a writing nobody could do. */
+export const END_GAME_UNEXPECTED_ERROR = "END_GAME_UNEXPECTED_ERROR" as const;
 /** Logged when another copy stored its end game while this one wrote the ordinary main answer: the stored one is served. */
 export const END_GAME_STORED_MEANWHILE = "END_GAME_STORED_MEANWHILE" as const;
 

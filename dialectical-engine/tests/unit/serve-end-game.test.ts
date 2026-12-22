@@ -4,7 +4,7 @@
 // (`endGameMembersOf`: one read of a name for a judgement debate). The database side runs in tests/integration/end-game-serve-database.test.ts
 // and tests/integration/v2-paths-run.test.ts. Every id and text here is made up.
 import { describe, expect, it, vi } from "vitest";
-import { AnswerMainAnswerSchema, EndGameSchema, type EndGame, type PurposeLines } from "@debateai/contract";
+import { AnswerMainAnswerSchema, EndGameSchema, endGamePlainTexts, type EndGame, type PurposeLines } from "@debateai/contract";
 import type { AnswerVersionKey, MainAnswerUpdateRead } from "@debateai/db";
 import { CryptoAuthenticationError } from "@debateai/crypto";
 import { TypedDomainError } from "@debateai/kernel";
@@ -109,15 +109,36 @@ describe("whether the advice line stays without an end game (readAdviceLine)", (
 });
 
 describe("what of the two an answer carries (endGameMembersOf)", () => {
-  const base = { runId: RUN, branches: branchesFixture(3), version: "first" as AnswerVersionKey | null, legacyAsker: false, dig: false };
+  const base = { runId: RUN, branches: branchesFixture(3), version: "first" as AnswerVersionKey | null, text: endGamePlainTexts(FIRST) as readonly string[], legacyAsker: false,
+    dig: false };
 
   it("the served version's end game and nothing beside it: its own `harm` says the line", async () => {
     const harmful = endGameOf("A dose", true);
     for (const structure of [FIRST, harmful]) {
       const { reads, ports } = portsOf({ first: structure }, linesOf(true));
-      expect(await endGameMembersOf(ports, base)).toEqual({ end_game: structure });
+      expect(await endGameMembersOf(ports, { ...base, text: endGamePlainTexts(structure) })).toEqual({ end_game: structure });
       expect(reads).toEqual([`name ${RUN}`, `structure ${RUN} first`]);
     }
+  });
+
+  it("a structure whose own plain texts are not the served text, of any version: withheld as one that does not read, told by a code and the run alone", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const [answer, details] = endGamePlainTexts(FIRST);
+    const others: readonly (readonly string[])[] = [["The ordinary answer.", details], [answer, `${details} `], [answer], [answer, details, "More."], [details, answer], [`${answer}\n${details}`], []];
+    for (const key of ["first", idOf(1)]) for (const text of others) {
+      const { reads, ports } = portsOf({ first: FIRST, [idOf(1)]: FIRST }, linesOf(true));
+      expect(await endGameMembersOf(ports, { ...base, version: key, text }), JSON.stringify(text)).toEqual({ advice_line: true });
+      expect(reads).toEqual([`name ${RUN}`, `structure ${RUN} ${key}`, `lines ${RUN}`]);
+      expect(await endGameMembersOf(portsOf({ first: FIRST, [idOf(1)]: FIRST }, linesOf()).ports, { ...base, version: key, text })).toEqual({});
+    }
+    expect([...new Set(errors.mock.calls.map((call) => String(call[0])))]).toEqual([JSON.stringify({ event: "serve.end_game_unread", run_id: RUN, diagnostic: "TEXT_MISMATCH" })]);
+    expect(errors).toHaveBeenCalledTimes(2 * 2 * others.length);
+    errors.mockClear();
+    // Its own text, and a version that has no structure at all: nothing to tell.
+    expect(await endGameMembersOf(portsOf({ [idOf(1)]: FIRST }, linesOf(true)).ports, { ...base, version: idOf(1) })).toEqual({ end_game: FIRST });
+    expect(await endGameMembersOf(portsOf({ first: FIRST }, linesOf(true)).ports, { ...base, version: idOf(1), text: ["Another text."] })).toEqual({ advice_line: true });
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   it("a newer version without one: no end game; the advice line only when the lines say harm; the name is read once", async () => {
