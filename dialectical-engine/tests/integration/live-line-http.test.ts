@@ -518,6 +518,7 @@ describe("on the way to the browser", () => {
     const answer = await website.GET(new Request(`https://app.debateai.test/api${line(ref)}`, { headers: { accept: "text/event-stream" }, signal: leaving.signal }),
       { params: Promise.resolve({ path: ["v1", "public", "debates", ref, "live"] }) });
     expect([answer.status, answer.headers.get("content-type"), answer.headers.get("cache-control")]).toEqual([200, "text/event-stream", "no-store"]);
+    expect(answer.headers.get(TOKEN)).toMatch(/^p[\w-]{22}$/u);
     const reader = answer.body!.getReader();
     let website_text = "";
     const more = async () => { website_text += new TextDecoder().decode((await reader.read()).value); };
