@@ -68,6 +68,7 @@ import { pendingPathsOf, START_UNDO_MS, type PendingStart } from "@/lib/v4/start
 import {
   EMPTY_GOAL,
   READING_LEVELS,
+  readingRanFor,
   type DigMode,
   type ReadingLevel,
   type V4Goal,
@@ -2154,7 +2155,7 @@ function V4AskForm({
     // Start or step 2's "Just answer it" after the reading, a list or none, or left early), the reading was counted, so the notice says
     // nothing about the quota. A first ask with no reading (step 1's "Just answer it", or no start step) keeps the body that names it.
     <V4OneCompanyNotice kind="ask" busy={oneCompanyBusy}
-      afterReading={oneCompany.handOver?.startCheck !== undefined || oneCompany.handOver?.startPaths !== undefined}
+      afterReading={readingRanFor(oneCompany.handOver)}
       onStart={() => void startWithOneCompany()} onLater={dropOneCompany} catalog={catalog} />
   );
   const oneCompanyAtStepOne = oneCompany?.sending.press === "quick" ? oneCompanyNotice : null;

@@ -204,6 +204,7 @@
   "v4.askError.alreadyWaiting": "هناك سؤال ينتظر بالفعل مكانًا شاغرًا. يمكنك طرح هذا السؤال بعد أن تبدأ تلك المناظرة.",
   "v4.askError.tooShort": "سؤالك قصير جدًا. يُرجى إضافة بضع كلمات أخرى.",
   "v4.askError.aisBusy": "نماذج الذكاء الاصطناعي التي نحتاج إليها مشغولة الآن. لم يبدأ أي شيء ولم يُستخدم شيء من حصتك. يُرجى المحاولة مجددًا بعد بضع دقائق.",
+  "v4.askError.aisBusyAtStart": "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.",
   "v4.oneCompany.ask.bodyAtStart": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. The debate has not started yet.",
