@@ -383,6 +383,12 @@ tests/integration/run-ready-by-0274.test.ts
 # Who may review a point (0275): the same company only inside a debate whose own receipt says one company, with another text of that debate;
 # every other review answered as 0019's own function answers it; the receipt never changes afterwards and no login writes a run row itself.
 tests/integration/same-company-review-0275.test.ts
+# What an open page is told by (0277): which change moves an account's list, its open debate or neither, and never another account's;
+# somebody else's debate is the same nothing as one that never was; a sign-in read without using it; the step only adds four functions.
+tests/integration/live-marks-0277.test.ts
+# The line an open page keeps, over the API's own routes on a real socket: what each change says and to whom, the gap between a page's
+# read and its line, sleep, two API processes, the end of a sign-in, the limits, what a look costs, and the way through a proxy.
+tests/integration/live-line-http.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

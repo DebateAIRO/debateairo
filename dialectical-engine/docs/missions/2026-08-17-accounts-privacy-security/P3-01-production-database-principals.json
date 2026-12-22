@@ -4656,6 +4656,22 @@
       "grants": [
         "EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0277_live_marks.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_live_public_marks(uuid[])",
+        "EXECUTE ON FUNCTION identity.read_live_own_marks(uuid[])",
+        "EXECUTE ON FUNCTION identity.read_live_debate_marks(uuid[],uuid[])"
+      ]
+    },
+    {
+      "roleName": "debateai_authorization_runtime",
+      "source": "migrations/0277_live_marks.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_live_sessions(text[])"
+      ]
     }
   ],
   "privilegeRevocations": [

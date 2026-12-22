@@ -41,7 +41,7 @@ import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, P
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
 import { runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
-import { DIG_CHECK_LIMITS } from "@debateai/contract";
+import { DIG_CHECK_LIMITS, LIVE_TOKEN_HEADER } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
@@ -429,7 +429,7 @@ import type { WebSites } from "@debateai/register";
 import { lengthAnswerWordsFor, lengthGuidanceForAsk } from "./length-guidance-ask.js";
 import type { MfaApplication } from "./mfa.js";
 import type { AuthSourceContext } from "@debateai/db";
-import type { AuthenticatedSession, SessionApplication, LoginResult } from "./sessions.js";
+import { authenticatedSessionOf, sessionTokenHash, type AuthenticatedSession, type SessionApplication, type LoginResult } from "./sessions.js";
 import type { StaffCapability } from "@debateai/kernel";
 import { registerStaffRoutes, staffAuthorizationPolicyInventory, type StaffHttpApplication } from "./staff/routes.js";
 import { previewBuyerVerdict, type PreviewApprovedBuyers } from "./preview-approved-buyers.js";
@@ -484,6 +484,10 @@ import {
   type RunEventMark, type RunEventTailClock, type RunEventTailTiming
 } from "./run-event-tail.js";
 import { RUN_EVENT_STREAM_REFUSAL, RunEventStreamSlots } from "./run-event-streams.js";
+import { createLiveLineAnswer, type LiveLinePorts } from "./live/routes.js";
+
+/** How long the public read waits for its token; past it the page is answered without one. */
+const PUBLIC_READ_TOKEN_WAIT_MS = 500;
 
 type RouteAuthPolicy = "public" | "user" | "operator" | "staff";
 type RouteOriginPolicy = "trusted";
@@ -491,8 +495,10 @@ type RouteOriginPolicy = "trusted";
  * How a public route looks at a session. "optional": a presented session is checked, and a failed lookup fails the
  * request. "best-effort" (GET only): a presented session is used when it can be read, and the request is otherwise
  * answered as a visitor's; it never fails the request and never refreshes the cookie.
+ * "unextended" (a user route, GET only): the session must be good, but the request is not a use of it: neither its end nor its cookie
+ * moves. For the line of an open page, which would otherwise keep its reader signed in for as long as the page stays open.
  */
-type RouteSessionPolicy = "optional" | "best-effort";
+type RouteSessionPolicy = "optional" | "best-effort" | "unextended";
 
 // ─── BEGIN OPERATIONAL DIAGNOSTIC ALPHABET ─────────────────────────────────────
 // TWIN COPY. This block is byte-identical in apps/api/src/index.ts and
@@ -1656,6 +1662,10 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "DELETE /v1/debates/{id}", auth: "user", resource: "run-owner", action: "erase-private" },
   { route: "GET /v1/public/debates", auth: "public", resource: "public-debate", action: "list" },
   { route: "GET /v1/public/debates/{id}", auth: "public", resource: "public-debate", action: "read" },
+  // The line an open page keeps, so that it learns at once that what it shows has changed: a public debate's, for a visitor, and an
+  // account's, with the one debate on screen.
+  { route: "GET /v1/public/debates/{id}/live", auth: "public", resource: "public-debate", action: "watch" },
+  { route: "GET /v1/live", auth: "user", session: "unextended", resource: "session-self", action: "watch" },
   // Addition D24 (owner 2026-10-22): the companies the declared provider targets reach, for the "AI providers" page.
   { route: "GET /v1/public/ai-providers", auth: "public", resource: "deployment", action: "read-ai-providers" },
   // Decision 13: a report on a public debate, by a signed-in person with credit.
@@ -2342,6 +2352,8 @@ export interface ApiOptions {
    * Absent in production (run-event-tail.ts RUN_EVENT_TAIL_TIMING); tests shorten them.
    */
   readonly runEventTail?: Partial<RunEventTailTiming> & { readonly clock?: RunEventTailClock };
+  /** The lines of open pages. Absent: both routes answer 503, a public read names no token, and the pages look slowly instead. */
+  readonly liveLine?: LiveLinePorts;
   /** Budget spec §2.7 (B7a): the room read. Absent (local mode, or no band) answers FITS. */
   readonly askRoom?: AskRoomReader;
   /**
@@ -3090,6 +3102,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   const runEventStreams = new RunEventStreamSlots();
   /** NV-20: one refusal line per route, reason and Retry-After window; never one per request, never an id or address. */
   const runEventRefusalAuditedUntil = new Map<string, number>();
+  const answerLiveLine = options.liveLine === undefined ? null
+    : createLiveLineAnswer(options.liveLine, () => (options.admissionClock?.() ?? new Date()).getTime());
+  if (options.liveLine !== undefined) {
+    const { engine } = options.liveLine;
+    api.addHook("preClose", async () => { engine.close(); });
+  }
   const ADMISSION_ALLOWED: AdmissionDecision = Object.freeze({ allowed: true as const });
   /**
    * B10: refuses when the sealed admission budget for `key` is spent. The
@@ -3209,6 +3227,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       && rawCookie.split(";").some((member) => member.trimStart().startsWith(`${SESSION_COOKIE_NAME}=`));
     if (request.headers[RETIRED_DEV_HEADER] !== undefined || (authPolicy === "staff" && request.headers.authorization !== undefined)) {
       return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    }
+    if (request.routeOptions.config.session === "unextended") {
+      const sessionToken = cookieWasPresented ? exactCookie(rawCookie, SESSION_COOKIE_NAME) : null;
+      const tokenHash = sessionToken === null ? null : sessionTokenHash(sessionToken);
+      if (sessionToken === null || tokenHash === null || request.method !== "GET") return reply.status(401).send({ error: "SESSION_REQUIRED" });
+      if (options.liveLine === undefined) return reply.status(503).send({ error: "LIVE_LINE_UNAVAILABLE" });
+      const record = await options.liveLine.readSession(tokenHash);
+      if (record === null) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+      setRequestCredential(sessionToken);
+      request.authenticatedSession = authenticatedSessionOf(record, tokenHash);
+      request.session = request.authenticatedSession.session;
+      return;
     }
     if (cookieWasPresented) {
       const sessionToken = exactCookie(rawCookie, SESSION_COOKIE_NAME);
@@ -4520,8 +4550,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (!publicationRef.success || options.publications === undefined) {
         return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
       }
+      // Taken before the read, so that a change between the two is told on the line and never missed. A header, because a page of the
+      // release before refuses an answer with a member it does not know.
+      const liveToken = await options.liveLine?.engine.publicToken(publicationRef.data.toLowerCase(), PUBLIC_READ_TOKEN_WAIT_MS) ?? null;
       const debate = await options.publications.readPublicDebate(publicationRef.data);
       if (debate !== null) {
+        if (liveToken !== null) reply.header(LIVE_TOKEN_HEADER, liveToken);
         // The page's upvote count (owner, 30 Nov 2026), read after the page and apart from it, here and not in readPublicDebate,
         // which the public list calls once per row. A count that cannot be read is left out, never a failed page.
         const publications = options.publications;
@@ -4537,6 +4571,54 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
     }
   );
+  const liveHeaders = Object.freeze({ ...SECURITY_HEADERS, ...(options.releaseKey === undefined ? {} : { "x-debateai-release": options.releaseKey }) });
+  /** A page of another site may not open lines in a reader's name: their number is limited. The site's own pages send no origin, or ours. */
+  const fromElsewhere = (request: FastifyRequest): boolean =>
+    request.headers.origin !== undefined && !exactOrigin(request.headers.origin, allowedOrigin);
+  api.get<{ Params: { id: string }; Querystring: Record<string, unknown> }>(
+    "/v1/public/debates/:id/live",
+    routePolicy("GET /v1/public/debates/{id}/live"),
+    async (request, reply) => {
+      if (fromElsewhere(request)) return reply.status(403).send({ error: "CSRF_VALIDATION_FAILED" });
+      const publicationRef = ResourceIdSchema.safeParse(request.params.id);
+      if (!publicationRef.success || options.publications === undefined) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
+      if (answerLiveLine === null) return reply.status(503).send({ error: "LIVE_LINE_UNAVAILABLE" });
+      const debate = publicationRef.data.toLowerCase();
+      return answerLiveLine({
+        route: "GET /v1/public/debates/{id}/live", request, reply, address: clientIpNetworkScope(sourceFor(request).ip), person: null, debate,
+        once: request.query.once === "1", watch: async () => ({ ownerRef: null, publicationRef: debate }), missing: "DEBATE_NOT_FOUND", headers: liveHeaders
+      });
+    }
+  );
+  api.get<{ Querystring: Record<string, unknown> }>("/v1/live", routePolicy("GET /v1/live"), async (request, reply) => {
+    const authenticated = request.authenticatedSession;
+    if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    if (fromElsewhere(request)) return reply.status(403).send({ error: "CSRF_VALIDATION_FAILED" });
+    if (answerLiveLine === null) return reply.status(503).send({ error: "LIVE_LINE_UNAVAILABLE" });
+    const { publication, run } = request.query;
+    const missing = run === undefined ? "DEBATE_NOT_FOUND" : "RUN_NOT_FOUND";
+    const asked = publication ?? run;
+    const debate = asked === undefined ? null : ResourceIdSchema.safeParse(asked);
+    if ((publication !== undefined && run !== undefined) || debate?.success === false
+      || (publication !== undefined && options.publications === undefined)) return reply.status(404).send({ error: missing });
+    const { ownerRef } = authenticated;
+    const id = debate === null ? null : debate.data.toLowerCase();
+    return answerLiveLine({
+      route: "GET /v1/live", request, reply, address: clientIpNetworkScope(sourceFor(request).ip),
+      person: { sessionId: authenticated.session.session_id, ownerRef, tokenHash: authenticated.tokenHash }, debate: id,
+      once: request.query.once === "1", missing, headers: liveHeaders,
+      watch: async () => {
+        if (id === null) return { ownerRef };
+        if (run === undefined) return { ownerRef, publicationRef: id };
+        // The same checks as the running debate's own events, so an id is answered here as it is there.
+        const runId = await resolvedRunId(options, id);
+        if ((runId.toLowerCase() !== id && await hiddenByReview(options, runId)) || await unlessRemovedByCheck(options, runId,
+          () => options.application.readRun(runId, request.session, ownershipFor(request))) === null) return null;
+        const access = options.synthesisAnswerAccess ?? OPEN_SYNTHESIS_ANSWER_ACCESS;
+        return await access.stateOf({ runId }) === "SHOW" ? { ownerRef, runId: runId.toLowerCase() } : null;
+      }
+    });
+  });
   // 0157 (DSA Art 17; D1): the person's own statements of reasons, with the facts the mail leaves out. Theirs only; no-store.
   api.get("/v1/account/moderation-statements", routePolicy("GET /v1/account/moderation-statements"), async (request, reply) => {
     const authenticated = request.authenticatedSession;

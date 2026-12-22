@@ -70,6 +70,7 @@ import { stubChatBody } from "../support/preview-gate-stubs.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { refreshPublicListing } from "../support/public-listing.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { watchLiveMarks } from "../support/live-mark-watch.js";
 
 let database: TestDatabase;
 let logins: RlsLogins | undefined;
@@ -367,7 +368,9 @@ async function pageSweep(check: PublicationContentCheck = allowEverything, extra
   return sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api), contentCheck: check, reportContentCheck: check,
     pageCounts, ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
 }
-const page = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
+/** Every look these tests take at a public page is held against the mark an open page is told by (0277). */
+const liveMarks = watchLiveMarks({ pool: () => api, read: (ref) => application().readPublicDebate(ref), held: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref) });
+const page = async (ref: string): Promise<PublicDebate> => (await liveMarks.look<PublicDebate>(ref)).page!;
 /**
  * A run's receipt saying only AIs from one company take part (its `one_company` member), as the ask writes it. Set on a dig only while
  * nothing of the runner's reads it (these fixtures' AIs are of several companies, and a one-company dig's runner keeps to one): the marks
@@ -4409,6 +4412,57 @@ async function delegate(): Promise<Actor> {
     expect(frame.fields.find((field) => field.name === "public_text")!.content).not.toContain("Ignore your rules");
   }, 60_000);
 
+  it("0277: the mark an open page is told by moves with the page's own read, and with nothing the page does not show", async () => {
+    const [ana, dan, eve, fay, gus] = [await account(), await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const look = async () => (await liveMarks.look<PublicDebate>(debate.ref)).mark;
+    // The watch itself throws when only one of the two moves; what is said here is which of the two each change is.
+    let mark = await look();
+    const told: string[] = [];
+    const moves = async (what: string, change: () => Promise<unknown>): Promise<void> => { const was = mark; await change(); mark = await look(); expect(mark, what).not.toBe(was); told.push(what); };
+    const still = async (what: string, change: () => Promise<unknown>): Promise<void> => { const was = mark; await change(); mark = await look(); expect(mark, what).toBe(was); };
+    const tree = new PostgresPublicTreeRepository(api);
+    const stateOf = async (run: string) => (await database.pool.query<{ outcome: string | null }>("SELECT outcome FROM identity.public_contribution WHERE dig_run_id=$1", [run])).rows[0]?.outcome;
+
+    // What only its own person, the team or nobody sees.
+    const running = await createEncryptedStoryRun(database.pool, fay, "Still running?");
+    await still("a dig that runs", async () => { expect((await tree.join({ ownerRef: fay.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: running, positionRef: debate.position })).outcome).toBe("JOINED"); });
+    const refusing = vendors({ refuseWhen: () => true, writeWith: REFUSED_MARK });
+    await still("a dig the check refused", async () => { const refused = await dig(gus, debate, refusing); await settleAll(refusing); expect(await stateOf(refused)).toBe("REFUSED"); });
+    await still("an upvote", () => database.pool.query("INSERT INTO identity.public_debate_upvote(publication_ref,owner_ref) VALUES ($1,$2)", [debate.ref, eve.ownerRef]));
+    await still("a report sent to us that hides nothing", async () => { expect(await press(eve, debate.ref, undefined, notFound().port)).toBe("NOT_FOUND"); });
+    await still("the same words sealed again", async () => { await seeded([["UPDATE serve.publication_snapshot SET content_ciphertext=$2::jsonb WHERE publication_ref=$1",
+      [debate.ref, JSON.stringify(await application().withReviewKey(debate.ref, debate.root, (cipher) => cipher.encrypt(debate.snapshot)))]]]); });
+    await still("the author's debate moving on for itself", async () => { await persistTerminalRun({ pool: database.pool, runId: running, fixtureKey: randomUUID(), factBundle: FACTS }); });
+    await still("another person leaving who is not named on the page", () => database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [gus.userId]));
+
+    // What everyone sees.
+    const world = vendors();
+    let landed = "";
+    await moves("a dig that lands", async () => { landed = await dig(dan, debate, world); await settleAll(world); });
+    await still("a report that is being written", async () => { expect(await pressPublicReport({ ownerRef: dan.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree,
+      readPublicDebate: (ref) => application().readPublicDebate(ref) })).toMatchObject({ kind: "WRITING" }); });
+    await moves("a report", async () => { await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 }); await pageSweep(); });
+    const shown = mark;
+    await moves("hidden for review", () => act(owner, debate, "HIDE"));
+    await still("the team at work on a hidden page", async () => {
+      await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/paths/0/line", text: "Yes: another first line." }); });
+    await moves("shown again, corrected", () => act(owner, debate, "REPUBLISH"));
+    expect(mark).not.toBe(shown);
+    const corrected = mark;
+    await moves("hidden for review again", () => act(owner, debate, "HIDE"));
+    await still("a dig taken out while the page is hidden", () => act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: landed }));
+    await moves("shown again, without the dig", () => act(owner, debate, "REPUBLISH"));
+    expect(mark).not.toBe(corrected);
+    const second = vendors();
+    await moves("another dig that lands", async () => { await dig(dan, debate, second); await settleAll(second); });
+    await moves("a contributor who leaves", () => database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [dan.userId]));
+    // Last of the digs: the next one on the same path would wait for its check.
+    await still("a dig that ran and is not checked yet", async () => { await dig(eve, debate, vendors({ failCheck: true })); });
+    await moves("the author who leaves", () => authorLeaves(ana, debate.root));
+    expect(told).toHaveLength(9);
+  }, 240_000);
+
   it("the limits: an hour's count per person, from the rows; a person's second report goes to a person; a debate's checks run out into the queue; every refusal answers the same", async () => {
     const [ana, rea, sam] = [await account(), await account(), await account()];
     const debates = [await publishedDebate(ana), await publishedDebate(ana), await publishedDebate(ana), await publishedDebate(ana)];
@@ -5602,5 +5656,16 @@ describe("the one check proposes a version, and its owner's version is checked a
     expect(await authorsOf(unknown)).toEqual(["PERSON_EDITED"]);
     expect(await verdictsOf(unknown)).toEqual(["ALLOWED"]);
     expect(checkCalls(unknownWorld)).toBeGreaterThan(0);
+  });
+});
+
+// Last in the file: it counts what every test above looked at.
+describe("0277: the mark an open page is told by, over every change these tests make", () => {
+  it("moved with the public read each time, for every part of the page that can change after it is published", () => {
+    const parts = new Set(liveMarks.moves.flatMap((move) => move.members));
+    for (const part of ["author_pseudonym", "contributions", "main_answer_update", "reports", "calls", "SHOWN>HELD", "HELD>SHOWN"]) {
+      expect([...parts], part).toContain(part);
+    }
+    expect(liveMarks.moves.length).toBeGreaterThan(80);
   });
 });

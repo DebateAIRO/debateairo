@@ -1,0 +1,18 @@
+{
+  "version": "live-marks-forward0277-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0275_same_company_review.sql",
+    "manifestSha256": "690ca826536820d3d6ebf4d79a4d0d082bd41100111cfabb0e0a48a7db020fde",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0277_live_marks.sql",
+    "sha256": "622ae9973bc097633e4f059f9cfb995904bbc17985783150e23ace1c2630ed36"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}
