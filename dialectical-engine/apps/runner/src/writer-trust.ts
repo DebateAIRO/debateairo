@@ -1,4 +1,4 @@
-import { mainAnswerTrustWordOf, type PathId, type PathOutcome, type TrustWord } from "@debateai/contract";
+import { mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, type PathId, type PathOutcome, type TrustWord } from "@debateai/contract";
 
 /**
  * HOW SURE THE WRITERS AND CHECKERS OF A ONE-COMPANY DEBATE MAY SOUND. The main answer's calls read each point's trust word, and the
@@ -24,7 +24,9 @@ export function writerPointsOf<T extends PointId & Readonly<{ trust: string | nu
 /**
  * A one-company debate's paths and main answer as its story's calls read them. A path's word goes by the points it rests on (none named:
  * every point of the path, `pointsOf`), as code sealed it; when those points cannot be read, by any check in the run, the careful side.
- * The main answer's follows from the paths', by the rule every debate has (`mainAnswerTrustWordOf`).
+ * The main answer's follows from the paths', by the rule every debate has (`mainAnswerTrustWordOf`), save where the page withholds it
+ * because a path still stands beside one that fell (`oneCompanyMainTrustWordOf`): "Still argued" there, since "Didn't hold" would be
+ * untrue of the whole answer and no word would set no limit.
  */
 export function writerTrustOf(input: Readonly<{
   outcomes: ReadonlyMap<PathId, PathOutcome>;
@@ -38,5 +40,8 @@ export function writerTrustOf(input: Readonly<{
     const trust = limitOf(outcome.trust, evidence === undefined ? checked.size > 0 : evidence.some((id) => checked.has(id.toLowerCase())));
     return [pathId, trust === outcome.trust ? outcome : Object.freeze({ ...outcome, trust })] as const;
   }));
-  return Object.freeze({ outcomes, mainTrust: mainAnswerTrustWordOf([...outcomes.values()].map((outcome) => outcome.trust)) });
+  const told = [...outcomes.values()];
+  const word = mainAnswerTrustWordOf(told.map((outcome) => outcome.trust));
+  const withheld = word !== null && oneCompanyMainTrustWordOf(told, checked.size > 0) === null;
+  return Object.freeze({ outcomes, mainTrust: withheld ? "STILL_ARGUED" : word });
 }
