@@ -190,11 +190,11 @@ describe("final review B-I1: a result debate only under a settings version that 
       compositionBudgetTier: "low", planTier: "free", depthParams: Object.freeze({ depth: 1 }), argumentLanguageTag: "en",
       argumentLanguageName: "English", contentEncrypted: false
     }) as StoredAsk;
-    const startOf = async (policy: DebateShapePolicy, startedWithEndGame?: boolean) => {
+    const startOf = async (policy: DebateShapePolicy, startedAttackers?: number | null) => {
       const seen: unknown[] = [];
       const plan = await planReadmission({ stored, planId: null, settings: { debateShapePolicy: policy, lengthGuidancePolicy: LENGTH_POLICY },
         startWidths: () => Object.freeze({ options: Object.freeze([3]), default: 3 }), readPurposeLines: async () => THING,
-        ...(startedWithEndGame === undefined ? {} : { startedWithEndGame }),
+        ...(startedAttackers === undefined ? {} : { startedAttackers }),
         evaluate: async (_ask, _plan, start) => {
           seen.push(start);
           return Object.freeze({ risk: Object.freeze({ effectiveRiskTier: "casual", tierSource: "ASKER", tierProvenanceRef: "asker:result-version" }),
@@ -205,8 +205,10 @@ describe("final review B-I1: a result debate only under a settings version that 
     };
     const OFF: DebateShapePolicy = { ...NEW_VERSION, endGame: false };
     for (const policy of [OLD_VERSION, NEW_VERSION, OFF]) {
-      expect(await startOf(policy, true)).toEqual({ paths: 3, pathsSource: "RUN_BUILT", result: true, keepsEndGame: true });
-      expect(await startOf(policy, false)).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
+      for (const count of [0, 2]) {
+        expect(await startOf(policy, count)).toEqual({ paths: 3, pathsSource: "RUN_BUILT", result: true, keptAttackers: count });
+      }
+      expect(await startOf(policy, null)).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
       expect(await startOf(policy)).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
     }
   });

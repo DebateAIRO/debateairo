@@ -65,6 +65,9 @@ export const READMISSION_PERMANENT_REFUSALS: ReadonlySet<string> = new Set([
   "STRUCTURAL_CEILING_TREE_INVALID"
 ]);
 
+/** NOT_NOW: the waiting run's purpose lines could not be read at this tick (`planReadmission`). */
+export const READMISSION_PURPOSE_LINES_UNREADABLE = "READMISSION_PURPOSE_LINES_UNREADABLE";
+
 /**
  * V4 start step, Task 39: READMIT's `start` is the start the new evaluation was handed (null: none), its receipt v2 only
  * on a panel of two makers or more, as at submit; `startPaths` is the waiting run's set the plan was made with (null:
@@ -128,16 +131,18 @@ export function keepsEveryStoredChoice(stored: Readonly<Record<string, unknown>>
 
 /**
  * What a waiting run's own receipt (core.run.envelope_basis) keeps for its re-admission, in one read: the sign its person gave to start
- * on one company (`one_company`), and whether it was admitted with an end game (a receipt v2 of the end-game formula, the attackers named,
- * Free's 0 included). A receipt this release cannot read as one says neither.
+ * on one company (`one_company`), and how many attackers it was admitted with (`startedAttackers`: the count a receipt v2 of the end-game
+ * formula names, Free's 0 included; null: it held no end game). A receipt this release cannot read as one says neither.
  */
 export async function readWaitingReceiptFacts(pool: Pick<Pool, "query">, runId: string): Promise<Readonly<{ oneCompanySigned: boolean;
-  startedWithEndGame: boolean }>> {
+  startedAttackers: number | null }>> {
   const basis = (await pool.query<{ basis: unknown }>("SELECT envelope_basis AS basis FROM core.run WHERE run_id = $1", [runId])).rows[0]?.basis;
   const receipt = typeof basis === "object" && basis !== null && !Array.isArray(basis) ? basis as Readonly<Record<string, unknown>> : null;
   return Object.freeze({
     oneCompanySigned: receiptIsOneCompany(receipt),
-    startedWithEndGame: receipt !== null && receipt.formula_version === DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION && isShapeReceiptV2(receipt)
+    // `isShapeReceiptV2` holds for the end-game formula only when the shape names its attackers.
+    startedAttackers: receipt !== null && receipt.formula_version === DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION && isShapeReceiptV2(receipt)
+      ? (receipt.shape as Readonly<{ end_game_attackers: number }>).end_game_attackers : null
   });
 }
 
@@ -146,9 +151,12 @@ export async function readWaitingReceiptFacts(pool: Pick<Pool, "query">, runId: 
  * plan's widths when the start step runs for the person under this version (`startStepWidthsFor`; absent: never), and
  * `evaluate` gets the start as its third argument only when there is one.
  * `readPurposeLines` reads the waiting run's purpose lines (the ones `keepStartForReadmission` copies to the new run). A DEBATE KEEPS THE
- * SIDE IT STARTED ON (end game, stage 1, Task 5): when its own receipt held an end game (`startedWithEndGame`), its lines ask for a thing
- * and it is no dig, the start is marked for one, so the new receipt has one too, whatever the version woken under writes (the owner's
- * switch may be off by now); a debate whose receipt held none gets none, though the switch may be on by now. Read only for a start.
+ * SIDE IT STARTED ON (end game, stage 1, Task 5): when its own receipt held an end game (`startedAttackers`), its lines ask for a thing
+ * and it is no dig, the start carries that receipt's count of attackers, so the new receipt has one too with the same count, whatever the
+ * version woken under writes (the owner's switch may be off by now, the plan's count changed); only fewer companies at waking lower it
+ * (`resolveDebateShapeV2`). A debate whose receipt held none gets none, though the switch may be on by now. Read only for a start.
+ * Lines that could not be read now ("UNREADABLE") are not a run that has none: NOT_NOW, before any probe, so the run waits and is planned
+ * again, rather than start without its lines and its end game.
  */
 export async function planReadmission(input: Readonly<{
   stored: StoredAsk;
@@ -157,15 +165,15 @@ export async function planReadmission(input: Readonly<{
   evaluate: (ask: AskRequest, shapePlan: DebateShapePlanKey, start?: AskStartShape) => Promise<PlannedAskAdmission | AskRefusal>;
   startPaths?: StoredStartPathSet | null;
   startWidths?: (shapePlan: DebateShapePlanKey) => DebateShapeWidths | null;
-  readPurposeLines?: () => Promise<PurposeLines | null>;
+  readPurposeLines?: () => Promise<PurposeLines | null | "UNREADABLE">;
   /**
    * The waiting run was admitted on one company's AIs after its person was told so (its receipt's `one_company` member): its ask is
    * evaluated again with that sign, so while only that company can be reached it is admitted as before. With several companies back,
    * the sign is ignored and it is an ordinary debate, as at the ask. Absent: the stored ask alone, as before.
    */
   oneCompanySigned?: boolean;
-  /** Whether the waiting run's own receipt held an end game (`readWaitingReceiptFacts`). Absent: it held none. */
-  startedWithEndGame?: boolean;
+  /** How many attackers the waiting run's own receipt held (`readWaitingReceiptFacts`). Null or absent: it held no end game. */
+  startedAttackers?: number | null;
 }>): Promise<ReadmissionPlan> {
   const stored = rebuiltAsk(input.stored);
   if (stored === null) return ASK_AGAIN;
@@ -183,8 +191,10 @@ export async function planReadmission(input: Readonly<{
     && input.readPurposeLines !== undefined;
   const lines = readLines ? await input.readPurposeLines!() : null;
   // The waiting debate's own side, never the version's: `lines` are read only for a start that is no dig (null otherwise).
-  const start = kept === null || input.startedWithEndGame !== true || !purposeLinesAskForResult(lines) ? kept
-    : Object.freeze({ ...kept, result: true as const, keepsEndGame: true as const });
+  if (lines === "UNREADABLE") return Object.freeze({ kind: "NOT_NOW", code: READMISSION_PURPOSE_LINES_UNREADABLE });
+  const startedAttackers = input.startedAttackers ?? null;
+  const start = kept === null || startedAttackers === null || !purposeLinesAskForResult(lines) ? kept
+    : Object.freeze({ ...kept, result: true as const, keptAttackers: startedAttackers });
   const evaluation = start === null ? await input.evaluate(ask, shapePlan) : await input.evaluate(ask, shapePlan, start);
   if (evaluation instanceof AskRefusal) {
     return READMISSION_CHOICE_REFUSALS.has(evaluation.code) || READMISSION_PERMANENT_REFUSALS.has(evaluation.code)

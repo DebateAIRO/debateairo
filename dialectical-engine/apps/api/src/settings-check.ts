@@ -326,7 +326,8 @@ export function admissionSettingsCheckSteps(input: Readonly<{
       }
     },
     {
-      // A version that writes no end game (its debate shape row, in force, names no attackers, or there is no shape in force) is said plainly: a note, never a report code, since such a version is lawful.
+      // A version that writes no end game (its debate shape row, in force, names no attackers, or there is no shape in force) is said
+      // plainly: a note, never a report code, since such a version is lawful.
       name: "result-policy",
       run: async () => {
         if (loaded === undefined) return [];

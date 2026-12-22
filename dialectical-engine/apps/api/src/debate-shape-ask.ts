@@ -45,10 +45,10 @@ export function debateShapeForPanel(
  * V4 start step, Task 34 (spec 2026-11-03 §4.2, §5): what shape receipt v2 needs from an admitted ask's paths: how many
  * there are and where they came from (the person's menu, a dig's picks, or the run's own list when the ask carried none).
  * `result` (true only, never written false) when the ask's final purpose lines ask for a thing and it is no dig (`startOfAsk`,
- * readmission's `planReadmission`): receipt v2 then carries the end game's attackers. `keepsEndGame` (beside it, readmission only): the
- * waiting debate's own receipt held an end game, so the new one does too, whatever the version now writes.
+ * readmission's `planReadmission`): receipt v2 then carries the end game's attackers. `keptAttackers` (beside it, readmission only): the
+ * count of attackers of the waiting debate's own receipt, which the new one keeps, whatever the version and its plan's count now say.
  */
-export type AskStartShape = Readonly<{ paths: number; pathsSource: StartPathsSource; result?: true; keepsEndGame?: true }>;
+export type AskStartShape = Readonly<{ paths: number; pathsSource: StartPathsSource; result?: true; keptAttackers?: number }>;
 
 /**
  * V4 start step, Task 34: what decides whether the start step runs for one ask: the version's shape row in force (null:
@@ -135,7 +135,7 @@ export function askShapesForPanel(
   if (start !== null && row !== undefined && (makers >= 2 || oneCompany)) {
     const shapeV2 = resolveDebateShapeV2(row, plan,
       { ...debateShapeSettingsOf(depthParams), paths: start.paths, pathsSource: start.pathsSource, result: start.result === true,
-        keepsEndGame: start.keepsEndGame === true }, makers, oneCompany);
+        ...(start.keptAttackers === undefined ? {} : { keptAttackers: start.keptAttackers }) }, makers, oneCompany);
     return Object.freeze({ shape: null, shapeV2 });
   }
   return Object.freeze({ shape: debateShapeForPanel(row, depthParams, plan, makers), shapeV2: null });

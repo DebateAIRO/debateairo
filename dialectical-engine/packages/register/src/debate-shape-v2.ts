@@ -254,15 +254,16 @@ export function isShapeReceiptV2(basis: Readonly<Record<string, unknown>>): bool
  * round on Free or for a dig. The settings must already be normalised for `plan`.
  * `ask.result` true (the ask's final purpose lines ask for a thing, and it is no dig) adds the end game's attackers, the plan's
  * (`endGameAttackersOf`) capped by the makers other than the writer's; absent or false adds nothing, and so does a settings version that
- * writes no end game (`policyWritesEndGame`): its receipt is today's, byte for byte. `ask.keepsEndGame`: a debate admitted again whose
- * own receipt already held an end game keeps it, whatever the version now writes (`planReadmission`).
+ * writes no end game (`policyWritesEndGame`): its receipt is today's, byte for byte. `ask.keptAttackers`: a debate admitted again whose
+ * own receipt already held an end game keeps it with that receipt's count, whatever the version now writes and whatever the plan's count
+ * now is (`planReadmission`); only the cap above may lower it.
  * `oneCompany`: the debate runs on the AIs of one company, so `makers` is exactly 1 and the sizes have no grader and no
- * close-call extra; its end game keeps the plan's attackers whole, that company's own AIs, whatever the number of its models. Without
+ * close-call extra; its end game keeps its attackers whole, that company's own AIs, whatever the number of its models. Without
  * it, two makers at least, as always.
  */
 export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShapePlanKey,
   ask: Readonly<{ depthMode: DepthMode; scrutiny: Scrutiny; answerLength: AnswerLength; paths: number; pathsSource: StartPathsSource;
-    result?: boolean; keepsEndGame?: boolean }>,
+    result?: boolean; keptAttackers?: number }>,
   makers: number, oneCompany = false): DebateShapeV2Input {
   if (!Number.isSafeInteger(makers) || (oneCompany === true ? makers !== 1 : makers < 2)) throw new TypeError("DEBATE_SHAPE_MAKERS_INVALID");
   if (!Number.isSafeInteger(ask.paths) || ask.paths < 1 || ask.paths > 8) throw new TypeError("DEBATE_SHAPE_PATHS_INVALID");
@@ -271,8 +272,13 @@ export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShap
   const budget = scrutinyBudgetOf(rules, ask.scrutiny) ?? notNormalised("scrutiny");
   const graders = Math.min(rules.graders, makers - 1);
   const length = policy.answerLength[ask.answerLength];
-  const writesEndGame = ask.result === true && (policyWritesEndGame(policy) || ask.keepsEndGame === true);
-  const planAttackers = endGameAttackersOf(policy, plan);
+  // A count outside the receipt's own bounds is refused here, before the cap below could hide it.
+  if (ask.keptAttackers !== undefined
+    && !(Number.isSafeInteger(ask.keptAttackers) && ask.keptAttackers >= 0 && ask.keptAttackers <= END_GAME_ATTACKERS_MAX)) {
+    throw new TypeError("DEBATE_SHAPE_ATTACKERS_INVALID");
+  }
+  const writesEndGame = ask.result === true && (policyWritesEndGame(policy) || ask.keptAttackers !== undefined);
+  const attackers = ask.keptAttackers ?? endGameAttackersOf(policy, plan);
   return Object.freeze({
     plan,
     depthMode: ask.depthMode,
@@ -293,6 +299,6 @@ export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShap
     answerWords: length.words,
     writerBound: length.writerBound,
     mapMergeBound: policy.mapStepBounds.merge,
-    ...(writesEndGame ? { endGameAttackers: oneCompany === true ? planAttackers : Math.min(planAttackers, makers - 1) } : {})
+    ...(writesEndGame ? { endGameAttackers: oneCompany === true ? attackers : Math.min(attackers, makers - 1) } : {})
   });
 }

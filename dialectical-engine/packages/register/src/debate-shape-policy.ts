@@ -68,8 +68,9 @@ export type DebateShapePolicy = Readonly<{
   readonly startStep?: DebateShapeStartStep;
   /**
    * The end game (stage 1, Task 5): per plan, how many AIs attack an answer that gives the person the thing they asked for, before it is
-   * shown (each 0..3; of other companies than the writer's, or in a one-company debate that company's own). Optional with NO default and never written by the start values, so every stored row keeps its exact
-   * bytes; a row without it reads END_GAME_ATTACKERS_START (`endGameAttackersOf`).
+   * shown (each 0..3; of other companies than the writer's, or in a one-company debate that company's own). Optional with NO default and
+   * never written by the start values, so every stored row keeps its exact bytes; a row without it reads END_GAME_ATTACKERS_START
+   * (`endGameAttackersOf`).
    */
   readonly endGameAttackers?: Readonly<Record<DebateShapePlanKey, number>>;
   /**

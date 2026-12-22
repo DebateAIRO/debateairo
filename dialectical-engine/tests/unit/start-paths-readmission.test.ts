@@ -27,6 +27,11 @@ vi.mock("../../apps/api/src/purpose-lines.js", async (importOriginal) => ({
   readPurposeLinesOf: async (_pool: unknown, ownerRef: string, runId: string) => {
     parent.reads.push({ ownerRef, runId });
     return parent.lines;
+  },
+  // The waker's read, which tells lines that could not be read from a run that has none.
+  openPurposeLinesOf: async (_pool: unknown, ownerRef: string, runId: string) => {
+    parent.reads.push({ ownerRef, runId });
+    return parent.lines;
   }
 }));
 
@@ -286,8 +291,9 @@ const THREE_MAKERS = Object.freeze([member("development:codex-cli", "OpenAI", "g
 const RECIPE: PurposeLines = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
   result: true as const, brief: "A full panettone recipe" })] });
 /** A waiting run's own receipt, as admission minted it on Plus: with an end game, and today's. */
-const receiptOf = (policy: DebateShapePolicy) => computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: 3, depth: 1, backupSequencesProvisioned: 0,
-  shapeV2: askShapesForPanel(policy, { depth: 1 }, "plus", 3, { paths: 2, pathsSource: "MENU", result: true }).shapeV2! });
+const receiptOf = (policy: DebateShapePolicy, plan: DebateShapePlanKey = "plus", makers = 3) => computeStructuralCeilingBasis({ ...CEILING_TERMS,
+  panelSize: makers, depth: 1, backupSequencesProvisioned: 0,
+  shapeV2: askShapesForPanel(policy, { depth: 1 }, plan, makers, { paths: 2, pathsSource: "MENU", result: true }).shapeV2! });
 const END_GAME_RECEIPT = receiptOf(POLICY_END_GAME);
 const TODAYS_RECEIPT = receiptOf(POLICY_ON);
 
@@ -307,7 +313,7 @@ const waiting: WaitingRun = Object.freeze({
 type Waker = Readonly<{ policy?: DebateShapePolicy; panel?: readonly DiscoveredPanelMember[]; set?: StoredStartPathSet | null;
   copy?: "COPIED" | "NONE"; store?: boolean; stored?: StoredAsk; run?: WaitingRun; receipt?: Readonly<Record<string, unknown>>;
   /** The person's plan as the room reads it now; absent, none (the tier decides). */
-  planId?: "PLUS" }>;
+  planId?: "PLUS" | "PRO" }>;
 
 function arrangeWaker(input: Waker = {}) {
   const order: string[] = [];
@@ -427,6 +433,59 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
         serve_leg: { attack_sites: 2 }, shape: { plan: "plus", paths: 2, paths_source: "MENU", end_game_attackers: 2 } });
       vi.restoreAllMocks();
     }
+  });
+
+  // The count is the waiting debate's own too: neither the plan's count changed meanwhile, nor more companies back, changes it.
+  it("the plan's count raised to 3, lowered to 0, or the switch off meanwhile: the new receipt keeps the 2 it started with", async () => {
+    const counted = (plus: number): DebateShapePolicy => ({ ...POLICY_ON, endGameAttackers: { ...END_GAME_ATTACKERS_START, plus } });
+    // Three makers allow 2 attackers at most, so a raised count shows on the debate that started with 1 (with four makers, 2 stays 2 when the
+    // plan's count is raised to 3: debate-shape-v2.test.ts).
+    const ONE = receiptOf(counted(1));
+    for (const [name, policy, receipt, count] of [["raised", counted(3), END_GAME_RECEIPT, 2], ["raised, started with 1", counted(3), ONE, 1],
+      ["lowered", counted(0), END_GAME_RECEIPT, 2], ["switched off", { ...counted(0), endGame: false }, END_GAME_RECEIPT, 2]] as const) {
+      const { application, started } = arrangeWaker({ policy, receipt, planId: "PLUS", stored: stored({ planTier: "premium" }), panel: THREE_MAKERS });
+      parent.lines = RECIPE;
+      await expect(application.wakeWaitingRuns(), name).resolves.toMatchObject({ started: 1, failed: 0 });
+      expect(started[0]!.envelopeBasis, name).toMatchObject({ formula_version: "DR-185-shape-v2-end-game",
+        serve_leg: { attack_sites: count }, shape: { plan: "plus", end_game_attackers: count } });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("started on two companies with 1 attacker, more companies back: still 1, though its plan has 3", async () => {
+    const receipt = receiptOf(POLICY_END_GAME, "pro", 2);
+    expect(receipt).toMatchObject({ shape: { plan: "pro", end_game_attackers: 1 } });
+    const { application, started } = arrangeWaker({ policy: POLICY_END_GAME, receipt, planId: "PRO", stored: stored({ planTier: "premium" }),
+      panel: THREE_MAKERS });
+    parent.lines = RECIPE;
+    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-end-game",
+      serve_leg: { attack_sites: 1 }, shape: { plan: "pro", end_game_attackers: 1 } });
+  });
+
+  // A short failure while the lines are read is not "has none": the debate would start without its end game and without its lines.
+  it("the lines cannot be read now: NOT_NOW, the run keeps its place and nothing is written; read again, it starts with its end game", async () => {
+    const input = { policy: POLICY_END_GAME, receipt: END_GAME_RECEIPT, planId: "PLUS" as const, stored: stored({ planTier: "premium" }), panel: THREE_MAKERS };
+    for (const receipt of [END_GAME_RECEIPT, TODAYS_RECEIPT]) {
+      const { application, order, recorded, dispatched, started, recordedLines } = arrangeWaker({ ...input, receipt });
+      parent.lines = "UNREADABLE";
+      await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 0 });
+      expect(order).toEqual([`readStartPaths:${OLD_RUN}`]);
+      expect([recorded, dispatched, started, recordedLines]).toEqual([[], [], [], []]);
+      const said = vi.mocked(console.info).mock.calls.map(([line]) => JSON.parse(String(line)) as unknown);
+      expect(said).toContainEqual({ event: "api.wait.readmission_not_now", runId: OLD_RUN, code: "READMISSION_PURPOSE_LINES_UNREADABLE" });
+      vi.restoreAllMocks();
+    }
+    const again = arrangeWaker(input);
+    parent.lines = RECIPE;
+    await expect(again.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(again.started[0]!.envelopeBasis).toMatchObject({ shape: { end_game_attackers: 2 } });
+    vi.restoreAllMocks();
+    // A run that has none starts as today, without lines.
+    const none = arrangeWaker({ ...input, receipt: TODAYS_RECEIPT });
+    parent.lines = null;
+    await expect(none.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(none.recordedLines).toEqual([]);
   });
 
   it("started without one (the switch off, or the release before): today's receipt under a version that writes end games, the lines kept", async () => {

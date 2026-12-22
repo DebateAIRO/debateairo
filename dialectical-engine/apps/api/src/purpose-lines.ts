@@ -23,8 +23,11 @@ export function postgresPurposeLines(pool: Pool): PurposeLinesPort {
   });
 }
 
-/** Decision 13: a debate's lines opened under its key, for what a Free debate publishes with its question; null when it has none or they cannot be read. */
-export async function readPurposeLinesOf(pool: Pool, ownerRef: string, runId: string): Promise<PurposeLines | null> {
+/**
+ * A debate's lines opened under its key: null when it has none, "UNREADABLE" when they could not be read now (the database, the lease or
+ * the key store failed: a later read may succeed). Stored lines this release's schema refuses will never open here: none.
+ */
+export async function openPurposeLinesOf(pool: Pool, ownerRef: string, runId: string): Promise<PurposeLines | null | "UNREADABLE"> {
   try {
     const sealed = await new PostgresTreeUpdateRepository(pool).readPurposeLines(ownerRef, runId);
     if (sealed === null) return null;
@@ -32,8 +35,14 @@ export async function readPurposeLinesOf(pool: Pool, ownerRef: string, runId: st
     const parsed = PurposeLinesSchema.safeParse(opened);
     return parsed.success ? parsed.data : null;
   } catch {
-    return null;
+    return "UNREADABLE";
   }
+}
+
+/** Decision 13: a debate's lines, for what a Free debate publishes with its question; null when it has none or they cannot be read. */
+export async function readPurposeLinesOf(pool: Pool, ownerRef: string, runId: string): Promise<PurposeLines | null> {
+  const lines = await openPurposeLinesOf(pool, ownerRef, runId);
+  return lines === "UNREADABLE" ? null : lines;
 }
 
 /** Stores the lines; a failure is logged by code and the ask goes on. Never rejects. */

@@ -11,7 +11,7 @@ import {
   DEBATE_SHAPE_V2_FORMULA_VERSION, DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, END_GAME_ATTACKERS_START, assertDebateShapeV2Input,
   debateShapePolicyRow, debateShapePolicyStartValues, debateShapeReceiptSchema, debateShapeReceiptV2, debateShapeReceiptV2Schema,
   debateShapeSiteCountsV2, debateShapeStartStepStartValues, debateShapeV2OfReceipt, isShapeReceiptV2, parseDebateShapePolicy, resolveDebateShapeV2,
-  endGameAttackersOf, FORMULAS_NEW_TO_THIS_RELEASE, type DebateShapePlanKey, type DebateShapeV2Input
+  endGameAttackersOf, FORMULAS_NEW_TO_THIS_RELEASE, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeV2Input
 } from "@debateai/register";
 
 const POLICY = debateShapePolicyStartValues();
@@ -143,11 +143,21 @@ describe("the receipt of a debate that writes an end game", () => {
     }
   });
 
-  it("a debate admitted again keeps its end game where the version now writes none (`keepsEndGame`), and only when it asked for a thing", () => {
+  it("a debate admitted again keeps its own receipt's attackers (`keptAttackers`), whatever the plan's count now is, only when it asked for a thing", () => {
     const off = { ...WRITES, endGame: false } as const;
     expect("endGameAttackers" in resolveDebateShapeV2(off, "plus", askForAThing, 4)).toBe(false);
-    expect(resolveDebateShapeV2(off, "plus", { ...askForAThing, keepsEndGame: true }, 4).endGameAttackers).toBe(2);
-    expect("endGameAttackers" in resolveDebateShapeV2(off, "plus", { ...askForAThing, result: false, keepsEndGame: true }, 4)).toBe(false);
+    const kept = (keptAttackers: number, makers: number, policy: DebateShapePolicy = WRITES, plan: DebateShapePlanKey = "plus", oneCompany = false) =>
+      resolveDebateShapeV2(policy, plan, { ...askForAThing, keptAttackers }, makers, oneCompany).endGameAttackers;
+    expect(kept(2, 4, off)).toBe(2);
+    expect("endGameAttackers" in resolveDebateShapeV2(off, "plus", { ...askForAThing, result: false, keptAttackers: 2 }, 4)).toBe(false);
+    // The plan's count raised to 3 or lowered to 0 since: still 2. Free's 0 stays 0.
+    for (const plus of [3, 0]) expect(kept(2, 4, { ...WRITES, endGameAttackers: { ...END_GAME_ATTACKERS_START, plus } }), String(plus)).toBe(2);
+    expect(kept(0, 4)).toBe(0);
+    // Started on two companies, four back: never raised. Several companies: at most the companies less one. One company: unchanged.
+    expect(kept(1, 4, WRITES, "pro")).toBe(1);
+    expect([kept(3, 2, WRITES, "pro"), kept(3, 3, WRITES, "pro")]).toEqual([1, 2]);
+    for (const count of [0, 1, 2, 3]) expect(kept(count, 1, off, "plus", true)).toBe(count);
+    for (const wrong of [-1, 1.5, 4]) expect(() => kept(wrong, 2), String(wrong)).toThrow("DEBATE_SHAPE_ATTACKERS_INVALID");
   });
 
   it("on Plus: the member last, the formula of its own, read back whole; today's receipt as today", () => {

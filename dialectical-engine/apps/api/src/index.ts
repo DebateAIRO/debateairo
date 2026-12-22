@@ -52,7 +52,7 @@ import {
   questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
-import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
+import { openPurposeLinesOf, questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PublicDigAdmission, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
@@ -9790,19 +9790,20 @@ export class PostgresAskApplication implements AskApplication {
     // composed) are planned with it, the start priced only where the start step runs for that person on this version
     // (`startStepWidthsFor`, submit's one v2 predicate; an owner's encrypted run is the signed-in person's).
     const startPaths = settings.startPaths === undefined ? null : await settings.startPaths.readStartPaths(run.runId);
-    // What only the waiting run's own receipt carries: the sign its person gave to start on one company, and the end game it started with.
-    const { oneCompanySigned, startedWithEndGame } = await readWaitingReceiptFacts(this.pool, run.runId);
+    // What only the waiting run's own receipt carries: the sign its person gave to start on one company, and the count of attackers it
+    // started with.
+    const { oneCompanySigned, startedAttackers } = await readWaitingReceiptFacts(this.pool, run.runId);
     const plan = await planReadmission({
       stored, planId: first.planId, settings,
       evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
       ...(oneCompanySigned ? { oneCompanySigned: true } : {}),
-      ...(startedWithEndGame ? { startedWithEndGame: true } : {}),
+      startedAttackers,
       startPaths,
       startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
         scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan),
       // Intent first, part 3a, Task 7: the waiting run's lines (the ones the new run is given), so its end game's attackers are priced again.
       ...(stored.contentEncrypted && run.ownerRef !== null && settings.purposeLines !== undefined
-        ? { readPurposeLines: () => readPurposeLinesOf(this.pool, run.ownerRef!, run.runId) } : {})
+        ? { readPurposeLines: () => openPurposeLinesOf(this.pool, run.ownerRef!, run.runId) } : {})
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));

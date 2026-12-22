@@ -4,7 +4,9 @@
 import { describe, expect, it } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import type { AskRequest, PurposeLines } from "@debateai/contract";
-import { questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "../../apps/api/src/purpose-lines.js";
+import {
+  openPurposeLinesOf, questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort
+} from "../../apps/api/src/purpose-lines.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
@@ -100,5 +102,20 @@ describe("the ask stores the lines", () => {
     await api.inject({ method: "POST", url: "/v1/asks", headers, payload: { ...ask, purpose_lines: { angles: ["a line the question does not say"] } } });
     expect(checked).toEqual([`${ask.question_line}\n\na line the question does not say`]);
     await api.close();
+  });
+});
+
+describe("a stored debate's lines, read back", () => {
+  it("lines that could not be read are told from a run that has none; the plain read answers none for both", async () => {
+    const none = { query: async () => ({ rows: [{ lines: null }] }) } as never;
+    expect(await openPurposeLinesOf(none, "o", RUN_ID)).toBeNull();
+    expect(await readPurposeLinesOf(none, "o", RUN_ID)).toBeNull();
+    const down = { query: async () => { throw new Error("connection lost"); } } as never;
+    // The sealed lines are there, and the lease their key is read under cannot be taken.
+    const locked = { query: async () => ({ rows: [{ lines: { sealed: true } }] }), connect: async () => { throw new Error("no connection"); } } as never;
+    for (const pool of [down, locked]) {
+      expect(await openPurposeLinesOf(pool, "o", RUN_ID)).toBe("UNREADABLE");
+      expect(await readPurposeLinesOf(pool, "o", RUN_ID)).toBeNull();
+    }
   });
 });
