@@ -14,6 +14,7 @@ import {
   createPool, decryptContentForRun, encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
 } from "@debateai/db";
 import { GraphRepository } from "@debateai/graph";
+import { JudgementRepository, insertPreparedNodeReview } from "@debateai/judgement";
 import { LedgerRepository } from "@debateai/ledger";
 import { StoryRepository } from "@debateai/story";
 import { postgresInvestigationCloseSources, trustWordsOf } from "../../apps/runner/src/investigation-close-sources.js";
@@ -85,6 +86,25 @@ async function point(runId: string, label: string, locator: string | null): Prom
     await writer.addStrangerRestatement({ nodeId: added, text: `${label} restated`, checkStatus: "PASS" });
     return added;
   });
+}
+
+/** A point's check, by an AI of `maker`; one of the writer's own company is written past the database's own guard, not what this file reads. */
+async function agreedBy(runId: string, nodeId: string, maker: string): Promise<void> {
+  const checker = randomUUID();
+  await new LedgerRepository(database.pool).appendRawArtifact({ artifactId: checker, attemptId: randomUUID(), runId, providerRef: `provider:${maker}`, provider: "test-layer",
+    model: `model:${maker}`, maker, modelVersion: `model:${maker}`, rawText: "{}", metadata: {}, parseStatus: "PARSED",
+    inputHash: "a".repeat(64), contractHash: "b".repeat(64), contentHash: "c".repeat(64) });
+  const author = (await database.pool.query<{ ref: string }>("SELECT provenance_ref::text AS ref FROM core.node WHERE node_id = $1", [nodeId])).rows[0]!.ref;
+  const prepared = await withRunContentLease(database.pool, [runId], () => new JudgementRepository(database.pool).prepareNodeReview({ runId, nodeId,
+    authorRawArtifactRef: author, reviewRawArtifactRef: checker, outcome: "agree", reasons: ["It holds."] }));
+  const client = await database.pool.connect();
+  try {
+    await client.query("SET session_replication_role = replica");
+    await insertPreparedNodeReview(client, prepared);
+  } finally {
+    await client.query("SET session_replication_role = origin");
+    client.release();
+  }
 }
 
 /** The web step as it stores it: a page, reader 1's note, one extract with its whole passage, and its shown quote beside it. */
@@ -257,6 +277,26 @@ describe("R22 decisions 2 and 5: what else the report reads", () => {
     // Every reviewed point has its word, and only those.
     expect([...before.keys()].sort()).toEqual([...new Set(reviewed.map((row) => row.node_id.toLowerCase()))].sort());
     for (const row of reviewed.filter((entry) => entry.outcome === "dispute")) expect(before.get(row.node_id.toLowerCase())).toBe("STILL_ARGUED");
+  }, 120_000);
+
+  it("a point its writer's own company agreed with is stored with the grey mark and no word, on the first debate's paths and a dig's", async () => {
+    const tree = await debateWithDig();
+    const plain = await dossierOf(tree);
+    expect(JSON.stringify(plain)).not.toContain("SAME_COMPANY_AGREED");
+    const queues = (await postgresInvestigationCloseSources(runner).inputOf(closingOf(tree), null))!.input.first.paths[0]!.points[0]!.id;
+    const [looked, reasoned] = tree.digPoints as [string, string];
+    await agreedBy(tree.root, queues, "house-a");
+    await agreedBy(tree.dig, looked, "house-a");
+    await agreedBy(tree.dig, reasoned, "house-b");
+    const input = (await postgresInvestigationCloseSources(runner).inputOf(closingOf(tree), null))!.input;
+    expect([...input.sameCompanyAgreed ?? []].sort()).toEqual([queues, looked].map((id) => id.toLowerCase()).sort());
+    expect([...input.trustWords ?? []]).toEqual([[reasoned.toLowerCase(), "SURE_FOR_CASE"]]);
+    const marked = await dossierOf(tree);
+    // The dig's stored input had called its first point "Sure": the check by the same company says otherwise.
+    expect(marked.paths.flatMap((path) => path.points ?? []).map((each) => [each.text.slice(0, 12), each.trust, each.mark ?? null])).toEqual([
+      ["Queues run l", null, "SAME_COMPANY_AGREED"], ["Winter boats", null, "SAME_COMPANY_AGREED"], ["A pier stand", "SURE_FOR_CASE", null]]);
+    // No word of it in any call: the material is the same, byte for byte.
+    expect(JSON.stringify(marked.material.answerWriter)).toBe(JSON.stringify(plain.material.answerWriter));
   }, 120_000);
 
   it("a path's newest text when a climb wrote it", async () => {
