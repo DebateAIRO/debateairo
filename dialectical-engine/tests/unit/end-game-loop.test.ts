@@ -5,7 +5,7 @@
 // instructions are stand-ins (the real ones are Task 8's) and so are the AIs. Data made up.
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { END_GAME_LIMITS } from "@debateai/contract";
+import { END_GAME_LIMITS, endGamePlainFits } from "@debateai/contract";
 import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
 import {
   CONTENT_FOLLOW_UP_SENTENCES, ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type PromptContract, type PromptPacket,
@@ -160,12 +160,21 @@ const reasonAt = (key: string): string | undefined => {
   const again = callAt(key).packets[1];
   return again === undefined ? undefined : framesOf(again).fields.find((entry) => entry.name === "machine_rejection_reason")?.content;
 };
+/** What the call's own reader says is wrong with a reply. */
+const refusal = (request: ProviderCallRequest, reply: unknown): string => {
+  const read = request.classifyContent!(JSON.stringify(reply), { finishReason: "stop" });
+  if (read.parseStatus === "PARSED") throw new Error("not refused");
+  return read.parseError;
+};
 /** The sentence the writer is asked again with after `firstReply`; its second reply is a good one. */
 async function followUpAfter(input: Readonly<{ firstReply: unknown }>, options: Options = {}): Promise<string | undefined> {
   const good = options.afterDig === true ? { ...ANSWER, ...DIG_PARTS } : ANSWER;
   expect(await run({ ...options, replies: { WRITE: [input.firstReply, good] } })).toMatchObject({ outcome: "WRITTEN" });
   return reasonAt("WRITE");
 }
+/** Where the follow-up at `key` says the reply is wrong, and the limit it states there. */
+const placeAt = (key: string): readonly (string | undefined)[] => ["machine_rejection_path", "machine_rejection_limit"]
+  .map((name) => framesOf(callAt(key).packets[1]!).fields.find((entry) => entry.name === name)?.content);
 const written = (result: EndGameWritten) => {
   if (result.outcome !== "WRITTEN") throw new Error(`not written: ${result.failureCode} ${result.cause}`);
   return result;
@@ -267,6 +276,46 @@ describe("who attacks", () => {
     expect(logged.find(({ event }) => event === "END_GAME_FOUND")?.detail).toMatchObject({ attackers: 0, attacked: 1 });
     expect(await run({ attackers: 3, attack: "finds", secondReading: true })).toMatchObject({ attacked: 3, repaired: true });
     expect(await run({ attackers: 2, attack: "fails" })).toMatchObject({ attacked: 0 });
+  });
+});
+
+describe("a mark the writer copied from its own answer", () => {
+  const counts = () => { const { marks_removed, marks_inside } = logged.find(({ event }) => event === "END_GAME_WRITTEN")!.detail; return [marks_removed, marks_inside]; };
+  const repairedWith = (text: string, over: Record<string, unknown> = {}) => ({ ...REPAIRED, parts: [{ heading: "Dough", lines: [line(text, over)] }] });
+
+  it.each([
+    ["not argued in this debate", { state: "not_argued", rests_on: [] }],
+    ["still open: The paths differ.", { state: "still_open", why: "The paths differ." }],
+    ["still open: The paths differ; the other option: 150 g", { state: "still_open", why: "The paths differ", other: "150 g" }]
+  ])("[%s] at the end of a line is removed, in a first writing and in a repair", async (mark, over) => {
+    const text = `Butter: 180 g [${mark}]`;
+    expect(written(await run({ replies: { WRITE: withLine({ ...over, text }) } })).draft.parts[0]!.lines[0]!.text).toBe("Butter: 180 g");
+    expect(counts()).toEqual([1, 0]);
+    const kept = written(await run({ check: "gap", replies: { REPAIR: repairedWith(text, over) } }));
+    expect(kept.draft.parts[0]!.lines[0]).toMatchObject({ text: "Butter: 180 g", state: String(over.state).toUpperCase() });
+    expect(counts()).toEqual([1, 0]);
+  });
+
+  it("a real ending in brackets stays; a mark inside a text, or in a title or a heading, stays and is counted, and no text is logged", async () => {
+    expect(written(await run({ replies: { WRITE: withLine({ text: "Butter: 180 g [cold]" }) } })).draft.parts[0]!.lines[0]!.text).toBe("Butter: 180 g [cold]");
+    expect(counts()).toEqual([0, 0]);
+    const mark = "[not argued in this debate]";
+    const marked = { ...ANSWER, title: `One large panettone ${mark}`, parts: [{ heading: `Dough ${mark}`, lines: [line(`Butter ${mark}: 180 g`), line(`Eggs: 3 ${mark}`)] }] };
+    const { draft } = written(await run({ replies: { WRITE: marked } }));
+    expect([draft.title, draft.parts[0]!.heading, ...draft.parts[0]!.lines.map((one) => one.text)])
+      .toEqual([marked.title, `Dough ${mark}`, `Butter ${mark}: 180 g`, "Eggs: 3"]);
+    expect(counts()).toEqual([1, 3]);
+    expect(JSON.stringify(logged)).not.toMatch(/Butter|Dough|argued/u);
+  });
+
+  it("the limits see the text without it; a line that is nothing but a mark is refused at its place", async () => {
+    const long = `${"x".repeat(END_GAME_LIMITS.lineMaxChars)} [not argued in this debate]`;
+    const read: string[] = [];
+    const fits = (draft: EndGameDraft) => { read.push(draft.parts[0]!.lines[0]!.text); return true; };
+    expect(written(await run({ replies: { WRITE: withLine({ text: long }) }, over: { fits } })).draft.parts[0]!.lines[0]!.text).toHaveLength(END_GAME_LIMITS.lineMaxChars);
+    expect(read.every((text) => text === "x".repeat(END_GAME_LIMITS.lineMaxChars))).toBe(true);
+    expect(await followUpAfter({ firstReply: withLine({ text: "[not argued in this debate]" }) })).toBe(CONTENT_FOLLOW_UP_SENTENCES.SCHEMA_FAILED);
+    expect(placeAt("WRITE")).toEqual(["parts.0.lines.0.text", "parts.0.lines.0.text: at least 1 character"]);
   });
 });
 
@@ -441,7 +490,7 @@ describe("when an AI cannot be had", () => {
 
 describe("what a reply is refused for: always one of the sentences there are", () => {
   const { SCHEMA_FAILED, INVESTIGATION_REPORT_REF_NOT_IN_THE_MATERIAL: UNKNOWN_REF, INVESTIGATION_REPORT_REF_IN_PROSE: REF_IN_PROSE,
-    TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE: PROCESS_TALK, TEXT_NOT_IN_QUESTION_LANGUAGE: OTHER_LANGUAGE } = CONTENT_FOLLOW_UP_SENTENCES;
+    WEB_REPLY_UNKNOWN_ID: UNKNOWN_ID, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE: PROCESS_TALK, TEXT_NOT_IN_QUESTION_LANGUAGE: OTHER_LANGUAGE } = CONTENT_FOLLOW_UP_SENTENCES;
   const ROMANIAN = "Aluatul trebuie lăsat la rece peste noapte, pentru că altfel miezul se usucă foarte repede și nu mai este bun după două zile.";
 
   it("an answer longer than the plain text may be", async () => {
@@ -452,6 +501,65 @@ describe("what a reply is refused for: always one of the sentences there are", (
     expect(await run({ check: "gap", replies: { REPAIR: [tooLong, REPAIRED] } })).toMatchObject({ repaired: true, draft: { title: REPAIRED.title } });
     expect(reasonAt("REPAIR")).toBe(SCHEMA_FAILED);
     expect(await run({ check: "gap", replies: { REPAIR: tooLong } })).toMatchObject({ outcome: "WRITTEN", repaired: false, draft: firstDraft });
+  });
+
+  describe("the two totals, each at the member that is too long, with the most it may have for the total to fit", () => {
+    /** The previous release's own limit, as the caller checks it. */
+    const fits = (draft: EndGameDraft) => endGamePlainFits({ asked_for: "A recipe.", title: draft.title, choices: draft.choices.map(({ choice, why }) => ({ choice, why })),
+      parts: draft.parts.map((part) => ({ heading: part.heading, lines: part.lines.map(({ rests_on: _refs, ...one }) => ({ ...one, unargued_amount: false })) })),
+      reasons: { why_this_version: draft.why_this_version, stands_against: draft.stands_against, what_next: draft.what_next }, open: [], set_aside: [],
+      checking_changed: draft.checking_changed, builds_on: null, harm: false });
+    const refused = async (over: Record<string, unknown>) => {
+      expect(await followUpAfter({ firstReply: { ...ANSWER, ...over } }, { over: { fits } })).toBe(SCHEMA_FAILED);
+      return placeAt("WRITE");
+    };
+    const long = (size: number) => "word ".repeat(size / 5).trim();
+    const limitOf = (stated: string | undefined) => Number(/at most (\d+) characters$/u.exec(stated ?? "")![1]);
+    const choices = (count: number) => Array.from({ length: count }, () => ({ choice: long(500), why: long(500), rests_on: [] }));
+
+    it("the title and the parts: the parts", async () => {
+      const [path, limit] = await refused({ parts: [{ heading: null, lines: Array.from({ length: 50 }, () => line(long(300))) }] });
+      expect(path).toBe("parts");
+      expect(limitOf(limit)).toBeGreaterThan(11_900);
+      expect(limitOf(limit)).toBeLessThan(12_000);
+    });
+
+    it("the reasons and the choices: the choices, when only they are long", async () => {
+      const [path, limit] = await refused({ choices: choices(14) });
+      expect(path).toBe("choices");
+      expect(limitOf(limit)).toBeGreaterThan(11_800);
+      expect(limitOf(limit)).toBeLessThan(12_000);
+    });
+
+    it("several long ones: every one of them is named, the longest first, and a reply within the stated limits is taken", async () => {
+      const over = { why_this_version: long(4_000), stands_against: long(3_900), what_next: long(4_000), choices: choices(6) };
+      const [path, limit] = await refused(over);
+      expect(path).toBe("choices");
+      const parsed = JSON.parse(refusal(callAt("WRITE").request, { ...ANSWER, ...over })) as { path: string[]; maximum: number }[];
+      expect(parsed.map((issue) => issue.path)).toEqual([["choices"], ["why_this_version"], ["what_next"], ["stands_against"]]);
+      const max = limitOf(limit);
+      expect(parsed.map((issue) => issue.maximum)).toEqual([max, max, max, max]);
+      expect(max).toBeGreaterThan(2_900);
+      const cut = { why_this_version: "y".repeat(max), stands_against: "y".repeat(max), what_next: "y".repeat(max), choices: choices(Math.floor(max / 1_000)) };
+      expect(await followUpAfter({ firstReply: { ...ANSWER, ...cut } }, { over: { fits } })).toBeUndefined();
+      // A short one beside them is never named.
+      const short = JSON.parse(refusal(callAt("WRITE").request, { ...ANSWER, ...over, choices: choices(10), what_next: "Buy strong flour first." })) as { path: string[] }[];
+      expect(short.map((issue) => issue.path)).toEqual([["choices"]]);
+    });
+  });
+
+  it("each is told at the member it is in, a line break and a wrong ref too", async () => {
+    const place = async (firstReply: unknown) => { await followUpAfter({ firstReply }); return placeAt("WRITE")[0]; };
+    expect(await place({ ...ANSWER, title: "One\ntwo" })).toBe("title");
+    expect(await place({ ...ANSWER, parts: [{ heading: "One\ntwo", lines: ANSWER.parts[0]!.lines }] })).toBe("parts.0.heading");
+    expect(await place(withLine({ text: "One\ntwo" }))).toBe("parts.0.lines.0.text");
+    expect(await place(withLine({ state: "still_open", why: "They differ.", other: "One\ntwo" }))).toBe("parts.0.lines.0.other");
+    expect(await place(withLine({ rests_on: ["N9"] }))).toBe("parts.0.lines.0.rests_on");
+    expect(await place({ ...ANSWER, entries: [{ entry: "N9", used: true, why: null }] })).toBe("entries.0.entry");
+    await run({ replies: { CHECK: [{ gaps: [GAP, { ...GAP, line: "L4" }] }, NO_GAPS] } });
+    expect(placeAt("CHECK")[0]).toBe("gaps.1.line");
+    await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, line: "L4" }, NOTHING] } });
+    expect(placeAt("ATTACK 1")[0]).toBe("line");
   });
 
   it("more gaps than an answer may have lines", async () => {
@@ -491,13 +599,13 @@ describe("what a reply is refused for: always one of the sentences there are", (
   it("a ref the material does not give, wherever a reply names one", async () => {
     expect(await followUpAfter({ firstReply: withLine({ rests_on: ["N9"] }) })).toBe(UNKNOWN_REF);
     expect(await followUpAfter({ firstReply: { ...ANSWER, choices: [{ ...ANSWER.choices[0]!, rests_on: ["A7"] }] } })).toBe(UNKNOWN_REF);
-    expect(await followUpAfter({ firstReply: { ...ANSWER, entries: [{ entry: "N9", used: true, why: null }] } })).toBe(UNKNOWN_REF);
+    expect(await followUpAfter({ firstReply: { ...ANSWER, entries: [{ entry: "N9", used: true, why: null }] } })).toBe(UNKNOWN_ID);
     for (const wrong of [{ entry: "N9" }, { line: "L4" }, { line: "N2" }]) {
       await run({ replies: { CHECK: [{ gaps: [{ ...GAP, ...wrong }] }, NO_GAPS] } });
-      expect(reasonAt("CHECK"), JSON.stringify(wrong)).toBe(UNKNOWN_REF);
+      expect(reasonAt("CHECK"), JSON.stringify(wrong)).toBe(UNKNOWN_ID);
     }
     await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, line: "L4" }, NOTHING] } });
-    expect(reasonAt("ATTACK 1")).toBe(UNKNOWN_REF);
+    expect(reasonAt("ATTACK 1")).toBe(UNKNOWN_ID);
   });
 
   it("a ref in a text a person may read, the checker's and the attackers' included", async () => {

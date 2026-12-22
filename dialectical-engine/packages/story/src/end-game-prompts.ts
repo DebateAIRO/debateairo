@@ -4,7 +4,7 @@ import type { PromptContract } from "@debateai/providers";
 import type { EndGameContracts, EndGameDraft, EndGameGapKind } from "./end-game.js";
 import {
   ANSWER_UPDATE_FORM, ANSWER_UPDATE_MOVED_LINES, REPORT_ANSWER_CHECK_FORM, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_ANSWER_V3_FORM,
-  REPORT_WRITER_LATER_VERSION_V2_LINE, REPORT_WRITER_OWN_VIEW_LINE, reportAnswerV6Contract
+  REPORT_WRITER_LATER_VERSION_V2_LINE, REPORT_WRITER_OWN_VIEW_LINE, STRICT_FORM_LINE, reportAnswerV6Contract
 } from "./investigation-report.js";
 import { STORY_PATHS_V5_ANSWER_FORM, STORY_PATHS_V7_INSTRUCTION } from "./path-final.js";
 import { WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE } from "./plain-words.js";
@@ -62,8 +62,6 @@ export const REPORT_ANSWER_CHECK_END_GAME_PARAGRAPH = "The report opens with the
 
 /* ----------------------------------------------------------------- the forms (L1 to L5) */
 
-/** The line every form of the project opens with. */
-const STRICT = "Return only one JSON object with exactly this schema and no additional keys:";
 // L1 to L5, OWNER WORDING — APPROVED 22 Dec 2026; sealed. `*_MEMBERS`: the reply's members; `*_LINES`: the sentences after them.
 const WRITE_MEMBERS = "\"title\", \"parts\": [{ \"heading\": string | null, \"lines\": [{ \"text\", \"state\": \"settled\" | \"still_open\" | "
   + "\"not_argued\", \"other\": string | null, \"why\": string | null, \"rests_on\": [refs] }] }], \"choices\": [{ \"choice\", \"why\", "
@@ -96,7 +94,7 @@ function afterDigLinesOf(form: string): string {
 }
 const AFTER_DIG_LINES = afterDigLinesOf(ANSWER_UPDATE_FORM);
 
-const formOf = (members: readonly string[], lines: readonly string[]): string => [STRICT, `{ ${members.join(", ")} }`, ...lines].join("\n");
+const formOf = (members: readonly string[], lines: readonly string[]): string => [STRICT_FORM_LINE, `{ ${members.join(", ")} }`, ...lines].join("\n");
 
 /* ----------------------------------------------------------------- the contracts */
 
@@ -188,30 +186,86 @@ export function gapSentenceOf(kind: EndGameGapKind, text: string): string {
 
 type MarkedLine = Readonly<{ text: string; state: EndGameLineState; other: string | null; why: string | null }>;
 
-/** A line's mark. L7 and L15, OWNER WORDING — APPROVED 22 Dec 2026; a settled line has none. */
+// L7 and L15, OWNER WORDING — APPROVED 22 Dec 2026. The one place the marks stand: `markOf` writes them, `marksOf` finds them again.
+const NOT_ARGUED_MARK = "[not argued in this debate]";
+const OPEN_MARK = Object.freeze({ start: "[still open: ", other: "; the other option: ", end: "]" });
+
+/** A line's mark; a settled line has none. */
 function markOf(line: MarkedLine): string {
   if (line.state === "SETTLED") return "";
-  if (line.state === "NOT_ARGUED") return " [not argued in this debate]";
+  if (line.state === "NOT_ARGUED") return ` ${NOT_ARGUED_MARK}`;
   // No approved mark says "still open" without a reason, and none is ever without one: the reply's schema asks for it, and a finding that
   // opens a line is its reason.
   if (line.why === null) throw new TypedDomainError("END_GAME_OPEN_LINE_WITHOUT_REASON", "a line still open has no reason to show");
-  return line.other === null ? ` [still open: ${line.why}]` : ` [still open: ${line.why}; the other option: ${line.other}]`;
+  return ` ${OPEN_MARK.start}${line.why}${line.other === null ? "" : `${OPEN_MARK.other}${line.other}`}${OPEN_MARK.end}`;
 }
+
+/** Where the mark that starts at `from` ends, or null when none starts there. A reason may hold brackets of its own, closed or not. */
+function markEnd(text: string, from: number): number | null {
+  if (text.startsWith(NOT_ARGUED_MARK, from)) return from + NOT_ARGUED_MARK.length;
+  if (!text.startsWith(OPEN_MARK.start, from)) return null;
+  let depth = 0;
+  for (let at = from; at < text.length; at += 1) {
+    if (text[at] === "[") depth += 1;
+    else if (text[at] === "]") {
+      depth -= 1;
+      if (depth === 0) return at + 1;
+    }
+  }
+  return text.endsWith(OPEN_MARK.end) ? text.length : null;
+}
+
+function marksOf(text: string): readonly Readonly<{ from: number; end: number }>[] {
+  const marks: { from: number; end: number }[] = [];
+  for (let from = text.indexOf("["); from >= 0;) {
+    const end = markEnd(text, from);
+    if (end !== null) marks.push({ from, end });
+    from = text.indexOf("[", end ?? from + 1);
+  }
+  return marks;
+}
+
+/** How many marks a text holds, wherever they stand. */
+export function marksIn(text: string): number {
+  return marksOf(text).length;
+}
+
+/**
+ * A line's text without the marks at its end, each with the space before it. The repairing writer reads its own answer with the marks in it
+ * and may copy one; the line's state says the same already. A mark inside a text stays: taking it out could break the sentence.
+ */
+export function withoutEndMarks(text: string): Readonly<{ text: string; removed: number }> {
+  let kept = text;
+  let removed = 0;
+  for (;;) {
+    const last = marksOf(kept).at(-1);
+    if (last === undefined || kept.slice(last.end).trim() !== "") return { text: kept, removed };
+    kept = kept.slice(0, last.from).trimEnd();
+    removed += 1;
+  }
+}
+
+/** Every break `oneLineText` (packages/contract) refuses. */
+const LINE_BREAK = /[\n\r\u000B\u000C\u0085\u2028\u2029]/u;
+/** A text on one line: a run of white space that holds a line break is one space. */
+const onOneLine = (text: string): string => text.replace(/[\s\u0085]+/gu, (run) => (LINE_BREAK.test(run) ? " " : run));
 
 /**
  * The answer as other AIs read it: its title; each part's heading and its lines, numbered L1, L2, … over all parts, each with its mark; then
  * the reasons and the choices, in the order of the plain text (packages/contract endGamePlainTexts), and what checking changed. The lists of
  * what is open and what was set aside are not in it: only the stored answer has them, and no approved words tell an AI which list is which.
+ * Each text is put on one line here (the answer keeps its own breaks), so none can look like a line with a number.
  */
 export function endGameText(answer: EndGame | EndGameDraft): string {
   const { why_this_version, stands_against, what_next } = "reasons" in answer ? answer.reasons : answer;
   let count = 0;
-  const parts = answer.parts.map((part) => [...(part.heading === null ? [] : [part.heading]), ...part.lines.map((line) => {
+  const parts = answer.parts.map((part) => [...(part.heading === null ? [] : [onOneLine(part.heading)]), ...part.lines.map((line) => {
     count += 1;
-    return `L${String(count)} ${line.text}${markOf(line)}`;
+    return `L${String(count)} ${onOneLine(`${line.text}${markOf(line)}`)}`;
   })].join("\n"));
-  return [answer.title, ...parts, why_this_version, ...(stands_against === "" ? [] : [stands_against]), what_next,
-    ...answer.choices.map((item) => `${item.choice} — ${item.why}`), ...(answer.checking_changed === null ? [] : [answer.checking_changed])].join("\n\n");
+  return [onOneLine(answer.title), ...parts, ...[why_this_version, ...(stands_against === "" ? [] : [stands_against]), what_next,
+    ...answer.choices.map((item) => `${item.choice} — ${item.why}`),
+    ...(answer.checking_changed === null ? [] : [answer.checking_changed])].map(onOneLine)].join("\n\n");
 }
 
 // L9 and L10, OWNER WORDING — APPROVED 22 Dec 2026.

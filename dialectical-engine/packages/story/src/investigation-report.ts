@@ -168,6 +168,8 @@ export const REPORT_STORY_CONTRACT_ID = "report.story.v1" as const;
 export const REPORT_STORY_CHECK_CONTRACT_ID = "report.story-check.v1" as const;
 
 const STRICT = "Return only one JSON object with exactly this schema and no additional keys:";
+/** The line the forms open with, for a file that writes a form of its own. */
+export { STRICT as STRICT_FORM_LINE };
 
 /** The answer's form (code's): one or two segments, each with the refs it rests on. */
 export const REPORT_ANSWER_FORM = [

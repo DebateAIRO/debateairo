@@ -7,7 +7,7 @@ import {
   ANSWER_UPDATE_LATER_FOLLOW_UPS_V1_PROMPT_CONTRACT, ANSWER_UPDATE_LATER_V1_PROMPT_CONTRACT, ANSWER_UPDATE_V1_PROMPT_CONTRACT,
   REPORT_ANSWER_CHECK_FORM, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_ANSWER_FOLLOW_UPS_V6_PROMPT_CONTRACT,
   REPORT_ANSWER_LATER_FOLLOW_UPS_V6_PROMPT_CONTRACT, REPORT_ANSWER_LATER_V6_PROMPT_CONTRACT, REPORT_ANSWER_V3_FORM, REPORT_ANSWER_V6_PROMPT_CONTRACT,
-  REPORT_REPLY_ISSUES, RESULT_BUILD_FORM, RESULT_PROSE, RESULT_REPAIR_FORM, RESULT_SEALED_CONTRACTS, RESULT_TEST_FORM, ResultBuildReplySchema,
+  END_GAME_SEALED_CONTRACTS, REPORT_REPLY_ISSUES, RESULT_BUILD_FORM, RESULT_PROSE, RESULT_REPAIR_FORM, RESULT_SEALED_CONTRACTS, RESULT_TEST_FORM, ResultBuildReplySchema,
   ResultRepairReplySchema, ResultTestReplySchema, STORY_PATHS_V5_ANSWER_FORM, STORY_PATHS_V7_INSTRUCTION, answerUpdateResultContract,
   reportAnswerResultContract, resultReplyIssues, type ReportIndex
 } from "@debateai/story";
@@ -150,7 +150,8 @@ describe("the result's sealed block", () => {
     expect(RESULT_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(IDS);
     expect(Object.isFrozen(RESULT_SEALED_CONTRACTS)).toBe(true);
     for (const contract of RESULT_SEALED_CONTRACTS) expect(Object.isFrozen(contract), contract.contractId).toBe(true);
-    expect(engineSealedContracts().slice(-IDS.length - 12, -12)).toEqual(RESULT_SEALED_CONTRACTS);
+    const after = END_GAME_SEALED_CONTRACTS.length;
+    expect(engineSealedContracts().slice(-IDS.length - after, -after)).toEqual(RESULT_SEALED_CONTRACTS);
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
     for (const id of IDS) expect(sealed.filter((one) => one === id), id).toHaveLength(1);
   });

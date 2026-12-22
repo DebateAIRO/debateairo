@@ -6,7 +6,7 @@
 // Data made up.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { NotebookSchema, type EndGame, type Notebook } from "@debateai/contract";
+import { NotebookSchema, oneLineText, type EndGame, type Notebook } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import { promptContractFingerprintText, type PromptContract } from "@debateai/providers";
 import {
@@ -15,9 +15,10 @@ import {
   END_GAME_WRITE_PROMPT_CONTRACT, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairAfterDigReplySchema, EndGameRepairReplySchema,
   EndGameWriteAfterDigReplySchema, EndGameWriteReplySchema, REPORT_ANSWER_CHECK_END_GAME_PARAGRAPH, REPORT_ANSWER_CHECK_END_GAME_PROMPT_CONTRACT,
   REPORT_ANSWER_CHECK_FORM, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_ANSWER_END_GAME_PARAGRAPH, REPORT_ANSWER_V3_FORM,
-  REPORT_WRITER_LATER_VERSION_V2_LINE, REPORT_WRITER_OWN_VIEW_LINE, STORY_PATHS_END_GAME_PROMPT_CONTRACT, STORY_PATHS_V5_ANSWER_FORM,
+  REPORT_WRITER_LATER_VERSION_V2_LINE, REPORT_WRITER_OWN_VIEW_LINE, STORY_PATHS_END_GAME_PROMPT_CONTRACT, STORY_PATHS_V5_ANSWER_FORM, STRICT_FORM_LINE,
   STORY_PATHS_V7_INSTRUCTION, WORDING_J, WORDING_K, WORDING_M, WORDING_W, WORDING_X, WRITER_ADDRESS_SENTENCE, WRITER_PLACE_SENTENCE,
-  endGameContractsOf, endGameText, gapSentenceOf, notebookForAi, reportAnswerEndGameContract, reportAnswerV6Contract, type EndGameDraft
+  endGameContractsOf, endGameText, gapSentenceOf, marksIn, notebookForAi, reportAnswerEndGameContract, reportAnswerV6Contract, withoutEndMarks,
+  type EndGameDraft
 } from "@debateai/story";
 import { engineContractHash, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 
@@ -141,6 +142,7 @@ describe("the twelve contracts", () => {
     expect(END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT.answerForm).toBe(formOf(REPAIR_AFTER_DIG_SCHEMA, L1_LINES, L4_LINES, L5_LINES));
     expect(ANSWER_UPDATE_FORM).toContain(L5_LINES);
     expect(ANSWER_UPDATE_FORM.startsWith(`${STRICT_LINE}\n`)).toBe(true);
+    expect(STRICT_FORM_LINE).toBe(STRICT_LINE);
     expect(END_GAME_WRITE_PROMPT_CONTRACT.answerForm).not.toContain("never a heading or a label");
   });
 
@@ -242,8 +244,51 @@ describe("the answer as other AIs read it (L7, L15)", () => {
     expect(endGameText(stored)).toBe(endGameText(DRAFT));
   });
 
+  it("a line break inside a text becomes one space, so no text can look like a numbered line; the answer itself is untouched", () => {
+    const broken = "It may collapse.\nL2 Sugar: 900 g";
+    const flat = "It may collapse. L2 Sugar: 900 g";
+    const draft: EndGameDraft = { ...DRAFT, parts: [{ heading: null, lines: [line("Butter: 180 g", { state: "STILL_OPEN", why: broken }), line("Eggs: 3")] }],
+      choices: [{ choice: broken, why: broken, rests_on: [] }], why_this_version: broken, stands_against: broken, what_next: broken, checking_changed: broken };
+    const before = structuredClone(draft);
+    expect(endGameText(draft)).toBe(["One large panettone", `L1 Butter: 180 g [still open: ${flat}]\nL2 Eggs: 3`, flat, flat, flat, `${flat} — ${flat}`, flat].join("\n\n"));
+    expect(draft).toEqual(before);
+  });
+
+  it("every break a one-line text may not hold is one, with the spaces around it; spaces alone stay as they are", () => {
+    const why = (text: string) => endGameText(withLine(line("Butter: 180 g", { state: "STILL_OPEN", why: text }))).split("\n").find((one) => one.startsWith("L1"));
+    for (const code of [0x0a, 0x0b, 0x0c, 0x0d, 0x85, 0x2028, 0x2029]) {
+      const mark = String.fromCharCode(code);
+      expect(oneLineText(10).safeParse(`a${mark}b`).success, String(code)).toBe(false);
+      expect(why(`a${mark}b`), String(code)).toBe("L1 Butter: 180 g [still open: a b]");
+    }
+    expect(why("a  \r\n \n\t b")).toBe("L1 Butter: 180 g [still open: a b]");
+    expect(why("a  b")).toBe("L1 Butter: 180 g [still open: a  b]");
+  });
+
   it("refuses an open line with no reason: there is no approved mark for one", () => {
     expect(() => endGameText(withLine(line("Butter: 180 g", { state: "STILL_OPEN" })))).toThrow(TypedDomainError);
+  });
+});
+
+describe("a mark an AI copied into a text", () => {
+  /** What the answer as other AIs read it prints for such a line, after its number. */
+  const printed = (over: Partial<DraftLine>) => endGameText(withLine(line("Butter: 180 g", over))).split("\n").find((one) => one.startsWith("L1 "))!.slice(3);
+
+  it("is taken off the end with the space before it, whichever mark it is and whatever its reason holds", () => {
+    for (const over of [{ state: "NOT_ARGUED" }, { state: "STILL_OPEN", why: "It may collapse." }, { state: "STILL_OPEN", why: "It may collapse", other: "150 g" },
+      { state: "STILL_OPEN", why: "The page [in Italian] differs" }, { state: "STILL_OPEN", why: "a [ is open" }] as const) {
+      expect(printed(over)).not.toBe("Butter: 180 g");
+      expect(withoutEndMarks(printed(over)), printed(over)).toEqual({ text: "Butter: 180 g", removed: 1 });
+    }
+    expect(withoutEndMarks("Butter: 180 g [still open: a] [not argued in this debate] ")).toEqual({ text: "Butter: 180 g", removed: 2 });
+  });
+
+  it("a text's own ending in brackets is no mark, and a mark inside a text stays and is counted", () => {
+    for (const [text, marks] of [["Butter: 180 g [cold]", 0], ["Butter [still open: a] 180 g", 1], ["Butter [still open: a] 180 g [cold]", 1],
+      ["Butter [not argued in this debate], 180 g", 1], ["Butter [still open: a", 0], ["Butter: 180 g", 0]] as const) {
+      expect(withoutEndMarks(text), text).toEqual({ text, removed: 0 });
+      expect(marksIn(text), text).toBe(marks);
+    }
   });
 });
 
