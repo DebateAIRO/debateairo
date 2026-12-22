@@ -2663,11 +2663,11 @@ export const contractInventory = Object.freeze({
     "DELETE /v1/debates/{id}",
     "GET /v1/public/debates",
     "GET /v1/public/debates/{id}",
+    // Addition D24: the companies the declared provider targets reach, for the "AI providers" page.
+    "GET /v1/public/ai-providers",
     // The line an open page keeps (./live-line.ts): a public debate's, for a visitor, and an account's.
     "GET /v1/public/debates/{id}/live",
     "GET /v1/live",
-    // Addition D24: the companies the declared provider targets reach, for the "AI providers" page.
-    "GET /v1/public/ai-providers",
     // Decision 13: a report on a public debate.
     "POST /v1/public/debates/{id}/report",
     "POST /v1/public/debates/{id}/flag",

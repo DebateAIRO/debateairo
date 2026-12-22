@@ -1662,12 +1662,12 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "DELETE /v1/debates/{id}", auth: "user", resource: "run-owner", action: "erase-private" },
   { route: "GET /v1/public/debates", auth: "public", resource: "public-debate", action: "list" },
   { route: "GET /v1/public/debates/{id}", auth: "public", resource: "public-debate", action: "read" },
+  // Addition D24 (owner 2026-10-22): the companies the declared provider targets reach, for the "AI providers" page.
+  { route: "GET /v1/public/ai-providers", auth: "public", resource: "deployment", action: "read-ai-providers" },
   // The line an open page keeps, so that it learns at once that what it shows has changed: a public debate's, for a visitor, and an
   // account's, with the one debate on screen.
   { route: "GET /v1/public/debates/{id}/live", auth: "public", resource: "public-debate", action: "watch" },
   { route: "GET /v1/live", auth: "user", session: "unextended", resource: "session-self", action: "watch" },
-  // Addition D24 (owner 2026-10-22): the companies the declared provider targets reach, for the "AI providers" page.
-  { route: "GET /v1/public/ai-providers", auth: "public", resource: "deployment", action: "read-ai-providers" },
   // Decision 13: a report on a public debate, by a signed-in person with credit.
   { route: "POST /v1/public/debates/{id}/report", auth: "user", resource: "public-debate", action: "write-report" },
   { route: "POST /v1/public/debates/{id}/flag", auth: "user", resource: "public-debate", action: "flag" },

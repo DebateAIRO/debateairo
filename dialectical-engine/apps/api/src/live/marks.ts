@@ -6,7 +6,7 @@ export type LiveDebateMark = Readonly<{ ownerRef: string; runId: string; publica
 export type LiveSession = Readonly<{ tokenHash: string; sessionId: string; userId: string; ownerRef: string; csrfTokenHash: string }>;
 
 /** A read that takes this long is given up: what waits on it asks again, and nothing is lost, because marks are compared and not counted. */
-export const LIVE_READ_LIMIT_MS = 10_000;
+const LIVE_READ_LIMIT_MS = 10_000;
 
 /** pg takes a limit for one statement; its types leave the member out. */
 const limited = (text: string, values: unknown[]): { text: string; values: unknown[] } =>
