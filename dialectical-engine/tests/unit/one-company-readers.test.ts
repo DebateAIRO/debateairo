@@ -162,7 +162,8 @@ describe("the source: every call of the trust rule passes the fact", () => {
     const runner = readFileSync(join(ROOT, "apps/runner/src/index.ts"), "utf8");
     expect(callsOf(runner, "verdictDerivationOfPaths")).toEqual(["verdictDerivationOfPaths(pathsMainTrust, oneCompany)"]);
     // The main word: withheld by the one-company rule, asked with whether its points were checked; every other debate's as before.
-    expect(runner).toContain("oneCompany ? oneCompanyMainTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId) ?? null),");
+    expect(runner).toContain("const oneCompanyChecked: ReadonlySet<string> | null = !oneCompany || pathOutcomes === null || pathsRunPaths === null ? null");
+    expect(runner).toContain("oneCompanyChecked !== null ? oneCompanyMainTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId) ?? null),");
     expect(runner).toContain(": mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null));");
     expect(runner).toContain("{ free: pathsFree, fell: false, oneCompany }");
   });

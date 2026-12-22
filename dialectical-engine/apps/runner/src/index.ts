@@ -228,6 +228,7 @@ import {
   runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
 import { trustRulePointOf } from "./trust-words.js";
+import { writerPointsOf, writerTrustOf } from "./writer-trust.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
@@ -12450,9 +12451,11 @@ export class WalkingSkeletonRunner {
     // words hold, in the person's path order (`mainAnswerTrustWordOf`); no judge and no ladder chose it. It rides the receipt below.
     // In a debate one company wrote, a path's word may be withheld, so it is asked whether its points were checked
     // (`oneCompanyMainTrustWordOf`), as the served answer asks (packages/serve branches.ts).
+    const oneCompanyChecked: ReadonlySet<string> | null = !oneCompany || pathOutcomes === null || pathsRunPaths === null ? null
+      : new Set((await this.#judgements.readReviewedNodeIds(run.runId)).map((nodeId) => nodeId.toLowerCase()));
     const pathsMainTrust = pathOutcomes === null || pathsRunPaths === null ? null
-      : oneCompany ? oneCompanyMainTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId) ?? null),
-        (await this.#judgements.readReviewedNodeIds(run.runId)).length > 0)
+      : oneCompanyChecked !== null ? oneCompanyMainTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId) ?? null),
+        oneCompanyChecked.size > 0)
         : mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null));
     // Engine 2 (spec 2026-10-15 §4.4; R2b): a path debate's label is its paths' (above); every other debate's is the comparing
     // judges', rung 5. One of the two is always here: a path debate's chains always end with their outcomes, and every other
@@ -13175,7 +13178,10 @@ export class WalkingSkeletonRunner {
         const paths: readonly PathsDossierPath[] = pathsRunPaths!.map((path) => {
           const jobPath = pathJobPaths.get(path.pathId);
           return Object.freeze({ pathId: path.pathId, rootNodeId: jobPath?.rootNodeId ?? null, title: path.title, question: path.question,
-            ownWords: path.ownWords, outcome: outcomes.get(path.pathId) ?? null, points: jobPath?.points ?? [], sources: jobPath?.sources ?? [] });
+            ownWords: path.ownWords, outcome: outcomes.get(path.pathId) ?? null,
+            // How sure the calls may sound: in a one-company debate never surer than "Still argued" on a checked point (writer-trust.ts).
+            points: oneCompanyChecked === null ? jobPath?.points ?? [] : writerPointsOf(jobPath?.points ?? [], oneCompanyChecked),
+            sources: jobPath?.sources ?? [] });
         });
         let main: Awaited<ReturnType<typeof runPathsMainAnswer>> | null = null;
         if (pathsFinalSeats !== null) {
@@ -14126,8 +14132,11 @@ export class WalkingSkeletonRunner {
       }
       if (pathOutcomes !== null && pathsSetStored !== null && storyWriter !== undefined && (answerCarriesLabel || floorRecorded)) {
         try {
-          const storyPaths = storyPathsInputOf({ set: pathsSetStored, outcomes: pathOutcomes, mainAnswer: finalSegments.map((segment) => segment.text),
-            mainTrust: pathsMainTrust, gap: pathsGapRound });
+          // How sure the story may sound: a one-company debate's withheld words are no missing limit here (writer-trust.ts).
+          const told = oneCompanyChecked === null ? { outcomes: pathOutcomes, mainTrust: pathsMainTrust }
+            : writerTrustOf({ outcomes: pathOutcomes, pointsOf: (pathId) => pathJobPaths.get(pathId)?.points, checked: oneCompanyChecked });
+          const storyPaths = storyPathsInputOf({ set: pathsSetStored, outcomes: told.outcomes, mainAnswer: finalSegments.map((segment) => segment.text),
+            mainTrust: told.mainTrust, gap: pathsGapRound });
           const disputed = new Set(await this.#judgements.readDisputedNodeIds(run.runId));
           const fitted = await fitStoryPathsToTokenLine({ ...storyPaths,
             // Task 54c (W1-5): the points the writer will send, each looked-up point with the extract it cites, so the extracts count in the fit.
