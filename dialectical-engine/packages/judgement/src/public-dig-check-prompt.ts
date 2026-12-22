@@ -145,7 +145,7 @@ export function jsonRepeatsAKey(json: string): boolean {
  * Whether a reply is this call's own: its `call` is exactly this call's one-time value and its text names no key twice. Text written
  * before the call existed cannot carry that value, so an answer copied out of a source or the person's words is never taken.
  */
-export function replyIsThisCalls(rawReply: string, reply: PublicDigCheckReply, packet: PromptPacket): boolean {
+export function replyIsThisCalls(rawReply: string, reply: Readonly<{ call: string }>, packet: PromptPacket): boolean {
   const expected = digCheckCallValue(packet);
   if (expected === null || reply.call !== expected) return false;
   let source = rawReply.trim();
@@ -392,8 +392,12 @@ const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f
  * may be (the check's proposal); absent: no bound beyond the page's (the person's own words).
  */
 export function replacementProblem(pointer: string, before: string, after: string, growth?: number): string | null {
+  return textReplacementProblem(digTextMaxChars(pointer), before, after, growth);
+}
+
+/** The same guards for a text that is no dig's: `max` is the longest text its place may hold (0: the place holds no text). */
+export function textReplacementProblem(max: number, before: string, after: string, growth?: number): string | null {
   const text = after.trim();
-  const max = digTextMaxChars(pointer);
   if (text.length === 0) return "EMPTY_TEXT";
   if (max === 0 || text.length > max) return "TOO_LONG";
   if (HIDDEN.test(after)) return "HIDDEN_CHARACTERS";
@@ -454,12 +458,14 @@ export function proposalOf(judged: DigPublicTexts, reply: PublicDigCheckReply, r
  */
 const LOOK_ALIKE: Readonly<Record<string, string>> = Object.freeze({ а: "a", в: "b", е: "e", ё: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y",
   х: "x", і: "i", ї: "i", ј: "j", ѕ: "s", ԁ: "d", ԛ: "q", ԝ: "w", α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x" });
+/** One lower-case letter, a Cyrillic or Greek one that looks Latin as its Latin twin. */
+export const foldLookAlike = (letter: string): string => LOOK_ALIKE[letter] ?? letter;
 /**
  * A text as compared with the texts a check already refused: Unicode's compatibility form, lower case, look-alike letters folded, no
  * punctuation and no marks, one space between words.
  */
 export const comparableText = (text: string): string => text.normalize("NFKC").toLocaleLowerCase("und").normalize("NFKD").replace(/\p{M}/gu, "")
-  .replace(/./gu, (letter) => LOOK_ALIKE[letter] ?? letter).replace(/[\p{P}\p{S}]/gu, " ").replace(/\s+/gu, " ").trim();
+  .replace(/./gu, foldLookAlike).replace(/[\p{P}\p{S}]/gu, " ").replace(/\s+/gu, " ").trim();
 
 /** Who changed a text of the version that goes public: the person who dug it, or the check's proposal they took as it was. */
 export type DigTextEdit = Readonly<{ pointer: string; by: "AUTHOR" | "CHECK" }>;
