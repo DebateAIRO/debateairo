@@ -731,15 +731,18 @@ describe("what a reading came to once its page had gone", () => {
 
   it("nothing is told of a question the check refused, one it could not check, or one whose lists were never asked", async () => {
     const refusal: QuestionCheckOutcome = { outcome: "REFUSE", kind: "made-up-subject", screen: "REFUSE", emergencyNumber: false };
-    for (const options of [{ outcome: () => refusal, plannerMs: 5_000 }, { outcome: () => ({ outcome: "CRISIS" as const }), plannerMs: 5_000 }, { plannerMs: 5_000 }]) {
-      const h = harness({ times: ORDER_TIMES, ...options });
+    for (const outcome of [refusal, { outcome: "CRISIS" }, { outcome: "UNAVAILABLE" }, { outcome: "PASS" }]) {
       const page = new AbortController();
+      // The page goes as soon as its reading has begun.
+      const h = harness({ times: ORDER_TIMES, plannerMs: 5_000, outcome: () => outcome as QuestionCheckOutcome,
+        report: (line) => { if (line.step === "STARTED") page.abort(); } });
       const reading = h.read(INPUT, page.signal);
-      page.abort();
       await vi.advanceTimersByTimeAsync(300_000);
       await reading.done;
+      expect(page.signal.aborted).toBe(true);
+      expect(h.count("START:angles")).toBe(1);
       expect(h.count("START:list:")).toBe(0);
-      expect(reading.left).toEqual([]);
+      expect(reading.left, outcome.outcome).toEqual([]);
     }
   });
 

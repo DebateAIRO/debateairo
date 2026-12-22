@@ -343,7 +343,7 @@ export function createStartStep(deps: Readonly<{
   /** The end of a reading nobody listens to any more: what it came to goes to its latest asker's `left`, once. */
   const tellLeft = (reading: Reading): void => {
     const left = reading.left;
-    if (left === null || reading.listeners.size > 0) return;
+    if (left === null) return;
     let checkRef: string | null = null;
     let noneReason: StartStepNoneReason | null = null;
     const lists: SignedStartList[] = [];

@@ -142,6 +142,37 @@ describe("a reload with a dig's box open", () => {
     expect(digTryOf(digBoxKey(runId, "path:n-smr"))!.id).not.toBe(first!.id);
   });
 
+  it("Start finds the brief out of date: the brief goes, the box's try and its other words stay, and only then is it written again", async () => {
+    await open();
+    await openBox();
+    const tried = digTryOf(digBoxKey(runId, "path:n-smr"));
+    harness.submit.mockImplementationOnce(async () => ({ kind: "REFUSED", message: "Not now.", startPathsStale: true }) as never);
+    await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await advance(DIG_UNDO_MS + 1_000);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toEqual(tried);
+    await reload();
+    if (box() === null) await openBox();
+    expect(asked()).toBe(2);
+    expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toEqual(tried);
+  });
+
+  it("an older entry of this tab still holds the box of a dig that has started since: it does not come back", async () => {
+    await open();
+    await openBox();
+    await advance(400);
+    const older = window.history.state as unknown;
+    await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await advance(DIG_UNDO_MS + 1_000);
+    await unmountMap();
+    window.history.replaceState(older, "");
+    await mountMap(PHONE, runId, null, "background", null, undefined, { reload: true });
+    await advance(400);
+    expect(box()).toBeNull();
+    expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toBeNull();
+    expect(entry()).not.toContain(HARNESS_BRIEF.goal_question);
+  });
+
   it("signed out: nothing of the box stays in the entry", async () => {
     await open();
     await openBox();
