@@ -49,6 +49,11 @@ const paths = [
   // arguments (part 3b's plan).
   ...["parts[].heading", "parts[].lines[]", "still_argued[]", "not_argued[]", "testing_changed", "unargued_amount_lines[]",
     "builds_on[].title", "builds_on[].site", "builds_on[].link"].flatMap(p => [`result.${p}`, `reports[].result.${p}`]).map(p => [p, "ARGUMENTS"]),
+  // The end game: the thing the person asked for, as the answer, on the page and on a report: every text of it, judged with the arguments.
+  ...["asked_for", "title", "parts[].heading", "parts[].lines[].text", "parts[].lines[].other", "parts[].lines[].why", "choices[].choice", "choices[].why",
+    "reasons.why_this_version", "reasons.stands_against", "reasons.what_next", "open[].text", "open[].would_change", "set_aside[].what", "set_aside[].why",
+    "checking_changed", "builds_on[].title", "builds_on[].site", "builds_on[].link"]
+    .flatMap(p => [`end_game.${p}`, `reports[].end_game.${p}`]).map(p => [p, "ARGUMENTS"]),
   ["answer.nodes[].review.reasons[]", "REVIEWS"],
   ...["headline", "summary", "confidence", "paths[].line", "change.text", "reviewer_note.text"]
     .map(p => [`story_short.${p}`, "STORY"]),
@@ -154,13 +159,15 @@ describe("R2", () => {
   // as a place is: 134 → 135, 56 → 57.
   // Intent first, part 3a: the result, on the page and on each report, adds 9 string leaves each, all judged with the arguments (part 3b
   // moved its six texts there from the summary), none excluded: 135 → 153, 77 → 95 checked paths.
-  it("covers the schema with 95 checked paths and 57 excluded strings", async () => {
+  // The end game, on the page and on each report, adds 19 string leaves each, all judged with the arguments, none excluded (a line's state,
+  // an open item's mark and a set-aside item's reason are fixed codes, not strings): 153 → 191, 95 → 133 checked paths.
+  it("covers the schema with 133 checked paths and 57 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
     // What a dig gave back added eleven: what moved, a contribution's three, what is open now (five, two of them places) and the cards
     // a dig took (two references).
-    expect(leaves).toHaveLength(153);
+    expect(leaves).toHaveLength(191);
     expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(57);
     expect(m.isExcludedTextPath("contributions[].dig_paths[].checked[].extract_id", "string")).toBe(true);
     for (const leaf of walk(PublicDebateSchema)) {
@@ -178,12 +185,15 @@ describe("R2", () => {
     // 77 paths before the result: 9 without an array, 34 with one array (2 members each), 23 with two nested arrays (4 members), 11 with three (8 members).
     // Task 55b added reports[].paths[].own.view.reason (two arrays) and reports[].paths[].own.own_words[] (three); a dig path's sources
     // added five with three (contributions[].dig_paths[].sources[]). The result (intent first, part 3a) added eighteen: one without an
-    // array, eight with one, eight with two and one with three (95 paths: 10, 42, 31 and 12).
-    expect(expected).toHaveLength(10 + 42 * 2 + 31 * 4 + 12 * 8);
+    // array, eight with one, eight with two and one with three (95 paths: 10, 42, 31 and 12). The end game
+    // added thirty-eight: six without an array, sixteen with one, thirteen with two and three with three (133 paths: 16, 58, 44 and 15).
+    expect(expected).toHaveLength(16 + 58 * 2 + 44 * 4 + 15 * 8);
     expect(leaves).toEqual(expected);
     const calls = m.packJudgeCalls(leaves);
-    // FIX-HS2-t: one part kind per call — five kinds, five calls, one field each.
-    expect(calls.map(c => c.fields.map(f => f.name))).toEqual([["question"], ["summary"], ["arguments"], ["reviews"], ["story"]]);
+    // FIX-HS2-t: one part kind per call, one field each. Five kinds, six calls: with the end game's markers the arguments pass the
+    // 12,000 code points one call may hold, so they fill two.
+    expect(leaves.filter(l => l.kind === "ARGUMENTS").map(l => l.text).join("\n\n").length).toBeGreaterThan(12_000);
+    expect(calls.map(c => c.fields.map(f => f.name))).toEqual([["question"], ["summary"], ["arguments"], ["arguments"], ["reviews"], ["story"]]);
     const text = JSON.stringify(calls);
     for (const { text: marker } of expected) expect(text).toContain(marker);
     expect(text).not.toContain("EXCLUDED-");
@@ -650,7 +660,8 @@ describe("check", () => {
     const input = snapshot(true);
     const checker = c.createPublicationContentCheck({ judge: () => judge, clock: () => now, deadlineMs: D, recorder: { async record() {} } });
     expect(await checker.check({ runId, snapshot: input })).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: kinds, ground: "TERMS", automated: true, visibility: "PRIVATE" } });
-    expect(judge.packets).toHaveLength(5);
+    // Five kinds, the arguments in two calls (as in "copies every marked leaf" above).
+    expect(judge.packets).toHaveLength(6);
     for (const packet of judge.packets) expect(() => assertFramedPrompt(packet)).not.toThrow();
     const serialized = JSON.stringify(judge.packets);
     // FIX-HS2-p1 ct-B2: the check itself is handed only the run id and the snapshot; the snapshot's own identifier

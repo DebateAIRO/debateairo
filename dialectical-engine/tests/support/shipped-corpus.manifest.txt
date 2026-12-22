@@ -490,6 +490,7 @@ apps/runner/src/main.ts
 apps/runner/src/map-stage.ts
 apps/runner/src/migrate-cli.ts
 apps/runner/src/month-pause.ts
+apps/runner/src/notebook.ts
 apps/runner/src/ordered-recorder.ts
 apps/runner/src/own-error-skip.ts
 apps/runner/src/owner-bootstrap-cli.ts
@@ -1460,6 +1461,7 @@ packages/contract/src/crisis.ts
 packages/contract/src/dig-brief.ts
 packages/contract/src/dig-result.ts
 packages/contract/src/disclosure.ts
+packages/contract/src/end-game.ts
 packages/contract/src/failed-task-door.ts
 packages/contract/src/failed-tasks.ts
 packages/contract/src/generate.ts
@@ -1471,6 +1473,7 @@ packages/contract/src/lineage.ts
 packages/contract/src/locale.ts
 packages/contract/src/map-view.ts
 packages/contract/src/mfa-recovery.ts
+packages/contract/src/notebook.ts
 packages/contract/src/password-reset.ts
 packages/contract/src/path-outcome.ts
 packages/contract/src/plan-tiers.ts

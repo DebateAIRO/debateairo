@@ -43,6 +43,11 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
   // part 3a left to confirm), the pages it builds on as a point's sources are; kept together, so one call per kind holds.
   ...["parts[].heading", "parts[].lines[]", "still_argued[]", "not_argued[]", "testing_changed", "unargued_amount_lines[]",
     "builds_on[].title", "builds_on[].site", "builds_on[].link"].flatMap(path => [`result.${path}`, `reports[].result.${path}`]).map(path => ({ path, kind: "ARGUMENTS" as const })),
+  // The end game: the thing the person asked for, as the answer, on the page and on a report: every text of it, judged as the result is.
+  ...["asked_for", "title", "parts[].heading", "parts[].lines[].text", "parts[].lines[].other", "parts[].lines[].why", "choices[].choice", "choices[].why",
+    "reasons.why_this_version", "reasons.stands_against", "reasons.what_next", "open[].text", "open[].would_change", "set_aside[].what", "set_aside[].why",
+    "checking_changed", "builds_on[].title", "builds_on[].site", "builds_on[].link"]
+    .flatMap(path => [`end_game.${path}`, `reports[].end_game.${path}`]).map(path => ({ path, kind: "ARGUMENTS" as const })),
   { path: "answer.nodes[].review.reasons[]", kind: "REVIEWS" },
   ...["headline", "summary", "confidence", "paths[].line", "change.text", "reviewer_note.text"]
     .map(path => ({ path: `story_short.${path}`, kind: "STORY" as const })),

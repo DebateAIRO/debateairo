@@ -12,7 +12,8 @@ import { WEB_CONTRACT_LIMITS } from "./web.js";
  *  - `choices`: what the writer chose where two paths disagreed, and why;
  *  - `reasons`: why this version, what stands against it ("" when nothing does), what to do next;
  *  - `open`: what could still change the answer. STILL_OPEN: argued and not settled; NOT_CHECKED: no round argued it; SETTLED_LEFT_OUT: the
- *    debate settled it and the answer leaves it out. `would_change`: what it would change;
+ *    debate settled it and the answer leaves it out; FOUND_LEFT_OUT: the debate only found it (an example on a page, a missing point a path
+ *    took up) and the answer neither uses it nor sets it aside. `would_change`: what it would change;
  *  - `set_aside`: what the answer does not use, with why, or NOT_READ_IN_FULL (an example too long for the writer's call);
  *  - `checking_changed`: the repair's sentence on what checking changed; null when there was no repair;
  *  - `builds_on`: the pages the answer rests on; null = written from the AIs' own knowledge (no page was given); [] = it names none;
@@ -98,7 +99,7 @@ export const EndGameSchema = z.object({
   }).strict(),
   open: z.array(z.object({
     text: words(L.entryTextMaxChars),
-    mark: z.enum(["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT"]),
+    mark: z.enum(["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT", "FOUND_LEFT_OUT"]),
     would_change: words(L.noteMaxChars).nullable()
   }).strict()).max(L.openMax),
   set_aside: z.array(EndGameSetAsideSchema).max(L.setAsideMax),

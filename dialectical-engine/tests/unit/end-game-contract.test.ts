@@ -33,18 +33,15 @@ const correctedGame: CorrectedEndGame = {
   asked_for: game.asked_for, builds_on: game.builds_on, harm: game.harm,
   corrected: { answer: ["Two-day panettone", "Butter: 180 g"], details: ["It rises in a home oven."] }
 };
-/** A Hebrew end game whose first plain text is exactly `chars` characters long. */
+/** A Hebrew end game of 12 parts, each with its heading, whose first plain text is exactly `chars` characters long: 3 lines to a part. */
 const hebrewGameOf = (chars: number): EndGame => {
   const title = "פנטונה";
-  const lines: EndGameLine[] = [];
-  let left = chars - title.length;
-  while (left > 0) {
-    // Never leave a rest too short for a blank line and one letter.
-    const size = left <= 402 ? left - 2 : Math.min(400, left - 2 - 3);
-    lines.push(line("א".repeat(size)));
-    left -= size + 2;
-  }
-  return { ...game, title, parts: [{ heading: null, lines }] };
+  const heading = "בצק ראשון";
+  const lineCount = 12 * 3;
+  // The title, then 12 headings and 36 lines, each after a blank line (2 characters); the letters left are shared out over the lines.
+  const letters = chars - title.length - 12 * (2 + heading.length) - lineCount * 2;
+  const lineOf = (index: number) => line("א".repeat(Math.floor(letters / lineCount) + (index < letters % lineCount ? 1 : 0)));
+  return { ...game, title, parts: Array.from({ length: 12 }, (_part, part) => ({ heading, lines: [0, 1, 2].map((at) => lineOf(part * 3 + at)) })) };
 };
 const entry = (ref: string, more: Partial<NotebookEntry> = {}): NotebookEntry =>
   ({ ref, kind: "SETTLED", status: "SETTLED", path_id: "path-1", path: "The formula", text: "Butter: 180 g", attack: null, page: null,
@@ -95,8 +92,8 @@ describe("the end game's shape", () => {
     expect(EndGameSchema.safeParse(withLine(line("Butter: 180 g", { state: "STILL_OPEN", why: "nobody weighed it" }))).success).toBe(true);
   });
 
-  it("gives every open item one of three marks, never none", () => {
-    for (const mark of ["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT"]) {
+  it("gives every open item one of four marks, never none", () => {
+    for (const mark of ["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT", "FOUND_LEFT_OUT"]) {
       expect(EndGameSchema.safeParse({ ...game, open: [{ text: "The butter", mark, would_change: null }] }).success, mark).toBe(true);
     }
     expect(EndGameSchema.safeParse({ ...game, open: [{ text: "The butter", mark: null, would_change: null }] }).success).toBe(false);
@@ -112,6 +109,13 @@ describe("the end game's shape", () => {
     expect(EndGameSchema.safeParse(withOpen(1, "x".repeat(9_000))).success).toBe(true);
     expect(EndGameSchema.safeParse(withLine(line("Butter: 180 g", { state: "STILL_OPEN", why: "x".repeat(9_000) }))).success).toBe(true);
     expect(EndGameSchema.safeParse(withSetAside({ what: "x".repeat(9_000), why: "y".repeat(9_000), reason: null })).success).toBe(true);
+  });
+
+  it("keeps the one-line rule to the title, headings, lines and other options: every notebook text and why may hold a line break", () => {
+    const broken = "a\nb";
+    const value: EndGame = { ...withLine(line("Butter: 180 g", { state: "STILL_OPEN", why: broken })), choices: [{ choice: broken, why: broken }],
+      open: [{ text: broken, mark: "NOT_CHECKED", would_change: broken }], set_aside: [{ what: broken, why: broken, reason: null }] };
+    expect(EndGameSchema.parse(value)).toEqual(value);
   });
 
   it("shares its source rules with the result", () => {
@@ -139,6 +143,13 @@ describe("the end game's plain text", () => {
     const [first, second] = endGamePlainTexts(withLine(line("Butter: 180 g", { state: "STILL_OPEN", other: "200 g", why: "richer" })));
     expect(first).toBe("Two-day panettone\n\nFirst dough\n\nButter: 180 g (200 g)");
     expect(second.startsWith(game.reasons.why_this_version)).toBe(true);
+  });
+
+  it("treats every mark of an open item the same, and writes none", () => {
+    const texts = (["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT", "FOUND_LEFT_OUT"] as const)
+      .map((mark) => endGamePlainTexts({ ...game, open: [{ text: "The butter", mark, would_change: null }] }));
+    for (const text of texts) expect(text).toEqual(texts[0]);
+    expect(texts[0]![1].split("\n\n")).toContain("The butter");
   });
 
   it("leaves out what is empty, and prints an item not read in full by its name alone", () => {
@@ -179,6 +190,8 @@ describe("the end game's plain text", () => {
 
   it("fits when the first text does, and the second without its two lists", () => {
     expect(endGamePlainTexts(hebrewGameOf(12_000))[0].length).toBe(12_000);
+    expect(endGamePlainTexts(hebrewGameOf(12_001))[0].length).toBe(12_001);
+    expect(hebrewGameOf(12_000).parts).toHaveLength(12);
     expect(EndGameSchema.safeParse(hebrewGameOf(12_001)).success).toBe(true);
     expect(endGamePlainFits(hebrewGameOf(12_000))).toBe(true);
     expect(endGamePlainFits(hebrewGameOf(12_001))).toBe(false);
