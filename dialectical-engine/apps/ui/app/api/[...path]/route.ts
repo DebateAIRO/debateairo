@@ -46,6 +46,8 @@ const RESPONSE_HEADER_ALLOWLIST = Object.freeze([
   "vary",
   // Side-by-side spec §7 (plan C12): the API's release, which the browser compares with the page's.
   "x-debateai-release",
+  // The live line's token (lib/v4/liveWire.ts): on a public debate's read and on the line's opening.
+  "x-debateai-live",
   // EU AI Act Art. 50(2): the API's machine-readable mark on a body that carries AI-generated content.
   AI_GENERATED_HEADER
 ] as const);
