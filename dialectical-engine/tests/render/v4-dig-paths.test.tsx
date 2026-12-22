@@ -370,7 +370,7 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     expect(harness.submit).toHaveBeenCalledTimes(1);
     const call = harness.submit.mock.calls[0] as unknown[];
     expect((call[3] as { picks: unknown[] }).picks).toHaveLength(2);
-    expect(call[6]).toEqual({ questionLine: call[0], startPaths: COMBINED_PATHS, ownWords: [] });
+    expect(call[6]).toEqual({ questionLine: call[0], startPaths: COMBINED_PATHS, ownWords: [], countedBefore: true });
     // Nothing of it is kept in the browser.
     expect(stored).not.toHaveBeenCalled();
     stored.mockRestore();
@@ -590,6 +590,26 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     expect(sent[0]!.members).toEqual([{ pick_no: 1 }, { pick_no: 2 }]);
     expect(sent[0]!.title).toBe("How much land is needed? · What does storage cost?");
     expect(sent[0]!.combine_ref).toBeUndefined();
+    // The combined question was asked for all the same, and its call is counted whenever its words come.
+    expect(handOverOf(0)).toMatchObject({ countedBefore: true });
+  });
+
+  it("two picks put together were a counted call before the dig, so the dig says so to the page; two picks apart were none", async () => {
+    spyCombine();
+    await mountV2([LAND, COST]);
+    await pickInPanel(2);
+    await click(picksButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(handOverOf(0)).not.toHaveProperty("countedBefore");
+    await unmountMap();
+    resetHarness();
+    await mountV2([LAND, COST]);
+    await pickInPanel(2);
+    await combineRows(0, 1);
+    await answerCombine(0);
+    await click(picksButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(handOverOf(0)).toMatchObject({ startPaths: COMBINED_PATHS, countedBefore: true });
   });
 
   // Independent review (wave 16): "Try this dig again" digs the same, so a failed dig of combined picks goes again with the same

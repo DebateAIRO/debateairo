@@ -222,7 +222,7 @@ describe("a public page", () => {
     const [line, , origin, parent, , , handOver] = lane.submit.mock.calls[0]!;
     expect(origin).toBe("dig");
     expect(parent).toEqual({ public_ref: PUBLIC_REF_FOUR_DAY, places: ["open:b1"], mode: "quick" });
-    expect(handOver).toEqual({ questionLine: line, startPaths: pathsOf("open:b1"), ownWords: [] });
+    expect(handOver).toEqual({ questionLine: line, startPaths: pathsOf("open:b1"), ownWords: [], countedBefore: true });
     // The share came from a dig's room read named by the page, never a run of the person's.
     expect(lane.roomQueries.some((query) => query.dig_public_ref === PUBLIC_REF_FOUR_DAY && query.dig_parent === undefined)).toBe(true);
     // Its debaters are told what each path argues, in the brief's own words; the note that weighs them together does not go.
@@ -239,12 +239,12 @@ describe("a public page", () => {
     expect(q("[data-public-panel] [data-public-dig-card]")).not.toBeNull();
   });
 
-  it("one path: the ask goes as today, with no paths", async () => {
+  it("one path: the ask goes with no paths; the page alone is told that the brief was counted", async () => {
     await mountPage();
     await openStillOpenBox();
     await click(q("[data-dig-brief-start]"));
     await undoRunsOut();
-    expect(lane.submit.mock.calls[0]).toHaveLength(6);
+    expect(lane.submit.mock.calls[0]![6]).toEqual({ questionLine: lane.submit.mock.calls[0]![0], ownWords: [], countedBefore: true });
     expect(lane.submit.mock.calls[0]![0]).toContain(BRIEF.note_for_debaters);
     expect(lane.submit.mock.calls[0]![0]).not.toContain(BRIEF.note_per_candidate);
   });
