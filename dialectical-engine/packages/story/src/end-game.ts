@@ -115,8 +115,10 @@ export const EndGameWriteAfterDigReplySchema = z.object({ ...writeShape, ...upda
 export const EndGameRepairAfterDigReplySchema = z.object({ ...repairShape, ...updateShape }).strict();
 
 const findingText = words(L.reasonMaxChars);
+/** At most as many gaps as an answer may have lines: a guard against a runaway, never a number a real check comes near. */
+const GAPS_MAX = L.partsMax * L.linesPerPartMax;
 export const EndGameCheckReplySchema = z.object({
-  gaps: z.array(z.object({ gap: findingText, entry: refOrNull, line: refOrNull, change: findingText }).strict())
+  gaps: z.array(z.object({ gap: findingText, entry: refOrNull, line: refOrNull, change: findingText }).strict()).max(GAPS_MAX)
 }).strict();
 /** An attacker found something, and then says why and gives the fix, or it found nothing and all four are null. */
 export const EndGameAttackReplySchema = z.object({ found: orNull(findingText), why: orNull(findingText), fix: orNull(findingText), line: refOrNull }).strict()
@@ -167,14 +169,26 @@ export type EndGameMaterial = Readonly<{ shared: readonly FramedMaterialField[];
 /** What a dig changed: "" and null for a part that says nothing, or that broke a rule and was left out. */
 export type AnswerUpdateFields = Readonly<{ moved: string; settled: string; still_open: { text: string; would_settle: string } | null }>;
 
+/** One attacker: its seat's number, which gives its call's key, and the AI that sits in it. */
+export type EndGameAttacker = Readonly<{ n: number; seat: StoryRoleMaker }>;
+
+/**
+ * What the caller hands in. `codeGaps`, `fits`, `textOf`, `attackersFor` and `updateFields` are pure and expected not to throw. If one does:
+ * `fits` and `textOf` fail the call they are read for, as if its AI had failed, and so does `updateFields`; `codeGaps` on the repaired answer
+ * leaves the first one, as a failed repair does; `codeGaps` on the first answer and `attackersFor` are not caught, and the error leaves as it came.
+ */
 export type EndGameCall = Readonly<{
   runId: string; subjectItemId: string; contractHash: string; lane: "served" | "story"; contracts: EndGameContracts;
   /** `backup`: a writing step by a backup writer (its repair too), a checking step by a backup checker. */
   keyOf: (step: EndGameStep, backup: boolean) => string;
   attackKeyOf: (n: number) => string;
   writer: StoryRoleMaker; checker: StoryRoleMaker; writerBackups: StoryCheckerBackups; checkerBackups: StoryCheckerBackups;
-  /** The plan's attackers; none on Free and after a dig. */
-  attackers: readonly Readonly<{ n: number; seat: StoryRoleMaker }>[];
+  /**
+   * Who attacks the answer: asked once, when it is written and first checked, with the AI that really wrote it and every AI that failed until
+   * then (writers and checkers), so no AI attacks its own answer. The caller knows the plan's number and the rule on companies; none on Free
+   * and after a dig.
+   */
+  attackersFor: (writerRef: string, failedRefs: readonly string[]) => readonly EndGameAttacker[];
   /** Whether the checker reads a repaired answer once more (paid plans). */
   secondReading: boolean;
   afterDig: boolean;
@@ -184,6 +198,8 @@ export type EndGameCall = Readonly<{
   fits: (draft: EndGameDraft) => boolean;
   /** The draft as other AIs read it, its lines numbered L1, L2, … over all parts. */
   textOf: (draft: EndGameDraft) => string;
+  /** After a dig: what the reply says the dig changed, as the checker reads it beside the answer. Absent: the checker reads the answer alone. */
+  updateFields?: (update: AnswerUpdateFields) => readonly FramedMaterialField[];
   send: OverallAnswerCall["send"]; guard: OverallAnswerCall["guard"];
   /** Built over `END_GAME_PROSE`: one check for every reply. */
   languageCheck: OverallAnswerCall["answerLanguageCheck"];
@@ -198,11 +214,15 @@ export type EndGameWritten =
   | Readonly<{ outcome: "WRITTEN"; draft: EndGameDraft;
     /** Only after a dig. */
     update: AnswerUpdateFields | null;
-    /** What is still objected to on `draft`. */
+    /** What is still objected to on `draft`; a finding's `line` is a line of `draft`. */
     standing: readonly EndGameFinding[];
     /** Whether a checker read the answer, before or after its repair. */
     checked: boolean;
+    /** How many attackers answered, "found nothing" included; one that failed or was refused did not. */
+    attacked: number;
     repaired: boolean;
+    /** The checker's reading of the repaired answer. NOT_DUE: the plan has none, or nothing was repaired. UNAVAILABLE: due, and nobody could. */
+    secondReading: "RAN" | "NOT_DUE" | "UNAVAILABLE";
     /** The reply `draft` is, and the checker's replies (never an attacker's). */
     writerArtifactRef: string; checkerArtifactRefs: readonly string[]; writerLineage: MakerLineage; checkerLineage: MakerLineage | null;
     /** The served reply's round, as the main answer counts them: 1 the first writing, 2 its repair, 3 a backup writer's, 4 its repair. */
@@ -332,6 +352,23 @@ function backupWritersOf({ writerBackups, writer, checker }: EndGameCall): reado
   return chosen;
 }
 
+/**
+ * A finding on `before`, said of `after`: its line is the one with the same words there (in its old place, else the only such line), or none
+ * when the repair changed or removed it, so a finding is never put on another line.
+ */
+function onLinesOf(before: EndGameDraft, after: EndGameDraft): (finding: EndGameFinding) => EndGameFinding {
+  const textsOf = (draft: EndGameDraft): readonly string[] => draft.parts.flatMap((part) => part.lines.map((line) => line.text));
+  const [was, now] = [textsOf(before), textsOf(after)];
+  return (finding) => {
+    if (finding.line === null) return finding;
+    const place = Number(finding.line.slice(1)) - 1;
+    const text = was[place];
+    if (now[place] === text) return finding;
+    const at = text !== undefined && now.indexOf(text) === now.lastIndexOf(text) ? now.indexOf(text) : -1;
+    return Object.freeze({ ...finding, line: at < 0 ? null : `L${String(at + 1)}` });
+  };
+}
+
 /** A writer's reply as the loop holds it: who wrote it and as what, and the writers that failed before it. */
 type Draft = Readonly<{ draft: EndGameDraft; update: AnswerUpdateFields | null; record: StoryCallRecord; maker: StoryRoleMaker; backup: boolean;
   failedRefs: readonly string[] }>;
@@ -342,12 +379,13 @@ type Checked = StoryCallRecord & Readonly<{ verdict: StoryLoopVerdict; gaps: rea
  * cannot be had: at most `ANSWER_BACKUP_POLICY.perSite`, the main answer's own rule); CODE's checks; the CHECKER (its backups likewise);
  * the ATTACKERS side by side, each reading the same answer and nothing another AI found; then, only when anything was found, ONE REPAIR by
  * the writer that wrote the draft, given everything found together; code's checks again; and with `secondReading` the checker ONCE MORE.
- * No other call is ever made: the price shown before Start counts these.
+ * No other call is ever made: the price shown before Start counts these. The attackers are named by the caller once it is known who wrote.
  *
  * What a failure leaves. No writer: FAILED, and nothing is stored. No checker: the answer goes on unchecked (`checked: false`), since a
  * check of ours never ends paid work. An attacker that fails or is refused found nothing. A repair that fails: the first draft, with
- * everything found standing. A second reading that fails: the repaired draft, with code's gaps. A stop that ends this copy of the run
- * (`endsCopy`) leaves as it came, from any call. Logs ids, counts and codes only.
+ * everything found standing. A second reading that was due and fails: the repaired draft, with code's gaps and with what the checker and the
+ * attackers had found, since nobody confirmed that the repair closed it. A stop that ends this copy of the run (`endsCopy`) leaves as it
+ * came, from any call. Logs ids, counts and codes only.
  */
 export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   const log: EndGameCall["log"] = (event, detail) => {
@@ -400,11 +438,12 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
 
   /* ---- the checker, or a backup checker */
   const checkWith = (step: "CHECK" | "CHECK_AGAIN", maker: StoryRoleMaker, backup: boolean) =>
-    async ({ candidate }: Readonly<{ candidate: EndGameDraft }>): Promise<Checked> => {
-      const lineRefs = lineRefsOf(candidate);
+    async ({ candidate }: Readonly<{ candidate: Draft }>): Promise<Checked> => {
+      const lineRefs = lineRefsOf(candidate.draft);
+      const changed = candidate.update === null ? [] : call.updateFields?.(candidate.update) ?? [];
       const { value, ...record } = await ask<CheckReply>(call, {
         maker, callSiteKey: call.keyOf(step, backup), role: "EVALUATOR", contract: call.contracts.check,
-        own: [field("candidate_answer", call.textOf(candidate))], bound: call.checkerBound,
+        own: [field("candidate_answer", call.textOf(candidate.draft)), ...changed], bound: call.checkerBound,
         read: (content, reply) => readReply<CheckReply>(content, reply, EndGameCheckReplySchema, (said) => {
           const wrongRefs = said.gaps.flatMap((gap, at) => [
             ...(gap.entry !== null && !call.material.refs.has(gap.entry) ? [["gaps", at, "entry"]] : []),
@@ -419,8 +458,11 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   /** Who checks now: the planned checker, or the backup that took over, which then reads the repaired answer too. */
   let checking: Readonly<{ maker: StoryRoleMaker; backup: boolean }> = { maker: call.checker, backup: false };
   const failedCheckers: string[] = [];
+  /** Every AI that failed so far: the writers before the one that wrote, and the checkers. */
+  const failed = new Set(first.failedRefs);
   const checks: Checked[] = [];
-  const check = async (step: "CHECK" | "CHECK_AGAIN", round: number, candidate: EndGameDraft): Promise<readonly EndGameFinding[]> => {
+  /** What a checker found, or null when nobody could check. */
+  const check = async (step: "CHECK" | "CHECK_AGAIN", round: number, candidate: Draft): Promise<readonly EndGameFinding[] | null> => {
     for (;;) {
       try {
         const checked = await checkWith(step, checking.maker, checking.backup)({ candidate });
@@ -429,22 +471,24 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
       } catch (error) {
         if (call.endsCopy(error)) throw error;
         log("END_GAME_CHECK_FAILED", { step, reason: storyFailureCause(error) });
+        failed.add(checking.maker.providerRef);
         if (checking.backup) failedCheckers.push(checking.maker.providerRef);
         const signal = storyCheckerBackupSignalOf(error);
-        const next = signal === null ? null : storyBackupCheckerOf<EndGameDraft>({
+        const next = signal === null ? null : storyBackupCheckerOf<Draft>({
           candidates: call.checkerBackups.candidates, makers: call.checkerBackups.makers, checkerRef: call.checker.providerRef, avoidRefs: first.failedRefs,
           limit: ANSWER_BACKUP_POLICY.perSite, step: `END_GAME_${step}`, checkWith: (maker) => checkWith(step, maker, true), log
         })({ round, writerRef: first.maker.providerRef, signal, failedRefs: failedCheckers });
         const maker = call.checkerBackups.candidates.find((member) => member.providerRef === next?.providerRef);
         // Nobody left for this reading: a second one starts from the planned checker again, never from a backup that failed.
         checking = maker === undefined ? { maker: call.checker, backup: false } : { maker, backup: true };
-        if (maker === undefined) return [];
+        if (maker === undefined) return null;
       }
     }
   };
 
   /* ---- the attackers, side by side: none reads what another AI found */
-  const attack = async ({ n, seat }: EndGameCall["attackers"][number]): Promise<readonly EndGameFinding[]> => {
+  /** What one attacker found, or null when it gave no answer. */
+  const attack = async ({ n, seat }: EndGameAttacker): Promise<readonly EndGameFinding[] | null> => {
     const lineRefs = lineRefsOf(first.draft);
     try {
       const { value } = await ask<AttackReply>(call, {
@@ -458,34 +502,43 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
     } catch (error) {
       if (call.endsCopy(error)) throw error;
       log("END_GAME_ATTACK_FAILED", { n, reason: storyFailureCause(error) });
-      return [];
+      return null;
     }
   };
 
-  const written = (served: Draft, repaired: boolean, standing: readonly EndGameFinding[]): EndGameWritten => {
+  const byCode = call.codeGaps(first.draft);
+  const byChecker = await check("CHECK", 1, first) ?? [];
+  // Each seat once, whatever the caller returns: two calls at one key would be a call the price does not count.
+  const seats = new Map(call.attackersFor(first.maker.providerRef, [...failed]).map((attacker) => [attacker.n, attacker]));
+  const attacks = (await Promise.all([...seats.values()].map(attack))).filter((found) => found !== null);
+  const byAttackers = attacks.flat();
+  const findings = [...byCode, ...byChecker, ...byAttackers];
+  log("END_GAME_FOUND", { code: byCode.length, checker: byChecker.length, attackers: byAttackers.length, attacked: attacks.length });
+
+  const written = (served: Draft, repaired: boolean, standing: readonly EndGameFinding[],
+    secondReading: "RAN" | "NOT_DUE" | "UNAVAILABLE" = "NOT_DUE"): EndGameWritten => {
     const attempt = (served.backup ? 3 : 1) + (repaired ? 1 : 0);
-    log("END_GAME_WRITTEN", { attempt, repaired, checks: checks.length, standing: standing.length });
+    log("END_GAME_WRITTEN", { attempt, repaired, secondReading, checks: checks.length, standing: standing.length });
     return Object.freeze({ outcome: "WRITTEN", draft: served.draft, update: served.update, standing: Object.freeze([...standing]), checked: checks.length > 0,
-      repaired, writerArtifactRef: served.record.artifactRef, checkerArtifactRefs: Object.freeze(checks.map((checked) => checked.artifactRef)),
+      attacked: attacks.length, repaired, secondReading, writerArtifactRef: served.record.artifactRef,
+      checkerArtifactRefs: Object.freeze(checks.map((checked) => checked.artifactRef)),
       writerLineage: served.record.lineage, checkerLineage: checks.at(-1)?.lineage ?? null, attempt });
   };
-
-  const byCode = call.codeGaps(first.draft);
-  const byChecker = await check("CHECK", 1, first.draft);
-  const byAttackers = (await Promise.all(call.attackers.map(attack))).flat();
-  const findings = [...byCode, ...byChecker, ...byAttackers];
-  log("END_GAME_FOUND", { code: byCode.length, checker: byChecker.length, attackers: byAttackers.length });
   if (findings.length === 0) return written(first, false, findings);
 
   /* ---- the one repair, by the writer that wrote the draft */
   let repaired: Draft;
+  let left: readonly EndGameFinding[];
   try {
     repaired = await writing("REPAIR", first.maker, first.backup, first.failedRefs, { draft: first.draft, findings });
+    left = call.codeGaps(repaired.draft);
   } catch (error) {
     if (call.endsCopy(error)) throw error;
     log("END_GAME_REPAIR_FAILED", { reason: storyFailureCause(error) });
     return written(first, false, findings);
   }
-  const left = call.codeGaps(repaired.draft);
-  return written(repaired, true, call.secondReading ? [...left, ...await check("CHECK_AGAIN", 2, repaired.draft)] : left);
+  if (!call.secondReading) return written(repaired, true, left);
+  const again = await check("CHECK_AGAIN", 2, repaired);
+  return again === null ? written(repaired, true, [...left, ...[...byChecker, ...byAttackers].map(onLinesOf(first.draft, repaired.draft))], "UNAVAILABLE")
+    : written(repaired, true, [...left, ...again], "RAN");
 }
