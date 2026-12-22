@@ -12,8 +12,9 @@ import { installFocusFixup } from "./kbd-focus-fixup.js";
 vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => ({ supportsConditional: async () => false, authenticate: vi.fn(), register: vi.fn(), cancel: vi.fn() }) }));
 
 /*
- * "Make public" with the real security check: a wrong password or code, too many tries or a session that ended are said by the check
- * itself, inside the dialog, and tried again there; the dialog does not close and nothing is published until a confirmation succeeds.
+ * "Make public" with the real security check: a wrong password or code, or too many tries, is said by the check itself, inside the dialog,
+ * and tried again there; a session that ended opens the sign-in window over it. The dialog does not close and nothing is published until a
+ * confirmation succeeds.
  * Mounted in React's strict mode, as the site runs in development: mounted twice, the control still answers its press.
  */
 
@@ -68,13 +69,12 @@ it.each([
   expect(onPublished).toHaveBeenCalledWith({ state: "PUBLISHED", public_ref: REF }, "PUBLISHED");
 });
 
-it("a session that ended is said inside the dialog with its sign-in link, and nothing is published", async () => {
+it("a session that ended opens the sign-in window over the dialog, which stays, and nothing is published", async () => {
   const stepUp = vi.fn().mockRejectedValue(new ContractHttpError("UNAUTHORIZED", 401, "ended", "SESSION_REQUIRED"));
   const { publishRun } = await opened(stepUp);
   await prove();
-  const dialog = document.querySelector("[data-make-public-dialog]")!;
-  expect(dialog.getAttribute("data-make-public-step")).toBe("CONFIRM");
-  expect(dialog.textContent).toContain(auth["auth.security.sessionExpired"]);
-  expect(dialog.querySelector("a[href^='/login?next=']")).not.toBeNull();
+  expect(document.querySelector("[data-make-public-dialog]")!.getAttribute("data-make-public-step")).toBe("CONFIRM");
+  expect(document.querySelector("[data-sign-in-window]")!.textContent).toContain(C["v4.signInWindow.title"]);
+  expect(document.querySelector("a[data-sign-in-window-open]")!.getAttribute("href")).toMatch(/^\/login/u);
   expect(publishRun).not.toHaveBeenCalled();
 });
