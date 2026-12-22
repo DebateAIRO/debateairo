@@ -115,6 +115,7 @@ import {
   PublicDebateLanguagesSchema,
   PublicDebateSchema,
   PublicDebateRefusedSchema,
+  PublicDigNotFoundSchema,
   PublicReportAcceptedSchema,
   PublicFlagAnswerSchema,
   PublicFlagRequestSchema,
@@ -4173,7 +4174,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const leftOutText = ownMap === undefined ? undefined : async (place: string): Promise<string | null> =>
       (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
-      { tree: store.tree, readPublicDebate: store.readPublicDebate, ...(leftOutText === undefined ? {} : { leftOutText }) });
+      { tree: store.tree, readPublicDebate: store.readPublicDebate, ...(leftOutText === undefined ? {} : { leftOutText }),
+        ...(options.publications?.isUnderReview === undefined ? {} : { isUnderReview: (ref: string) => options.publications!.isUnderReview!(ref) }) });
     switch (admission.kind) {
       case "ADMIT": {
         // A spent pool starts no dig on someone else's debate: nothing joins and nothing waits in line on their page.
@@ -4182,9 +4184,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         }
         return { admission };
       }
-      case "NOT_FOUND": return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
+      // The cause goes beside the code the refusal always had, so a page from before the causes still reads the refusal it knows.
+      case "NOT_FOUND": return { refused: { status: 404, body: admission.cause === undefined ? { error: "RUN_NOT_FOUND" }
+        : PublicDigNotFoundSchema.parse({ error: "RUN_NOT_FOUND", message: admission.cause }) } };
       case "TOO_DEEP": return { refused: { status: 409, body: DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }) } };
-      case "NEEDS_A_PATH": return { refused: { status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) } };
+      case "NEEDS_A_PATH": return { refused: { status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH",
+        message: admission.cause ?? "PUBLIC_DIG_NEEDS_A_PATH" }) } };
       // One card adds one path: refused before anything is charged, while someone digs it or once its path was added.
       case "CARD_TAKEN": {
         const code = admission.state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";

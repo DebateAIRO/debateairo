@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { I, Tile } from "@/components/ui/kit";
 import { digTargetQuestions } from "@/lib/v4/askText";
@@ -16,6 +16,7 @@ import {
   useDigNotesClaimed,
   useDigUndo,
   waitingDigsOf,
+  type DigTypedWords,
   type DigUndoEntry
 } from "@/lib/v4/digUndo";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
@@ -29,7 +30,7 @@ import { useRoomVariable, type V4UndoNoteState } from "./V4UndoNote";
  * Undo note (V4UndoNote.tsx), read from the site-wide list of waiting digs (lib/v4/digUndo.ts).
  *  - The note: "Digging into “Mostly renewables” · up to 4% of today [Undo]" (no mode word on Free), then "Starting your
  *    dig…", then "Started 14:31 · You can leave this page." with [See it] unless the person is already on the dig, or the
- *    plain reason it was refused; after Undo, "Cancelled. Nothing was used." for 4 seconds.
+ *    plain reason it was refused; after Undo, "Cancelled. Your dig did not start." for 4 seconds.
  *  - The panel of the place being dug: "Your dig starts in a few seconds. You can still undo it. [Undo]".
  *  - The site-wide holder (app/debates/layout.tsx) draws the notes on every V4 page that does not draw them in its own bottom
  *    stack (the map page does), so the note travels with the person.
@@ -137,6 +138,27 @@ export type V4DigNotesProps = Readonly<{
   returnFocus?: () => HTMLElement | null;
 }>;
 
+/** What each box of typed words is called: the names their fields had where they were typed. */
+const TYPED_LABELS: Readonly<Record<DigTypedWords["of"], string>> = Object.freeze({
+  VIEW: "v4.suggest.ownViewLabel", QUESTION: "v4.digBrief.noneLabel", ANSWER: "v4.digBrief.otherLabel"
+});
+
+/** What the person typed for a dig whose place went from the page, each in a box to copy from (focus selects it). Nothing is kept anywhere else. */
+function DigTypedWordsKept({ typed, catalog }: Readonly<{ typed: readonly DigTypedWords[]; catalog: MessageCatalog }>) {
+  const id = useId();
+  return (
+    <span className="stack g8 m4UndoTyped" data-dig-typed-kept="">
+      {typed.map((words, at) => (
+        <span className="stack g4" key={`${String(at)}:${words.of}`}>
+          <label className="sm b" htmlFor={`${id}-${String(at)}`}>{t(catalog, TYPED_LABELS[words.of])}</label>
+          <textarea id={`${id}-${String(at)}`} className="textarea" rows={2} dir="auto" readOnly value={words.text}
+            onFocus={(event) => event.currentTarget.select()} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** The site's dig notes, oldest first, in one note (V4UndoNotes). */
 export function V4DigNotes(props: V4DigNotesProps) {
   const { entries, catalog, locale } = props;
@@ -166,6 +188,7 @@ export function V4DigNotes(props: V4DigNotesProps) {
       // Only one company's AIs can be reached: the notice in place of the outcome, with "Start with one company" (the same dig again)
       // and "Try again later" (the note goes; nothing started).
       const oneCompany = result?.kind === "REFUSED" && result.oneCompany !== undefined;
+      const typed = result?.kind === "REFUSED" ? result.typed ?? [] : [];
       // V4C-4, as Close: a press that takes the note's buttons away with focus on them gives focus back where the note's Undo would have.
       const focusBack = (): void => {
         if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) props.returnFocus?.()?.focus();
@@ -173,7 +196,8 @@ export function V4DigNotes(props: V4DigNotesProps) {
       const doneLine = oneCompany
         ? <V4OneCompanyNotice kind="dig" onStart={() => { focusBack(); startDigWithOneCompany(entry.id); }}
           onLater={() => { focusBack(); dismissDig(entry.id); }} catalog={catalog} />
-        : <>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}</>;
+        : <>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}
+          {typed.length === 0 ? null : <DigTypedWordsKept typed={typed} catalog={catalog} />}</>;
       return (
         <V4MapUndoNote
           state={noteState(entry)}
@@ -200,8 +224,8 @@ export function V4DigNotes(props: V4DigNotesProps) {
           // V4C-13: a started note's See it and Close do not time out while focus is in the note.
           onHold={(held) => holdDig(entry.id, held)}
           {...(props.returnFocus === undefined ? {} : { returnFocus: props.returnFocus })}
-          // A note that holds the one-company notice is never folded: folded, its buttons would be hidden yet still in the tab order.
-          folded={oneCompany ? false : folded}
+          // A note that holds the one-company notice or typed words is never folded: folded, they would be hidden yet still in the tab order.
+          folded={oneCompany || typed.length > 0 ? false : folded}
         />
       );
     }

@@ -136,7 +136,9 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     onStarted: again
   }, [read, debate, publicRef, client, again]);
   const title = useRef<HTMLHeadingElement>(null);
-  const laneConfig: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
+  const laneConfig: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint,
+    // A dig of the copy refused because the page is out of date: the copy is read again, as after every press here.
+    readAgain: async () => again() };
   const toPublic = <Link className="btn out" href={`/public/debate/${encodeURIComponent(publicRef)}`} data-private-copy-to-public="">
     {t(v4Catalog, "v4.privateCopy.toPublic")}</Link>;
 

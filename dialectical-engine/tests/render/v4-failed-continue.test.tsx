@@ -86,7 +86,9 @@ describe("the stopped page's words (Task 57g)", () => {
     expect(buttonsNamed(CONTINUE)).toHaveLength(1);
     expect(continueButton().className).toContain("m4BtnPrimary");
     expect(text()).toContain(LINE);
-    expect(text()).toContain(CATALOG["v4.debate.failedSomeTaken"]);
+    // What was found is kept, and given back if it cannot be used again: in place of "used some of your quota".
+    expect(text()).toContain(CATALOG["v4.failed.stoppedKept"]);
+    expect(text()).not.toContain(CATALOG["v4.debate.failedSomeTaken"]);
     expect(linkHref(CHANGE)).toBe(`/debates?again=${runId}`);
     expect(linkHref(CATALOG["v4.debate.askAgain"]!)).toBeNull();
     // Beside the primary button, "Change the question" is the plain one.
@@ -101,7 +103,16 @@ describe("the stopped page's words (Task 57g)", () => {
     await mountMap(1600, runId);
     expect(buttonsNamed(CONTINUE)).toHaveLength(1);
     expect(text()).toContain(CATALOG["v4.debate.failedNothingTaken"]);
+    expect(text()).not.toContain(CATALOG["v4.failed.stoppedKept"]);
     expect(text()).not.toContain(LINE);
+  });
+
+  it("continuable, some quota used, but stopped at the debate's own limit: its quota line as before, since that is no stop on our side", async () => {
+    const runId = crypto.randomUUID();
+    harness.run = failedRun(runId, { quota_used: "SOME", continuable: true }, "RUNNER_EXECUTION_FAILED:RUN_CEILING_BELOW_FIRST_CALL");
+    await mountMap(1600, runId);
+    expect(text()).toContain(CATALOG["v4.debate.failedSomeTaken"]);
+    expect(text()).not.toContain(CATALOG["v4.failed.stoppedKept"]);
   });
 
   it("not continuable: today's screen ('Ask this again', its grey line, no button, no line)", async () => {
@@ -373,7 +384,7 @@ describe("the route's answers, as the page reads them (Task 57g; apps/ui/lib/v4/
  * "Change the question"). Without the mark the page is as before.
  */
 // The owner's approved line (migration 0257), in place of the earlier draft.
-const KEEPS_FAILING_DEBATE = "Our team is looking into it. Once it is fixed, this debate continues from where it stopped, by itself. You don't need to press anything.";
+const KEEPS_FAILING_DEBATE = "We're working on fixing this. Your debate then continues on its own from where it stopped. If we can't reuse what the AIs already found, we give back what this debate took from your quota.";
 
 describe("a question that keeps failing after two continues (Task 57m)", () => {
   it("drafts the debate's line in the catalogue", () => {
@@ -390,7 +401,8 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
     expect(lines.indexOf(KEEPS_FAILING_DEBATE)).toBe(lines.indexOf(CATALOG["v4.failed.continueReason.STOPPED"]!) + 1);
     expect(lines.indexOf(KEEPS_FAILING_DEBATE)).toBeGreaterThan(0);
     expect(text()).not.toContain(HOME["runFailure.STOPPED"]);
-    expect(text()).toContain(CATALOG["v4.debate.failedSomeTaken"]);
+    // The line itself says what becomes of the quota: no other quota line stands beside it.
+    expect(text()).not.toContain(CATALOG["v4.debate.failedSomeTaken"]);
     // Migration 0257: what already ran is kept, said with the line, and the one tick for an email.
     expect(text()).toContain(LINE);
     expect(text()).toContain(CATALOG["v4.finishedMail.tick"]);

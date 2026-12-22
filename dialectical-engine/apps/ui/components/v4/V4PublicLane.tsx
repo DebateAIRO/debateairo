@@ -32,6 +32,7 @@ import { levelHref } from "@/lib/v4/storage";
 import { picksMax } from "@/lib/v4/suggestions";
 import type { DigBriefChoice, DigMode, ReadingLevel } from "@/lib/v4/types";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
+import type { DigPageChange } from "@/lib/v4/digPageChange";
 import { V4TypedTextNote, type TypedNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
@@ -94,6 +95,11 @@ export type V4PublicLaneConfig = Readonly<{
   privateCopyOffered?: boolean;
   /** A dig kept private was started from this page: the page reads the person's own copy again (its quiet line to it). */
   onPrivateDigStarted?: () => void;
+  /**
+   * A dig was refused because the page is out of date: the page reads the debate again and draws what it finds, and answers once that is on
+   * screen, or once the read failed (the page then stays as it is). Never rejects. Absent: the page has no read of its own.
+   */
+  readAgain?: (change: DigPageChange) => Promise<void>;
 }>;
 
 /** A press that could not be put in its Undo window: nothing was built to send (the plain line). */
@@ -145,6 +151,10 @@ export type LaneActions = Readonly<{
    * or null when a screen took over (the help screen, a "No" to the consent) and nothing waits.
    */
   startDig(path: PublicPathView, press: DigPress): Promise<number | DigRefused | null>;
+  /** A brief was refused because the page is out of date: the page is read again and redrawn (V4PublicLaneConfig readAgain). */
+  readAgain?(change: DigPageChange): Promise<void>;
+  /** The box of `path` went with the redraw: the site's note says why, with the views typed in it. */
+  sayLeftBehind?(path: PublicPathView, message: string, views: readonly string[]): void;
   writeReport(): Promise<PublicReportPress>;
   /**
    * V4 start step, Task 56c (public-f25; owner answer Q20 B): once the debate already shows a report and new starts wait for the reset,
@@ -670,6 +680,8 @@ export function V4PublicDigBox({ path, catalog, locale }: Readonly<{ path: Publi
           shareLine={actions.shareFor?.(mode)?.line ?? (actions.share === null ? null
             : actions.typicalLine ?? `${t(catalog, "v4.undo.barShare", { percent: actions.share })}${actions.periodLine === null ? "" : ` ${actions.periodLine}`}`)}
           onStart={(choice) => start(choice)} onCancel={close} round={briefRound}
+          {...(actions.readAgain === undefined ? {} : { onPageChanged: actions.readAgain })}
+          onLeftBehind={(message) => actions.sayLeftBehind?.(path, message, showViews ? views.map((view) => view.text) : [])}
           {...(briefAgain === null ? {} : { againWords: againWordsOf(briefAgain.onCopy) })} />
         {/* dig-f8: while it waits, the box says so, with the same Undo as the note. */}
         {waiting === null ? null : <V4DigStartingLine entry={waiting} onUndo={(id) => void undoDig(id)} catalog={catalog} />}

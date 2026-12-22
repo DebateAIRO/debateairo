@@ -8,7 +8,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
-import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed } from "@/lib/v4/failedRun";
+import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, stoppedKeptKey } from "@/lib/v4/failedRun";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
 
 /*
@@ -50,8 +50,8 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * Task 57n (owner 8 Nov: "Drop it, like digs" and "Yes, same line"): that question's reason promises no other try (AIs unavailable drops
  * "Please try again in a while.", lib/v4/failedRun.ts keepsFailingReason). A dig's own page whose read says `keeps_failing` says its
  * reason in the dig's keeps-failing form, then the panel's line ("…You can still write your report…"), and drops the try-again note.
- * Migration 0257: that line now says the team is looking into it and that the debate (or dig)
- * continues from where it stopped by itself once it is fixed; a question also says "What already ran is kept. Continuing pays only for
+ * Migration 0257: that line says the team is working on it, that the debate (or dig) then continues from where it stopped by itself, and
+ * that what it took is given back if what was found cannot be used again (so no other quota line stands beside it); a question also says "What already ran is kept. Continuing pays only for
  * what has not run yet."; and, given the page's `runId`, both offer the one tick "Email me when it has finished" (V4FinishedMailTick).
  * Migration 0261: once the team ended it (the read's `ended`; it can never go on), the owner's own sentence stands alone under the title, in
  * place of the reason and the team line: it cannot continue because of a problem on our side, we are working on it, and nothing was taken
@@ -100,7 +100,6 @@ export function V4FailedScreen({
   catalog: MessageCatalog;
   homeCatalog: MessageCatalog;
 }>) {
-  const quotaKey = failedQuotaKey(run, dig !== null);
   const continuing = onContinue !== undefined;
   // Task 57m: a question whose two continues failed again (the read's `keeps_failing`): no Continue, its own line, "Change the question".
   const questionKeepsFailing = dig === null && !continuing && run.keeps_failing === true;
@@ -111,6 +110,10 @@ export function V4FailedScreen({
   const digEnded = dig !== null && run.ended === true;
   const keepsFailing = digRetry === "KEEPS_FAILING" || digKeepsFailing || digEnded;
   const mapOffersTry = !digKeepsFailing && !digEnded && (digRetry === undefined || digRetry === "OFFER");
+  // Stopped partway and still to be continued (a dig: from its map): what was found is kept, in place of "used some of your quota".
+  const canGoOn = dig === null ? continuing : run.continuable === true && dig.backHref !== null && mapOffersTry;
+  const quotaKey = questionKeepsFailing || digKeepsFailing ? null
+    : stoppedKeptKey(run.terminal_reason, quotaSomeUsed(run), canGoOn, dig !== null) ?? failedQuotaKey(run, dig !== null);
   const foundId = useId();
   // A debate stopped at its first pickup because only one company's AIs could be reached: its own sentence, whatever else the read says.
   const ownSentence = dig === null ? ownFailureSentence(run.terminal_reason, catalog) : null;

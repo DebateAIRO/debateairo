@@ -8,6 +8,7 @@ import {
   contributorName, ownMapPublicDigRefusalWords, pressPublicReport, publicCardPathOf, publicCardView, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst
 } from "../../apps/ui/lib/v4/publicPage.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
+import { digPageChangeOf } from "../../apps/ui/lib/v4/digPageChange.js";
 import { ownViewPick } from "../../apps/ui/lib/v4/suggestions.js";
 import { readDigBrief } from "../../apps/ui/lib/v4/digBrief.js";
 import { seedPublicDebates, PUBLIC_REF, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
@@ -338,8 +339,39 @@ describe("refusals in plain words", () => {
     // One card under the main question adds one path: someone is digging it, or its path is on the page to dig instead; neither names anyone.
     expect(words(409, "PUBLIC_DIG_CARD_DIGGING")).toBe(CATALOG["v4.public.refusal.cardDigging"]);
     expect(words(409, "PUBLIC_DIG_CARD_DUG")).toBe(CATALOG["v4.public.refusal.cardDug"]);
-    expect(CATALOG["v4.public.refusal.cardDigging"]).toBe("Someone is already digging into this card, so this dig wasn't started. Once their dig is on this page, you can dig into the path it adds. Nothing was used from your quota.");
-    expect(CATALOG["v4.public.refusal.cardDug"]).toBe("This card was already dug, and its path is on this page, so this dig wasn't started. Dig into that path instead. Nothing was used from your quota.");
+    expect(CATALOG["v4.public.refusal.cardDigging"]).toBe("Someone is already digging into this card, so this dig wasn't started. Once their dig is on this page, you can dig into the path it adds.");
+    expect(CATALOG["v4.public.refusal.cardDug"]).toBe("This card was already dug, and its path is on this page, so this dig wasn't started. Dig into that path instead.");
+  });
+  it("the cause a server names is the reason said, on the public page and on the owner's own map alike", () => {
+    const named = (status: number, code: string, cause: string) => new ContractHttpError(status === 404 ? "NOT_FOUND" : "MALFORMED_REQUEST", status, `${code}: ${cause}`, code);
+    for (const [status, code, cause, key] of [
+      [404, "RUN_NOT_FOUND", "PUBLIC_DIG_UNDER_REVIEW", "underReview"],
+      [404, "RUN_NOT_FOUND", "PUBLIC_DIG_NOT_PUBLIC", "notPublic"],
+      [404, "RUN_NOT_FOUND", "PUBLIC_DIG_PARENT_GONE", "digGone"],
+      [400, "PUBLIC_DIG_NEEDS_A_PATH", "PUBLIC_DIG_PLACE_GONE", "placeGone"],
+      [400, "PUBLIC_DIG_NEEDS_A_PATH", "PUBLIC_DIG_QUESTION_CHANGED", "questionChanged"]
+    ] as const) {
+      const sentence = CATALOG[`v4.public.refusal.${key}`]!;
+      expect(publicDigRefusalWords(named(status, code, cause), CATALOG, null, "en"), cause).toBe(sentence);
+      expect(ownMapPublicDigRefusalWords(named(status, code, cause), CATALOG, null, "en"), cause).toBe(sentence);
+      expect(sentence).not.toMatch(/quota|reload|refresh/iu);
+      expect(digPageChangeOf(named(status, code, cause), "PUBLIC")).toEqual({ cause });
+      expect(digPageChangeOf(named(status, code, cause), "MAP")).toEqual({ cause });
+    }
+    // A message that is no cause this page knows (a newer server's) falls to the general sentence of its code.
+    expect(publicDigRefusalWords(named(404, "RUN_NOT_FOUND", "SOMETHING_NEWER"), CATALOG, null, "en")).toBe(CATALOG["v4.public.refusal.notFound"]);
+  });
+  it("which refusals say that the page is out of date: on the owner's map only what is sure", () => {
+    expect(digPageChangeOf(refusal(404, "RUN_NOT_FOUND"), "PUBLIC")).toEqual({ cause: null });
+    expect(digPageChangeOf(refusal(400, "PUBLIC_DIG_NEEDS_A_PATH"), "PUBLIC")).toEqual({ cause: null });
+    expect(digPageChangeOf(refusal(404, "RUN_NOT_FOUND"), "MAP")).toBeNull();
+    expect(digPageChangeOf(refusal(400, "PUBLIC_DIG_NEEDS_A_PATH"), "MAP")).toBeNull();
+    for (const where of ["PUBLIC", "MAP"] as const) {
+      expect(digPageChangeOf(refusal(409, "PUBLIC_DIG_CARD_DUG"), where)).toEqual({ cause: null });
+      expect(digPageChangeOf(refusal(409, "PUBLIC_DIG_CARD_DIGGING"), where)).toEqual({ cause: null });
+      expect(digPageChangeOf(refusal(409, "DIG_TOO_DEEP"), where)).toBeNull();
+      expect(digPageChangeOf(new Error("offline"), where)).toBeNull();
+    }
   });
   it("question 46 A (owner, 8 Nov): a report press on a debate that holds nothing yet says so, and no longer sends the reader to dig first", () => {
     // Drafted (v4-catalog-keys.test.ts DRAFTED_UNTIL_CLICK_TEST): the owner approves the words at the click-test.
@@ -368,12 +400,12 @@ describe("refusals in plain words", () => {
   it("a dig the person starts on their own map of a public debate: the server's plain reason, never the coordinator sentence", () => {
     const own = (failure: unknown, room: never | null = null) => ownMapPublicDigRefusalWords(failure, CATALOG, room, "en");
     expect(CATALOG["v4.nest.publicQuestionNotYet"]).toBe(
-      "On a public debate, a dig under the main question takes one card at a time, and only a card the page shows, so this dig wasn't started. Nothing was used from your quota.");
+      "On a public debate, a dig under the main question takes one card at a time, and only a card the page shows, so this dig wasn't started.");
     expect(own(refusal(400, "PUBLIC_DIG_NEEDS_A_PATH"))).toBe(CATALOG["v4.nest.publicQuestionNotYet"]);
     // A card someone is digging, or one already dug: the owner's map does not show the path it added, the public page does.
     expect(own(refusal(409, "PUBLIC_DIG_CARD_DIGGING"))).toBe(CATALOG["v4.nest.publicCardDigging"]);
     expect(own(refusal(409, "PUBLIC_DIG_CARD_DUG"))).toBe(CATALOG["v4.nest.publicCardDug"]);
-    expect(CATALOG["v4.nest.publicCardDug"]).toBe("This card was already dug, and the path it added is on the debate's public page: dig into that path there. Nothing was used from your quota.");
+    expect(CATALOG["v4.nest.publicCardDug"]).toBe("This card was already dug, and the path it added is on the debate's public page: dig into that path there.");
     // A used-up quota reads as the public page reads it, with its time when the room read knows it.
     expect(own(refusal(409, "PUBLIC_DEBATE_WAITS_FOR_RESET"))).toBe(CATALOG["v4.public.refusal.waitsForReset"]);
     const room = { room: "FULL", scope: "PERSON_DAY", resets_at: "2026-11-02T00:00:00.000Z", waiting_run_ref: null, plan_id: "FREE", new_starts: "BLOCKED_UNTIL_RESET" } as never;
