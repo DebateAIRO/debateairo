@@ -370,6 +370,22 @@ describe("a debate taken up again in the middle of its reviews", () => {
     for (const point of points) expect(page.get(point.node_id) === "UNCHECKED", point.node_id).toBe(point.reviews === 0);
   }, 900_000);
 
+  it("one AI's tries at a point spent over two lost copies, the other's answer there on record: that answer is used, though nobody answers now", async () => {
+    const nobody = options("spent-one", { ...TWO, before: (request) => request.kind === "REVIEW" ? { vendorStatus: 500 } : null });
+    const { debate } = await admittedPathsRun(harness, database.pool, nobody);
+    await lostAfterSomeCalls(world, debate, nobody, "PATH_OUTCOME_WRITER");
+    await lostAfterSomeCalls(world, debate, options("spent-one", { ...TWO,
+      before: (request) => request.kind === "REVIEW" && request.model === DS_OLDER_MODEL ? { vendorStatus: 500 } : null }), "PATH_OUTCOME_WRITER");
+    const calls = reviewCalls(await callsOf(debate.runId));
+    const answered = await answeredReviews(debate.runId);
+    expect(new Set(answered.values())).toEqual(new Set([DS]));
+    // Points where the first AI asked spent every try before the other answered.
+    expect([...answered.keys()].filter((key) => calls.filter((call) => call.key === key && call.actor === DS_OLDER).length >= 3).length).toBeGreaterThan(0);
+    await finished(debate, nobody);
+    expect(await answeredReviews(debate.runId)).toEqual(answered);
+    expect((await pointsOf(debate.runId)).filter((point) => point.checker === DS)).toHaveLength(answered.size);
+  }, 900_000);
+
   it("a debate that failed there, and Continue: the same", async () => {
     const opts = options("continued", { ...TWO, money: hostedMoney() });
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
