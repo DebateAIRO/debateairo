@@ -555,17 +555,19 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // The debate's one-company fact and its answer's versions, read again and drawn together: the fact only with the versions, so a one-company
   // note never goes before the answer's own note can stand in for it. A read that fails changes nothing; of two reads, the later started wins.
   const standReads = useRef({ started: 0, drawn: 0 });
-  const readWhatStands = useCallback(async (followed: string, fact: Promise<boolean | null>): Promise<void> => {
+  const readWhatStands = useCallback(async (followed: string, factRead: Promise<boolean | null>, answerRead: Promise<Answer | null>): Promise<void> => {
     const turn = standReads.current.started += 1;
-    const [value, answer] = await Promise.all([fact, loadAnswer(followed)]);
+    const [value, answer] = await Promise.all([factRead, answerRead]);
     if (answer === null || turn < standReads.current.drawn) return;
     standReads.current.drawn = turn;
     setFollowedVersions({ runId: followed, history: answer.main_answer?.history ?? [] });
     if (value !== null) setLoad((was) => (was.kind === "SERVED" && was.runId === followed ? { ...was, oneCompany: value } : was));
   }, []);
   // A dig may have landed while the page sat open with nothing read again: a report that finishes writing is drawn from what stands then.
+  // Nothing reads the answer again after it, so a read of it that fails here is tried once more.
   const investigation = useInvestigation(runId, useCallback((followed: string) => readWhatStands(followed,
-    contractClient.readRun(followed).then((run) => run.one_company === true, () => null)), [readWhatStands]));
+    contractClient.readRun(followed).then((run) => run.one_company === true, () => null),
+    loadAnswer(followed).then((first) => first ?? loadAnswer(followed))), [readWhatStands]));
   // report-f15: on Free, "This question is public, so your report will be public too." before writing (unless the
   // question's check kept it private: the visibility read then says PRIVATE).
   const free = map?.webNote === "FREE";
@@ -645,7 +647,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // company's, or bring a main answer one company wrote: the fact and the main answer's versions are read again then, in place.
   useOneCompanyFollow(runId, digs.every((dig) => dig.view !== undefined)
     ? digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(",") : null,
-  useCallback((followed: string, value: boolean) => { void readWhatStands(followed, Promise.resolve(value)); }, [readWhatStands]));
+  useCallback((followed: string, value: boolean) => { void readWhatStands(followed, Promise.resolve(value), loadAnswer(followed)); }, [readWhatStands]));
   // report-f16: the digs are listed together once every one is read, never filling in one by one (and the page waits for
   // them, review F6, so the section is there from the first draw).
   const digsReady = index !== null && records !== undefined && digs.every((dig) => dig.view !== undefined);

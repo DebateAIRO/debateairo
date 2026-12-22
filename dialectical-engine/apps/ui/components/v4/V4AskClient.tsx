@@ -68,7 +68,6 @@ import { pendingPathsOf, START_UNDO_MS, type PendingStart } from "@/lib/v4/start
 import {
   EMPTY_GOAL,
   READING_LEVELS,
-  readingRanFor,
   type DigMode,
   type ReadingLevel,
   type V4Goal,
@@ -1377,6 +1376,10 @@ function V4AskForm({
         const kept = savedIdRef.current;
         if (kept !== null) handOver = { questionLine: sending.line, ownWords: [], savedQuestionId: kept };
       }
+      // The reading the page holds is of the line read at Next: step 2 always asks about it, step 1's press only while its words are that line.
+      if (start.phase !== "OFF" && start.phase !== "IDLE" && (sending.press !== "quick" || sending.basis === readLine)) {
+        handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), readingRan: true };
+      }
       const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver);
       if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
     } catch {
@@ -2151,11 +2154,10 @@ function V4AskForm({
   const refusalAlert = refusal === null || (refusalWaits && waitingShown) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
   // Only one company's AIs can be reached: the notice, above the buttons of the step whose press the server held.
   const oneCompanyNotice = oneCompany === null ? null : (
-    // Review of part 3 (SHOULD 1): whenever the reading step ran for this ask (its hand-over carries the reading's check or the chosen paths:
-    // Start or step 2's "Just answer it" after the reading, a list or none, or left early), the reading was counted, so the notice says
-    // nothing about the quota. A first ask with no reading (step 1's "Just answer it", or no start step) keeps the body that names it.
+    // Whenever the reading step ran for this question (a list or none, or left early, and whichever button was pressed after it), the reading
+    // was counted, so the notice says nothing about the quota. An ask with no reading keeps the body that names it.
     <V4OneCompanyNotice kind="ask" busy={oneCompanyBusy}
-      afterReading={readingRanFor(oneCompany.handOver)}
+      afterReading={oneCompany.handOver?.readingRan === true}
       onStart={() => void startWithOneCompany()} onLater={dropOneCompany} catalog={catalog} />
   );
   const oneCompanyAtStepOne = oneCompany?.sending.press === "quick" ? oneCompanyNotice : null;

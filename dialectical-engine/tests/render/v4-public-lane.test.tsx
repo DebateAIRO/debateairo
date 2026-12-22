@@ -659,6 +659,7 @@ describe("a card under the main question (what would change the answer, an objec
     expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "quick" });
     expect(String(line).split("\n\n")[0]).toBe(goal);
     expect(line).not.toContain("Would this change the answer?");
+    expect(lane.submit.mock.calls[0]![6]).toEqual({ questionLine: line, ownWords: [], countedBefore: true });
   });
 
   it("the brief's lines as the server signed them go back with the dig, so the check can tell them from the person's words", async () => {
@@ -673,7 +674,8 @@ describe("a card under the main question (what would change the answer, an objec
     await click(box.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();
     const call = lane.submit.mock.calls[0]!;
-    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM" });
+    // `countedBefore`: the brief's call was counted, so a busy refusal says nothing about the quota.
+    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM", countedBefore: true });
   });
 
   it("a card someone is digging: the brief's refusal is said at once, in the page's own sentence, and there is nothing to start", async () => {
