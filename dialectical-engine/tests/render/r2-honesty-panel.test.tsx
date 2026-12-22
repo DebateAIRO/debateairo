@@ -139,16 +139,18 @@ describe("the drawer's basis line prints only the receipt's members the page kno
     expect(text).toContain(JSON.stringify({ ...rest, serve_leg: leg }));
   });
 
-  it("every ordinary receipt prints as before, byte for byte: each formula minted today, and the two retired ones still stored", () => {
+  it("every ordinary receipt prints as before, byte for byte: each formula minted today, and every form of the two retired ones", () => {
+    const retiredV3 = (serve_leg: Record<string, unknown>) => ({ kind: "COMPUTED_STRUCTURAL_CEILING", max_model_attempts: 90, panel_size: 2, depth: 1,
+      per_site_attempts: { judge: 3, organ: 3, panel_member: 3, cooldown_site: 7 }, call_sites: { author: 3, panel: 3, reviewer: 3, serve: 6 },
+      serve_leg, hold_cap: 2, final_retry_attempts: 1, formula_version: "DR-184-v3", bounds_source_ref: "engine-exports+register" });
     const ordinary = {
       plain: sent(computeStructuralCeilingBasis({ ...TERMS, depth: 3 })),
       backup: sent(computeStructuralCeilingBasis({ ...TERMS, depth: 3, backupSequencesProvisioned: 1 })),
       shaped: sent(computeStructuralCeilingBasis({ ...TERMS, depth: 3, shape: resolveDebateShape({ policy: POLICY, plan: "plus", makers: 4, settings: SETTINGS })! })),
       paths: sent(computeStructuralCeilingBasis({ ...TERMS, depth: 1, shapeV2: PATHS })),
-      retiredV3: { kind: "COMPUTED_STRUCTURAL_CEILING", max_model_attempts: 90, panel_size: 2, depth: 1,
-        per_site_attempts: { judge: 3, organ: 3, panel_member: 3, cooldown_site: 7 }, call_sites: { author: 3, panel: 3, reviewer: 3, serve: 6 },
-        serve_leg: { composition_sites: 5, synthesis_loop_sites: 6, selected: "SYNTHESIS_LOOP" }, hold_cap: 2, final_retry_attempts: 1,
-        formula_version: "DR-184-v3", bounds_source_ref: "engine-exports+register" },
+      retiredV3: retiredV3({ composition_sites: 5, synthesis_loop_sites: 6, selected: "SYNTHESIS_LOOP" }),
+      retiredV3Later: retiredV3({ composition_sites: 7, composition_sites_per_round: 5, post_compose_sites_per_run: 2, synthesis_loop_sites: 6,
+        selected: "COMPOSITION" }),
       retiredV2: { kind: "COMPUTED_STRUCTURAL_CEILING", max_model_attempts: 42, panel_size: 2, depth: 1, per_site_attempts: { judge: 3, organ: 3 },
         hold_cap: 2, final_retry_attempts: 1, formula_version: "DR-184-v2", bounds_source_ref: "engine-exports+register" }
     };

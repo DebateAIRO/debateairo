@@ -163,7 +163,7 @@ function comparisonGroups(answers: readonly ComparisonEntry[]): readonly (readon
 const PRINTED_BASIS_PARTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["per_site_attempts", new Set(["judge", "organ", "panel_member", "cooldown_site", "cross_exchange_site"])],
   ["call_sites", new Set(["author", "panel", "reviewer", "serve"])],
-  ["serve_leg", new Set(["composition_sites", "synthesis_loop_sites", "selected"])]
+  ["serve_leg", new Set(["composition_sites", "composition_sites_per_round", "post_compose_sites_per_run", "synthesis_loop_sites", "selected"])]
 ]);
 const isWhole = (value: unknown): boolean => value !== null && typeof value === "object";
 
