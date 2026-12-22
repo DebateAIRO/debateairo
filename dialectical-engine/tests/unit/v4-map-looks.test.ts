@@ -98,6 +98,30 @@ describe("dig-d4 / journey-f11: what a finished dig did", () => {
     expect(rewriteOutcome({ rewrite_id: "w", dig_run_id: "c", dig_level: 1, dig_finished_at: FINISHED, state: "WRITING" }, true)).toBeNull();
   });
 
+  it("only the writer's own company agreed with what the dig found: neither \"nothing new\" nor confirmed, and its question stays open", () => {
+    const grey: V4Point = { ...point("d1", "SURE"), trust: null, mark: "SAME_COMPANY_AGREED", basis: null };
+    const argued = point("d2", "STILL_ARGUED");
+    const unread = { rewrite: null } as const;
+    for (const points of [[grey], [grey, argued]]) {
+      const own = dig("c", "DONE", ["w"], { ...unread, points });
+      expect(digOutcome(own)).toBeNull();
+      expect([...settledIds([own])]).toEqual([]);
+      expect(digOutcome(dig("c", "DONE", ["path:p0"], { rewrite: rewrite(false), points }))).toBeNull();
+    }
+    // Another company's word decides as always, whatever stands beside it; and nothing agreed with is still nothing new.
+    expect(digOutcome(dig("c", "DONE", ["w"], { ...unread, points: [grey, point("d3", "SURE")] }))).toBe("CONFIRMED");
+    expect(digOutcome(dig("c", "DONE", ["w"], { ...unread, points: [argued] }))).toBe("NOTHING_NEW");
+    // The same from the dig's counts, and from the points its rewrite rests on, when its own points were not read.
+    expect(digOutcome(dig("c", "DONE", ["w"], { ...unread, counts: counts(0, 0, 1, 0), sameCompanyAgreed: 2 }))).toBeNull();
+    expect(digOutcome(dig("c", "DONE", ["w"], { ...unread, counts: counts(0, 0, 1, 0) }))).toBe("NOTHING_NEW");
+    const resting = (rests: string[]) => rewrite(false, "HELD_UP", "HELD_UP", { rests_on: rests,
+      trust: [{ node_id: "d1", word: null, mark: "SAME_COMPANY_AGREED" }, { node_id: "p1", word: "STILL_ARGUED" }] });
+    expect(rewriteOutcome(resting(["d1"]), null)).toBeNull();
+    expect(rewriteOutcome(resting(["p1"]), null)).toBe("NOTHING_NEW");
+    // A dig that changed the text is told by the change, as before.
+    expect(rewriteOutcome(rewrite(true, "HELD_UP", "HELD_UP"), "SAME_COMPANY")).toBe("ADDED_TO");
+  });
+
   it("a dig: nothing while it works or failed, nothing for one from before R22, its own points for one of the question's own", () => {
     expect(digOutcome(dig("c", "RUNNING", ["w"]))).toBeNull();
     expect(digOutcome(dig("c", "FAILED", ["w"]))).toBeNull();

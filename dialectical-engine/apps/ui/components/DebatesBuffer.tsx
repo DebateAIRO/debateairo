@@ -286,9 +286,12 @@ export function PublicDebatesBuffer({
             {drawn === null ? null : (
               <>
                 <Mix sure={drawn.counts.SURE} cased={drawn.counts.SURE_FOR_CASE} argued={drawn.counts.STILL_ARGUED} fell={drawn.counts.DIDNT_HOLD} />
-                <span className="sr" data-library-sure="">
-                  {`${t(cardWords, "v4.panel.confidence")} ${howSureSentence(drawn.counts, cardWords, drawn.unchecked, agreed > 0, agreed)}`}
-                </span>
+                {/* The answer its page shows was rewritten by one company's AIs: the count of the points never speaks for it there, nor here. */}
+                {debate.main_answer_one_company === true ? null : (
+                  <span className="sr" data-library-sure="">
+                    {`${t(cardWords, "v4.panel.confidence")} ${howSureSentence(drawn.counts, cardWords, drawn.unchecked, false, agreed)}`}
+                  </span>
+                )}
               </>
             )}
             <div className="lb-end">

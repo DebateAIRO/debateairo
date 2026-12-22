@@ -96,31 +96,49 @@ export function digIsWorking(dig: DigView): boolean {
   return dig.state === "WAITING" || dig.state === "RUNNING" || (dig.state === "DONE" && dig.rewrite?.state === "WRITING");
 }
 
-/** At least one of the dig's own points came out "Sure" or "Sure, for the case named" (null: the page cannot tell). */
-function digPointsHeld(dig: DigView): boolean | null {
-  if (dig.points !== undefined) return dig.points.some((point) => point.trust === "SURE" || point.trust === "SURE_FOR_CASE");
-  if (dig.counts !== null) return dig.counts.SURE + dig.counts.SURE_FOR_CASE > 0;
+/**
+ * Whether a point held: at least one came out "Sure" or "Sure, for the case named" (true), none did (false), or none did while an AI of
+ * the writer's own company agreed with at least one ("SAME_COMPANY"): that confirms nothing, and it is not "nothing new" either.
+ * null: the page cannot tell.
+ */
+export type PointsHeld = boolean | "SAME_COMPANY" | null;
+
+function heldOf(sure: boolean, sameCompanyAgreed: boolean): PointsHeld {
+  return sure ? true : sameCompanyAgreed ? "SAME_COMPANY" : false;
+}
+
+/** The dig's own points, read so. */
+function digPointsHeld(dig: DigView): PointsHeld {
+  if (dig.points !== undefined) {
+    return heldOf(dig.points.some((point) => point.trust === "SURE" || point.trust === "SURE_FOR_CASE"), dig.points.some((point) => point.mark !== undefined));
+  }
+  if (dig.counts !== null) return heldOf(dig.counts.SURE + dig.counts.SURE_FOR_CASE > 0, (dig.sameCompanyAgreed ?? 0) > 0);
   return null;
 }
 
-/** The points a rewrite rests on that came out sure (the server's words, W4-8), when it names them. */
-function restingPointsHeld(rewrite: Extract<PathRewrite, { state: "READY" | "READY_WITH_RESERVATION" }>): boolean | null {
+/** The points a rewrite rests on, read so (the server's words, W4-8), when it names them. */
+function restingPointsHeld(rewrite: Extract<PathRewrite, { state: "READY" | "READY_WITH_RESERVATION" }>): PointsHeld {
   if (rewrite.trust === undefined || rewrite.rests_on === undefined) return null;
   const rests = new Set(rewrite.rests_on);
-  return rewrite.trust.some((point) => rests.has(point.node_id) && (point.word === "SURE" || point.word === "SURE_FOR_CASE"));
+  const resting = rewrite.trust.filter((point) => rests.has(point.node_id));
+  return heldOf(resting.some((point) => point.word === "SURE" || point.word === "SURE_FOR_CASE"), resting.some((point) => point.mark !== undefined));
+}
+
+/** What a dig that changed no text came to: null when only the writer's own company agreed (the page says neither result), or it cannot tell. */
+function unchangedOutcome(held: PointsHeld): DigOutcome | null {
+  return held === null || held === "SAME_COMPANY" ? null : held ? "CONFIRMED" : "NOTHING_NEW";
 }
 
 /**
  * dig-d4 A's rules, with journey-f11's three tags: a rewrite that changed the path's text is "Corrected" when the path's
  * outcome moved with it, else "Added to"; a rewrite that changed nothing is "Confirmed" when at least one point the dig
- * found came out sure, else nothing new was found. null: the rewrite is not finished, or the page cannot tell.
+ * found came out sure, else nothing new was found. null: the rewrite is not finished, only the writer's own company agreed with what the
+ * dig found (the page then says only that the path did not change), or the page cannot tell.
  */
-export function rewriteOutcome(rewrite: PathRewrite, held: boolean | null): DigOutcome | null {
+export function rewriteOutcome(rewrite: PathRewrite, held: PointsHeld): DigOutcome | null {
   if (!isFinishedRewrite(rewrite)) return null;
   if (rewrite.changed) return rewrite.fate_before !== rewrite.text.fate ? "CORRECTED" : "ADDED_TO";
-  const sure = held ?? restingPointsHeld(rewrite);
-  if (sure === null) return null;
-  return sure ? "CONFIRMED" : "NOTHING_NEW";
+  return unchangedOutcome(held ?? restingPointsHeld(rewrite));
 }
 
 /**
@@ -134,8 +152,7 @@ export function digOutcome(dig: DigView): DigOutcome | null {
   if (dig.rewrite === null) {
     // A dig of a path, or of a narrower point left open on one, is told by its path's rewrite.
     if (dig.link.openQuestionIds.some((place) => place.startsWith("path:") || openPointPathOf(place) !== null)) return null;
-    const held = digPointsHeld(dig);
-    return held === null ? null : held ? "CONFIRMED" : "NOTHING_NEW";
+    return unchangedOutcome(digPointsHeld(dig));
   }
   return rewriteOutcome(dig.rewrite, digPointsHeld(dig));
 }

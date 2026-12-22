@@ -38,7 +38,8 @@ vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harn
 import { PublicDebatesBuffer } from "../../apps/ui/components/DebatesBuffer.js";
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { CheckedSection, ReportVersion, V4ReportClient } from "../../apps/ui/components/v4/V4ReportClient.js";
-import { V4PathRewrite } from "../../apps/ui/components/v4/V4PathRewrite.js";
+import { DigCardWords } from "../../apps/ui/components/v4/V4MapTree.js";
+import { V4PathRewrite, V4RewriteCardNote } from "../../apps/ui/components/v4/V4PathRewrite.js";
 import { PublicFound, V4PublicPanel } from "../../apps/ui/components/v4/V4PublicPanel.js";
 import { V4TrustBar } from "../../apps/ui/components/v4/V4TrustBar.js";
 import { InvestigationReportDocument } from "../../apps/ui/lib/report/InvestigationReportDocument.js";
@@ -303,6 +304,38 @@ describe("the owner's map", () => {
     expect(drawn).toContain("A made-up agreed dig point.");
     expect(drawn).toContain(MARK);
     expect(drawn).not.toContain(CATALOG["v4.trust.unchecked"]!);
+  });
+
+  it("a dig that changed nothing and that only the same company's AI agreed with: the path did not change, never \"nothing new\" nor confirmed", () => {
+    const counts = { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 };
+    const point = (grey: boolean) => ({ id: "d1", text: "A made-up dig point.", basis: null, reasons: [], answeredBy: null, asOf: null, sources: [],
+      trust: grey ? null : "STILL_ARGUED", ...(grey ? { mark: "SAME_COMPANY_AGREED", sameCompany: true } : {}) });
+    const rewrite = { rewrite_id: "rw-1", dig_run_id: "dig-1", dig_level: 1, dig_finished_at: "2026-11-01T10:00:00.000Z", state: "READY",
+      rewritten_at: "2026-11-01T10:05:00.000Z", changed: false, text: { line: "A made-up path.", summary: "A made-up summary.", fate: null },
+      what_changed: ["A made-up sentence."], fate_before: null, view: null, dig_paths: [] };
+    const path = { id: "n-mix", fate: null, line: "A made-up path.", points: [], counts, unchecked: 0, open: [], oneCompany: true,
+      rewrites: { original: { line: "A made-up path.", fate: null }, changedBelow: false, history: [rewrite] } } as unknown as V4Path;
+    const drawn = (grey: boolean) => {
+      const dig = { link: { parentRunId: "p", childRunId: "dig-1", openQuestionIds: [], questions: ["A dig."], mode: "quick", startedAt: null },
+        state: "DONE", headline: null, counts: null, rewrite, points: [point(grey)], oneCompany: true } as unknown as DigView;
+      return {
+        panel: flat(html(<V4PathRewrite path={path} digs={[dig]} linkLevel={null} catalog={CATALOG} locale="en" />)),
+        pathCard: flat(html(<V4RewriteCardNote path={path} digs={[dig]} catalog={CATALOG} locale="en" />)),
+        digCard: flat(html(<DigCardWords dig={dig} catalog={CATALOG} readOnly={false} />))
+      };
+    };
+    const grey = drawn(true);
+    expect(grey.panel).toContain("The dig didn't change this path.");
+    expect(grey.pathCard).toBe("The dig didn't change this path.");
+    expect(grey.digCard).toContain("done");
+    for (const said of Object.values(grey)) {
+      expect(said).not.toContain("Nothing new");
+      expect(said).not.toContain("Confirmed");
+    }
+    const argued = drawn(false);
+    expect(argued.panel).toContain("Nothing new was found. This path stays as it was.");
+    expect(argued.pathCard).toBe("Nothing new was found");
+    expect(argued.digCard).toContain("Nothing new was found");
   });
 });
 

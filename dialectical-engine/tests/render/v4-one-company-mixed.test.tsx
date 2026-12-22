@@ -778,6 +778,13 @@ describe("the public lists' rows: the row's own fact (`main_answer_one_company`)
     expect(pills).toEqual([HOME["home.verdict.supported"], HOME["home.verdict.contested"]]);
   });
 
+  it("the library row: the count of its points never speaks for an answer that is one company's, as on its page: the shades alone", () => {
+    const trust_counts = { sure: 5, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0 };
+    const host = html(<PublicDebatesBuffer debates={[{ ...row(refs[0]!, false), trust_counts }, { ...row(refs[1]!, true), trust_counts }]} catalog={HOME} timeCatalog={{}} locale="en" />);
+    expect(host.querySelectorAll(".mix")).toHaveLength(2);
+    expect([...host.querySelectorAll("[data-library-sure]")]).toHaveLength(1);
+  });
+
   it("the landing's five most upvoted: the same, on its chip", () => {
     const top = refs.map((ref, at) => row(ref, at === 2));
     const host = html(<LandingSample catalog={HOME} locale="en" top={top} />);
