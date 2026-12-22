@@ -838,6 +838,8 @@ apps/ui/components/staff/HelpChatReadersPanel.tsx
 apps/ui/components/staff/HelpChatsPanel.tsx
 apps/ui/components/staff/LateWorkPanel.tsx
 apps/ui/components/staff/ReadReplyPanel.tsx
+apps/ui/components/staff/RightNowCharts.tsx
+apps/ui/components/staff/RightNowPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/StepName.tsx
 apps/ui/components/staff/TeamAlarmsPanel.tsx
@@ -847,6 +849,7 @@ apps/ui/components/staff/aiCostWords.ts
 apps/ui/components/staff/aiProblemsWords.ts
 apps/ui/components/staff/failedStepWords.ts
 apps/ui/components/staff/gateWords.ts
+apps/ui/components/staff/rightNowWords.ts
 apps/ui/components/staff/staffWords.ts
 apps/ui/components/support/Assistant.tsx
 apps/ui/components/support/HelpSupport.tsx
@@ -1143,6 +1146,7 @@ apps/ui/lib/modelStrength.ts
 apps/ui/lib/models.ts
 apps/ui/lib/navigationPending.ts
 apps/ui/lib/observability/suspiciousScoring.ts
+apps/ui/lib/onScreenRefresh.ts
 apps/ui/lib/passkeyFirstSignIn.ts
 apps/ui/lib/passkeyNames.ts
 apps/ui/lib/phoneCompletionDraft.ts
@@ -1188,6 +1192,8 @@ apps/ui/lib/report/reportRenderWorker.ts
 apps/ui/lib/report/reportRoute.ts
 apps/ui/lib/report/reportTables.ts
 apps/ui/lib/returnPath.ts
+apps/ui/lib/rightNow.ts
+apps/ui/lib/rightNowApi.ts
 apps/ui/lib/scoring/scoringResponseSpecification.ts
 apps/ui/lib/scoring/scoringResponseSpecification.test.mjs
 apps/ui/lib/scoringFormat.ts

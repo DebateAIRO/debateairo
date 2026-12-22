@@ -212,3 +212,86 @@
 .sf-cmdT{flex:1 1 280px;min-width:0;font-family:Monaco,Menlo,Consolas,"Liberation Mono",monospace;font-size:.8125rem;line-height:1.5;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 /* a saved help chat's message as it was written: its own line breaks kept, long words wrapped, at the height of its text */
 .sf-chatT{margin:0;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+/* the Team page's "Right now" tab (RightNowPanel, RightNowCharts). The groups stand in two columns when the column they are in
+   is wide enough, whatever the window's width, since the tabs take a part of it. The two colours of the calls are the two
+   sides' blue and orange a step apart, so that they hold beside each other in the dark too. */
+.rn{--rn-yes:#2350D8;--rn-no:#E8701A;--rn-ok:#1B6B3A;--rn-ok-bg:#E4F3EA;--rn-track:#DDE3EE;container-type:inline-size;min-width:0}
+@media (prefers-color-scheme:dark){:root:not([data-mode="terracotta"]) .rn{--rn-yes:#5B82F0;--rn-ok:#7FD6A0;--rn-ok-bg:#1D3A2E;--rn-track:#2C374B}}
+:root[data-mode="chamber"] .rn{--rn-yes:#5B82F0;--rn-ok:#7FD6A0;--rn-ok-bg:#1D3A2E;--rn-track:#2C374B}
+.rn-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.rn-stack{display:grid;align-content:start;gap:12px;min-width:0}
+.rn-h{font-family:var(--f-head);font-size:1.3rem;font-weight:600;line-height:1.25;letter-spacing:-.01em;color:var(--ink);text-wrap:balance}
+.rn-big{font-size:clamp(1.35rem,4.6vw,1.85rem)}
+.rn-act{font-size:1rem;font-weight:600;line-height:1.4;color:var(--ink)}
+.rn-why{max-width:68ch}
+.rn-why:empty{display:none}
+.rn-why b,.rn-limT b{font-weight:600}
+.rn-tag{display:inline-flex;align-items:center;gap:6px;width:fit-content;padding:3px 9px;border-radius:6px;font-size:.875rem;font-weight:600;line-height:1.4}
+.rn-tag svg{flex:none;width:14px;height:14px}
+.rn-tag.bad{background:var(--bad-bg);color:var(--bad)}
+.rn-tag.warn{background:var(--con-bg);color:var(--con-text)}
+.rn-tag.ok{background:var(--rn-ok-bg);color:var(--rn-ok)}
+.rn-tag.none{background:var(--raised);color:var(--text-2)}
+.rn-tiles{display:grid;grid-template-columns:1fr 1fr;gap:16px 20px;margin:0;padding-top:16px;border-top:1px solid var(--line)}
+.rn-tiles dd{margin:0}
+.rn-tiles dt,.rn-d{font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.rn-v{font-size:1.75rem;font-weight:600;line-height:1.2;color:var(--ink)}
+.rn-acts,.rn-cos,.rn-lims,.rn-log,.rn-legend{margin:0;padding:0;list-style:none}
+.rn-acts > li{display:grid;gap:6px;padding:16px 0;border-top:1px solid var(--line)}
+.rn-acts > li:first-child{padding-top:4px;border-top:0}
+.rn-acts > li:last-child{padding-bottom:0}
+.rn-when{font-size:.875rem;font-weight:600;color:var(--text-2)}
+.rn-more > summary{min-height:40px;padding:8px 0;font-size:.9rem;font-weight:500;color:var(--ink);cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}
+.rn-steps{display:grid;gap:6px;margin:0;padding-left:20px;font-size:.9rem;color:var(--text-2);list-style:decimal}
+.rn-chart{position:relative;min-width:0}
+.rn-chart svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
+.rn-chart svg:focus-visible,.rn-more > summary:focus-visible{outline:3px solid var(--pro);outline-offset:2px;border-radius:8px}
+.rn-chart text{font-family:var(--f-ui);font-size:12px;fill:var(--text-2)}
+.rn-chart text.rn-key{font-weight:600;fill:var(--ink)}
+.rn-chart text.rn-markNo{font-weight:600;fill:var(--surface)}
+.rn-chart line.rn-rule{stroke:var(--line)}
+.rn-markLine{fill:none;stroke:var(--line-strong)}
+.rn-markDot{fill:var(--ink)}
+.rn-gap{fill:var(--raised)}
+.rn-area{fill:var(--rn-yes);opacity:.12}
+.rn-edge{fill:none;stroke:var(--rn-yes);stroke-width:2;stroke-linejoin:round}
+.rn-end{fill:var(--rn-yes);stroke:var(--surface);stroke-width:2}
+.rn-cursor{stroke:var(--ink)}
+.rn-yes{fill:var(--rn-yes)}
+.rn-no{fill:var(--rn-no)}
+.rn-tip{position:absolute;z-index:5;padding:7px 10px;border-radius:8px;background:var(--ink);color:var(--surface);font-size:.8125rem;line-height:1.4;white-space:nowrap;pointer-events:none;transform:translate(-50%,-100%)}
+.rn-tip b{font-size:.9375rem}
+.rn-legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.875rem;line-height:1.45;color:var(--text-2)}
+.rn-legend i{display:inline-block;width:11px;height:11px;margin-right:6px;border-radius:3px;vertical-align:-1px}
+.rn-key-yes{background:var(--rn-yes)}
+.rn-key-no{background:var(--rn-no)}
+.rn-key-gap{background:var(--raised);box-shadow:inset 0 0 0 1px var(--text-2)}
+.rn-no-dot{display:inline-grid;place-items:center;width:20px;height:20px;margin-right:6px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:.75rem;font-weight:600}
+.rn-co{display:grid;gap:8px 28px;min-width:0;padding:18px 0;border-top:1px solid var(--line)}
+.rn-co:last-child{padding-bottom:0}
+.rn-coT{display:grid;gap:6px;min-width:0}
+.rn-coN{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.rn-lims{display:grid;gap:18px}
+.rn-lims > li{display:grid;gap:6px}
+.rn-limT{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.rn-bar{position:relative;height:10px;border-radius:5px;background:var(--rn-track)}
+.rn-bar span{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--rn-yes)}
+.rn-bar[data-hot] span{background:var(--rn-no)}
+.rn-bar i{position:absolute;top:-4px;bottom:-4px;border-left:2px dashed var(--text-2)}
+.rn-log li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.rn-log li:first-child{padding-top:0;border-top:0}
+.rn-log time{font-weight:600;font-variant-numeric:tabular-nums}
+.rn-tableWrap{overflow-x:auto}
+.rn-table{border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
+.rn-table :is(th,td){padding:5px 14px 5px 0;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.rn-table :is(th,td):first-child{text-align:left}
+.rn-table th{font-weight:600;color:var(--text-2)}
+.rn-table tbody th{font-weight:400;color:var(--ink)}
+.rn-foot{max-width:75ch;padding:8px 14px}
+@container (min-width:600px){.rn-tiles{grid-template-columns:repeat(4,1fr)}}
+@container (min-width:760px){
+  .rn-grid{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:start}
+  .rn-full{grid-column:1 / -1}
+  .rn-co{grid-template-columns:300px minmax(0,1fr);align-items:center}
+  .rn-co > .rn-more{grid-column:1 / -1}
+}

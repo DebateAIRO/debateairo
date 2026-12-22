@@ -3,8 +3,8 @@
  * security-key check that unlocks the team tools, the members and the audit (from the render tests' Owner scenario,
  * tests/render/fixtures/staff-team-ui.json), and the Owner's own groups (the team's limit, the quotas, who may buy, the
  * requests to get back into an account) in the shapes the render tests use, the Owner's AI cost (ai-cost-seed.ts), the Owner's
- * AI problems (ai-problems-seed.ts), every AI call of one debate (ai-calls-seed.ts), the Owner's spending gates (gates-seed.ts) and
- * the help chat's saved conversations (made up below).
+ * AI problems (ai-problems-seed.ts), every AI call of one debate (ai-calls-seed.ts), the Owner's spending gates (gates-seed.ts),
+ * what is going on right now (right-now-seed.ts) and the help chat's saved conversations (made up below).
  *
  * Reads only. Every change the page can ask for is refused (403), so nothing here pretends a change was made. The
  * security key itself is the browser's business: a browser with no key cannot pass the check, so whoever looks at the
@@ -19,6 +19,7 @@ import { aiCallsPage } from "./ai-calls-seed.js";
 import { aiCostDebate, aiCostExpected, aiCostPage } from "./ai-cost-seed.js";
 import { aiProblemsPage } from "./ai-problems-seed.js";
 import { gatesPage } from "./gates-seed.js";
+import { rightNowAnswer, type RightNowScene } from "./right-now-seed.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,6 +48,10 @@ const helpChats = Array.from({ length: 60 }, (_, index) => {
   return { id, reference: id.slice(0, 8).toUpperCase(), started_at: at(-(index + 1) * HOUR - 300_000), last_message_at: at(-(index + 1) * HOUR),
     language: HELP_CHAT_LANGUAGES[index % HELP_CHAT_LANGUAGES.length]!, signed_in: index % 3 === 0, turns: 2 + 2 * (index % 4) };
 });
+
+/** The "Right now" tab's scene, for the mock's life (/__mock/set?rightnow=). */
+let rightNowScene: RightNowScene = "LINE";
+export function setRightNowScene(scene: RightNowScene): void { rightNowScene = scene; }
 
 /** The staff cookies in the exact forms the website's proxy passes (app/api/[...path]/route.ts lawfulSetCookie). */
 function staffCookies(): string[] {
@@ -198,6 +203,12 @@ export function routeStaff(req: IncomingMessage, parts: readonly string[], metho
     const days = Number(new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("days") ?? "7");
     if (days !== 1 && days !== 7 && days !== 30) { send(422, { error: "STAFF_INPUT_INVALID" }); return true; }
     send(200, aiProblemsPage(days), "AiProblemsTabSchema");
+    return true;
+  }
+  // What is going on right now (right-now-seed.ts), in the scene set with /__mock/set?rightnow=. The contract does not hold its schema yet.
+  if (path === "/right-now") {
+    const answer = rightNowAnswer(rightNowScene);
+    send(answer.status, answer.body);
     return true;
   }
   // What the debates of the last 30 days were expected to take beside what they took (0243); it takes no question.
