@@ -1542,6 +1542,11 @@ describe("plain words before the first friends' test: a Start refused for busy A
     expect(DRAFTED_UNTIL_CLICK_TEST).toContain("v4.askError.aisBusy");
   });
 
+  it("after the reading step, whose use of the quota was counted, the same refusal says the debate has not started and nothing about the quota", () => {
+    expect(catalog["v4.askError.aisBusyAtStart"]).toBe(
+      "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.");
+  });
+
   it("the header's link to /help is called Help: that page is the help chat, not an explainer of how V4 works", () => {
     expect(catalog["v4.header.nav.how"]).toBe("Help");
   });
