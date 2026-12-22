@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
 import { ageConfirmationHref, ageConfirmationRequired } from "@/lib/ageConfirmation";
 import { ContractHttpError } from "@debateai/contract";
 import { contractClient, validateSession } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { MessageCatalog } from "@/lib/i18n/translate";
+import { onTabForgotten } from "@/lib/v4/tabKept";
 
 /*
  * The ask page's session (owner picks ask-d1 D and ask-f16, 3 Nov 2026). The first frame is the real page — header,
@@ -46,6 +47,14 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
   // pressed button are gone: focus goes back there, or to the page's question box, not to the page as a whole.
   const keptFocus = useRef<HTMLElement | null>(null);
   const owed = useRef(false);
+  // The person signed out, here or in another tab: the page starts afresh, so that nobody after them finds their question in it, on screen
+  // or with the browser's Back.
+  const [visitor, setVisitor] = useState(0);
+  useEffect(() => onTabForgotten(() => {
+    setSession("CHECKING");
+    setLegal("UNKNOWN");
+    setVisitor((now) => now + 1);
+  }), []);
 
   useEffect(() => {
     let active = true;
@@ -65,7 +74,7 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
       }
     );
     return () => { active = false; };
-  }, []);
+  }, [visitor]);
 
   useEffect(() => {
     if (session !== "IN") return;
@@ -98,7 +107,7 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
 
   return (
     <>
-      <div ref={page} className="ak-gate a4AskGate" hidden={legal === "OWED"}>{children(session, refused)}</div>
+      <div ref={page} className="ak-gate a4AskGate" hidden={legal === "OWED"}><Fragment key={visitor}>{children(session, refused)}</Fragment></div>
       {legal === "OWED" ? (
         <LegalAcceptGate catalog={catalog}>
           <AcceptCleared onCleared={() => setLegal("CLEAR")} />

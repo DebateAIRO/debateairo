@@ -1,18 +1,24 @@
-// @vitest-environment jsdom
-
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PublicDebateSchema, type DigBriefRequest, type PublicDebate } from "../../packages/contract/src/index.js";
+import { createContractClient, type ContractClient } from "@debateai/contract";
+import { PublicDebateSchema, type PublicDebate } from "../../packages/contract/src/index.js";
 
 /*
  * A dig's box on a public debate's page over a reload: the brief, the person's own views and their "Keep this dig private" tick come back,
- * and the brief is not written again. The server of this suite remembers nothing, as the real one ten minutes later: every request it gets
- * is an AI call made and counted.
+ * and the brief is not written again. The page asks the site's own server (tests/support/before-start-server.ts), and what is counted is how
+ * many times an AI was asked there. A reload comes eleven minutes later, when the server remembers nothing by itself.
  */
-const lane = vi.hoisted(() => ({ briefs: [] as unknown[], submit: null as null | ((...args: unknown[]) => Promise<unknown>) }));
+// The server's own files are read by their file addresses, which the browser environment does not give; so this file runs in node's
+// environment with the browser stand-in put in place first.
+await vi.hoisted(async () => {
+  const [{ JSDOM }, { populateGlobal }] = await Promise.all([import("jsdom"), import("vitest/runtime")]);
+  const dom = new JSDOM("<!DOCTYPE html><html><body></body></html>", { url: "http://localhost:3000/debate/1", pretendToBeVisual: true });
+  populateGlobal(globalThis, dom.window, { bindFunctions: true });
+});
+const lane = vi.hoisted(() => ({ digBrief: null as null | ((...args: unknown[]) => Promise<unknown>), submit: null as null | ((...args: unknown[]) => Promise<unknown>) }));
 const GOAL = "Which change to fares is realistic in small towns?";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, refresh: () => undefined }) }));
 vi.mock("@/lib/api", async (original) => ({
@@ -24,11 +30,7 @@ vi.mock("@/lib/api", async (original) => ({
     readRun: async () => ({ state: "RUNNING", hold_until: null }),
     readRunAnswer: async () => { throw new Error("not settled"); },
     readReadingLevel: async () => ({ reading_level: "plain" }),
-    digBrief: async (request: DigBriefRequest) => {
-      lane.briefs.push(request);
-      return { source: "AI", brief: { goal_question: GOAL, candidates: ["Fares fall", "Fares stay"], done_when: "Each has a likelihood.", already_found: [],
-        questions: [], needs_facts: false, note_for_debaters: "Weigh both." }, words_ref: `c2ln.${String(lane.briefs.length)}` };
-    }
+    digBrief: (...args: unknown[]) => lane.digBrief!(...args)
   }
 }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
@@ -40,6 +42,9 @@ import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverv
 import { V4PublicLaneProvider } from "../../apps/ui/components/v4/V4PublicLane.js";
 import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
+import { beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
@@ -51,7 +56,12 @@ const DEBATE: PublicDebate = PublicDebateSchema.parse(seedPublicDebates()[0]);
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
-const flush = async (): Promise<void> => { await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); }); };
+let server: BeforeStartServer;
+/** How many times an AI was asked for a brief, by the server's own count; and what the page was given each time. */
+const asked = (): number => server.asked("BRIEF");
+const refs: string[] = [];
+const flush = async (): Promise<void> => { await act(() => server.answeredInside(() => vi.advanceTimersByTimeAsync(1))); };
+const tab = (): string => JSON.stringify([{ ...window.sessionStorage }, window.history.state]);
 const wait = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
 async function mount(): Promise<void> {
   const config = { catalog: V4, homeCatalog: {}, newDebateCatalog: {}, locale: "en", crisisCountryHint: null, privateCopyOffered: true };
@@ -73,6 +83,9 @@ async function leave(): Promise<void> {
 async function reload(): Promise<void> {
   await leave();
   resetDigKept();
+  resetTabKept();
+  vi.setSystemTime(Date.now() + 11 * 60_000);
+  server.restarted();
   resetDigUndo();
   resetPublicDigs();
   await mount();
@@ -92,19 +105,29 @@ async function openBox(): Promise<void> {
   await click(host!.querySelector<HTMLButtonElement>("[data-public-panel] [data-public-dig-open]")!);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  freshTab();
+  refs.length = 0;
+  server = await beforeStartServer({ digs: { publicDebate: DEBATE, brief: { goal_question: GOAL, candidates: ["Fares fall", "Fares stay"], done_when: "Each has a likelihood.",
+    already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh both." } } });
+  const api: ContractClient = createContractClient("http://server.test/", server.fetchInside(server.maria));
+  lane.digBrief = async (...args) => {
+    const answer = await api.digBrief(...args as Parameters<ContractClient["digBrief"]>);
+    if (answer.source === "AI") refs.push(answer.words_ref ?? "");
+    return answer;
+  };
   vi.useFakeTimers();
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
   window.history.replaceState(null, "", "/debate/1");
   resetDigKept();
   resetDigUndo();
   resetPublicDigs();
-  lane.briefs = [];
   lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
 });
 afterEach(async () => {
   await leave();
   vi.useRealTimers();
+  await server.close();
 });
 
 describe("a reload with a public debate's dig box open", () => {
@@ -113,17 +136,17 @@ describe("a reload with a public debate's dig box open", () => {
     await openBox();
     await write("Towns differ.");
     await wait(400);
-    expect(lane.briefs).toHaveLength(1);
+    expect(asked()).toBe(1);
     await reload();
     expect(box()?.querySelector("[data-dig-brief-goal]")?.textContent).toBe(GOAL);
     expect(view().value).toBe("Towns differ.");
-    expect(lane.briefs).toHaveLength(1);
+    expect(asked()).toBe(1);
     await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await wait(DIG_UNDO_MS + 400);
     expect(lane.submit).toHaveBeenCalledTimes(1);
-    // The dig started: nothing of its box is in the entry any more.
-    expect(JSON.stringify(window.history.state)).not.toContain("Towns differ.");
-    expect(JSON.stringify(window.history.state)).not.toContain(GOAL);
+    // The dig started: nothing of its box is in this tab any more.
+    expect(tab()).not.toContain("Towns differ.");
+    expect(tab()).not.toContain(GOAL);
   });
 
   it("with \"Keep this dig private\" ticked: ticked again, and neither kind of brief is asked for again", async () => {
@@ -131,16 +154,19 @@ describe("a reload with a public debate's dig box open", () => {
     await openBox();
     await click(box()!.querySelector<HTMLInputElement>("[data-private-copy-keep]")!);
     await wait(400);
-    expect(lane.briefs).toHaveLength(2);
+    // Each kind of dig has a brief signed for it, and both read the same page, so the server had them written once.
+    expect(refs).toHaveLength(2);
+    expect(asked()).toBe(1);
     await reload();
     expect(box()!.querySelector<HTMLInputElement>("[data-private-copy-keep]")!.checked).toBe(true);
     await click(box()!.querySelector<HTMLInputElement>("[data-private-copy-keep]")!);
     expect(box()!.querySelector("[data-dig-brief-goal]")?.textContent).toBe(GOAL);
-    expect(lane.briefs).toHaveLength(2);
+    expect(refs).toHaveLength(2);
+    expect(asked()).toBe(1);
     // Unticked, the dig goes with the brief of the public dig (the first one written), never the private copy's.
     await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await wait(DIG_UNDO_MS + 400);
-    expect(vi.mocked(lane.submit!).mock.calls[0]![6]).toMatchObject({ digBriefRef: "c2ln.1" });
+    expect(vi.mocked(lane.submit!).mock.calls[0]![6]).toMatchObject({ digBriefRef: refs[0] });
   });
 
   it("a brief Start found out of date goes, and the person's words stay: only then is it written again", async () => {
@@ -148,12 +174,16 @@ describe("a reload with a public debate's dig box open", () => {
     await mount();
     await openBox();
     await write("Towns differ.");
+    expect(asked()).toBe(1);
+    // The box stood open longer than the server remembers a brief by itself.
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    server.restarted();
     await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await wait(DIG_UNDO_MS + 400);
-    expect(lane.briefs).toHaveLength(2);
+    expect(asked()).toBe(2);
     expect(view().value).toBe("Towns differ.");
     await reload();
     expect(view().value).toBe("Towns differ.");
-    expect(lane.briefs).toHaveLength(2);
+    expect(asked()).toBe(2);
   });
 });

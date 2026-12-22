@@ -78,6 +78,7 @@ import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverv
 import { V4PublicLaneProvider, V4PublicReportBar } from "../../apps/ui/components/v4/V4PublicLane.js";
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { contributionOf, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
 import { digCheckNothingNewReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
@@ -170,6 +171,7 @@ const notes = (): Element | null => host!.querySelector(".pd-notes .m4UndoHost")
 
 beforeEach(() => {
   resetDigKept();
+  freshTab();
   resetDigUndo();
   resetPublicDigs();
   lane.ensureConsent = vi.fn(async () => true);
@@ -1016,6 +1018,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     host?.remove();
     // Another person's page (this one's box would come back with its three views).
     resetDigKept();
+    freshTab();
     lane.planTier = "premium";
     await mount(debate());
     await openRows();

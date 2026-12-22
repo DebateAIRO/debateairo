@@ -1,5 +1,6 @@
 import { contractClient, forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/contractClient.js";
 import { clearPendingExport } from "../../lib/dataExportPending.js";
+import { tabSessionChanged } from "../../lib/v4/tabKept.js";
 import {
   browserSupportConversationStorage,
   clearStoredSupportConversation,
@@ -93,6 +94,7 @@ function isPersisted(event: Event): boolean {
  */
 export function announceSessionChange(): void {
   generation += 1;
+  tabSessionChanged();
   notifyReset("session-change");
   const own = receiverChannels[0];
   if (own !== undefined) {
@@ -233,6 +235,7 @@ export function installSessionChangeReceiver(): () => void {
     clearStoredSupportConversation();
     clearPendingExport();
     generation += 1;
+    tabSessionChanged();
     notifyReset("session-change");
   };
   const open = () => {

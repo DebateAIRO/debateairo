@@ -39,7 +39,8 @@ import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
-import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
+import { askHistoryOf, loadPage, namesAskWords, stepOneAddress, stepTwoAddress, withAskHistory, withoutAskHistory } from "@/lib/v4/askHistory";
+import { tabKeptReady } from "@/lib/v4/tabKept";
 import {
   answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, FREE_GOAL_CHOICES_MAX, GOAL_ANSWERS_MAX,
   goalChoiceCount, goalWithinPlan, ownWords, purposeLinesOfGoal, sameAnswerWords
@@ -793,15 +794,22 @@ function V4AskForm({
   // shows step 1 with the entry's words and calls no AI; step 2's entry becomes step 1's, so the address says step 1 again.
   // A started question's entry shows one line with its map, the box empty, and no step 2. Task 76f (owner answer S1 A): step
   // 2's entry naming the question the account keeps reopens step 2 from the account (below), with no AI call.
-  useBrowserLayoutEffect(() => {
+  // The words come back once the server has said that the person who wrote them is still the one signed in (lib/v4/tabKept.ts).
+  const reopenEntry = useRef((): void => undefined);
+  reopenEntry.current = () => {
     const held = askHistoryOf(window.history.state);
-    if (held === null) return;
+    if (held === null) {
+      // Its words went with a sign-out: the entry is a plain step 1.
+      if (namesAskWords(window.history.state)) window.history.replaceState(withoutAskHistory(window.history.state), "", stepOneAddress(window.location.pathname, window.location.search));
+      return;
+    }
     if (held.step === "started") {
       setStartedRun(held.runId);
       setQuestion("");
       return;
     }
-    setQuestion(held.words);
+    // What the person wrote while they were on their way stays.
+    setQuestion((now) => now.trim().length === 0 || now === initialQuestion ? held.words : now);
     if (held.tried !== undefined) heldTry.current = { words: held.words, tried: held.tried };
     if (held.step === "read" && held.savedId !== undefined) {
       setReopening({ id: held.savedId, words: held.words });
@@ -812,6 +820,11 @@ function V4AskForm({
         ...(held.tried === undefined ? {} : { tried: held.tried }) }), "",
         stepOneAddress(window.location.pathname, window.location.search));
     }
+  };
+  useBrowserLayoutEffect(() => {
+    const wait = namesAskWords(window.history.state) ? tabKeptReady() : null;
+    if (wait === null) reopenEntry.current();
+    else void wait.then(() => { if (alive.current) reopenEntry.current(); });
   }, []);
 
   // Owner 2026-10-29 (Free plan shape): a Free ask carries at most FREE_GOAL_CHOICES_MAX choices; paid plans have no cap.

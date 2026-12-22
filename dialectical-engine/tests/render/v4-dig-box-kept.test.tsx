@@ -1,22 +1,31 @@
-// @vitest-environment jsdom
-
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { digBoxKey, digTryOf, resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { TAB_KEPT_ITEM, resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
-import type { StartCombineResponse } from "../../packages/contract/src/index.js";
+import { endSession } from "../../apps/ui/lib/endSession.js";
+import { beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
+import { testHttpIdentity } from "../support/httpSession.js";
 import {
-  advance, buttonsNamed, CATALOG, click, harness, HARNESS_BRIEF, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle,
-  typeInto, unmountMap
+  advance, buttonsNamed, CATALOG, click, harness, HARNESS_BRIEF, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, seededStory,
+  settle, typeInto, unmountMap
 } from "./v4-debate-harness.js";
 
 /*
  * A dig's box over a reload, on the owner's map at phone width. The brief, the answers and words given in the box, the picks and the
- * questions picks were put together into come back as they were, and no AI is asked for them again. The server of this suite remembers
- * nothing, as the real one ten minutes later, so every request it gets is an AI call made and counted.
+ * questions picks were put together into come back as they were, and no AI is asked for them again. The page asks the site's own server
+ * (tests/support/before-start-server.ts), and what is counted is how many times an AI was asked there, also after eleven minutes, when the
+ * server remembers nothing by itself.
  */
 
+// The server's own files are read by their file addresses, which the browser environment does not give; so this file runs in node's
+// environment with the browser stand-in put in place first.
+await vi.hoisted(async () => {
+  const [{ JSDOM }, { populateGlobal }] = await Promise.all([import("jsdom"), import("vitest/runtime")]);
+  const dom = new JSDOM("<!DOCTYPE html><html><body></body></html>", { url: "http://localhost:3000/debates", pretendToBeVisual: true });
+  populateGlobal(globalThis, dom.window, { bindFunctions: true });
+});
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
@@ -25,32 +34,37 @@ vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.
 vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
-vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 
-const server = vi.hoisted(() => ({ who: "maria", combines: 0 }));
+const site = vi.hoisted(() => ({ client: {} as Record<string, unknown> }));
 vi.mock("@/lib/contractClient", async (original) => {
   const real = await original<Record<string, unknown>>();
-  return {
-    ...real,
-    contractClient: new Proxy(real.contractClient as object, {
-      get: (target, key) => {
-        if (key === "readSession") return async () => ({ asker_id: server.who });
-        if (key === "startPathCombine") {
-          return async (): Promise<StartCombineResponse> => {
-            server.combines += 1;
-            return { source: "AI", title: "Lulls and the gap", question: "How do lulls and the gap add up?", combine_ref: "r.s" };
-          };
-        }
-        return Reflect.get(target, key) as unknown;
-      }
-    })
-  };
+  return { ...real, contractClient: new Proxy(real.contractClient as object, {
+    get: (target, key) => (key in site.client ? site.client[key as string] : Reflect.get(target, key) as unknown)
+  }) };
 });
+import { ContractHttpError, createContractClient } from "@debateai/contract";
 
 const PHONE = 375;
 const box = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-dig-brief]");
-const asked = (): number => harness.briefRequests.length;
-const entry = (): string => JSON.stringify(window.history.state) ?? "";
+let server: BeforeStartServer;
+const ion = testHttpIdentity("before-start-ion");
+/** How many times an AI was asked for a brief, by the server's own count. */
+const asked = (): number => server.asked("BRIEF");
+/** Everything this tab holds: its storage, and the entry on screen. */
+const tab = (): string => JSON.stringify([{ ...window.sessionStorage }, window.history.state]);
+/** Who is signed in now; null: no one. */
+function signedIn(who: typeof ion | null): void {
+  const api = createContractClient("http://server.test/", who === null ? (() => { throw new TypeError("no session"); }) as never : server.fetchInside(who));
+  site.client = { digBrief: api.digBrief, startPathCombine: api.startPathCombine,
+    readSession: async () => {
+      if (who === null) throw new ContractHttpError("REQUEST_REFUSED" as never, 401, "SESSION_REQUIRED" as never);
+      return who.authenticated.session;
+    } };
+}
+async function turns(): Promise<void> {
+  await act(() => server.answeredInside());
+  await settle();
+}
 let runId = "";
 
 async function open(): Promise<void> {
@@ -58,31 +72,39 @@ async function open(): Promise<void> {
 }
 async function openBox(): Promise<void> {
   await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
-  await settle();
+  await turns();
 }
-/** The page is gone and comes back where it stood: its memory is empty, its address and its history entry stay. */
-async function reload(): Promise<void> {
+/** The page is gone: its memory is empty; its address and what the tab keeps stay. */
+async function leave(): Promise<void> {
   await act(async () => { window.dispatchEvent(new Event("beforeunload")); });
   await unmountMap();
   resetDigKept();
+  resetTabKept();
   resetDigUndo();
-  await mountMap(PHONE, runId, null, "background", null, undefined, { reload: true });
+}
+/** It comes back where it stood, eleven minutes later, so nothing the server remembers by itself is left. */
+async function reload(width: 375 | 1600 = PHONE): Promise<void> {
+  await leave();
+  vi.setSystemTime(Date.now() + 11 * 60_000);
+  server.restarted();
+  await mountMap(width, runId, null, "background", null, undefined, { reload: true });
+  await turns();
   await advance(400);
 }
 const answer = (label: string): HTMLInputElement => [...box()!.querySelectorAll<HTMLLabelElement>("[data-dig-brief-question] label")]
   .find((one) => one.textContent === label)!.querySelector("input")!;
 
-beforeEach(() => {
-  vi.useFakeTimers();
+beforeEach(async () => {
   resetHarness();
   resetDigKept();
-  harness.brief = "AI";
-  server.who = "maria";
-  server.combines = 0;
+  server = await beforeStartServer({ identities: [ion], digs: { answer: (id) => seededAnswer(id), story: seededStory, brief: HARNESS_BRIEF } });
+  signedIn(server.maria);
+  vi.useFakeTimers();
 });
 afterEach(async () => {
   await unmountMap();
   vi.useRealTimers();
+  await server.close();
 });
 
 describe("a reload with a dig's box open", () => {
@@ -134,7 +156,7 @@ describe("a reload with a dig's box open", () => {
     await advance(DIG_UNDO_MS + 1_000);
     expect(harness.submit).toHaveBeenCalledTimes(1);
     expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toBeNull();
-    expect(entry()).not.toContain(HARNESS_BRIEF.goal_question);
+    expect(tab()).not.toContain(HARNESS_BRIEF.goal_question);
     await reload();
     expect(box()).toBeNull();
     await openBox();
@@ -157,56 +179,145 @@ describe("a reload with a dig's box open", () => {
     expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toEqual(tried);
   });
 
-  it("an older entry of this tab still holds the box of a dig that has started since: it does not come back", async () => {
+  it("nothing kept in this tab: the brief is asked for at once, also while who is signed in cannot be read", async () => {
+    site.client = { ...site.client, readSession: () => new Promise(() => undefined) };
     await open();
     await openBox();
-    await advance(400);
-    const older = window.history.state as unknown;
-    await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
-    await advance(DIG_UNDO_MS + 1_000);
-    await unmountMap();
-    window.history.replaceState(older, "");
+    expect(asked()).toBe(1);
+    expect(box()!.querySelector("[data-dig-brief-goal]")!.textContent).toBe(HARNESS_BRIEF.goal_question);
+  });
+
+  it("the box opens by itself only on the page as it comes back, before the person does anything", async () => {
+    await open();
+    await openBox();
+    await leave();
     await mountMap(PHONE, runId, null, "background", null, undefined, { reload: true });
+    // The person went on before the box was drawn again.
+    window.dispatchEvent(new Event("pointerdown"));
+    await turns();
     await advance(400);
-    expect(box()).toBeNull();
-    expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toBeNull();
-    expect(entry()).not.toContain(HARNESS_BRIEF.goal_question);
+    expect(asked()).toBe(1);
+    if (box() === null) await openBox();
+    expect(box()!.querySelector("[data-dig-brief-goal]")!.textContent).toBe(HARNESS_BRIEF.goal_question);
+    expect(asked()).toBe(1);
   });
 
-  it("signed out: nothing of the box stays in the entry", async () => {
-    await open();
-    await openBox();
-    await advance(400);
-    expect(entry()).toContain(HARNESS_BRIEF.goal_question);
-    await act(async () => { announceSessionChange(); });
-    expect(entry()).not.toContain(HARNESS_BRIEF.goal_question);
-    expect(entry()).not.toContain("maria");
-  });
-
-  it("another person signed in on this tab: they see nothing of it, and it leaves the entry", async () => {
-    await open();
-    await openBox();
-    await advance(400);
-    server.who = "ion";
-    await reload();
-    expect(box()).toBeNull();
-    expect(entry()).not.toContain(HARNESS_BRIEF.goal_question);
-  });
-
-  it("the router's own part of the entry stays, and nothing is written to the browser's storage", async () => {
-    const storage = vi.spyOn(Storage.prototype, "setItem");
+  it("the router's own part of the entry stays as it is, and the box is in the tab's one item alone", async () => {
     await open();
     window.history.replaceState({ __NA: true, tree: [1] }, "");
     await openBox();
     await advance(400);
-    expect(window.history.state).toMatchObject({ __NA: true, tree: [1] });
-    expect(storage).not.toHaveBeenCalled();
-    storage.mockRestore();
+    expect(window.history.state).toEqual({ __NA: true, tree: [1] });
+    expect(Object.keys(window.sessionStorage)).toEqual([TAB_KEPT_ITEM]);
+    expect(window.localStorage).toHaveLength(0);
+  });
+});
+
+describe("whose the box is", () => {
+  const WORRY = "My own private worry about the storage";
+  const openAndWrite = async (): Promise<void> => {
+    runId = await mountMap(1600, crypto.randomUUID(), "n-smr");
+    await openBox();
+    await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-edit-open]")!);
+    await typeInto(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, WORRY);
+    await advance(400);
+    expect(tab()).toContain(WORRY);
+    expect(tab()).toContain(HARNESS_BRIEF.goal_question);
+  };
+  const nothingLeft = (): void => {
+    for (const text of [WORRY, HARNESS_BRIEF.goal_question, server.maria.authenticated.session.asker_id]) expect(tab()).not.toContain(text);
+  };
+
+  it("signed out after going on to another question of the map: no place of this tab still holds it, on the way back too", async () => {
+    await openAndWrite();
+    const states: unknown[] = [];
+    const pushed = vi.spyOn(window.history, "pushState").mockImplementation((state) => { states.push(state); });
+    const replaced = vi.spyOn(window.history, "replaceState");
+    states.push(window.history.state);
+    await openPath(PATHS.renew);
+    await advance(400);
+    states.push(...replaced.mock.calls.map(([state]) => state as unknown));
+    signedIn(null);
+    await act(async () => { await endSession({ logout: async () => undefined as never }, { redirectTo: null }); });
+    await advance(400);
+    nothingLeft();
+    // Every history entry the page wrote, the ones behind the one on screen included, holds none of it.
+    for (const text of [WORRY, HARNESS_BRIEF.goal_question]) expect(JSON.stringify(states)).not.toContain(text);
+    pushed.mockRestore();
+    replaced.mockRestore();
+    // The next person at this computer goes back to it: with no session, then as themselves.
+    for (const who of [null, ion]) {
+      await leave();
+      signedIn(who);
+      await mountMap(1600, runId, "n-smr");
+      await turns();
+      await advance(400);
+      expect(box()).toBeNull();
+      nothingLeft();
+    }
+  });
+
+  it("a tab that was closed or asleep at the sign-out: the box goes as soon as the page loads for anyone else", async () => {
+    for (const who of [null, ion]) {
+      signedIn(server.maria);
+      await openAndWrite();
+      signedIn(who);
+      await reload(1600);
+      expect(box()).toBeNull();
+      nothingLeft();
+      await unmountMap();
+      resetDigKept();
+      resetTabKept();
+    }
+  });
+
+  it("signed out in another tab with the box still on screen: it has no try any more, and nothing typed in it is kept again", async () => {
+    await openAndWrite();
+    signedIn(null);
+    await act(async () => { announceSessionChange(); });
+    await turns();
+    expect(digTryOf(digBoxKey(runId, "path:n-smr"))).toBeNull();
+    await typeInto(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!, `${WORRY}, and more`);
+    await act(async () => { window.dispatchEvent(new Event("beforeunload")); });
+    await advance(400);
+    nothingLeft();
   });
 });
 
 describe("a reload with picks put together for a dig", () => {
   it("the picks, the person's own view and the AI's combined question come back, and nothing is combined again", async () => {
+    await putTogether();
+    const before = titles();
+    expect(before).toHaveLength(2);
+    expect(server.asked("COMBINE")).toBe(1);
+    expect(before.join(" ")).toContain(COMBINED);
+    await reload(1600);
+    expect(titles()).toEqual(before);
+    expect(page().textContent).toContain("People forget the grid.");
+    expect(server.asked("COMBINE")).toBe(1);
+  });
+
+  it("another person signs in from another tab while the map stays open: nothing of the first one's picks is written under their id", async () => {
+    await putTogether();
+    await advance(400);
+    for (const text of ["People forget the grid.", COMBINED]) expect(tab()).toContain(text);
+    for (const who of [null, ion]) {
+      signedIn(who);
+      await act(async () => { announceSessionChange(); });
+      await turns();
+      await advance(400);
+      await act(async () => { window.dispatchEvent(new Event("beforeunload")); });
+      expect(tab()).not.toContain("People forget the grid.");
+      expect(tab()).not.toContain(COMBINED);
+      expect(tab()).not.toContain(ion.authenticated.session.asker_id);
+    }
+  });
+
+  const COMBINED = "Queues and winters together";
+  const rows = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".m4DigPaths .a4StartRow")];
+  const titles = (): string[] => rows().map((row) => row.querySelector(".a4StartRowTitle")?.textContent ?? "");
+  /** Two suggestions put together by the AI into one question, and a view of the person's own. */
+  async function putTogether(): Promise<void> {
     runId = crypto.randomUUID();
     harness.answer = seededAnswer(runId);
     harness.room = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", dig_share_percent: 10, dig_share_by_paths: [3, 5, 6] } as never;
@@ -216,24 +327,10 @@ describe("a reload with picks put together for a dig", () => {
     await click(buttonsNamed(CATALOG["v4.suggest.ownView"]!, panel())[0]!);
     await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "People forget the grid.");
     await click(buttonsNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel())[0]!);
-    const rows = (): HTMLElement[] => [...page().querySelectorAll<HTMLElement>(".m4DigPaths .a4StartRow")];
-    const titles = (): string[] => rows().map((row) => row.querySelector(".a4StartRowTitle")?.textContent ?? "");
     expect(rows()).toHaveLength(3);
     await click(rows()[0]!.querySelector<HTMLButtonElement>(".a4StartRowMore")!);
     await click([...rows()[0]!.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((one) => one.textContent === CATALOG["v4.start.menu.combineWith"])!);
     await click(rows()[1]!.querySelector<HTMLButtonElement>(".a4StartRowButton")!);
-    await settle();
-    expect(server.combines).toBe(1);
-    const before = titles();
-    expect(before).toHaveLength(2);
-    expect(before.join(" ")).toContain("Lulls and the gap");
-    await act(async () => { window.dispatchEvent(new Event("beforeunload")); });
-    await unmountMap();
-    resetDigKept();
-    await mountMap(1600, runId, null, "background", null, undefined, { reload: true });
-    await advance(400);
-    expect(titles()).toEqual(before);
-    expect(page().textContent).toContain("People forget the grid.");
-    expect(server.combines).toBe(1);
-  });
+    await turns();
+  }
 });

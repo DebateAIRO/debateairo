@@ -55,6 +55,7 @@ import { PrivateCopyPageClient } from "../../apps/ui/app/public/debate/[id]/priv
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { privateCopyHref } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -117,6 +118,7 @@ const everyPrivateTrace = (): Element[] => [...host!.querySelectorAll("[data-pri
 
 beforeEach(() => {
   resetDigKept();
+  freshTab();
   resetDigUndo();
   resetPublicDigs();
   lane.session = true;

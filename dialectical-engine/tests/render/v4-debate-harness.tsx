@@ -8,6 +8,7 @@ import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import type { ContinueOutcome, RunShareRead } from "../../apps/ui/lib/v4/money.js";
 import { resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import type { DigTrail, V4Load } from "../../apps/ui/lib/v4/load.js";
 import type { DigProgressRead } from "../../apps/ui/lib/v4/digProgress.js";
 import type { DigLink, DigView, ReadingLevel, SeenSnapshot } from "../../apps/ui/lib/v4/types.js";
@@ -180,6 +181,7 @@ export function resetHarness(): void {
   resetDigUndo();
   // So do the dig boxes this tab keeps over a reload.
   resetDigKept();
+  freshTab();
   harness.planTier = "premium";
   harness.room = null;
   harness.submit = vi.fn<Submit>(async () => ({ kind: "STARTED", runId: crypto.randomUUID() }));
@@ -365,7 +367,7 @@ export async function mountMap(width: MapWidth = 1600, runId: string = crypto.ra
   leavePage?: (href: string) => void,
   /** More of the page's own props (the website's private-copy switch, where it goes after a dig kept private). */
   more: Readonly<{ privateCopyOn?: boolean; goTo?: (href: string) => void;
-    /** The page read again where it stands: its address and what its history entry keeps stay (a reload). */
+    /** The page read again where it stands: its address and what this tab keeps stay (a reload). */
     reload?: true }> = {}): Promise<string> {
   stubWidth(width);
   // The page reads (and writes) its question and picks in the address: each test starts from its own page address.

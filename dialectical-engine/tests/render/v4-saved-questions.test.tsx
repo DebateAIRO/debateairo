@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { TAB_KEPT_ITEM } from "../../apps/ui/lib/v4/tabKept.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
@@ -102,7 +103,7 @@ vi.mock("@/lib/api", async () => {
     createDebate: (...args: unknown[]) => server.createDebate(...args),
     contractClient: {
       // The app's top bar, rendered beside the page where a test presses its logo (the redesign: the logo is the bar's).
-      readSession: async () => ({ session_id: "synthetic" }),
+      readSession: async () => ({ session_id: "synthetic", asker_id: "maria" }),
       readAccountEmail: async () => ({ email: "maria@example.com", recovery_email: null, pending: null }),
       getBillingUsage: async () => { throw new Error("404: billing off"); },
       readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
@@ -144,6 +145,7 @@ vi.mock("@/lib/api", async () => {
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { TopBar } from "../../apps/ui/components/TopBar.js";
+import { freshTab, stateAsRead, tabLeftOn } from "../support/v4-tab-kept.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { combineMembersKey } from "../../apps/ui/lib/v4/pathPlan.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
@@ -197,6 +199,7 @@ const recordClick = (event: MouseEvent): void => {
 };
 
 beforeEach(() => {
+  freshTab();
   server.roomAnswer = () => Promise.resolve(room());
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
@@ -387,7 +390,7 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     expect(posts[0]!.body!.doc!.reading.end).toBe("LEFT_EARLY");
     expect(posts[0]!.body!.doc!.reading.read_line).toBe(Q);
     // The id goes into step 2's entry beside the words, the router's own keys stay, and the address names neither.
-    const state = window.history.state as { __NA?: boolean; tree?: unknown; v4ask?: unknown };
+    const state = stateAsRead() as { __NA?: boolean; tree?: unknown; v4ask?: unknown };
     expect(state.v4ask).toEqual({ step: "read", words: Q, savedId: ID, tried: TRY });
     expect(state.__NA).toBe(true);
     expect(state.tree).toEqual([1]);
@@ -631,7 +634,7 @@ describe("a combine undone before the save (Task 76m)", () => {
       question: QUESTION, combine_ref: "cmb.sig" }]);
 
     await unmount();
-    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
+    tabLeftOn({ step: "ask", words: Q }, "/debates");
     net.list = [{ id: ID, question: Q, saved_at: "2026-11-05T09:00:00.000Z" }];
     net.answer = (call) => call.method === "GET" && call.path === `${SAVED}/${ID}`
       ? net.json(200, { id: ID, revision: writes("PUT").length + 1, saved_at: "2026-11-05T09:00:00.000Z", state: "READY", doc: saved })
@@ -681,7 +684,7 @@ describe("'Not started yet' on step 1 (owner card 'Where shown'; answer S3 A)", 
     expect(lineOf(B.question).textContent).toContain("20 Oct");
     expect(lineOf(B.question).textContent).not.toContain("Oct 20");
     await unmount();
-    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
+    tabLeftOn({ step: "ask", words: Q }, "/debates");
     await mount();
     expect(listed()).toEqual([Q, B.question, C.question]);
   });
@@ -784,14 +787,15 @@ describe("leaving (owner answer S2 A: only while the latest change is not saved)
 });
 
 describe("storage", () => {
-  it("no storage API is touched while the account keeps, lists and deletes questions", async () => {
+  it("the browser's storage holds only this tab's one item while the account keeps, lists and deletes questions", async () => {
     const touched = [vi.spyOn(Storage.prototype, "setItem"), vi.spyOn(Storage.prototype, "getItem"), vi.spyOn(Storage.prototype, "removeItem")];
     net.list = [B, C];
     await toSaved();
     await click(buttonNamed("Up to 2050.")!);
     await browserBack();
     await click(buttonNamed("Delete", lineOf(B.question))!);
-    for (const spy of touched) expect(spy).not.toHaveBeenCalled();
+    for (const spy of touched) for (const [item] of spy.mock.calls) expect(item).toBe(TAB_KEPT_ITEM);
+    expect(window.localStorage).toHaveLength(0);
     for (const file of ["lib/v4/savedQuestion.ts", "lib/v4/useSavedQuestion.ts", "components/v4/V4NotStarted.tsx"]) {
       const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui", file), "utf8");
       expect(source, file).not.toMatch(/\.setItem\(|localStorage|sessionStorage|indexedDB|document\.cookie/u);
