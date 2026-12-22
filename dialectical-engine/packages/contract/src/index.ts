@@ -1864,7 +1864,10 @@ export const PublicDebateSummarySchema = z.object({
   totals: RunTotalsSchema.optional(),
   // The debate's language (design of 11 Dec 2026, the Debates library's languages): the one saved with the debate when it was made
   // (core.run.argument_language_tag), its first part, `und` when no language could be told. Sent only on a list asked by language.
-  language: PublicDebateLanguageSchema.optional()
+  language: PublicDebateLanguageSchema.optional(),
+  // The answer the page shows now was rewritten by a dig of one company (`PublicDebate.main_answer_update.one_company`, from the page
+  // just read): the row caps its label and answer word as the page does. Last and optional: absent otherwise, and from an earlier API.
+  main_answer_one_company: z.literal(true).optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 

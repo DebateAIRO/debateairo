@@ -673,6 +673,7 @@
   "v4.totals.label": "Det her ligger bag svaret:",
   "v4.totals.ais.one": "{n} AI-model",
   "v4.totals.ais.other": "{n} AI'er, hver fra en anden virksomhed",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} AI-kald",
   "v4.totals.calls.other": "{n} AI-kald",
   "v4.totals.searches.one": "{n} websøgning",

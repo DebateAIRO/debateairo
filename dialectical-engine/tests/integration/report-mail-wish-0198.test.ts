@@ -110,6 +110,19 @@ describe("0198: the report by email", () => {
     expect(totals.ais).toBeGreaterThan(0);
   }, 600_000);
 
+  // The report-for-mail read takes the one-company fact from the root's own receipt (the run read), at the read: set on the stored
+  // receipt here past the triggers, read, then taken off again; a root without the member says nothing.
+  it("the report read for the mail says one company exactly when the root's own receipt does", async () => {
+    expect(await world.api.readReportForMail(author.ownerRef, root)).not.toHaveProperty("oneCompany");
+    await seeded("UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [root]);
+    try {
+      expect(await world.api.readReportForMail(author.ownerRef, root)).toMatchObject({ rootRunId: root, oneCompany: true });
+    } finally {
+      await seeded("UPDATE core.run SET envelope_basis = envelope_basis - 'one_company' WHERE run_id = $1", [root]);
+    }
+    expect(await world.api.readReportForMail(author.ownerRef, root)).not.toHaveProperty("oneCompany");
+  }, 600_000);
+
   it("a version that was not written sends nothing: its wish settles NOT_WRITTEN", async () => {
     expect((await reopenInvestigation(root, author.client)).kind).toBe("OPEN");
     expect(await author.client.writeReport(root, { emailReport: true })).toMatchObject({ report_version: 2, email_report: true });

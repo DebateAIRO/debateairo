@@ -673,6 +673,7 @@
   "v4.totals.label": "Mis selle vastuse taga on:",
   "v4.totals.ais.one": "{n} tehisintellekt",
   "v4.totals.ais.other": "{n} tehisintellekti, igaüks erinevalt ettevõttelt",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} tehisintellekti päring",
   "v4.totals.calls.other": "{n} tehisintellekti päringut",
   "v4.totals.searches.one": "{n} veebiotsing",

@@ -388,7 +388,7 @@ describe("side-by-side C14: MADE_BY_NEWER_RELEASE is sent on debate reads only",
     }
     const main = readFileSync(join(SOURCE_ROOT, "main.ts"), "utf8");
     expect(main).toContain(
-      "{ ownReleaseKey: environment.RELEASE_KEY, readRunReleaseKey: (runId) => application.readRunReleaseKey(runId) }"
+      "{ ownReleaseKey: environment.RELEASE_KEY, readRunReleaseKey: (runId) => application.readRunReleaseKey(runId),\n        readRunOneCompany: (runId) => application.readRunOneCompany(runId) }"
     );
   });
 });

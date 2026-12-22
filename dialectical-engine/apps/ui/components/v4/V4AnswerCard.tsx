@@ -522,7 +522,7 @@ export function V4AnswerCard(props: Readonly<{
               <>
                 <div className="m4AnswerSure">
                   <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null}
-                    {...(map.oneCompany === true ? { oneCompany: true } : {})} />
+                    {...(map.oneCompany === true ? { oneCompany: true } : {})} {...(map.answerOneCompany === true ? { answerOneCompany: true } : {})} />
                 </div>
                 <ShadeKey
                   sure={t(catalog, "v4.trust.SURE")}
@@ -534,8 +534,10 @@ export function V4AnswerCard(props: Readonly<{
                 />
               </>
             )}
-            {/* (the one-company line is about how sure the answer is: it stays with the bar, in its box) */}
-            {props.oneCompany === true ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
+            {/* The debate is one company's, or its main answer as it stands is (a one-company dig rewrote it): the note beside its word.
+                (the one-company line is about how sure the answer is: it stays with the bar, in its box) */}
+            {props.oneCompany === true || map.answerOneCompany === true
+              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
             </div>
             <div className="mp-ansChange">
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that

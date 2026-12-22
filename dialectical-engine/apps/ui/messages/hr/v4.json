@@ -683,6 +683,7 @@
   "v4.totals.ais.one": "{n} model",
   "v4.totals.ais.few": "{n} modela, svaki iz druge tvrtke",
   "v4.totals.ais.other": "{n} modela, svaki iz druge tvrtke",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} poziv modela",
   "v4.totals.calls.few": "{n} poziva modela",
   "v4.totals.calls.other": "{n} poziva modela",

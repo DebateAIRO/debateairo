@@ -713,6 +713,7 @@
   "v4.totals.ais.few": "نماذج الذكاء الاصطناعي: {n}، كلٌّ منها من شركة مختلفة",
   "v4.totals.ais.many": "نماذج الذكاء الاصطناعي: {n}، كلٌّ منها من شركة مختلفة",
   "v4.totals.ais.other": "نماذج الذكاء الاصطناعي: {n}، كلٌّ منها من شركة مختلفة",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "استدعاءات الذكاء الاصطناعي: {n}",
   "v4.totals.calls.zero": "استدعاءات الذكاء الاصطناعي: {n}",
   "v4.totals.calls.two": "استدعاءات الذكاء الاصطناعي: {n}",

@@ -239,6 +239,12 @@ export interface StructuralCeilingInput {
    * money only (`envelope_basis.web.searches`). Absent: no `web` member and today's ceiling, byte for byte.
    */
   readonly web?: WebSites;
+  /**
+   * A path debate whose AIs all come from one company, admitted because the person was told so before Start: the path shape is
+   * checked as one company's (no grader, no close-call extra) and the receipt gets the `one_company` member, last. Only with
+   * `shapeV2`. Absent: today's receipt, byte for byte.
+   */
+  readonly oneCompany?: true;
 }
 
 /**
@@ -247,7 +253,7 @@ export interface StructuralCeilingInput {
  * pass, so an omitted term reached the arithmetic as `undefined` and minted a
  * `NaN` ceiling in silence. A missing term is now as loud as an invalid one.
  */
-const STRUCTURAL_CEILING_MEMBERS: readonly Exclude<keyof StructuralCeilingInput, "backupSequencesProvisioned" | "shape" | "shapeV2" | "length" | "engine" | "web">[] = Object.freeze([
+const STRUCTURAL_CEILING_MEMBERS: readonly Exclude<keyof StructuralCeilingInput, "backupSequencesProvisioned" | "shape" | "shapeV2" | "length" | "engine" | "web" | "oneCompany">[] = Object.freeze([
   "panelSize", "depth", "judgeMaxAttempts", "organMaxAttempts", "maxRecompose",
   "maxCooldownHoldsPerRun", "finalRetryAttempts", "branchingFactor",
   "compositionSegmentCap", "fixedOrgansPerComposition",
@@ -453,7 +459,9 @@ export function computeStructuralCeilingBasis(input: StructuralCeilingInput): Re
     if (input.shape !== undefined || backupSequences === 1) {
       throw new TypedDomainError("STRUCTURAL_CEILING_SHAPE_INVALID", "A path debate's shape stands alone and provisions no backup");
     }
-    assertDebateShapeV2Input(input.shapeV2, input.panelSize);
+    assertDebateShapeV2Input(input.shapeV2, input.panelSize, input.oneCompany === true);
+  } else if (input.oneCompany !== undefined) {
+    throw new TypedDomainError("STRUCTURAL_CEILING_SHAPE_INVALID", "Only a path debate is ever admitted on one company");
   }
   const shapedV2 = input.shapeV2 === undefined ? null
     : Object.freeze({ shape: input.shapeV2, counts: debateShapeSiteCountsV2(input.shapeV2, input.depth) });
@@ -613,7 +621,9 @@ export function computeStructuralCeilingBasis(input: StructuralCeilingInput): Re
     ...(engineMember === null ? {} : { engine: engineMember }),
     // Web search (W2-2): the web part's frozen counts, LAST (after `engine`) and only for a debate with web, so a
     // receipt minted without it keeps its bytes. `formula_version` never changes for it.
-    ...(webMember === null ? {} : { web: webMember })
+    ...(webMember === null ? {} : { web: webMember }),
+    // One company: LAST and only for such a debate, so every other receipt keeps its bytes.
+    ...(input.oneCompany === true ? { one_company: true } : {})
   });
 }
 

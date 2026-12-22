@@ -673,6 +673,7 @@
   "v4.totals.label": "इस उत्तर में क्या लगा:",
   "v4.totals.ais.one": "{n} AI ने हिस्सा लिया",
   "v4.totals.ais.other": "{n} AI, हर एक अलग कंपनी का",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} AI कॉल",
   "v4.totals.calls.other": "{n} AI कॉल",
   "v4.totals.searches.one": "{n} वेब खोज",

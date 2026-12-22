@@ -673,6 +673,7 @@
   "v4.totals.label": "Ami ebbe a válaszba belekerült:",
   "v4.totals.ais.one": "{n} MI-modell",
   "v4.totals.ais.other": "{n} MI-modell, mindegyik más cégtől",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} MI-hívás",
   "v4.totals.calls.other": "{n} MI-hívás",
   "v4.totals.searches.one": "{n} internetes keresés",

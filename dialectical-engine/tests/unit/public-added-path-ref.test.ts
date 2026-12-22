@@ -60,7 +60,8 @@ describe("the contract's added path and older report", () => {
       expect(PublicContributionSchema.safeParse({ ...contribution, added_path: bad }).success, JSON.stringify(bad)).toBe(false);
     }
     // The counts still ride last.
-    expect(Object.keys(PublicContributionSchema.shape).slice(-6)).toEqual(["added_path", "calls", "result", "basis", "settled", "still_open"]);
+    // Changed on purpose (the later-dig rule): whether the dig ran on one company comes last, after them.
+    expect(Object.keys(PublicContributionSchema.shape).slice(-7)).toEqual(["added_path", "calls", "result", "basis", "settled", "still_open", "one_company"]);
   });
 
   it("a page may say its report is older than the debate, true only, before the vote count", () => {

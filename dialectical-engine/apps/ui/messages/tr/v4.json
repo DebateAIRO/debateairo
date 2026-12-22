@@ -673,6 +673,7 @@
   "v4.totals.label": "Bu yanıta neler girdi:",
   "v4.totals.ais.one": "{n} yapay zekâ modeli",
   "v4.totals.ais.other": "Her biri farklı bir şirketten {n} yapay zekâ modeli",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} yapay zekâ çağrısı",
   "v4.totals.calls.other": "{n} yapay zekâ çağrısı",
   "v4.totals.searches.one": "{n} web araması",

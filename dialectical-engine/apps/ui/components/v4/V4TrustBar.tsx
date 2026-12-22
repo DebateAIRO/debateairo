@@ -52,21 +52,30 @@ export function V4TrustBar(props: Readonly<{
   answerWord?: TrustWord | null;
   /** Only AIs from one company took part in this debate (the map's or the path's `oneCompany`). Absent: as always. */
   oneCompany?: boolean;
+  /**
+   * The bar is the answer's, and the answer as it stands is one company's while the points are several companies' (the map's
+   * `answerOneCompany`): with no answer word, the count of the points never speaks for that answer (it could say "Sure."), so the bar
+   * says no sentence and is drawn as shades only. Absent: as always.
+   */
+  answerOneCompany?: boolean;
 }>) {
   const { counts, catalog } = props;
   const unchecked = props.unchecked ?? 0;
   const size = props.size ?? "small";
   const total = TRUST_WORDS.reduce((sum, word) => sum + counts[word], 0);
   const answerWord = props.answerWord ?? null;
+  const quiet = answerWord === null && props.answerOneCompany === true;
   const sentence = answerWord === null ? howSureSentence(counts, catalog, unchecked, props.oneCompany === true) : t(catalog, answerSureKey(answerWord));
   const word = props.word ?? null;
   const said = t(catalog, "v4.bar.label", { counts: sentence });
   const label = word === null ? said : `${said} ${t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${word}`) })}`;
+  // The shades only: no sentence for a screen reader either.
+  const named = quiet ? { "aria-hidden": true as const } : { role: "img", "aria-label": label };
   // The redesign (build/app/kit.js mix and howSure): the bar is the design's `.mix`; a word with no point keeps its slot in the
   // markup (dig-d4 B) but takes no room. The large bar with its words is the design's `.howSure`: "How sure:" muted, the
   // sentence in ink, the bar under it.
   const bar = (
-    <span className={`mix m4BarTrack${total === 0 ? " mp-mixEmpty m4BarEmpty" : ""}`} role="img" aria-label={label}>
+    <span className={`mix m4BarTrack${total === 0 ? " mp-mixEmpty m4BarEmpty" : ""}`} {...named}>
       {TRUST_WORDS.map((word) => (
         <span
           key={word}
@@ -79,7 +88,7 @@ export function V4TrustBar(props: Readonly<{
   if (props.showCounts === true || size === "large") {
     return (
       <span className="howSure m4Bar m4BarLarge">
-        {props.showCounts === true ? (
+        {props.showCounts === true && !quiet ? (
           <span className="sm m4BarCounts" aria-hidden="true">
             <span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{sentence}</span>
           </span>

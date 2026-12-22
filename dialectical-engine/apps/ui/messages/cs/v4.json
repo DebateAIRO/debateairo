@@ -693,6 +693,7 @@
   "v4.totals.ais.few": "{n} modely AI, každý od jiné firmy",
   "v4.totals.ais.many": "modely AI: {n}, každý od jiné firmy",
   "v4.totals.ais.other": "modely AI: {n}, každý od jiné firmy",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} volání AI",
   "v4.totals.calls.few": "{n} volání AI",
   "v4.totals.calls.many": "{n} volání AI",

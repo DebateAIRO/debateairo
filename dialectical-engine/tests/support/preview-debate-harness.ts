@@ -13,7 +13,7 @@
 // `/remaining` at boot (applyPreviewGateCapacities). Only the 60-second waits and the cooldown holds are injected.
 import { randomUUID } from "node:crypto";
 import { createInitialBatteryRows, WorkItemRepository } from "@debateai/battery";
-import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, ONE_COMPANY_RECEIPT_MEMBER } from "@debateai/budget";
+import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER } from "@debateai/budget";
 import {
   PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, insertRunRoleRotation,
   type DiscoveredPanelMember, type PathProgressStore, type PathResultsStore, type Pool
@@ -126,15 +126,12 @@ export const HAIKU = "claude-haiku-5-5";
 export const UNBILLED_RESEND_MS = 60_000;
 
 /**
- * The one-company receipt the door will write, from one minted for two (`oneCompany`; otherwise the receipt as minted): no grader, no
- * close-call extra and no panel leg (no company grades its own AI's work), the panel's own size, and the `one_company` member.
+ * A path debate's shape as the door admits it on one company (`oneCompany`; otherwise the shape as given): the same sizes with no
+ * grader and no close-call extra, what `resolveDebateShapeV2` gives for one company. The receipt is then minted by the door's own
+ * call (`computeStructuralCeilingBasis` with `oneCompany`), which adds the `one_company` member last.
  */
-export function oneCompanyReceipt(oneCompany: boolean, panelSize: number, minted: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
-  if (!oneCompany) return minted;
-  const shape = minted.shape as Readonly<Record<string, unknown>>;
-  const sites = minted.call_sites as Readonly<Record<string, unknown>>;
-  return { ...minted, panel_size: panelSize, shape: { ...shape, graders: 0, close_call_extra_graders: 0 }, call_sites: { ...sites, panel: 0 },
-    [ONE_COMPANY_RECEIPT_MEMBER]: true };
+export function oneCompanyShape(oneCompany: boolean, shapeV2: DebateShapeV2Input | undefined): DebateShapeV2Input | undefined {
+  return !oneCompany || shapeV2 === undefined ? shapeV2 : Object.freeze({ ...shapeV2, graders: 0, closeCallExtraGraders: 0 });
 }
 /** The frozen panel the ask admitted with GLM busy (spec §3): the four makers that answered, in register order. */
 export const PANEL_REFS = Object.freeze([
@@ -730,8 +727,8 @@ export function previewDebateHarness(input: Readonly<{
     /** The receipt member of a run admitted with no structure repair (`NO_STRUCTURE_REPAIR_RECEIPT_MEMBER`); absent, today's receipt. */
     noStructureRepair?: true;
     /**
-     * A path debate admitted on the AIs of one company (its panel's): the receipt the door will write, minted here by hand (no door
-     * writes it yet): no grader, no close-call extra, no panel leg, the panel's own size, and the `one_company` member. No rotation pin
+     * A path debate admitted on the AIs of one company (its panel's): the receipt minted as the door mints it: no grader, no close-call
+     * extra, no panel leg, the panel's own size, and the `one_company` member. No rotation pin
      * is written (the database forbids a same-company pin; `rotated` is then never read).
      */
     oneCompany?: true;
@@ -765,13 +762,14 @@ export function previewDebateHarness(input: Readonly<{
         callerScope: "ASKER", asOf: new Date(asOf), askerRiskTier: "casual", effectiveRiskTier: "casual", tierSource: "ASKER",
         tierProvenanceRef: `asker-declaration:${askerId}`, compositionBudgetTier: "high",
         depthParams: { depth, ...(admission.settings ?? {}) }, discoveredPanel: panel, strangerSampleRate: 1,
-        envelopeBasis: oneCompanyReceipt(admission.oneCompany === true, panel.length, { ...computeStructuralCeilingBasis({ ...CEILING_TERMS,
-          // One company: minted as two (the register mints no one-company shape yet), then cut to what the door writes.
-          panelSize: admission.oneCompany === true ? Math.max(2, panel.length) : panel.length, depth,
+        envelopeBasis: { ...computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: panel.length, depth,
           ...(admission.shape === undefined ? {} : { shape: admission.shape }),
-          ...(admission.shapeV2 === undefined ? {} : { shapeV2: admission.shapeV2 }),
+          // One company: the shape and the receipt as the door mints them (no grader, the `one_company` member).
+          ...(admission.shapeV2 === undefined ? {} : { shapeV2: oneCompanyShape(admission.oneCompany === true, admission.shapeV2)! }),
+          ...(admission.oneCompany === true ? { oneCompany: true as const } : {}),
           length, engine }),
-          ...(admission.noStructureRepair === undefined ? {} : { [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true }) }),
+          // The door always writes it for one company (the runner never asks the repair model of such a debate).
+          ...(admission.noStructureRepair === undefined && admission.oneCompany !== true ? {} : { [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true }) },
         ...(admission.shape === undefined && admission.shapeV2 === undefined ? {} : {
           argumentLanguageTag: (admission.language ?? { tag: "en" }).tag,
           argumentLanguageName: (admission.language ?? { name: "English" }).name

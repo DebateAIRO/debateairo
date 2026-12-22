@@ -682,6 +682,7 @@
   "v4.totals.label": "Kas ieguldīts šajā atbildē:",
   "v4.totals.ais.one": "{n} MI modelis",
   "v4.totals.ais.other": "{n} MI modeļi, katrs no cita uzņēmuma",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} MI pieprasījums",
   "v4.totals.calls.other": "{n} MI pieprasījumi",
   "v4.totals.searches.one": "{n} meklēšana tīmeklī",

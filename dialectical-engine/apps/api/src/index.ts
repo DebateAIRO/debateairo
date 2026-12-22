@@ -10,7 +10,8 @@ import {
   type DigJoinPort, type DigPathIndex,
   type DigPicksPort, type DigSuggestionTextReader
 } from "./dig-admission.js";
-import { addToResearched } from "./web-researched.js";
+import { addToResearched, readRunReceiptOneCompany } from "./web-researched.js";
+import { readOneCompanyShown, withMainAnswerCompanies } from "./one-company-tree.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
 import { continueFailedRun, readFailedRunMark, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
@@ -60,7 +61,7 @@ import {
 } from "./private-copy.js";
 import { clarifyForAsk, type AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
-import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, type DigBriefSource } from "./dig-brief-material.js";
+import { briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
 import type { ReportForMail } from "./report-mail.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
@@ -1948,7 +1949,8 @@ export interface AskApplication {
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
   readRunFound?(runId: string): Promise<readonly RunFoundPage[]>;
-  readRun(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<RunProjection | null>;
+  /** `withOneCompany: false`: a caller that only asks whether the run is the reader's reads no one-company fact (a list's row check). */
+  readRun(runId: string, session: Session, ownership: RunOwnershipAccess, read?: Readonly<{ withOneCompany?: false }>): Promise<RunProjection | null>;
   readAnswerIndex(session: Session, limit: number, offset: number, ownership: RunOwnershipAccess): Promise<AnswerIndex>;
   readSynthesisChecks?(answerId: string, session: Session, ownership: RunOwnershipAccess): Promise<readonly {
     answer_version: number; verdict: SynthesisVerdict; categories: readonly SynthesisCheckCategory[]; checked_at: string
@@ -1981,6 +1983,10 @@ export interface AskApplication {
    * (a loud 500). Absent: every such failure stays a 500.
    */
   readRunReleaseKey?(runId: string): Promise<string | null>;
+  /** Whether the run's own receipt says only AIs from one company take part (its `one_company` member). Absent: never. */
+  readRunOneCompany?(runId: string): Promise<boolean>;
+  /** The same fact as the run's page shows it (`readOneCompanyShown`, the owner's rule for later digs). Absent: never. */
+  readRunOneCompanyShown?(runId: string): Promise<boolean>;
   /** The same for an answer: the release of the run that answered it (`serve.answer.run_id`), or null. */
   readAnswerReleaseKey?(answerId: string): Promise<string | null>;
   /**
@@ -2555,6 +2561,8 @@ export function askRefusalStatus(code: string): 400 | 401 | 403 | 409 | 422 | 42
   if (QUESTION_LANGUAGE_CHOICE_REFUSALS.has(code)) return 409;
   // Side-by-side spec §13 (Task S12): the settings changed under the page; it reads the room again and says so.
   if (code === ASK_SETTINGS_CHANGED) return 409;
+  // Only one company's AIs can be reached: the page shows the notice and asks again with the person's sign.
+  if (code === ASK_ONE_COMPANY_NOTICE_REQUIRED) return 409;
   // V4 start step, Task 36: paths that do not verify or do not fit How wide are a wrong request (400); paths of another reading or
   // plan (STALE), or more than a moved version allows (NARROWED, Task 35b), are 409, so the page reads again or asks to combine.
   // EXPIRED keeps its 409 but is never answered now: references have no lifetime (Task 26b).
@@ -5841,7 +5849,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (answer === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       const story = options.stories === undefined ? null
         : await options.stories.readStory({ answerId: answer.answer_id, answerVersion: answer.answer_version, ownership }).catch(() => null);
-      source = briefSourceOfAnswer(answer, story?.body ?? null);
+      // A point is read as the debate's own trust rule reads it: one company's debate never calls a point "Sure" (`trustOfPoint`).
+      source = await ownBriefSourceOf(options.application, asked.parent_run_id, answer, story?.body ?? null);
       // The debate's language, as the dig's combined question reads it; a run read that fails leaves it to the question's own words.
       const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => null);
       language = run?.argument_language?.name ?? null;
@@ -6367,7 +6376,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const roots = new Map<string, Promise<boolean>>();
     const rootIsTheirs = (rootRunId: string): Promise<boolean> => {
       const key = rootRunId.toLowerCase();
-      const known = roots.get(key) ?? options.application.readRun(rootRunId, request.session, ownershipFor(request)).then((run) => run !== null);
+      // Whether the root is theirs only: no one-company fact, so the list asks nothing more per root for it.
+      const known = roots.get(key) ?? options.application.readRun(rootRunId, request.session, ownershipFor(request), { withOneCompany: false })
+        .then((run) => run !== null);
       roots.set(key, known);
       return known;
     };
@@ -7383,7 +7394,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return null;
       });
     return Object.freeze({ rootRunId: read.root_run_id, question: rootAnswer.question_line, free: webRanOnFree(rootAnswer.web),
-      questionTag: rootRun.argument_language?.tag ?? null, version, totals });
+      questionTag: rootRun.argument_language?.tag ?? null, version, totals,
+      // Only AIs from one company took part in the first debate: from its own receipt, as the run read serves it.
+      ...(rootRun.one_company === true ? { oneCompany: true as const } : {}) });
   });
   /**
    * V4 start step, Task 56: POST /v1/runs/{id}/report after its body check, as one step the route and the carry-on share. Decision
@@ -7896,6 +7909,11 @@ export interface RunCreationSettings {
     readonly web: WebSites | null;
     /** Engine redesign (INTERFACE §1.4): engine 2's settings for this panel (`engineForAsk`; an ask without the row is refused). */
     readonly engine: EngineSettings;
+    /**
+     * A path debate admitted on one company's AIs, after the person was told so (`one_company_notice`): passed on to
+     * `computeStructuralCeilingBasis`, whose receipt then carries the `one_company` member. Absent for every other debate.
+     */
+    readonly oneCompany?: true;
   }) => Promise<Readonly<Record<string, unknown>>>;
   readonly resolveRisk: (askerRiskTier: RiskTier, tierSource: AskRequest["tier_source"], provenanceRef: string) => {
     readonly effectiveRiskTier: RiskTier;
@@ -8424,6 +8442,22 @@ function missingModelsSitOut(
   return true;
 }
 
+/**
+ * The refusal of a path debate whose admitted panel is one company, asked without the person's sign that they saw the notice
+ * (`one_company_notice`): HTTP 409 (`askRefusalStatus`). Nothing was started, held or charged; the page shows the notice and sends
+ * the same ask again with the sign.
+ */
+export const ASK_ONE_COMPANY_NOTICE_REQUIRED = "ASK_ONE_COMPANY_NOTICE_REQUIRED" as const;
+
+/**
+ * Whether an ask is a one-company debate: the start step runs for it (`start`, a path debate) and every model of its admitted panel
+ * (the plan's models that answered) comes from one company. Companies are counted, not models: two models of one company are one.
+ * An empty panel is no company at all (today's refusal), and an ask without a start is today's debate whatever its panel.
+ */
+export function oneCompanyPanelOf(panel: readonly Pick<DiscoveredPanelMember, "maker">[], start: AskStartShape | null): boolean {
+  return start !== null && panel.length > 0 && new Set(panel.map((member) => member.maker)).size === 1;
+}
+
 /** Role rotation: how long a refused ask whose counts could not be read is asked to wait (spec: one minute). */
 const ROLE_ROTATION_UNAVAILABLE_RETRY_MS = 60_000;
 
@@ -8506,7 +8540,16 @@ export async function evaluateAskAdmission(
       missing.length === 1 ? "it is" : "they are"
     } not available right now`
   ));
-  if (missing.length > 0 && !missingModelsSitOut(settings, previewConfig, discoveredPanel.busyModelIds, filteredPanel, risk.effectiveRiskTier)) {
+  // One company: a path debate (the start step runs for this ask) whose panel, the plan's models that answered, comes from one
+  // company (two models of one company are one). It is admitted only when the person was told so before Start and chose to start
+  // (`one_company_notice`); without that sign it is refused here, before anything is written, held or charged, and the page shows
+  // the notice and sends the same ask again with the sign. No AI was answered: today's refusal, below, as before.
+  const oneCompany = oneCompanyPanelOf(filteredPanel, start);
+  if (oneCompany && ask.one_company_notice !== true) {
+    markAskRefusal(new TypedDomainError(ASK_ONE_COMPANY_NOTICE_REQUIRED, ASK_ONE_COMPANY_NOTICE_REQUIRED));
+  }
+  if (missing.length > 0 && !oneCompany
+    && !missingModelsSitOut(settings, previewConfig, discoveredPanel.busyModelIds, filteredPanel, risk.effectiveRiskTier)) {
     planModelsUnavailable();
   }
   const makerAvailability = makerAvailabilityFor(filteredPanel);
@@ -8537,18 +8580,21 @@ export async function evaluateAskAdmission(
     }
     roleRotation = pickRotatedRoles({ panel: filteredPanel, counts, seed: roleRotationSeed(ask) });
   }
-  // A model sits out only on a debate whose roles are pinned from the models that answered (`missingModelsSitOut`).
-  if (missing.length > 0 && roleRotation === null) planModelsUnavailable();
+  // A model sits out only on a debate whose roles are pinned from the models that answered (`missingModelsSitOut`), or on a
+  // one-company debate the person chose to start (its seats are that company's models that answered; it has no rotation).
+  if (missing.length > 0 && roleRotation === null && !oneCompany) planModelsUnavailable();
   let envelopeBasis: Readonly<Record<string, unknown>>;
   try {
     const makers = new Set(filteredPanel.map((entry) => entry.maker)).size;
     // V4 start step, Task 34: with a start and two makers or more, shape receipt v2 (no v1 shape, so engine 2's answer
     // check is 0: the map no longer opens the debate); otherwise today's shape.
-    const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start);
+    const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start, oneCompany);
     // Length guidance (spec 2026-10-15 §3.1): the plan's numbers at the asked length, frozen on the receipt.
     const length = lengthGuidanceForAsk(settings.lengthGuidancePolicy, ask.depth_params, shapePlan);
     const engine = engineForAsk({ policy: settings.engineVersionPolicy, length, makers, mapOpening: shape !== null });
     envelopeBasis = await settings.resolveEnvelopeBasis({
+      // A one-company debate's receipt carries the member, written here, before the structure-repair and money checks read it.
+      ...(oneCompany ? { oneCompany: true as const } : {}),
       depthParams: ask.depth_params,
       riskTier: risk.effectiveRiskTier,
       panelSize: filteredPanel.length,
@@ -8567,8 +8613,10 @@ export async function evaluateAskAdmission(
   // On the preview, a debate none of whose seats is on the structure-repair model's gate, while that gate is shut, is
   // admitted with no structure repair for its whole life: its receipt says so, so the estimate below and every holding of
   // it count no repair call, and the runner never asks that gate for one (`previewStructureRepairShut`).
-  if (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
-    { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null })) {
+  // A one-company debate never asks the structure-repair model (a fixed model of one company, structure-repair-choice.ts in the
+  // runner), so its receipt always says so: no repair copy is counted for it, whatever that model's gate does.
+  if (oneCompany || (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
+    { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null }))) {
     envelopeBasis = Object.freeze({ ...envelopeBasis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
   }
   // Owner's rule (never stop a debate half-way): on the preview, the debate's estimated calls and
@@ -9739,9 +9787,12 @@ export class PostgresAskApplication implements AskApplication {
     // composed) are planned with it, the start priced only where the start step runs for that person on this version
     // (`startStepWidthsFor`, submit's one v2 predicate; an owner's encrypted run is the signed-in person's).
     const startPaths = settings.startPaths === undefined ? null : await settings.startPaths.readStartPaths(run.runId);
+    // A waiting run admitted on one company (its receipt's member) keeps the sign its person gave; nothing else carries it.
+    const oneCompanySigned = await readRunReceiptOneCompany(this.pool, run.runId);
     const plan = await planReadmission({
       stored, planId: first.planId, settings,
       evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
+      ...(oneCompanySigned ? { oneCompanySigned: true } : {}),
       startPaths,
       startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
         scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan),
@@ -10002,7 +10053,7 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   async readRunAnswer(runId: string, _session: Session, ownership: RunOwnershipAccess): Promise<Answer | null> {
-    const answer = await this.#serve.readRunAnswerProjection(runId, ownership);
+    const answer = await withMainAnswerCompanies(this.pool, runId, ownership, await this.#serve.readRunAnswerProjection(runId, ownership));
     // V4 start step, Task 58 (item wait-f16): the part a ticked carry-on debate is running once its answer is served (the digs, then the
     // report), so the line under the question stays on the map until the report is ready. Never on an R22 answer (no branches).
     if (answer === null || answer.branches?.carry_on_to_report !== true) return answer;
@@ -10010,7 +10061,7 @@ export class PostgresAskApplication implements AskApplication {
     return part === null ? answer : { ...answer, carry_on_part: part };
   }
 
-  async readRun(runId: string, _session: Session, ownership: RunOwnershipAccess): Promise<RunProjection | null> {
+  async readRun(runId: string, _session: Session, ownership: RunOwnershipAccess, read?: Readonly<{ withOneCompany?: false }>): Promise<RunProjection | null> {
     const run = await this.#runs.readLoadingProjection(runId, ownership);
     if (run === null) return null;
     // Budget spec §2.7: a waiting run's expected start. The room keeps it per run for a short window (thirty
@@ -10045,8 +10096,21 @@ export class PostgresAskApplication implements AskApplication {
       ...await this.#runPaths(runId, run.state, ownership),
       // V4 start step, Task 75c (owner answer Q15, 5 Nov): the level the debate was asked at, which its map page shows; none when it
       // was asked without one (the page reads the default, as today).
-      ...await this.#readingLevelOf(runId)
+      ...await this.#readingLevelOf(runId),
+      // Only AIs from one company take part, as the page shows it (the owner's rule for later digs, `readOneCompanyShown`): a first
+      // debate's from its receipt and its digs that served, a dig's from its own receipt; read at each read, never stored.
+      ...(read?.withOneCompany !== false && await readOneCompanyShown(this.pool, runId) ? { one_company: true as const } : {})
     });
+  }
+
+  /** Whether a run's own receipt says one company (its `one_company` member); false for a run with no such member, or no row. */
+  readRunOneCompany(runId: string): Promise<boolean> {
+    return readRunReceiptOneCompany(this.pool, runId);
+  }
+
+  /** The one-company fact as the run's page shows it (`readOneCompanyShown`): a first debate's notes drop once a several-company dig served. */
+  readRunOneCompanyShown(runId: string): Promise<boolean> {
+    return readOneCompanyShown(this.pool, runId);
   }
 
   /**

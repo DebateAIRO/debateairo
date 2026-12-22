@@ -198,8 +198,10 @@ function earlierTexts(path: V4Path): ReadonlyArray<Readonly<{ key: string; date:
  * The dig's own points with their trust words and sources; points no second AI checked are only counted. W4-8: a point the
  * rewrite rests on carries the word the server worked out for the path (`served`), the others their own.
  */
-function DigPoints(props: Readonly<{ points: readonly V4Point[]; served: ReadonlyMap<string, TrustWord | null>; catalog: MessageCatalog;
-  locale: string }>) {
+export function V4RewriteDigPoints(props: Readonly<{ points: readonly V4Point[]; served: ReadonlyMap<string, TrustWord | null>; catalog: MessageCatalog;
+  locale: string;
+  /** The dig was written by one company's AIs (its own run read): a page only one AI read says so. */
+  oneCompany?: boolean }>) {
   const { catalog } = props;
   const points = props.points.map((point) => (props.served.has(point.id) ? { ...point, trust: props.served.get(point.id) ?? null } : point));
   const checked = points.filter((point) => point.trust !== null);
@@ -213,7 +215,8 @@ function DigPoints(props: Readonly<{ points: readonly V4Point[]; served: Readonl
               <span className="mp-pChip"><TrustChip kind={TRUST_KIND[point.trust!]}><span className="m4RewritePointWord">{t(catalog, `v4.trust.${point.trust}`)}</span></TrustChip></span>
               <p className="m4PanelPointText" data-ai-generated="true"><CitedText text={point.text} targets={pointSourceTargets(`rw-${point.id}`, point.sources)} /></p>
               {/* map-d4 A: a finding's sources folded into one line, as in the panel's own findings. */}
-              <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={`rw-${point.id}`} />
+              <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={`rw-${point.id}`}
+                {...(props.oneCompany === true ? { oneCompany: true } : {})} />
             </div>
           </li>
         ))}
@@ -375,7 +378,8 @@ export function V4PathRewrite(props: Readonly<{
           </button>
           {showPoints
             ? (digPoints !== null && digPoints.length > 0
-              ? <DigPoints points={digPoints} served={servedRewriteWords(path.rewrites?.history)} catalog={catalog} locale={locale} />
+              ? <V4RewriteDigPoints points={digPoints} served={servedRewriteWords(path.rewrites?.history)} catalog={catalog} locale={locale}
+                {...(dig?.oneCompany === true ? { oneCompany: true } : {})} />
               : <p className="sm t2 m4PanelHint">{t(catalog, "v4.rewrite.digPointsElsewhere")}</p>)
             : null}
           <Link className="btn out sm mp-pSelf m4Btn m4RewriteDigMap" href={levelHref(`/debates/${encodeURIComponent(newest.dig_run_id)}`, props.linkLevel)}>

@@ -664,6 +664,7 @@
   "v4.totals.label": "Những gì đã đi vào câu trả lời này:",
   "v4.totals.ais.one": "{n} AI tham gia",
   "v4.totals.ais.other": "{n} AI, mỗi AI từ một công ty khác nhau",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} lượt gọi AI",
   "v4.totals.calls.other": "{n} lượt gọi AI",
   "v4.totals.searches.one": "{n} lượt tìm kiếm web",

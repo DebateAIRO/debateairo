@@ -532,6 +532,18 @@ export function mainAnswerResultOf(rows: readonly MainAnswerRow[]): DebateResult
   return null;
 }
 
+/**
+ * The main answer with each version a dig of one company wrote marked `one_company` (`triggers`: each version's trigger run by its number,
+ * as identity.main_answer_update keeps it; `oneCompanyRuns`: the trigger runs whose own receipt has the member). The same object when none is.
+ */
+export function mainAnswerWithCompanies(main: AnswerMainAnswer, triggers: ReadonlyMap<number, string>,
+  oneCompanyRuns: ReadonlySet<string>): AnswerMainAnswer {
+  const ofOne = (version: MainAnswerVersion): boolean => oneCompanyRuns.has(triggers.get(version.version) ?? "");
+  if (!main.history.some(ofOne)) return main;
+  const marked = (version: MainAnswerVersion): MainAnswerVersion => (ofOne(version) ? { ...version, one_company: true } : version);
+  return { ...main, current: main.current === null ? null : marked(main.current), history: main.history.map(marked) };
+}
+
 /* ----------------------------------------------------------------- the answer's rewrites */
 
 /**

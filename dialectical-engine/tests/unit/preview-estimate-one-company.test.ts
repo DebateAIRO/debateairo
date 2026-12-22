@@ -1,12 +1,15 @@
 /**
  * The start-of-debate estimate prices a one-company path debate's receipt (the `one_company` member: no grader, no close-call
- * extra). Nothing writes such a receipt yet; these cases pin what the estimate does once one is held:
+ * extra), as admission mints it when the person chose to start on one company. These cases pin what the estimate does:
  * - its grading share is 0, never a refusal, so an unfinished one-company debate among the held ones does not turn every new ask
  *   into "not available right now";
  * - its final calls (the main answer, every path's answer so far, the story) are priced on its own panel's members, never on the
  *   fixed final seats of other companies, nor on the register's roles: it needs only its own company's gates;
  * - a held debate that cannot be priced still refuses every ask (no per-debate catch), and a receipt with no grader WITHOUT the
  *   member never reaches the estimate as a priced debate: the parser refuses it, and so does the estimate.
+ * - the runner's same-company backups are priced: any member but the writer and the checker may write as a backup (the main answer's,
+ *   at most two, and each path's one), with no backup checker; its web part is planned and read by its own models only;
+ * - it is admitted in the commonest outages (only Anthropic, only OpenAI up), and the needs name no gate of another company.
  * Every receipt without the member is priced as before (the other estimate suites, unchanged). Every value is made up.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -14,7 +17,7 @@ import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/bu
 import { PREVIEW_V2_FINAL_SEATS, type PreviewGateRemaining } from "@debateai/providers";
 import {
   computeStructuralCeilingBasis, debateShapePolicyStartValues, engineSettingsOf, engineVersionPolicyStartValues,
-  lengthGuidancePolicyStartValues, resolveDebateShapeV2, resolveLengthGuidance
+  lengthGuidancePolicyStartValues, resolveDebateShapeV2, resolveLengthGuidance, webSitesOf, type WebSites
 } from "@debateai/register";
 import { admittedShapeV2Of, expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picker.js";
 import {
@@ -54,18 +57,20 @@ function severalBasis(makers: number, plan: "free" | "plus" = "plus"): Readonly<
 }
 type Receipt = Readonly<Record<string, unknown>> & { shape: Record<string, unknown>; call_sites: Record<string, unknown> };
 /**
- * A one-company receipt for a panel of `members` AIs, as admission would write it: the same receipt with no grader, no close-call
- * extra, no grading leg, and the member (or, with `member: false`, the same receipt WITHOUT the member, which the parser refuses).
+ * A one-company receipt for a panel of `members` AIs, minted as admission mints it (`computeStructuralCeilingBasis` with `oneCompany`:
+ * the one-company shape, no grader, no close-call extra, no grading leg, engine 2 at one maker, the member last); with `member: false`,
+ * the same receipt WITHOUT the member, which the parser refuses. `web`: the web part, as a paid path debate with web search has it.
  */
-function oneCompanyBasis(members: number, options: Readonly<{ member?: boolean; plan?: "free" | "plus" }> = {}): Receipt {
-  const minted = severalBasis(Math.max(2, members), options.plan) as Receipt;
-  return {
-    ...minted,
-    panel_size: members,
-    shape: { ...minted.shape, graders: 0, close_call_extra_graders: 0 },
-    call_sites: { ...minted.call_sites, panel: 0 },
-    ...(options.member === false ? {} : { [ONE_COMPANY_RECEIPT_MEMBER]: true })
-  };
+function oneCompanyBasis(members: number, options: Readonly<{ member?: boolean; plan?: "free" | "plus"; web?: WebSites }> = {}): Receipt {
+  const plan = options.plan ?? "plus";
+  const shapeV2 = resolveDebateShapeV2(POLICY, plan, { ...SETTINGS, paths: 5, pathsSource: "MENU" }, 1, true);
+  const minted = computeStructuralCeilingBasis({ ...TERMS, panelSize: members, depth: 1, shapeV2, oneCompany: true,
+    length: resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan, answerLength: "standard" }),
+    engine: engineSettingsOf(engineVersionPolicyStartValues(), { makers: 1, mapOpening: false }),
+    ...(options.web === undefined ? {} : { web: options.web }) }) as unknown as Receipt;
+  if (options.member !== false) return minted;
+  const { [ONE_COMPANY_RECEIPT_MEMBER]: _member, ...without } = minted;
+  return without as Receipt;
 }
 const settings = Object.freeze({ roleModels: ROLES, roleProviderRefs: ["preview:claude-haiku-5-5", "preview:fixture-a"],
   storyRounds: STORY_ROUNDS, callOutputTokens: OUTPUT, maxCooldownHoldsPerRun: 2 });
@@ -246,5 +251,134 @@ describe("the structure-repair check reads the same seats", () => {
     await expect(previewStructureRepairShut(shut, { basis: oneCompanyBasis(2), panel, rotated: false })).resolves.toBe(true);
     // Several companies: the register's roles and the fixed writer seat are on the repair model's gate.
     await expect(previewStructureRepairShut(shut, { basis: severalBasis(2), panel, rotated: false })).resolves.toBe(false);
+  });
+});
+
+describe("the runner's same-company backups are priced, by members", () => {
+  /** Calls of one kind, per gate, in whole calls (PER_STEP: one call per site, so a share's numerator over the denominator). */
+  const callsOf = (members: readonly string[], type: PreviewCallShare["type"]) => {
+    const { denominator, shares } = sharesOf(oneCompanyBasis(members.length), panelOf(members));
+    return shares.filter((share) => share.type === type).reduce((sum, share) => sum + share.numerator, 0n) / denominator;
+  };
+  const sites = (members: number) => {
+    const roles = expectedCallsByRoleFromBasis(oneCompanyBasis(members));
+    const outcomes = (admittedShapeV2Of(oneCompanyBasis(members))!.counts.pathOutcomeSites) / 2;
+    return { rounds: BigInt(roles.ANSWER_WRITER), checks: BigInt(roles.ANSWER_CHECKER), outcomes: BigInt(outcomes) };
+  };
+
+  it("one model, and two models: the writer and the checker are all there is, so no backup is priced", () => {
+    for (const members of [[HAIKU], [DS, DS17]]) {
+      const { rounds, checks, outcomes } = sites(members.length);
+      expect(callsOf(members, "ANSWER_WRITER"), members.join()).toBe(rounds);
+      expect(callsOf(members, "ANSWER_CHECKER"), members.join()).toBe(checks);
+      expect(callsOf(members, "PATH_OUTCOME_WRITER"), members.join()).toBe(outcomes);
+    }
+  });
+
+  it("three members: one backup writer of the main answer (its loop, checked by the checker) and of each path; no backup checker", () => {
+    const members = [DS, DS17, DS17];
+    const { rounds, checks, outcomes } = sites(3);
+    expect(callsOf(members, "ANSWER_WRITER")).toBe(rounds + rounds);
+    expect(callsOf(members, "ANSWER_CHECKER")).toBe(checks + rounds);
+    expect(callsOf(members, "PATH_OUTCOME_WRITER")).toBe(outcomes + outcomes);
+  });
+
+  it("four members: two backup writers of the main answer (one failed first write and a whole loop), as the runner allows at most", () => {
+    const members = [DS, DS17, DS, DS17];
+    const { rounds, checks } = sites(4);
+    expect(callsOf(members, "ANSWER_WRITER")).toBe(rounds + 1n + rounds);
+    expect(callsOf(members, "ANSWER_CHECKER")).toBe(checks + rounds);
+  });
+
+  it("one company on two gates (OpenAI): each gate carries the backups its own members could make", () => {
+    const members = [LUNA_NANO, LUNA_OPENAI, LUNA_NANO];
+    const { denominator, shares } = sharesOf(oneCompanyBasis(3), panelOf(members));
+    const writersOn = (gate: string) => shares.filter((share) => share.type === "ANSWER_WRITER" && previewGateKeyOf(share.model) === gate)
+      .reduce((sum, share) => sum + share.numerator, 0n) / denominator;
+    const { rounds } = sites(3);
+    // Each gate: its main writes (the writer may sit on either) and one backup loop.
+    expect(writersOn("nanogpt")).toBe(rounds + rounds);
+    expect(writersOn("openai")).toBe(rounds + rounds);
+  });
+});
+
+describe("a one-company debate's web part is planned and read by its own models only", () => {
+  const web = webSitesOf({ kind: "PATHS", depth: "QUICK", paths: 5, origin: "START" });
+  const needsWith = (members: readonly string[], withWeb: boolean) =>
+    needsOf(oneCompanyBasis(members.length, withWeb ? { web } : {}), panelOf(members));
+
+  it("Haiku alone with web on: only the Anthropic gate; no DeepInfra web backup and no web-only need of another company", () => {
+    const needs = needsWith([HAIKU], true);
+    expect(needs.map((need) => need.gate)).toEqual(["anthropic"]);
+    expect(needs.some((need) => need.webOnly === true)).toBe(false);
+    expect(needs[0]!.callsNanoUsd).toBeGreaterThan(needsWith([HAIKU], false)[0]!.callsNanoUsd);
+  });
+
+  it("two DeepSeek models with web on: only the DeepInfra gate, each planner and reader-1 call counted twice (the backup)", () => {
+    const one = needsWith([DS17], true)[0]!;
+    const two = needsWith([DS, DS17], true)[0]!;
+    const oneOff = needsWith([DS17], false)[0]!;
+    const twoOff = needsWith([DS, DS17], false)[0]!;
+    expect(needsWith([DS, DS17], true).map((need) => need.gate)).toEqual(["deepinfra"]);
+    // The web part's own calls: twice as many with a backup model as with one model.
+    const webCalls = (on: typeof one, off: typeof one) => on.expectedCalls - off.expectedCalls;
+    expect(webCalls(two, twoOff)).toBeGreaterThan(webCalls(one, oneOff));
+  });
+
+  it("the same web part on a several-company debate of Haiku and MiMo still needs both gates, DeepInfra carrying the web backups", () => {
+    const shapeV2 = resolveDebateShapeV2(POLICY, "plus", { ...SETTINGS, paths: 5, pathsSource: "MENU" }, 2);
+    const basis = computeStructuralCeilingBasis({ ...TERMS, panelSize: 2, depth: 1, shapeV2, web,
+      length: resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: "plus", answerLength: "standard" }),
+      engine: engineSettingsOf(engineVersionPolicyStartValues(), { makers: 2, mapOpening: false }) }) as Readonly<Record<string, unknown>>;
+    const withWeb = needsOf(basis, panelOf([HAIKU, MIMO]));
+    const without = needsOf(severalBasis(2), panelOf([HAIKU, MIMO]));
+    const deepinfra = (needs: typeof withWeb) => needs.find((need) => need.gate === "deepinfra")!.callsNanoUsd;
+    // Readers 2 and 3 and reader 1's backups are counted on DeepInfra for several companies, so its web share is larger there.
+    expect(deepinfra(withWeb) - deepinfra(without)).toBeGreaterThan(0n);
+  });
+});
+
+describe("a one-company debate is admitted in the commonest outages, needing no other company's gate", () => {
+  const up = (enabledModels: readonly string[]): PreviewGateRemaining => Object.freeze({ state: "active", windowOpen: true,
+    remainingNanoUsd: 10n ** 15n, remainingCalls: 10_000_000, maxConcurrentCalls: 0, largestReservationNanoUsd: 0n, enabledModels: [...enabledModels] });
+  const down = async (): Promise<PreviewGateRemaining> => { throw new Error("unreachable"); };
+  const gateWith = (remaining: PreviewBudgetGateSettings["remaining"]): PreviewBudgetGateSettings => Object.freeze({
+    remaining, ...settings, askProbeModelIds: [], structureRepairModel: HAIKU, readUnfinishedRuns: async () => [],
+    termsForVersion: async () => Object.freeze({ ...settings }) });
+  const web = webSitesOf({ kind: "PATHS", depth: "QUICK", paths: 5, origin: "START" });
+  const quietly = async <T>(run: () => Promise<T>): Promise<T> => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try { return await run(); } finally { quiet.mockRestore(); }
+  };
+
+  it("only Anthropic up: Haiku alone, web on, admitted; its needs name the Anthropic gate only", async () => {
+    const basis = { ...oneCompanyBasis(1, { web }), no_structure_repair: true };
+    const gate = gateWith({ anthropic: async () => up([HAIKU]), deepinfra: down, openai: down, nanogpt: down });
+    await expect(quietly(() => assertPreviewBudgetAdmits(gate, { basis, panel: panelOf([HAIKU]) }))).resolves.toBeUndefined();
+    expect(needsOf(basis, panelOf([HAIKU])).map((need) => need.gate)).toEqual(["anthropic"]);
+  });
+
+  it("only OpenAI up: Luna through its two gates, web on, admitted; its needs name those two gates only", async () => {
+    const panel = panelOf([LUNA_NANO, LUNA_OPENAI]);
+    const basis = { ...oneCompanyBasis(2, { web }), no_structure_repair: true };
+    const gate = gateWith({ nanogpt: async () => up([LUNA_NANO]), openai: async () => up([LUNA_OPENAI]), anthropic: down, deepinfra: down });
+    await expect(quietly(() => assertPreviewBudgetAdmits(gate, { basis, panel }))).resolves.toBeUndefined();
+    expect(needsOf(basis, panel).map((need) => need.gate).sort()).toEqual(["nanogpt", "openai"]);
+  });
+
+  it("only DeepInfra up: two DeepSeek models (one company), web on, admitted; the DeepInfra gate only", async () => {
+    const panel = panelOf([DS, DS17]);
+    const basis = { ...oneCompanyBasis(2, { web }), no_structure_repair: true };
+    const gate = gateWith({ deepinfra: async () => up([DS, DS17]), anthropic: down, openai: down, nanogpt: down });
+    await expect(quietly(() => assertPreviewBudgetAdmits(gate, { basis, panel }))).resolves.toBeUndefined();
+    expect(needsOf(basis, panel).map((need) => need.gate)).toEqual(["deepinfra"]);
+  });
+
+  it("the same receipt without the member's sign of one company is refused there: Anthropic down and the fixed writer on it", async () => {
+    const panel = panelOf([DS17, GLM]);
+    const several = needsOf(severalBasis(2), panel);
+    expect(several.map((need) => need.gate)).toContain("anthropic");
+    const gate = gateWith({ deepinfra: async () => up([DS17, GLM]), anthropic: down });
+    await expect(quietly(() => assertPreviewBudgetAdmits(gate, { basis: severalBasis(2), panel }))).rejects.toBeInstanceOf(PreviewGateUnavailableRefusal);
   });
 });

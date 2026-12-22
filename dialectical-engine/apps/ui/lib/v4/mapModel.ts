@@ -20,7 +20,9 @@ import {
 import { STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
 import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4CardResult } from "./digResult.js";
 import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
-import { countTrust, emptyCounts, oneCompanyMap, pointsOf, servedRewriteCounts, servedRewriteWords } from "./trust.js";
+import {
+  answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOf, servedRewriteCounts, servedRewriteWords
+} from "./trust.js";
 import type {
   RewriteState,
   TrustWord,
@@ -702,7 +704,9 @@ export function buildV4Map(input: Readonly<{
     // Intent first, part 3b: the result the debate built, if any (null for every debate that asked for no thing).
     result: v4ResultOf(answer.result, input.language ?? undefined)
   };
-  return input.oneCompany === true ? oneCompanyMap(built) : built;
+  if (input.oneCompany === true) return oneCompanyMap(built);
+  // A debate of several companies whose main answer as it stands one company's AIs rewrote: that answer is capped and says so.
+  return mainAnswerOneCompany(answer.main_answer?.current) ? answerOneCompanyMap(built) : built;
 }
 
 /**

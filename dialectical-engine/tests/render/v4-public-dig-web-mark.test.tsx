@@ -180,3 +180,32 @@ describe("on a phone", () => {
       [V4["v4.trust.SURE"], ["https://streets.example.org/painted-lanes"]], [null, []]]);
   });
 });
+
+describe("a dig of one company (its contribution's `one_company`), beside the same dig of several", () => {
+  /** The bikes page's dig, its page read by fewer AIs than planned, written by one company's AIs or by several. */
+  const page = (oneCompany: boolean): PublicDebate => {
+    const bikes = seeded(PUBLIC_REF_BIKES);
+    const [contribution, ...rest] = bikes.contributions!;
+    const path = contribution!.dig_paths![0]!;
+    return PublicDebateSchema.parse({ ...bikes, contributions: [{ ...contribution!, ...(oneCompany ? { one_company: true } : {}),
+      dig_paths: [{ ...path, sources: path.sources!.map((one) => ({ ...one, fewer_readers: true })) }] }, ...rest] });
+  };
+  const opened = async (oneCompany: boolean): Promise<string> => {
+    await mount({ ...page(oneCompany), reading_level: "background" });
+    await click(subsUnder("p-paint")[0]!);
+    return panel().querySelector("[data-public-dig-sources]")!.textContent!;
+  };
+
+  it("marks no point \"Sure\" (no AI of another company checked it), and says a page only one AI read so; the several-company dig keeps both", async () => {
+    const several = await opened(false);
+    expect(pointsShown().map((point) => point.mark)).toEqual([V4["v4.trust.SURE"], null]);
+    expect(several).toContain(V4["v4.web.fewerReaders"]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    const one = await opened(true);
+    expect(panel().querySelector("[data-public-dig-point-checked]")).toBeNull();
+    expect(pointsShown().map((point) => point.mark)).toEqual([null, null]);
+    expect(one).toContain(V4["v4.web.oneReader"]);
+    expect(one).not.toContain(V4["v4.web.fewerReaders"]);
+  });
+});

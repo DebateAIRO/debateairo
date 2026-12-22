@@ -44,6 +44,8 @@ export type RunTotalsRows = Readonly<{
   /** The first run counted is itself a dig (the run asked was dug from another): it is no first debate, so its own searches are not told apart. */
   firstIsDig?: boolean;
   readings: readonly Readonly<{ pageId: string; maker: string; outcome: string }>[];
+  /** The run counted first is a debate of one company's AIs (its receipt's `one_company` member): the totals then count its models too. */
+  oneCompany?: boolean;
 }>;
 
 /** The run and every member below it, the run first; a run in no investigation is alone. */
@@ -106,8 +108,56 @@ export function runTotalsOf(rows: RunTotalsRows): RunTotals {
     searches: atMost(sent.length, max),
     pages: atMost(pages.size, max),
     digs: atMost(Math.max(rows.runIds.length - 1, 0), RUN_TOTALS_LIMITS.digsMax),
-    ...(first === undefined ? {} : { first_searches: atMost(first, max) })
+    ...(first === undefined ? {} : { first_searches: atMost(first, max) }),
+    // A one-company debate: how many different models made its tries (a try's model is its provider ref's reviewed row, else the ref),
+    // and only while everything counted is that one company's (`ais` 1): a dig of several companies below it counts other companies.
+    ...(rows.oneCompany === true && makers.size === 1 && rows.tries.length > 0 ? {
+      models: atMost(new Set(rows.tries.map((one) => previewModelRowForRef(one.actorRef)?.model ?? one.actorRef)).size, RUN_TOTALS_LIMITS.aisMax) } : {})
   });
+}
+
+/**
+ * Of these runs, those whose own receipt says one company (its `one_company` member), by run id in lower case, in one query whatever
+ * their number. A failure is the caller's to decide.
+ */
+export async function readOneCompanyReceipts(executor: Executor, runIds: readonly string[]): Promise<ReadonlySet<string>> {
+  const asked = [...new Set(runIds.map((runId) => runId.toLowerCase()))];
+  if (asked.length === 0) return new Set();
+  return new Set((await executor.query<{ run_id: string }>(
+    "SELECT run_id::text AS run_id FROM core.run WHERE run_id = ANY($1::uuid[]) AND envelope_basis->'one_company' = 'true'::jsonb",
+    [asked])).rows.map((row) => row.run_id.toLowerCase()));
+}
+
+/**
+ * Of these runs, by run id in lower case: those whose receipts say one company (their `one_company` member), and those admitted on several
+ * companies (no member) that served an answer, which drop a first debate's one-company notes (the owner's rule for later digs); runs not
+ * read are in neither. The first run is always read; the others only when the first run's owner owns them now (`core.run_is_owned_by`),
+ * as the owner's page counts its digs: another account's dig in the tree never moves the fact, inside a request or outside one.
+ */
+async function readRunsOneCompany(executor: Executor, runIds: readonly string[]): Promise<Readonly<{
+  member: ReadonlySet<string>; severalServed: ReadonlySet<string> }>> {
+  if (runIds.length === 0) return { member: new Set(), severalServed: new Set() };
+  const rows = (await executor.query<{ run_id: string; member: boolean; served: boolean }>(
+    `WITH first AS (SELECT (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = $2::uuid
+                                ORDER BY event.at_seq DESC LIMIT 1) AS owner_ref)
+     SELECT run.run_id::text AS run_id, COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS member,
+            EXISTS (SELECT 1 FROM serve.answer AS answer WHERE answer.run_id = run.run_id) AS served
+       FROM core.run AS run, first
+      WHERE run.run_id = ANY($1::uuid[]) AND (run.run_id = $2::uuid OR (first.owner_ref IS NOT NULL
+        AND COALESCE(core.run_is_owned_by(run.run_id, first.owner_ref, 'owner:' || first.owner_ref::text), false)))`,
+    [[...runIds], runIds[0]])).rows;
+  return { member: new Set(rows.filter((row) => row.member).map((row) => row.run_id.toLowerCase())),
+    severalServed: new Set(rows.filter((row) => !row.member && row.served).map((row) => row.run_id.toLowerCase())) };
+}
+
+/**
+ * Whether the run counted first is shown as one company (apps/api one-company-tree.ts, the same rule): its own member, and, for a first
+ * debate, no several-company dig counted below it that served.
+ */
+function shownOneCompany(runIds: readonly string[], read: Awaited<ReturnType<typeof readRunsOneCompany>>, firstIsDig: boolean): boolean {
+  const ids = runIds.map((id) => id.toLowerCase());
+  if (ids.length === 0 || !read.member.has(ids[0]!)) return false;
+  return firstIsDig || !ids.slice(1).some((id) => read.severalServed.has(id));
 }
 
 /** The rows of the run asked and the digs below it. The caller has checked that the run is the reader's. */
@@ -116,7 +166,8 @@ export async function readRunTotalsRows(executor: Executor, runId: string): Prom
   const members = investigation?.members ?? [];
   const rows = await readRowsOfRuns(executor, runAndDigsBelow(runId, members));
   const isDig = members.some((member) => member.run_id.toLowerCase() === runId.toLowerCase() && member.parent_run_id !== null);
-  return isDig ? Object.freeze({ ...rows, firstIsDig: true }) : rows;
+  const oneCompany = shownOneCompany(rows.runIds, await readRunsOneCompany(executor, rows.runIds), isDig);
+  return Object.freeze({ ...rows, ...(isDig ? { firstIsDig: true } : {}), ...(oneCompany ? { oneCompany: true } : {}) });
 }
 
 /** The most runs one list read asks about (0204's function answers for 256 at most). */
@@ -190,6 +241,36 @@ type OwnRunTotalsRead = Readonly<{
 }>;
 
 const isUuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(value);
+
+/**
+ * The own list's one statement: 0204's facts and 0165's site-taken tries, as before, and beside them, for every run the facts name (the
+ * listed runs and their investigations' members) that the owner owns now (the function's own question, `core.run_is_owned_by`: another
+ * account's dig in the tree is never read), whether its receipt says one company and whether it served an answer. One query for a page of
+ * runs, whatever its length. The owner filter is belt and braces: the list is read only inside the owner's request, where the row rules
+ * already leave out another account's run (and outside one the function answers nothing), so no test can see it fail; it keeps the
+ * statement's answer the same should it ever be read on another login.
+ */
+const OWN_LIST_FACTS_SQL = `WITH own AS (SELECT identity.read_own_run_totals($1,$2::uuid[]) AS facts, ledger.call_waived_attempts($1) AS taken)
+  SELECT own.facts, own.taken,
+         (SELECT COALESCE(jsonb_agg(jsonb_build_object('run_id', run.run_id::text,
+                   'member', COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false),
+                   'served', EXISTS (SELECT 1 FROM serve.answer AS served WHERE served.run_id = run.run_id))), '[]'::jsonb)
+            FROM core.run AS run
+           WHERE COALESCE(core.run_is_owned_by(run.run_id, $1, 'owner:' || $1::text), false)
+             AND run.run_id IN (SELECT (listed->>'run_id')::uuid FROM jsonb_array_elements(COALESCE(own.facts->'runs', '[]'::jsonb)) AS listed
+                                UNION
+                                SELECT (member->>'run_id')::uuid FROM jsonb_array_elements(COALESCE(own.facts->'runs', '[]'::jsonb)) AS listed,
+                                       jsonb_array_elements(COALESCE(listed->'members', '[]'::jsonb)) AS member)) AS companies
+    FROM own`;
+
+/** The one statement's `companies`, as `readRunsOneCompany` gives them; anything not in that shape counts as no member (no model count). */
+function companiesOf(raw: unknown): Readonly<{ member: ReadonlySet<string>; severalServed: ReadonlySet<string> }> {
+  const rows = Array.isArray(raw) && raw.every((one) => typeof one === "object" && one !== null && isUuid((one as Record<string, unknown>).run_id)
+    && typeof (one as Record<string, unknown>).member === "boolean" && typeof (one as Record<string, unknown>).served === "boolean")
+    ? raw as readonly Readonly<{ run_id: string; member: boolean; served: boolean }>[] : [];
+  return { member: new Set(rows.filter((row) => row.member).map((row) => row.run_id.toLowerCase())),
+    severalServed: new Set(rows.filter((row) => !row.member && row.served).map((row) => row.run_id.toLowerCase())) };
+}
 const isList = (value: unknown, each: (one: Record<string, unknown>) => boolean): boolean =>
   Array.isArray(value) && value.every((one) => typeof one === "object" && one !== null && each(one as Record<string, unknown>));
 
@@ -237,8 +318,8 @@ export async function readOwnRunListFacts(executor: Executor, ownerRef: string, 
   const asked = [...new Set(runIds.map((id) => id.toLowerCase()))].slice(0, OWN_RUN_LIST_MAX);
   if (asked.length === 0) return new Map();
   // With the facts, the owner's tries the site took over (0165's reader): nearly always none, and then nothing more is read.
-  const answer = (await executor.query<{ facts: unknown; taken: unknown }>(
-    "SELECT identity.read_own_run_totals($1,$2::uuid[]) AS facts, ledger.call_waived_attempts($1) AS taken", [ownerRef, asked])).rows[0];
+  // In the same one statement: each listed run's and each of its investigation's members' one-company facts (`OWN_LIST_FACTS_SQL`).
+  const answer = (await executor.query<{ facts: unknown; taken: unknown; companies: unknown }>(OWN_LIST_FACTS_SQL, [ownerRef, asked])).rows[0];
   const read = ownRunTotalsReadOf(answer?.facts);
   const web = new Map(read.web.map((one): [string, RunWebRows] => [one.run_id.toLowerCase(), {
     searches: one.searches, readings: one.readings.map((reading) => ({ pageId: reading.page_id, maker: reading.maker, outcome: reading.outcome }))
@@ -247,11 +328,18 @@ export async function readOwnRunListFacts(executor: Executor, ownerRef: string, 
   const counted = new Map(read.runs.filter((run) => !run.dig).map((run) => [run.run_id.toLowerCase(), runAndDigsBelow(run.run_id, run.members)] as const));
   const tries: readonly LedgerTry[] = await withoutSiteTakenTries(executor, read.tries.map((one) => ({ runId: one.run_id.toLowerCase(),
     actorRef: one.actor_ref, maker: one.maker, count: one.count, firstAttempt: one.first_attempt.toLowerCase() })), answer?.taken);
+  // Which of the counted runs are one company's debates (their own receipts): only their lines count models. A read that fails counts
+  // none, so the list is never lost over it.
+  // The rule a debate's own totals follow (`shownOneCompany`), over the owner's own digs only, as the owner's page reads it. It only gates
+  // `models`, which also needs `ais` 1: once a several-company dig has made calls, `ais` is above 1 and no model count is given whatever
+  // this reads, so even the root's receipt alone would give the same list.
+  const oneCompany = companiesOf(answer?.companies);
   return new Map(read.runs.map((run): [string, OwnRunListFacts] => {
     const id = run.run_id.toLowerCase();
     const tree = counted.get(id);
     return [id, Object.freeze({
-      ...(tree === undefined ? {} : { totals: runTotalsOf(rowsOfRuns(tree, tries, web, false)) }),
+      ...(tree === undefined ? {} : { totals: runTotalsOf({ ...rowsOfRuns(tree, tries, web, false),
+        ...(shownOneCompany(tree, oneCompany, false) ? { oneCompany: true } : {}) }) }),
       dugFrom: run.member ? run.parent_run_id?.toLowerCase() ?? null : undefined,
       pathFirst: run.dig ? run.path_first : null,
       digRoot: run.root_run_id?.toLowerCase() ?? null,

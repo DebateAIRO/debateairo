@@ -1,0 +1,85 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Answer, MainAnswerVersion, RunTotals } from "@debateai/contract";
+import { loadReportCatalogs, type ReportCatalogLoader, type ReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
+import { buildReportModel } from "../../apps/ui/lib/report/reportModel.js";
+import { STORY_FIXTURE_ANSWER, STORY_FIXTURE_DEBATE_ID, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
+import { toStoryView } from "../../apps/ui/lib/v3/storyView.js";
+import { totalsLine } from "../../apps/ui/lib/v4/runTotals.js";
+
+/*
+ * The one-company pages, part 4, outside the V4 map: the classic pages, which show the first answer, keep its stored label whatever a later
+ * main-answer version is (an earlier answer several companies wrote keeps its own words; a one-company first answer comes labelled by the
+ * runner), and S12 on the totals line. Made-up figures only.
+ */
+const V4 = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
+const loadFromFiles: ReportCatalogLoader = async (locale, namespace) =>
+  JSON.parse(readFileSync(resolve(process.cwd(), "apps/ui/messages", locale, `${namespace}.json`), "utf8")) as Record<string, string>;
+let ENGLISH: ReportCatalogs;
+beforeAll(async () => {
+  ENGLISH = await loadReportCatalogs({ questionTag: "en", interfaceLocale: "en", load: loadFromFiles });
+});
+
+const version = (n: number, oneCompany: boolean): MainAnswerVersion => ({
+  version: n, updated_at: `2026-10-2${String(7 + n)}T10:00:00.000Z`, trigger: "PATH_REWRITE", position_ref: "n-mix",
+  segments: [{ text: `Version ${String(n)}.` }], ...(oneCompany ? { one_company: true as const } : {})
+});
+/** The fixture's answer labelled "Clear answer", with main-answer versions that say, oldest first, whether one company wrote each. */
+const clear = (...companies: readonly boolean[]): Answer => {
+  const history = companies.map((oneCompany, at) => version(at + 1, oneCompany));
+  return { ...STORY_FIXTURE_ANSWER, verdict_state: "SUPPORTED", ...(history.length === 0 ? {} : { main_answer: { current: history.at(-1)!, history } }) } as Answer;
+};
+
+describe("the classic pages show the FIRST answer, so they keep its own label whatever a later version is", () => {
+  it("the story pill", () => {
+    const label = (answer: Answer) => toStoryView(answer, storyFixture("READY"), STORY_FIXTURE_DEBATE_ID, "en").label;
+    for (const answer of [clear(), clear(false), clear(true, false), clear(false, true)]) expect(label(answer)).toBe("SUPPORTED");
+  });
+
+  it("the classic report's cover", () => {
+    const words = (answer: Answer) => buildReportModel(answer, storyFixture("READY"), new Date("2026-11-01T12:00:00.000Z"), ENGLISH).cover.labelWords;
+    expect(words(clear(false))).toBe("Clear answer");
+    expect(words(clear(false, true))).toBe("Clear answer");
+  });
+});
+
+describe("S12, the totals line of a debate of one company's AIs", () => {
+  const totals = (over: Partial<RunTotals> = {}): RunTotals => ({ ais: 1, calls: 40, searches: 3, pages: 6, digs: 0, ...over });
+  const ais = (over: Partial<RunTotals> = {}) => totalsLine(totals(over), V4, "en")!.split(" · ")[0];
+
+  it("is the approved sentence", () => {
+    expect(V4["v4.totals.ais.oneCompany"]).toBe("{n} AIs, all from one company");
+  });
+
+  it("two or more models of the one company: \"{n} AIs, all from one company\"; one model: \"1 AI\"; no count of models: as before", () => {
+    expect(ais({ models: 3 })).toBe("3 AIs, all from one company");
+    expect(ais({ models: 2 })).toBe("2 AIs, all from one company");
+    expect(ais({ models: 1 })).toBe("1 AI");
+    expect(ais()).toBe("1 AI");
+    expect(ais({ ais: 4 })).toBe("4 AIs, each from a different company");
+    // The rest of the line is the same with or without the count of models.
+    expect(totalsLine(totals({ models: 3 }), V4, "en")!.split(" · ").slice(1)).toEqual(totalsLine(totals(), V4, "en")!.split(" · ").slice(1));
+  });
+});
+
+describe("the classic answer drawer's label", () => {
+  it("is the first answer's stored label, as the drawer has always said it (no cap reads a later version there)", () => {
+    const drawer = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/AnswerHonestyDrawer.tsx"), "utf8");
+    expect(drawer).toContain("{storyLabelWords(answer.verdict_state, publicCatalog)}");
+    expect(drawer).not.toContain("main_answer");
+  });
+});
+
+describe("the mock's public list row", () => {
+  it("says `main_answer_one_company` when its page's main-answer update was written by one company, as the API's list does; nothing otherwise", async () => {
+    const { publicList } = await import("../../tools/v4-mock-api/public-votes.js");
+    const { PublicDebateListSchema } = await import("@debateai/contract");
+    const { publicReadsDebate } = await import("../support/publicPageReadsFixture.js");
+    const page = publicReadsDebate();
+    const row = (debate: unknown) => PublicDebateListSchema.parse(publicList([debate], () => true, 10, 0)).items[0]!;
+    expect(row(page).main_answer_one_company).toBeUndefined();
+    expect(row({ ...page, main_answer_update: { ...page.main_answer_update!, one_company: true } }).main_answer_one_company).toBe(true);
+  });
+});
+

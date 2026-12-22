@@ -472,9 +472,10 @@ export const RESULTS_OFF_UNDER_THIS_VERSION = "RESULTS_OFF_UNDER_THIS_VERSION" a
 export const RESULTS_OFF_BY_OWNER_SETTING = "RESULTS_OFF_BY_OWNER_SETTING" as const;
 
 /**
- * For every plan whose switch is on (`debateShapeStartStepOf`), the first reason Task 34's v2 rule would be off:
- * SCORECARD (a VALID model scorecard, `startStepWidthsFor`), then ONE_MAKER (fewer than two makers on the plan's line-up:
- * the rule's second half, `askShapesForPanel`). As `START_STEP_UNREACHABLE:<plan>:<reason>`, sorted. With the switch
+ * For every plan whose switch is on (`debateShapeStartStepOf`), the first reason Task 34's v2 rule would be off or not as planned:
+ * SCORECARD (a VALID model scorecard, `startStepWidthsFor`), then ONE_MAKER (fewer than two makers on the plan's line-up: every ask
+ * of that plan would be a one-company debate, admitted only after the person's sign, `askShapesForPanel`; one company is for
+ * outages, never a setting, so such a version is refused). As `START_STEP_UNREACHABLE:<plan>:<reason>`, sorted. With the switch
  * absent, or the row's `enabled: false`: nothing. (A version without the engine row in force never gets here: the loader
  * step before refuses it, ENGINE_ROW_REQUIRED.)
  */
@@ -508,7 +509,8 @@ function lineUpMakersOf(lineUp: GatePotLineUp, plan: DebateShapePlanKey): number
 /**
  * V4 start step, Task 42: one case's needs, priced as the checked version would admit that ask on the preview: its
  * settings `{depth, adaptive, deep at depth 2 else standard, detailed}` normalised for the plan; the plan's roster as the
- * panel (each model on its declared target); the widest paths as the run's own list (RUN_BUILT) for a question or a
+ * panel (each model on its declared target; a one-maker roster is priced here as today's receipt, never as a one-company debate,
+ * since such a version is refused anyway, by ONE_MAKER above and the line-up's maker rule); the widest paths as the run's own list (RUN_BUILT) for a question or a
  * dig's picks (DIG_PICKS); the shapes (`askShapesForPanel`), length, engine 2 and web part as admission resolves them
  * (a dig searches in its own look: thorough at depth 2); the basis minted by the version's own `resolveEnvelopeBasis`;
  * the needs by `estimatePreviewGateNeeds` at the version's gate terms, rotated as admission rotates (the row on and two

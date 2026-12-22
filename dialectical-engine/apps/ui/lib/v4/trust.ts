@@ -140,6 +140,49 @@ export function oneCompanyReportPaths<T extends InvestigationReportPath>(paths: 
   }));
 }
 
+/**
+ * The main answer as it stands was written by one company's AIs: the newest version a dig wrote carries `one_company` (the owner's
+ * `Answer.main_answer.current`, the public page's `main_answer_update`). A debate with no such version stands on its first answer, whose
+ * fact is the debate's own (the run read's or the public read's `one_company`), which the caller already reads.
+ */
+export function mainAnswerOneCompany(current: Readonly<{ one_company?: true | undefined }> | null | undefined): boolean {
+  return current?.one_company === true;
+}
+
+/**
+ * The main-answer version that stood at `at` (an ISO time): the newest of `history` (oldest first) written at or before it; null when
+ * none was (the first answer stood). A report version is read against it, so an earlier report keeps the words of the answer it covered.
+ */
+export function mainAnswerVersionAt<T extends Readonly<{ updated_at: string }>>(history: readonly T[] | undefined, at: string): T | null {
+  const when = Date.parse(at);
+  let stood: T | null = null;
+  for (const version of history ?? []) if (Date.parse(version.updated_at) <= when) stood = version;
+  return stood;
+}
+
+/**
+ * A several-company debate whose main answer one company's AIs rewrote (a one-company dig's version): its answer word is never "Sure" nor
+ * "Sure, for the case named", as on a one-company debate, and the map says so (`answerOneCompany`), so the answer carries the one-company
+ * note. The paths and points keep their words: several companies wrote them, and a rewritten path's words come capped from the server.
+ */
+export function answerOneCompanyMap(map: V4Map): V4Map {
+  return { ...map, ...(map.mainTrust === undefined ? {} : { mainTrust: oneCompanyWord(map.mainTrust) }), answerOneCompany: true };
+}
+
+/** The labels a one-company answer may show: "Clear answer" reads "Close call", as the runner derives it (PATHS_ONE_COMPANY). */
+export function oneCompanyLabel<T extends string | null>(label: T): T | "CONTESTED" {
+  return label === "SUPPORTED" ? "CONTESTED" : label;
+}
+
+/**
+ * A public list row's label: "Close call" in place of "Clear answer" when the answer its page shows now was rewritten by a dig of one
+ * company (the row's `main_answer_one_company`); else the label as stored. A one-company debate's own label already comes derived that
+ * way from the runner. Only for rows: a page that shows the first answer (the classic pages) keeps that answer's own label.
+ */
+export function rowLabelOf<T extends string | null>(row: Readonly<{ main_answer_one_company?: true | undefined }>, label: T): T | "CONTESTED" {
+  return row.main_answer_one_company === true ? oneCompanyLabel(label) : label;
+}
+
 /** Every trust word a map shows: its points', its paths' and its answer's. */
 export function wordsOfMap(map: V4Map): ReadonlySet<TrustWord> {
   const words = new Set<TrustWord>();

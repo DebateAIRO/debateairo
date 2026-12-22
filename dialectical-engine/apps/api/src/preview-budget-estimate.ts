@@ -871,20 +871,29 @@ function addAnswerBackups(input: Readonly<{
   perCall: bigint;
   dearestOf: (models: readonly string[], role: PreviewRotatedRoleKind) => string;
   addDebate: (model: string, numerator: bigint, type: PreviewCallType) => void;
+  /** A one-company debate (its receipt's member): its backups are counted by members, not by companies (see below). */
+  oneCompany?: boolean;
 }>): void {
   const makerOf = (model: string): string => previewModelRow(model)?.maker ?? `model:${model}`;
   const roleMakers = input.roleMakers;
   const panelMakers = new Set([...input.panelGates.values()].flat().map(makerOf));
-  const others = roleMakers === null ? panelMakers.size - 2 : [...panelMakers].filter((maker) => !roleMakers.has(maker)).length;
+  // A one-company debate (the runner's `boundedBackupWriters` with `sameCompany`): any member but the writer and the checker may write
+  // as a backup, at most PREVIEW_ANSWER_BACKUPS_PER_SITE, and no backup checker is ever asked (no company checks its own AI's work twice
+  // over). The writer and the checker are two members (one when the panel holds one), which the estimate does not know: so each gate
+  // carries as many backup writes as its own members could make, at its dearest member, and no backup check.
+  const members = [...input.panelGates.values()].flat().length;
+  const others = input.oneCompany === true ? members - Math.min(2, members)
+    : roleMakers === null ? panelMakers.size - 2 : [...panelMakers].filter((maker) => !roleMakers.has(maker)).length;
   const perSite = Math.max(0, Math.min(PREVIEW_ANSWER_BACKUPS_PER_SITE, others));
   if (perSite === 0) return;
   const rounds = input.sites.answerWriter;
   for (const models of input.panelGates.values()) {
     const eligible = roleMakers === null ? models : models.filter((model) => !roleMakers.has(makerOf(model)));
-    const onGate = Math.min(perSite, new Set(eligible.map(makerOf)).size);
+    const onGate = Math.min(perSite, input.oneCompany === true ? eligible.length : new Set(eligible.map(makerOf)).size);
     if (onGate === 0) continue;
     const writes = input.pathDebate ? (onGate >= 2 ? 1 + rounds : rounds) : onGate * input.sites.answerWriter;
     input.addDebate(input.dearestOf(eligible, "ANSWER_WRITER"), BigInt(writes) * input.perCall, "ANSWER_WRITER");
+    if (input.oneCompany === true) continue;
     // The checker's backups: a classic debate's per checker site; a path debate's per check of both loops (`answerChecker`, then
     // the backup writers' `rounds`).
     const checks = input.pathDebate ? input.sites.answerChecker + rounds : input.sites.answerChecker;
@@ -913,12 +922,16 @@ function addPathOutcomeBackups(input: Readonly<{
   perCall: bigint;
   dearestOf: (models: readonly string[], role: PreviewRotatedRoleKind) => string;
   addDebate: (model: string, numerator: bigint, type: PreviewCallType) => void;
+  /** A one-company debate: any member but the writer and the checker may be a path's backup writer (members, not companies). */
+  oneCompany?: boolean;
 }>): void {
   if (input.outcomesPerSeat === 0n) return;
   const makerOf = (model: string): string => previewModelRow(model)?.maker ?? `model:${model}`;
   const roleMakers = input.roleMakers;
   const panelMakers = new Set([...input.panelGates.values()].flat().map(makerOf));
-  const others = roleMakers === null ? panelMakers.size - 2 : [...panelMakers].filter((maker) => !roleMakers.has(maker)).length;
+  const members = [...input.panelGates.values()].flat().length;
+  const others = input.oneCompany === true ? members - Math.min(2, members)
+    : roleMakers === null ? panelMakers.size - 2 : [...panelMakers].filter((maker) => !roleMakers.has(maker)).length;
   if (others <= 0) return;
   for (const models of input.panelGates.values()) {
     const eligible = roleMakers === null ? models : models.filter((model) => !roleMakers.has(makerOf(model)));
@@ -1164,12 +1177,13 @@ export function previewCallShares(input: Readonly<{
         : pathDebate === null && !rotated ? new Set([input.roleModels.answerWriter, input.roleModels.answerChecker].map(makerOf)) : null;
       const dearestOf = input.dearestFor ?? ((models: readonly string[]) => dearestPanelMemberPerGate(models)[0]!.model);
       addAnswerBackups({ sites, panelGates, pathDebate: pathDebate !== null, roleMakers,
-        checkerSeat: seatsHeld ? PREVIEW_V2_FINAL_SEATS.checker : null, perCall: debate * members, addDebate, dearestOf });
+        checkerSeat: seatsHeld ? PREVIEW_V2_FINAL_SEATS.checker : null, perCall: debate * members, addDebate, dearestOf,
+        ...(oneCompany ? { oneCompany: true } : {}) });
       // A path's answer so far: its backup writer (see `addPathOutcomeBackups`), when the paths are answered by the fixed seats or by
       // the rotation's pair; never of either one's company.
       if (pathDebate !== null && (finalSeatsHeld || rotated || oneCompany)) {
         addPathOutcomeBackups({ outcomesPerSeat: BigInt(sites.pathOutcomes / 2), panelGates, roleMakers: seatsHeld ? roleMakers : null,
-          perCall: debate * members, dearestOf, addDebate });
+          perCall: debate * members, dearestOf, addDebate, ...(oneCompany ? { oneCompany: true } : {}) });
       }
       // Intent first, part 3a, Task 7: the result a person asked for (see `addResultCalls`), its receipt's `result_sites`.
       if (pathDebate !== null && sites.resultSites > 0) {
@@ -1454,7 +1468,7 @@ function previewWebCallNanoUsd(row: PreviewModelRow, tokens: Readonly<{ inputTok
  * goes on without it (`previewWebSearchNeed` gives their figure for that gate). The pack's reading inside the arguing
  * is priced on every gate the panel uses, at that gate's dearest panel row (over-counted, never under).
  */
-export function previewWebGateShares(sites: WebSites, panelRows: readonly PreviewModelRow[]):
+export function previewWebGateShares(sites: WebSites, panelRows: readonly PreviewModelRow[], oneCompany = false):
   ReadonlyMap<PreviewGateKey, Readonly<{ calls: number; nanoUsd: bigint }>> {
   const tokens = webCallTokens(sites);
   const shares = new Map<PreviewGateKey, { calls: number; nanoUsd: bigint }>();
@@ -1463,6 +1477,7 @@ export function previewWebGateShares(sites: WebSites, panelRows: readonly Previe
     const entry = shares.get(gate) ?? { calls: 0, nanoUsd: 0n };
     shares.set(gate, { calls: entry.calls + (countsAsCalls ? calls : 0), nanoUsd: entry.nanoUsd + BigInt(calls) * nanoUsdEach });
   };
+  if (oneCompany) return withMarginEach(oneCompanyWebShares(tokens, panelRows, add, shares));
   const readerOne = previewRowOrThrow(PREVIEW_WEB_ROLE_MODELS.readerOne);
   add(readerOne, tokens.readerOne.calls, previewWebCallNanoUsd(readerOne, tokens.readerOne, true));
   const pick = previewRowOrThrow(PREVIEW_WEB_ROLE_MODELS.pick);
@@ -1486,16 +1501,55 @@ export function previewWebGateShares(sites: WebSites, panelRows: readonly Previe
     if (held === undefined || previewWebCallNanoUsd(row, tokens.planner, true) > previewWebCallNanoUsd(held, tokens.planner, true)) plannerGates.set(gate, row);
   }
   for (const row of plannerGates.values()) add(row, tokens.planner.calls, previewWebCallNanoUsd(row, tokens.planner, true));
+  // The pack is read inside calls the debate already counts: money only, no extra calls.
+  addPack(tokens, panelRows, add);
+  return withMarginEach(shares);
+}
+
+type WebShareAdd = (row: PreviewModelRow, calls: number, nanoUsdEach: bigint, countsAsCalls?: boolean) => void;
+
+/** The pack's reading inside the arguing, on every gate the panel uses, at that gate's dearest panel row: money only, no extra calls. */
+function addPack(tokens: ReturnType<typeof webCallTokens>, panelRows: readonly PreviewModelRow[], add: WebShareAdd): void {
   const packGates = new Map<PreviewGateKey, PreviewModelRow>();
   for (const row of panelRows) {
     const gate = previewGateKeyOf(row.model) ?? "deepinfra";
     const held = packGates.get(gate);
     if (held === undefined || row.inputNanoUsdPerToken > held.inputNanoUsdPerToken) packGates.set(gate, row);
   }
-  // The pack is read inside calls the debate already counts: money only, no extra calls.
   for (const row of packGates.values()) add(row, tokens.pack.calls, BigInt(tokens.pack.inputTokens) * row.inputNanoUsdPerToken, false);
+}
+
+function withMarginEach(shares: ReadonlyMap<PreviewGateKey, Readonly<{ calls: number; nanoUsd: bigint }>>):
+  ReadonlyMap<PreviewGateKey, Readonly<{ calls: number; nanoUsd: bigint }>> {
   return new Map([...shares].map(([gate, share]) => [gate, Object.freeze({
     calls: Number(withMargin(BigInt(share.calls))), nanoUsd: withMargin(share.nanoUsd) })]));
+}
+
+/**
+ * A one-company debate's web part (the runner's `webStepSeatsOf`): only its own panel's models plan, read and pick. The first of
+ * them plans every search and reads as reader 1 (the pick and the page choice included); where the panel holds a second model, that
+ * model is the backup of both, so each of those calls may be asked twice. Readers 2 and 3 are never asked. Which member is first is
+ * the runner's (the cheapest), so each gate carries every planner and reader-1 call at its dearest panel row, once per member it holds
+ * (at most two): the careful side. No other company's gate is asked, so the web part adds no gate the panel does not sit on.
+ */
+function oneCompanyWebShares(tokens: ReturnType<typeof webCallTokens>, panelRows: readonly PreviewModelRow[], add: WebShareAdd,
+  shares: Map<PreviewGateKey, { calls: number; nanoUsd: bigint }>): ReadonlyMap<PreviewGateKey, { calls: number; nanoUsd: bigint }> {
+  const byGate = new Map<PreviewGateKey, PreviewModelRow[]>();
+  for (const row of panelRows) {
+    const gate = previewGateKeyOf(row.model) ?? "deepinfra";
+    byGate.set(gate, [...(byGate.get(gate) ?? []), row]);
+  }
+  const dearestOf = (rows: readonly PreviewModelRow[], kind: Readonly<{ inputTokens: number; outputTokens: number }>): PreviewModelRow =>
+    rows.reduce((best, row) => previewWebCallNanoUsd(row, kind, true) > previewWebCallNanoUsd(best, kind, true) ? row : best);
+  for (const rows of byGate.values()) {
+    const times = Math.min(2, rows.length);
+    for (const kind of [tokens.readerOne, tokens.pick, tokens.planner]) {
+      const row = dearestOf(rows, kind);
+      add(row, kind.calls * times, previewWebCallNanoUsd(row, kind, true));
+    }
+  }
+  addPack(tokens, panelRows, add);
+  return shares;
 }
 
 /** W2-2: what the Perplexity gate must allow for this web part: every search the cap allows, at its price. */
@@ -1512,7 +1566,7 @@ function withPreviewWebNeeds(needs: readonly PreviewGateNeed[], basis: Readonly<
   panelRows: readonly PreviewModelRow[]): readonly PreviewGateNeed[] {
   const sites = previewWebSitesOf(basis);
   if (sites === null) return needs;
-  const shares = previewWebGateShares(sites, panelRows);
+  const shares = previewWebGateShares(sites, panelRows, previewOneCompanyOf(basis));
   const merged = needs.map((need) => {
     const share = shares.get(need.gate);
     return share === undefined ? need : Object.freeze({ ...need, expectedCalls: need.expectedCalls + share.calls,

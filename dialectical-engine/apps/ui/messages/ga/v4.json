@@ -703,6 +703,7 @@
   "v4.totals.ais.few": "{n} shamhail IS, gach ceann ó chomhlacht difriúil",
   "v4.totals.ais.many": "{n} samhail IS, gach ceann ó chomhlacht difriúil",
   "v4.totals.ais.other": "{n} samhail IS, gach ceann ó chomhlacht difriúil",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} glao IS",
   "v4.totals.calls.two": "{n} ghlao IS",
   "v4.totals.calls.few": "{n} ghlao IS",

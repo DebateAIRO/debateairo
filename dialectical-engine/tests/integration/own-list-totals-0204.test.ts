@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "@debateai/db";
-import { ServeRepository, readOwnRunListFacts, readRunTotals } from "@debateai/serve";
+import { ServeRepository, readOwnRunListFacts, readRunTotals, readRunTotalsRows } from "@debateai/serve";
+import { readOneCompanyShown } from "../../apps/api/src/one-company-tree.js";
 import { inAccountRequest, provisionRlsLogins, seedSessionAccount, type RlsTestAccount } from "../support/rls-logins.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -416,5 +417,32 @@ describe("0204: what the person's own lists need", () => {
     expect(acl).toEqual(["debateai_runtime"]);
     const erasure = (await provisionRlsLogins(database)).apiPools().erasure;
     await expect(erasure.query("SELECT identity.read_own_run_totals($1,$2::uuid[])", [ana.ownerRef, [runs.root]])).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+// The owner's rule for later digs ("drop the notes") counts only the owner's own digs, the digs the owner's own page shows. An investigation
+// can hold another account's dig (here Ben's, which Ana dug under); it never moves Ana's fact, read inside her request or outside any
+// request (the report mail's read), so her page and her mail agree.
+describe("the one-company fact of a tree with another account's dig", () => {
+  /** An answer served for the run, as far as the fact reads it (its row in serve.answer). */
+  const served = (runId: string) => seeded([[`INSERT INTO serve.answer (answer_id,answer_version,run_id,work_item_id,terminal,serve_state,
+      verdict_state,answer_form,condition_marks,fact_bundle_id,sealed_at_seq,content_ciphertext,content_attestation)
+    VALUES ($1,1,$2,$3,'SERVED','COMPOSED','CONTESTED','{"ciphertext":true,"v":1}'::jsonb,'[]'::jsonb,$4,ledger.allocate_sequence(),$5::jsonb,$6)`,
+    [randomUUID(), runId, randomUUID(), randomUUID(), ENVELOPE, ATTESTATION]]]);
+  const oneCompany = (runId: string) => seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [runId]]]);
+  const read = async () => ({
+    inRequest: await asAna(() => readOneCompanyShown(runtime, runs.mixedRoot)),
+    outside: await readOneCompanyShown(database.pool, runs.mixedRoot),
+    totalsInRequest: (await asAna(() => readRunTotalsRows(runtime, runs.mixedRoot))).oneCompany === true,
+    totalsOutside: (await readRunTotalsRows(database.pool, runs.mixedRoot)).oneCompany === true
+  });
+
+  it("Ben's several-company dig that served leaves Ana's one-company debate one company, in her request and outside it; her own such dig does not", async () => {
+    await oneCompany(runs.mixedRoot);
+    await served(runs.bensDig);
+    expect(await read()).toEqual({ inRequest: true, outside: true, totalsInRequest: true, totalsOutside: true });
+    // Ana's own dig below Ben's, of several companies, once served: her page's rule drops the fact, the same way everywhere.
+    await served(runs.anasUnderBens);
+    expect(await read()).toEqual({ inRequest: false, outside: false, totalsInRequest: false, totalsOutside: false });
   });
 });

@@ -4,7 +4,7 @@ import type { MessageCatalog } from "../i18n/translate.js";
 import { dugCardPlaces, stillOpenItems } from "./digResult.js";
 import { restarMap, withoutDugCards, withStillOpen } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
-import { countTrust, emptyCounts, oneCompanyMap, pointsOfNodes, publicCountsOf } from "./trust.js";
+import { answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOfNodes, publicCountsOf } from "./trust.js";
 import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
 
 /*
@@ -232,8 +232,11 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   };
   // The star stays on a point under a path, as before cards under the question itself could be dug: they are left out of its choice.
   const map = restarMap(unstarred, new Set(root.map((question) => question.id)));
-  // A one-company debate (the public read's `one_company`): every word on its page capped, as on its owner's map.
-  return { map: debate.one_company === true ? oneCompanyMap(map) : map, views, ...subsOf(views) };
+  // A one-company debate (the public read's `one_company`): every word on its page capped, as on its owner's map. A page of several
+  // companies whose main answer as it stands one company's AIs rewrote (its `main_answer_update`'s): that answer capped, and it says so.
+  const shown = debate.one_company === true ? oneCompanyMap(map)
+    : mainAnswerOneCompany(debate.main_answer_update) ? answerOneCompanyMap(map) : map;
+  return { map: shown, views, ...subsOf(views) };
 }
 
 /**

@@ -81,15 +81,18 @@ type NodeLike = Readonly<{ node_id: string; claim: string; review: Readonly<{ ou
   looked_up_checked?: boolean | undefined }>;
 type EdgeLike = Readonly<{ edge_id: string; from_node_ref: string; target_kind: string; target_ref: string }>;
 
-/** The points of `refs`, each once, in order: still argued when the second AI disputed it or could not assess it (`trustOfPoint`). */
-function pointsOf(nodes: readonly NodeLike[], refs: readonly string[]): readonly BriefPoint[] {
+/**
+ * The points of `refs`, each once, in order: still argued when the second AI disputed it or could not assess it (`trustOfPoint`), and
+ * never "Sure" in a debate of one company's AIs (`oneCompany`, the trust rule's own limit).
+ */
+function pointsOf(nodes: readonly NodeLike[], refs: readonly string[], oneCompany = false): readonly BriefPoint[] {
   const byId = new Map(nodes.map((node) => [node.node_id, node] as const));
   const seen = new Set<string>();
   return refs.flatMap((ref) => {
     const node = byId.get(ref);
     if (node === undefined || seen.has(ref)) return [];
     seen.add(ref);
-    return [{ id: ref, text: oneLine(node.claim), stillArgued: trustOfPoint(node, { free: false, fell: false }).trust === "STILL_ARGUED" }];
+    return [{ id: ref, text: oneLine(node.claim), stillArgued: trustOfPoint(node, { free: false, fell: false, oneCompany }).trust === "STILL_ARGUED" }];
   });
 }
 
@@ -142,16 +145,16 @@ function openPointsOf(openNow: OpenNow | undefined): DigBriefSource["openPoints"
 }
 
 /** The still-argued points of the debate no path holds. */
-function looseOf(nodes: readonly NodeLike[], paths: readonly BriefPath[]): readonly BriefPoint[] {
+function looseOf(nodes: readonly NodeLike[], paths: readonly BriefPath[], oneCompany = false): readonly BriefPoint[] {
   const held = new Set(paths.flatMap((path) => path.points.map((point) => point.id)));
-  return pointsOf(nodes, nodes.map((node) => node.node_id)).filter((point) => point.stillArgued && !held.has(point.id));
+  return pointsOf(nodes, nodes.map((node) => node.node_id), oneCompany).filter((point) => point.stillArgued && !held.has(point.id));
 }
 
 /**
  * A person's own debate: its stored answer and, when ready, its story. A path debate's paths are its chosen paths (each with the points
  * under its root); any other debate's are its story's. A dig's rewrite of a path gives the path its new line and what the dig changed.
  */
-export function briefSourceOfAnswer(answer: Answer, body: StoryBody | null): DigBriefSource {
+export function briefSourceOfAnswer(answer: Answer, body: StoryBody | null, oneCompany = false): DigBriefSource {
   const rewrites = new Map((answer.path_rewrites?.paths ?? []).map((path) => [path.position_ref, path] as const));
   const withRewrite = (positionRef: string, line: string): Readonly<{ line: string; changed: readonly string[] }> => {
     const served = rewrites.get(positionRef);
@@ -165,14 +168,14 @@ export function briefSourceOfAnswer(answer: Answer, body: StoryBody | null): Dig
     paths = answer.branches.paths.map((branch) => {
       const text = withRewrite(branch.path_id, branch.outcome?.text?.line ?? branch.title);
       return { id: branch.path_id, line: oneLine(text.line), changed: text.changed, ownView: PERSON_AUTHORS.has(branch.author),
-        points: branch.root_node_id === null ? [] : pointsOf(nodes, nodesUnder(nodes, parentOf, branch.root_node_id)) };
+        points: branch.root_node_id === null ? [] : pointsOf(nodes, nodesUnder(nodes, parentOf, branch.root_node_id), oneCompany) };
     });
   } else {
     const storyPaths = body?.short.paths ?? [];
     const ids = storyPathIds(storyPaths);
     paths = storyPaths.map((path, at) => {
       const text = withRewrite(path.position_ref, path.line);
-      return { id: ids[at]!, line: oneLine(text.line), changed: text.changed, ownView: false, points: pointsOf(nodes, path.node_refs) };
+      return { id: ids[at]!, line: oneLine(text.line), changed: text.changed, ownView: false, points: pointsOf(nodes, path.node_refs, oneCompany) };
     });
   }
   const current = answer.main_answer?.current?.segments.map((segment) => segment.text).join(" ") ?? null;
@@ -185,9 +188,18 @@ export function briefSourceOfAnswer(answer: Answer, body: StoryBody | null): Dig
     objections: answer.residual_objections.map(withoutNodeIds),
     paths,
     leftOut: (answer.branches?.more ?? []).map((item) => ({ id: item.more_id, question: oneLine(item.question) })),
-    loosePoints: looseOf(nodes, paths),
+    loosePoints: looseOf(nodes, paths, oneCompany),
     openPoints: openPointsOf(answer.open_now)
   });
+}
+
+/**
+ * A person's own debate, read with its one-company fact as its page shows it (`readRunOneCompanyShown`: a first debate's notes drop once
+ * a several-company dig served; a dig's own receipt; absent or false: several companies), so the brief and the page word its points alike.
+ */
+export async function ownBriefSourceOf(reads: Readonly<{ readRunOneCompanyShown?(runId: string): Promise<boolean> }>, runId: string,
+  answer: Answer, body: StoryBody | null): Promise<DigBriefSource> {
+  return briefSourceOfAnswer(answer, body, await reads.readRunOneCompanyShown?.(runId) ?? false);
 }
 
 /**
@@ -209,8 +221,9 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
   const storyPaths = debate.story_short?.paths ?? [];
   const nodeRefs = new Map(storyPathIds(storyPaths).map((id, at) => [id, storyPaths[at]!.node_refs] as const));
   const authors = new Map((debate.branches?.paths ?? []).map((branch) => [branch.path_id, branch.author] as const));
+  const oneCompany = debate.one_company === true;
   const paths = material.paths.map((path) => ({ id: path.ref, line: oneLine(path.line), changed: changedOf(path.ref),
-    ownView: PERSON_AUTHORS.has(authors.get(path.ref) ?? ""), points: pointsOf(nodes, nodeRefs.get(path.ref) ?? []) }));
+    ownView: PERSON_AUTHORS.has(authors.get(path.ref) ?? ""), points: pointsOf(nodes, nodeRefs.get(path.ref) ?? [], oneCompany) }));
   const main = material.main_answer?.segments.join(" ") ?? null;
   const story = material.answer === null ? null : `${material.answer.headline} ${material.answer.summary}`;
   return Object.freeze({
@@ -220,7 +233,7 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
     objections: debate.answer.residual_objections.map(withoutNodeIds),
     paths,
     leftOut: [],
-    loosePoints: looseOf(nodes, paths),
+    loosePoints: looseOf(nodes, paths, oneCompany),
     openPoints: openPointsOf(debate.open_now)
   });
 }

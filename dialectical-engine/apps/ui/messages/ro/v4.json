@@ -683,6 +683,7 @@
   "v4.totals.ais.one": "{n} model IA",
   "v4.totals.ais.few": "{n} modele IA, fiecare de la altă companie",
   "v4.totals.ais.other": "{n} de modele IA, fiecare de la altă companie",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} apel către un model IA",
   "v4.totals.calls.few": "{n} apeluri către modelele IA",
   "v4.totals.calls.other": "{n} de apeluri către modelele IA",

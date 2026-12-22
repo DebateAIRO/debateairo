@@ -1,3 +1,4 @@
+import { readOneCompanyReceipts } from "@debateai/serve";
 import {
   DIG_LEVEL_MAX, OwnPrivateCopySchema, publicAddedPathPlaceOf, PrivateCopyDeleteAnswerSchema, PrivateCopyListSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   PrivateCopyStartRefusedSchema, type DigPick, type OwnPrivateCopy, type PrivateCopyDeleteAnswer, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer,
@@ -329,6 +330,15 @@ export async function privateCopyRowsOf(pool: Pool, copy: OwnHeldCopy): Promise<
   // Each private dig's own rewrite, the reference a dig under one of its places names as its parent row.
   const ownRow = new Map<string, string>();
   for (const entry of rows) if (entry.kind === "DIG") ownRow.set(entry.run_id, entry.update_id);
+  const answer = [...copy.answers].reverse().find((version) => written(version.outcome) && version.content !== null);
+  // The person's own digs' facts, from their own receipts, as the page's copies carry them (the later-dig rule reads them): one query for
+  // every row. A read that fails marks every row, the cautious way (no "Clear answer" or "Sure" over a row unread), with one log line.
+  const receipts = [...rows.map((entry) => entry.run_id), ...(answer === undefined ? [] : [answer.run_id])];
+  const oneCompany = await readOneCompanyReceipts(pool, receipts).catch((error: unknown): ReadonlySet<string> => {
+    console.error(JSON.stringify({ event: "api.private_copy.receipts_unread", diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
+    return new Set(receipts.map((runId) => runId.toLowerCase()));
+  });
+  const ofOne = (runId: string): boolean => oneCompany.has(runId.toLowerCase());
   const added: AddedPageUpdate[] = [];
   let seq = copy.rests_on_seq;
   for (const entry of rows) {
@@ -339,17 +349,18 @@ export async function privateCopyRowsOf(pool: Pool, copy: OwnHeldCopy): Promise<
     if (own && dig !== undefined && dig.parent_kind === "PUBLIC" && dig.parent_update_id !== null && dig.parent_public_ref === null) continue;
     const onRef = !own || dig === undefined ? null : dig.parent_kind === "PUBLIC" ? dig.parent_public_ref : ownRow.get(dig.parent_run_id) ?? null;
     const at = new Date(entry.recorded_at!).toISOString();
-    const value = pathCopyOf(opened, { ownRewrite: own, writtenAt: at, onRef, positionRef: entry.position_ref });
-    if (value === null) continue;
+    const copied = pathCopyOf(opened, { ownRewrite: own, writtenAt: at, onRef, positionRef: entry.position_ref });
+    if (copied === null) continue;
+    const value = ofOne(entry.run_id) ? { ...copied, one_company: true as const } : copied;
     seq += 1;
     added.push(Object.freeze({ update: Object.freeze({ update_seq: seq, update_id: entry.update_id, kind: "PATH" as const, position_ref: entry.position_ref,
       recorded_at: at, contributed_at: at, contributor: null }), value }));
   }
-  const answer = [...copy.answers].reverse().find((version) => written(version.outcome) && version.content !== null);
   if (answer !== undefined) {
     try {
       const at = new Date(answer.recorded_at).toISOString();
-      const value = publicAnswerCopyOf(await openUnder(pool, answer.run_id, HELD_COPY_ANSWER_CARRIER, answer.update_id, answer.content!), at);
+      const copied = publicAnswerCopyOf(await openUnder(pool, answer.run_id, HELD_COPY_ANSWER_CARRIER, answer.update_id, answer.content!), at);
+      const value = copied !== null && ofOne(answer.run_id) ? { ...copied, one_company: true as const } : copied;
       if (value !== null) {
         added.push(Object.freeze({ update: Object.freeze({ update_seq: seq + 1, update_id: answer.update_id, kind: "MAIN_ANSWER" as const, position_ref: null,
           recorded_at: at, contributed_at: null, contributor: null }), value }));

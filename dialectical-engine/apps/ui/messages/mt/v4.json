@@ -700,6 +700,7 @@
   "v4.totals.label": "X’daħal f’din it-tweġiba:",
   "v4.totals.ais.one": "{n} mudell tal-IA",
   "v4.totals.ais.other": "{n} mudelli tal-IA, kull wieħed minn kumpanija differenti",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} sejħa lill-IA",
   "v4.totals.calls.other": "{n} sejħiet lill-IA",
   "v4.totals.searches.one": "{n} tfittxija fuq il-web",

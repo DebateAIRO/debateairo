@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { PendingMark } from "@/components/ui/PendingMark";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Answer, AnswerStory, DigLinks, InvestigationReports, InvestigationReportVersion } from "@debateai/contract";
+import type { Answer, AnswerStory, DigLinks, InvestigationReports, InvestigationReportVersion, MainAnswerVersion } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
 import {
   Beam, CardGo, HowSure, I, Mix, Says, ShadeKey, Spot, State, Tile, TrustWord as TrustChip, cx, type IconName, type TileKind
@@ -38,12 +38,15 @@ import {
 } from "@/lib/v4/reportPaths";
 import { digLinksFor, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
 import {
-  loadDigView, loadInvestigation, loadStory, loadV4, reopenInvestigation, storyReadFailed, writeReport, type FinishedReportVersion
+  loadAnswer, loadDigView, loadInvestigation, loadStory, loadV4, reopenInvestigation, storyReadFailed, writeReport, type FinishedReportVersion
 } from "@/lib/v4/load";
+import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
 import { buildV4Map } from "@/lib/v4/mapModel";
 import { v4ResultOf } from "@/lib/v4/resultModel";
 import { V4ResultBlock } from "@/components/v4/V4ResultBlock";
-import { oneCompanyReportPaths, wordsOfMap, wordsOfReportPaths } from "@/lib/v4/trust";
+import {
+  mainAnswerOneCompany, mainAnswerVersionAt, oneCompanyReportPaths, oneCompanyWord, wordsOfMap, wordsOfReportPaths
+} from "@/lib/v4/trust";
 import { answerSureKey, digQuestionIsAi } from "@/lib/v4/mapLooks";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
@@ -525,6 +528,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   }, [answerId, answerVersion, storyPending]);
 
   const runId = load.kind === "SERVED" ? load.runId : null;
+  // The main answer's versions as read again since (a dig landed while the report was open); the load's own until then.
+  const [followedVersions, setFollowedVersions] = useState<Readonly<{ runId: string; history: readonly MainAnswerVersion[] }> | null>(null);
   const investigation = useInvestigation(runId);
   // report-f15: on Free, "This question is public, so your report will be public too." before writing (unless the
   // question's check kept it private: the visibility read then says PRIVATE).
@@ -601,6 +606,16 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // The report shows the totals as they stand: read again when it opens, and when a dig it reads changes state (its digs are
   // read again while the report waits for them), so a dig that settles while the report is open is counted (lib/v4/runCalls.ts).
   useRunCallsFollow(runId, digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(","), { freshOnOpen: true });
+  // A dig that lands while the report is open (its digs are read again while the report waits for them) can end the debate being one
+  // company's, or bring a main answer one company wrote: the fact and the main answer's versions are read again then, in place.
+  useOneCompanyFollow(runId, digs.every((dig) => dig.view !== undefined)
+    ? digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(",") : null,
+  useCallback((followed: string, value: boolean) => {
+    setLoad((was) => (was.kind === "SERVED" && was.runId === followed ? { ...was, oneCompany: value } : was));
+    void loadAnswer(followed).then((answer) => {
+      if (answer !== null) setFollowedVersions({ runId: followed, history: answer.main_answer?.history ?? [] });
+    });
+  }, []));
   // report-f16: the digs are listed together once every one is read, never filling in one by one (and the page waits for
   // them, review F6, so the section is there from the first draw).
   const digsReady = index !== null && records !== undefined && digs.every((dig) => dig.view !== undefined);
@@ -771,6 +786,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     <ReportArea
       runId={load.runId}
       investigation={investigation}
+      mainAnswers={followedVersions !== null && followedVersions.runId === load.runId ? followedVersions.history : load.answer.main_answer?.history ?? []}
       runningDig={runningDig}
       webNote={map.webNote}
       publicToo={publicToo}
@@ -1262,7 +1278,7 @@ function ReportDigItem({ dig, catalog, language }: Readonly<{
           </li>
         ))}
       </ul>
-      {view?.state === "DONE" && view.counts !== null ? <Bar counts={view.counts} catalog={catalog} /> : null}
+      {view?.state === "DONE" && view.counts !== null ? <Bar counts={view.counts} catalog={catalog} oneCompany={view.oneCompany === true} /> : null}
       {view?.state === "DONE" && view.headline !== null ? <p className="sm t2" {...ai}>{view.headline}</p> : null}
       <div className="row between rp-pathFoot">
         <State kind={kind}>
@@ -1316,10 +1332,12 @@ function twoParts(text: string): readonly [string, string] {
  * cards, and "Keep digging" in a panel under the engine's two-sided tile. A version being written is the card the threads run
  * to. No report yet: the cover says so, with "Write my report".
  */
-function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPublic, free, pdfRefused, mapHref, locale, language, catalog,
+function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, publicToo, isPublic, free, pdfRefused, mapHref, locale, language, catalog,
   back, actsRow, take, pdfComing, steps, question, lead, first, firstFolded, firstToc, oneCompany, firstWords }: Readonly<{
   runId: string;
   investigation: Investigation;
+  /** The main answer's versions, oldest first (`Answer.main_answer.history`): a report version is read against the one that stood then. */
+  mainAnswers: readonly MainAnswerVersion[];
   runningDig: string | null;
   webNote: V4WebNote | null | undefined;
   /** report-f15: a Free question that is public: said before writing. */
@@ -1684,6 +1702,8 @@ function ReportArea({ runId, investigation, runningDig, webNote, publicToo, isPu
         {finished !== null ? (
           <ReportVersion key={finished.report_version} version={finished} isCurrent={finished.report_version === current} webNote={webNote}
             question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog} oneCompany={oneCompany}
+            // The main answer this version covered (the one that stood when it was written) was one company's: its word capped, with the note.
+            answerOneCompany={!oneCompany && mainAnswerOneCompany(mainAnswerVersionAt(mainAnswers, finished.written_at))}
             versions={phone ? versions : null}
             actions={actsRow(take !== null && finished.report_version === current)}
             // The totals are those of now, so only the current version carries them: an earlier one was written with fewer digs.
@@ -2005,7 +2025,7 @@ function versionCounts(version: FinishedReportVersion): Readonly<{ counts: Trust
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
  */
 export function ReportVersion({ version: given, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null,
-  totals = null, byline = null, publicWords, oneCompany = false }: Readonly<{
+  totals = null, byline = null, publicWords, oneCompany = false, answerOneCompany = false }: Readonly<{
   version: FinishedReportVersion;
   /** Under the version line: who wrote it (a public report names its writer only as a reference). */
   byline?: ReactNode;
@@ -2031,6 +2051,11 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   after: ReactNode;
   /** Only AIs from one company took part in the debate: the cover says so, with the web line and the shortened line. Absent: no line. */
   oneCompany?: boolean;
+  /**
+   * The main answer this version covered was written by one company's AIs (a one-company dig rewrote it, on a debate of several companies):
+   * the answer's word is never "Sure" nor "Sure, for the case named", and the cover says the one-company note beside it.
+   */
+  answerOneCompany?: boolean;
 }>) {
   // A one-company debate's version: every word in it capped, as on its map (lib/v4/trust.ts), whatever the stored version says.
   const version: FinishedReportVersion = oneCompany && given.paths !== undefined ? { ...given, paths: oneCompanyReportPaths(given.paths) } : given;
@@ -2039,8 +2064,9 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const sure = versionCounts(version);
   // The answer's own word, as this version kept it, is the cover's sentence, as on the map's answer card: the count of the points can
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
-  const answerWord = versionAnswerWord(version.paths);
-  const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany;
+  const stored = versionAnswerWord(version.paths);
+  const answerWord = answerOneCompany ? oneCompanyWord(stored) : stored;
+  const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany || answerOneCompany;
   // Intent first, part 3b (plan decisions 1 and 9; spec §5 "directly under the question, above the story"): the result frozen in this
   // version, open, inside the cover between the question and the short answer, as the PDF prints it before "What the debate points to".
   // It is drawn there as a light card (22-report.css), so its page colours stay readable on the dark cover; none without a result.
@@ -2075,6 +2101,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
                 {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
                 {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, "v4.oneCompany.head.done")}</p> : null}
+                {answerOneCompany ? <p className="sm" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
                 {sure === null ? null : (
                   <>
                     <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}

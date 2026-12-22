@@ -691,6 +691,7 @@
   "v4.totals.label": "Co złożyło się na tę odpowiedź:",
   "v4.totals.ais.one": "{n} model AI",
   "v4.totals.ais.other": "modele AI: {n}, każdy od innej firmy",
+  "v4.totals.ais.oneCompany": "{n} AIs, all from one company",
   "v4.totals.calls.one": "{n} wywołanie AI",
   "v4.totals.calls.other": "wywołania AI: {n}",
   "v4.totals.searches.one": "{n} wyszukiwanie w internecie",

@@ -23,7 +23,7 @@ export function totalsParts(totals: RunTotals | null | undefined, catalog: Messa
   if (totals === null || totals === undefined || totals.calls === 0) return [];
   const part = (key: string, count: number): string => tPlural(catalog, `v4.totals.${key}`, count, locale, { n: formatNumber(locale, count) });
   return [
-    ...(totals.ais > 0 ? [part("ais", totals.ais)] : []),
+    ...(totals.ais > 0 ? [aisPart(totals, catalog, locale, part)] : []),
     part("calls", totals.calls),
     ...(totals.searches === 0
       ? [t(catalog, "v4.totals.noWeb")]
@@ -32,6 +32,16 @@ export function totalsParts(totals: RunTotals | null | undefined, catalog: Messa
         : [part("searches", totals.searches), ...(totals.pages > 0 ? [part("pages", totals.pages)] : [])]),
     ...(totals.digs > 0 ? [part("digs", totals.digs)] : [])
   ];
+}
+
+/**
+ * The AIs part. A debate of one company's AIs counts one company (`ais` 1) and, beside it, how many models of that company made the calls
+ * (`models`, sent only then): two or more say "{n} AIs, all from one company"; one says "1 AI", as before. Without `models`, as always.
+ */
+function aisPart(totals: RunTotals, catalog: MessageCatalog, locale: string, part: (key: string, count: number) => string): string {
+  const models = totals.models;
+  if (models === undefined || models < 2) return part("ais", models ?? totals.ais);
+  return t(catalog, "v4.totals.ais.oneCompany", { n: formatNumber(locale, models) });
 }
 
 /** The parts as one line, or null when there is nothing to say. */

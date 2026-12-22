@@ -69,6 +69,9 @@ const copyWithPublicParent = (publicRef: string | null): OwnHeldCopy => ({ copy_
       content: { text: { line: "PRIVATE-LINE under x1", summary: "On the copy only.", fate: "HELD_UP" }, what_changed: ["It held up."] } } } as never }],
   answers: [] });
 
+/** The copy's own digs' receipt read (their one-company fact): no receipt here, so every dig reads as several companies. */
+const NO_RECEIPT_POOL = { query: async () => ({ rows: [] }) } as never;
+
 type Setup = Readonly<{
   offered?: boolean; list?: OwnHeldCopyList | "THROWS" | "NULL"; read?: (ref: string) => Promise<PublicDebate | null>; copy?: OwnHeldCopy | "THROWS";
 }>;
@@ -77,7 +80,7 @@ function apiOver(setup: Setup = {}) {
   const calls: string[] = [];
   const reads: string[] = [];
   const ports = {
-    offered: setup.offered ?? true, pool: {} as never,
+    offered: setup.offered ?? true, pool: NO_RECEIPT_POOL,
     digOfRun: async () => null,
     copies: {
       listOwnCopies: async (owner: string) => {
@@ -210,14 +213,14 @@ describe("GET /v1/account/private-copies", () => {
 
 describe("a private dig under a public dig's place is drawn under that row's public reference, never its own id", () => {
   it("the copy's rows name the public reference as the place they hang under", async () => {
-    const rows = await privateCopyRowsOf({} as never, copyWithPublicParent(ROW_PUBLIC_REF));
+    const rows = await privateCopyRowsOf(NO_RECEIPT_POOL, copyWithPublicParent(ROW_PUBLIC_REF));
     expect(rows).toHaveLength(1);
     expect((rows[0]!.value as { on_ref: string | null }).on_ref).toBe(ROW_PUBLIC_REF);
     expect(JSON.stringify(rows)).not.toContain(ROW_OWN_ID);
   });
 
   it("a row whose page parent has no public reference is left out rather than hung under a name the page never shows", async () => {
-    expect(await privateCopyRowsOf({} as never, copyWithPublicParent(null))).toEqual([]);
+    expect(await privateCopyRowsOf(NO_RECEIPT_POOL, copyWithPublicParent(null))).toEqual([]);
   });
 
   it("the copy's debate read draws the private rewrite under the public row's reference, and neither route's answer holds the row's own id", async () => {
