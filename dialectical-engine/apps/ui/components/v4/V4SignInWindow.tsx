@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { contractClient } from "@/lib/contractClient";
 import { endSession, type EndSessionClient } from "@/lib/endSession";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -31,7 +32,7 @@ export type SignInAgain = Readonly<{
    * API refuses before its own work, and that holds nothing of the ended sign-in (a confirmation's grant belongs to its session).
    */
   run: <T>(request: () => Promise<T>) => Promise<T>;
-  /** The dialog, drawn by the caller (null while nothing is asked). */
+  /** The dialog, for the caller to put anywhere in what it draws (null while nothing is asked). */
   dialog: ReactNode;
 }>;
 
@@ -157,7 +158,8 @@ function SignInDialog({ other, catalog, returnFocusRef, onSignIn, onClose }: Rea
   const title = useRef<HTMLHeadingElement | null>(null);
   useHideOutside(dialog);
   useModalSurface(true, { containerRef: dialog, initialFocusRef: title, onClose, returnFocusRef });
-  return (
+  // Drawn at the end of the page's body, over everything: a card that moves (the dig's form is in one) would hold the dialog inside itself.
+  return createPortal((
     <div className="scrim pd-scrim" data-sign-in-window-scrim="">
       <div ref={dialog} tabIndex={-1} className="dlg stack g16" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={textId}
         data-sign-in-window={other ? "OTHER_ACCOUNT" : "SIGNED_OUT"}>
@@ -176,7 +178,7 @@ function SignInDialog({ other, catalog, returnFocusRef, onSignIn, onClose }: Rea
         </div>
       </div>
     </div>
-  );
+  ), document.body);
 }
 
 /** The confirmation's requests that only begin or read something: sent once more after the sign-in. */

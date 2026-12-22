@@ -475,6 +475,8 @@ describe("a dig's words", () => {
     await press("[data-dig-check-send]");
     expect(words()).toContain(TITLE);
     expect(typed(host)).toBe(TYPED);
+    // Over the whole page: inside the form's card, which moves, it would be held to the card.
+    expect(document.querySelector("[data-sign-in-window-scrim]")!.parentElement).toBe(document.body);
     await press("[data-sign-in-window-open]");
     await signsIn("OWNER");
     expect(client.sendDigCheckVersion).toHaveBeenCalledTimes(2);
@@ -531,6 +533,18 @@ describe("who is signed in, by the server's word", () => {
     await settle();
     expect(windowDialog()).toBeNull();
     expect(document.querySelector("[data-delete-private-step=WARN]")).not.toBeNull();
+  });
+
+  it("a code refused with no newer one makes the browser forget it, so the sign-in page shows its form", async () => {
+    const { contractClient, holdsNoSession } = await import("../../apps/ui/lib/contractClient.js");
+    const written = vi.spyOn(document, "cookie", "set").mockImplementation((line) => { if (/^__Host-debateai-csrf=; .*Max-Age=0/u.test(line)) signedIn(null); });
+    net.asked.length = 0;
+    net.answer = () => Response.json({ error: "CSRF_VALIDATION_FAILED" }, { status: 403 });
+    const failure = await contractClient.deletePrivateDebate(RUN, "g".repeat(43)).catch((error: unknown) => error);
+    expect(signInHasEnded(failure)).toBe(true);
+    expect(net.asked).toEqual([`DELETE /api/v1/debates/${RUN}`]);
+    expect(written).toHaveBeenCalledTimes(1);
+    expect(holdsNoSession()).toBe(true);
   });
 
   it("an ended sign-in is told from every other refusal", () => {
