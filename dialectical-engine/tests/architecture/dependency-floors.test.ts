@@ -43,8 +43,9 @@ const VULNERABLE: Record<string, (version: string) => boolean> = {
   fastify: (v) => compare(v, "5.12.6") < 0,
   // 2026-10-01: the axios advisories of 1.x < 1.20.0 (ReDoS, prototype-pollution gadgets, header
   // injection, proxy and redirect bypasses), reached through the Hatchet SDK; 1.20.0 was
-  // published 2026-08-26.
-  axios: (v) => v.startsWith("1.") && compare(v, "1.20.0") < 0,
+  // published 2026-08-26. 2026-12-23: GHSA-6746-99mh-37fc (>=1.7.6 <1.21.0, an uncaught exception in the
+  // fetch adapter's signal cleanup); 1.21.1 was published 2026-11-09.
+  axios: (v) => v.startsWith("1.") && compare(v, "1.21.1") < 0,
   // 2026-10-01: the @grpc/grpc-js advisory of >=1.14.0 <1.14.5, reached through testcontainers >
   // dockerode (test tooling only); 1.14.5 was published 2026-09-17.
   "@grpc/grpc-js": (v) => v.startsWith("1.14.") && compare(v, "1.14.5") < 0,

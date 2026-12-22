@@ -77,7 +77,10 @@ overrides:
   # apps/api/package.json; the axios advisories of 1.x < 1.20.0 (through the Hatchet SDK) and the
   # @grpc/grpc-js one of >=1.14.0 <1.14.5 (test tooling only: testcontainers > dockerode) by the
   # floors below, published 2026-08-26 and 2026-09-17: cooldown satisfied, no exclusion.
-  'axios@>=1.0.0 <1.20.0': '1.20.0'
+  # 2026-12-23: GHSA-6746-99mh-37fc (axios >=1.7.6 <1.21.0, an uncaught exception in the fetch adapter's
+  # signal cleanup, through the Hatchet SDK) turned pnpm audit red. The floor rises to 1.21.1, published
+  # 2026-11-09: cooldown satisfied, no exclusion.
+  'axios@>=1.0.0 <1.21.1': '1.21.1'
   '@grpc/grpc-js@>=1.14.0 <1.14.5': '1.14.5'
   'fast-uri@<3.1.9': '3.1.9'
   'fast-uri@>=4.0.0 <4.2.3': '4.2.3'
