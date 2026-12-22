@@ -7,7 +7,7 @@
 // every round-2 body stays under the 100K line, and the real count near the line moves it one step down. A scripted gateway answers
 // TEXT read by each request's own classifier (two tries, as the gateway's first try and repair). Data is made up.
 import { describe, expect, it } from "vitest";
-import { PathOutcomeSchema, type PathOutcome, type TrustWord } from "@debateai/contract";
+import { PathOutcomeSchema, oneCompanyTrustWord, type PathOutcome, type TrustWord } from "@debateai/contract";
 import {
   READER_SENTENCE_ANSWER_CHECKER, READER_SENTENCE_WRITING, TEXT_NOT_IN_QUESTION_LANGUAGE, questionLanguageField, questionLanguageFromRun,
   questionLanguageSentence, readerField, type PathId
@@ -20,7 +20,7 @@ import {
 import { PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_WRITER_V2_CONTRACT_ID, writePathOutcome } from "@debateai/story";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import {
-  oneCompanyFinalSeatsOf, oneCompanyTrustWord, pathOutcomeMaterial, pathsFinalSeatsOf, runPathOutcomeFor, runPathOutcomes, type PathOutcomesJob
+  oneCompanyFinalSeatsOf, pathOutcomeMaterial, pathsFinalSeatsOf, runPathOutcomeFor, runPathOutcomes, type PathOutcomesJob
 } from "../../apps/runner/src/path-outcomes.js";
 import {
   PATH_REWRITE_BODY_MAX_BYTES, PATH_REWRITE_ROUND_TWO_ROOM_BYTES, pathRewriteBodyBytes, pathRewriteDigPathsOf, pathRewriteDigPathsOfRoots, pathRewriteGuard,
@@ -170,9 +170,9 @@ describe("oneCompanyFinalSeatsOf", () => {
 });
 
 describe("oneCompanyTrustWord", () => {
-  it("a one-company word is never Sure nor Sure for the case named; every other word, and every word of several companies, as it is", () => {
+  it("a one-company word is never Sure nor Sure for the case named: such a word is withheld; every other word, and every word of several companies, as it is", () => {
     const words = ["SURE", "SURE_FOR_CASE", "STILL_ARGUED", "DIDNT_HOLD", null] as const;
-    expect(words.map((word) => oneCompanyTrustWord(word, true))).toEqual(["STILL_ARGUED", "STILL_ARGUED", "STILL_ARGUED", "DIDNT_HOLD", null]);
+    expect(words.map((word) => oneCompanyTrustWord(word, true))).toEqual([null, null, "STILL_ARGUED", "DIDNT_HOLD", null]);
     expect(words.map((word) => oneCompanyTrustWord(word, false))).toEqual([...words]);
   });
 });
@@ -224,8 +224,12 @@ describe("one path's answer so far", () => {
     const outcome = await runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, seats: oneCompanyFinalSeatsOf([DEEPSEEK])!, oneCompany: true }), "b1");
     expect(requests.map((request) => [request.callSiteKey, request.providerRef])).toEqual([
       ["PATH_OUTCOME:WRITER:1:1", DEEPSEEK.providerRef], ["PATH_OUTCOME:CHECKER:1:1", DEEPSEEK.providerRef]]);
-    // The same draft of several companies reads SURE_FOR_CASE (above); one company: STILL_ARGUED.
-    expect(outcome).toMatchObject({ state: "READY", trust: "STILL_ARGUED", rests_on: ["n1-1", "n1-2"] });
+    // The same draft of several companies reads SURE_FOR_CASE (above); one company, whoever checked its points: no word, never "Still argued".
+    expect(outcome).toMatchObject({ state: "READY", trust: null, rests_on: ["n1-1", "n1-2"] });
+    // A point somebody argued against still makes the path "Still argued".
+    const argued = { ...pathOf(1), points: pathOf(1).points.map((point, at) => at === 0 ? { ...point, trust: "STILL_ARGUED" } : { ...point, trust: null }) };
+    expect((await runPathOutcomeFor(jobOf({ gateway: team().gateway, store: memoryStore().store, paths: [argued],
+      seats: oneCompanyFinalSeatsOf([DEEPSEEK])!, oneCompany: true }), "b1")).trust).toBe("STILL_ARGUED");
     // A path that fell keeps its own word.
     const fell = await runPathOutcomeFor(jobOf({ gateway: team(() => written({ fate: "FELL" })).gateway, store: memoryStore().store,
       seats: oneCompanyFinalSeatsOf([DEEPSEEK])!, oneCompany: true }), "b1");

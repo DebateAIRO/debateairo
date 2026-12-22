@@ -104,6 +104,26 @@ describe("Task 55b: a path debate's first-level paths, from the paths the person
     expect(JSON.stringify(dossierFieldsOf(withIt))).not.toContain("\"b2\"");
   });
 
+  it("a point its writer's own company agreed with keeps the grey mark and no word, last, on it alone; the material never reads it", async () => {
+    const paths = await v2Paths();
+    const [grey, other] = [paths[0]!.points[0]!.id, paths[1]!.points[0]!.id];
+    const words = new Map([[other.toLowerCase(), "SURE" as const]]);
+    const plain = built(v2Input(paths, { trustWords: words }));
+    const marked = built(v2Input(paths, { trustWords: words, sameCompanyAgreed: new Set([grey.toLowerCase()]) }));
+    expect(marked.paths[0]!.points![0]).toMatchObject({ trust: null, mark: "SAME_COMPANY_AGREED" });
+    expect(Object.keys(marked.paths[0]!.points![0]!).at(-1)).toBe("mark");
+    expect(marked.paths[1]!.points![0]).toEqual(plain.paths[1]!.points![0]);
+    expect(plain.paths[1]!.points![0]).toMatchObject({ trust: "SURE" });
+    expect(JSON.stringify(plain)).not.toContain("SAME_COMPANY_AGREED");
+    expect(JSON.stringify(dossierFieldsOf(marked))).toBe(JSON.stringify(dossierFieldsOf(plain)));
+    // The stored version takes the mark on a point with no word, and only there.
+    const { codes: _codes, ...stored } = marked.paths[0]!.points![0]!;
+    const path = { ...marked.paths[0]!, points: [stored] };
+    expect(InvestigationReportPathSchema.parse(path).points).toEqual([stored]);
+    expect(InvestigationReportPathSchema.safeParse({ ...path, points: [{ ...stored, trust: "SURE" }] }).success).toBe(false);
+    expect(InvestigationReportPathSchema.safeParse({ ...path, points: [{ ...stored, mark: "SURE" }] }).success).toBe(false);
+  });
+
   it("each stored version's first-level paths keep the path id and trust word, and the own words with the verdict on an own path", async () => {
     const stored = built(v2Input(await v2Paths())).paths;
     expect(stored.map((path) => [path.level, path.path_id, path.trust, path.own ?? null])).toEqual([

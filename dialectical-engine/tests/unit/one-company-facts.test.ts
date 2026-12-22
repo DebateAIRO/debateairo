@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis, receiptIsOneCompany } from "@debateai/budget";
 import {
-  AskRequestSchema, PublicDebateSchema, RunProjectionSchema, TRUST_WORDS, trustOfPoint, type RunProjection
+  AskRequestSchema, PublicDebateSchema, RunProjectionSchema, TRUST_WORDS, checkedBySameCompany, trustOfPoint, type RunProjection
 } from "@debateai/contract";
 import {
   assertDebateShapeV2Input, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeReceiptV2, debateShapeReceiptV2Schema,
@@ -221,18 +221,58 @@ describe("the quality limit of a one-company debate's trust words", () => {
     { ...SURE_POINT, review: { outcome: "dispute" } }, { ...SURE_POINT, review: { outcome: "cannot-assess" } }, { ...SURE_POINT, review: null }
   ];
 
-  it("never Sure nor Sure for the case named: an agreeing review is still argued, with no basis line", () => {
+  /** The same point with its writer's and its checker's company named, as a served point carries them. */
+  const madeBy = (point: (typeof POINTS)[number], writer: string | null, checker: string | null) => ({ ...point,
+    maker_lineage: writer === null ? null : { maker: writer },
+    review: point.review === null ? null : { ...point.review, reviewer_lineage: checker === null ? null : { maker: checker } } });
+  const GREY = { trust: null, basis: null, mark: "SAME_COMPANY_AGREED" };
+
+  it("never Sure, Sure for the case named or Still argued where the same company agreed: no word, and the grey mark", () => {
     for (const free of [false, true]) {
       for (const point of POINTS) {
         const placed = trustOfPoint(point, { free, fell: false, oneCompany: true });
         expect(["SURE", "SURE_FOR_CASE"], JSON.stringify(point)).not.toContain(placed.trust);
       }
     }
-    expect(trustOfPoint(SURE_POINT, { free: false, fell: false, oneCompany: true })).toEqual({ trust: "STILL_ARGUED", basis: null });
-    expect(trustOfPoint({ ...SURE_POINT, way_of_knowing: "REASONING" }, { free: false, fell: false, oneCompany: true }))
-      .toEqual({ trust: "STILL_ARGUED", basis: null });
-    expect(trustOfPoint({ ...SURE_POINT, staleness_state: "STALE" }, { free: false, fell: false, oneCompany: true }))
-      .toEqual({ trust: "STILL_ARGUED", basis: null });
+    // The companies not read: in a one-company debate the check counts as the same company's.
+    for (const point of [SURE_POINT, { ...SURE_POINT, way_of_knowing: "REASONING" }, { ...SURE_POINT, staleness_state: "STALE" }]) {
+      expect(trustOfPoint(point, { free: false, fell: false, oneCompany: true })).toEqual(GREY);
+    }
+  });
+
+  it("who checked the point decides: the same company, another one, or one that cannot be read", () => {
+    for (const free of [false, true]) {
+      for (const point of POINTS) {
+        const normal = trustOfPoint(point, { free, fell: false });
+        const expected = point.review?.outcome === "agree" ? GREY : normal;
+        const at = JSON.stringify({ point, free });
+        // The writer's own company, by the very same AI or by its other one: the same in a one-company debate and wherever its dig is shown.
+        for (const oneCompany of [true, false]) {
+          expect(trustOfPoint(madeBy(point, "DeepSeek", "DeepSeek"), { free, fell: false, oneCompany }), at).toEqual(expected);
+        }
+        // Another company joined in: the words of a normal debate, "Sure" included.
+        expect(trustOfPoint(madeBy(point, "DeepSeek", "Anthropic"), { free, fell: false, oneCompany: true }), at).toEqual(normal);
+        // One of the two cannot be read (null or empty): the receipt's fact decides.
+        for (const unread of [[null, "DeepSeek"], ["DeepSeek", null], [null, null], ["", ""], ["DeepSeek", ""]] as (readonly [string | null, string | null])[]) {
+          expect(trustOfPoint(madeBy(point, ...unread), { free, fell: false, oneCompany: true }), at).toEqual(expected);
+          expect(trustOfPoint(madeBy(point, ...unread), { free, fell: false }), at).toEqual(normal);
+        }
+      }
+    }
+    expect(trustOfPoint(madeBy(SURE_POINT, "DeepSeek", "Anthropic"), { free: false, fell: false, oneCompany: true }))
+      .toEqual({ trust: "SURE", basis: "WEB_CHECKED_AND_AGREED" });
+  });
+
+  it("the check's own question (checkedBySameCompany): never for a point nobody checked, whatever the check said otherwise", () => {
+    const unchecked = { ...SURE_POINT, review: null };
+    expect(checkedBySameCompany(madeBy(unchecked, "DeepSeek", null), true)).toBe(false);
+    for (const outcome of ["agree", "dispute", "cannot-assess"]) {
+      const point = { ...SURE_POINT, review: { outcome } };
+      expect(checkedBySameCompany(madeBy(point, "DeepSeek", "DeepSeek"), true), outcome).toBe(true);
+      expect(checkedBySameCompany(madeBy(point, "DeepSeek", "Anthropic"), true), outcome).toBe(false);
+      expect(checkedBySameCompany(point, true), outcome).toBe(true);
+      expect(checkedBySameCompany(point, false), outcome).toBe(false);
+    }
   });
 
   it("every word below Sure keeps its word and its basis", () => {
