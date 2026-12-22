@@ -294,7 +294,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
     const mine = (run: () => void) => (): void => {
       if (current === line) run();
     };
-    const watchdog = (): void => later("watchdog", SILENT_DEAD_MS, mine(() => ended(line.alive ? { kind: "CLOSED" } : { kind: "FAILED", answered: false }, true)));
+    const watchdog = (): void => later("watchdog", SILENT_DEAD_MS, mine(() => ended({ kind: "CLOSED" }, true)));
     watchdog();
     void wire.open(target.address, token?.value ?? null, {
       onByte: mine(() => {

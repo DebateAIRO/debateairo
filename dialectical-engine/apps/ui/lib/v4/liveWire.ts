@@ -38,8 +38,8 @@ export type LiveReceiver = Readonly<{
 
 /**
  * How a line ended. CLOSED: the server ended a line it had opened (its longest life, an upload). OVER: too many lines. MISSING: this server
- * does not know the route, or has no such debate to show this reader (404, or 410 while it is reviewed). SIGNED_OUT: the session is over. UNREADABLE: the browser cannot read an answer as it arrives.
- * FAILED: no connection, or a server fault (`answered`: a server did answer).
+ * does not know the route, or has no such debate to show this reader (404, or 410 while it is reviewed). SIGNED_OUT: the session is over.
+ * UNREADABLE: the browser cannot read an answer as it arrives. FAILED: no connection, or a server fault (`answered`: a server did answer).
  */
 export type LiveRefusal =
   | Readonly<{ kind: "MISSING" }>

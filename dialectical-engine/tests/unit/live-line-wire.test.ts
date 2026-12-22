@@ -104,8 +104,8 @@ describe("over HTTP, through the site's own proxy", () => {
     const over = wire.open(VISITOR, read, hears, leaving.signal);
     await vi.waitFor(() => expect(got).toContain("CARDS 0"));
     expect(server.asked[0]!.lastEventId).toBe(read);
-    // The opening's own token, in its header.
-    expect(got.slice(0, 2)).toEqual(["byte", `token ${read}`]);
+    // The opening's token twice: in its header, which the proxy must pass on, and in the first frame.
+    expect(got.slice(0, 3)).toEqual(["byte", `token ${read}`, `token ${read}`]);
     server.spreadMs = 400;
     server.change("PAGE", "pub-1");
     await vi.waitFor(() => expect(got).toContain("PAGE 400"));
