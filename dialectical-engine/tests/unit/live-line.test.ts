@@ -1,8 +1,10 @@
 // What an open page is told the moment it changes: the token, the limits and the loop, on a clock of the test's own and marks held in memory.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIVE_LINE_EVENTS } from "@debateai/contract";
 import { LiveLineEngine, liveSpreadMs, type LiveMarksSource, type LivePeer, type LiveWatch } from "../../apps/api/src/live/engine.js";
 import { LIVE_LINE_LIMITS, LiveLineSlots, liveLineLimitsFrom, type LiveLineHolder } from "../../apps/api/src/live/limits.js";
+import { createLiveLineAnswer, type LiveLineRequest } from "../../apps/api/src/live/routes.js";
 import { livePart, livePartsOf, liveTokenKeyFrom, liveTokenOf, newLiveTokenKey } from "../../apps/api/src/live/token.js";
 
 const KEY = newLiveTokenKey();
@@ -266,6 +268,18 @@ describe("the loop", () => {
     expect([w.reads.lists, w.reads.debates, w.reads.sessions]).toEqual([0, 0, 0]);
   });
 
+  it("looks as nobody's request: what the opener's own request carries never reaches the marks' reads", async () => {
+    const request = new AsyncLocalStorage<string>();
+    const { source, pages } = world();
+    pages.set("a", { state: "SHOWN", mark: "1" });
+    const seen: (string | undefined)[] = [];
+    const { engine } = engineOn({ ...source, publicMarks: async (refs) => { seen.push(request.getStore()); return source.publicMarks(refs); } });
+    await request.run("ana's request", () => openLine(engine, { ownerRef: null, publicationRef: "a" }));
+    await pass(4_000);
+    expect(seen.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(seen)).toEqual(new Set([undefined]));
+  });
+
   it("reads nothing while no line is open, and starts again with the next one", async () => {
     const w = world();
     w.pages.set("a", { state: "SHOWN", mark: "1" });
@@ -420,5 +434,39 @@ describe("the loop", () => {
     await pass(9 * 60_000);
     expect(journal).toEqual([{ event: "api.live_lines.open", detail: { visitors: 1, signedIn: 1 } }]);
     expect(LIVE_LINE_EVENTS).toEqual(["PAGE", "CARDS", "DEBATE", "LIST"]);
+  });
+});
+
+describe("an opening", () => {
+  /** One opening straight on the answer, with a reply that only notes what is sent. */
+  async function ask(engine: LiveLineEngine, slots: LiveLineSlots, more: Partial<LiveLineRequest>) {
+    const sent: { status: number; body: unknown } = { status: 200, body: undefined };
+    const reply = { status: (code: number) => { sent.status = code; return reply; }, headers: () => reply, send: (body: unknown) => { sent.body = body; return reply; } };
+    await createLiveLineAnswer({ engine, slots, readSession: async () => null })({ route: "GET /v1/live", request: { headers: {} } as never, reply: reply as never, address: "home",
+      person: { sessionId: "s1", ownerRef: ANA, tokenHash: "hash" }, debate: "r1", once: false, watch: async () => ({ ownerRef: ANA, runId: "r1" }), missing: "RUN_NOT_FOUND", headers: {}, ...more });
+    return sent;
+  }
+
+  it("of a debate that went between the check of its reader and the look is the same nothing, and keeps no place", async () => {
+    const { source, debates } = world();
+    const { engine } = engineOn(source);
+    const slots = new LiveLineSlots();
+    // The reader's check passed (there is something to watch), and the look then finds no such debate of this account.
+    expect(await ask(engine, slots, {})).toEqual({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+    debates.set("r1", { ownerRef: ION, mark: "1", publicationRef: null });
+    expect(await ask(engine, slots, { once: true })).toEqual({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+    expect(slots.held().names).toBe(0);
+  });
+
+  it("over a limit or a budget asks nothing: neither who may see the debate nor its marks", async () => {
+    const { source, reads } = world();
+    const { engine } = engineOn(source);
+    const watch = vi.fn(async () => ({ ownerRef: ANA }));
+    for (const slots of [new LiveLineSlots({ ...LIVE_LINE_LIMITS, perAddress: 0 }), new LiveLineSlots({ ...LIVE_LINE_LIMITS, openingsPerAddress: 0 })]) {
+      expect(await ask(engine, slots, { watch })).toEqual({ status: 429, body: { error: "LIVE_LINES_LIMITED", message: "LIVE_LINES_LIMITED" } });
+      expect(slots.held().names).toBe(0);
+    }
+    expect(watch).not.toHaveBeenCalled();
+    expect(reads).toEqual({ pages: 0, lists: 0, debates: 0, sessions: 0 });
   });
 });
