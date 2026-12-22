@@ -11,6 +11,7 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
 import { SavedQuestionDocSchema, type AskClarifyResponse } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
 import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
+import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
 import { MemoryUserDekStore, newStartStepKey, savedDocOf, savedScopeOf, savedSigner } from "../support/saved-questions.js";
 
 /**
@@ -404,5 +405,69 @@ describe("0162 a reading that says the question back (Design Document v2, 16b)",
     // The contract's rule holds at the save: a part for a question the reply does not have is refused, and nothing is written.
     const bad = { ...doc, reading: { ...doc.reading, clarify: { ...clarify, restatement: { parts: [{ about: 2, phrases: ["a", "b"], assumed: 0 }] } } } };
     await expect(service.create(person, { doc: bad }, gate)).rejects.toMatchObject({ code: "MALFORMED_REQUEST" });
+  });
+});
+
+describe("0162 what the AIs finished once the page had gone", () => {
+  /** Two people with the same question kept, each while its lists were still being written, over the real store. */
+  async function twoPeople() {
+    const key = newStartStepKey();
+    const users = new MemoryUserDekStore();
+    const service = createSavedQuestionService({ store, keys: new MemorySavedQuestionKeyStore(users), key, report: () => undefined });
+    const make = async () => {
+      const person = await account();
+      await users.store(person.userId, generateDek());
+      const signs = savedSigner(key, person);
+      const tryRef = newStartTryRef();
+      const binding = { ownerScope: savedScopeOf(person), planKey: "premium" as const };
+      const gate = { teamAdmits: true, consentGiven: async () => true, bindingOf: async () => binding };
+      const whole = savedDocOf(signs, { check: { tryRef }, menu: null, late: [] });
+      const doc = { ...whole, reading: { ...whole.reading, end: "LEFT_EARLY" as const } };
+      const { id } = await service.create(person, { doc }, gate);
+      const read = async () => (await service.read(person, id, gate));
+      return { person, signs, tryRef, binding, gate, doc, id, read };
+    };
+    return { service, ana: await make(), ben: await make() };
+  }
+  const listsOf = (one: Readonly<{ signs: ReturnType<typeof savedSigner>; tryRef: string; doc: Readonly<{ reading: Readonly<{ read_line: string }> }> }>, tryRef = one.tryRef) => ({
+    kind: "LISTS" as const, readLine: one.doc.reading.read_line, readingLevel: "plain", checkRef: one.signs.check({ tryRef }), lists: [one.signs.late(1), one.signs.late(2)],
+    noneReason: null });
+
+  it("D14 the lists land in the copy of that person and that try only: no other person's, no other reading's, and none is made for a question not kept", async () => {
+    const { service, ana, ben } = await twoPeople();
+    // Another person's id, their own binding or Ana's, writes nothing anywhere.
+    expect(await service.finish(ben.person, ben.binding, listsOf(ana))).toBe("NOTHING");
+    expect(await service.finish(ben.person, ana.binding, listsOf(ana))).toBe("NOTHING");
+    expect(await service.finish(ana.person, ben.binding, listsOf(ben))).toBe("NOTHING");
+    // The same person and words, another reading of them.
+    expect(await service.finish(ana.person, ana.binding, listsOf(ana, newStartTryRef()))).toBe("NOTHING");
+    for (const one of [ana, ben]) expect(await one.read()).toMatchObject({ revision: 1, doc: { reading: { late_lists: [], end: "LEFT_EARLY" } } });
+    expect(await service.finish(ana.person, ana.binding, listsOf(ana))).toBe("KEPT");
+    const read = await ana.read();
+    expect(read).toMatchObject({ revision: 2, state: "READY" });
+    expect((read!.doc as typeof ana.doc).reading.late_lists).toEqual([ana.signs.late(1), ana.signs.late(2)]);
+    // The person's own half is untouched, and what the database holds is sealed.
+    expect((read!.doc as typeof ana.doc).page).toEqual(ana.doc.page);
+    const row = (await database.pool.query<{ held: string }>("SELECT row_to_json(q)::text AS held FROM identity.saved_question q WHERE saved_question_id=$1", [ana.id])).rows[0]!;
+    expect(row.held).not.toContain(ana.signs.late(1).list.viewpoints[0]!.question);
+    expect(await ben.read()).toMatchObject({ revision: 1 });
+    // A person with no kept question: nothing is made (nothing is kept before the page's first save, which comes after the check).
+    const third = await account();
+    expect(await service.finish(third, { ownerScope: savedScopeOf(third), planKey: "premium" }, listsOf(ana))).toBe("NOTHING");
+    expect(await rows(third.ownerRef)).toBe(0);
+  });
+
+  it("D15 Delete, and the account's deletion, take the finished lists with the copy; nothing brings it back", async () => {
+    const { service, ana, ben } = await twoPeople();
+    expect(await service.finish(ana.person, ana.binding, listsOf(ana))).toBe("KEPT");
+    expect(await service.finish(ben.person, ben.binding, listsOf(ben))).toBe("KEPT");
+    await service.remove(ana.person, ana.id);
+    expect(await rows(ana.person.ownerRef)).toBe(0);
+    expect(await service.finish(ana.person, ana.binding, listsOf(ana))).toBe("NOTHING");
+    expect(await rows(ana.person.ownerRef)).toBe(0);
+    expect(await ben.read()).toMatchObject({ revision: 2 });
+    await database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [ben.person.userId]);
+    expect(await rows(ben.person.ownerRef)).toBe(0);
+    expect(await service.finish(ben.person, ben.binding, listsOf(ben))).toBe("NOTHING");
   });
 });

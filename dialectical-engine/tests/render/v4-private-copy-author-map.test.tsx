@@ -103,7 +103,9 @@ describe("the box on the author's own map of their public debate", () => {
     expect(harness.briefRequests.at(-1)).toStrictEqual({ public_ref: PUBLIC_REF, place: "path:n-renew", keep_private: true, reads_words_ref: true });
     await click(box()!);
     await settle();
-    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew", reads_words_ref: true });
+    // Unticked again: the author's own debate's brief is still there, so no AI writes it a second time.
+    expect(harness.briefRequests).toHaveLength(2);
+    expect(panel().querySelector("[data-dig-brief]")!.getAttribute("data-dig-brief")).toBe("ready");
   });
 
   it.each([

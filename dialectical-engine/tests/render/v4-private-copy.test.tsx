@@ -54,6 +54,7 @@ import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverv
 import { PrivateCopyPageClient } from "../../apps/ui/app/public/debate/[id]/private-copy/PrivateCopyPageClient.js";
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { privateCopyHref } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -115,6 +116,7 @@ const undoRunsOut = async (): Promise<void> => { await act(async () => { vi.adva
 const everyPrivateTrace = (): Element[] => [...host!.querySelectorAll("[data-private-copy-box], [data-private-copy-keep], [data-private-copy-line], [data-private-copy-dig-terms], [data-private-copy-only-you], [data-private-copy-always]")];
 
 beforeEach(() => {
+  resetDigKept();
   resetDigUndo();
   resetPublicDigs();
   lane.session = true;

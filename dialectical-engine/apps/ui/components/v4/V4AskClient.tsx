@@ -1957,7 +1957,8 @@ function V4AskForm({
     const now = Date.now();
     const how = startGoOnOf(held, { pressed: by === "NEXT", readable: read.state === "READY", now });
     // A copy kept before questions had a try gets one now; a reload before its next save finds that one in this tab's entry.
-    const keptTry = held.tried ?? (by === "RELOAD" ? askHistoryOf(window.history.state)?.tried : undefined) ?? { id: crypto.randomUUID(), at: 0 };
+    const entry = by === "RELOAD" ? askHistoryOf(window.history.state) : null;
+    const keptTry = held.tried ?? (entry?.step === "read" ? entry.tried : undefined) ?? { id: crypto.randomUUID(), at: 0 };
     if (how === "AGAIN" && held.check.original_question_line !== undefined) {
       // Read in a rewrite that has to be offered again: the person's own words are read as new ones, into this copy.
       copyToReadAnew.current = { id: read.id, revision: read.revision };

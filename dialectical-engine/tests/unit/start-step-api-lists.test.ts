@@ -24,7 +24,7 @@ import {
   newStartStepKey, startCheckJudgedAsPublicText, startTryRefOfCheck, verifyStartCheck, verifyStartList
 } from "../../apps/api/src/start-step/signing.js";
 import {
-  START_LISTS_REUSE, createStartStep, startStepRouteOf, type StartListsInput, type StartStepSettings
+  START_LISTS_REUSE, createStartStep, startStepRouteOf, type StartListsInput, type StartListsLeft, type StartStepSettings
 } from "../../apps/api/src/start-step/step.js";
 import { START_STEP_CALL_BOUNDS, preStartKindOfCallSite, type StartTransport } from "../../apps/api/src/start-step/transport.js";
 
@@ -164,8 +164,9 @@ function harness(options: Readonly<{
     report: (line) => { reports.push(line); options.report?.(line); } });
   const read = (input: StartListsInput, signal: AbortSignal = new AbortController().signal) => {
     const events: StartListsEvent[] = [];
-    const done = step.lists(input, (event) => { events.push(event); }, signal);
-    return { events, done };
+    const left: StartListsLeft[] = [];
+    const done = step.lists(input, (event) => { events.push(event); }, signal, (finished) => { left.push(finished); });
+    return { events, done, left };
   };
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey.startsWith(callSite)).length;
   return { step, key, requests, entries, reports, checks, checkArgs, decided, versions, read, count };
@@ -679,5 +680,90 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
     const oldest = await readToEnd(h, inputOf({ question_line: words(0) }), 1);
     expect(endOf(oldest)).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(h.count("START:list:")).toBe(lists + 4);
+  });
+});
+
+describe("what a reading came to once its page had gone", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("told once, at the end, with the check and every list; never while the page still listens", async () => {
+    const h = harness({ times: ORDER_TIMES });
+    const stays = h.read(INPUT);
+    await vi.advanceTimersByTimeAsync(200_000);
+    await stays.done;
+    expect(stays.left).toEqual([]);
+
+    const other = harness({ times: ORDER_TIMES });
+    const page = new AbortController();
+    const goes = other.read(INPUT, page.signal);
+    await vi.advanceTimersByTimeAsync(16_000);
+    page.abort();
+    await vi.advanceTimersByTimeAsync(24_500);
+    // The third list is in, the fourth still written: nothing is told yet.
+    expect(goes.left).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200_000);
+    await goes.done;
+    expect(goes.left).toHaveLength(1);
+    expect(goes.left[0]!.checkRef).toBe(checkOf(goes.events).check_ref);
+    expect(goes.left[0]!.noneReason).toBeNull();
+    expect(goes.left[0]!.lists.map((one) => one.list.list_no)).toEqual([1, 2, 3]);
+    for (const one of goes.left[0]!.lists) {
+      expect(verifyStartList(other.key, { ownerScope: INPUT.ownerScope, questionLine: Q, planKey: "plus", settingsVersion: 30, signed: one })).toEqual(one.list);
+    }
+  });
+
+  it("a page that came back and stayed to the end is told by its stream alone; the last one to leave is the one told", async () => {
+    const h = harness({ times: ORDER_TIMES });
+    const first = new AbortController();
+    const second = new AbortController();
+    const one = h.read(INPUT, first.signal);
+    await vi.advanceTimersByTimeAsync(16_000);
+    first.abort();
+    const two = h.read(INPUT, second.signal);
+    await vi.advanceTimersByTimeAsync(1_000);
+    second.abort();
+    await vi.advanceTimersByTimeAsync(200_000);
+    await Promise.all([one.done, two.done]);
+    expect(one.left).toEqual([]);
+    expect(two.left).toHaveLength(1);
+  });
+
+  it("nothing is told of a question the check refused, one it could not check, or one whose lists were never asked", async () => {
+    const refusal: QuestionCheckOutcome = { outcome: "REFUSE", kind: "made-up-subject", screen: "REFUSE", emergencyNumber: false };
+    for (const options of [{ outcome: () => refusal, plannerMs: 5_000 }, { outcome: () => ({ outcome: "CRISIS" as const }), plannerMs: 5_000 }, { plannerMs: 5_000 }]) {
+      const h = harness({ times: ORDER_TIMES, ...options });
+      const page = new AbortController();
+      const reading = h.read(INPUT, page.signal);
+      page.abort();
+      await vi.advanceTimersByTimeAsync(300_000);
+      await reading.done;
+      expect(h.count("START:list:")).toBe(0);
+      expect(reading.left).toEqual([]);
+    }
+  });
+
+  it("every list writer failed after the page went: told that there are none", async () => {
+    const h = harness({ times: { [HAIKU]: 999_000, [DEEPSEEK]: 999_000, [QWEN]: 999_000, [GLM]: 999_000 } });
+    const page = new AbortController();
+    const reading = h.read(INPUT, page.signal);
+    await vi.advanceTimersByTimeAsync(5_000);
+    page.abort();
+    await vi.advanceTimersByTimeAsync(600_000);
+    await reading.done;
+    expect(reading.left).toEqual([{ checkRef: expect.any(String) as string, lists: [], noneReason: "NO_LISTS" }]);
+  });
+
+  it("a `left` that throws ends the reading all the same", async () => {
+    const h = harness({ times: ORDER_TIMES });
+    const page = new AbortController();
+    const done = h.step.lists(INPUT, () => undefined, page.signal, () => { throw new Error("made up"); });
+    await vi.advanceTimersByTimeAsync(16_000);
+    page.abort();
+    await vi.advanceTimersByTimeAsync(200_000);
+    await done;
+    const again = await readToEnd(h, INPUT);
+    expect(endOf(again)).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(h.count("START:list:")).toBe(4);
   });
 });
