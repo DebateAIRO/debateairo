@@ -14,11 +14,13 @@ import {
   type StoryBackupCandidate
 } from "@debateai/story";
 import {
-  END_GAME_WRITE_FAILED, buildsOnOf, endGameAttackersFor, endGameCallSiteKey, endGameMaterialOf, endGameTurnOf, runEndGame, type EndGameRunInput
+  END_GAME_WRITE_FAILED, buildsOnOf, endGameAttackersFor, endGameCallSiteKey, endGameMaterialOf, endGameTurnOf, pageLinkReaderOf, runEndGame, type EndGameRunInput,
+  type EndGameServed
 } from "../../apps/runner/src/end-game.js";
 import { attackerSeats } from "../../apps/runner/src/end-game-seats.js";
-import { PATHS_MAIN_ANSWER_SUBJECT, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
+import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import { pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewritePoint, type PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
+import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
 import { debateWebPacks, type WebPack, type WebPackPage } from "../../apps/runner/src/web-packs.js";
 
 /* ----------------------------------------------------------------- the debate */
@@ -115,7 +117,7 @@ function storeOf(recordEndGame: "RECORDS" | "ALREADY" | "RUN_ERASED" | Error = "
     recordEndGame: async ({ version, endGame, notebook }) => {
       if (recordEndGame instanceof Error) throw recordEndGame;
       expect(version).toBe("first");
-      // As the real store: what a reader would refuse is never written.
+      // The code under test only ever hands over a row its readers accept; the real store does not check that itself.
       const row = { endGame: EndGameSchema.parse(endGame), notebook: NotebookSchema.parse(notebook) };
       if (recordEndGame !== "RECORDS") return recordEndGame;
       if (held.endGame !== null) return "ALREADY";
@@ -146,9 +148,15 @@ function copyOf(options: Readonly<{ script?: Says; book?: Map<string, string>; p
     writerBackups: backups, checkerBackups: backups, log: (event, detail) => { logged.push(JSON.stringify({ event, ...detail })); },
     brief: BRIEF, askedFor: ASKED_FOR, harm: false, gap: null, packs: null, pageLinkOf: async () => null, rootStatements: new Map(),
     attackersFor: endGameAttackersFor({ backups, count: ATTACKERS[options.plan ?? "plus"], turn, answeredBy, oneCompany: false, modelOf: (ref) => ref }),
-    turn, waiveTurn: async (key) => { waived.push(key); }, store: options.store ?? storeOf().store, endsCopy: (error) => error === STOP, ...options.over
+    turn, answeredBy, waiveTurn: async (key) => { waived.push(key); }, store: options.store ?? storeOf().store, endsCopy: (error) => error === STOP, ...options.over
   };
-  return { ...team, input, logged, waived, run: () => runEndGame(input) };
+  /** The served answer of a debate whose material fits. */
+  const run = async (): Promise<EndGameServed> => {
+    const served = await runEndGame(input);
+    expect(served).not.toBeNull();
+    return served!;
+  };
+  return { ...team, input, logged, waived, run };
 }
 const fieldOf = (built: Awaited<ReturnType<typeof endGameMaterialOf>>, name: string): string =>
   built!.material.shared.find((entry) => entry.name === name)?.content ?? "";
@@ -240,6 +248,22 @@ const LARGE: Partial<EndGameRunInput> = {
   ])
 };
 
+/**
+ * A wide debate as the AIs really write one: `count` paths, each with its answer, about 1,200 characters settled in 12 lines, and `attacks`
+ * objections of `chars` characters, each with its answer. An amount in every settled line.
+ */
+const LATIN = "The dough needs a longer rest here because the butter slows the yeast and the crumb stays tight unless it warms. ";
+const CYRILLIC = "Тесту нужен более долгий отдых, потому что масло замедляет дрожжи и мякиш остаётся плотным, если он не согрет. ";
+const wide = (count: number, words: string, attacks: number, chars: number): readonly PathsDossierPath[] => Array.from({ length: count }, (_, at) => {
+  const no = String(at + 1);
+  const long = (start: string, length: number): string => `${start}: ${words.repeat(Math.ceil(length / words.length))}`.slice(0, length - 1) + ".";
+  const each = <T,>(times: number, of: (row: string) => T): T[] => Array.from({ length: times }, (__, row) => of(`${no}-${String(row)}`));
+  return path(at + 1, { title: long(`T${no}`, 60), question: long(`Q${no}`, 150),
+    outcome: settling(Array.from({ length: 12 }, (__, row) => long(`${String(100 * (at + 1) + row)} g`, 100)).join("\n"),
+      { text: { line: long(`L${no}`, 160), summary: long(`S${no}`, 600), fate: "HELD_UP" }, rests_on: [`a-${no}-0`] }),
+    points: [...each(attacks, (id) => point(`a-${id}`, long(`A${id}`, chars))), ...each(attacks, (id) => point(`r-${id}`, long(`R${id}`, chars), { onId: `a-${id}`, side: "for" }))] });
+});
+
 describe("endGameMaterialOf", () => {
   it("gives the main answer's dossier, then what was asked for, the notebook, the pages and the length line, the same on every call", async () => {
     const built = (await materialOf({ packs: debateWebPacks([pack("b1", [[page("p1"), [example("One", 600)]]])]) }))!;
@@ -289,8 +313,32 @@ describe("endGameMaterialOf", () => {
     expect((await materialOf({ paths: [heavyPath(1, 12, 7_000), heavyPath(2, 12, 7_000)] }))!.cuts).toEqual(["POINTS_SIX"]);
   });
 
-  it("is null when the notebook alone is too large", async () => {
-    expect(await materialOf({ ...LARGE, brief: padded("A recipe.", 300_000) })).toBeNull();
+  it("is null when the notebook alone is too large, also without the room for code's gaps, and says the sizes only", async () => {
+    const logged: [string, Record<string, unknown>][] = [];
+    expect(await materialOf({ ...LARGE, brief: padded("A recipe.", 300_000), log: (event, detail) => { logged.push([event, detail]); } })).toBeNull();
+    expect(logged).toEqual([["END_GAME_MATERIAL_TOO_LARGE", { paths: 2, entries: expect.any(Number), bodyBytes: expect.any(Number), addedBytes: expect.any(Number) }]]);
+  });
+
+  it("a wide debate of realistic length still fits: past every cut, only the room for code's gaps is given up, and that is told in sizes", async () => {
+    for (const [paths, chars] of [[wide(7, LATIN, 3, 900), "Latin"], [wide(6, CYRILLIC, 2, 900), "Cyrillic"]] as const) {
+      const logged: [string, Record<string, unknown>][] = [];
+      const built = await materialOf({ paths, log: (event, detail) => { logged.push([event, detail]); } });
+      expect([chars, built === null]).toEqual([chars, false]);
+      expect(logged).toEqual([["END_GAME_GAP_ROOM_GIVEN_UP", { paths: paths.length, entries: built!.notebook.entries.length, gapRoomBytes: expect.any(Number) }]]);
+      // No entry is cut.
+      for (const entry of built!.notebook.entries) expect(fieldOf(built, "notebook")).toContain(JSON.stringify(entry.text).slice(1, -1));
+    }
+    // A debate that fits with that room keeps it, and says nothing.
+    const quiet: string[] = [];
+    expect(await materialOf({ paths: wide(3, LATIN, 3, 900), log: (event) => { quiet.push(event); } })).not.toBeNull();
+    expect(quiet).toEqual([]);
+  });
+
+  it("the widest debate in a wider script has no material, while the ordinary answer's still fits", async () => {
+    const paths = wide(7, CYRILLIC, 3, 1_500);
+    expect(await materialOf({ paths })).toBeNull();
+    const { input } = copyOf({ over: { paths } });
+    expect((await fitDossierToTokenLine(pathsDossierInput(input), undefined, () => undefined)).kind).toBe("BUILT");
   });
 
   it("says of every example either that it was found, and gives its text, or that it was set aside", async () => {
@@ -400,10 +448,47 @@ describe("runEndGame", () => {
     expect(written).toEqual([]);
   });
 
-  it("stops the same way, asking nobody, when the material is too large after every cut", async () => {
-    const copy = copyOf({ over: { ...LARGE, brief: padded("A recipe.", 300_000) } });
-    await expect(copy.run()).rejects.toMatchObject({ code: END_GAME_WRITE_FAILED });
-    expect(copy.requests).toEqual([]);
+  it("is none, asking nobody and storing nothing, when the material is too large whatever is given up; the same in every copy and turn", async () => {
+    const { store, written } = storeOf();
+    for (const over of [{ ...LARGE, brief: padded("A recipe.", 300_000) }, { paths: wide(7, CYRILLIC, 3, 1_500) }]) {
+      for (const now of [0, 0, 2]) {
+        const copy = copyOf({ over, store, now });
+        expect(await runEndGame(copy.input)).toBeNull();
+        expect([copy.requests, copy.waived]).toEqual([[], []]);
+        expect(copy.logged.map((entry) => Object.keys(JSON.parse(entry) as object))).toEqual([["event", "runId", "paths", "entries", "bodyBytes", "addedBytes"]]);
+        expect(copy.logged[0]).toContain("END_GAME_MATERIAL_TOO_LARGE");
+      }
+    }
+    expect(written).toEqual([]);
+  });
+
+  it("a wide debate is written, checked and repaired like any other once code's room is given up", async () => {
+    const paths = wide(7, LATIN, 3, 900);
+    const entries = (await materialOf({ paths }))!.notebook.entries;
+    const whole = { ...ANSWER, parts: paths.map((of) => ({ heading: null, lines: entries.filter((entry) => entry.kind === "SETTLED" && entry.path_id === of.pathId)
+      .map((entry) => line(entry.text, { rests_on: [entry.ref] })) })), entries: entries.map((entry) => ({ entry: entry.ref, used: true, why: null })) };
+    const copy = copyOf({ over: { paths }, script: says((key) => (key.startsWith("COMPOSER:") ? key.endsWith(":2") ? { ...whole, checking_changed: "The oven was added." } : whole
+      : key === "POST_COMPOSE_R9:EVALUATOR:1" ? { gaps: [GAP] } : undefined)) });
+    const served = await copy.run();
+    expect([served.served.attempt, served.served.checked]).toEqual([2, true]);
+    expect(copy.keys()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1", "ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2", "COMPOSER:SYNTHESIZER:RETRY:2",
+      "POST_COMPOSE_R9:EVALUATOR:2"]);
+  });
+
+  it("a repair too large once code's room is given up is never sent: the first answer is served with what was found", async () => {
+    // A long answer that accounts for nothing, so code's gaps repeat every entry.
+    const { store, written } = storeOf();
+    const copy = copyOf({ store, over: { paths: wide(7, LATIN, 3, 1_500) }, script: says((key) => (key === "COMPOSER:SYNTHESIZER:INITIAL:1"
+      ? { ...ANSWER, parts: [{ heading: null, lines: Array.from({ length: 25 }, () => line(padded("A step.", 390), { rests_on: ["A1"] })) }], entries: [],
+        why_this_version: padded("Because.", 3_900), stands_against: padded("Still.", 3_900), what_next: padded("Next.", 3_900) } : key.startsWith("POST_") ? { gaps: [{ ...GAP, entry: null }] } : undefined)) });
+    const served = await copy.run();
+    expect(served.served.attempt).toBe(1);
+    expect(copy.bought.some((at) => at.startsWith("COMPOSER:SYNTHESIZER:RETRY:2"))).toBe(false);
+    expect(copy.logged.some((entry) => entry.includes("END_GAME_REPAIR_FAILED"))).toBe(true);
+    expect(written).toHaveLength(1);
+    expect(served.endGame.parts[0]!.lines[0]).toMatchObject({ state: "STILL_OPEN", why: GAP.gap });
+    // Nothing is lost: every settled line and every objection is in the answer's open list.
+    expect(served.endGame.open.filter((entry) => entry.mark === "SETTLED_LEFT_OUT")).toHaveLength(105);
   });
 
   it("writes in the next turn after a failed one, and hands the failed turns' calls to the site once its writer answered", async () => {
@@ -436,9 +521,39 @@ describe("runEndGame", () => {
     const late: EndGameRunInput["store"] = { ...theirs.store, readEndGame: async (...args) => ((reads += 1) === 1 ? null : theirs.store.readEndGame(...args)) };
     expect((await copyOf({ store: late }).run()).endGame.title).toBe("Their panettone");
     for (const outcome of ["ALREADY", "RUN_ERASED"] as const) expect((await copyOf({ store: storeOf(outcome).store }).run()).endGame.title).toBe("One large panettone");
-    // An answer whose notebook does not read names no reply to serve: it is not used.
-    const half = storeOf("ALREADY", { endGame: theirs.held.endGame, notebook: null });
-    expect((await copyOf({ store: half.store }).run()).endGame.title).toBe("One large panettone");
+    // Its notebook does not read, or names no reply: the texts are still the stored ones, with the replies of this writing.
+    for (const notebook of [null, { ...theirs.held.notebook!, written: null }]) {
+      const served = await copyOf({ store: storeOf("ALREADY", { endGame: theirs.held.endGame, notebook }).store }).run();
+      expect(served.endGame.title).toBe("Their panettone");
+      expect(served.segments.map((segment) => segment.text)).toEqual([...endGamePlainTexts(theirs.held.endGame!)]);
+      expect(served.segments[0]!.assertedNodeRefs).toEqual(["p-1", "root-1", "p-2"]);
+      expect(served.served).toMatchObject({ artifactRef: `raw:COMPOSER:SYNTHESIZER:INITIAL:1 ${WRITER}`, attempt: 1, checked: true });
+    }
+  });
+
+  it("buys one repair for a debate whose check nobody answered: a copy that comes back after the repair asks no new check for it", async () => {
+    // Copy 1: every checker is down, an attack is found, the repair is bought; then the copy ends.
+    const book = new Map<string, string>();
+    const attacks = (key: string) => (key.startsWith("ENDGAME:") ? ATTACK : undefined);
+    const first = copyOf({ book, script: says((key) => (key.startsWith("POST_COMPOSE_R9:EVALUATOR:1") ? down()
+      : key.startsWith("POST_COMPOSE_R9:EVALUATOR:2") ? (() => { throw STOP; })() : attacks(key))) });
+    await expect(first.run()).rejects.toBe(STOP);
+    expect([...book.keys()].filter((at) => at.startsWith("COMPOSER:"))).toEqual([`COMPOSER:SYNTHESIZER:INITIAL:1 ${WRITER}`, `COMPOSER:SYNTHESIZER:RETRY:2 ${WRITER}`]);
+    // Copy 2: the checkers answer now, and would find something else to repair.
+    const second = copyOf({ book, script: says((key) => (key.startsWith("POST_COMPOSE_R9:EVALUATOR:1") ? { gaps: [GAP] } : attacks(key))) });
+    const repairs = () => second.requests.filter((request) => request.callSiteKey === "COMPOSER:SYNTHESIZER:RETRY:2").map((request) => request.packet);
+    const served = await second.run();
+    expect(second.bought).toEqual([`POST_COMPOSE_R9:EVALUATOR:2 ${CHECKER}`]);
+    const sent = first.requests.find((request) => request.callSiteKey === "COMPOSER:SYNTHESIZER:RETRY:2")!.packet;
+    expect(repairs().map((packet) => readPromptFrame(packet).fields)).toEqual([readPromptFrame(sent).fields]);
+    expect(served.served.attempt).toBe(2);
+    // A check that is recorded, a backup checker's here, is handed back.
+    const held = new Map<string, string>();
+    await expect(copyOf({ book: held, script: says((key) => (key === "POST_COMPOSE_R9:EVALUATOR:1" ? down() : key === "POST_COMPOSE_R9:EVALUATOR:1:BACKUP" ? { gaps: [GAP] }
+      : key.startsWith("POST_COMPOSE_R9:EVALUATOR:2") ? (() => { throw STOP; })() : undefined)) }).run()).rejects.toBe(STOP);
+    const back = copyOf({ book: held });
+    await back.run();
+    expect(back.bought.map((at) => at.split(" ")[0])).toEqual(["POST_COMPOSE_R9:EVALUATOR:2:BACKUP"]);
   });
 
   it("ends an answer too large for its row as one nobody could write, and any other store error as it came", async () => {
@@ -506,6 +621,19 @@ describe("buildsOnOf", () => {
     expect(await buildsOnOf(["W1"], { pages: false, sources }, async () => null)).toBeNull();
     expect(await buildsOnOf(["W1"], { pages: false, sources, afterDig: { buildsOn: null } }, async () => null)).toEqual([named![0]]);
     expect(await buildsOnOf([], { pages: false, sources, afterDig: { buildsOn: null } }, async () => null)).toBeNull();
+  });
+});
+
+describe("pageLinkReaderOf", () => {
+  it("reads the debate's pages again after a read that failed, once for every page asked while a read is on its way", async () => {
+    let reads = 0;
+    const pool = { query: async () => { reads += 1; throw new Error("the database is away"); }, connect: async () => { reads += 1; throw new Error("the database is away"); } };
+    const linkOf = pageLinkReaderOf(pool as never, RUN);
+    expect(await Promise.all([linkOf("p1"), linkOf("p2")])).toEqual([null, null]);
+    const first = reads;
+    expect(first).toBeGreaterThan(0);
+    expect(await linkOf("p1")).toBeNull();
+    expect(reads).toBe(2 * first);
   });
 });
 

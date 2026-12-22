@@ -17,7 +17,7 @@ import { ROLE_ROTATION_RULE, type RotatedRoles } from "@debateai/scorecard";
 import { LivenessRepository, ServeRepository, verdictDerivationOfPaths } from "@debateai/serve";
 // Part II (Task 54): the paths' answers so far, the main answer, the story, and the run's money.
 import { WEB_CONTRACT_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, trustOfPoint, type PathOutcome, type PurposeLines } from "@debateai/contract";
-import { CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase, parseCostEnvelopeBasis } from "@debateai/budget";
+import { BudgetRepository, CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase, parseCostEnvelopeBasis } from "@debateai/budget";
 import { PREVIEW_PROVIDER_REF_MODELS, type ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
 import { REPORT_ANSWER_V6_PROMPT_CONTRACT, StoryRepository, endGameText } from "@debateai/story";
@@ -1513,9 +1513,14 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     WHERE spend.run_id=$1 AND entry.action_kind='MODEL_CALL' AND entry.call_site_key ~ '^(REPAIR:STRUCTURE:)?(COMPOSER|POST_COMPOSE_R9|ENDGAME):'
     ORDER BY entry.sequence`, runId)).map((row) => row as { key: string; phase: string; micros: number; person: boolean });
 
-  it("every writer fails, the automatic retry too: END_GAME_WRITE_FAILED and nothing served; carried on, the third turn's keys answer and the person pays one answer once", async () => {
+  it.each([
+    ["Plus", { endGameAttackers: 2 }, ["COMPOSER:SYNTHESIZER:RETRY:9", "ENDGAME:ATTACK:7", "ENDGAME:ATTACK:8", "POST_COMPOSE_R9:EVALUATOR:9"],
+      ["COMPOSER:SYNTHESIZER:INITIAL:1", "ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2", "POST_COMPOSE_R9:EVALUATOR:1"]],
+    ["Free", { plan: "free" as const, endGameAttackers: 0 }, ["COMPOSER:SYNTHESIZER:RETRY:9", "POST_COMPOSE_R9:EVALUATOR:9"],
+      ["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1"]]
+  ])("%s: every writer fails, the automatic retry too: END_GAME_WRITE_FAILED and nothing served; carried on, the third turn's keys answer and the person pays one answer once", async (planName, plan, thirdTurn, firstTurn) => {
     let down = true;
-    const options: PathsDebateOptions = { label: "end-game-carried-on", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES, money: chargedMoney(),
+    const options: PathsDebateOptions = { label: `end-game-carried-on-${planName.toLowerCase()}`, owner: own(), ...plan, purposeLines: RESULT_LINES, money: chargedMoney(),
       before: (request, chat) => down && request.kind === "END_GAME_WRITE" ? { content: "not an answer" } : faultless(request, chat) };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const work = new WorkItemRepository(database.pool, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
@@ -1547,7 +1552,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     const next = await composedPathsRunner(harness, debate, options);
     const result = await harness.completedRun(next.composed, debate, next.gates);
     expect((await answerCalls(debate.runId)).filter((call) => call.outcome === "OK").map((call) => call.call_site_key).sort())
-      .toEqual(["COMPOSER:SYNTHESIZER:RETRY:9", "ENDGAME:ATTACK:7", "ENDGAME:ATTACK:8", "POST_COMPOSE_R9:EVALUATOR:9"]);
+      .toEqual(thirdTurn);
     expect(await servedTexts(result.answerId)).toEqual([...endGamePlainTexts((await storedEndGame(debate.runId))!)]);
     // No call the debate had answered before was bought again.
     const answered = (await harness.modelCalls(debate.runId)).filter((call) => call.outcome === "OK").map((call) => `${call.call_site_key}|${call.actor_ref}`);
@@ -1555,12 +1560,12 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     // The money: every failed turn's charge is the site's; the person pays what a debate that never broke pays for its answer.
     const charges = await answerCharges(debate.runId);
     expect(charges.slice(0, failedCharges.length).every((charge) => !charge.person)).toBe(true);
-    const unbroken = await recipeRun("end-game-unbroken", { money: chargedMoney(), before: faultless });
+    const unbroken = await recipeRun(`end-game-unbroken-${planName.toLowerCase()}`, { ...plan, money: chargedMoney(), before: faultless });
     const paid = (all: readonly { micros: number; person: boolean }[]) => all.filter((charge) => charge.person).reduce((sum, charge) => sum + charge.micros, 0);
     const unbrokenCharges = await answerCharges(unbroken.runId);
     expect(paid(charges)).toBe(paid(unbrokenCharges));
-    // Four calls, the attackers' too, all in the phase they were reserved in.
-    expect(unbrokenCharges.map((charge) => charge.key).sort()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2", "POST_COMPOSE_R9:EVALUATOR:1"]);
+    // Every call, the attackers' too, in the phase it was reserved in.
+    expect(unbrokenCharges.map((charge) => charge.key).sort()).toEqual(firstTurn);
     expect([...charges, ...unbrokenCharges].every((charge) => charge.phase === "SERVE")).toBe(true);
   }, 900_000);
 
@@ -1582,6 +1587,79 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
       expect(JSON.stringify(request.body)).not.toMatch(/end-game\.|path\.outcome\.result|answer_asked_for/u);
     }
     expect((await servedTexts(run.result.answerId)).length).toBeGreaterThan(0);
+  }, 900_000);
+
+  /** Every path settles hundreds of short lines: a notebook that no cut brings under the size line, while the ordinary answer's material fits. */
+  const tooWide = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_OUTCOME_WRITER" ? null
+    : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object,
+      settled: Array.from({ length: 300 }, (_, at) => `Item ${String(at)}: ${String(at + 1)} g`).join("\n") }) };
+
+  it("a debate too wide for the end game gets the ordinary answer: its calls, keys, contracts and money, no part stored, the story told of none, the advice line kept; a lost copy decides the same", async () => {
+    const options: PathsDebateOptions = { label: "end-game-too-wide", owner: own(), endGameAttackers: 2, before: tooWide, money: chargedMoney(),
+      purposeLines: { ...RESULT_LINES, harm: true } as PurposeLines };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const step = () => new ServeRepository(database.pool).readRunAnswerStep(debate.runId, { ownerRef: own().ownerRef, legacyAskerId: null });
+    // The first copy is lost after the answer's writer, before its check.
+    const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (request.callSiteKey === "POST_COMPOSE_R9:EVALUATOR:1") throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      return request;
+    } });
+    expect(await endedWith(lost.composed, debate.workItemId), "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    // The progress goes on from writing: the ordinary answer is asked at the end game's own keys.
+    expect(await step()).toBe("CHECKING");
+    await lapse(debate.workItemId);
+    const next = await composedPathsRunner(harness, debate, options);
+    const result = await harness.completedRun(next.composed, debate, next.gates);
+    const requests = [...lost.gates.requests, ...next.gates.requests];
+    expect(endGameRequests(requests)).toEqual([]);
+    // The answer written before the loss is read back, never bought again: exactly today's calls, on today's keys and contracts.
+    expect(await answerKeys(debate.runId)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK"]);
+    expect(requests.filter((request) => TODAY.some(([kind]) => kind === request.kind)).map((request) => [request.kind, materialOf(request).contractId])).toEqual(TODAY);
+    for (const request of requests) if (request.kind !== "STORY_CHARTS") expect(JSON.stringify(request.body)).not.toMatch(/end-game\.|answer_asked_for/u);
+    expect(await parts(debate.runId)).toEqual([]);
+    // Its money: the answer's own, all the person's, in the phase that was held back for the answer; the attackers' share is never touched.
+    expect((await answerCharges(debate.runId)).map(({ key, phase, person }) => [key, phase, person])).toEqual([["COMPOSER:SYNTHESIZER:INITIAL:1", "SERVE", true],
+      ["POST_COMPOSE_R9:EVALUATOR:1", "SERVE", true]]);
+    const answer = (await new ServeRepository(database.pool).readAnswerProjection(result.answerId, { ownerRef: own().ownerRef, legacyAskerId: null }))!;
+    expect(answer.composed_text.length).toBeGreaterThan(0);
+    expect(answer.advice_line).toBe(true);
+    expect(Object.hasOwn(answer, "end_game")).toBe(false);
+    expect(AnswerSchema.safeParse(answer).success).toBe(true);
+    // A dig of it plans no end game written again: there is none.
+    expect(await new PostgresDigModelRepository(database.pool).readDigRootHasEndGame(debate.runId)).toBe(false);
+  }, 900_000);
+
+  it("AS IT IS TODAY, at the run's ceiling of attempts: no AI may be asked, so the debate ends with END_GAME_WRITE_FAILED and no answer, and so does every later try", async () => {
+    const options: PathsDebateOptions = { label: "end-game-at-the-ceiling", owner: own(), plan: "free", endGameAttackers: 0, purposeLines: RESULT_LINES, before: faultless };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (request.callSiteKey.startsWith("COMPOSER:")) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      return request;
+    } });
+    expect(await endedWith(lost.composed, debate.workItemId), "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    // The run's attempts are used up: failed ones, as failed turns leave them, up to its receipt's ceiling.
+    const budget = new BudgetRepository(database.pool);
+    const ceiling = attemptCeilingForPhase(await budget.readPinnedBasis(debate.runId), "SERVE");
+    const seed = await database.pool.connect();
+    try {
+      await seed.query("BEGIN");
+      await seed.query("SET LOCAL session_replication_role = 'replica'");
+      await seed.query(`INSERT INTO ledger.ledger_entry SELECT (jsonb_populate_record(NULL::ledger.ledger_entry, to_jsonb(entry) || jsonb_build_object('ledger_entry_id', gen_random_uuid(),
+          'attempt_id', gen_random_uuid(), 'sequence', ledger.allocate_sequence(), 'call_site_key', 'JUDGE:used-up:' || n, 'outcome', 'FAILED', 'raw_artifact_ref', NULL))).*
+        FROM (SELECT * FROM ledger.ledger_entry WHERE run_id = $1 AND action_kind = 'MODEL_CALL' ORDER BY sequence LIMIT 1) AS entry, generate_series(1, $2::int) AS n`,
+      [debate.runId, ceiling - await budget.countRunModelAttempts(debate.runId)]);
+      await seed.query("COMMIT");
+    } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+    expect(await budget.countRunModelAttempts(debate.runId)).toBe(ceiling);
+    for (let tried = 0; tried < 2; tried += 1) {
+      await lapse(debate.workItemId);
+      const next = await composedPathsRunner(harness, debate, options);
+      expect(await endedWith(next.composed, debate.workItemId)).toMatchObject({ code: "END_GAME_WRITE_FAILED" });
+      expect(endGameRequests(next.gates.requests)).toEqual([]);
+    }
+    expect(await budget.countRunModelAttempts(debate.runId)).toBe(ceiling);
+    expect(await parts(debate.runId)).toEqual([]);
+    expect(await compositions(debate.runId)).toEqual([]);
   }, 900_000);
 
   it("a copy whose arguing ended in a failure writes no answer and stores none", async () => {

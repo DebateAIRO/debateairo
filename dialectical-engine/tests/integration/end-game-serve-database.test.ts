@@ -216,6 +216,14 @@ describe("the answer serves the end game of the version whose text it serves", (
     expect((await withRunContentLease(api, [whole], () => readAnswer(whole)))!.end_game).toEqual(FIRST);
   });
 
+  it("a debate that asked for a thing and was given the ordinary answer (too wide for the end game: no part stored) says the line when its lines say harm", async () => {
+    for (const [lines, said] of [[linesOf(true), true], [undefined, true], [linesOf(false), undefined]] as const) {
+      const answer = await answerOf(await settled({ receipt: true, lines }));
+      expect(answer).not.toHaveProperty("end_game");
+      expect(answer.advice_line).toBe(said);
+    }
+  });
+
   it("a judgement debate marked harm, and a dig's own answer, have neither, not even as null", async () => {
     for (const given of [{ lines: linesOf(true) }, { lines: linesOf(true), endGame: FIRST, receipt: false, source: "DIG_PICKS" as const }]) {
       const answer = await answerOf(await settled(given));

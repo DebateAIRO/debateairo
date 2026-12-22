@@ -15,7 +15,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
 import type { PurposeLines } from "@debateai/contract";
 import { DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION } from "@debateai/register";
-import { PostgresPathResultsRepository, migrate, type Pool } from "@debateai/db";
+import { WorkItemRepository } from "@debateai/battery";
+import { PostgresDigModelRepository, PostgresPathResultsRepository, migrate, type Pool } from "@debateai/db";
+import { runnerTerminalFailureReason } from "@debateai/runner";
 import { ServeRepository } from "@debateai/serve";
 import { StoryRepository, endGameText } from "@debateai/story";
 import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-sources.js";
@@ -256,6 +258,43 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
     expect(run.calls.filter((call) => call.call_site_key.startsWith("ENDGAME:")).map((call) => [call.call_site_key, call.actor_ref, call.outcome]))
       .toEqual([["ENDGAME:ATTACK:1", DS, "OK"]]);
     expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).not.toBeNull();
+  }, 900_000);
+
+  it("its writer fails, the automatic retry too: nothing served; carried on, the third turn's keys answer and nothing answered is bought again", async () => {
+    let down = true;
+    const all = options("result-carried-on", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, endGameAttackers: 3, purposeLines: RESULT_LINES,
+      before: (request) => (down && request.kind === "END_GAME_WRITE" ? { content: "not an answer" } : null) });
+    const { debate } = await admittedPathsRun(harness, database.pool, all);
+    const work = new WorkItemRepository(database.pool, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
+    const fails = async (): Promise<unknown> => {
+      const copy = await composedPathsRunner(harness, debate, all);
+      const error: unknown = await copy.composed.runner.executeWorkItem(debate.workItemId).then((result): unknown => result, (thrown: unknown) => thrown);
+      expect(error).toMatchObject({ code: "END_GAME_WRITE_FAILED" });
+      return error;
+    };
+    await fails();
+    expect(await work.parkForRetry({ runId: debate.runId, workItemId: debate.workItemId, delaySeconds: 1 })).toBe("PARKED");
+    await database.pool.query("UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1", [debate.workItemId]);
+    const again = await fails();
+    expect(await work.recordTerminalFailure({ runId: debate.runId, workItemId: debate.workItemId, reason: runnerTerminalFailureReason(again) })).toBe(true);
+    const store = new PostgresPathResultsRepository(database.pool);
+    expect(await store.readEndGame(debate.runId, "first")).toBeNull();
+
+    expect(await new PostgresDigModelRepository(database.pool).continueFailedRun(owner!.ownerRef, debate.runId, null, null)).toBe("RECORDED");
+    down = false;
+    const next = await composedPathsRunner(harness, debate, all);
+    await harness.completedRun(next.composed, debate, next.gates);
+    const calls = await harness.modelCalls(debate.runId);
+    const ok = calls.filter((call) => call.outcome === "OK");
+    // The writer's own keys in the first two turns: its company has no third model to write in its place.
+    expect([...new Set(calls.filter((call) => call.call_site_key.startsWith("COMPOSER:")).map((call) => call.call_site_key))].slice(0, 3))
+      .toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:5", "COMPOSER:SYNTHESIZER:RETRY:9"]);
+    expect(ok.filter((call) => /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME):/u.test(call.call_site_key)).map((call) => call.call_site_key).sort())
+      .toEqual(expect.arrayContaining(["COMPOSER:SYNTHESIZER:RETRY:9", "ENDGAME:ATTACK:7", "ENDGAME:ATTACK:8", "POST_COMPOSE_R9:EVALUATOR:9"]));
+    expect(new Set(calls.map((call) => call.actor_ref))).toEqual(new Set([DS, DS_OLDER]));
+    const answered = ok.map((call) => `${call.call_site_key}|${call.actor_ref}`);
+    expect(answered.filter((call, at) => answered.indexOf(call) !== at)).toEqual([]);
+    expect(await store.readEndGame(debate.runId, "first")).not.toBeNull();
   }, 900_000);
 
   it("a one-company receipt with more than 3 attackers is refused before any call: no answer is written or stored", async () => {

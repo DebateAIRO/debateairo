@@ -91,7 +91,11 @@ export async function readAnswerBranches(ports: BranchReadPorts, runId: string, 
 
 /* ----------------------------------------------------------------- the end game of the version whose text is served (stage 1) */
 
-/** `runHasEndGame`: whether any version of the debate ever had one, from the parts' names (0275), nothing opened, an erased debate's too. */
+/**
+ * `runHasEndGame`: whether the debate's answer is the thing its person asked for: any version ever had an end game, from the parts' names
+ * (0275), nothing opened, an erased debate's too; or its receipt holds one (`end_game_attackers`) and it was too wide to be written as one, so
+ * it was given the ordinary answer and keeps no part (apps/runner end-game.ts).
+ */
 export type EndGameReadPorts = Pick<PathResultsStore, "readEndGame">
   & Readonly<{ runHasEndGame(runId: string): Promise<boolean>; readPurposeLines(runId: string): Promise<PurposeLines | null> }>;
 
@@ -110,9 +114,10 @@ export function readEndGameOf(ports: Pick<EndGameReadPorts, "readEndGame">, runI
 }
 
 /**
- * Whether the line that the answer is no professional advice stays on a version that has no end game to say it. Null: the debate never had an
- * end game, so its answer never said the line. Else the `harm` mark of the debate's own purpose lines, read here, since an answer read inside
- * a caller's lease (a publication's) is read without them; true when there are none or they cannot be read, so the line is never lost.
+ * Whether the line that the answer is no professional advice stays on a version that has no end game to say it. Null: the debate asked for no
+ * thing (`runHasEndGame`), so its answer never said the line. Else the `harm` mark of the debate's own purpose lines, read here, since an
+ * answer read inside a caller's lease (a publication's) is read without them; true when there are none or they cannot be read, so the line is
+ * never lost.
  */
 export async function readAdviceLine(ports: Pick<EndGameReadPorts, "runHasEndGame" | "readPurposeLines">, runId: string): Promise<boolean | null> {
   if (!await ports.runHasEndGame(runId)) return null;
@@ -122,7 +127,7 @@ export async function readAdviceLine(ports: Pick<EndGameReadPorts, "runHasEndGam
 /**
  * The end game, stage 1: what the served answer says beside its text, read under the answer's own lease or its caller's: `end_game`, the
  * structure of `version`, the version whose text is served (null: the answer serves no text now, so no structure goes out either), or, when
- * there is none, `advice_line`. A debate that never had an end game (every judgement debate) costs one read of a name and gets neither.
+ * there is none, `advice_line`. A debate that asked for no thing (every judgement debate) costs one read and gets neither.
  * Neither, and nothing read, on a debate that keeps no paths (every R22 answer), for a legacy asker and on a dig's own answer: a dig is told
  * by the caller, or by its paths, a dig's picks, where the caller's lease keeps the dig's own rows from being read.
  */
@@ -145,7 +150,8 @@ export function postgresEndGameReadPorts(pool: Pool): EndGameReadPorts {
   const tree = new PostgresTreeUpdateRunnerRepository(pool);
   return Object.freeze({
     runHasEndGame: async (runId: string) =>
-      (await pool.query<{ has: boolean }>("SELECT core.run_has_end_game($1) AS has", [runId])).rows[0]?.has === true,
+      (await pool.query<{ has: boolean }>(`SELECT core.run_has_end_game($1) OR EXISTS (SELECT 1 FROM core.run AS run
+        WHERE run.run_id = $1 AND run.envelope_basis->'shape'->'end_game_attackers' IS NOT NULL) AS has`, [runId])).rows[0]?.has === true,
     readEndGame: (runId: string, version: AnswerVersionKey) => results.readEndGame(runId, version),
     readPurposeLines: (runId: string) => withRunContentLease(pool, [runId], async () => {
       const sealed = await tree.readPurposeLines(runId);
@@ -160,6 +166,7 @@ export function postgresEndGameReadPorts(pool: Pool): EndGameReadPorts {
  * Whether the answer of a debate that still runs is being written or checked (`RunProjection.answer_step`), read once every path is done.
  * Null unless the debate's receipt holds an end game (`end_game_attackers`, Free's 0 included). WRITING until a reply of the answer's writer
  * is recorded, at any key it or its backup is asked (apps/runner end-game.ts), a reply its structure repair answered included; then CHECKING.
+ * A debate too wide for its end game reads the same: its ordinary answer is asked at those keys.
  */
 export async function readAnswerStep(pool: Pool, runId: string): Promise<RunAnswerStep | null> {
   const row = (await pool.query<{ envelope_basis: unknown; replied: boolean }>(

@@ -13133,7 +13133,8 @@ export class WalkingSkeletonRunner {
          * THE END GAME (./end-game.ts): in a debate that asks for a thing, that thing is the main answer, on the main answer's own calls and
          * its own money. Nobody could write it, or no two AIs are there to: the debate stops with END_GAME_WRITE_FAILED before anything is
          * served, a stop of ours, so it is tried again and can be carried on. A debate whose receipt holds no end game (one started before it)
-         * or whose purpose lines name no thing takes the main answer below, as ever.
+         * or whose purpose lines name no thing takes the main answer below, as ever; so does one too wide for the end game (null: nobody was
+         * asked and nothing is stored), so it always gets an answer: its story is then told of no answer asked for either.
          */
         const endGameAttackers = pathsShape?.endGameAttackers;
         const endGameBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
@@ -13153,9 +13154,10 @@ export class WalkingSkeletonRunner {
             rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
             attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany,
               modelOf: (providerRef) => pathsFinalMembers.find((member) => member.providerRef === providerRef)?.model ?? providerRef }),
-            turn, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
+            turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
           pathsStops.throwIfStopped();
-        } else if (pathsFinalSeats !== null) {
+        }
+        if (endGame === null && pathsFinalSeats !== null) {
           try {
             const { mainAnswerGateway, mainAnswerWriterBackups, mainAnswerCheckerBackups } = await mainAnswerCallsOnce();
             main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords,

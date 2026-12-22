@@ -37,10 +37,14 @@ import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type 
  * asked again, and the failed turns' calls become the site's once the new turn's writer answers (`waiveTurn`).
  *
  * WHAT A FAILURE LEAVES: nothing stored and nothing served. The debate stops with END_GAME_WRITE_FAILED, a stop of ours: it is tried again
- * by itself, and the person can carry it on. Logs ids, counts and codes only.
+ * by itself, and the person can carry it on. A debate too wide for this writing, whatever is cut, is no failure: there is no end game, nobody
+ * was asked, and the run writes the ordinary main answer, so a person always gets one. Logs ids, counts, sizes and codes only.
  */
 
 export const END_GAME_WRITE_FAILED = "END_GAME_WRITE_FAILED" as const;
+/** Logged when the material fits only without the room for code's gaps (`GapRoom`), and when it does not fit even so: no end game. */
+export const END_GAME_GAP_ROOM_GIVEN_UP = "END_GAME_GAP_ROOM_GIVEN_UP" as const;
+export const END_GAME_MATERIAL_TOO_LARGE = "END_GAME_MATERIAL_TOO_LARGE" as const;
 
 /** The rounds one turn takes: the writer's two and a backup writer's two. */
 const ROUNDS_PER_TURN = 4;
@@ -118,6 +122,8 @@ export type EndGameRunInput = PathsMainAnswerInput & Readonly<{
   attackersFor: EndGameCall["attackersFor"];
   /** This writing's turn (`endGameTurnOf`). */
   turn: number;
+  /** Who an earlier copy's record still holds an answer of (`ReplayBook.answeredBy`). Absent: there is no record. */
+  answeredBy?: AnsweredBy;
   /** Hands an earlier turn's calls at one key to the site; it never throws. Absent: nothing to hand over. */
   waiveTurn?: (callSiteKey: string) => Promise<void>;
   store: Pick<PathResultsStore, "recordEndGame" | "readEndGame" | "readNotebook">;
@@ -205,16 +211,25 @@ const fieldBytes = (fields: readonly FramedMaterialField[]): number =>
   fields.reduce((sum, entry) => sum + Buffer.byteLength(entry.name, "utf8") + bytesOf(entry.content) + 256, 0);
 /** What a gap that code finds adds to the repair beside its entry's text: its sentence and the names of its members. */
 const GAP_ROOM_BYTES = 256;
-/**
- * Room for the largest call, the repair, beyond the dossier's own room for a second round (the answer and what the AIs found, an AI's
- * replies): code's gaps may each repeat a whole entry, and the instructions may be longer than the one the dossier is fitted under.
- */
-function repairRoomBytes(notebook: Notebook): number {
-  const gaps = notebook.entries.filter((entry) => entry.kind !== "BRIEF" && entry.kind !== "GAP")
-    .reduce((sum, entry) => sum + bytesOf(entry.text) + GAP_ROOM_BYTES, 0);
+/** Room for code's gaps, which only the repair reads: each may repeat a whole entry. The answer and what the AIs found have the dossier's own
+ * room for a second round, always kept. */
+const gapRoomBytes = (notebook: Notebook): number => notebook.entries.filter((entry) => entry.kind !== "BRIEF" && entry.kind !== "GAP")
+  .reduce((sum, entry) => sum + bytesOf(entry.text) + GAP_ROOM_BYTES, 0);
+/** Room for the longest instruction, which may be longer than the one the dossier is fitted under. */
+function instructionRoomBytes(): number {
   const { write, check, attack, repair } = endGameContractsOf({ afterDig: false });
-  return gaps + Math.max(...[write, check, attack, repair].map((contract) => bytesOf(contract.instruction) + bytesOf(contract.answerForm)));
+  return Math.max(...[write, check, attack, repair].map((contract) => bytesOf(contract.instruction) + bytesOf(contract.answerForm)));
 }
+
+/**
+ * The material's tries over the size line, in order: the pages cut further each time, with the room for code's gaps kept; then, once, the
+ * furthest cut without that room. A repair that then does not fit is refused before it is sent, as any repair that fails: the first answer is
+ * served with what was found; a second reading that does not fit leaves the repaired one, not read again.
+ */
+const MATERIAL_TRIES: readonly Readonly<{ texts: PageTexts; cut: EndGameCut | null; gapRoom: boolean }>[] = Object.freeze([
+  { texts: "ALL", cut: null, gapRoom: true }, { texts: "EXAMPLES", cut: "PAGE_TEXTS", gapRoom: true },
+  { texts: "CITED_EXAMPLES", cut: "UNUSED_EXAMPLES", gapRoom: true }, { texts: "CITED_EXAMPLES", cut: null, gapRoom: false }
+]);
 
 /** The fields every call ends with: the reader's and the locked language's. */
 const CLOSING_FIELDS: ReadonlySet<string> = new Set([READER_FIELD, QUESTION_LANGUAGE_FIELD]);
@@ -258,7 +273,7 @@ function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleText: (e
 /**
  * What every call of the answer reads: the main answer's dossier, what the person asked for, the notebook, the pages and the length line, with
  * the examples whole. Over the size line it is cut (`EndGameCut`), the notebook never: an example whose text had to go is marked as not read
- * in full, so no example is said to be read that was not. Null when it is too large after every cut.
+ * in full, so no example is said to be read that was not. Null when it is too large at every try (`MATERIAL_TRIES`), with the sizes logged.
  */
 export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGameMaterialBuilt | null> {
   const linkOf: PageLinks = new Map(await Promise.all(examplePageIdsOf(input.paths, input.packs).map(async (pageId) =>
@@ -276,7 +291,9 @@ export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGame
   const refs = dossierRefsOf(dossierInput, []);
   let last: string | null = null;
   const pageCuts: EndGameCut[] = [];
-  for (const [texts, cut] of [["ALL", null], ["EXAMPLES", "PAGE_TEXTS"], ["CITED_EXAMPLES", "UNUSED_EXAMPLES"]] as const) {
+  const counts = { paths: input.paths.length, entries: whole.entries.length };
+  let sizes = { bodyBytes: 0, addedBytes: 0 };
+  for (const { texts, cut, gapRoom } of MATERIAL_TRIES) {
     const pages = pagesOf({ paths: input.paths, packs: input.packs, pathRefOf: refs.pathRef, firstRef: refs.sources.length + 1, examples, texts });
     // A cut that takes nothing away is none.
     if (cut !== null && (pages?.json ?? null) === last) continue;
@@ -288,8 +305,13 @@ export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGame
       .filter((ref) => { const source = sourceOf.get(ref); return source === undefined || !isGiven(source); });
     const notebook = withExamplesNotRead(whole, notRead);
     const extra = [field("wanted", input.brief), field("notebook", notebookForAi(notebook)), ...(pages === null ? [] : [field("pages", pages.json)])];
-    const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, input.log, fieldBytes(extra) + repairRoomBytes(notebook));
-    if (built.kind === "TOO_LARGE") continue;
+    const addedBytes = fieldBytes(extra) + instructionRoomBytes();
+    const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, input.log, addedBytes + (gapRoom ? gapRoomBytes(notebook) : 0));
+    if (built.kind === "TOO_LARGE") {
+      sizes = { bodyBytes: built.bodyBytes, addedBytes };
+      continue;
+    }
+    if (!gapRoom) input.log(END_GAME_GAP_ROOM_GIVEN_UP, { ...counts, gapRoomBytes: gapRoomBytes(notebook) });
     const length = built.material.answerWriter.filter((entry) => entry.name === "answer_length");
     const fields = dossierFieldsWith(dossierInput, built, [...extra, ...length]);
     const shared = fields.filter((entry) => !CLOSING_FIELDS.has(entry.name));
@@ -313,6 +335,7 @@ export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGame
       cuts: Object.freeze([...pointCutsOf(built, input.paths), ...pageCuts])
     });
   }
+  input.log(END_GAME_MATERIAL_TOO_LARGE, { ...counts, ...sizes });
   return null;
 }
 
@@ -362,16 +385,21 @@ export async function buildsOnOf(restsOn: readonly string[], material: Readonly<
 }
 
 /**
- * A page's address as `pageLinkOf` reads it: the debate's web evidence read once, then the page's sealed row opened under the debate's
- * content lease (as investigation-close-sources.ts reads a source's link); null when the page is not there, has no address or cannot be
- * opened. `endsCopy`'s stops leave as they came.
+ * A page's address as `pageLinkOf` reads it: the debate's web evidence read once (again after a read that failed), then the page's sealed row
+ * opened under the debate's content lease (as investigation-close-sources.ts reads a source's link); null when the page is not there, has no
+ * address or cannot be opened. `endsCopy`'s stops leave as they came.
  */
 export function pageLinkReaderOf(pool: Pool, runId: string, endsCopy: (error: unknown) => boolean = endsThisCopy)
   : (pageId: string) => Promise<string | null> {
   let evidence: Promise<WebEvidenceRead | null> | null = null;
   return async (pageId) => {
     try {
-      const read = await (evidence ??= new PostgresWebEvidenceRepository(pool).read(runId));
+      const reading = evidence ??= new PostgresWebEvidenceRepository(pool).read(runId);
+      // A read that failed is not kept: the next page asked reads again.
+      const read = await reading.catch((error: unknown) => {
+        if (evidence === reading) evidence = null;
+        throw error;
+      });
       const page = read?.pages.find((candidate) => candidate.page_id === pageId);
       if (page === undefined) return null;
       return await withRunContentLease(pool, [runId], async () => {
@@ -416,13 +444,18 @@ function servedOf(input: EndGameRunInput, endGame: EndGame, notebook: Notebook, 
   });
 }
 
-/** The first answer a copy already stored, or null: none is there, or the row does not read as one. */
-async function storedAnswer(input: EndGameRunInput): Promise<EndGameServed | null> {
+/**
+ * The first answer a copy already stored, or null: none is there, or the row does not read as one. `ours`: what this copy wrote, when another
+ * copy stored first: the stored texts are the debate's answer, and what their notebook does not say (it does not read, or names no reply) is
+ * said by this writing's.
+ */
+async function storedAnswer(input: EndGameRunInput, ours: Readonly<{ notebook: Notebook; written: NonNullable<Notebook["written"]> }> | null = null)
+  : Promise<EndGameServed | null> {
   const endGame = await input.store.readEndGame(input.runId, "first");
   if (endGame === null) return null;
   const notebook = await input.store.readNotebook(input.runId, "first");
-  if (notebook === null || notebook.written === null) return null;
-  return servedOf(input, endGame, notebook, notebook.written);
+  if (notebook !== null && notebook.written !== null) return servedOf(input, endGame, notebook, notebook.written);
+  return ours === null ? null : servedOf(input, endGame, ours.notebook, ours.written);
 }
 
 /** What code found, as the writer reads it: the entry's text, or the line's for an amount nothing holds. */
@@ -435,6 +468,19 @@ function codeFindingsOf(draft: EndGameDraft, notebook: Notebook, sources: Pick<P
   });
 }
 
+/**
+ * A check that is not asked: this turn's repair is recorded and this checker's reading is not, so a new one could only change what the repair
+ * is asked and buy it a second time. It is refused as a checker that already used up its tries, so the next checker's recorded reading, when
+ * there is one, is handed back.
+ */
+function lateCheckRefused(input: EndGameRunInput, caller: StoryRoleMaker, callSiteKey: string): boolean {
+  const keys = (step: EndGameStep): readonly string[] => [endGameCallSiteKey(step, false, input.turn), endGameCallSiteKey(step, true, input.turn)];
+  if (input.answeredBy === undefined || !keys("CHECK").includes(callSiteKey)) return false;
+  const repair = keys("REPAIR");
+  return input.answeredBy((key) => repair.includes(key)).length > 0
+    && !input.answeredBy((key) => key === callSiteKey).includes(caller.providerRef);
+}
+
 /** What the checker and the attackers still object to, for a person: what was found and why, never the change it asked the writer for. */
 const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStanding[] => findings.filter((finding) => finding.by !== "CODE")
   .map(({ line, entry, found, why }) => Object.freeze({ line, entry, text: said(found, why).join(" ") }));
@@ -444,8 +490,10 @@ const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStandi
  * its earlier turns' calls going to the site as soon as this turn's writer answers; code finishes it; and it is stored with its notebook in
  * one write, before anything is served. When another copy stored first, that one is the debate's answer; when its row does not read, the one
  * just written is served and the row stays as it is.
+ * Null: the debate is too wide for this writing (`endGameMaterialOf`). Nobody was asked and nothing is stored; the caller serves the ordinary
+ * main answer. It follows from the debate's stored material, never from the turn.
  */
-export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed> {
+export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed | null> {
   const log: EndGameRunInput["log"] = (event, detail) => {
     try {
       input.log(event, { runId: input.runId, ...detail });
@@ -456,10 +504,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed>
   const stored = await storedAnswer(input);
   if (stored !== null) return stored;
   const built = await endGameMaterialOf({ ...input, log });
-  if (built === null) {
-    log(END_GAME_WRITE_FAILED, { failureCode: "END_GAME_MATERIAL_TOO_LARGE" });
-    throw new TypedDomainError(END_GAME_WRITE_FAILED, "The answer's material is over the size line after every cut");
-  }
+  if (built === null) return null;
   const withoutSettled = input.paths.filter((path) => path.outcome !== null && path.outcome.state !== "FAILED" && path.outcome.settled === undefined).length;
   if (withoutSettled > 0) log("END_GAME_PATHS_WITHOUT_SETTLED", { paths: withoutSettled });
   log("END_GAME_MATERIAL", { entries: built.notebook.entries.length, cuts: built.cuts, pages: built.pages, turn: input.turn });
@@ -474,6 +519,9 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed>
   let earlierTurnsWaived = input.turn === 0 || input.waiveTurn === undefined;
   const writeKeys = new Set([endGameCallSiteKey("WRITE", false, input.turn), endGameCallSiteKey("WRITE", true, input.turn)]);
   const send = async (caller: StoryRoleMaker, request: ProviderCallRequest) => {
+    if (lateCheckRefused(input, caller, request.callSiteKey)) {
+      throw new TypedDomainError("CALL_BUDGET_EXHAUSTED", "The repair of this answer is bought: no new check is asked for it");
+    }
     const answered = await caller.provider.call(request);
     if (!earlierTurnsWaived && writeKeys.has(request.callSiteKey)) {
       earlierTurnsWaived = true;
@@ -507,7 +555,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed>
     if (recorded === "RECORDED") return answer;
     log("END_GAME_NOT_RECORDED", { outcome: recorded });
     // An erased debate serves nothing: the serve step's own write is refused.
-    return recorded === "ALREADY" ? await storedAnswer(input) ?? answer : answer;
+    return recorded === "ALREADY" ? await storedAnswer(input, { notebook: finished.notebook, written: writing }) ?? answer : answer;
   } catch (error) {
     if (!(error instanceof TypedDomainError) || error.code !== "END_GAME_PART_TOO_LARGE") throw error;
     log(END_GAME_WRITE_FAILED, { failureCode: error.code });

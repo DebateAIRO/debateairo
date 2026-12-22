@@ -2518,8 +2518,8 @@ export const AnswerSchema = z.object({
   // The end game (./end-game.ts): the thing the person asked for, as the answer, of the very version whose text is served; absent on every
   // answer that asked for no thing, and on a version that has none.
   end_game: EndGameSchema.optional(),
-  // Right after it: this version has no end game to say it (an earlier release wrote it, or it cannot be read), and the page still says
-  // that the answer is no professional advice. Never beside `end_game`, whose own `harm` says it.
+  // Right after it: this version has no end game to say it (an earlier release wrote it, it cannot be read, or the debate was too
+  // wide for one), and the page still says that the answer is no professional advice. Never beside `end_game`, whose own `harm` says it.
   advice_line: z.literal(true).optional(),
   // Intent first, part 3a (./result.ts), last: the result the person asked to be given, when the debate built one; absent on every answer
   // that asked for no thing, and on one whose build failed.
