@@ -337,6 +337,17 @@ describe("Start refused because the page is out of date", () => {
     });
   });
 
+  it("a refusal without a cause, and the debate route's own 'not found' on the read after it: the debate leaves the page", async () => {
+    refusedWith("v4.public.refusal.notFound", { cause: null });
+    lane.readPublicDebate = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "DEBATE_NOT_FOUND", "DEBATE_NOT_FOUND"); });
+    await mount();
+    await openBox();
+    await start();
+    await undoRunsOut();
+    expect(host!.querySelector("[data-public-note]")).not.toBeNull();
+    expect(box()).toBeNull();
+  });
+
   it("a 404 of a debate not said to be gone leaves the page: an older server's plain 404 is no proof", async () => {
     refusedWith("v4.public.refusal.notFound", { cause: null });
     lane.readPublicDebate = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND: Run not found", "RUN_NOT_FOUND"); });

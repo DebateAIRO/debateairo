@@ -3,9 +3,10 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, PublicDebateSchema, type OwnerPublicChanges, type PublicDebate } from "@debateai/contract";
+import { ContractHttpError, createContractClient, PublicDebateSchema, type OwnerPublicChanges, type PublicDebate } from "@debateai/contract";
 import { useReadOwnMapAgain, useReadPublicPageAgain, writingOutside, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
 import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
+import { DIG_REDRAW_WAIT_MS } from "../../apps/ui/lib/v4/digPageChange.js";
 import type { DigTypedWords } from "../../apps/ui/lib/v4/digUndo.js";
 import { useWordsInBox } from "../../apps/ui/lib/v4/wordsInBoxes.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -178,13 +179,56 @@ describe("the public page", () => {
     readPublicDebate.mockRejectedValueOnce(new Error("offline"));
     expect(await read(null)).toEqual({ kind: "NOT_DRAWN" });
   });
-  it("one failed read, a 404 too, removes nothing and claims nothing: the read says 404 while it is only busy", async () => {
-    await render(<PublicPage other={false} />);
-    for (const failure of [new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND: x", "RUN_NOT_FOUND"), new Error("offline")]) {
-      readPublicDebate.mockRejectedValueOnce(failure);
-      expect((await read(null)).kind).toBe("NOT_DRAWN");
+  describe("what the server's answer to the read says", () => {
+    const route = (code: string) => () => Response.json({ error: code }, { status: code === "DEBATE_UNDER_REVIEW" ? 410 : 404 });
+    const answers = (answer: () => Response | Promise<Response>) => readPublicDebate.mockImplementationOnce(
+      (ref) => createContractClient("https://site.test", (async () => answer()) as typeof fetch).readPublicDebate(ref));
+    it.each([
+      ["the debate route's own 'not found': not public any more", route("DEBATE_NOT_FOUND"), "NOT_PUBLIC"],
+      ["the debate route's own 'under review'", route("DEBATE_UNDER_REVIEW"), "UNDER_REVIEW"]
+    ] as const)("%s: gone at once, though someone writes", async (_name, answer, why) => {
+      answers(answer);
+      await render(<PublicPage other words="Half a sentence" />);
+      expect((await read(null)).kind).toBe("GONE");
+      expect(shown()).toBe(why);
+      expect(lost).toHaveLength(1);
+    });
+    it.each([
+      ["a proxy's 404 page", () => new Response("<h1>404</h1>", { status: 404, headers: { "content-type": "text/html" } })],
+      ["a 404 of a route that is not there", () => Response.json({ error: "Not Found", message: "Route GET:/v1/public/debates/x not found", statusCode: 404 }, { status: 404 })],
+      ["a 404 that speaks of something else", route("RUN_NOT_FOUND")],
+      ["a 500", () => Response.json({ error: "INTERNAL_ERROR" }, { status: 500 })],
+      ["a 503 that names the debate", () => Response.json({ error: "DEBATE_NOT_FOUND" }, { status: 503 })],
+      ["no connection", () => Promise.reject(new TypeError("fetch failed"))]
+    ] as const)("%s: nothing is removed and nothing is claimed", async (_name, answer) => {
+      answers(answer);
+      await render(<PublicPage other={false} />);
+      expect(await read(null)).toEqual({ kind: "NOT_DRAWN" });
       expect(shown()).toBe(OLD.question);
-    }
+    });
+    it("an older read's 'not found' that comes late does not remove what a newer read found", async () => {
+      let late: (answer: Response) => void = () => undefined;
+      answers(() => new Promise<Response>((done) => { late = done; }));
+      await render(<PublicPage other={false} />);
+      const older = again({ cause: null }, null);
+      expect((await read(at("own"))).kind).toBe("DRAWN");
+      await act(async () => { late(route("DEBATE_NOT_FOUND")()); });
+      expect((await older).kind).toBe("DRAWN");
+      expect(shown()).toBe(NEW);
+    });
+    it("no answer in time: nothing is removed and nothing is claimed", async () => {
+      vi.useFakeTimers();
+      try {
+        answers(() => new Promise<Response>(() => undefined));
+        await render(<PublicPage other={false} />);
+        const late = again({ cause: null }, null);
+        await act(async () => { await vi.advanceTimersByTimeAsync(DIG_REDRAW_WAIT_MS); });
+        expect(await late).toEqual({ kind: "NOT_DRAWN" });
+        expect(shown()).toBe(OLD.question);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
   it.each([["PUBLIC_DIG_UNDER_REVIEW", "UNDER_REVIEW"], ["PUBLIC_DIG_NOT_PUBLIC", "NOT_PUBLIC"]] as const)(
     "a refusal that says %s is enough: gone at once under every open box, with no read to wait for", async (cause, why) => {
@@ -258,6 +302,26 @@ describe("the owner's own map", () => {
     expect(mapDrawn).toEqual(["GONE"]);
     expect(lost).toEqual([{ of: "VIEW", text: "Half a sentence" }]);
     expect(readStage).toHaveBeenCalledWith("run-1");
+  });
+  it("the route's own 'not found' for what its page added: that goes, and the stage is asked; a bare 404 leaves it", async () => {
+    await render(<OwnMap words="Half a sentence" />);
+    readOwnerPublicChanges.mockRejectedValueOnce(new ContractHttpError("NOT_FOUND", 404, "x", null));
+    expect(await read(null)).toEqual({ kind: "NOT_DRAWN" });
+    readOwnerPublicChanges.mockRejectedValueOnce(new ContractHttpError("NOT_FOUND", 404, "DEBATE_NOT_FOUND", "DEBATE_NOT_FOUND"));
+    expect(await read(null)).toEqual({ kind: "GONE" });
+    expect(mapDrawn).toEqual(["GONE"]);
+    expect(lost).toHaveLength(1);
+    expect(readStage).toHaveBeenCalledTimes(1);
+    readOwnerPublicChanges.mockRejectedValueOnce(new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND", "RUN_NOT_FOUND"));
+    expect(await read(null)).toEqual({ kind: "GONE" });
+  });
+  it("the map's own timed read says 'not found': the same, though someone writes", async () => {
+    await render(<OwnMap words="Half a sentence" />);
+    const failing = (failure: Error) => act(async () => { timed("run-1", async () => { throw failure; }, () => true); });
+    await failing(new Error("offline"));
+    expect(mapDrawn).toEqual([]);
+    await failing(new ContractHttpError("NOT_FOUND", 404, "DEBATE_NOT_FOUND", "DEBATE_NOT_FOUND"));
+    expect(mapDrawn).toEqual(["GONE"]);
   });
   it("an older read that answers late does not bring back what went", async () => {
     let answer: (one: OwnerPublicChanges) => void = () => undefined;

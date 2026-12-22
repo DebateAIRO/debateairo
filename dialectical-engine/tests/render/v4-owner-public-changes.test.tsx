@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OwnerPublicChanges } from "../../packages/contract/src/index.js";
+import { ContractHttpError, type OwnerPublicChanges } from "@debateai/contract";
 import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
@@ -137,8 +137,8 @@ describe("a dig on the owner's map refused because the map is out of date", () =
   const refused = () => vi.fn(async () => ({ kind: "REFUSED" as const, message: GONE, pageChanged: { cause: "PUBLIC_DIG_PLACE_GONE" as const } }));
   const without = (): OwnerPublicChanges => ({ ...changes(false), added_paths: [] });
   const kept = (): string[] => [...page().querySelectorAll<HTMLTextAreaElement>("[data-dig-typed-kept] textarea")].map((field) => field.value);
-  async function digTheAddedPath(view?: string): Promise<void> {
-    await mountMap(1600);
+  async function digTheAddedPath(view?: string, runId?: string): Promise<void> {
+    await mountMap(1600, runId);
     await settle();
     await click(pathCard()!);
     if (view !== undefined) {
@@ -220,6 +220,31 @@ describe("a dig on the owner's map refused because the map is out of date", () =
       expect(pathCard()).toBeNull();
       expect(page().textContent).not.toContain("Winter ridership decides it: a new path.");
       expect(page().textContent).toContain(UNDER);
+    });
+
+    it("the read's own 'not found' does it too, and the map asks whether the debate is public", async () => {
+      harness.submit = refused();
+      client.again = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "DEBATE_NOT_FOUND", "DEBATE_NOT_FOUND"); });
+      await digTheAddedPath();
+      await advance(DIG_UNDO_MS + 100);
+      await settle();
+      expect(pathCard()).toBeNull();
+      expect(client.visibility).toHaveBeenCalledTimes(1);
+    });
+
+    it("once the stage says it is not public, one made public again is read and shown", async () => {
+      const runId = crypto.randomUUID();
+      harness.submit = refused();
+      client.again = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "DEBATE_NOT_FOUND", "DEBATE_NOT_FOUND"); });
+      client.visibility = vi.fn(async () => { publicState.public = false; return { state: "PRIVATE" }; });
+      await digTheAddedPath(undefined, runId);
+      await advance(DIG_UNDO_MS + 100);
+      await settle();
+      expect(pathCard()).toBeNull();
+      publicState.public = true;
+      await advance(20_000);
+      await settle();
+      expect(pathCard()).not.toBeNull();
     });
 
     it("a view being written there is kept to be copied, and one sent with the dig is said once, in its note", async () => {

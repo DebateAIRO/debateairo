@@ -3027,7 +3027,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const visibility = runVisibility(run, false);
       const seeded = visibility.state === "PUBLISHED" ? publicDebates.get(String(visibility.public_ref)) : undefined;
       if (seeded === undefined || mockReview.get(String(visibility.public_ref))?.hidden === true) {
-        return notFound(req, res, "DEBATE_NOT_PUBLIC", "This debate is not public.");
+        return notFound(req, res, "DEBATE_NOT_FOUND", "This debate is not public.");
       }
       return sendJson(req, res, 200, ownerPublicChangesOf(C.PublicDebateSchema.parse(mockReviewed(seeded))), C.OwnerPublicChangesSchema);
     }

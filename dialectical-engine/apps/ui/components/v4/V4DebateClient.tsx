@@ -1358,6 +1358,10 @@ function V4Debate({
   const stagePending = stageRunId !== null && stageRead === undefined;
   // A public debate's own map draws the same head as its public page: that page's byline, upvote count and "Report a problem" (a dig's map
   // names the debate above it, so it keeps its own line).
+  // Once the stage itself says it is not public, the stage decides again: a debate that comes back is read and shown.
+  useEffect(() => {
+    if (!stagePending && publicStage?.kind !== "PUBLIC") setPublicGone(null);
+  }, [stagePending, publicStage?.kind]);
   const publicHidden = publicGone !== null && publicGone.runId === servedRunId && publicGone.round === (madePublic?.round ?? 0);
   const publicRef = publicStage?.kind === "PUBLIC" && !isDigMap && !publicHidden ? publicStage.publicRef : null;
   const publicCopy = usePublicCopy(publicRef, undefined, publicRound);
@@ -1425,7 +1429,8 @@ function V4Debate({
       if (!timed) setPublicRound((round) => round + 1);
     },
     drawGone: (runId) => {
-      setPublicGone({ runId, round: madePublic?.round ?? 0 });
+      // A debate this map does not show as public has nothing of a page on it, and may still be made public.
+      if (publicRef !== null) setPublicGone({ runId, round: madePublic?.round ?? 0 });
       showPublicRead(null);
     },
     wordsLost: wordsKept.keep,
