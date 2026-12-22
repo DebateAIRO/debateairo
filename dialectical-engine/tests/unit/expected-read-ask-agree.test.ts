@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import type { AskRequest, DigPick, StartPathChoice } from "@debateai/contract";
 import type { ExpectedFigure, ExpectedRunKind } from "@debateai/budget";
+import type { PreviewProviderTestConfig } from "@debateai/providers";
 import { debateShapePolicyStartValues, engineVersionPolicyStartValues, withEndGamePolicy, type DebateShapeWidths } from "@debateai/register";
 import { expectedQuestionOf, ownPathsOf, runSettingsClassOfAsk, type RoomQuestion } from "../../apps/api/src/ask-room.js";
 import { expectedPlanOf, expectedRoomEstimatorOf } from "../../apps/api/src/expected-room.js";
@@ -134,10 +135,11 @@ describe("the room read and the ask agree on what a debate or a dig will run", (
       expect(plan(readQuestion)).toEqual(plan(askQuestion));
       expect(plan(readQuestion)).not.toBeNull();
       expect(plan(readQuestion)!.some((call) => call.kind === "ENDGAME:ATTACK")).toBe(row.thing === true);
-      // The version's own estimator reads the plan's rosters, which this panel stands in for.
-      if (row.panel !== undefined) return;
       const kinds: ExpectedRunKind[] = [];
-      const estimator = expectedRoomEstimatorOf({ shapePolicy: POLICY, enginePolicy: ENGINE, previewConfig: undefined,
+      // The version's own estimator reads the plan's rosters: a row's own panel is the version's rosters there.
+      const previewConfig = row.panel === undefined ? undefined
+        : { free_model_ids: row.panel, premium_model_ids: row.panel } as unknown as PreviewProviderTestConfig;
+      const estimator = expectedRoomEstimatorOf({ shapePolicy: POLICY, enginePolicy: ENGINE, previewConfig,
         estimator: { expectedCost: async ({ kind, plan: calls }) => { kinds.push(kind); return figureOf(kind, calls?.reduce((sum, call) => sum + call.calls, 0) ?? 0); } } });
       const figures = [await estimator.expected(readQuestion), await estimator.expected(askQuestion)];
       expect(kinds[0]).toEqual(kinds[1]);

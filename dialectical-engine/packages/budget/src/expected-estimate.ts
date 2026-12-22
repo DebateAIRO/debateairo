@@ -32,7 +32,8 @@ import { isWebSearchProviderRef } from "./web-charge.js";
  *   from the start constants (`typicalStartPerPathMicros`), and it is FIRST too.
  * The END GAME of a question that asks for a thing is told apart in both: the runs of a kind may or may not have written one (nothing
  * stored says which), so a MEASURED figure, and one from the start constants, adds what the plan's end-game calls are expected to cost
- * (`PlannedCall.endGame`); FIRST has them in its plan.
+ * (`PlannedCall.endGame`); FIRST has them in its plan. A call the end game may not need (Free's one repair, `PlannedCall.possible`) is
+ * added to the high member alone, on top of its band, in every case.
  * Every figure is capped at the most one run may spend and is at least one micro-unit; low <= typical <= high.
  */
 export type ExpectedRunKind = Readonly<{
@@ -68,9 +69,10 @@ export type ExpectedFigure = Readonly<{
 
 /**
  * Calls of one kind a debate plans; `models` the AIs the calls are spread over evenly (empty: whichever AI takes that seat). `endGame`
- * (true only): calls the debate makes only because the person asked for a thing, on top of what every debate of its kind makes.
+ * (true only): calls the debate makes only because the person asked for a thing, on top of what every debate of its kind makes. `possible`
+ * (true only, on an end game's call): it is made only when it is needed, so only the high figure counts it.
  */
-export type PlannedCall = Readonly<{ kind: string; calls: number; models: readonly string[]; endGame?: true }>;
+export type PlannedCall = Readonly<{ kind: string; calls: number; models: readonly string[]; endGame?: true; possible?: true }>;
 
 /** One answered call's charge, by its kind (`expectedCallKindOf`) and the AI it was charged under. */
 export type CallCharge = Readonly<{ kind: string; model: string; chargeMicros: number }>;
@@ -210,7 +212,6 @@ const STAND_IN_KINDS: Readonly<Record<string, string>> = Object.freeze({ "ENDGAM
  * Calls spread over several AIs are priced as the mean of each AI's figure. Null only with no usable call at all.
  * A kind in STAND_IN_KINDS is priced at its stand-in's figures until it has its own.
  */
-
 export function callCostTableOf(charges: readonly CallCharge[]): CallCostTable {
   const byKindModel = new Map<string, number[]>();
   const byKind = new Map<string, number[]>();
@@ -258,20 +259,24 @@ export function callCostTableOf(charges: readonly CallCharge[]): CallCostTable {
   });
 }
 
-/** Widens a band to at least the given hundredths of the typical figure, caps it, and keeps low <= typical <= high. */
+/**
+ * Widens a band to at least the given hundredths of the typical figure, adds `possible` (micro-units of calls that may be made) to its high
+ * end, caps it, and keeps low <= typical <= high.
+ */
 function banded(raw: Readonly<{ typical: number; low: number; high: number }>, lowMost: number, highLeast: number, maximumMicros: number,
-  basis: ExpectedBasis, measuredRuns: number): ExpectedFigure {
+  basis: ExpectedBasis, measuredRuns: number, possible: (high: number) => number): ExpectedFigure {
   const capped = (micros: number): number => Math.max(1, Math.min(maximumMicros, Math.round(micros)));
   const typicalMicros = capped(raw.typical);
   const lowMicros = Math.min(typicalMicros, capped(Math.min(raw.low, (raw.typical * lowMost) / 100)));
-  const highMicros = Math.max(typicalMicros, capped(Math.max(raw.high, (raw.typical * highLeast) / 100)));
+  const high = Math.max(raw.high, (raw.typical * highLeast) / 100);
+  const highMicros = Math.max(typicalMicros, capped(high + possible(high)));
   return Object.freeze({ typicalMicros, lowMicros, highMicros, basis, measuredRuns });
 }
 
 /**
  * The expected figure from a kind's measured runs, the debate's plan and the call table (see the module's comment). `samples`: what
  * each recent finished run of the kind was charged. `fallbackTypicalMicros`: the start constants' figure for this debate. Neither knows
- * the end game's calls, so the plan's are added to both.
+ * the end game's calls, so the plan's are added to both; the calls it may not need go on the high member alone, whatever that rests on.
  */
 export function expectedFigureOf(input: Readonly<{
   samples: readonly number[];
@@ -282,18 +287,34 @@ export function expectedFigureOf(input: Readonly<{
 }>): ExpectedFigure {
   if (!wholeAtLeast(input.maximumMicros, 1) || !wholeAtLeast(input.fallbackTypicalMicros, 1)) invalid();
   for (const cost of input.samples) if (!wholeAtLeast(cost, 0)) invalid();
+  const plan = input.plan?.filter((call) => call.possible !== true) ?? null;
+  const maybe = input.plan?.filter((call) => call.possible === true) ?? [];
+  const possible = (high: number): number => possibleMicros(high, maybe, plan ?? [], input.table);
   if (input.samples.length >= MIN_RUNS) {
     const figure = figureOf(input.samples);
-    return banded(withEndGame({ typical: figure.medianMicros, low: figure.lowMicros, high: figure.highMicros }, input.plan, input.table),
-      MEASURED_LOW_HUNDREDTHS, MEASURED_HIGH_HUNDREDTHS, input.maximumMicros, "MEASURED", input.samples.length);
+    return banded(withEndGame({ typical: figure.medianMicros, low: figure.lowMicros, high: figure.highMicros }, plan, input.table),
+      MEASURED_LOW_HUNDREDTHS, MEASURED_HIGH_HUNDREDTHS, input.maximumMicros, "MEASURED", input.samples.length, possible);
   }
-  const fromPlan = input.plan === null ? null : planFigureOf(input.plan, input.table);
+  const fromPlan = plan === null ? null : planFigureOf(plan, input.table);
   const raw = fromPlan ?? withEndGame({ typical: input.fallbackTypicalMicros, low: input.fallbackTypicalMicros, high: input.fallbackTypicalMicros },
-    input.plan, input.table);
-  return banded(raw, FIRST_LOW_HUNDREDTHS, FIRST_HIGH_HUNDREDTHS, input.maximumMicros, "FIRST", 0);
+    plan, input.table);
+  return banded(raw, FIRST_LOW_HUNDREDTHS, FIRST_HIGH_HUNDREDTHS, input.maximumMicros, "FIRST", 0, possible);
 }
 
 type RawFigure = Readonly<{ typical: number; low: number; high: number }>;
+
+function countOf(calls: readonly PlannedCall[]): number {
+  return calls.reduce((sum, call) => sum + call.calls, 0);
+}
+
+/**
+ * What the calls a debate may make (`maybe`) add to its high figure: each at its high price in the table; with no recent call to price
+ * them by, the share of `high` they are of the calls it surely makes (`plan`).
+ */
+function possibleMicros(high: number, maybe: readonly PlannedCall[], plan: readonly PlannedCall[], table: CallCostTable): number {
+  if (maybe.length === 0) return 0;
+  return planFigureOf(maybe, table)?.high ?? (high * countOf(maybe)) / Math.max(1, countOf(plan));
+}
 
 /**
  * A figure that does not know the end game, with the plan's end-game calls added: each at its price in the table; with no recent call to
@@ -304,7 +325,6 @@ function withEndGame(figure: RawFigure, plan: readonly PlannedCall[] | null, tab
   if (added.length === 0) return figure;
   const priced = planFigureOf(added, table);
   if (priced !== null) return { typical: figure.typical + priced.typical, low: figure.low + priced.low, high: figure.high + priced.high };
-  const countOf = (calls: readonly PlannedCall[]): number => calls.reduce((sum, call) => sum + call.calls, 0);
   const all = countOf(plan ?? []);
   const share = all / Math.max(1, all - countOf(added));
   return { typical: figure.typical * share, low: figure.low * share, high: figure.high * share };
@@ -368,9 +388,9 @@ export type PlannedDebate = Readonly<{
  * - with a web part: its planner, every planned search, reader 1's batches, on a dig's Quick look the choice of pages each path reads
  *   whole, the pick and readers 2 and 3;
  * - an end game (`endGame`), its calls marked so: the main answer's writer and checker above write and check it; a paid plan adds each
- *   attacker once, one repair and one check of the repair, whether or not it is needed; Free adds nothing, its possible repair left to the
- *   high figure.
- * A loop's later rounds, a repair, a backup and a retry are left to the high figure, and to the measured runs once there are five.
+ *   attacker once, one repair and one check of the repair, whether or not it is needed; Free adds its one possible repair (a writer, no
+ *   check of it), marked `possible`: in the high figure only.
+ * A loop's later rounds, another repair, a backup and a retry are left to the high figure's band, and to the measured runs once there are five.
  */
 export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly PlannedCall[] {
   if (!wholeAtLeast(debate.depth, 1) || !wholeAtLeast(debate.comparingJudges, 0) || !wholeAtLeast(debate.investigations, 0)
@@ -402,7 +422,9 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   if (debate.origin === "START") {
     add("COMPOSER:SYNTHESIZER", 1);
     add("POST_COMPOSE_R9:EVALUATOR", 1);
-    if (debate.endGame !== undefined && debate.shape.plan !== "free") {
+    if (debate.endGame !== undefined && debate.shape.plan === "free") {
+      plan.push(Object.freeze({ kind: "COMPOSER:SYNTHESIZER", calls: 1, models: Object.freeze([]), endGame: true, possible: true }));
+    } else if (debate.endGame !== undefined) {
       add("COMPOSER:SYNTHESIZER", 1, [], true);
       add("POST_COMPOSE_R9:EVALUATOR", 1, [], true);
       add("ENDGAME:ATTACK", debate.endGame.attackers, debate.endGame.attackerModels, true);

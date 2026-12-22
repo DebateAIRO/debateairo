@@ -1,9 +1,10 @@
 /**
- * The end game, stage 1 (Task 5): a debate whose person asked for a thing and whose AIs all come from one company. It keeps its plan's
- * attackers, 0 to 3, whatever the number of that company's models: the attackers are then that company's own AIs. One rule, held in three
- * places: the resolver (`resolveDebateShapeV2`), the shape's check (`assertDebateShapeV2Input`) and the whole receipt's parser. Several
- * companies stay capped by the companies other than the writer's. The estimate reads the attackers from the receipt and prices them on the
- * company's own models. Each receipt here is minted by the register as the door mints it (`computeStructuralCeilingBasis` with
+ * The end game, stage 1 (Task 5): a debate whose person asked for a thing and whose AIs all come from one company. Its receipt keeps
+ * the plan's attackers, 0 to 3, as a ceiling; the attackers are that company's own AIs, each model once, so the seats taken and the price
+ * are the smaller of the receipt's count and the number of that company's models. The receipt's rule is held in three places: the
+ * resolver (`resolveDebateShapeV2`), the shape's check (`assertDebateShapeV2Input`) and the whole receipt's parser. Several companies
+ * stay capped by the companies other than the writer's. The estimate reads the attackers from the receipt and prices them on
+ * the company's own models. Each receipt here is minted by the register as the door mints it (`computeStructuralCeilingBasis` with
  * `oneCompany`); the door itself, on a database, is walked by tests/integration/one-company-result-door.test.ts. Every value is made up.
  */
 import { describe, expect, it } from "vitest";

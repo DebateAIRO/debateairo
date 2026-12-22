@@ -296,9 +296,14 @@ describe("plannedCallsOfPathDebate", () => {
     }
   });
 
-  it("Free plans nothing more: its possible repair is left to the high figure", () => {
+  it("Free: every call it had, and its one possible repair (a writer's call, with no check of it), marked for the high figure only", () => {
     const free = { ...debate(3), shape: { ...shape(3), plan: "free" as const } };
-    expect(plannedCallsOfPathDebate({ ...free, endGame: { attackers: 0, attackerModels: [] } })).toEqual(plannedCallsOfPathDebate(free));
+    expect(plannedCallsOfPathDebate(free).some((call) => call.possible === true)).toBe(false);
+    const planned = plannedCallsOfPathDebate({ ...free, endGame: { attackers: 0, attackerModels: [] } });
+    expect(planned.filter((call) => call.possible !== true)).toEqual(plannedCallsOfPathDebate(free));
+    expect(planned.filter((call) => call.possible === true)).toEqual([{ kind: "COMPOSER:SYNTHESIZER", calls: 1, models: [], endGame: true, possible: true }]);
+    // A paid plan's repair is planned, never only possible.
+    expect(plannedCallsOfPathDebate(thing(2)).some((call) => call.possible === true)).toBe(false);
   });
 
   it("refuses an end game with more than 3 attackers, with attackers and no AI to price them on, or on a dig", () => {
@@ -357,6 +362,37 @@ describe("the figure of a debate with an end game", () => {
       const [without, asks_] = [await typicalOf(plain, [], runs), await typicalOf(asked, [], runs)];
       expect(asks_.typicalMicros).toBe(Math.round(without.typicalMicros * (count(asked) / count(plain))));
     }
+  });
+
+  // Free's one possible repair is in the figure's upper member, whatever that member rests on, and in no other.
+  describe("on Free, the possible repair", () => {
+    const freeDebate = { ...debate(2), shape: { ...shape(2), plan: "free" as const } };
+    const freePlain = plannedCallsOfPathDebate(freeDebate);
+    const freeAsked = plannedCallsOfPathDebate({ ...freeDebate, endGame: { attackers: 0, attackerModels: [] } });
+    const runsOf = (costs: readonly number[]) => ({ [expectedFamilyKey(family)]: { 2: costs } });
+    const cases = [
+      ["FIRST", {}],
+      ["MEASURED, the 90th percentile already above 125% of the median", runsOf([11_000, 22_000, 33_000, 44_000, 55_000])],
+      ["MEASURED, the least band above the 90th percentile", runsOf([33_000, 33_000, 33_000, 33_000, 33_000])]
+    ] as const;
+    for (const [name, runs] of cases) {
+      it(`${name}: one writer call at its high price on the upper figure, the typical and the low one as they were`, async () => {
+        const [without, asks_] = [await typicalOf(freePlain, answerOnly, runs), await typicalOf(freeAsked, answerOnly, runs)];
+        const writer = callCostTableOf(answerOnly).perCall("COMPOSER:SYNTHESIZER", [])!.highMicros;
+        expect(asks_).toEqual({ ...without, highMicros: without.highMicros + writer });
+      });
+
+      it(`${name}: with no recent call to price it by, the share it is of the debate's calls`, async () => {
+        const [without, asks_] = [await typicalOf(freePlain, [], runs), await typicalOf(freeAsked, [], runs)];
+        const count = freePlain.reduce((sum, call) => sum + call.calls, 0);
+        expect(asks_).toEqual({ ...without, highMicros: Math.round(without.highMicros * (1 + 1 / count)) });
+      });
+    }
+
+    it("never past the most one run may spend", async () => {
+      const figure = expectedFigureOf({ samples: [], plan: freeAsked, table: TABLE, maximumMicros: 60_000, fallbackTypicalMicros: 50_000 });
+      expect(figure.highMicros).toBe(60_000);
+    });
   });
 });
 

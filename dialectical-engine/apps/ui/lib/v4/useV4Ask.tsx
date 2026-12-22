@@ -229,6 +229,14 @@ export function useV4Ask(input: Readonly<{
    * `thorough` only where the plan has the choice). Null while not yet read.
    */
   depthRooms: Readonly<{ quick: AskRoom | null; thorough: AskRoom | null }>;
+  /**
+   * The end game, stage 1: whether the last room read that answered was read for the lines Start would send now (`wantsThing` as it
+   * stands). False from the moment they change until their own read answers, and after that read failed: its shares are then another
+   * debate's.
+   */
+  roomForLines: boolean;
+  /** The last room read, where the read that failed after it was only made because those lines changed; null otherwise. */
+  roomBeforeLines: AskRoom | null;
   /** Task 70b (read-f3, 4 Nov night): the room read again (useAskRoom's own re-read); null when it could not be read. */
   refreshRoom: () => Promise<AskRoom | null>;
   planTier: "free" | "premium";
@@ -326,6 +334,20 @@ export function useV4Ask(input: Readonly<{
   };
   const roomReads = input.roomReads !== false;
   const [room, setRoom, refreshRoom, roomRead, roomAnswered] = useAskRoom(contractClient, roomQuery, { enabled: roomReads });
+  // The end game, stage 1: which lines the last room was read for, so its shares are never shown for others. A read that failed only
+  // because the lines changed leaves that room for what does not depend on them (step 2's card), until a read answers again.
+  const lastRoom = React.useRef<Readonly<{ room: AskRoom; wantsThing: boolean }> | null>(null);
+  const keepsLastRoom = React.useRef(false);
+  if (room !== null) {
+    if (roomAnswered !== null) lastRoom.current = { room, wantsThing: saysThing(roomAnswered) };
+    keepsLastRoom.current = false;
+  } else if (roomAnswered === null) {
+    keepsLastRoom.current = false;
+  } else if (lastRoom.current !== null && saysThing(roomAnswered) !== lastRoom.current.wantsThing) {
+    keepsLastRoom.current = true;
+  }
+  const roomForLines = lastRoom.current === null || lastRoom.current.wantsThing === wantsThing;
+  const roomBeforeLines = keepsLastRoom.current ? lastRoom.current?.room ?? null : null;
   // Task 70b (ask-f2): a read that answered makes the plan known; while it is still unknown, a failed read is tried once
   // more, and only that second failure makes it FAILED. A later failed read never forgets a plan once known.
   const planRetried = React.useRef(false);
@@ -700,6 +722,11 @@ export function useV4Ask(input: Readonly<{
   return {
     submit, showRefusal, ensureConsent, flagsCrisis, readsAsCrisisNow, offerCrisisHelp, room, refreshRoom, planTier, planState, planIsFree, freePublicNotice,
     submitting, dialogs, otherDepthRoom: otherDepthReads ? otherDepthRoom : null, otherDepthMode,
-    depthRooms
+    depthRooms, roomForLines, roomBeforeLines
   };
+}
+
+/** Whether a room query (as useAskRoom names the one it answered) said that the person asked for a thing. */
+function saysThing(query: string): boolean {
+  return (JSON.parse(query) as Readonly<{ wants_thing?: string }>).wants_thing === "1";
 }

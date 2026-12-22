@@ -405,7 +405,7 @@ describe("a version's plan for the room", () => {
 
 /**
  * The end game, stage 1 (Task 6): the figure before Start of a question that asks for a thing counts the answer calls its end game adds:
- * nothing on Free (its possible repair is in the high figure only), the attackers, one repair and one check of it on a paid plan.
+ * on Free one possible repair, in the high figure only; on a paid plan the attackers, one repair and one check of it.
  */
 describe("a question that asks for a thing plans its end game", () => {
   const policy = withEndGamePolicy(debateShapePolicyStartValues());
@@ -420,14 +420,16 @@ describe("a question that asks for a thing plans its end game", () => {
   };
   const ANSWER = ["COMPOSER:SYNTHESIZER", "POST_COMPOSE_R9:EVALUATOR", "ENDGAME:ATTACK"];
   const calls = (asked: Parameters<typeof planOf>[0]) => ({ answer: planOf(asked)!.filter((call) => ANSWER.includes(call.kind))
-    .reduce((sum, call) => sum + call.calls, 0) });
+    .filter((call) => call.possible !== true).reduce((sum, call) => sum + call.calls, 0) });
   const attack = (asked: Parameters<typeof planOf>[0]) => planOf(asked)!.find((call) => call.kind === "ENDGAME:ATTACK");
 
-  it("Plus adds 4 answer calls, Pro 5, Free none", () => {
+  it("Plus adds 4 answer calls, Pro 5, Free none but its possible repair", () => {
     expect(calls({ plan: "plus", wantsThing: true }).answer - calls({ plan: "plus" }).answer).toBe(4);
     expect(calls({ plan: "pro", wantsThing: true }).answer - calls({ plan: "pro" }).answer).toBe(5);
     expect(calls({ plan: "free", wantsThing: true }).answer).toBe(calls({ plan: "free" }).answer);
-    expect(planOf({ plan: "free", wantsThing: true })).toEqual(planOf({ plan: "free" }));
+    const free = planOf({ plan: "free", wantsThing: true })!;
+    expect(free.filter((call) => call.possible !== true)).toEqual(planOf({ plan: "free" }));
+    expect(free.filter((call) => call.possible === true).map((call) => [call.kind, call.calls])).toEqual([["COMPOSER:SYNTHESIZER", 1]]);
   });
 
   it("the attackers are priced on the panel's AIs of companies other than the writer's, never more than those companies", () => {

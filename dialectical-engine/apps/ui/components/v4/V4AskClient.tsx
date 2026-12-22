@@ -682,7 +682,8 @@ function V4AskForm({
   });
   // Task 76e (owner answer Q8): the site updated while the page is open (the room read again every 5 minutes, on focus and on
   // becoming visible, Task 70b's refreshRoom); its latest room is the start step's, so the new widths reach the card.
-  const site = useSiteVersion({ room: ask.room, refresh: ask.refreshRoom });
+  // A read that failed only because Start's lines changed (`roomBeforeLines`) takes the card away no more than one of its own does.
+  const site = useSiteVersion({ room: ask.room ?? ask.roomBeforeLines ?? null, refresh: ask.refreshRoom });
   // Finding 22 (design C): each depth's room at this level as last read under its own query (none read yet: neither).
   const depthRooms = ask.depthRooms ?? NO_DEPTH_ROOMS;
   // The one meter's scale, kept for the page (shareMeter.ts): set by the first read, moved out only by a read past it; a plan change
@@ -954,6 +955,10 @@ function V4AskForm({
   // start read-f1's re-read of a stale card without Back and Next; step 2 opens only for words that passed both).
   // Task 76e: the start step of the latest room read (a failed read of the update check keeps the one before; useSiteVersion).
   const startRoom = site.latestRoom?.start_step ?? null;
+  // The end game, stage 1: the shares are said from a read of the lines Start would send now, never from one of other lines (that one
+  // would promise too little, or too much). Until theirs answers, or after it failed: the one this page already has for them, else none.
+  const sharesRoom = ask.roomForLines === false ? depthRooms[mode] : site.latestRoom;
+  const sharesStep = sharesRoom?.start_step ?? null;
   const start = useStartPaths({
     active: step === "read" && readLine !== null && consented,
     questionLine: readLine ?? "",
@@ -963,6 +968,7 @@ function V4AskForm({
     // answer, the sentence's assumptions; never `harm`, which the lists and the merge have no place for), read at the press.
     box: { line: boxWords, answers: startPurposeLines()?.answers ?? NO_ANSWERS },
     room: startRoom,
+    shareRoom: sharesStep,
     freePlan,
     // Intent first (Task 8): while a Start is pressed (its Undo window, its send), a list written again waits, so the debate starts
     // with the list the person saw.
@@ -983,7 +989,7 @@ function V4AskForm({
   // press of Quick look / Thorough changes the line and the one meter at once); the latest read until that depth was read.
   const stepTwoPaths = plan?.paths.length ?? start.width;
   const stepTwoTypical = startRoom === null ? null
-    : typicalShareLine(startTypicalShare(depthRooms[mode] ?? site.latestRoom, stepTwoPaths), "debate", locale);
+    : typicalShareLine(startTypicalShare(depthRooms[mode] ?? sharesRoom, stepTwoPaths), "debate", locale);
   // 25-gates.js QuestionLanguage: the language pop-up stands over step 1, where the question was typed. The offer comes from
   // step 2's reading stream (Task 76, ask-f7), so while it waits for an answer the page behind it draws step 1 (the words as
   // typed, Next) in step 2's place; step 2 keeps its state and comes back with Use or Keep, and "Edit my question" stays on step 1.
@@ -2133,17 +2139,17 @@ function V4AskForm({
 
   // Task 76: the card's look-wider share (choose-f7) and the combine line's share (owner answer Q7, Task 72's handover).
   const widerWidth = plan === null ? null : startWiderWidth(startRoom?.widths ?? null, plan.width, freePlan);
-  const widerShare = plan === null || widerWidth === null ? null : startShareChange(startRoom, plan.paths.length, widerWidth);
+  const widerShare = plan === null || widerWidth === null ? null : startShareChange(sharesStep, plan.paths.length, widerWidth);
   // Finding 21 (owner, 16 Dec 2026): the picked paths are joined from the card's pile, whose share counts every path joining
   // frees. The line in the foot is left for "Combine with…" picking (a dig's ⋯; the choosing card no longer offers it), and
   // its changes go the card's way (`cardActions`): the card's notices follow them and a refused combine is said in the card.
   const combineShare = plan === null || plan.selected.length < 2 ? null
-    : startShareChange(startRoom, plan.paths.length, plan.paths.length - startCombineFrees(plan));
+    : startShareChange(sharesStep, plan.paths.length, plan.paths.length - startCombineFrees(plan));
   const combineLine = plan !== null && isPicking(plan) && (start.phase === "READY" || start.phase === "STALE") ? (
     <V4StartCombineBar plan={plan} catalog={catalog} locale={locale}
       dispatch={(action) => (cardActions.current?.dispatch ?? start.dispatch)(action)}
       onRefusal={(refusal, action) => cardActions.current?.onRefusal(refusal, action)}
-      share={startShareChange(startRoom, plan.paths.length, plan.paths.length - startCombineFrees(plan))} narrow={narrow} />
+      share={startShareChange(sharesStep, plan.paths.length, plan.paths.length - startCombineFrees(plan))} narrow={narrow} />
   ) : null;
 
   // Task 76c (read-f2, choose-f2; answer Q2 A): what leaving would lose. On step 2's side: an answer picked, words typed in its
@@ -2805,7 +2811,7 @@ function V4AskForm({
                 tone="slab"
                 meter={stepTwoMeter}
                 ready={readyLineOf((depthRooms[mode] ?? site.latestRoom)?.start_step, stepTwoPaths)}
-                noEstimate={stepTwoTypical === null && start.sharePercent === null}
+                noEstimate={sharesRoom !== null && stepTwoTypical === null && start.sharePercent === null}
               />
             )}
             state={barState}

@@ -216,6 +216,8 @@ export type V4StartPathsInput = Readonly<{
   readingLevel: ReadingLevel;
   box: Readonly<{ line: string; answers: readonly PurposeAnswer[] }>;
   room: StartStepRoom | null;
+  /** The start step whose shares are said, when it is not `room`'s (null: none may be said yet); absent: `room`. */
+  shareRoom?: StartStepRoom | null;
   freePlan: boolean;
   kept?: V4StartKept;
   /** Intent first (Task 8): a Start is pressed (its Undo window or its send): a menu written again waits until this is false. */
@@ -1344,7 +1346,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
   const phase: StartCardPhase = own !== null ? own.phase : listsOn ? "IDLE" : "OFF";
   const plan = own?.plan ?? null;
   const width = plan?.width ?? widthBeforeLanding(own?.wantedWidth ?? null, room, freePlan);
-  const sharePercent = startPathsShare(room, plan?.paths.length ?? width);
+  const sharePercent = startPathsShare(input.shareRoom === undefined ? room : input.shareRoom, plan?.paths.length ?? width);
   const narrowedTo = narrowedToOf(plan, room, freePlan);
   const noneLine = own?.phase === "NONE" ? own.noneLine : null;
   const startReady = startReadyOf(phase, noneLine, online, narrowedTo);
