@@ -24,6 +24,7 @@ const INDEX = "apps/api/src/index.ts";
 const PREVIEW_BUDGET = "apps/api/src/preview-budget-estimate.ts";
 const PUBLIC_TREE = "apps/api/src/public-tree.ts";
 const PUBLICATIONS = "apps/api/src/publications.ts";
+const ONE_COMPANY_TREE = "apps/api/src/one-company-tree.ts";
 
 /** PLAN S4.5, verbatim as a map: reader id → the apps/api/src files where its sites are. */
 const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freeze({
@@ -47,7 +48,8 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
   X42: [INDEX],
   X43: [MAIN],
   X44: [MAIN],
-  X45: [MAIN]
+  X45: [MAIN],
+  X46: [ONE_COMPANY_TREE]
 });
 
 /**
@@ -70,11 +72,13 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
  * X43 whether a run is a dig on a private copy of a public debate (held_copy.read_dig is the marker's alone: ids only, no text); and
  * since 0257, X44 the team's Reopen of another person's failed debate: that person's room (their pool, as their own Continue reads it), the
  * debate's hand-over and its wake, one site all three use; and since
- * 0258, X45 the door to a failed task's content: one item's sealed values opened under its debate's own content lease and key.
+ * 0258, X45 the door to a failed task's content: one item's sealed values opened under its debate's own content lease and key; and X46
+ * the owner's answer read asking, of the runs that wrote versions of the owner's own main answer and that the request cannot see (a
+ * visitor's dig on the owner's public page), whether each one's receipt says one company: that yes or no alone.
  * The file-level map alone cannot see a site added under an id already mapped to that file.
  */
 const EXPECTED_SITE_COUNTS: Readonly<Record<string, number>> = Object.freeze({ X10: 1, X11: 3, X14: 4, X18h: 1, X21: 2, X27: 1, X28: 3, X29: 1, X30: 2,
-  X31: 2, X32: 3, X33: 1, X37: 1, X38: 1, X39: 1, X40: 1, X41: 1, X42: 1, X43: 1, X44: 1, X45: 1 });
+  X31: 2, X32: 3, X33: 1, X37: 1, X38: 1, X39: 1, X40: 1, X41: 1, X42: 1, X43: 1, X44: 1, X45: 1, X46: 1 });
 
 /** PLAN S4.3: main.ts's three `setCrossAccountTarget(pool, target)` calls, in this order. */
 const EXPECTED_TARGETS = Object.freeze([
@@ -194,7 +198,7 @@ async function crossAccountSites(): Promise<Sites> {
 }
 
 describe("row-level security S01 C4: the apps/api cross-account sites and the T1 pools' targets", () => {
-  it("S4.5 every crossAccount(\"<id>\", …) and crossAccountPool(<pool>, \"<id>\") site in apps/api/src is exactly X11, X14, X18h, X27, X28, X30, X31, X32, X33, X37, X38, X39, X40, X41, X43, X44 and X45 in main.ts, X21 in preview-budget-estimate.ts, X29 in public-tree.ts, X10 in publications.ts and X42 in index.ts, each id a literal, with 3, 4, 1, 1, 3, 2, 2, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1 and 1 sites", async () => {
+  it("S4.5 every crossAccount(\"<id>\", …) and crossAccountPool(<pool>, \"<id>\") site in apps/api/src is exactly X11, X14, X18h, X27, X28, X30, X31, X32, X33, X37, X38, X39, X40, X41, X43, X44 and X45 in main.ts, X21 in preview-budget-estimate.ts, X29 in public-tree.ts, X10 in publications.ts, X42 in index.ts and X46 in one-company-tree.ts, each id a literal, with 3, 4, 1, 1, 3, 2, 2, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1 and 1 sites", async () => {
     const { map, counts, unpinnable } = await crossAccountSites();
     expect(unpinnable).toEqual([]);
     expect(map).toEqual(EXPECTED_SITES);

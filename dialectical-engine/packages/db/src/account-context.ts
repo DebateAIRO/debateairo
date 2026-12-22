@@ -50,7 +50,7 @@ export const ACCOUNT_CREDENTIAL_SETTING = "debateai.session_credential";
  */
 export type CrossAccountReader = "X10" | "X11" | "X14" | "X18a" | "X18b" | "X18c" | "X18d" | "X18e" | "X18f" | "X18g"
   | "X18h" | "X18j" | "X20" | "X21" | "X22" | "X23" | "X24" | "X27" | "X28" | "X29" | "X30" | "X31" | "X32" | "X33" | "X36" | "X37" | "X38" | "X39" | "X40" | "X41"
-  | "X42" | "X43" | "X44" | "X45";
+  | "X42" | "X43" | "X44" | "X45" | "X46";
 
 type RequestScope = { credential: string | null };
 

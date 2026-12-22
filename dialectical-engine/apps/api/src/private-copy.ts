@@ -332,10 +332,12 @@ export async function privateCopyRowsOf(pool: Pool, copy: OwnHeldCopy): Promise<
   for (const entry of rows) if (entry.kind === "DIG") ownRow.set(entry.run_id, entry.update_id);
   const answer = [...copy.answers].reverse().find((version) => written(version.outcome) && version.content !== null);
   // The person's own digs' facts, from their own receipts, as the page's copies carry them (the later-dig rule reads them): one query for
-  // every row. A read that fails marks every row, the cautious way: the copy's one-company notes stay rather than drop on a fact unread.
+  // every row. A read that fails marks every row, the cautious way (no "Clear answer" or "Sure" over a row unread), with one log line.
   const receipts = [...rows.map((entry) => entry.run_id), ...(answer === undefined ? [] : [answer.run_id])];
-  const oneCompany = await readOneCompanyReceipts(pool, receipts)
-    .catch((): ReadonlySet<string> => new Set(receipts.map((runId) => runId.toLowerCase())));
+  const oneCompany = await readOneCompanyReceipts(pool, receipts).catch((error: unknown): ReadonlySet<string> => {
+    console.error(JSON.stringify({ event: "api.private_copy.receipts_unread", diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
+    return new Set(receipts.map((runId) => runId.toLowerCase()));
+  });
   const ofOne = (runId: string): boolean => oneCompany.has(runId.toLowerCase());
   const added: AddedPageUpdate[] = [];
   let seq = copy.rests_on_seq;

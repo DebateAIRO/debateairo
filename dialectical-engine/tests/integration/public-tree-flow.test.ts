@@ -27,7 +27,9 @@ import { createPostgresProviderGateway } from "@debateai/runner";
 import { createPreviewGuardedFetch, previewModelRow, readPromptFrame, type PreviewBudgetExecution, type PromptPacket, type ProviderGateway } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
 import { StoryRepository, type StoryWriteInput } from "@debateai/story";
-import { buildApi, contributionStateOf, type ApiOptions } from "../../apps/api/src/index.js";
+import { PostgresAskApplication, buildApi, contributionStateOf, type ApiOptions } from "../../apps/api/src/index.js";
+import { testReleaseKey } from "../support/releaseKey.js";
+import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { withRefusals } from "../../apps/api/src/refusal-reasons.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
@@ -37,7 +39,6 @@ import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPrevie
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
-import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
 import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
@@ -392,19 +393,33 @@ async function storedCopies(ref: string): Promise<readonly Readonly<{ kind: stri
     value: (await application().withPublicationKey(ref, (cipher) => cipher.decrypt(update.content))) as Readonly<Record<string, unknown>> })));
 }
 /** A debate's answer as its owner's own map reads it: on the API's request login, inside a request of the owner's own live session. */
-async function ownersMap(who: StoryEncryptedOwner, root: string, companies = false): Promise<Answer> {
+/** A live session of the owner's own, as the API's request login reads with it. */
+async function ownersSession(who: StoryEncryptedOwner): Promise<string> {
   const token = generateVerificationToken();
   await database.pool.query(`INSERT INTO identity.session(session_id,user_id,token_hash,csrf_token_hash,binding_context,created_at,last_seen_at,idle_expires_at,absolute_expires_at,last_mfa_at)
     VALUES ($1,$2,$3,$4,'{}'::jsonb,now(),now(),now()+interval '1 hour',now()+interval '2 hours',now())`,
   [randomUUID(), who.userId, hashToken("session", token), hashToken("csrf", generateVerificationToken())]);
   const runtime = logins!.apiPools().runtime;
   if (contentCipherFor(runtime) === undefined) configureContentEncryption(runtime, contentCipherFor(api)!);
+  return token;
+}
+async function ownersMap(who: StoryEncryptedOwner, root: string): Promise<Answer> {
+  const token = await ownersSession(who);
+  const runtime = logins!.apiPools().runtime;
   const answerId = (await database.pool.query<{ answer_id: string }>("SELECT answer_id FROM serve.answer WHERE run_id=$1 LIMIT 1", [root])).rows[0]!.answer_id;
-  // With `companies`, as the API's own answer read gives it: each main-answer version a one-company dig wrote says so.
-  return AnswerSchema.parse(await inAccountRequest(token, async () => {
-    const answer = await new ServeRepository(runtime).readAnswerProjection(answerId, { ownerRef: who.ownerRef, legacyAskerId: null });
-    return companies ? withMainAnswerCompanies(runtime, root, { ownerRef: who.ownerRef, legacyAskerId: null }, answer) : answer;
-  }));
+  return AnswerSchema.parse(await inAccountRequest(token, () => new ServeRepository(runtime).readAnswerProjection(answerId, { ownerRef: who.ownerRef, legacyAskerId: null })));
+}
+/**
+ * The owner's own answer as GET /v1/runs/{id}/answer reads it: PostgresAskApplication.readRunAnswer on the API's request login, inside a
+ * request of the owner's live session (`outside`: with no request, as the report mail reads it, so on the login's system target).
+ */
+async function ownersAnswer(who: StoryEncryptedOwner, root: string, outside = false): Promise<Answer> {
+  const token = await ownersSession(who);
+  const pools = logins!.apiPools();
+  const ask = new PostgresAskApplication(pools.runtime, {} as never, { releaseKey: testReleaseKey(1), registerVersion: 1 } as never, undefined, pools.runtime,
+    { server: pools.serverAskAdmission, legacy: pools.legacyAskAdmission });
+  const read = () => ask.readRunAnswer(root, {} as never, { ownerRef: who.ownerRef, legacyAskerId: null });
+  return AnswerSchema.parse(outside ? await read() : await inAccountRequest(token, read));
 }
 /** A dig's own calls as the page should show them: its total and its calls by kind, its paths' and its own together. */
 async function expectedDigCalls(run: string) {
@@ -681,21 +696,73 @@ describe("a stranger's dig on a public debate", () => {
     expect(shown.main_answer_update).toMatchObject({ one_company: true });
   });
 
-  // The reverse case on the owner's own map (the API's answer read): each version of the main answer says whether a one-company dig wrote it.
+  // The reverse case on the owner's own map, through the API's answer read itself (PostgresAskApplication.readRunAnswer): each version of the
+  // main answer says whether a one-company dig wrote it.
   it("the owner's map of a several-company debate: the version a one-company dig wrote says one company; the version before it does not", async () => {
     const ana = await account();
     const debate = await publishedDebate(ana);
     await ownDig(ana, debate.root, debate.position, vendors());
-    const several = await ownersMap(ana, debate.root, true);
+    const several = await ownersAnswer(ana, debate.root);
     expect(several.main_answer?.history.length).toBeGreaterThan(0);
     expect(several.main_answer!.history.some((version) => version.one_company === true)).toBe(false);
     const before = several.main_answer!.history.length;
     await oneCompanyReceipt(await ownDig(ana, debate.root, debate.position, vendors()));
-    const main = (await ownersMap(ana, debate.root, true)).main_answer!;
+    const main = (await ownersAnswer(ana, debate.root)).main_answer!;
     expect(main.history.length).toBeGreaterThan(before);
     expect(main.history.slice(0, before).every((version) => version.one_company === undefined)).toBe(true);
     expect(main.history.slice(before).every((version) => version.one_company === true)).toBe(true);
     expect(main.current).toMatchObject({ one_company: true });
+  });
+
+  // A visitor's dig on the owner's public page writes versions of the owner's main answer too, though the owner's request cannot see the
+  // visitor's run: the owner's own read still says which one a one-company dig wrote, as the page does, and says nothing else of that run.
+  it("a visitor's one-company dig that moves the owner's main answer: the owner's own answer read marks that version, in a request and outside one; a visitor's several-company dig's version is not marked", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const several = vendors();
+    const evesDig = await dig(eve, debate, several);
+    await settleAll(several);
+    const first = (await ownersAnswer(ana, debate.root)).main_answer!;
+    expect(first.history.length).toBeGreaterThan(0);
+    expect(first.history.every((version) => version.one_company === undefined)).toBe(true);
+    const before = first.history.length;
+    const world = vendors();
+    const dansDig = await dig(dan, debate, world);
+    await settleOneCompanyDig(world, dansDig);
+    for (const outside of [false, true]) {
+      const read = await ownersAnswer(ana, debate.root, outside);
+      const main = read.main_answer!;
+      expect(main.history.length, String(outside)).toBeGreaterThan(before);
+      expect(main.history.slice(0, before).every((version) => version.one_company === undefined), String(outside)).toBe(true);
+      expect(main.history.slice(before).every((version) => version.one_company === true), String(outside)).toBe(true);
+      expect(main.current, String(outside)).toMatchObject({ one_company: true });
+      expect(JSON.stringify(read)).not.toContain(dansDig);
+      expect(JSON.stringify(read)).not.toContain(evesDig);
+    }
+    // Outside a request (the report mail's path) the reader's login sees every run, so the first read's owner key is what sends the
+    // visitors' runs to the second read: one more statement, naming exactly the versions' runs that are not Ana's, and answering only
+    // the one whose receipt says one company. With the key or that read's narrowing made always true, this fails.
+    // Another one-company run of the visitor's, in no version: the second read never names it.
+    await oneCompanyReceipt(await createEncryptedStoryRun(database.pool, dan, QUESTION));
+    const runtime = logins!.apiPools().runtime;
+    const answerId = (await database.pool.query<{ answer_id: string }>("SELECT answer_id FROM serve.answer WHERE run_id=$1 LIMIT 1", [debate.root])).rows[0]!.answer_id;
+    const ownership = { ownerRef: ana.ownerRef, legacyAskerId: null };
+    const plain = AnswerSchema.parse(await new ServeRepository(runtime).readAnswerProjection(answerId, ownership));
+    const statements: { values: unknown; rows: unknown[] }[] = [];
+    const counted = { query: async (sql: string, values: unknown[]) => {
+      const result = await runtime.query(sql, values);
+      statements.push({ values, rows: result.rows });
+      return result;
+    } } as unknown as Pool;
+    const marked = await withMainAnswerCompanies(counted, debate.root, ownership, plain);
+    expect(marked?.main_answer?.current).toMatchObject({ one_company: true });
+    expect(statements).toHaveLength(2);
+    expect(statements[1]!.values).toEqual([expect.arrayContaining([evesDig, dansDig])]);
+    expect((statements[1]!.values as string[][])[0]).toHaveLength(2);
+    expect(statements[1]!.rows).toEqual([{ run_id: dansDig }]);
+    // The page says the same of its copy, and the public list's row says it of the answer the page shows now, from that same read.
+    expect((await page(debate.ref)).main_answer_update).toMatchObject({ one_company: true });
+    expect((await application().list(100, 0)).items.find((item) => item.public_ref === debate.ref)).toMatchObject({ main_answer_one_company: true });
   });
 
   it("0260: a dig's own rewrite whose checker could never be asked is served marked; the one check still reads it, and the page shows it with the line", async () => {

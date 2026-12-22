@@ -246,7 +246,9 @@ const isUuid = (value: unknown): value is string => typeof value === "string" &&
  * The own list's one statement: 0204's facts and 0165's site-taken tries, as before, and beside them, for every run the facts name (the
  * listed runs and their investigations' members) that the owner owns now (the function's own question, `core.run_is_owned_by`: another
  * account's dig in the tree is never read), whether its receipt says one company and whether it served an answer. One query for a page of
- * runs, whatever its length.
+ * runs, whatever its length. The owner filter is belt and braces: the list is read only inside the owner's request, where the row rules
+ * already leave out another account's run (and outside one the function answers nothing), so no test can see it fail; it keeps the
+ * statement's answer the same should it ever be read on another login.
  */
 const OWN_LIST_FACTS_SQL = `WITH own AS (SELECT identity.read_own_run_totals($1,$2::uuid[]) AS facts, ledger.call_waived_attempts($1) AS taken)
   SELECT own.facts, own.taken,

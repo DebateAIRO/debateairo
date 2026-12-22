@@ -8,7 +8,7 @@
  * The database reads are walked in tests/integration/one-company-ask.test.ts. Made-up words and ids only.
  */
 import { describe, expect, it } from "vitest";
-import { PublicDebateSchema, type PublicDebate } from "@debateai/contract";
+import { PublicDebateSchema, publicTrustCounts, type PublicDebate } from "@debateai/contract";
 import type { PublicPageUpdateRead } from "@debateai/db";
 import { oneCompanyShownOf } from "../../apps/api/src/one-company-tree.js";
 import { mainAnswerWithCompanies } from "@debateai/serve";
@@ -100,7 +100,8 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
   it("the API's read: one query, none for an answer with no version; a read that fails marks every version, the cautious way", async () => {
     const answer = { run_ref: "run-1", main_answer: main } as unknown as Answer;
     const asked: unknown[] = [];
-    const rows = [{ answer_seq: 1, trigger_run_id: "dig-several", one_company: false }, { answer_seq: 2, trigger_run_id: "dig-one", one_company: true }];
+    const rows = [{ answer_seq: 1, trigger_run_id: "dig-several", owned: true, one_company: false },
+      { answer_seq: 2, trigger_run_id: "dig-one", owned: true, one_company: true }];
     const read = await withMainAnswerCompanies({ query: async (...args: unknown[]) => { asked.push(args); return { rows }; } } as never, "run-1", OWNER, answer);
     expect(asked).toHaveLength(1);
     // Keyed to the reader: only a trigger run the reader owns gives its yes.
@@ -113,9 +114,50 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
     expect(failed?.main_answer?.current).toMatchObject({ one_company: true });
   });
 
-  it("the owner's answer read goes through it (the real database case is in public-tree-flow, through the same function)", async () => {
-    const { readFile } = await import("node:fs/promises");
-    const api = await readFile(new URL("../../apps/api/src/index.ts", import.meta.url), "utf8");
-    expect(api.match(/const answer = await withMainAnswerCompanies\(this\.pool, runId, ownership, await this\.#serve\.readRunAnswerProjection\(runId, ownership\)\);/gu)).toHaveLength(1);
+  it("a version another account's dig wrote: one more read, only then, asking only that run's yes or no; its failure marks that version alone", async () => {
+    const answer = { run_ref: "run-1", main_answer: main } as unknown as Answer;
+    const versions = [{ answer_seq: 1, trigger_run_id: "dig-own", owned: true, one_company: false },
+      { answer_seq: 2, trigger_run_id: "dig-visitor", owned: false, one_company: false }];
+    const pool = (second: () => Promise<{ rows: unknown[] }>) => {
+      const asked: unknown[][] = [];
+      return { asked, pool: { query: async (...args: unknown[]) => { asked.push(args); return asked.length === 1 ? { rows: versions } : second(); } } as never };
+    };
+    const yes = pool(async () => ({ rows: [{ run_id: "dig-visitor" }] }));
+    const read = await withMainAnswerCompanies(yes.pool, "run-1", OWNER, answer);
+    expect(read?.main_answer?.history.map((each) => each.one_company)).toEqual([undefined, true]);
+    expect(yes.asked).toHaveLength(2);
+    // The second read names the other account's run alone, from the versions' own rows, and returns ids only.
+    expect([String(yes.asked[1]![0]).replace(/\s+/gu, " "), yes.asked[1]![1]]).toEqual([
+      "SELECT lower(run.run_id::text) AS run_id FROM core.run AS run WHERE run.run_id = ANY($1::uuid[]) AND run.envelope_basis->'one_company' = 'true'::jsonb",
+      [["dig-visitor"]]]);
+    const no = pool(async () => ({ rows: [] }));
+    expect((await withMainAnswerCompanies(no.pool, "run-1", OWNER, answer))?.main_answer?.history.map((each) => each.one_company)).toEqual([undefined, undefined]);
+    const down = pool(async () => { throw new Error("down"); });
+    expect((await withMainAnswerCompanies(down.pool, "run-1", OWNER, answer))?.main_answer?.history.map((each) => each.one_company)).toEqual([undefined, true]);
+    // Every trigger run the reader's own: no second read.
+    const ownAsked: unknown[] = [];
+    await withMainAnswerCompanies({ query: async (...args: unknown[]) => { ownAsked.push(args); return { rows: [versions[0]] }; } } as never, "run-1", OWNER,
+      { run_ref: "run-1", main_answer: { ...main, history: [main.history[0]!], current: main.history[0]! } } as unknown as Answer);
+    expect(ownAsked).toHaveLength(1);
+  });
+});
+
+// The public list counts a row's "how sure" mix without the page's one-company fact (it reads no receipt); the page counts it with. They
+// agree because that fact changes only a point a second AI agreed on, and a one-company debate has none: the database refuses a review by
+// the point's own maker (tests/integration/database.test.ts, PRODUCER_GRADING_FORBIDDEN). This pins the rule's half.
+describe("the public list's mix and its page's agree on a one-company debate", () => {
+  const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
+  const withReviews = (outcomes: readonly (string | null)[]): PublicDebate => PublicDebateSchema.parse({ ...seeded,
+    answer: { ...seeded.answer, nodes: (seeded.answer.nodes ?? []).map((node, at) => {
+      const outcome = outcomes[at % outcomes.length]!;
+      return { ...node, review: outcome === null ? null : { ...(node.review ?? {}), outcome } };
+    }) } });
+
+  it("with no point a second AI agreed on, the mix is the same with the fact and without it; an agreeing review is what would part them", () => {
+    expect((seeded.answer.nodes ?? []).length).toBeGreaterThan(2);
+    const unreviewed = withReviews([null, "dispute", "cannot-assess"]);
+    expect(publicTrustCounts(unreviewed)).toEqual(publicTrustCounts({ ...unreviewed, one_company: true }));
+    const agreed = withReviews(["agree"]);
+    expect(publicTrustCounts(agreed)).not.toEqual(publicTrustCounts({ ...agreed, one_company: true }));
   });
 });
