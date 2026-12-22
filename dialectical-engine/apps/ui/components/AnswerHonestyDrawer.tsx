@@ -155,19 +155,26 @@ function comparisonGroups(answers: readonly ComparisonEntry[]): readonly (readon
   return groups;
 }
 
-/** The receipt's members that only say how a debate asked for a thing was priced: names from inside the engine. */
-const INNER_BASIS_MEMBERS: ReadonlySet<string> = new Set(["attack_sites", "end_game_attackers"]);
-
 /**
- * The receipt as the drawer prints it: without the end game's inner members, at any depth, and without that formula's name. Every other
- * debate's receipt has none of them and prints as it is.
+ * The receipt's parts that hold members of their own, with every member a debate's receipt was ever minted with that the page may name
+ * (packages/register `computeStructuralCeilingBasis`, its retired formulas included). The server lets only the receipt's public parts
+ * through, but each of them whole; a member not listed here (who attacked an end game, or a later one) is not printed.
  */
-function pageBasis(basis: unknown): unknown {
-  if (Array.isArray(basis)) return basis.map(pageBasis);
-  if (basis === null || typeof basis !== "object") return basis;
-  return Object.fromEntries(Object.entries(basis)
-    .filter(([key, value]) => !INNER_BASIS_MEMBERS.has(key) && !(key === "formula_version" && typeof value === "string" && value.endsWith("-end-game")))
-    .map(([key, value]) => [key, pageBasis(value)]));
+const PRINTED_BASIS_PARTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["per_site_attempts", new Set(["judge", "organ", "panel_member", "cooldown_site", "cross_exchange_site"])],
+  ["call_sites", new Set(["author", "panel", "reviewer", "serve"])],
+  ["serve_leg", new Set(["composition_sites", "synthesis_loop_sites", "selected"])]
+]);
+const isWhole = (value: unknown): boolean => value !== null && typeof value === "object";
+
+/** The receipt as the drawer prints it: its plain members, the parts above with the members listed, and never the end game's formula name. */
+function pageBasis(basis: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(Object.entries(basis).flatMap(([key, value]): [string, unknown][] => {
+    if (!isWhole(value)) return key === "formula_version" && typeof value === "string" && value.endsWith("-end-game") ? [] : [[key, value]];
+    const printed = PRINTED_BASIS_PARTS.get(key);
+    return printed === undefined ? []
+      : [[key, Object.fromEntries(Object.entries(value as object).filter(([member, inner]) => printed.has(member) && !isWhole(inner)))]];
+  }));
 }
 
 export function AnswerHonestyDrawer({

@@ -54,7 +54,7 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
           line("Egg yolks: 6"), line("Yeast: 7 g", "STILL_OPEN", { why: "Less yeast needs a longer night." })
         ] },
         { heading: "Second dough, in the morning", lines: [
-          line("Salt: 10 g", "NOT_ARGUED"), line("Honey: 20 g"), line("Vanilla: 1 pod", "SETTLED", { unargued: true }), line("Candied orange: 150 g"),
+          line("Salt: 10 g", "NOT_ARGUED", { unargued: true }), line("Honey: 20 g"), line("Vanilla: 1 pod", "NOT_ARGUED", { unargued: true }), line("Candied orange: 150 g"),
           line("Raisins: 200 g"), line("Orange zest: 1 orange"), line("Mix these into the first dough, the fruit last")
         ] },
         { heading: "Day one", lines: [
@@ -78,9 +78,9 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
         what_next: "Bake it once a week before the contest."
       },
       open: [
-        { text: "Butter: 180 g (200 g)", mark: "STILL_OPEN", would_change: "With a stronger flour the higher amount could hold." },
-        { text: "Yeast: 7 g", mark: "STILL_OPEN", would_change: null },
-        { text: "Whether a hand mixer can knead this dough", mark: "NOT_CHECKED", would_change: "Without a stand mixer the kneading time would double." },
+        { text: "Butter: 180 g (200 g) — The richer dough tastes better and may collapse in a home oven.", mark: "STILL_OPEN", would_change: null },
+        { text: "Yeast: 7 g — Less yeast needs a longer night.", mark: "STILL_OPEN", would_change: null },
+        { text: "Whether a hand mixer can knead this dough", mark: "NOT_CHECKED", would_change: null },
         { text: "A starter gives a longer shelf life", mark: "SETTLED_LEFT_OUT", would_change: null },
         { text: "A glaze of almonds and sugar on top", mark: "FOUND_LEFT_OUT", would_change: null }
       ],
@@ -110,12 +110,12 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
       asked_for: "a plan I can follow", title: "A walking plan for eight weeks",
       parts: [
         { heading: "The weeks", lines: [line("Weeks 1 and 2: 15 minutes a day"), line("Weeks 3 and 4: 25 minutes a day"),
-          line("Weeks 5 to 8: 30 minutes on most days", "STILL_OPEN", { other: "40 minutes on three days" })] },
+          line("Weeks 5 to 8: 30 minutes on most days", "STILL_OPEN", { other: "40 minutes on three days", why: "Both lowered it about as much." })] },
         { heading: "Every time", lines: [line("Walk at a pace at which you can still talk"), line("Stop and rest if you feel dizzy"), line("Drink water after it", "NOT_ARGUED")] }
       ],
       choices: [],
       reasons: { why_this_version: "It begins low enough to keep.", stands_against: "", what_next: "Write down your blood pressure once a week." },
-      open: [{ text: "Weeks 5 to 8: 30 minutes on most days (40 minutes on three days)", mark: "STILL_OPEN", would_change: null },
+      open: [{ text: "Weeks 5 to 8: 30 minutes on most days (40 minutes on three days) — Both lowered it about as much.", mark: "STILL_OPEN", would_change: null },
         { text: "Whether hills help more than flat ground", mark: "NOT_CHECKED", would_change: null }],
       set_aside: [], checking_changed: null, builds_on: null, harm: true
     }
@@ -132,15 +132,15 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
     endGame: {
       asked_for: "מתכון שלם שאפשר לאפות", title: "לחם מחמצת ביתי",
       parts: [
-        { heading: "בצק", lines: [line("500 g קמח"), line("מים: 350 גרם", "STILL_OPEN", { other: "380 גרם" }), line("מחמצת: 100 g"), line("שמן זית: 20 גרם"),
-          line("מלח: 10 g", "NOT_ARGUED"), line("דבש: 15 גרם", "SETTLED", { unargued: true }), line("מערבבים קמח ומים ומחכים שעה")] },
+        { heading: "בצק", lines: [line("500 g קמח"), line("מים: 350 גרם", "STILL_OPEN", { other: "380 גרם", why: "בצק רטוב יותר אוורירי, וקשה יותר ללישה." }), line("מחמצת: 100 g"), line("שמן זית: 20 גרם"),
+          line("מלח: 10 g", "NOT_ARGUED", { unargued: true }), line("דבש: 15 גרם", "NOT_ARGUED", { unargued: true }), line("מערבבים קמח ומים ומחכים שעה")] },
         { heading: "התפחה", lines: [line("התפחה ראשונה: 4 שעות"), line("מקפלים את הבצק כל 30 דקות"), line("מעצבים כיכר"), line("לילה במקרר: 12 שעות")] },
         { heading: "אפייה", lines: [line("230 °C במשך 25 דקות בסיר סגור"), line("20–25 דקות בלי המכסה"), line("מקררים שעה לפני החיתוך"), line("שומרים בשקית בד")] },
         { heading: "למחרת", lines: [line("קולים את הפרוסות"), line("מקפיאים את מה שנשאר")] }
       ],
       choices: [{ choice: "לילה במקרר", why: "הטעם עמוק יותר והבוקר קל יותר." }],
       reasons: { why_this_version: "זו הגרסה שהצליחה גם במטבח קר.", stands_against: "היא לוקחת יומיים.", what_next: "להאכיל את המחמצת ערב קודם." },
-      open: [{ text: "מים: 350 גרם (380 גרם)", mark: "STILL_OPEN", would_change: null }, { text: "אם קמח מלא מתאים", mark: "NOT_CHECKED", would_change: null }],
+      open: [{ text: "מים: 350 גרם (380 גרם) — בצק רטוב יותר אוורירי, וקשה יותר ללישה.", mark: "STILL_OPEN", would_change: null }, { text: "אם קמח מלא מתאים", mark: "NOT_CHECKED", would_change: null }],
       set_aside: [{ what: "אפייה בלי סיר", why: "הקרום יצא רך.", reason: null }, { what: "ספר לחמים ארוך", why: null, reason: "NOT_READ_IN_FULL" }],
       checking_changed: "זמן ההתפחה הוארך, כי הבצק לא תפח מספיק במטבח קר.", builds_on: [], harm: false
     }
@@ -166,12 +166,12 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
       asked_for: "a plan we can follow", title: "A tool library in three months",
       parts: [
         { heading: "Month one", lines: [line("Ask the town for a place on the square"), line("Ask every house for 20 euros a year")] },
-        { heading: "Month two", lines: [line("Put up a shed with a code lock"), line("Collect the tools nobody uses", "STILL_OPEN", { other: "buy ten good ones" })] },
+        { heading: "Month two", lines: [line("Put up a shed with a code lock"), line("Collect the tools nobody uses", "STILL_OPEN", { other: "buy ten good ones", why: "Old tools are free, and some need repair first." })] },
         { heading: "Month three", lines: [line("Open on Saturday mornings"), line("Name two people who repair things", "NOT_ARGUED")] }
       ],
       choices: [{ choice: "A shed on the square", why: "It is seen every day." }],
       reasons: { why_this_version: "A place people walk past is used.", stands_against: "The town may say no.", what_next: "Ask the town this week." },
-      open: [{ text: "Collect the tools nobody uses (buy ten good ones)", mark: "STILL_OPEN", would_change: null }],
+      open: [{ text: "Collect the tools nobody uses (buy ten good ones) — Old tools are free, and some need repair first.", mark: "STILL_OPEN", would_change: null }],
       set_aside: [], checking_changed: null, builds_on: [{ title: "Tool libraries that lasted", site: "streets.example", link: null }], harm: false
     }
   }
@@ -264,10 +264,10 @@ export function askedEndGameOf(lines: Readonly<{ answers?: readonly Readonly<{ a
     asked_for: asked.answer, title: "Step by step",
     parts: [{ heading: null, lines: [
       line("First: say in one sentence what you want to change"), line("Then: ask the people it touches most what they think"),
-      line("Next: try the smallest version of it for two weeks", "STILL_OPEN", { other: "for a month" }), line("After that: keep what worked and drop what did not")
+      line("Next: try the smallest version of it for two weeks", "STILL_OPEN", { other: "for a month", why: "Two weeks may be too short to see a difference." }), line("After that: keep what worked and drop what did not")
     ] }],
     choices: [], reasons: { why_this_version: "It is the smallest plan that shows whether the idea works.", stands_against: "", what_next: "Write the one sentence today." },
-    open: [{ text: "Next: try the smallest version of it for two weeks (for a month)", mark: "STILL_OPEN", would_change: null },
+    open: [{ text: "Next: try the smallest version of it for two weeks (for a month) — Two weeks may be too short to see a difference.", mark: "STILL_OPEN", would_change: null },
       { text: "What it would cost", mark: "NOT_CHECKED", would_change: null }],
     set_aside: [], checking_changed: null,
     builds_on: web === "FREE" ? null : [{ title: "Small steps first", site: "plans.example", link: null }], harm: lines?.harm === true

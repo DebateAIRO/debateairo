@@ -10,6 +10,8 @@ import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
 import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed } from "@/lib/v4/failedRun";
 import type { V4Path } from "@/lib/v4/types";
+import { AiNotice } from "@/components/AiNotice";
+import { textLangOf } from "@/components/debateTextLang";
 import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
 import { branchIsTheirs, pathTitle, TitleText } from "./V4MapTree";
@@ -76,21 +78,22 @@ function V4FailedPaths(props: Readonly<{ paths: readonly V4Path[]; catalog: Mess
       <ul className="stack g12">
         {props.paths.map((path) => {
           const branch = path.branch;
-          const settled = branch?.decides?.settled ?? [];
+          const decides = branch?.decides;
+          const lang = decides?.lang;
           const line = path.line.trim();
           return (
             <li key={path.id} className="card tight stack g8">
-              <TitleText className="q" title={pathTitle(path, catalog)} catalog={catalog} />
-              {branch?.decides === undefined ? null
-                : <V4PathDecides question={branch.decides.question} theirs={branchIsTheirs(branch)} catalog={catalog} />}
-              {settled.length === 0 ? null : (
+              <TitleText className="q" title={pathTitle(path, catalog)} catalog={catalog} lang={lang} />
+              {branch === undefined || decides === undefined ? null
+                : <V4PathDecides decides={decides} theirs={branchIsTheirs(branch)} catalog={catalog} />}
+              {decides === undefined || decides.settled.length === 0 ? null : (
                 <div className="sm stack g4 m4PathSettled">
                   <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
-                  <V4PathSettledList settled={settled} />
+                  <V4PathSettledList decides={decides} />
                 </div>
               )}
               {branch?.state === "FAILED" ? <p className="sm t2">{t(catalog, "v4.paths.failed")}</p>
-                : line.length > 0 && line !== branch?.title ? <p className="sm t2" data-ai-generated="true">{line}</p> : null}
+                : line.length > 0 && line !== branch?.title ? <p className="sm t2" data-ai-generated="true" {...textLangOf(lang)}>{line}</p> : null}
               {path.trust === undefined || path.trust === null ? null
                 : <p className="sm t2">{t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${path.trust}`) })}</p>}
             </li>
@@ -247,7 +250,13 @@ export function V4FailedScreen({
           </div>
         </div>
       </section>
-      {paths === undefined || paths === null || paths.length === 0 ? null : <V4FailedPaths paths={paths} catalog={catalog} />}
+      {paths === undefined || paths === null || paths.length === 0 ? null : (
+        <>
+          {/* The AIs wrote what follows: the site's AI line stands over it, as on the debate's page. */}
+          <AiNotice catalog={homeCatalog} />
+          <V4FailedPaths paths={paths} catalog={catalog} />
+        </>
+      )}
     </div>
   );
 }

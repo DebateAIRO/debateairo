@@ -80,6 +80,8 @@ export type V4ReadyInput = Readonly<{
    * is one SHORT_ANSWER moment.
    */
   shortAnswerLate: number;
+  /** The answer is the thing the person asked for (the end game): it has no short answer to wait for, so there is no such moment. */
+  answerIsTheThing: boolean;
   catalog: MessageCatalog;
   locale: string;
 }>;
@@ -138,14 +140,15 @@ export function useV4Ready(input: V4ReadyInput): V4Ready {
   useEffect(() => {
     if (input.shortAnswerLate <= lateSeen.current) return;
     lateSeen.current = input.shortAnswerLate;
+    if (input.answerIsTheThing) return;
     setMoment({ kind: "SHORT_ANSWER", id: next() });
     setReadyUnseen("ANSWER");
-  }, [input.shortAnswerLate]);
+  }, [input.shortAnswerLate, input.answerIsTheThing]);
   // Its [See it] takes focus to the answer card's heading, once that card is drawn open (only on the press).
   const [cardFocus, setCardFocus] = useState(0);
   useEffect(() => {
     if (cardFocus === 0) return;
-    document.querySelector<HTMLElement>(".m4AnswerCard .m4AnswerHead .m4Eyebrow, [data-end-game] h2")?.focus();
+    document.querySelector<HTMLElement>(".m4AnswerCard .m4AnswerHead .m4Eyebrow")?.focus();
   }, [cardFocus]);
 
   // The soft highlight on the place just opened: its card on the map, its heading, and the main answer for the question.

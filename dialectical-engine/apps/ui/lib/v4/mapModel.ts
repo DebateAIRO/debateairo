@@ -611,6 +611,8 @@ export function buildV4Map(input: Readonly<{
   storyGaveUp?: boolean;
   /** On the owner's map of a public debate: what its page shows that the answer does not (absent or null: nothing, as on any other map). */
   publicChanges?: OwnerPublicChanges | null;
+  /** The language the debate was argued in, for what its paths decide and settled (an end game's paths only); absent or null: not known. */
+  language?: string | null;
   /** Only AIs from one company took part (its run read's `one_company`): the map is capped (lib/v4/trust.ts oneCompanyMap). */
   oneCompany?: boolean;
 }>): V4Map {
@@ -675,7 +677,7 @@ export function buildV4Map(input: Readonly<{
           .map((paragraph) => withoutPointNumbers(paragraph.text, tokens))
           .filter((text) => text.length > 0)
       })),
-    paths: answer.end_game === undefined || branches === undefined ? paths : withDecides(paths, branches),
+    paths: answer.end_game === undefined || branches === undefined ? paths : withDecides(paths, branches, input.language ?? null),
     points: allPoints,
     open,
     counts,
@@ -706,13 +708,13 @@ export function buildV4Map(input: Readonly<{
 }
 
 /** What each path of a debate whose answer is the thing asked for decides, and what it settled, one item to a line. */
-function withDecides(paths: readonly V4Path[], branches: AnswerBranches): readonly V4Path[] {
+function withDecides(paths: readonly V4Path[], branches: AnswerBranches, language: string | null): readonly V4Path[] {
   const settledOf = new Map(branches.paths.map((branch) => [branch.path_id as string, branch.outcome?.settled ?? ""] as const));
   return paths.map((path) => {
     if (path.branch === undefined) return path;
     const dug = path.rewrites?.history.some(isFinishedRewrite) === true;
     const settled = dug ? [] : (settledOf.get(path.id) ?? "").split("\n").map((item) => item.trim()).filter((item) => item.length > 0);
-    return { ...path, branch: { ...path.branch, decides: { question: path.branch.question, settled } } };
+    return { ...path, branch: { ...path.branch, decides: { question: path.branch.question, settled, ...(language === null ? {} : { lang: language }) } } };
   });
 }
 
@@ -720,9 +722,9 @@ function withDecides(paths: readonly V4Path[], branches: AnswerBranches): readon
  * The end game: the paths of a debate whose answer could not be written, though its paths were argued, so the page can show them under
  * the sentence that says so. Null for every other run (any other failure draws no path).
  */
-export function v4FailedWritingPaths(run: RunProjection): readonly V4Path[] | null {
+export function v4FailedWritingPaths(run: RunProjection, language: string | null = null): readonly V4Path[] | null {
   if (run.state !== "FAILED" || run.branches === undefined || runFailureCode(run.terminal_reason ?? "") !== "END_GAME_WRITE_FAILED") return null;
-  const paths = withDecides(runPaths(run), run.branches);
+  const paths = withDecides(runPaths(run), run.branches, language);
   // A one-company debate's words are capped here too, as on its map.
   return run.one_company === true ? oneCompanyMap({ ...runShape(run.run_ref, run.question_line, false), paths }).paths : paths;
 }

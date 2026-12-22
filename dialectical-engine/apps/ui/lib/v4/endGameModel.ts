@@ -104,6 +104,7 @@ export type V4EndGame = {
   /** `site`: the reason is the site's own words ("not read in full"), not the debate's text. */
   setAside: { what: string; why: string; site?: true }[];
   checkingChanged: string | null;
+  /** Any line of it was not argued, or holds an amount that was not (behind the fold too). */
   anyUnargued: boolean;
   /** null: written from the AIs' own knowledge; []: pages were given and the answer names none. */
   buildsOn: { label: string; link: string | null }[] | null;
@@ -145,6 +146,6 @@ export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lan
     setAside: endGame.set_aside.map(({ what, why }) =>
       (why === null ? { what, why: t(catalog, "v4.endGame.notReadInFull"), site: true as const } : { what, why })),
     checkingChanged: endGame.checking_changed,
-    anyUnargued: parts.some((part) => part.lines.some((line) => line.unargued))
+    anyUnargued: parts.some((part) => part.lines.some((line) => line.unargued || line.state === "NOT_ARGUED"))
   };
 }

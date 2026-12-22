@@ -124,6 +124,9 @@ export type V4PathTag = (typeof V4_PATH_TAGS)[number];
  */
 export type V4PathProgress = Readonly<{ step: RunPathStep | null; dots: readonly RunPathPointState[] }>;
 
+/** What a path decides and what it settled; `lang`: the language the debate was argued in, when the page knows it (its texts carry it). */
+export type V4Decides = Readonly<{ question: string; settled: readonly string[]; lang?: string }>;
+
 /**
  * Task 60: one path the person chose before Start (`Answer.branches`, Task 16), as the map shows it: its menu words, its
  * viewpoints, its state and, once argued, its answer so far (the outcome's line and summary), what changed, the point of
@@ -148,7 +151,7 @@ export type V4Branch = Readonly<{
    * Only in a debate whose answer is the thing the person asked for (the end game): what this path decides, its question, and what it
    * settled, one item to a line (none on a path a dig has rewritten: what it settled was the first answer's). Absent on every other debate.
    */
-  decides?: Readonly<{ question: string; settled: readonly string[] }>;
+  decides?: V4Decides;
 }>;
 
 /** Task 60 (wait-d1): a "+ N more to explore" item: a menu path the person did not choose (its id `more-<path_ref>`). */

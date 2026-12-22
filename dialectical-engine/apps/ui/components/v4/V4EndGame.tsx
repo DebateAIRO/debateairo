@@ -4,11 +4,13 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EndGame } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { endGameShownAtFirst, resultLeadOf, type V4EndGame, type V4EndGameLine } from "@/lib/v4/endGameModel";
+import type { V4Decides } from "@/lib/v4/types";
+import { textLangOf } from "@/components/debateTextLang";
 import { I } from "@/components/ui/kit";
 
 /*
  * The end game (design 2026-12-22, parts 5, 9 and 10): when a person asked for a thing, that thing is the answer. V4EndGameCard draws it
- * in the answer's place: what was asked for, then the card with (in order) the warning on a question that could harm, the title, what it
+ * in the answer's place: what was asked for, then the card with (in order) the warning on a question that could harm, the badge, the title, what it
  * builds on (or the own-knowledge line), its headings and lines, "Show all", how sure it is, the note on amounts no path argued, and
  * "Updated after your dig". V4EndGameDetails draws what stands under it: what could still change it, why this version, what was set aside.
  *
@@ -151,6 +153,8 @@ export function V4EndGameCard(props: Readonly<{
   const siteDir = dirOf(props.locale);
   const cardDir = marks.dir === "auto" ? undefined : marks.dir;
   const shown = !props.folded || opened;
+  // The note is there for any line nobody argued; its "*" only when an amount carries one.
+  const starred = game.parts.some((part) => part.lines.some((line) => line.unargued));
   const atFirst = endGameShownAtFirst(game.lineCount);
   const limit = all || game.corrected !== null ? game.lineCount : atFirst;
   const [askedBefore = "", askedAfter = ""] = t(catalog, "v4.endGame.askedFor", { what: SLOT }).split(SLOT);
@@ -158,27 +162,32 @@ export function V4EndGameCard(props: Readonly<{
   const { "data-ai-generated": _ai, ...theirs } = marks;
   const title = game.title === null ? null : <span {...marks}>{game.title}</span>;
 
+  // The first row "Show all" adds: a heading whose lines are all behind the fold is behind it too.
+  let start = 0;
+  let firstHidden = atFirst;
+  for (const part of game.parts) {
+    if (part.heading !== null && start === atFirst - 1) firstHidden = start;
+    start += part.lines.length + (part.heading === null ? 0 : 1);
+  }
   let at = 0;
-  const focusRefOf = (index: number) => (all && index === atFirst ? (element: HTMLElement | null) => { firstNew.current = element; } : null);
+  const focusRefOf = (index: number) => (all && index === firstHidden ? (element: HTMLElement | null) => { firstNew.current = element; } : null);
   const parts = game.parts.map((part, index) => {
     const headingAt = part.heading === null ? null : at++;
     const linesAt = at;
     at += part.lines.length;
     const lines = part.lines.slice(0, Math.max(0, limit - linesAt));
-    if (headingAt === null ? lines.length === 0 : headingAt >= limit) return null;
+    if (lines.length === 0) return null;
     const headingRef = headingAt === null ? null : focusRefOf(headingAt);
     return (
       <div key={index} className="m4ResultPart">
         {part.heading === null ? null : (
           <h3 className="m4ResultPartTitle m4ResultWrap" {...marks} data-end-game-row="" {...(headingRef === null ? {} : { ref: headingRef, tabIndex: -1 })}>{part.heading}</h3>
         )}
-        {lines.length === 0 ? null : (
-          <ul className="m4ResultLines">
-            {lines.map((line, lineIndex) => (
-              <Line key={lineIndex} line={line} marks={marks} siteDir={siteDir} noteId={noteId} catalog={catalog} focusRef={focusRefOf(linesAt + lineIndex)} />
-            ))}
-          </ul>
-        )}
+        <ul className="m4ResultLines">
+          {lines.map((line, lineIndex) => (
+            <Line key={lineIndex} line={line} marks={marks} siteDir={siteDir} noteId={noteId} catalog={catalog} focusRef={focusRefOf(linesAt + lineIndex)} />
+          ))}
+        </ul>
       </div>
     );
   });
@@ -188,11 +197,12 @@ export function V4EndGameCard(props: Readonly<{
       <p id={askedId} className="m4EndGameAsked" data-end-game-asked="">{askedBefore}<span {...theirs}>{game.askedFor}</span>{askedAfter}</p>
       <section className="panel m4EndGame" data-end-game="" dir={cardDir} aria-labelledby={title === null ? askedId : titleId}>
         {game.harm ? <p className="m4ResultWarn" dir={siteDir}>{t(catalog, "v4.result.notAdvice")}</p> : null}
+        {/* The visible "AI" badge every answer card carries over its title (V4AnswerCard). */}
+        <p className="sm row g8 m4Eyebrow"><span className="aiBadge" aria-hidden="true">AI</span></p>
         {title === null && !shown ? null : (
           <div className="m4ResultHead">
             {title === null ? null : (
-              // The page's ready moment brings the reader here (useV4Ready), so the title can take focus.
-              <h2 id={titleId} className="h-sec m4ResultTitle m4ResultWrap m4EndGameTitle" tabIndex={-1}>
+              <h2 id={titleId} className="h-sec m4ResultTitle m4ResultWrap m4EndGameTitle">
                 {props.folded ? (
                   <button type="button" className="m4ResultFold" aria-expanded={opened} aria-controls={bodyId} onClick={() => setOpened((now) => !now)}>
                     {title}<I.chev />
@@ -230,7 +240,7 @@ export function V4EndGameCard(props: Readonly<{
                 {props.howSure}
                 {game.corrected === null ? null : <p className="sm mut m4ResultNote" data-end-game-corrected="">{t(catalog, "v4.endGame.corrected")}</p>}
                 {game.anyUnargued
-                  ? <p id={noteId} className="sm mut m4ResultNote" data-end-game-note=""><span aria-hidden="true">*</span> {t(catalog, "v4.result.amountsNote")}</p>
+                  ? <p id={noteId} className="sm mut m4ResultNote" data-end-game-note="">{starred ? <><span aria-hidden="true">*</span>{" "}</> : null}{t(catalog, "v4.result.amountsNote")}</p>
                   : null}
                 {props.updatedAfterDig ? <p className="sm mut m4ResultNote" data-end-game-updated="">{t(catalog, "v4.endGame.updatedAfterDig")}</p> : null}
               </div>
@@ -320,20 +330,20 @@ export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: Mes
 }
 
 /** "Decides: which flour?": what a path of such a debate decides, as one line of its card (phrasing only: the card's button holds it). */
-export function V4PathDecides(props: Readonly<{ question: string; theirs: boolean; catalog: MessageCatalog }>) {
+export function V4PathDecides(props: Readonly<{ decides: V4Decides; theirs: boolean; catalog: MessageCatalog }>) {
   return (
     <span className="sm t2 m4PathDecides" data-path-decides="">
       <span className="b">{t(props.catalog, "v4.paths.decides")}</span>{" "}
-      <span data-ai-generated={props.theirs ? undefined : "true"} dir="auto">{props.question}</span>
+      <span data-ai-generated={props.theirs ? undefined : "true"} dir="auto" {...textLangOf(props.decides.lang)}>{props.decides.question}</span>
     </span>
   );
 }
 
 /** What a path settled, one item to a line. */
-export function V4PathSettledList(props: Readonly<{ settled: readonly string[] }>) {
+export function V4PathSettledList(props: Readonly<{ decides: V4Decides }>) {
   return (
     <ul className="mp-pList m4PathSettledList">
-      {props.settled.map((item, index) => <li key={index} data-ai-generated="true" dir="auto">{item}</li>)}
+      {props.decides.settled.map((item, index) => <li key={index} data-ai-generated="true" dir="auto" {...textLangOf(props.decides.lang)}>{item}</li>)}
     </ul>
   );
 }

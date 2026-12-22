@@ -96,7 +96,7 @@ import { waitingDigQuestionOf } from "@/lib/v4/reportWriting";
 import { useUnseenSaving, useVisitMemory } from "@/lib/v4/useVisitMemory";
 import { selectedDigOf, usePausedBarJob } from "@/lib/v4/usePausedBarJob";
 import {
-  addToResearched, loadAnswer, loadDigProgress, loadDigTrail, loadDigView, loadStory, loadV4, storyReadFailed, type DigTrail, type V4Load
+  addToResearched, argumentLanguage, loadAnswer, loadDigProgress, loadDigTrail, loadDigView, loadStory, loadV4, storyReadFailed, type DigTrail, type V4Load
 } from "@/lib/v4/load";
 import { ranOnFree, researchedWaiting } from "@/lib/v4/web";
 import { V4MakePublic, type MadePublicBecause } from "@/components/v4/V4MakePublic";
@@ -671,9 +671,9 @@ function V4Debate({
   const debateLanguage = served?.language ?? served?.story?.language ?? null;
   // TIME-6/FIT-5: once the page stops waiting, the map says the summary is unavailable, not "still being written".
   const map = useMemo<V4Map | null>(
-    () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges,
+    () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges, language: debateLanguage,
       ...(oneCompany ? { oneCompany: true } : {}) })),
-    [served, story, storyGaveUp, publicChanges, oneCompany]
+    [served, story, storyGaveUp, publicChanges, debateLanguage, oneCompany]
   );
   // The end game (design 2026-12-22): the thing the person asked for, when the answer is that thing; it then stands in the answer card's
   // place. Null on every other debate, and on a version that carries no structure (its text is the answer card's).
@@ -1851,6 +1851,8 @@ function V4Debate({
     reportHref,
     // Task 62 (wait-f10): a short answer that came after the page had stopped waiting for it.
     shortAnswerLate,
+    // An answer that is the thing asked for was whole from its first moment: its story coming late is no answer becoming ready.
+    answerIsTheThing: endGame !== null,
     catalog,
     locale
   });
@@ -2263,7 +2265,7 @@ function V4Debate({
               // Task 57g: "Continue where it stopped" only when the read says `continuable` ("Ask this again" then says "Change the question").
               {...(stoppedContinue.offered ? { onContinue: stoppedContinue.press, continueNote: stoppedContinue.note } : {})}
               // Only the writing of its answer failed: what its paths found stays readable under the way on.
-              paths={v4FailedWritingPaths(load.run)}
+              paths={v4FailedWritingPaths(load.run, argumentLanguage(load.run))}
               // 0261: a question the team ended may be deleted by its person here, with the usual dialog; a dig belongs to its debate.
               {...(load.run.ended === true && !isDigPage && recordParent === null ? { deleteDebate: (
                 <V4DeletePrivate runId={runId} catalog={catalog} publicCatalog={publicCatalog} digWorking={false} withDigs={false}

@@ -28,6 +28,7 @@ import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
 import { digViewResult } from "@/lib/v4/digResult";
+import { textLangOf } from "@/components/debateTextLang";
 import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
 import { V4TrustBar } from "./V4TrustBar";
 import { PathLineFoldHost, usePathLineFold } from "./V4PathLineFold";
@@ -288,10 +289,7 @@ export type MapPiecesProps = Readonly<{
   textLang?: string;
 }>;
 
-/** The language marks for a debate's own text on the map (`MapPiecesProps.textLang`); none when the page gives none. */
-export function textLangOf(lang: string | undefined): Readonly<{ lang?: string; dir?: "auto" }> {
-  return lang === undefined ? {} : { lang, dir: "auto" };
-}
+export { textLangOf };
 
 /** One path a dig found under a path, as a card under it: its id (`sub:<id>`), its line (AI text) and who dug it ("From …'s dig"). */
 export type V4SubPath = Readonly<{ id: string; line: string; from: string }>;
@@ -712,7 +710,7 @@ export function V4PathCard(props: Readonly<{
       >
         {top}
         <TitleText className={compact ? "q m4OutTitle" : "q m4MapPathTitle"} title={title} catalog={catalog} />
-        {branch === null || decides === null ? null : <V4PathDecides question={decides.question} theirs={branchIsTheirs(branch)} catalog={catalog} />}
+        {branch === null || decides === null ? null : <V4PathDecides decides={decides} theirs={branchIsTheirs(branch)} catalog={catalog} />}
         {looking ? (
           <>
             <span className="row g12 nowrap mp-stateRow m4MapNote">
@@ -755,7 +753,7 @@ export function V4PathCard(props: Readonly<{
       {decides === null || decides.settled.length === 0 ? null : (
         <div className="sm m4PathSettled">
           <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
-          <V4PathSettledList settled={decides.settled} />
+          <V4PathSettledList decides={decides} />
         </div>
       )}
       {showLine ? fold.toggle : null}

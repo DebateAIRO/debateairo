@@ -1299,7 +1299,7 @@ describe("V4 mock API: the debates whose answer is the thing asked for (the end 
     const lines = recipe.parts.flatMap((part) => part.lines);
     expect(lines.length + recipe.parts.filter((part) => part.heading !== null).length).toBe(31);
     expect(new Set(lines.map((line) => line.state))).toEqual(new Set(["SETTLED", "STILL_OPEN", "NOT_ARGUED"]));
-    expect(lines.filter((line) => line.unargued_amount)).toHaveLength(1);
+    expect(lines.filter((line) => line.unargued_amount)).toHaveLength(2);
     expect(new Set(recipe.open.map((item) => item.mark)).size).toBe(4);
     expect(new Set(recipe.set_aside.map((item) => item.reason))).toEqual(new Set([null, "NOT_READ_IN_FULL"]));
     expect(endGameOf("FREE_HEALTH")).toMatchObject({ web: "FREE", endGame: { harm: true, builds_on: null } });
@@ -1307,6 +1307,22 @@ describe("V4 mock API: the debates whose answer is the thing asked for (the end 
     const dug = endGameAnswerOf(seed, endGameOf("DUG")) as Loose;
     expect(dug.main_answer.current.version).toBe(1);
     expect(dug.path_rewrites.paths[0].position_ref).toBe(endGameOf("DUG").dug!.path_id);
+  });
+
+  it("they say what the runner says (apps/runner/src/end-game-checks.ts finishEndGame): an open line's point carries its reason, nothing says what it would change", () => {
+    const asked = askedEndGameOf({ answers: [{ answer: "a plan", result: true }] }, "PAID")!;
+    for (const [key, endGame] of [...END_GAME_SCENES.map((one) => [one.key, one.endGame] as const), ["ASKED", asked] as const]) {
+      const lines = endGame.parts.flatMap((part) => part.lines);
+      const open = lines.filter((line) => line.state === "STILL_OPEN");
+      expect(open.length, key).toBeGreaterThan(0);
+      expect(endGame.open.slice(0, open.length), key).toEqual(open.map((line) =>
+        ({ text: `${line.text}${line.other === null ? "" : ` (${line.other})`} — ${line.why!}`, mark: "STILL_OPEN", would_change: null })));
+      expect(open.every((line) => line.why !== null), key).toBe(true);
+      expect(endGame.open.every((item) => item.would_change === null), key).toBe(true);
+      // A settled line with an amount nothing holds is stored as not argued, and a line not argued marks its amount.
+      for (const line of lines.filter((one) => one.unargued_amount)) expect(line.state, `${key}: ${line.text}`).not.toBe("SETTLED");
+      for (const line of lines.filter((one) => one.state === "NOT_ARGUED")) expect(line.unargued_amount, `${key}: ${line.text}`).toBe(/\p{Nd}/u.test(line.text));
+    }
   });
 
   it("the debate whose writing failed keeps its paths and what they settled, as the API's run read does", () => {

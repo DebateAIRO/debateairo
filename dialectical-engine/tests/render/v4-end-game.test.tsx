@@ -4,7 +4,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AnswerSchema, CorrectedEndGameSchema, EndGameSchema, RunProjectionSchema, type Answer, type EndGame, type RunProjection } from "../../packages/contract/src/index.js";
+import { AnswerSchema, CorrectedEndGameSchema, EndGameSchema, RunProjectionSchema, type Answer, type AnswerStory, type EndGame, type RunProjection } from "../../packages/contract/src/index.js";
 import { V4EndGameCard, V4EndGameDetails } from "../../apps/ui/components/v4/V4EndGame.js";
 import { END_GAME_FOLD_LINES, v4EndGameOf, type V4EndGame } from "../../apps/ui/lib/v4/endGameModel.js";
 import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
@@ -64,13 +64,16 @@ describe("(a) a debate whose answer is the thing asked for", () => {
     expect(page().querySelector(".m4AnswerCard")).toBeNull();
     expect(page().querySelector("section.m4Result")).toBeNull();
     expect(text()).not.toMatch(/Your result|The answer so far|What testing changed/u);
+    // Every answer card carries the visible "AI" badge over its title; so does this one, as part of the card.
+    const badge = card().querySelector<HTMLElement>(".m4Eyebrow .aiBadge")!;
+    expect([flat(badge), badge.getAttribute("aria-hidden"), card().querySelectorAll(".aiBadge").length]).toEqual(["AI", "true", 1]);
+    expect(follows(badge, card().querySelector("h2")!)).toBe(true);
     const heads = [...page().querySelectorAll("h1, h2, h3")].map(flat);
     expect(heads.filter((head) => /Still argued/u.test(head))).toEqual([]);
     // How sure it is stands on the card, once.
     expect(card().querySelectorAll(".m4AnswerSure")).toHaveLength(1);
     // No button and no line on what a point would change (Ruling 32).
     expect([...page().querySelectorAll("button")].filter((button) => flat(button) === "Dig into this")).toEqual([]);
-    for (const item of RECIPE.open) if (item.would_change !== null) expect(text()).not.toContain(item.would_change);
   });
 
   it("the first fifteen lines, then all of them: the button says its state, goes, and hands focus to the first line it showed", async () => {
@@ -98,11 +101,13 @@ describe("(a) a debate whose answer is the thing asked for", () => {
     expect(flat(row("Yeast"))).toMatch(/still open$/u);
     expect(flat(row("Salt"))).toMatch(/not argued in this debate$/u);
     expect(flat(row("Strong flour"))).toBe("Strong flour 500 g");
+    // An open point carries its line's reason, as the server writes it.
+    expect(flat(openItem("Butter: 180 g (200 g)"))).toContain("— The richer dough tastes better and may collapse in a home oven.");
     // An amount no path argued has its "*", tied to the note under the card.
     const note = card().querySelector<HTMLElement>("[data-end-game-note]")!;
     expect(flat(note)).toBe("* Some amounts come from the AI that wrote the answer and were not argued in the debate.");
     expect(row("Vanilla").getAttribute("aria-describedby")).toBe(note.id);
-    expect(rows().filter((one) => one.hasAttribute("aria-describedby"))).toHaveLength(1);
+    expect(rows().filter((one) => one.hasAttribute("aria-describedby")).map((one) => flat(one.querySelector(".m4ResultName")))).toEqual(["Salt", "Vanilla"]);
     // The site's own words are never marked as the AI's.
     for (const mark of card().querySelectorAll("[data-end-game-mark]")) expect(mark.closest("[data-ai-generated]")).toBeNull();
   });
@@ -221,6 +226,28 @@ describe("(a) a debate whose answer is the thing asked for", () => {
   });
 });
 
+describe("the page's ready note on a debate whose answer is the thing asked for", () => {
+  it("never says the short answer is ready, though its story comes after the page stopped waiting: the thing was there all along", async () => {
+    const runId = crypto.randomUUID();
+    const answer = answerOf("RECIPE", runId);
+    harness.answer = answer;
+    harness.story = seed.story(answer.answer_id, "WRITING", "2026-12-21T18:41:00.000Z") as AnswerStory;
+    await mountMap(1600, runId);
+    // The story's reads back off and stop after 15 minutes, then go on every 5 minutes (tests/render/v4-debate-wait.test.tsx).
+    await advance(910_100);
+    await settle();
+    harness.story = seededStory();
+    const before = harness.loadStory.mock.calls.length;
+    await advance(301_000);
+    await settle(200);
+    expect(harness.loadStory.mock.calls.length).toBe(before + 1);
+    expect(page().querySelector("[data-end-game-story]")).not.toBeNull();
+    expect(page().querySelector(".m4ReadyNote")).toBeNull();
+    expect(text()).not.toContain(CATALOG["v4.ready.shortAnswer"]);
+    expect(page().querySelector(".m4DebPage")!.getAttribute("data-tab-prefix") ?? "").toBe("");
+  });
+});
+
 describe("(b) while the person waits, and (d) the debate that then gives an ordinary answer", () => {
   const running = (runId: string, step?: "WRITING" | "CHECKING"): RunProjection => RunProjectionSchema.parse({
     run_ref: runId, question_line: "How do I bake a panettone?", state: "RUNNING", terminal_reason: null, hold_until: null,
@@ -304,6 +331,11 @@ describe("(c) the writing failed: nothing else is lost", () => {
     }
     expect(flat(paths)).toContain("What this part settled");
     expect(flat(paths)).toContain(END_GAME_FAILED.paths[0]!.settled!.split("\n")[0]!);
+    // The AIs wrote these texts: the site's own AI notice stands over them, as on the debate's page.
+    const notices = page().querySelectorAll<HTMLElement>(".aiNotice");
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.querySelector("a[href='/ai-transparency']")).not.toBeNull();
+    expect(follows(notices[0]!, paths)).toBe(true);
     expect(text()).not.toMatch(/END_GAME|RUNNER_|Writing what you asked for|You asked for/u);
   });
 
@@ -311,7 +343,7 @@ describe("(c) the writing failed: nothing else is lost", () => {
     const runId = END_GAME_FAILED.runRef;
     harness.run = RunProjectionSchema.parse({ ...endGameFailedRunOf(), terminal_reason: "RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED" });
     await mountMap(1600, runId);
-    expect(page().querySelector("[data-failed-paths]")).toBeNull();
+    expect(page().querySelector("[data-failed-paths], .aiNotice")).toBeNull();
     expect(text()).not.toContain(END_GAME_FAILED.paths[0]!.title);
   });
 });
@@ -358,6 +390,50 @@ describe("the card on its own", () => {
     expect(rows(await draw(cardFor(lines(18))))).toHaveLength(18);
     await act(async () => root!.unmount());
     expect(rows(await draw(cardFor(lines(19))))).toHaveLength(END_GAME_FOLD_LINES);
+  });
+
+  type DrawnLine = EndGame["parts"][number]["lines"][number];
+  const settled = (count: number, from = 1): DrawnLine[] =>
+    Array.from({ length: count }, (_, at) => ({ text: `Step ${String(at + from)}`, state: "SETTLED", other: null, why: null, unargued_amount: false }));
+  const gameOf = (parts: EndGame["parts"]): V4EndGame => v4EndGameOf(EndGameSchema.parse({ ...RECIPE, parts }), "en", CATALOG)!;
+
+  it("no heading stands last before \"Show all\": it comes with its lines, and takes the focus as the first thing newly shown", async () => {
+    // Fourteen lines, then a heading in the fifteenth place.
+    const drawn = await draw(cardFor(gameOf([{ heading: null, lines: settled(14) }, { heading: "The second day", lines: settled(6, 15) }])));
+    expect(rows(drawn)).toHaveLength(END_GAME_FOLD_LINES - 1);
+    expect(flat(drawn)).not.toContain("The second day");
+    await click(buttonNamed("Show all", card(drawn)));
+    expect(rows(drawn)).toHaveLength(21);
+    expect(flat(document.activeElement)).toBe("The second day");
+  });
+
+  it("a heading in the fourteenth place stays, with its first line under it", async () => {
+    const drawn = await draw(cardFor(gameOf([{ heading: null, lines: settled(13) }, { heading: "The second day", lines: settled(6, 14) }])));
+    expect(rows(drawn).slice(-2).map(flat)).toEqual(["The second day", "Step 14"]);
+    expect(rows(drawn)).toHaveLength(END_GAME_FOLD_LINES);
+  });
+
+  it("the note on what was not argued stands outside the fold, also when the only such line is behind it", async () => {
+    const hidden = (line: Partial<DrawnLine>): V4EndGame => gameOf([{ heading: null, lines: [...settled(24), { ...settled(1, 25)[0]!, ...line }] }]);
+    for (const line of [{ text: "Salt: 10 g", state: "NOT_ARGUED", unargued_amount: true }, { state: "NOT_ARGUED" }] as const) {
+      const drawn = await draw(cardFor(hidden(line)));
+      expect(rows(drawn)).toHaveLength(END_GAME_FOLD_LINES);
+      expect(drawn.querySelector("[data-end-game-row] [data-end-game-mark]")).toBeNull();
+      expect(flat(drawn.querySelector("[data-end-game-note]"))).toContain(CATALOG["v4.result.amountsNote"]);
+      // Its "*" explains a "*" on a line; with none on any line there is none here.
+      expect(flat(drawn.querySelector("[data-end-game-note]")).startsWith("*")).toBe("unargued_amount" in line);
+      await act(async () => root!.unmount());
+      host.remove();
+    }
+    const none = await draw(cardFor(gameOf([{ heading: null, lines: settled(25) }])));
+    expect(none.querySelector("[data-end-game-note]")).toBeNull();
+  });
+
+  it("what a point would change is never drawn, were the server ever to send it", async () => {
+    const game = v4EndGameOf(EndGameSchema.parse({ ...RECIPE, open: [{ text: "Which flour", mark: "NOT_CHECKED", would_change: "The crumb would be finer." }] }), "en", CATALOG)!;
+    const drawn = await draw(<V4EndGameDetails game={game} catalog={CATALOG} />);
+    expect(flat(drawn)).toContain("Which flour");
+    expect(flat(drawn)).not.toContain("The crumb would be finer.");
   });
 
   it("a line whose words look like a mark is drawn as ordinary text", async () => {

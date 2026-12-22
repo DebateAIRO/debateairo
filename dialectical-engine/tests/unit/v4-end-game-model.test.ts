@@ -65,6 +65,8 @@ describe("v4EndGameOf", () => {
     expect(view.lineCount).toBe(5);
     expect(view.anyUnargued).toBe(true);
     expect(viewOf(game({ parts: [{ heading: null, lines: [settled("Flour: 500 g")] }] })).anyUnargued).toBe(false);
+    // A line that was not argued counts, whether or not it holds an amount.
+    expect(viewOf(game({ parts: [{ heading: null, lines: [{ ...settled("Let it cool"), state: "NOT_ARGUED" }] }] })).anyUnargued).toBe(true);
   });
 
   it("the reasons in their order, none when nothing stands against it; the choices and what checking changed", () => {

@@ -143,7 +143,7 @@ When the person asked to be given a thing (a recipe, a plan), that thing is the 
 
 | Run id | What you see | Plan |
 |---|---|---|
-| `b5000000-0000-4000-8000-000000000011` | **A recipe** of 31 lines and headings: the first 15, then "Show all"; butter still open ("or 200 g"), yeast still open, salt not argued, vanilla with a `*`; every kind of open point; two things set aside, one not read in full; "Builds on:" two pages. | paid |
+| `b5000000-0000-4000-8000-000000000011` | **A recipe** of 31 lines and headings: the first 15, then "Show all"; butter still open ("or 200 g"), yeast still open, salt and vanilla not argued, each amount with a `*`; every kind of open point; two things set aside, one not read in full; "Builds on:" two pages. | paid |
 | `b5000000-0000-4000-8000-000000000012` | **A health plan asked on Free**: the warning first, then "Written from the AIs' own knowledge…"; short, so nothing is folded. | Free |
 | `b5000000-0000-4000-8000-000000000013` | **A recipe in Hebrew**, right to left, folded, with its marks in the site's language. | paid |
 | `b5000000-0000-4000-8000-000000000014` | **A plan after a dig**: "Updated after your dig", the earlier answer under it, and a dug path that keeps "Decides:" and no longer says what it settled. | paid |
