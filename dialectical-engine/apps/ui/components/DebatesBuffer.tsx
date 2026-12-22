@@ -21,7 +21,7 @@ import { V4TitleFade } from "@/components/v4/V4TitleFade";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { shelfDigHref, shelfStateText, type ShelfState } from "@/lib/v4/mapShelf";
-import { publicCountsOf } from "@/lib/v4/trust";
+import { publicCountsOf, rowLabelOf } from "@/lib/v4/trust";
 import { TRUST_WORDS } from "@/lib/v4/types";
 
 /* The published verdict, in the reader's locale (it used to be the enum title-cased in English). */
@@ -251,7 +251,8 @@ export function PublicDebatesBuffer({
       {debates.map((debate) => {
         // A components-only snapshot whose label the engine kept (spec 2026-09-26 §14.4.4) shows that label, in the words
         // every other row uses, instead of "verdict unavailable" (Task M6).
-        const label = debate.verdict ?? debate.floor_verdict ?? null;
+        // The answer its page shows now was rewritten by a dig of one company: never "Supported" (lib/v4/trust.ts rowLabelOf).
+        const label = rowLabelOf(debate, debate.verdict ?? debate.floor_verdict ?? null);
         const verdict = label === null ? t(catalog, "home.verdictUnavailable") : t(catalog, VERDICT_KEYS[label]);
         // Upvotes (design of 26 Nov 2026, section 4): a row is boxed only on the home page and only when the API sent its
         // count; a row with no count comes from an API before the upvotes and is not a zero.

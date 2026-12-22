@@ -873,11 +873,13 @@ function usePinRoom(block: RefObject<HTMLElement | null>, shown: boolean): void 
  * The large four-shade bar with its "How sure" line. `answerWord`: the question's own word for its answer (a path debate's main trust), said
  * instead of the count over the points, as the answer card says it, so the screen says one word for the answer.
  */
-function PanelBar(props: Readonly<{ counts: TrustCounts; catalog: MessageCatalog; answerWord?: TrustWord | null; oneCompany?: boolean }>) {
+function PanelBar(props: Readonly<{ counts: TrustCounts; catalog: MessageCatalog; answerWord?: TrustWord | null; oneCompany?: boolean;
+  /** The bar is the answer's and the answer is one company's (the map's `answerOneCompany`): V4TrustBar's own rule. */
+  answerOneCompany?: boolean }>) {
   return (
     <div className="m4PanelBar">
       <V4TrustBar counts={props.counts} catalog={props.catalog} size="large" showCounts answerWord={props.answerWord ?? null}
-        {...(props.oneCompany === true ? { oneCompany: true } : {})} />
+        {...(props.oneCompany === true ? { oneCompany: true } : {})} {...(props.answerOneCompany === true ? { answerOneCompany: true } : {})} />
     </div>
   );
 }
@@ -894,6 +896,8 @@ function TrustSection(props: Readonly<{
   bar?: boolean;
   /** The question's own word for its answer, for the bar (PanelBar). */
   answerWord?: TrustWord | null;
+  /** The bar is the question's, the answer's (not a path's). */
+  answer?: boolean;
 }>) {
   const { panel } = props;
   const unchecked = props.unchecked > 0
@@ -903,7 +907,7 @@ function TrustSection(props: Readonly<{
   return (
     <>
       {props.bar === false ? null : <PanelBar counts={props.counts} catalog={panel.catalog} answerWord={props.answerWord ?? null}
-        oneCompany={panel.map.oneCompany === true} />}
+        oneCompany={panel.map.oneCompany === true} answerOneCompany={props.answer === true && panel.map.answerOneCompany === true} />}
       {/* The design closes "What we found" with the unchecked line; with no findings it stands alone. */}
       {found
         ? <PointGroups points={props.points} level={panel.readingLevel} catalog={panel.catalog} locale={panel.locale} after={unchecked}
@@ -1005,13 +1009,15 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
       {panel.answerOnTop === true ? null : (
         <Section title={t(catalog, "v4.panel.answerRoot")} className="m4PanelAnswer m4Hard">
           {firstAnswer}
-          <PanelBar counts={map.counts} catalog={catalog} answerWord={map.mainTrust ?? null} oneCompany={map.oneCompany === true} />
+          <PanelBar counts={map.counts} catalog={catalog} answerWord={map.mainTrust ?? null} oneCompany={map.oneCompany === true}
+            answerOneCompany={map.answerOneCompany === true} />
         </Section>
       )}
       {picksTarget !== null ? <SkipToDig targetId={digId} catalog={catalog} /> : null}
       <V4WebNoteLine note={map.webNote} catalog={catalog} />
       {/* The bar closes the answer's card when the panel shows the answer; with the answer above the map it leads the findings. */}
-      <TrustSection counts={map.counts} points={map.points} unchecked={map.unchecked} panel={panel} bar={panel.answerOnTop === true} answerWord={map.mainTrust ?? null} />
+      <TrustSection counts={map.counts} points={map.points} unchecked={map.unchecked} panel={panel} bar={panel.answerOnTop === true} answerWord={map.mainTrust ?? null}
+        answer />
       {panel.readingLevel === "expert" && map.why.length > 0
         ? (
           <Section title={t(catalog, "v4.panel.why")}>

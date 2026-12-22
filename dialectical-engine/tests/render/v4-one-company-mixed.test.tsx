@@ -5,10 +5,10 @@ import { resolve } from "node:path";
 import { type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Answer, InvestigationReportVersion, MainAnswerVersion, PublicDebate, RunProjection, WebSource } from "../../packages/contract/src/index.js";
+import type { Answer, InvestigationReportVersion, MainAnswerVersion, PublicDebate, PublicDebateSummary, RunProjection, WebSource } from "../../packages/contract/src/index.js";
 import { CATALOG, advance, click, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 
-const one = vi.hoisted(() => ({ company: false, reports: null as unknown, readRuns: [] as string[], runFact: null as boolean | null }));
+const one = vi.hoisted(() => ({ company: false, reports: null as unknown, readRuns: [] as string[], runFact: null as boolean | null, runFails: false }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
@@ -36,6 +36,7 @@ vi.mock("@/lib/contractClient", async (original) => {
       get: (target, key) => (key === "readRun"
         ? async (runId: string) => {
           one.readRuns.push(runId);
+          if (one.runFails) throw new Error("the run read failed");
           return { run_ref: runId, question_line: "q", state: "SETTLED", terminal_reason: null, hold_until: null, ...(one.runFact === true ? { one_company: true } : {}) };
         }
         : Reflect.get(target, key))
@@ -53,6 +54,8 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
+import { PublicDebatesBuffer } from "../../apps/ui/components/DebatesBuffer.js";
+import { LandingSample } from "../../apps/ui/components/landing/LandingSample.js";
 import { V4PublicReportPage } from "../../apps/ui/components/v4/V4PublicReportPage.js";
 import { ReportVersion } from "../../apps/ui/components/v4/V4ReportClient.js";
 import { V4PathRewrite, V4RewriteDigPoints } from "../../apps/ui/components/v4/V4PathRewrite.js";
@@ -60,7 +63,7 @@ import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
 import { publicPathViews } from "../../apps/ui/lib/v4/publicPage.js";
 import { answerSureKey } from "../../apps/ui/lib/v4/mapLooks.js";
-import { answerLabelOf, mainAnswerVersionAt } from "../../apps/ui/lib/v4/trust.js";
+import { mainAnswerVersionAt, rowLabelOf } from "../../apps/ui/lib/v4/trust.js";
 import type { DigLink, DigView, V4Path, V4Point } from "../../apps/ui/lib/v4/types.js";
 import { branchFixture, branchesFixture } from "../support/branchesFixture.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
@@ -80,6 +83,7 @@ const S7 = "One company's AIs wrote and checked this answer, so read it with mor
 const ONE_READER = "Only one AI read this page, and no second AI checked it.";
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const PUBLIC = messages("public");
+const HOME = messages("home");
 
 const version = (n: number, oneCompany: boolean, at = `2026-10-2${String(7 + n)}T10:00:00.000Z`): MainAnswerVersion => ({
   version: n, updated_at: at, trigger: "PATH_REWRITE", position_ref: "n-mix",
@@ -144,13 +148,10 @@ describe("the reverse case: one cap, in lib/v4/trust.ts", () => {
     expect(oneCompany.answerOneCompany).toBeUndefined();
   });
 
-  it("the stored label: \"Clear answer\" reads \"Close call\" when the main answer as it stands is one company's; any other label, and an earlier version's, as stored", () => {
-    const at = (main?: NonNullable<Answer["main_answer"]>) => (main === undefined ? {} : { main_answer: main });
-    expect(answerLabelOf(at(mainAnswer(false, true)), "SUPPORTED")).toBe("CONTESTED");
-    expect(answerLabelOf(at(mainAnswer(false)), "SUPPORTED")).toBe("SUPPORTED");
-    expect(answerLabelOf(at(mainAnswer(true, false)), "SUPPORTED")).toBe("SUPPORTED");
-    expect(answerLabelOf(at(), "SUPPORTED")).toBe("SUPPORTED");
-    for (const label of ["CONTESTED", "UNSUPPORTED", "SPLIT", null] as const) expect(answerLabelOf(at(mainAnswer(true)), label)).toBe(label);
+  it("a list row's label: \"Clear answer\" reads \"Close call\" when the row says its page's answer is one company's; any other label, and any other row, as stored", () => {
+    expect(rowLabelOf({ main_answer_one_company: true }, "SUPPORTED")).toBe("CONTESTED");
+    expect(rowLabelOf({}, "SUPPORTED")).toBe("SUPPORTED");
+    for (const label of ["CONTESTED", "UNSUPPORTED", "SPLIT", null] as const) expect(rowLabelOf({ main_answer_one_company: true }, label)).toBe(label);
   });
 
   it("the version that stood when a report was written", () => {
@@ -194,6 +195,7 @@ describe("the owner's pages", () => {
     one.reports = null;
     one.readRuns = [];
     one.runFact = null;
+    one.runFails = false;
     // The page's share comes from the harness, so every run read these tests count is the fact's own (lib/v4/oneCompanyFollow.ts).
     harness.runShare = { basisPoints: null, ownWorkBasisPoints: null, expected: null };
   });
@@ -245,6 +247,23 @@ describe("the owner's pages", () => {
     expect(one.readRuns).toEqual([runId]);
     expect(head()).toBeNull();
     expect(note()).toBeNull();
+  });
+
+  it("a landing whose read of the fact fails changes nothing: the notes stay, and nothing is read again on its own", async () => {
+    const runId = crypto.randomUUID();
+    one.company = true;
+    one.runFails = true;
+    harness.answer = seededAnswer(runId, { main_answer: { ...mainAnswer(true), writing: true } });
+    harness.fresh = seededAnswer(runId, { main_answer: mainAnswer(true, false) });
+    await mountMap(1600, runId);
+    await advance(16_000);
+    await settle();
+    expect(one.readRuns).toEqual([runId]);
+    expect(head()).toBe(S6);
+    await advance(120_000);
+    await settle();
+    expect(one.readRuns).toEqual([runId]);
+    expect(head()).toBe(S6);
   });
 
   it("nothing lands: the fact is not read again, however long the page stays open", async () => {
@@ -447,3 +466,80 @@ describe("the public page and its report", () => {
     expect(report({ ...after, main_answer_update: update }).querySelector("[data-one-company-trust]")).toBeNull();
   });
 });
+
+describe("the public lists' rows: the row's own fact (`main_answer_one_company`)", () => {
+  const row = (ref: string, oneCompany: boolean): PublicDebateSummary & { vote_count: number } => ({
+    public_ref: ref, author_pseudonym: "Calm Otter", question: "Should the harbour light the pier?", published_at: "2026-10-24T08:00:00.000Z",
+    verdict: "SUPPORTED", confidence_band: "moderate", vote_count: 3, ...(oneCompany ? { main_answer_one_company: true as const } : {})
+  });
+  const refs = Array.from({ length: 5 }, (_, at) => `bbbbbbbb-0000-4000-8000-00000000000${String(at + 1)}`);
+
+  it("the library row: \"Supported\" reads \"Close call\" when its page's answer is one company's; the row beside it keeps its label", () => {
+    const host = html(<PublicDebatesBuffer debates={[row(refs[0]!, false), row(refs[1]!, true)]} catalog={HOME} timeCatalog={{}} locale="en" />);
+    const pills = [...host.querySelectorAll("[data-library-verdict]")].map((pill) => pill.textContent);
+    expect(pills).toEqual([HOME["home.verdict.supported"], HOME["home.verdict.contested"]]);
+  });
+
+  it("the landing's five most upvoted: the same, on its chip", () => {
+    const top = refs.map((ref, at) => row(ref, at === 2));
+    const host = html(<LandingSample catalog={HOME} locale="en" top={top} />);
+    const chips = [...host.querySelectorAll(".topItem .topMeta .tw")].map((chip) => chip.textContent);
+    expect(chips).toEqual([1, 2, 3, 4, 5].map((n) => HOME[n === 3 ? "home.verdict.contested" : "home.verdict.supported"]));
+  });
+});
+
+describe("the answer's \"How sure\" with no answer word (a debate without paths)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetHarness();
+    one.company = false;
+    harness.runShare = { basisPoints: null, ownWorkBasisPoints: null, expected: null };
+  });
+  afterEach(async () => {
+    await unmountMap();
+    vi.useRealTimers();
+  });
+
+  it("the owner's card: the count of the points speaks for an answer of several companies; for one a one-company dig rewrote, only the shades", async () => {
+    const seen: Array<Readonly<{ line: string | null; label: string | null; hidden: string | null }>> = [];
+    const others: Array<Readonly<{ root: string | null; panel: string | null; panelBar: boolean }>> = [];
+    for (const main of [mainAnswer(false), mainAnswer(false, true)]) {
+      const runId = crypto.randomUUID();
+      harness.answer = seededAnswer(runId, { main_answer: main });
+      await mountMap(1600, runId);
+      const bar = page().querySelector(".m4AnswerCard .m4AnswerSure")!;
+      seen.push({ line: bar.querySelector(".m4BarCounts")?.textContent ?? null, label: bar.querySelector(".m4BarTrack")?.getAttribute("aria-label") ?? null,
+        hidden: bar.querySelector(".m4BarTrack")?.getAttribute("aria-hidden") ?? null });
+      // The question's bar on the map and the question's panel bar say the answer the same way.
+      others.push({ root: page().querySelector(".m4MapRootTitle")?.parentElement?.querySelector(".m4BarTrack")?.getAttribute("aria-label") ?? null,
+        panel: page().querySelector(".m4PanelBar .m4BarCounts")?.textContent ?? null, panelBar: page().querySelector(".m4PanelBar") !== null });
+      await unmountMap();
+    }
+    const [several, reverse] = seen;
+    expect(several!.line).toContain(CATALOG["v4.panel.confidence"]);
+    expect(several!.label).not.toBeNull();
+    expect(reverse!.line).toBeNull();
+    expect(reverse!.label).toBeNull();
+    expect(reverse!.hidden).toBe("true");
+    expect(others[0]!.root).not.toBeNull();
+    expect(others[1]!.root).toBeNull();
+    expect(others[0]!.panelBar).toBe(true);
+    expect(others[0]!.panel).toContain(CATALOG["v4.panel.confidence"]);
+    expect(others[1]!.panelBar).toBe(true);
+    expect(others[1]!.panel).toBeNull();
+  });
+
+  it("the public page: the same, from the main-answer update's fact", () => {
+    const base = publicReadsDebate();
+    const plain: PublicDebate = { ...base, branches: undefined, story_short: undefined } as unknown as PublicDebate;
+    const sure = (debate: PublicDebate) => html(<PublicDebateOverview debate={debate} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en"
+      onDetails={() => undefined} onRead={() => undefined} />).querySelector("[data-public-answer] .mp-ansR");
+    const several = sure(plain);
+    const reverse = sure({ ...plain, main_answer_update: { ...plain.main_answer_update!, one_company: true } });
+    expect(several?.textContent).toContain(CATALOG["v4.panel.confidence"]);
+    expect(reverse?.textContent).not.toContain(CATALOG["v4.panel.confidence"]);
+    expect(reverse?.querySelector(".mix")).not.toBeNull();
+    expect(reverse?.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
+  });
+});
+

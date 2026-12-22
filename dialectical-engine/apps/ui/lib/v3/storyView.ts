@@ -4,7 +4,6 @@ import type { LiveVerdictState } from "../types.js";
 import type { ResolvedFloor } from "./floorAnswer.js";
 import { liveVerdictState } from "./labels.js";
 import { countStoryPositions, type StoryFateValue, type StoryLabel } from "./storyWords.js";
-import { answerLabelOf } from "../v4/trust.js";
 
 /**
  * The owner page's story strip (spec 2026-09-26 §10, amended by §14), as plain
@@ -94,8 +93,7 @@ export function toStoryView(
   // carries the same label (fix round 1). Only a components-only answer can
   // have a floor; the answer's own label always wins.
   const storyLabel = answer.terminal === "COMPONENTS_ONLY" ? story?.verdict_basis?.label ?? null : null;
-  // A main answer one company's AIs rewrote is never "Clear answer" (lib/v4/trust.ts answerLabelOf).
-  const verdict = answerLabelOf(answer, answer.verdict_state ?? floor?.label ?? storyLabel);
+  const verdict = answer.verdict_state ?? floor?.label ?? storyLabel;
   const label = {
     label: verdict,
     verdictState: verdict === null ? null : liveVerdictState(verdict)

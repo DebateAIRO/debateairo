@@ -210,6 +210,13 @@ function mockReviewStep(row: MockReview, action: string, pointer?: string, text?
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mockReviewed(debate: any): any {
+  // `mixed=REVERSE`: the first page's main-answer update and its newest dig of its own were written by one company, on its page and its
+  // list row alike (the row's `main_answer_one_company`, public-votes.ts).
+  const reviewed = reviewedAsIs(debate);
+  return { ...reviewed, ...mixedPagePart(reviewed) };
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function reviewedAsIs(debate: any): any {
   const row = mockReview.get(String(debate.public_ref));
   if (row === undefined || !row.log.some((entry) => entry.action === "CORRECT" || entry.action === "REMOVE_DIG")) return debate;
   const copy = structuredClone(debate);
@@ -2612,9 +2619,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
     const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(oneCompanyMode === "ALL" ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
-      ...mockEditedPart(reviewed),
-      // `mixed=REVERSE`: the first page's main-answer update and its newest dig of its own were written by one company.
-      ...mixedPagePart(reviewed) };
+      ...mockEditedPart(reviewed) };
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
     if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
     return sendJson(req, res, 200, page, C.PublicDebateSchema);

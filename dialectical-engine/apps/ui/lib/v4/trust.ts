@@ -175,12 +175,12 @@ export function oneCompanyLabel<T extends string | null>(label: T): T | "CONTEST
 }
 
 /**
- * The label an answer shows: "Close call" in place of "Clear answer" when its main answer as it stands is one company's (a one-company dig
- * rewrote it); else the label as stored. A one-company debate's own label already comes derived that way from the runner.
+ * A public list row's label: "Close call" in place of "Clear answer" when the answer its page shows now was rewritten by a dig of one
+ * company (the row's `main_answer_one_company`); else the label as stored. A one-company debate's own label already comes derived that
+ * way from the runner. Only for rows: a page that shows the first answer (the classic pages) keeps that answer's own label.
  */
-export function answerLabelOf<T extends string | null>(answer: Readonly<{ main_answer?: Readonly<{ current: Readonly<{ one_company?: true | undefined }> | null }> | undefined }>,
-  label: T): T | "CONTESTED" {
-  return mainAnswerOneCompany(answer.main_answer?.current) ? oneCompanyLabel(label) : label;
+export function rowLabelOf<T extends string | null>(row: Readonly<{ main_answer_one_company?: true | undefined }>, label: T): T | "CONTESTED" {
+  return row.main_answer_one_company === true ? oneCompanyLabel(label) : label;
 }
 
 /** Every trust word a map shows: its points', its paths' and its answer's. */

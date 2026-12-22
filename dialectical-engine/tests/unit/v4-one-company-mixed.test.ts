@@ -9,9 +9,9 @@ import { toStoryView } from "../../apps/ui/lib/v3/storyView.js";
 import { totalsLine } from "../../apps/ui/lib/v4/runTotals.js";
 
 /*
- * The one-company pages, part 4, outside the V4 map: the stored label of an answer whose main answer as it stands one company's AIs rewrote
- * ("Clear answer" reads "Close call" on the classic story pill and the classic report's cover, as the runner derives a one-company debate's
- * label), and S12 on the totals line. Made-up figures only.
+ * The one-company pages, part 4, outside the V4 map: the classic pages, which show the first answer, keep its stored label whatever a later
+ * main-answer version is (an earlier answer several companies wrote keeps its own words; a one-company first answer comes labelled by the
+ * runner), and S12 on the totals line. Made-up figures only.
  */
 const V4 = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 const loadFromFiles: ReportCatalogLoader = async (locale, namespace) =>
@@ -31,19 +31,16 @@ const clear = (...companies: readonly boolean[]): Answer => {
   return { ...STORY_FIXTURE_ANSWER, verdict_state: "SUPPORTED", ...(history.length === 0 ? {} : { main_answer: { current: history.at(-1)!, history } }) } as Answer;
 };
 
-describe("the stored label of the reverse case", () => {
-  it("the story pill: \"Close call\" when the main answer as it stands is one company's; as stored when several wrote it or only an earlier version was one's", () => {
+describe("the classic pages show the FIRST answer, so they keep its own label whatever a later version is", () => {
+  it("the story pill", () => {
     const label = (answer: Answer) => toStoryView(answer, storyFixture("READY"), STORY_FIXTURE_DEBATE_ID, "en").label;
-    expect(label(clear())).toBe("SUPPORTED");
-    expect(label(clear(false))).toBe("SUPPORTED");
-    expect(label(clear(true, false))).toBe("SUPPORTED");
-    expect(label(clear(false, true))).toBe("CONTESTED");
+    for (const answer of [clear(), clear(false), clear(true, false), clear(false, true)]) expect(label(answer)).toBe("SUPPORTED");
   });
 
   it("the classic report's cover", () => {
     const words = (answer: Answer) => buildReportModel(answer, storyFixture("READY"), new Date("2026-11-01T12:00:00.000Z"), ENGLISH).cover.labelWords;
     expect(words(clear(false))).toBe("Clear answer");
-    expect(words(clear(false, true))).toBe("Close call");
+    expect(words(clear(false, true))).toBe("Clear answer");
   });
 });
 
@@ -67,10 +64,22 @@ describe("S12, the totals line of a debate of one company's AIs", () => {
 });
 
 describe("the classic answer drawer's label", () => {
-  it("is drawn through the same cap (answerLabelOf), never the stored label as it is", () => {
+  it("is the first answer's stored label, as the drawer has always said it (no cap reads a later version there)", () => {
     const drawer = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/AnswerHonestyDrawer.tsx"), "utf8");
-    expect(drawer).toContain("const shownLabel = answerLabelOf(answer, answer.verdict_state);");
-    expect(drawer).toContain("{storyLabelWords(shownLabel, publicCatalog)}");
-    expect(drawer).not.toContain("storyLabelWords(answer.verdict_state");
+    expect(drawer).toContain("{storyLabelWords(answer.verdict_state, publicCatalog)}");
+    expect(drawer).not.toContain("main_answer");
   });
 });
+
+describe("the mock's public list row", () => {
+  it("says `main_answer_one_company` when its page's main-answer update was written by one company, as the API's list does; nothing otherwise", async () => {
+    const { publicList } = await import("../../tools/v4-mock-api/public-votes.js");
+    const { PublicDebateListSchema } = await import("@debateai/contract");
+    const { publicReadsDebate } = await import("../support/publicPageReadsFixture.js");
+    const page = publicReadsDebate();
+    const row = (debate: unknown) => PublicDebateListSchema.parse(publicList([debate], () => true, 10, 0)).items[0]!;
+    expect(row(page).main_answer_one_company).toBeUndefined();
+    expect(row({ ...page, main_answer_update: { ...page.main_answer_update!, one_company: true } }).main_answer_one_company).toBe(true);
+  });
+});
+

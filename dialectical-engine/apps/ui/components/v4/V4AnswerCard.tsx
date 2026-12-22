@@ -515,7 +515,7 @@ export function V4AnswerCard(props: Readonly<{
               <>
                 <div className="m4AnswerSure">
                   <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null}
-                    {...(map.oneCompany === true ? { oneCompany: true } : {})} />
+                    {...(map.oneCompany === true ? { oneCompany: true } : {})} {...(map.answerOneCompany === true ? { answerOneCompany: true } : {})} />
                 </div>
                 <ShadeKey
                   sure={t(catalog, "v4.trust.SURE")}

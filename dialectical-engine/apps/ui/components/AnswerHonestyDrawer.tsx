@@ -23,7 +23,6 @@ import { modelAssignmentJobs } from "@/lib/modelStrength";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { storyLabelWords } from "@/lib/v3/storyWords";
-import { answerLabelOf } from "@/lib/v4/trust";
 import miscEnglish from "@/messages/en/misc.json";
 import debateChromeEnglish from "@/messages/en/debateChrome.json";
 import composeEnglish from "@/messages/en/compose.json";
@@ -212,8 +211,6 @@ export function AnswerHonestyDrawer({
 }) {
   const dialogRef = useDialogSurface<HTMLElement>(onClose);
   const { locale } = useChromeI18n();
-  // A main answer one company's AIs rewrote is never "Clear answer" (lib/v4/trust.ts answerLabelOf).
-  const shownLabel = answerLabelOf(answer, answer.verdict_state);
   // The answer's own sentences (comparisons, objections, what would reverse it) take the debate's language.
   const textLang = useDebateTextLang();
   const freshness = summarizeFreshness(
@@ -253,9 +250,9 @@ export function AnswerHonestyDrawer({
           <section className="stack g8" aria-label={t(catalog, "misc.answerHonesty.verdict")}>
             <h3 className="b">{t(catalog, "misc.answerHonesty.verdict")}</h3>
             <div className="row g12">
-              {answer.verdict_state !== null && shownLabel !== null ? (
+              {answer.verdict_state !== null ? (
                 <span className="tag line" data-ai-generated="true" data-verdict-state={answer.verdict_state}>
-                  {storyLabelWords(shownLabel, publicCatalog)}
+                  {storyLabelWords(answer.verdict_state, publicCatalog)}
                 </span>
               ) : (
                 parts(t(catalog, "misc.answerHonesty.verdictUnavailable", {

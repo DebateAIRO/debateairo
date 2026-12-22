@@ -1389,7 +1389,7 @@ export function V4MapTree(props: MapPiecesProps) {
                   <span className="q m4MapRootTitle" {...textLangOf(props.textLang)}>{firstCardQuestion(map)}</span>
                   {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
                   {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null}
-                    {...(map.oneCompany === true ? { oneCompany: true } : {})} />}
+                    {...(map.oneCompany === true ? { oneCompany: true } : {})} {...(map.answerOneCompany === true ? { answerOneCompany: true } : {})} />}
                   {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
                   <LevelWords level={1} catalog={catalog} />
                 </button>
