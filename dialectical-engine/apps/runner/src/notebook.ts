@@ -11,6 +11,10 @@ import type { DebateWebPacks, WebPackPage } from "./web-packs.js";
  *
  * THE ORDER: what the person asked for (the brief); then each path in the person's order, first what it settled, one entry a line (or its
  * question, when it has no answer), then each attack on the path's own answer; then the examples found on pages; then the gap round's points.
+ *
+ * THE POINTS BEHIND AN ENTRY (`node_ids`): what a path settled, the points its outcome rests on; an attack, its own point, then the points
+ * that answer it; a path without an answer, its root, when it has one; the brief, an example and a gap point, none. After a dig, every new
+ * entry holds the dig's points.
  */
 
 type NewEntry = Omit<NotebookEntry, "ref">;
@@ -28,21 +32,28 @@ const LINE_BREAKS = /[\n\r\u000B\u000C\u0085\u2028\u2029]+/u;
 const said = (texts: readonly string[]): string[] => texts.map((text) => text.trim()).filter((text) => text !== "");
 
 /** How an attack on the path's own answer ended: the judges left it disputed, some point answers it, or nobody did. */
-function attackEntryOf(attack: PathRewritePoint, answered: ReadonlySet<string>): Pick<NewEntry, "attack" | "status"> {
+function attackEndOf(attack: PathRewritePoint, answers: readonly PathRewritePoint[]): Pick<NewEntry, "attack" | "status"> {
   if (attack.disputed) return { attack: "DISPUTED", status: "OPEN" };
-  return answered.has(attack.id.toLowerCase()) ? { attack: "ANSWERED", status: "ARGUED" } : { attack: "UNANSWERED", status: "NOT_ARGUED" };
+  return answers.length > 0 ? { attack: "ANSWERED", status: "ARGUED" } : { attack: "UNANSWERED", status: "NOT_ARGUED" };
 }
 
+/**
+ * One path's entries. A path whose stored answer says nothing on what it settled (`settled` absent) has neither a settled entry nor one
+ * without an answer: it has an answer, and what it settled is not known. Its attacks are listed as any other path's.
+ */
 function pathEntriesOf(path: PathsDossierPath): NewEntry[] {
   const from = { path_id: path.pathId, path: path.title };
   const outcome = path.outcome;
   const answer = outcome === null || outcome.state === "FAILED"
-    ? [entryOf({ ...from, kind: "PATH_FAILED", status: "NOT_ARGUED", text: path.question })]
+    ? [entryOf({ ...from, kind: "PATH_FAILED", status: "NOT_ARGUED", text: path.question,
+      node_ids: path.rootNodeId === null ? [] : [path.rootNodeId] })]
     : said((outcome.settled ?? "").split(LINE_BREAKS))
       .map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text, node_ids: [...outcome.rests_on] }));
-  const answered = new Set(path.points.flatMap((point) => (point.onId === null ? [] : [point.onId.toLowerCase()])));
-  const attacks = path.points.filter((point) => point.onId === null && point.side === "against")
-    .map((point) => entryOf({ ...from, kind: "ATTACK", text: point.text, node_ids: [point.id], ...attackEntryOf(point, answered) }));
+  const attacks = path.points.filter((point) => point.onId === null && point.side === "against").map((attack) => {
+    const answers = path.points.filter((point) => point.onId?.toLowerCase() === attack.id.toLowerCase());
+    return entryOf({ ...from, kind: "ATTACK", text: attack.text, node_ids: [attack.id, ...answers.map((point) => point.id)],
+      ...attackEndOf(attack, answers) });
+  });
   return [...answer, ...attacks];
 }
 
@@ -90,7 +101,10 @@ export function notebookOf(input: Readonly<{ brief: string; paths: readonly Path
   };
 }
 
-/** The notebook with the examples `refs` names set aside: their extracts did not fit the writer's call. Their entries stay, whole. */
+/**
+ * The notebook with the examples `refs` names set aside: their extracts did not fit the writer's call. Their entries stay, whole, and the
+ * answer's lines and its writing are kept as given.
+ */
 export function withExamplesNotRead(notebook: Notebook, refs: readonly string[]): Notebook {
   const notRead = new Set(refs);
   return { ...notebook, entries: notebook.entries.map((entry) =>
@@ -101,13 +115,16 @@ export function withExamplesNotRead(notebook: Notebook, refs: readonly string[])
  * The notebook the answer is written from again after a dig (Ruling 22): the dug path's settled entries give way to what it settles now, one
  * entry a text, and what the dig left open is added as an open gap. Every other entry keeps its ref, and the new ones are numbered after the
  * highest, the removed ones counted, so a ref never names two things. Its lines and its writing are those to come: none yet.
+ *
+ * PRECONDITION: a dig always brings at least one settled text. With none, and nothing left open, the highest ref could be among the removed
+ * and be given again at the next dig.
  */
 export function notebookAfterDig(previous: Notebook, dig: Readonly<{ pathId: string; path: string; settled: readonly string[];
   stillOpen: string | null; nodeIds: readonly string[] }>): Notebook {
-  const from = { path_id: dig.pathId, path: dig.path };
+  const from = { path_id: dig.pathId, path: dig.path, node_ids: [...dig.nodeIds] };
   const highest = Math.max(0, ...previous.entries.map((entry) => Number(entry.ref.slice(1))));
   const added = [
-    ...said(dig.settled).map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text, node_ids: [...dig.nodeIds] })),
+    ...said(dig.settled).map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text })),
     ...said(dig.stillOpen === null ? [] : [dig.stillOpen]).map((text) => entryOf({ ...from, kind: "GAP", status: "OPEN", text }))
   ];
   return {

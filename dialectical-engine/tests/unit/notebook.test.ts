@@ -4,7 +4,7 @@
 // (Ruling 9); an example not read in full; and the notebook after a dig: the dug path's settled entries replaced, every other ref kept, no
 // ref used again. Data made up.
 import { describe, expect, it } from "vitest";
-import { NotebookSchema, type PathOutcome } from "@debateai/contract";
+import { NotebookSchema, type Notebook, type PathOutcome } from "@debateai/contract";
 import type { PathId } from "@debateai/kernel";
 import { isExampleExtract, notebookAfterDig, notebookOf, withExamplesNotRead } from "../../apps/runner/src/notebook.js";
 import type { PathRewritePoint } from "../../apps/runner/src/path-rewrite-material.js";
@@ -54,6 +54,9 @@ const BASE: BookInput = {
   brief: BRIEF, paths: PATHS, gap: { points: [{ text: "Nobody said how to store it.", path_id: null }] }, packs: packsOf(pack("b1", page("page-1")))
 };
 const book = notebookOf(BASE);
+/** The same notebook once its answer was written: its lines' refs and its writing filled. */
+const served: Notebook = { ...book, rests_on: [{ part: 0, line: 0, refs: ["N2"] }],
+  written: { artifact_ref: "artifact-1", attempt: 1, check_refs: ["check-1"], checked: true } };
 const examplesOf = (packs: BookInput["packs"]) => notebookOf({ ...BASE, packs }).entries.filter((entry) => entry.kind === "EXAMPLE");
 
 describe("notebookOf", () => {
@@ -65,10 +68,10 @@ describe("notebookOf", () => {
       [BRIEF, null, null, null, []],
       ["Butter: 180 g", null, "b1", "Path 1", ["p-1"]],
       ["Cold rise: 12 hours", null, "b1", "Path 1", ["p-1"]],
-      ["The rise is too short; make it 12 hours.", "ANSWERED", "b1", "Path 1", ["a-1"]],
-      ["Use 200 g of butter.", "DISPUTED", "b1", "Path 1", ["a-2"]],
+      ["The rise is too short; make it 12 hours.", "ANSWERED", "b1", "Path 1", ["a-1", "r-1"]],
+      ["Use 200 g of butter.", "DISPUTED", "b1", "Path 1", ["a-2", "r-2"]],
       ["The tin is too small.", "UNANSWERED", "b1", "Path 1", ["a-3"]],
-      ["What does path 2 ask?", null, "b2", "Path 2", []],
+      ["What does path 2 ask?", null, "b2", "Path 2", ["root-2"]],
       ["Example page", null, "b1", "Path 1", []],
       ["Nobody said how to store it.", null, null, null, []]
     ]);
@@ -84,6 +87,17 @@ describe("notebookOf", () => {
       paths: [path(3, { outcome: null, points: [point("a-9", "It dries out.")] }), path(1)] }).entries;
     expect(entries.map((e) => [e.ref, e.kind, e.path_id, e.text])).toEqual([["N1", "BRIEF", null, BRIEF],
       ["N2", "PATH_FAILED", "b3", "What does path 3 ask?"], ["N3", "ATTACK", "b3", "It dries out."], ["N4", "SETTLED", "b1", "Item of path 1"]]);
+  });
+
+  it("names no point behind a path without an answer whose root dropped", () => {
+    const entries = notebookOf({ ...BASE, paths: [path(1, { outcome: null, rootNodeId: null })] }).entries;
+    expect(entries.find((e) => e.kind === "PATH_FAILED")!.node_ids).toEqual([]);
+  });
+
+  it("has neither a settled entry nor one without an answer for a path whose answer was stored with nothing on what it settled", () => {
+    const { settled: _settled, ...withoutSettled } = settling("not stored");
+    const entries = notebookOf({ ...BASE, paths: [path(1, { outcome: withoutSettled, points: [point("a-1", "It dries out.")] })] }).entries;
+    expect(entries.filter((e) => e.path_id === "b1" && e.kind !== "EXAMPLE").map((e) => e.kind)).toEqual(["ATTACK"]);
   });
 
   it("makes one entry of each line a path settled, whatever the line break, and none of an empty line", () => {
@@ -142,6 +156,10 @@ describe("the examples found on pages", () => {
     expect(withExamplesNotRead(book, ["N2"])).toEqual(book);   // not an example
     expect(book).toEqual(before);
   });
+
+  it("keeps the answer's lines and its writing as given when it sets an example aside", () => {
+    expect(withExamplesNotRead(served, ["N8"])).toMatchObject({ rests_on: served.rests_on, written: served.written });
+  });
 });
 
 describe("notebookAfterDig", () => {
@@ -161,6 +179,7 @@ describe("notebookAfterDig", () => {
   it("adds what the dig left open as an open gap, last, and none when it left nothing open", () => {
     expect(notebookAfterDig(book, digOnPath1).entries.at(-1)).toMatchObject({ kind: "GAP", status: "OPEN", text: digOnPath1.stillOpen });
     expect(notebookAfterDig(book, digOnPath1).entries.at(-1)).toMatchObject({ ref: "N12", path_id: "b1", path: "Path 1" });
+    expect(notebookAfterDig(book, digOnPath1).entries.at(-1)!.node_ids).toEqual(digOnPath1.nodeIds);
     expect(notebookAfterDig(book, { ...digOnPath1, stillOpen: null }).entries.at(-1)).toMatchObject({ ref: "N11", kind: "SETTLED" });
   });
 
@@ -177,10 +196,8 @@ describe("notebookAfterDig", () => {
   });
 
   it("starts a new writing: the earlier answer's lines and writing stay with the earlier notebook", () => {
-    const previous = { ...book, rests_on: [{ part: 0, line: 0, refs: ["N2"] }],
-      written: { artifact_ref: "artifact-1", attempt: 1, check_refs: ["check-1"], checked: true } };
-    const before = structuredClone(previous);
-    expect(notebookAfterDig(previous, digOnPath1)).toMatchObject({ v: 1, rests_on: [], written: null });
-    expect(previous).toEqual(before);
+    const before = structuredClone(served);
+    expect(notebookAfterDig(served, digOnPath1)).toMatchObject({ rests_on: [], written: null });
+    expect(served).toEqual(before);
   });
 });
