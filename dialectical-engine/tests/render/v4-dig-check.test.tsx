@@ -309,12 +309,16 @@ describe("the gaps found in review", () => {
     expect(document.activeElement).toBe(host.querySelector("[data-dig-check='CHECKING']"));
   });
 
-  it("says a signed-out send honestly, keeps the words, offers sign-in in a new tab, and does not read again", async () => {
+  it("says a signed-out send honestly once the sign-in window is closed, keeps the words, offers sign-in in a new tab, and does not read again", async () => {
     const client = clientWith([digCheckReadOf("REFUSED")], [http(401, "SESSION_REQUIRED")]);
     const host = await shown(client);
     await choose(host, "summary", "OWN");
     await type(host, "summary", "A driver says the bus runs emptier.");
     await send(host);
+    expect(host.querySelector("[data-dig-check-form-error]")).toBeNull();
+    await act(async () => { document.querySelector<HTMLButtonElement>("[data-sign-in-window-close]")!.click(); });
+    await settle();
+    expect(client.sendDigCheckVersion).toHaveBeenCalledTimes(1);
     const error = host.querySelector<HTMLElement>("[data-dig-check-form-error='SIGNED_OUT']")!;
     expect(error.textContent).toBe("Your sign-in has ended, so nothing was sent. Your words are kept here. Sign in again in a new tab, then send again."
       + "Sign in again, in a new tab");

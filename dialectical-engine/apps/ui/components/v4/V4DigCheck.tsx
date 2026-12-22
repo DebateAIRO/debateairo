@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DIG_CHECK_LIMITS, type AnswerContribution, type ContractClient } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
+import { useSignInAgain } from "@/components/v4/V4SignInWindow";
 import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
@@ -135,6 +136,8 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
   const live = useRef(true);
   /** Where focus goes once the page has drawn: a text to fix, the form's error, or the state after a send. */
   const focusNext = useRef<"ERROR" | "STATE" | string | null>(null);
+
+  const signIn = useSignInAgain({ ownRead: () => client.readOwnDigCheck(runId), catalog });
 
   const load = useCallback(async () => {
     const answer = await readDigCheck(runId, client);
@@ -294,7 +297,11 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
       return;
     }
     setSending(true);
-    const answer = await sendDigCheckVersion(runId, version, client, sendGiveUpMs);
+    let answer = await sendDigCheckVersion(runId, version, client, sendGiveUpMs);
+    // A sign-in that ended took nothing: after the sign-in window the same version is sent once more, with every word as it was typed.
+    if (answer.kind === "REFUSED" && answer.why === "SIGNED_OUT" && live.current && await signIn.ask()) {
+      answer = await sendDigCheckVersion(runId, version, client, sendGiveUpMs);
+    }
     if (!live.current) return;
     setSending(false);
     if (answer.kind === "ACCEPTED") {
@@ -422,6 +429,7 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
         </div>
         {ownLeft > 0 ? null : askTeam}
       </form>
+      {signIn.dialog}
     </section>
   );
 }

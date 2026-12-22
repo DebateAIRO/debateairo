@@ -303,6 +303,37 @@ function retryAfterMs(header: string | null): number | null {
   return wait > 0 ? wait : null;
 }
 
+/** The API's refusal of a request whose security code (the readable session cookie, sent back as a header) is not the session's own. */
+const CSRF_REFUSED = "CSRF_VALIDATION_FAILED";
+
+/**
+ * The requests that renew a refused security code by themselves. The code can go out of date behind an open page (a
+ * confirmation in another tab gives the session a new one), which is nothing the person can act on, so these are sent
+ * once more with the browser's current code, never a third time. A repeat cannot do the action twice: the API gives this refusal
+ * in the check that runs before the route's own work, so nothing was read, taken or stored by the first send
+ * (tests/unit/csrf-renewal.test.ts holds each of these routes to that). No other request is ever repeated.
+ */
+const RENEWED_REQUESTS: ReadonlyArray<Readonly<{ method: "POST" | "DELETE"; path: RegExp }>> = Object.freeze([
+  { method: "POST", path: /^\/v1\/runs\/[^/]+\/publish$/u },
+  { method: "DELETE", path: /^\/v1\/debates\/[^/]+$/u },
+  { method: "DELETE", path: /^\/v1\/account\/private-copies\/[^/]+$/u },
+  { method: "POST", path: /^\/v1\/runs\/[^/]+\/dig-check$/u },
+  // The confirmation the first three ask for.
+  { method: "POST", path: /^\/v1\/auth\/step-up$/u },
+  { method: "POST", path: /^\/v1\/auth\/step-up\/email-code\/(?:send|complete)$/u },
+  { method: "POST", path: /^\/v1\/auth\/passkeys\/step-up\/(?:options|complete)$/u }
+]);
+
+function renewsItsCode(method: string | undefined, path: string): boolean {
+  return RENEWED_REQUESTS.some((request) => request.method === method && request.path.test(path));
+}
+
+async function refusedForItsCode(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  const body: unknown = await response.clone().json().catch(() => null);
+  return typeof body === "object" && body !== null && (body as { error?: unknown }).error === CSRF_REFUSED;
+}
+
 async function requestJson<T>(
   baseUrl: string,
   fetchImplementation: typeof fetch,
@@ -314,25 +345,39 @@ async function requestJson<T>(
   /** A documented refusal the caller reads as data (P8c: 409 CHECKOUT_PENDING); `null` keeps the error. */
   recover?: (status: number, body: unknown) => T | null
 ): Promise<T> {
-  let response: Response;
-  try {
-    const headers = new Headers(init.headers);
-    if (auth.cookieHeader !== undefined) headers.set("cookie", auth.cookieHeader);
-    if (auth.userAgent !== undefined) headers.set("user-agent", auth.userAgent);
-    if (auth.forwardedFor !== undefined) headers.set("x-forwarded-for", auth.forwardedFor);
-    if (init.method !== undefined && !["GET", "HEAD"].includes(init.method.toUpperCase())) {
-      const csrf = auth.csrfToken?.() ?? browserCsrfToken();
+  const mutating = init.method !== undefined && !["GET", "HEAD"].includes(init.method.toUpperCase());
+  const currentCode = (): string | null => (mutating ? auth.csrfToken?.() ?? browserCsrfToken() : null);
+  const send = async (csrf: string | null): Promise<Response> => {
+    try {
+      const headers = new Headers(init.headers);
+      if (auth.cookieHeader !== undefined) headers.set("cookie", auth.cookieHeader);
+      if (auth.userAgent !== undefined) headers.set("user-agent", auth.userAgent);
+      if (auth.forwardedFor !== undefined) headers.set("x-forwarded-for", auth.forwardedFor);
       if (csrf !== null) headers.set("x-csrf-token", csrf);
+      if (init.body !== undefined) headers.set("content-type", "application/json");
+      return await fetchImplementation(new URL(path, baseUrl), {
+        ...init,
+        headers,
+        cache: "no-store",
+        credentials: "same-origin" as const
+      });
+    } catch (error) {
+      throw new ContractHttpError("NETWORK_FAILURE", 0, error instanceof Error ? error.message : "Network failure");
     }
-    if (init.body !== undefined) headers.set("content-type", "application/json");
-    response = await fetchImplementation(new URL(path, baseUrl), {
-      ...init,
-      headers,
-      cache: "no-store",
-      credentials: "same-origin" as const
-    });
-  } catch (error) {
-    throw new ContractHttpError("NETWORK_FAILURE", 0, error instanceof Error ? error.message : "Network failure");
+  };
+  let code = currentCode();
+  let response = await send(code);
+  if (renewsItsCode(init.method, path) && await refusedForItsCode(response)) {
+    const renewed = currentCode();
+    if (renewed !== null && renewed !== code) {
+      code = renewed;
+      response = await send(code);
+    }
+    if (await refusedForItsCode(response)) {
+      // No newer code helps: the browser's session is one the API no longer takes requests from, so this is an ended sign-in.
+      if (code !== null) auth.codeRefused?.(code);
+      throw new ContractHttpError("SESSION_REQUIRED", response.status, CSRF_REFUSED, CSRF_REFUSED);
+    }
   }
   if (!response.ok) {
     if (recover !== undefined) {
@@ -398,6 +443,8 @@ export type ContractClientAuth = Readonly<{
      * budgets and the audit source see the visitor rather than the SSR hop (DL3-F1). */
     forwardedFor?: string;
     csrfToken?: () => string | null;
+    /** Told the security code that the API refused with no newer one in the browser: the sign-in is of no more use here. */
+    codeRefused?: (code: string) => void;
   }>;
 
 function browserCsrfToken(): string | null {

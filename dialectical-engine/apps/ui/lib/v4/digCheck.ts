@@ -3,6 +3,7 @@ import {
   type PublicRefusalReason
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { signInHasEnded } from "../signInWindow.js";
 import { DIG_SEND_GIVE_UP_MS } from "./digUndo.js";
 import { refusalWhyKey, type RefusalWhyKey } from "./refusalWords.js";
 
@@ -211,7 +212,7 @@ export async function sendDigCheckVersion(runId: string, version: DigCheckVersio
   } catch (failure) {
     if (!(failure instanceof ContractHttpError)) return { kind: "REFUSED", why: "NOT_CONFIRMED" };
     // The route's policy answers these before its handler runs, so nothing was taken whatever the code says.
-    if (failure.status === 401) return { kind: "REFUSED", why: "SIGNED_OUT" };
+    if (failure.status === 401 || signInHasEnded(failure)) return { kind: "REFUSED", why: "SIGNED_OUT" };
     if (failure.status === 403) return { kind: "REFUSED", why: "NOT_ACCEPTED" };
     if (failure.status === 413) return { kind: "REFUSED", why: "TOO_MUCH" };
     const known = failure.serverCode === null ? undefined : REFUSAL_OF_CODE[failure.serverCode];

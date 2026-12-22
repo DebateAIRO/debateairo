@@ -6,10 +6,12 @@ import { contractClient } from "@/lib/contractClient";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { publishDebate, type PublishFailure, type PublishVisibility } from "@/lib/publication/publishDebate";
+import { confirmationRanOut, signInHasEnded } from "@/lib/signInWindow";
 import { PUBLIC_STAGE_REREAD_MS } from "@/lib/v4/publicState";
 import type { ConfirmedSecurityAction } from "@/lib/securityConfirmation";
 import { useSelectedAuthCatalog } from "@/components/AuthShell";
-import { SecurityConfirmation, type SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
+import type { SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
+import { SignedInSecurityConfirmation, useSignInAgain, type SignInAgain } from "@/components/v4/V4SignInWindow";
 import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { PublicationReviewPanel } from "@/components/PublicationReviewPanel";
@@ -33,6 +35,9 @@ import publicEnglish from "@/messages/en/public.json";
  * public by itself when they pass, with "Stop waiting" beside it, and the page reads where it stands every PUBLIC_STAGE_REREAD_MS. How a
  * wait ended without publishing is said under the mark (the visibility read's `publish_wait`), with the check's reasons behind "Why it was
  * not published" when it refused, and "Make public" is offered again.
+ *
+ * A sign-in that ended opens the sign-in window over the page (V4SignInWindow.tsx) and the press goes on after it. A confirmation belongs to
+ * the sign-in it was given in and is good for five minutes, so after a new sign-in, or once it ran out, only the security check is asked again.
  */
 
 type Client = Pick<ContractClient, "publishRun" | "readRunVisibility" | "readPublicationReview" | "requestPublicationReview" | "readAccountEmail"
@@ -44,7 +49,7 @@ export type MadePublicBecause = "PUBLISHED" | "ALREADY";
 type Answer =
   | Readonly<{ kind: "REFUSED"; statement: PublicationRefusalStatement }>
   | Readonly<{ kind: "APPROVAL" }>
-  | Readonly<{ kind: "FAILURE"; failure: Exclude<PublishFailure, Readonly<{ kind: "REFUSED" | "APPROVAL_REQUIRED" | "REMOVED" }>> }>;
+  | Readonly<{ kind: "FAILURE"; failure: Exclude<PublishFailure, Readonly<{ kind: "REFUSED" | "APPROVAL_REQUIRED" | "REMOVED" | "SIGNED_OUT" }>> }>;
 /** An answer that is not a publish, with what a read made after it says: still private (true), or not known (null). */
 type Result = Readonly<{ answer: Answer; privateNow: boolean | null }>;
 
@@ -52,7 +57,8 @@ type Phase =
   | Readonly<{ kind: "IDLE" }>
   | Readonly<{ kind: "OPENING" }>
   | Readonly<{ kind: "WARN" }>
-  | Readonly<{ kind: "CONFIRM" }>
+  /** `ranOut`: asked once more, because the confirmation given before was over its five minutes. */
+  | Readonly<{ kind: "CONFIRM"; ranOut?: boolean }>
   | Readonly<{ kind: "CHECKING" }>
   /** `fromWait`: the answer of a wait that ended without publishing, opened from its line; closing it goes back to the mark as it was. */
   | Readonly<{ kind: "RESULT"; result: Result; fromWait?: boolean }>
@@ -185,8 +191,8 @@ function ResultBody({ result, runId, client, catalog, publicCatalog, kept }: Rea
 }
 
 /** The one dialog of the press: the warning, the security check, the wait, the answer. */
-function MakePublicDialog({ runId, phase, penName, client, catalog, publicCatalog, onPress, onClose, onConfirmed, returnFocusRef }: Readonly<{
-  runId: string; phase: Phase; penName: string | null; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
+function MakePublicDialog({ runId, phase, penName, signIn, client, catalog, publicCatalog, onPress, onClose, onConfirmed, returnFocusRef }: Readonly<{
+  runId: string; phase: Phase; penName: string | null; signIn: SignInAgain; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
   onPress: () => void;
   /** Cancel, Close or Escape: what that means depends on the step. */
   onClose: () => void;
@@ -239,9 +245,10 @@ function MakePublicDialog({ runId, phase, penName, client, catalog, publicCatalo
         {phase.kind === "CONFIRM" ? (
           <div className="stack g12" tabIndex={-1} data-make-public-confirm="" aria-label={t(authCatalog, "auth.security.title")}>
             <p className="b">{t(authCatalog, "auth.security.title")}</p>
-            {/* No onError: the security check says its own errors (a wrong code, too many tries, a session that ended with its sign-in
-                link, a passkey left unfinished) and is tried again in place; only Cancel or a confirmation ends this step. */}
-            <SecurityConfirmation catalog={authCatalog} client={client} authorization={{ action: "PUBLISH", target_run_id: runId }}
+            {/* The security check says its own errors (a wrong code, too many tries, a passkey left unfinished) and is tried again in
+                place, a sign-in that ended opens the sign-in window; only Cancel or a confirmation ends this step. */}
+            <SignedInSecurityConfirmation signIn={signIn} ranOut={phase.ranOut === true} v4Catalog={catalog} catalog={authCatalog} client={client}
+              authorization={{ action: "PUBLISH", target_run_id: runId }}
               onConfirmed={onConfirmed} onCancel={onClose} />
           </div>
         ) : null}
@@ -310,6 +317,12 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
 
   /** The visibility as the server says it now; null when it cannot be read. */
   const readNow = (): Promise<RunVisibility | null> => Promise.resolve().then(() => client.readRunVisibility(runId)).catch(() => null);
+  const signIn = useSignInAgain({ ownRead: () => client.readRunVisibility(runId), catalog, returnFocusRef: returnTo });
+  /** The person closed the sign-in window: nothing was sent, and the mark is as it was. */
+  const notSent = (): void => {
+    setPhase({ kind: "IDLE" });
+    setSaid(t(catalog, "v4.makePublic.cancelled"));
+  };
   const isPublic = (read: RunVisibility | null): read is RunVisibility & { public_ref: string } => read?.state === "PUBLISHED" && read.public_ref !== null;
 
   useEffect(() => {
@@ -348,8 +361,15 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setPhase({ kind: "OPENING" });
     backToOpener.current = true;
     setSaid("");
-    const [read, account] = await Promise.all([readNow(), Promise.resolve().then(() => client.readAccountEmail()).catch(() => null)]);
+    const [read, account] = await Promise.all([
+      signIn.run(() => client.readRunVisibility(runId)).catch((failure: unknown) => (signInHasEnded(failure) ? "SIGNED_OUT" as const : null)),
+      signIn.run(() => client.readAccountEmail()).catch(() => null)
+    ]);
     if (!live.current) return;
+    if (read === "SIGNED_OUT") {
+      notSent();
+      return;
+    }
     if (isPublic(read)) {
       onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "ALREADY");
       return;
@@ -397,8 +417,19 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     // This press is the debate's latest: how an earlier wait ended is no longer what the mark says.
     setWait(null);
     setSaid(t(catalog, "v4.publicMark.BEING_CHECKED"));
+    const confirmedAt = Date.now();
     const outcome = await publishDebate(client, runId, result.step_up_grant.token);
     if (!live.current) return;
+    if (outcome.kind === "SIGNED_OUT") {
+      setSaid("");
+      setWaitHidden(false);
+      const again = await signIn.ask();
+      if (!live.current) return;
+      backToOpener.current = true;
+      if (again) setPhase({ kind: "CONFIRM" });
+      else notSent();
+      return;
+    }
     if (outcome.kind === "PUBLISHED") {
       onPublished(outcome.visibility, "PUBLISHED");
       return;
@@ -420,6 +451,13 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     if (!live.current) return;
     if (isPublic(read)) {
       onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "PUBLISHED");
+      return;
+    }
+    if (outcome.kind === "UNAUTHORIZED" && read?.may_publish === true && confirmationRanOut(confirmedAt)) {
+      setSaid("");
+      setWaitHidden(false);
+      backToOpener.current = true;
+      setPhase({ kind: "CONFIRM", ranOut: true });
       return;
     }
     const answer: Answer = outcome.kind === "REFUSED" ? { kind: "REFUSED", statement: outcome.statement }
@@ -493,9 +531,10 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       </div>
       <span className="sr" role="status" data-make-public-said="">{said}</span>
       {dialogShown ? (
-        <MakePublicDialog runId={runId} phase={phase} penName={penName} client={client} catalog={catalog} publicCatalog={publicCatalog}
+        <MakePublicDialog runId={runId} phase={phase} penName={penName} signIn={signIn} client={client} catalog={catalog} publicCatalog={publicCatalog}
           onPress={() => setPhase({ kind: "CONFIRM" })} onClose={close} onConfirmed={(result) => void confirmed(result)} returnFocusRef={returnTo} />
       ) : null}
+      {signIn.dialog}
     </div>
   );
 }

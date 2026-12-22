@@ -5,10 +5,12 @@ import type { ContractClient } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { confirmationRanOut } from "@/lib/signInWindow";
 import { deletePrivateCopy, type CopyDeleted } from "@/lib/v4/privateCopy";
 import type { ConfirmedSecurityAction } from "@/lib/securityConfirmation";
 import { useSelectedAuthCatalog } from "@/components/AuthShell";
-import { SecurityConfirmation, type SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
+import type { SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
+import { SignedInSecurityConfirmation, useSignInAgain, type SignInAgain } from "@/components/v4/V4SignInWindow";
 import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { AgreeBox } from "@/components/PublicationReviewPanel";
@@ -20,18 +22,24 @@ import { Note, State, Tile } from "@/components/ui/kit";
  * DELETE_PRIVATE_DEBATE, given for the debate the server names (`deleteTarget`), then the delete itself. While a dig on the copy is known to
  * be running the dialog says to wait and offers no Delete; the server also refuses while one runs or is just starting (WAIT_RUNNING), and
  * while the public debate is under a team review (WAIT_REVIEW, for a page read just before the review began), and nothing is deleted then. DELETED and DELETING are handed to the page; every other answer is said in the dialog in a plain sentence.
+ * A sign-in that ended opens the sign-in window (V4SignInWindow.tsx), and the security check is then asked once more, as it is when the
+ * confirmation's five minutes ran out.
  */
 
-type Client = Pick<ContractClient, "deletePrivateCopy"> & SecurityConfirmationClient;
+type Client = Pick<ContractClient, "deletePrivateCopy"> & Partial<Pick<ContractClient, "readRunVisibility">> & SecurityConfirmationClient;
+
+/** The answers said in the dialog. */
+type Refused = Exclude<CopyDeleted, "DELETED" | "DELETING" | "SIGNED_OUT">;
 
 type Phase =
   | Readonly<{ kind: "IDLE" }>
   | Readonly<{ kind: "WARN" }>
-  | Readonly<{ kind: "CONFIRM" }>
+  /** `ranOut`: asked once more, because the confirmation given before was over its five minutes. */
+  | Readonly<{ kind: "CONFIRM"; ranOut?: boolean }>
   | Readonly<{ kind: "WORKING" }>
-  | Readonly<{ kind: "REFUSED"; answer: Exclude<CopyDeleted, "DELETED" | "DELETING"> }>;
+  | Readonly<{ kind: "REFUSED"; answer: Refused }>;
 
-const REFUSED_KEY: Readonly<Record<Exclude<CopyDeleted, "DELETED" | "DELETING">, string>> = {
+const REFUSED_KEY: Readonly<Record<Refused, string>> = {
   WAIT_RUNNING: "v4.privateCopy.delete.WAIT_RUNNING",
   WAIT_REVIEW: "v4.privateCopy.delete.WAIT_REVIEW",
   NOT_CONFIRMED: "v4.privateCopy.delete.NOT_CONFIRMED",
@@ -50,7 +58,7 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
   client?: Client;
   onDeleted: (state: "DELETED" | "DELETING") => void;
   /** Any other answer, after the dialog says it (the page may read the copy again). */
-  onRefused?: (answer: Exclude<CopyDeleted, "DELETED" | "DELETING">) => void;
+  onRefused?: (answer: Refused) => void;
 }>) {
   const [phase, setPhase] = useState<Phase>({ kind: "IDLE" });
   const [acknowledged, setAcknowledged] = useState(false);
@@ -64,14 +72,30 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
     live.current = true;
     return () => { live.current = false; };
   }, []);
+  // The debate the server named for this person: only their account may read it (another one may hold a copy of the same public debate).
+  const signIn = useSignInAgain({
+    ownRead: () => (client.readRunVisibility ?? contractClient.readRunVisibility)(deleteTarget ?? ""), catalog, returnFocusRef: returnTo
+  });
   if (deleteTarget === null) return null;
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
     setPhase({ kind: "WORKING" });
+    const confirmedAt = Date.now();
     const answer = await deletePrivateCopy(publicRef, result.step_up_grant.token, client);
     if (!live.current) return;
     if (answer === "DELETED" || answer === "DELETING") {
       onDeleted(answer);
+      return;
+    }
+    if (answer === "SIGNED_OUT") {
+      const again = await signIn.ask();
+      if (!live.current) return;
+      if (!again) setAcknowledged(false);
+      setPhase({ kind: again ? "CONFIRM" : "IDLE" });
+      return;
+    }
+    if (answer === "NOT_CONFIRMED" && confirmationRanOut(confirmedAt)) {
+      setPhase({ kind: "CONFIRM", ranOut: true });
       return;
     }
     setPhase({ kind: "REFUSED", answer });
@@ -90,16 +114,17 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
       </button>
       {phase.kind === "IDLE" ? null : (
         <DeleteDialog phase={phase} target={deleteTarget} digRunning={digRunning} acknowledged={acknowledged} onAcknowledge={setAcknowledged}
-          client={client} catalog={catalog} returnFocusRef={returnTo} onClose={close} onPress={() => setPhase({ kind: "CONFIRM" })}
+          signIn={signIn} client={client} catalog={catalog} returnFocusRef={returnTo} onClose={close} onPress={() => setPhase({ kind: "CONFIRM" })}
           onConfirmed={(result) => void confirmed(result)} />
       )}
+      {signIn.dialog}
     </div>
   );
 }
 
-function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, client, catalog, returnFocusRef, onClose, onPress, onConfirmed }: Readonly<{
+function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, signIn, client, catalog, returnFocusRef, onClose, onPress, onConfirmed }: Readonly<{
   phase: Exclude<Phase, { kind: "IDLE" }>; target: string; digRunning: boolean; acknowledged: boolean; onAcknowledge: (value: boolean) => void;
-  client: Client; catalog: MessageCatalog; returnFocusRef: RefObject<HTMLElement | null>;
+  signIn: SignInAgain; client: Client; catalog: MessageCatalog; returnFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void; onPress: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void;
 }>) {
   const { locale } = useChromeI18n();
@@ -151,7 +176,7 @@ function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, 
           <div className="stack g12" tabIndex={-1} data-private-copy-delete-confirm="" aria-label={t(authCatalog, "auth.security.title")}>
             <p className="b">{t(authCatalog, "auth.security.title")}</p>
             {/* The security check says its own errors and is tried again in place; only Cancel or a confirmation ends this step. */}
-            <SecurityConfirmation destructive catalog={authCatalog} client={client}
+            <SignedInSecurityConfirmation signIn={signIn} ranOut={phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
               authorization={{ action: "DELETE_PRIVATE_DEBATE", target_run_id: target }} disabled={!acknowledged}
               onConfirmed={onConfirmed} onCancel={onClose} />
           </div>

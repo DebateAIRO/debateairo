@@ -747,6 +747,7 @@ apps/ui/components/auth/RecoveryHelpFlow.tsx
 apps/ui/components/auth/SecurityActionResume.tsx
 apps/ui/components/auth/SecurityConfirmation.tsx
 apps/ui/components/auth/SecurityEnrollment.tsx
+apps/ui/components/auth/SignInWindowCloser.tsx
 apps/ui/components/auth/SocialCompleteFlow.tsx
 apps/ui/components/auth/SocialProviderButtons.tsx
 apps/ui/components/auth/TurnstileChallenge.tsx
@@ -948,6 +949,7 @@ apps/ui/components/v4/V4RunDock.tsx
 apps/ui/components/v4/V4RunMeter.tsx
 apps/ui/components/v4/V4RunPaths.tsx
 apps/ui/components/v4/V4ShareChange.tsx
+apps/ui/components/v4/V4SignInWindow.tsx
 apps/ui/components/v4/V4Sources.tsx
 apps/ui/components/v4/V4StartBar.tsx
 apps/ui/components/v4/V4StartCard.tsx
@@ -1201,6 +1203,7 @@ apps/ui/lib/serverApi.ts
 apps/ui/lib/sessionProxy.test.mjs
 apps/ui/lib/settingsNav.ts
 apps/ui/lib/signInWayBack.ts
+apps/ui/lib/signInWindow.ts
 apps/ui/lib/sixDigitCode.ts
 apps/ui/lib/socialStepUpHandoff.ts
 apps/ui/lib/staffApi.ts

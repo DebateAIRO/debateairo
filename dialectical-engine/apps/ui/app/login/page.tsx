@@ -1,6 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/AuthShell";
+import { SignInWindowCloser } from "@/components/auth/SignInWindowCloser";
 import { LoginFlow } from "@/components/LoginFlow";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
@@ -73,5 +74,5 @@ export default async function LoginPage({
   // Public config only: the "Didn't get the verification email?" entry reuses sign-up's resend screen.
   const requestHeaders = await headers();
   const turnstile = publicTurnstileConfig(process.env.TURNSTILE_SITE_KEY, requestHeaders.get(NONCE_REQUEST_HEADER) ?? undefined, process.env.NODE_ENV === "production");
-  return <LoginFlow catalog={catalog} turnstile={turnstile} />;
+  return <><SignInWindowCloser /><LoginFlow catalog={catalog} turnstile={turnstile} /></>;
 }

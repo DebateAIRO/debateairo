@@ -1617,5 +1617,9 @@
   "v4.privateCopy.listClosedDeleteOn": "Closed. It will be deleted on {date}.",
   "v4.privateCopy.listChangedByReview": "Part of the public debate changed after a review.",
   "v4.privateCopy.retried.HIDDEN_BY_REVIEW": "This dig is hidden because the part it was made on was removed after a review. Nothing was started.",
-  "v4.privateCopy.listClosed": "Closed. The public debate was taken off the site."
+  "v4.privateCopy.listClosed": "Closed. The public debate was taken off the site.",
+  "v4.signInWindow.title": "Sign in to go on",
+  "v4.signInWindow.text": "You were signed out. Everything on this page stays as it is.",
+  "v4.signInWindow.otherAccount": "This page belongs to another account, so nothing was sent. Sign in with that account to go on.",
+  "v4.signInWindow.confirmationRanOut": "Your security confirmation is good for five minutes, and it ran out. Confirm once more and we go on."
 }

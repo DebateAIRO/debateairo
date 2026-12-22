@@ -1,5 +1,6 @@
 import { loadNamespace } from '@/lib/i18n/server';
 import { cookies, headers } from 'next/headers';
+import { SignInWindowCloser } from '@/components/auth/SignInWindowCloser';
 import { SocialCompleteFlow } from '@/components/auth/SocialCompleteFlow';
 import { publicTurnstileConfig } from '@/lib/turnstile';
 import { isLocale, catalogLocale, LOCALE_COOKIE } from '@/lib/i18n/locales';
@@ -22,5 +23,5 @@ export default async function SocialCompletePage() {
     const locale = catalogLocale(uiLocale);
     const turnstile = publicTurnstileConfig(process.env.TURNSTILE_SITE_KEY, h.get(NONCE_REQUEST_HEADER) ?? undefined, process.env.NODE_ENV === 'production');
     const catalog = await loadNamespace(uiLocale, 'auth');
-    return <SocialCompleteFlow catalog={catalog} turnstile={turnstile} uiLocale={uiLocale} locale={locale} suggestedCountry={await addressCountry(h)}/>;
+    return <><SignInWindowCloser /><SocialCompleteFlow catalog={catalog} turnstile={turnstile} uiLocale={uiLocale} locale={locale} suggestedCountry={await addressCountry(h)}/></>;
 }

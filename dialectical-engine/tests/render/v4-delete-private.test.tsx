@@ -339,7 +339,6 @@ describe("what the delete answers", () => {
     ["a dig the server refuses to delete alone", http(409, "DIG_NOT_DELETABLE"), "NOT_OFFERED", C["v4.deletePrivate.notOffered"]],
     // The same rule could not be checked just now: the plain "could not check, nothing was deleted, try again" ending.
     ["the server could not check its rule just now", http(409, "DELETE_NOT_CHECKED"), "READ_FAILED", C["v4.deletePrivate.readFailed"]],
-    ["a session refusal (401 with the server's code)", http(401, "SESSION_REQUIRED"), "NOT_ACCEPTED", C["v4.deletePrivate.notAccepted"]],
     ["a permission refusal (403 with the server's code)", http(403, "CSRF_REJECTED"), "NOT_ACCEPTED", C["v4.deletePrivate.notAccepted"]],
     ["deleting switched off", http(503, "ACCOUNT_ERASURE_UNAVAILABLE"), "UNAVAILABLE", C["v4.deletePrivate.unavailable"]]
   ])("%s, stated by the server: a plain sentence, nothing handed on", async (_name, failure, refusal, sentence) => {
