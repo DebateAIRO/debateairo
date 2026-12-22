@@ -5,10 +5,10 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AnswerMainAnswer } from "../../packages/contract/src/index.js";
 import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
-import { V4AnswerTeasers, V4PanelHeading } from "../../apps/ui/components/v4/V4AnswerTeasers.js";
+import { INDEX_MEDIA, V4AnswerTeasers, V4PanelHeading } from "../../apps/ui/components/v4/V4AnswerTeasers.js";
 import { PublicFound } from "../../apps/ui/components/v4/V4PublicPanel.js";
 import { sourceItemId } from "../../apps/ui/lib/v4/sourceCodes.js";
 import type { TrustCounts, V4Map, V4Point } from "../../apps/ui/lib/v4/types.js";
@@ -47,7 +47,15 @@ afterEach(async () => {
   host?.remove();
   root = null;
   host = null;
+  vi.unstubAllGlobals();
 });
+
+/** An item's own words: what a screen reader reads and what the answer says, without the copies drawn only for the eye. */
+function wordsOf(item: Element): string {
+  const copy = item.cloneNode(true) as Element;
+  for (const drawn of copy.querySelectorAll("[aria-hidden='true']")) drawn.remove();
+  return copy.textContent ?? "";
+}
 
 describe("the answer's paragraphs as teasers", () => {
   it("a long paragraph shows its first sentence as a button; the whole paragraph stays in the page, to the letter", async () => {
@@ -137,6 +145,201 @@ describe("the answer's paragraphs as teasers", () => {
   });
 });
 
+/*
+ * V 2026-12-18 (draft A, "Index and page"): on a computer the numbered list left half the card empty and made the page long. From
+ * 1180 px the same paragraphs are an index on the left and one page on the right: a press shows a paragraph in place, and nothing
+ * under it moves. Narrower windows (a phone, a tablet), paper and the map's panel keep the list. The markup is the same for both: the
+ * stylesheet lays it out, so the first HTML is right at any width.
+ */
+describe("the answer's paragraphs as an index and a page", () => {
+  const FIRST_A = "A realistic place to start is a narrow agreement: reporting serious incidents that involve advanced models.";
+  const FIRST_B = "Thresholds that can be measured are more useful than dates on a calendar, but they are not enough alone.";
+  async function mountIndex(paragraphs: readonly string[]): Promise<HTMLDivElement> {
+    host ??= document.body.appendChild(document.createElement("div"));
+    root ??= createRoot(host);
+    await act(async () => root!.render(<V4AnswerTeasers paragraphs={paragraphs} className={() => "lead t2 m4AnswerText"} index />));
+    return host;
+  }
+  /** A window as wide as the index asks for (jsdom has no matchMedia of its own). */
+  const wide = (matches = true): void => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: matches && query === INDEX_MEDIA, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  };
+  const shown = (page: Element): string => page.querySelector(".m4Ix")!.getAttribute("data-at")!;
+  const expanded = (page: Element): string[] => [...page.querySelectorAll(".m4Tz > button.m4TzHead, .m4IxPick")].map((button) => button.getAttribute("aria-expanded")!);
+
+  it("the same list, marked as an index: every paragraph to the letter, and a page for each with its first sentence drawn again for the eye", async () => {
+    const page = await mountIndex([LONG_A, SHORT, LONG_B]);
+    const list = page.querySelector(".m4TzList.m4Ix")!;
+    expect(list.getAttribute("data-n")).toBe("3");
+    expect(list.getAttribute("data-at")).toBe("0");
+    const items = [...list.querySelectorAll<HTMLElement>(":scope > p.m4Tz")];
+    expect(items.every((item) => item.matches("p.lead.t2.m4AnswerText[dir='auto']"))).toBe(true);
+    expect(items.map(wordsOf)).toEqual([LONG_A, SHORT, LONG_B]);
+    // The page shows the first sentence again, in its own type: a copy for the eye, never read twice.
+    expect(items.map((item) => item.querySelector(".m4TzBody .m4IxFirst[aria-hidden='true']")!.textContent)).toEqual([FIRST_A, SHORT, FIRST_B]);
+    expect(items.map((item) => item.classList.contains("m4IxOn"))).toEqual([true, false, false]);
+    // Each button says which page it shows.
+    const head = items[0]!.querySelector<HTMLButtonElement>(":scope > button.m4TzHead")!;
+    expect(head.getAttribute("aria-controls")).toBe(items[0]!.querySelector(".m4TzBody")!.id);
+    // The numbers stay the stylesheet's, and nothing carries a style attribute.
+    expect(page.querySelector("[style]")).toBeNull();
+  });
+
+  it("a paragraph with nothing to hide has a page too: in the index its row is cut to two lines, so a button named by its words shows it", async () => {
+    const page = await mountIndex([LONG_A, SHORT]);
+    const plain = page.querySelectorAll<HTMLElement>("p.m4Tz")[1]!;
+    expect(plain.classList.contains("m4TzPlain")).toBe(true);
+    const pick = plain.querySelector<HTMLButtonElement>(".m4TzHead > button.m4IxPick")!;
+    expect(pick.type).toBe("button");
+    expect(pick.textContent).toBe("");
+    expect(document.getElementById(pick.getAttribute("aria-labelledby")!)!.textContent).toBe(SHORT);
+    expect(pick.getAttribute("aria-controls")).toBe(plain.querySelector(".m4TzBody")!.id);
+  });
+
+  it("the foot of the page goes to the next paragraph: a button named by that paragraph's first sentence, with its number", async () => {
+    const page = await mountIndex([LONG_A, LONG_B]);
+    const next = page.querySelector<HTMLButtonElement>(".m4Ix > button.m4IxNext")!;
+    expect(next.type).toBe("button");
+    expect(document.getElementById(next.getAttribute("aria-labelledby")!)!.textContent).toBe(FIRST_B);
+    // What it draws is for the eye: its name is the sentence itself, once.
+    expect(wordsOf(next)).toBe("");
+    expect(next.querySelector(".m4IxNextNum")!.textContent).toBe("02");
+    expect(next.querySelector(".m4IxNextWords")!.textContent).toBe(FIRST_B);
+  });
+
+  it("on a narrow window it is the list it always was: nothing open, a press opens, a press on the open one closes", async () => {
+    const page = await mountIndex([LONG_A, SHORT, LONG_B]);
+    const heads = [...page.querySelectorAll<HTMLButtonElement>("button.m4TzHead")];
+    const open = (): boolean[] => heads.map((head) => head.closest(".m4Tz")!.classList.contains("m4TzOpen"));
+    expect(heads.map((head) => head.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
+    expect(page.querySelector(".m4TzHasOpen")).toBeNull();
+    await press(heads[1]!);
+    expect(open()).toEqual([false, true]);
+    expect(heads.map((head) => head.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
+    expect(page.querySelector(".m4Ix")!.classList.contains("m4TzHasOpen")).toBe(true);
+    await press(heads[1]!);
+    expect(open()).toEqual([false, false]);
+  });
+
+  it("on a wide window the first paragraph is shown from the start, and a press shows another in its place", async () => {
+    wide();
+    const page = await mountIndex([LONG_A, SHORT, LONG_B]);
+    expect(shown(page)).toBe("0");
+    expect(expanded(page)).toEqual(["true", "false", "false"]);
+    const heads = [...page.querySelectorAll<HTMLButtonElement>(".m4Tz > button.m4TzHead")];
+    await press(heads[1]!);
+    expect(shown(page)).toBe("2");
+    expect(expanded(page)).toEqual(["false", "false", "true"]);
+    expect([...page.querySelectorAll(".m4Tz")].map((item) => item.classList.contains("m4IxOn"))).toEqual([false, false, true]);
+    // The last paragraph is marked, for the corner where its row meets the page.
+    expect(page.querySelector(".m4Ix")!.hasAttribute("data-last")).toBe(true);
+    // A press on the one shown keeps it: a page is always shown.
+    await press(heads[1]!);
+    expect(shown(page)).toBe("2");
+    // The short paragraph's button shows its page.
+    await press(page.querySelector<HTMLButtonElement>(".m4IxPick")!);
+    expect(shown(page)).toBe("1");
+    expect(expanded(page)).toEqual(["false", "true", "false"]);
+    expect(page.querySelector(".m4Ix")!.hasAttribute("data-last")).toBe(false);
+  });
+
+  it("the foot's button walks through the paragraphs, and from the last one back to the first", async () => {
+    wide();
+    const page = await mountIndex([LONG_A, SHORT, LONG_B]);
+    const next = page.querySelector<HTMLButtonElement>(".m4IxNext")!;
+    const number = (): string => next.querySelector(".m4IxNextNum")!.textContent ?? "";
+    expect(number()).toBe("02");
+    await press(next);
+    expect(shown(page)).toBe("1");
+    expect(number()).toBe("03");
+    await press(next);
+    expect(shown(page)).toBe("2");
+    expect(number()).toBe("01");
+    expect(next.classList.contains("m4IxNextBack")).toBe(true);
+    await press(next);
+    expect(shown(page)).toBe("0");
+    expect(next.classList.contains("m4IxNextBack")).toBe(false);
+  });
+
+  it("a short page is marked, so the stylesheet sets it larger and it fills the page the longest one needs", async () => {
+    const page = await mountIndex([LONG_A, SHORT, `${LONG_A} ${LONG_B} ${LONG_A}`]);
+    expect([...page.querySelectorAll(".m4TzBody")].map((body) => body.classList.contains("m4IxShort"))).toEqual([true, true, false]);
+  });
+
+  it("an index needs two paragraphs and holds at most eight: one paragraph, or more than eight, is the list as before", async () => {
+    for (const paragraphs of [[LONG_A], Array.from({ length: 9 }, () => LONG_B)]) {
+      const page = await mountIndex(paragraphs);
+      expect(page.querySelector(".m4Ix, .m4IxNext, .m4IxFirst, .m4IxPick")).toBeNull();
+      expect(page.querySelectorAll(".m4TzList > p.m4Tz")).toHaveLength(paragraphs.length);
+    }
+    const short = await mountIndex([SHORT, "A second short paragraph."]);
+    expect(short.querySelector(".m4TzList, .m4Tz")).toBeNull();
+  });
+
+  it("without the index (the map's panel) nothing of it is drawn", async () => {
+    const page = await mount([LONG_A, SHORT, LONG_B]);
+    expect(page.querySelector(".m4Ix, .m4IxNext, .m4IxFirst, .m4IxPick, [data-n], [data-at]")).toBeNull();
+  });
+});
+
+describe("the index's rules in the map's stylesheet", () => {
+  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+  const at = css.indexOf("@media screen and (min-width:1180px){");
+  const wideRules = css.slice(at, css.indexOf("\n}", at));
+  const narrow = css.slice(0, at) + css.slice(at + wideRules.length);
+
+  it("is laid out from the width the script reads, on a screen only: paper and narrower windows keep the list", () => {
+    expect(at).toBeGreaterThan(-1);
+    expect(INDEX_MEDIA).toBe("(min-width:1180px)");
+    // The card itself goes to one column under the same width.
+    expect(css).toContain("@media (max-width:1179px){.mp-cols{grid-template-columns:minmax(0,1fr)}.mp-ans{grid-template-columns:minmax(0,1fr)}");
+    expect(wideRules).toContain(".m4Ix{");
+    // A paragraph lends its row and its page to the index; having no box it is not counted, so its row counts for the number.
+    expect(wideRules).toMatch(/\.m4Ix > \.m4Tz\{display:contents;counter-increment:none\}/u);
+    expect(wideRules).toMatch(/\.m4Ix > \.m4Tz > \.m4TzHead\{counter-increment:m4tz;/u);
+    // Outside it the index draws nothing of its own.
+    expect(narrow).toContain(".m4IxFirst,.m4IxPick,.m4IxNext{display:none}");
+    expect(narrow).toContain(".m4Ix > .m4TzPlain > .m4TzBody{display:none}");
+    expect(narrow).not.toMatch(/\.m4Ix[^{]*\{[^}]*display:(?:grid|contents)/u);
+  });
+
+  it("holds as many rows as the script allows, and the mark behind the row shown follows it", () => {
+    for (let count = 2; count <= 8; count += 1) expect(wideRules).toContain(`.m4Ix[data-n="${String(count)}"]{--n:${String(count)}}`);
+    for (let row = 1; row <= 7; row += 1) expect(wideRules).toContain(`.m4Ix[data-at="${String(row)}"]{--at:${String(row)}}`);
+    expect(wideRules).toMatch(/\.m4Ix::before\{[^}]*transform:translateY\(calc\(var\(--at,0\) \* 100%\)\)/u);
+  });
+
+  it("every page lies in the same place, so the card keeps the height of its longest page; the ones not shown stay in the page for a screen reader", () => {
+    expect(wideRules).toMatch(/\.m4Ix > \.m4Tz > \.m4TzBody\{[^}]*grid-column:2;grid-row:1 \/ -1[^}]*opacity:0/u);
+    expect(wideRules).toMatch(/\.m4Ix > \.m4IxOn > \.m4TzBody\{[^}]*opacity:1/u);
+    expect(wideRules).not.toMatch(/\.m4TzBody\{[^}]*(?:display:none|visibility:hidden)/u);
+  });
+
+  it("the keyboard's focus is drawn on the row itself, which has a box here (the paragraph has none)", () => {
+    expect(wideRules).toMatch(/\.m4Ix > \.m4Tz > button\.m4TzHead:focus-visible\{outline:2px solid var\(--pro\)/u);
+  });
+
+  it("the card gives the index its whole width: how sure moves up beside the headline, and what stood beside the list follows the index", () => {
+    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) > \.mp-ansL\{display:contents\}/u);
+    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) \.m4Ix\{grid-column:1 \/ -1/u);
+    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) \.mp-ansAfter\{grid-column:1 \/ -1;grid-row:9/u);
+    // A note the answer's words bring with them stays under the index, and no rule after :has() ends in "any child".
+    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) > \.mp-ansL > \.m4AnswerNote\{grid-column:1 \/ -1;grid-row:4/u);
+    expect(wideRules).not.toMatch(/:has\([^{]*\*\)?\s*\{/u);
+    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\):has\(\.mp-ansH\) \.mp-ansSure\{grid-column:2;grid-row:1 \/ span 2/u);
+    // With no headline there is nothing for how sure to stand beside: the index comes first, and the right column is a strip under it.
+    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\):not\(:has\(\.mp-ansH\)\) > \.mp-ansR\{grid-column:1 \/ -1;grid-row:10;display:grid;grid-auto-flow:column/u);
+    // Anywhere else the new boxes are not there for the layout: their parts are rows of the old columns.
+    expect(narrow).toContain(".mp-ansSure,.mp-ansAfter,.mp-ansChange,.mp-ansNotes{display:contents}");
+  });
+
+  it("follows the reading direction and moves nothing under reduced motion", () => {
+    expect(css).not.toMatch(/\.m4Ix[^{]*\{[^}]*(?:padding|margin|border)-(?:left|right)[\s:-]/u);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[^@]*\.m4Ix::before[^{]*\{transition:none!important\}/u);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[^@]*\.m4Ix :is\(\.m4IxFirst,\.m4TzRest\)\{animation:none!important\}/u);
+  });
+});
+
 const none: TrustCounts = { SURE: 0, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 };
 const map = (extra: Partial<V4Map> = {}): V4Map => ({
   runId: "run-1", answerId: "answer-1", answerVersion: 1, question: "Can the great powers agree on rules for AI?", headline: "A narrow agreement is possible.",
@@ -163,7 +366,7 @@ describe("the answer card draws its long paragraphs as teasers", () => {
     const page = card({ map: map(), mainAnswer: { current, history: [version(1, [HEADLINE, LONG_B]), current] } });
     const left = page.querySelector(".mp-ansL")!;
     expect(left.querySelector("h2.mp-ansH")!.textContent).toBe(HEADLINE);
-    expect([...left.querySelectorAll(".m4TzList > p.m4Tz")].map((item) => item.textContent)).toEqual([LONG_A, LONG_B]);
+    expect([...left.querySelectorAll(".m4TzList > p.m4Tz")].map(wordsOf)).toEqual([LONG_A, LONG_B]);
     expect(left.querySelectorAll("button.m4TzHead[aria-expanded='false']")).toHaveLength(2);
     // The teasers are inside the wrapper that marks the answer as AI text.
     expect(left.querySelector(".m4TzList")!.closest("[data-ai-generated='true']")).not.toBeNull();
@@ -177,7 +380,7 @@ describe("the answer card draws its long paragraphs as teasers", () => {
     const current = version(2, [LONG_A, LONG_B]);
     const page = card({ map: map(), mainAnswer: { current, history: [current] } });
     const items = [...page.querySelectorAll(".mp-ansL .m4TzList > p.m4Tz")];
-    expect(items.map((item) => item.textContent)).toEqual([LONG_A, LONG_B]);
+    expect(items.map(wordsOf)).toEqual([LONG_A, LONG_B]);
     expect(items[0]!.matches("p.lead.m4AnswerText:not(.t2)")).toBe(true);
     expect(items[1]!.matches("p.lead.t2.m4AnswerText")).toBe(true);
     expect(page.querySelector(".mp-ansL h2.sr")!.textContent).toBe(catalog["v4.mainAnswer.title"]);
@@ -186,8 +389,29 @@ describe("the answer card draws its long paragraphs as teasers", () => {
   it("the long first answer, when no short one was written: its paragraphs are teasers", () => {
     const page = card({ map: map({ headline: "", summary: "", storyState: "UNAVAILABLE", fallbackText: `${LONG_A}\n\n${LONG_B}\n\n${SHORT}` }) });
     const list = page.querySelector(".mp-ansL .m4AnswerFallback .m4TzList")!;
-    expect([...list.querySelectorAll(":scope > p.m4Tz")].map((item) => item.textContent)).toEqual([LONG_A, LONG_B, SHORT]);
+    expect([...list.querySelectorAll(":scope > p.m4Tz")].map(wordsOf)).toEqual([LONG_A, LONG_B, SHORT]);
     expect(list.querySelectorAll("button.m4TzHead")).toHaveLength(2);
+  });
+
+  it("V 2026-12-18: on the card the paragraphs are an index and a page; how sure, what would change it, the notes and what stands after the answer have boxes of their own", () => {
+    const current = { ...version(2, [HEADLINE, LONG_A, LONG_B]), moved: "The answer now names who does the checking." };
+    const page = card({ map: map({ wouldChange: "A cheap way to check would change it." }), mainAnswer: { current, history: [current] } });
+    expect(page.querySelector(".mp-ansL .m4TzList.m4Ix[data-n='2'][data-at='0']")).not.toBeNull();
+    // How sure moves up beside the headline on a wide window: it is one box, and the rest of that column two more.
+    const right = page.querySelector(".mp-ansR")!;
+    expect([...right.children].map((child) => child.className)).toEqual(["mp-ansSure", "mp-ansChange", "mp-ansNotes"]);
+    expect(right.querySelector(":scope > .mp-ansSure .m4AnswerSure")).not.toBeNull();
+    expect(right.querySelector(":scope > .mp-ansSure .key")).not.toBeNull();
+    expect(right.querySelector(":scope > .mp-ansChange > .m4AnswerWouldChange")).not.toBeNull();
+    expect(right.querySelector(":scope > .mp-ansNotes > .m4AnswerNote")).not.toBeNull();
+    // What stands after the answer's words on the left (what changed, "being rewritten", "Read the whole answer").
+    expect(page.querySelector(".mp-ansL > .mp-ansAfter > .m4AnswerMoved")).not.toBeNull();
+  });
+
+  it("a card with nothing after the answer keeps those boxes empty, so the stylesheet can drop them", () => {
+    const current = version(2, [HEADLINE, LONG_A, LONG_B]);
+    const page = card({ map: map(), mainAnswer: { current, history: [current] } });
+    expect(page.querySelector(".mp-ansL > .mp-ansAfter")!.childNodes).toHaveLength(0);
   });
 
   it("the short answer the story wrote is not cut: a headline and its one paragraph", () => {

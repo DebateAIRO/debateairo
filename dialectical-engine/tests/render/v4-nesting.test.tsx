@@ -6,8 +6,8 @@ import { cardLabel } from "../../apps/ui/lib/v4/mapLooks.js";
 import { AnswerSchema, DIG_LEVEL_MAX, type Answer, type PathRewrite } from "../../packages/contract/src/index.js";
 import { DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, PATH_REWRITES } from "../../tools/v4-mock-api/rewrite-seed.js";
 import {
-  branch, buttonNamed, buttonsNamed, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer,
-  unmountMap
+  branch, buttonNamed, buttonsNamed, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS, readOut, resetHarness,
+  seededAnswer, unmountMap
 } from "./v4-debate-harness.js";
 import { arrowless } from "../../apps/ui/components/v4/V4DigSuggest.js";
 
@@ -225,7 +225,7 @@ describe("a dig's own page (in place of its short answer)", () => {
     // Its own answer text, as usual, in the answer card above the map (map-d1); nothing says a short answer is missing or
     // still being written.
     const card = page().querySelector<HTMLElement>(".m4AnswerCard")!;
-    expect(card.textContent).toContain(harness.answer.composed_text[0]!.text);
+    expect(readOut(card)).toContain(harness.answer.composed_text[0]!.text);
     for (const key of ["v4.panel.fallbackMissing", "v4.panel.fallbackWriting", "v4.panel.storyMissing", "v4.panel.storyWriting", "v4.panel.noShortAnswerNoDig"]) {
       expect(page().textContent, key).not.toContain(CATALOG[key]);
     }
