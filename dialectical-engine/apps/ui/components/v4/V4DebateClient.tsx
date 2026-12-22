@@ -162,6 +162,7 @@ import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
 import { useLeaveLinkGuard, useTypedWords } from "@/lib/v4/useLeaveGuard";
 import { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
+import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4PublicFlag";
 import { usePicksUndo } from "@/lib/v4/usePicksUndo";
 import { useAddressPicks, useQuestionAddress } from "@/lib/v4/useQuestionAddress";
 import { useSheetFocusReturn } from "@/lib/v4/useSheetFocusReturn";
@@ -1441,6 +1442,12 @@ function V4Debate({
       setStageRound((round) => round + 1);
     }
   });
+  // The person's own report hid the debate: what its page added leaves the map as after such a refusal, and the answer is said here.
+  const [reportHid, setReportHid] = useState<string | null>(null);
+  const onReportHidIt = useCallback((): void => {
+    setReportHid(servedRunId);
+    void readMapAgain({ cause: "PUBLIC_DIG_UNDER_REVIEW" }, null);
+  }, [readMapAgain, servedRunId]);
   // Only a public debate's own first map reads what its page added (a dig's map, and a dig made on someone else's page, read nothing), again
   // whenever the answer or its main answer changes (a path a dig adds rewrites the main answer).
   useOwnerPublicChanges(publicStage?.kind === "PUBLIC" && !publicHidden && !isDigMap && served !== null && served.answer.contribution === undefined ? servedRunId : null,
@@ -2651,7 +2658,9 @@ function V4Debate({
   const digWorking = links.some((link) => !isFinal(statuses.get(link.childRunId))) || below.busy;  // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
   const acts = runPhase || isDigMap ? null
     : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
-      : publicRef === null ? null : <V4PublicHeadActs publicRef={publicRef} catalog={catalog} />;
+      : publicRef === null ? null : (
+        <PublicReportHidItContext.Provider value={onReportHidIt}><V4PublicHeadActs publicRef={publicRef} catalog={catalog} /></PublicReportHidItContext.Provider>
+      );
   // A dig that keeps a page of its own (lib/v4/digApart.ts) has its own head in place of a debate's: what it was made on, what became of
   // it, and Delete where it is offered. What it found stays below (its short answer, named "What this dig found", then its map with its
   // paths' points and sources); what only a debate of its own has (its report, Make public, public buttons, digging from it) is left out.
@@ -2764,6 +2773,7 @@ function V4Debate({
           />
         ) : null}
         <div className={`mp-arrive${runPhase ? "" : " rise"} m4DebMain`} id="page-content" tabIndex={-1}>
+          {reportHid !== null && reportHid === servedRunId && publicRef === null ? <V4ReportHidIt catalog={catalog} /> : null}
           <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={catalog} />
           {parent !== null ? (
             <Link className="link sm mp-back m4DebBack" href={levelHref(`/debates/${encodeURIComponent(parent.runId)}`, null)}>

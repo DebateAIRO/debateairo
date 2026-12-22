@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, type OwnerPublicChanges } from "@debateai/contract";
 import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
@@ -34,11 +35,11 @@ vi.mock("@/lib/v4/publicState", async (original) => {
 });
 
 // The map's own read again after a refusal goes through the page's client, not the hook's.
-const client = vi.hoisted(() => ({ again: vi.fn(), visibility: vi.fn() }));
+const client = vi.hoisted(() => ({ again: vi.fn(), visibility: vi.fn(), flag: vi.fn() }));
 vi.mock("@/lib/contractClient", async (original) => {
   const real = await original<typeof import("../../apps/ui/lib/contractClient.js")>();
-  return { ...real, contractClient: new Proxy(real.contractClient, { get: (target, name, self) => name === "readOwnerPublicChanges" ? client.again
-    : name === "readRunVisibility" ? client.visibility : Reflect.get(target, name, self) as unknown }) };
+  return { ...real, validateSession: async () => undefined, contractClient: new Proxy(real.contractClient, { get: (target, name, self) => name === "readOwnerPublicChanges" ? client.again
+    : name === "readRunVisibility" ? client.visibility : name === "flagPublicDebate" ? client.flag : Reflect.get(target, name, self) as unknown }) };
 });
 
 /*
@@ -245,6 +246,31 @@ describe("a dig on the owner's map refused because the map is out of date", () =
       await advance(20_000);
       await settle();
       expect(pathCard()).not.toBeNull();
+    });
+
+    it("the owner's own report hides it: what the page added leaves the map, the answer is said, the words are kept, and the debate stays", async () => {
+      client.flag = vi.fn(async () => ({ state: "HIDDEN" }));
+      await mountMap(1600);
+      await settle();
+      await click(page().querySelector<HTMLElement>("[data-public-report]")!);
+      await settle();
+      const field = (part: string): HTMLInputElement => page().querySelector<HTMLInputElement>(`[data-public-flag-scrim] ${part}`)!;
+      await act(async () => {
+        for (const [part, proto, value] of [["input[name=where]", HTMLInputElement.prototype, "The added path"], ["textarea", HTMLTextAreaElement.prototype, "It names the wrong year."]] as const) {
+          Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field(part), value);
+          field(part).dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+      await click(field("input[type=checkbox]"));
+      await act(async () => { field("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+      await settle();
+      expect(client.flag).toHaveBeenCalledTimes(1);
+      expect(pathCard()).toBeNull();
+      expect(page().querySelector("[data-public-flag-scrim]")).toBeNull();
+      expect(page().querySelector("[data-public-report]")).toBeNull();
+      expect(page().querySelector("[data-public-report-hid-it]")!.textContent).toBe(CATALOG["v4.public.flag.HIDDEN"]);
+      expect(written()).toEqual(["The added path", "It names the wrong year."]);
+      expect(page().querySelector("[data-debate-title]")).not.toBeNull();
     });
 
     it("a view being written there is kept to be copied, and one sent with the dig is said once, in its note", async () => {

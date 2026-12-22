@@ -17,7 +17,8 @@ const lane = vi.hoisted(() => ({
   submit: vi.fn(),
   refresh: vi.fn(),
   readPublicDebate: vi.fn(),
-  digBrief: vi.fn(async (): Promise<unknown> => ({ source: "NONE" }))
+  digBrief: vi.fn(async (): Promise<unknown> => ({ source: "NONE" })),
+  flag: vi.fn(async (): Promise<unknown> => ({ state: "WITH_A_PERSON" }))
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: lane.refresh }) }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
@@ -28,6 +29,7 @@ const client = vi.hoisted(() => ({
   readRun: async () => ({ state: "RUNNING", hold_until: null }),
   readRunAnswer: async () => { throw new Error("not settled"); },
   digBrief: () => lane.digBrief(),
+  flagPublicDebate: () => lane.flag(),
   readReadingLevel: async () => ({ reading_level: "plain" }),
   saveReadingLevel: async () => ({ reading_level: "plain" })
 }));
@@ -313,6 +315,59 @@ describe("Start refused because the page is out of date", () => {
       await start();
       await undoRunsOut();
       nothingOfIt();
+    });
+
+    describe("the reader's own report hides it", () => {
+      const HID = V4["v4.public.flag.HIDDEN"]!;
+      const opened = (): Promise<void> => click([...host!.querySelectorAll<HTMLElement>("button")].find((button) => button.textContent?.trim() === V4["v4.public.report"])!);
+      async function sendReport(): Promise<void> {
+        await opened();
+        await put(report("input"), "The second path");
+        await put(report("textarea"), "It names the wrong year.");
+        await click(report("input[type=checkbox]"));
+        await act(async () => { report("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+        await flush();
+      }
+      const onPage = (): string[] => [...host!.querySelectorAll<HTMLTextAreaElement>("[data-words-kept] textarea")].map((field) => field.value);
+
+      it("at once, without a read: the page says the report's answer, and keeps its words and those of an open box to copy", async () => {
+        lane.flag = vi.fn(async () => ({ state: "HIDDEN" }));
+        await mount();
+        await openBox();
+        await write(typed);
+        lane.readPublicDebate = vi.fn(() => new Promise<PublicDebate>(() => undefined));
+        await sendReport();
+        nothingOfIt();
+        expect(lane.readPublicDebate).not.toHaveBeenCalled();
+        expect(document.querySelector("[data-public-flag-scrim]")).toBeNull();
+        expect(host!.querySelector("[role=status][data-public-report-hid-it]")!.textContent).toBe(HID);
+        expect(onPage().sort()).toEqual(["It names the wrong year.", "The second path", typed].sort());
+        // The dialog held the page behind it: nothing of the note stays covered.
+        expect(host!.closest("[inert], [aria-hidden=true]")).toBeNull();
+        expect(host!.querySelector("[data-public-note]")!.closest("[inert], [aria-hidden=true]")).toBeNull();
+      });
+
+      it("the dialog was closed before the answer came: the same", async () => {
+        let answer: (value: unknown) => void = () => undefined;
+        lane.flag = vi.fn(() => new Promise((done) => { answer = done; }));
+        await mount();
+        await sendReport();
+        await click(document.querySelector<HTMLElement>(`[data-public-flag-scrim] button[aria-label="${V4["v4.dig.close"]!}"]`)!);
+        expect(text()).toContain(page().question);
+        await act(async () => { answer({ state: "HIDDEN" }); });
+        await flush();
+        nothingOfIt();
+        expect(text()).toContain(HID);
+        expect(onPage()).toEqual(["The second path", "It names the wrong year."]);
+      });
+
+      it.each(["WITH_A_PERSON", "NOT_FOUND"])("an answer that hides nothing (%s) leaves the debate and the dialog", async (state) => {
+        lane.flag = vi.fn(async () => ({ state }));
+        await mount();
+        await sendReport();
+        expect(host!.querySelector("[data-public-note]")).toBeNull();
+        expect(document.querySelector(`[data-public-flag-sent="${state}"]`)).not.toBeNull();
+      });
     });
 
     it("someone else's field is half written: gone all the same, and the report's words are kept under one line, to copy", async () => {

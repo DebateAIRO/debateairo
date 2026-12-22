@@ -5,6 +5,7 @@ import { ContractHttpError, type PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
 import { V4DebateHead, V4PublicHeadActs } from "@/components/v4/V4DebateHead";
+import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4PublicFlag";
 import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4PublicOwnerHead, V4PublicOwnerNotes } from "@/components/v4/V4PublicOwner";
 import { V4Totals } from "@/components/v4/V4Totals";
@@ -108,6 +109,12 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
   // What says that this page is out of date (a refused dig) reads the debate again and draws it in place.
   const wordsKept = useWordsKept();
   const { debate, gone, readAgain } = useReadPublicPageAgain(drawn, wordsKept.keep);
+  // The reader's own report hid the debate: the same as a refusal that says it is under review, and the report's answer is said here.
+  const [reportHidIt, setReportHidIt] = useState(false);
+  const onReportHidIt = useCallback((): void => {
+    setReportHidIt(true);
+    void readAgain({ cause: "PUBLIC_DIG_UNDER_REVIEW" }, null);
+  }, [readAgain]);
   const kept = <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={v4Catalog} />;
   useEffect(() => {
     if (gone !== null && focusIsLost()) document.getElementById("page-content")?.focus();
@@ -140,12 +147,14 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
     return (
       <V4PublicLaneProvider debate={debate} lane={lane}>
         <PublicPageNote kind={gone === "UNDER_REVIEW" ? "under-review" : "no-longer-public"} v4Catalog={v4Catalog} signedIn={signedIn === true}
-          line={t(v4Catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")} after={kept} />
+          line={t(v4Catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")}
+          after={<>{reportHidIt && gone === "UNDER_REVIEW" ? <V4ReportHidIt catalog={v4Catalog} /> : null}{kept}</>} />
       </V4PublicLaneProvider>
     );
   }
   return (
     <V4PublicLaneProvider debate={debate} lane={lane}>
+      <PublicReportHidItContext.Provider value={onReportHidIt}>
       {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
       <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
         <div className="pd-wrap">
@@ -198,6 +207,7 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
           </section>
         </div>
       </div>
+      </PublicReportHidItContext.Provider>
     </V4PublicLaneProvider>
   );
 }

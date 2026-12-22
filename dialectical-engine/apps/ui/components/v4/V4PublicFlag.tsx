@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { PublicFlagRequestSchema, type PublicFlagAnswer } from "@debateai/contract";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
@@ -29,6 +29,17 @@ import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
  * THE DSA NOTICES (6 Nov, D5): a report is a notice (Art 16), so the form asks for the reporter's good-faith statement (Art 16(2)(d)) as a required box,
  * and the line a refusal ends on is true whatever stopped it: no person has read it, and here are the routes. The server says which of three it was, never why.
  */
+
+/**
+ * What the page does once a report sent from it hid the debate: nothing of the debate stays on screen, so the dialog goes with it, and the
+ * page says the report's answer itself (V4ReportHidIt). Null: the page has no such way, and the dialog says the answer.
+ */
+export const PublicReportHidItContext = createContext<(() => void) | null>(null);
+
+/** The answer to the report that hid the debate, said by the page the dialog went from. */
+export function V4ReportHidIt({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
+  return <p className="t2" role="status" data-public-report-hid-it="">{t(catalog, "v4.public.flag.HIDDEN")}</p>;
+}
 
 /**
  * The open form's dialog: the site's shared modal helpers (useHideOutside and useModalSurface, as useDialogSurface combines
@@ -73,6 +84,7 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
 }>) {
   const ids = useId();
   const signedIn = usePublicSignedIn(readSession);
+  const hidIt = useContext(PublicReportHidItContext);
   // A private copy is the person's own: nothing of it goes to the team from a report, so its view offers none.
   const inPrivateCopy = usePrivateCopyLane() !== null;
   const [open, setOpen] = useState(false);
@@ -134,6 +146,8 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
     setSending(true);
     try {
       const answer = await send(publicRef, body.data);
+      // Before the words are cleared: the page keeps them, to copy, when it takes the dialog away.
+      if (answer.state === "HIDDEN") hidIt?.();
       setWhere((whereShown ?? "").slice(0, 300));
       setClaim("");
       setGoodFaith(false);
