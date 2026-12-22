@@ -203,7 +203,7 @@ function AnswerWords({ debate, map, catalog, storyCatalog, storyLocale, place }:
           <div className="pd-contents" {...aiText(storyLocale)}>
             {lead(fallback[0]!, 0)}
             {place === "slab"
-              ? <V4AnswerTeasers paragraphs={fallback.slice(1)} className={() => "lead t2"} />
+              ? <V4AnswerTeasers paragraphs={fallback.slice(1)} className={() => "lead t2"} index />
               : fallback.slice(1).map((paragraph, at) => rest(paragraph, at + 1))}
           </div>
         )
