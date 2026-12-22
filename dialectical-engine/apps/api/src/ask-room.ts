@@ -129,8 +129,8 @@ export type ExpectedQuestion = Readonly<{
    */
   result?: true;
   /**
-   * Intent first, part 3a (Task 8 review, fix 1): a dig (never a start) of a debate whose root stored a result (true only): after the dig
-   * the update builds the result again (`PlannedDebate.resultUpdate`).
+   * A dig (never a start) of a debate whose answer is an end game (true only): after the dig the update writes the whole answer again
+   * (`PlannedDebate.endGameUpdate`).
    */
   rootResult?: true;
 }>;

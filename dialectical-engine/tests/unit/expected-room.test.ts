@@ -460,31 +460,32 @@ describe("a question that asks for a thing plans its end game", () => {
   });
 });
 
-describe("Task 8 review, fix 1: a dig of a debate that has a result plans the result built again", () => {
+describe("the end game, stage 1, Task 11: a dig of a debate that has an end game plans the whole answer written again", () => {
   const policy = debateShapePolicyStartValues();
   const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];
   const planOf = (question: RoomQuestion) => expectedPlanOf({ question: expectedQuestionOf(question, ownPathsOf(question)!)!, shapePolicy: policy,
     enginePolicy: engineVersionPolicyStartValues(), panelModels: panel });
-  const rebuilds = (question: RoomQuestion) => planOf(question)?.filter((call) => call.kind === "ANSWER_UPDATE:RESULT") ?? [];
+  const rebuilds = (question: RoomQuestion) => planOf(question)?.filter((call) => call.endGame === true) ?? [];
+  const REPAIR = [{ kind: "ANSWER_UPDATE:ANSWER", calls: 1, models: [], endGame: true }, { kind: "ANSWER_UPDATE:ANSWER_CHECK", calls: 1, models: [], endGame: true }];
   const digAsk = (rootResult?: true): RoomQuestion => ({ access: ACCESS, settingsClass: { ...PLUS_CLASS, shape: { ...SHAPE, paths: 2 } },
     expected: expectedChoicesOfAsk({}, { depth_params: { depth: 1 }, parent: { parent_run_id: DIG_PARENT, mode: "quick", places: [] } } as never,
       "plus", { shape: { paths: 2, pathsSource: "DIG_PICKS" } }, true, 2, rootResult) });
   const digRead = (rootResult?: true): RoomQuestion => ({ ...DIG_READ, dig: { ...DIG_READ.dig!, level: 2, paths: { maxPaths: 3, web: null },
     ...(rootResult === undefined ? {} : { rootResult }) } });
 
-  it("the ask and the read of such a dig plan ANSWER_UPDATE:RESULT once, and agree", () => {
-    expect(rebuilds(digAsk(true))).toEqual([{ kind: "ANSWER_UPDATE:RESULT", calls: 1, models: [] }]);
-    expect(rebuilds(digRead(true))).toEqual([{ kind: "ANSWER_UPDATE:RESULT", calls: 1, models: [] }]);
+  it("the ask and the read of such a dig plan one repair of it and one check of the repair, and agree", () => {
+    expect(rebuilds(digAsk(true))).toEqual(REPAIR);
+    expect(rebuilds(digRead(true))).toEqual(REPAIR);
     expect(planOf(digAsk(true))).toEqual(planOf(digRead(true)));
     expect(expectedQuestionOf(digAsk(true), 2)).toMatchObject({ origin: "DIG", rootResult: true });
   });
 
-  it("a dig of a debate without a result plans exactly what it plans today, and its question carries no mark", () => {
+  it("a dig of a debate without an end game plans exactly what it plans today, and its question carries no mark", () => {
     const today = planOf(digAsk());
     expect(rebuilds(digAsk())).toEqual([]);
     expect(JSON.stringify(planOf(digRead()))).toBe(JSON.stringify(today));
-    // The plan of a dig with the mark is today's plus the one rebuild, nothing else.
-    expect(planOf(digAsk(true))!.filter((call) => call.kind !== "ANSWER_UPDATE:RESULT")).toEqual(today);
+    // The plan of a dig with the mark is today's plus those two calls, nothing else.
+    expect(planOf(digAsk(true))!.filter((call) => call.endGame !== true)).toEqual(today);
     expect(expectedQuestionOf(digAsk(), 2)).not.toHaveProperty("rootResult");
     expect(expectedChoicesOfAsk({}, { depth_params: { depth: 1 }, parent: { parent_run_id: DIG_PARENT, mode: "quick", places: [] } } as never,
       "plus", { shape: { paths: 2, pathsSource: "DIG_PICKS" } }, true, 2)).not.toHaveProperty("rootResult");

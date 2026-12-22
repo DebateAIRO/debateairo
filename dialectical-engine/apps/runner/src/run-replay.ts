@@ -93,8 +93,8 @@ export interface LostSend {
   readonly messages: PromptPacket["messages"];
 }
 
-/** The calls of a debate's answer: its writer's, its checks' and an end game's attackers'. */
-const ANSWER_CALL_KEYS = /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME):/u;
+/** The calls of a debate's answer: its writer's, its checks' and an end game's attackers'; and those that write it again after a dig. */
+const ANSWER_CALL_KEYS = /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME|ANSWER_UPDATE):/u;
 
 /** The key prefix of a structure-repair call (the copy of another call's reply whose form was broken). */
 const STRUCTURE_REPAIR_KEY_PREFIX = "REPAIR:STRUCTURE:";

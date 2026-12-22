@@ -1,0 +1,313 @@
+import { randomBytes as cryptoRandomBytes } from "node:crypto";
+import { endGamePlainFits, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId } from "@debateai/contract";
+import { TypedDomainError, backupCheckerCallSiteKey, replyLanguageCheckFor } from "@debateai/kernel";
+import type { FramedMaterialField, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
+import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
+import {
+  END_GAME_PROSE, END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID, END_GAME_WRITE_AFTER_DIG_CONTRACT_ID, answerUpdateCallSiteKey, answerUpdateDraftOf, endGameContractsOf,
+  endGameText, writeEndGame, type AnswerUpdateFields, type EndGameCall, type EndGameDraft, type EndGameStep, type EndGameWritten, type ReportIndex,
+  type StoryCheckerBackups, type StoryRoleMaker
+} from "@debateai/story";
+import {
+  buildsOnOf, codeFindingsOf, endGameAsReadBack, endGameExamplesOf, endGameMaterialWithin, materialField, said, standingOf, type EndGameMaterialBuilt
+} from "./end-game.js";
+import { finishEndGame, type EndGameStanding } from "./end-game-checks.js";
+import { endsThisCopy } from "./engine-judging.js";
+import { closingRandomBytes, type EndGameBasis } from "./investigation-close.js";
+import {
+  digsInTreeOrder, dossierRefsOf, investigationReportGuard, thisDigField, withThisDig, type Dossier, type DossierDig, type DossierInput, type DossierPath,
+  type DossierText, type ThisDig
+} from "./investigation-dossier.js";
+import { examplePageIdsOf, notebookAfterDig, type PageLinks } from "./notebook.js";
+import type { ReplayBook } from "./run-replay.js";
+import type { DebateWebPacks } from "./web-packs.js";
+
+/**
+ * A DIG WRITES THE WHOLE ANSWER AGAIN (design 2026-12-22, stage 1). When the debate's answer is the thing its person asked for, a dig that
+ * changed a path is no patch on it: the notebook takes in what the dig settled and left open, and one AI writes the answer from the whole
+ * notebook, with the answer before beside it; code and another AI check it, its writer repairs it at most once, on paid plans it is read
+ * once more, and code finishes it, exactly as the first answer (./end-game.ts). Nobody attacks it: the dig itself was the attack.
+ *
+ * ITS CALLS are the main-answer update's own: `ANSWER_UPDATE:ANSWER:1` and `ANSWER_CHECK:1`, the repair at `ANSWER:2`, the second reading at
+ * `ANSWER_CHECK:2`, a backup writer's at `ANSWER:3` and `ANSWER:4`, a backup checker's under its checker's key; on the update's subject, on
+ * the story lane, at most four that count. The record tells them from an ordinary update's by the contract they were asked under.
+ *
+ * WHAT IT LEAVES: this file stores nothing. WRITTEN is handed to the update (./path-climb.ts), which stores the version with its two parts in
+ * one statement. ORDINARY: the material does not fit whatever is cut, or an earlier copy already went on to the ordinary update and got it
+ * answered, so the update is written as for a debate without an end game. FAILED: the version before stays in force. Logs ids, counts and
+ * codes only.
+ */
+
+/** Logged with what made it so, when the version is written as an ordinary main-answer update. */
+export const END_GAME_AFTER_DIG_ORDINARY = "END_GAME_AFTER_DIG_ORDINARY" as const;
+/** What an update ends with when the material holds no line for the dug path: nothing to write from, on this try and on every other. */
+export const MAIN_ANSWER_INPUT_EMPTY = "MAIN_ANSWER_INPUT_EMPTY" as const;
+/** Neither the version in force nor the owner's own holds a structure that reads, so what the person asked for is not known. */
+export const END_GAME_EARLIER_ANSWER_UNREAD = "END_GAME_EARLIER_ANSWER_UNREAD" as const;
+
+export type EndGameAfterDigInput = Readonly<{
+  /** The dig's run, which every call names. */
+  runId: string;
+  subjectItemId: string;
+  contractHash: string;
+  /** The dig's plan: on a paid one the checker reads a repaired answer once more. */
+  free: boolean;
+  /** The tree as the update reads it, the version in force as its earlier answer. */
+  input: DossierInput;
+  basis: EndGameBasis;
+  /** The first-level path the dig changed, by its id on the map. */
+  positionRef: string;
+  thisDig: Omit<ThisDig, "ref">;
+  /** The first debate's pages; null: it kept none, or they are gone. */
+  packs: DebateWebPacks | null;
+  pageLinkOf: (pageId: string) => Promise<string | null>;
+  writer: StoryRoleMaker;
+  checker: StoryRoleMaker;
+  writerBackups: StoryCheckerBackups;
+  checkerBackups: StoryCheckerBackups;
+  tokenCount: TokenCounter | undefined;
+  book: Pick<ReplayBook, "answeredBy"> | null;
+  send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
+  log: (event: string, detail: Record<string, unknown>) => void;
+}>;
+
+type Written = Extract<EndGameWritten, { outcome: "WRITTEN" }>;
+export type EndGameAfterDig =
+  | Readonly<{ kind: "ORDINARY" }>
+  | Readonly<{ kind: "FAILED"; failureCode: string }>
+  | Readonly<{ kind: "WRITTEN"; endGame: EndGame; notebook: Notebook; update: AnswerUpdateFields;
+    /** Whether the answer rests on something the dig looked up. */
+    basis: "SOURCES" | "REASONING";
+    /** Whether an AI's finding still stands: the answer says so itself, in what is open. */
+    reserved: boolean;
+    written: Pick<Written, "writerArtifactRef" | "checkerArtifactRefs" | "writerLineage" | "checkerLineage" | "repaired"> }>;
+
+/* ----------------------------------------------------------------- the calls */
+
+/** One step's key. `backup`: a writing step by a backup writer, a checking step by a backup checker. */
+export function endGameAfterDigCallSiteKey(step: EndGameStep, backup: boolean): string {
+  if (step === "WRITE" || step === "REPAIR") return answerUpdateCallSiteKey("ANSWER", (step === "WRITE" ? 1 : 2) + (backup ? 2 : 0));
+  const key = answerUpdateCallSiteKey("ANSWER_CHECK", step === "CHECK" ? 1 : 2);
+  return backup ? backupCheckerCallSiteKey(key) : key;
+}
+
+const WRITING_KEYS: ReadonlySet<string> = new Set((["WRITE", "REPAIR"] as const).flatMap((step) =>
+  [endGameAfterDigCallSiteKey(step, false), endGameAfterDigCallSiteKey(step, true)]));
+const AFTER_DIG_CONTRACTS: ReadonlySet<string> = new Set([END_GAME_WRITE_AFTER_DIG_CONTRACT_ID, END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID]);
+
+/** Whether an earlier copy got the ordinary update's writing answered: that one is finished, never written a second time as an end game. */
+function ordinaryUpdateOnRecord(book: EndGameAfterDigInput["book"]): boolean {
+  return (book?.answeredBy((key, contractId) => WRITING_KEYS.has(key) && contractId !== null && !AFTER_DIG_CONTRACTS.has(contractId)) ?? []).length > 0;
+}
+
+/**
+ * Once the repair is on record, and a first check with it: whose that check is, so it is only read back (`EndGameCall.checkOnRecord`). With
+ * no check on record nobody has read the answer yet, and a version needs a reader: the check is then asked as if there were no repair.
+ */
+function checkOnRecordOf(input: EndGameAfterDigInput): Pick<EndGameCall, "checkOnRecord"> {
+  const at = (step: EndGameStep, backup: boolean): readonly string[] => {
+    const key = endGameAfterDigCallSiteKey(step, backup);
+    return input.book?.answeredBy((candidate) => candidate === key) ?? [];
+  };
+  if ([...at("REPAIR", false), ...at("REPAIR", true)].length === 0) return {};
+  const planned = input.checker.providerRef;
+  const checkerRef = at("CHECK", false).includes(planned) ? planned : at("CHECK", true)[0] ?? null;
+  return checkerRef === null ? {} : { checkOnRecord: Object.freeze({ checkerRef }) };
+}
+
+/* ----------------------------------------------------------------- the notebook after the dig */
+
+const lower = (text: string): string => text.toLowerCase();
+/** The newest dig of the first debate that changed the path, by the tree's own order. */
+const newestDigOn = (input: DossierInput, positionRef: string): DossierDig | null => digsInTreeOrder(input)
+  .filter((dig) => lower(dig.parentRunId) === lower(input.first.runId) && dig.positionRef === positionRef).at(-1) ?? null;
+
+/** What a first-level path says now, as the dossier says it; null when it says nothing. */
+function textNowOf(input: DossierInput, path: DossierPath): DossierText | null {
+  const text = path.current ?? newestDigOn(input, path.ref)?.rewrite?.after ?? { line: path.storyLine, summary: null, fate: path.storyFate };
+  return text.line.trim() === "" ? null : text;
+}
+/** Whether an earlier dig changed the path (or made it) and the notebook does not hold it: that dig's own version was never written so. */
+function isMissing(notebook: Notebook, path: DossierPath, text: DossierText): boolean {
+  const changed = path.current !== undefined && path.current !== null && (path.current.line !== path.storyLine || path.stored?.pathId === null);
+  return changed && !notebook.entries.some((entry) => entry.kind === "SETTLED" && entry.path_id === path.ref && entry.text === text.line.trim());
+}
+
+/**
+ * The notebook the version is written from: the earlier one with what the dug path settles now and what the dig left open; first, any path
+ * the notebook does not hold yet: one an earlier dig changed or added whose version could not be written, and the other paths this dig added,
+ * so nothing a dig found is missing from it. Null when the material has no line
+ * for the dug path.
+ */
+export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input" | "basis" | "positionRef" | "thisDig">): Notebook | null {
+  const { input: tree, basis, positionRef } = input;
+  const dug = tree.first.paths.find((path) => path.ref === positionRef);
+  if (dug === undefined || textNowOf(tree, dug) === null) return null;
+  const withPath = (notebook: Notebook, path: DossierPath, dig: DossierDig | null): Notebook => {
+    const text = textNowOf(tree, path)!;
+    const named = notebook.entries.find((entry) => entry.path_id === path.ref && entry.path !== null)?.path;
+    const points = dig?.ownMaterial?.paths.flatMap((own) => own.points) ?? path.points;
+    // A dig always passes at least one settled text: the path's line is never empty here. So the refs keep growing, a removed ref is never
+    // given to another entry by a later dig, and a path that had no answer loses the entry that said so.
+    return notebookAfterDig(notebook, { pathId: path.ref, path: named ?? (path === dug ? input.thisDig.dug?.text : undefined) ?? text.line,
+      settled: said(text.line, text.summary), stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds: points.map((point) => point.id) });
+  };
+  const missing = tree.first.paths.filter((path) => path !== dug).filter((path) => {
+    const text = textNowOf(tree, path);
+    return text !== null && isMissing(basis.notebook, path, text);
+  });
+  const whole = missing.reduce((notebook, path) => withPath(notebook, path, newestDigOn(tree, path.ref)), basis.notebook);
+  return withPath(whole, dug, tree.digs.find((dig) => lower(dig.runId) === lower(input.runId)) ?? null);
+}
+
+/* ----------------------------------------------------------------- the material */
+
+/** The texts behind the refs of the update's dossier (its paths, their points, the digs, the sources) and of the notebook's entries. */
+function textsOfRefs(input: DossierInput, notebook: Notebook, exampleText: (entry: NotebookEntry) => string | null): Map<string, readonly string[]> {
+  const cards = digsInTreeOrder(input);
+  const refs = dossierRefsOf(input, cards);
+  const texts = new Map<string, readonly string[]>();
+  const pointText = new Map<string, string>();
+  const ofPoints = (points: DossierPath["points"], sources: DossierPath["sources"]): void => {
+    for (const point of points) {
+      pointText.set(lower(point.id), point.text);
+      const quotes = sources.filter((source) => lower(source.pointId) === lower(point.id)).map((source) => source.quote);
+      texts.set(refs.pointRef.get(lower(point.id))!, [point.text, ...quotes]);
+    }
+  };
+  for (const path of input.first.paths) {
+    ofPoints(path.points, path.sources);
+    const now = textNowOf(input, path);
+    texts.set(refs.pathRef.get(path.ref)!, said(path.storyLine, now?.line, now?.summary, ...path.ownWords ?? [], ...path.points.map((point) => point.text)));
+  }
+  for (const dig of cards) {
+    const own = dig.ownMaterial;
+    for (const path of own?.paths ?? []) ofPoints(path.points, own!.sources);
+    const after = dig.rewrite?.after;
+    texts.set(refs.cardRef.get(lower(dig.runId))!, said(...dig.picks.map((pick) => pick.text), after?.line, after?.summary, ...dig.rewrite?.whatChanged ?? [],
+      ...(dig.rewrite?.digPaths ?? []).map((path) => path.line), dig.result?.settled, dig.result?.stillOpen?.text, dig.result?.stillOpen?.would_settle,
+      ...(own?.paths ?? []).flatMap((path) => [path.statement, ...path.points.map((point) => point.text)])));
+  }
+  refs.sources.forEach(({ source }, at) => texts.set(`W${String(at + 1)}`, said(source.title, source.quote, source.line)));
+  for (const entry of notebook.entries) {
+    // An attack's entry is the attack and its fix: the points that answer it hold the fix.
+    const answers = entry.kind === "ATTACK" ? entry.node_ids.map((id) => pointText.get(lower(id))) : [];
+    texts.set(entry.ref, said(entry.text, ...answers, exampleText(entry)));
+  }
+  return texts;
+}
+
+/** The refs under a dig's own ref (`G2.D1`, one of the dig's paths) rest on what the dig's does. */
+const textsWithDigPaths = (texts: Map<string, readonly string[]>, refs: Iterable<string>): Map<string, readonly string[]> => {
+  for (const ref of refs) {
+    const dig = /^(G\d+)\.D\d+$/u.exec(ref)?.[1];
+    if (dig !== undefined && !texts.has(ref)) texts.set(ref, texts.get(dig) ?? []);
+  }
+  return texts;
+};
+
+type AfterDigMaterial = EndGameMaterialBuilt & Readonly<{ dossier: Dossier }>;
+/**
+ * What every call reads: the update's dossier, what the person asked for, the notebook, the text of its examples (from the first debate's own
+ * pages, cut as the first answer's), the answer before this one and which dig this version is for. The answer before stands in it once: as
+ * the AIs read an answer (`earlier_answer`), not a second time as the dossier's plain texts. Null when it does not fit whatever is cut.
+ */
+async function materialOf(input: EndGameAfterDigInput, notebook: Notebook, earlierAnswer: string): Promise<AfterDigMaterial | null> {
+  const brief = notebook.entries.find((entry) => entry.kind === "BRIEF")?.text ?? "";
+  const tree: DossierInput = Object.freeze({ ...input.input, earlier: null });
+  const pagePaths = tree.first.paths.map((path) => Object.freeze({ pathId: path.ref as PathId }));
+  const linkOf: PageLinks = new Map(await Promise.all(examplePageIdsOf(pagePaths, input.packs).map(async (pageId) => [pageId, await input.pageLinkOf(pageId)] as const)));
+  // An example set aside because its text did not fit an earlier answer is read again when it fits this one.
+  const whole: Notebook = { ...notebook, entries: notebook.entries.map((entry) =>
+    (entry.kind === "EXAMPLE" && entry.status === "SET_ASIDE" ? { ...entry, status: "FOUND" } : entry)) };
+  const cards = digsInTreeOrder(tree);
+  const refs = dossierRefsOf(tree, cards);
+  const { sourceOf, examples } = endGameExamplesOf(whole, input.packs, linkOf, tree.first.paths);
+  const told: readonly FramedMaterialField[] = [materialField("earlier_answer", earlierAnswer),
+    thisDigField({ ...input.thisDig, ref: refs.cardRef.get(lower(input.runId)) ?? null })];
+  return endGameMaterialWithin({ afterDig: true, dossierInput: tree, refs, whole, wanted: brief, packs: input.packs, pagePaths, sourceOf, examples,
+    told, lineNumbered: ["earlier_answer"],
+    textsOfRefs: (read, exampleText) => textsOfRefs(tree, read, exampleText),
+    nodesOfRefs: (read) => new Map(read.entries.map((entry) => [entry.ref, entry.node_ids] as const)),
+    tokenCount: input.tokenCount, log: input.log });
+}
+
+/* ----------------------------------------------------------------- the writing */
+
+/** The lines an earlier answer held as argued: an amount in one of them counts as argued, on every line. A corrected answer's lines have no states. */
+const arguedLinesOf = (answer: EndGame | CorrectedEndGame | null): readonly string[] => (answer === null || "corrected" in answer ? []
+  : answer.parts.flatMap((part) => part.lines).filter((line) => !line.unargued_amount && line.state !== "NOT_ARGUED").flatMap((line) => said(line.text, line.other)));
+
+/** What the reply says the dig changed, under the rules every update's parts are kept by: a part that breaks one is left out. */
+const keptUpdateOf = (update: AnswerUpdateFields, index: ReportIndex): AnswerUpdateFields => {
+  const { moved, settled, still_open } = answerUpdateDraftOf({ segments: [], ...update }, index);
+  return Object.freeze({ moved, settled, still_open });
+};
+
+/** The parts as the checker reads them beside the answer, under the names the update's own check has for them. */
+const updateFieldsOf = (update: AnswerUpdateFields): readonly FramedMaterialField[] => [
+  ...(update.moved === "" ? [] : [materialField("moved", update.moved)]), ...(update.settled === "" ? [] : [materialField("settled", update.settled)]),
+  ...(update.still_open === null ? [] : [materialField("still_open", JSON.stringify(update.still_open))])];
+
+const NO_UPDATE: AnswerUpdateFields = Object.freeze({ moved: "", settled: "", still_open: null });
+
+/** The version a dig writes, or what it ends in. A stop that ends this copy leaves as it came. */
+export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise<EndGameAfterDig> {
+  const { basis, input: tree } = input;
+  const ordinary = (reason: string): EndGameAfterDig => {
+    input.log(END_GAME_AFTER_DIG_ORDINARY, { reason });
+    return Object.freeze({ kind: "ORDINARY" });
+  };
+  if (ordinaryUpdateOnRecord(input.book)) return ordinary("ON_RECORD");
+  const notebookNow = notebookOfDig(input);
+  if (notebookNow === null) return Object.freeze({ kind: "FAILED", failureCode: MAIN_ANSWER_INPUT_EMPTY });
+  const asked = basis.endGame ?? basis.ownersEndGame;
+  const earlierAnswer = basis.endGame === null ? said(...tree.earlier?.segments ?? []).join("\n\n") : endGameText(basis.endGame);
+  if (asked === null || earlierAnswer === "") throw new TypedDomainError(END_GAME_EARLIER_ANSWER_UNREAD, "The answer before this one does not read");
+  const built = await materialOf(input, notebookNow, earlierAnswer);
+  if (built === null) return ordinary("MATERIAL_TOO_LARGE");
+  const { notebook, textsOfRef } = built;
+  textsWithDigPaths(textsOfRef as Map<string, readonly string[]>, built.material.refs);
+  input.log("END_GAME_MATERIAL", { entries: notebook.entries.length, cuts: built.cuts, pages: built.pages });
+
+  const { question } = tree;
+  const alwaysArgued = [...said(question.line, question.place, question.time, question.purpose, asked.asked_for, notebook.entries.find((entry) => entry.kind === "BRIEF")?.text),
+    ...arguedLinesOf(basis.endGame), ...arguedLinesOf(basis.ownersEndGame)];
+  const finish = (draft: EndGameDraft, standing: readonly EndGameStanding[], buildsOn: EndGame["builds_on"]) =>
+    finishEndGame({ draft, notebook, standing, askedFor: asked.asked_for, harm: asked.harm, buildsOn, textsOfRef, alwaysArgued });
+  const index = withThisDig(built.dossier.material, { ...input.thisDig, ref: null }).index;
+  const written = await writeEndGame({
+    runId: input.runId, subjectItemId: input.subjectItemId, contractHash: input.contractHash, lane: "story", contracts: endGameContractsOf({ afterDig: true }),
+    keyOf: endGameAfterDigCallSiteKey, attackKeyOf: () => { throw new TypedDomainError("END_GAME_ATTACK_CALL_SITE_INVALID", "Nobody attacks an answer after a dig"); },
+    writer: input.writer, checker: input.checker, writerBackups: input.writerBackups, checkerBackups: input.checkerBackups, attackersFor: () => [],
+    ...checkOnRecordOf(input), secondReading: !input.free, afterDig: true, material: built.material,
+    codeGaps: (draft) => codeFindingsOf(draft, notebook, { textsOfRef, alwaysArgued }),
+    fits: (draft) => endGamePlainFits(finish(draft, [], null).endGame), textOf: endGameText,
+    updateFields: (update) => updateFieldsOf(keptUpdateOf(update, index)),
+    send: input.send, guard: investigationReportGuard, languageCheck: replyLanguageCheckFor(question.line, question.language, END_GAME_PROSE),
+    randomBytes: closingRandomBytes(cryptoRandomBytes(32)), writerBound: INVESTIGATION_REPORT_POLICY.answerBound,
+    checkerBound: INVESTIGATION_REPORT_POLICY.checkerBound, endsCopy: endsThisCopy, log: input.log
+  });
+  if (written.outcome === "FAILED") return Object.freeze({ kind: "FAILED", failureCode: written.failureCode });
+
+  const { draft } = written;
+  const named = [...[...draft.parts.flatMap((part) => part.lines), ...draft.choices].flatMap((item) => item.rests_on),
+    ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)];
+  const buildsOn = await buildsOnOf(named, { ...built, afterDig: { buildsOn: asked.builds_on } }, input.pageLinkOf);
+  const finished = finish(draft, standingOf(written.standing), buildsOn);
+  // A finding on no line and no entry may be on what the reply says the dig changed, and nothing tells which part: none of them is kept.
+  const objected = written.standing.some((finding) => finding.by === "CHECK" && finding.line === null && finding.entry === null);
+  const sourced = built.dossier.digSourcedRefs.get(lower(input.runId)) ?? new Set<string>();
+  const pointRef = dossierRefsOf(tree, digsInTreeOrder(tree)).pointRef;
+  const restsOnSource = (ref: string): boolean => sourced.has(ref) || (built.nodesOfRef.get(ref) ?? []).some((id) => sourced.has(pointRef.get(lower(id)) ?? ""));
+  return Object.freeze({
+    kind: "WRITTEN", endGame: endGameAsReadBack(finished.endGame),
+    notebook: { ...finished.notebook, written: { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs],
+      checked: written.checked } },
+    update: objected || written.update === null ? NO_UPDATE : keptUpdateOf(written.update, index),
+    basis: named.some(restsOnSource) ? "SOURCES" : "REASONING", reserved: written.standing.some((finding) => finding.by !== "CODE"), written
+  });
+}
+
+/** The version's two plain texts, as every earlier release stores and reads an answer. */
+export const endGameSegmentsOf = (endGame: EndGame): readonly string[] => Object.freeze([...endGamePlainTexts(endGame)]);

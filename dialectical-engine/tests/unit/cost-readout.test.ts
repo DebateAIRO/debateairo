@@ -70,11 +70,6 @@ const SITES: readonly { readonly key: string; readonly family: string }[] = [
   { key: "WEB_RESEARCHED:read-top:3", family: "WEB_RESEARCHED:read-top" },
   { key: "PATH_OUTCOME:WRITER:1:1", family: "PATH_OUTCOME:WRITER" },
   { key: "PATH_OUTCOME:CHECKER:8:2", family: "PATH_OUTCOME:CHECKER" },
-  // Intent first, part 3a: the result a person asked for, built, tested and repaired in the paths' serve step.
-  { key: "RESULT:BUILD", family: "RESULT:BUILD" },
-  { key: "RESULT:TEST:3", family: "RESULT:TEST" },
-  { key: "RESULT:REPAIR:1", family: "RESULT:REPAIR" },
-  { key: "RESULT:REPAIR:2", family: "RESULT:REPAIR" },
   { key: "COMPOSER:SYNTHESIZER:INITIAL:1", family: "COMPOSER:SYNTHESIZER" },
   { key: "COMPOSER:SYNTHESIZER:RETRY:2:seat:runnerUp", family: "COMPOSER:SYNTHESIZER" },
   { key: "POST_COMPOSE_R9:EVALUATOR:1", family: "POST_COMPOSE_R9:EVALUATOR" },

@@ -89,8 +89,8 @@ export function callPlaceOf(key: string, pathOfNode: (nodeId: string) => number 
   }
   if (family === "PATH_OUTCOME") return at("SUMMING", placeOfNumber(parts[2]));
   if (family === "PATH_REWRITE") return at("SUMMING", parts[1] === "SUGGEST" ? placeOfNumber(parts[2]) : null);
-  // Intent first, part 3a: the result the person asked for is built, tested and repaired for the answer; the end game is attacked for it.
-  if (family === "COMPOSER" || family.startsWith("POST_COMPOSE") || family === "RESULT" || family === "ENDGAME") return at("ANSWER", null);
+  // An end game is attacked for the answer.
+  if (family === "COMPOSER" || family.startsWith("POST_COMPOSE") || family === "ENDGAME") return at("ANSWER", null);
   if (family === "STORY") return at("STORY", null);
   return at("OTHER", null);
 }

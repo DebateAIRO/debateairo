@@ -135,7 +135,7 @@ function settingsFor(root: string, vendors: ReturnType<typeof team>, contents: M
       const input = investigationInput({ first: { ...investigationInput().first, runId: root },
         digs: investigationInput().digs.map((dig) => (dig.parentRunId === investigationInput().first.runId ? { ...dig, parentRunId: root } : dig)),
         earlier: opened === undefined ? null : { version: prior!.report_version, segments: opened.answer.segments } });
-      return { input, free: false, questionLine: input.question.line, result: null, resultBasis: null };
+      return { input, free: false, questionLine: input.question.line, result: null, endGame: null };
     } },
     seal: async (rootRunId: string, reportId: string, content: unknown) => {
       contents.set(reportId, content);

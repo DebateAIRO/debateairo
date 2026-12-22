@@ -1,4 +1,4 @@
-import type { EndGame, EndGameLineState, Notebook, NotebookEntry } from "@debateai/contract";
+import type { CorrectedEndGame, EndGame, EndGameLineState, Notebook, NotebookEntry } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import type { PromptContract } from "@debateai/providers";
 import type { EndGameContracts, EndGameDraft, EndGameGapKind } from "./end-game.js";
@@ -293,8 +293,10 @@ const onOneLine = (text: string): string => text.replace(/[\s\u0085]+/gu, (run) 
  * the reasons and the choices, in the order of the plain text (packages/contract endGamePlainTexts), and what checking changed. The lists of
  * what is open and what was set aside are not in it: only the stored answer has them, and no approved words tell an AI which list is which.
  * Each text is put on one line here (the answer keeps its own breaks), so none can look like a line with a number.
+ * A corrected answer is its two texts, in the same order: a correction keeps no line's state, so no line has a number or a mark.
  */
-export function endGameText(answer: EndGame | EndGameDraft): string {
+export function endGameText(answer: EndGame | EndGameDraft | CorrectedEndGame): string {
+  if ("corrected" in answer) return [...answer.corrected.answer, ...answer.corrected.details].map(onOneLine).join("\n\n");
   const { why_this_version, stands_against, what_next } = "reasons" in answer ? answer.reasons : answer;
   let count = 0;
   const parts = answer.parts.map((part) => [...(part.heading === null ? [] : [onOneLine(part.heading)]), ...part.lines.map((line) => {

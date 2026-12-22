@@ -41,8 +41,6 @@ const SETTLED_PART = /^settled:(b[1-8])$/u;
 const REPORT_PART = /^report:([0-9a-f-]{36})$/u;
 
 export type PathResultWrite = "INSERTED" | "ALREADY_PRESENT" | "REPOINTED" | "RUN_ERASED";
-// removed in Task 11
-export type PathResultRow = Readonly<{ kind: "NONE" } | { kind: "UNPARSED" } | { kind: "RESULT"; result: DebateResult }>;
 export type PathRootInForce = Readonly<{ pathId: PathId; rootIndex: number; rootNodeId: string; maker: string; stale: boolean }>;
 
 /**
@@ -67,12 +65,6 @@ export interface PathResultsStore {
   readNotebook(runId: string, version: AnswerVersionKey): Promise<Notebook | null>;
   /** How often this copy of the debate began again (its newest task's retries and re-openings; 0 when it has no task), and whether it can again. */
   readEndGameTurn(runId: string): Promise<EndGameTurn>;
-  /** removed in Task 11: throws. */
-  recordPathResult(input: Readonly<{ runId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;
-  /** removed in Task 11: null. */
-  readPathResult(runId: string): Promise<DebateResult | null>;
-  /** removed in Task 11: NONE. */
-  readPathResultRow(runId: string): Promise<PathResultRow>;
 }
 
 type RootRow = Readonly<{ path_id: PathId; root_index: number; root_node_id: string; maker: string; stale: boolean }>;
@@ -252,19 +244,9 @@ export class PostgresPathResultsRepository implements PathResultsStore {
     return Object.freeze({ turn: read.turn, retried: read.retried, reopened: read.reopened, failedContinues: read.failed_continues });
   }
 
-  // removed in Task 11
-  async recordPathResult(_input: Readonly<{ runId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
-    throw new TypeError("PATH_RESULT_STORE_REMOVED");
-  }
-
-  // removed in Task 11
-  async readPathResult(_runId: string): Promise<DebateResult | null> {
-    return null;
-  }
-
-  // removed in Task 11
-  async readPathResultRow(_runId: string): Promise<PathResultRow> {
-    return Object.freeze({ kind: "NONE" as const });
+  /** Whether any version of the debate's answer has an end game: its parts' names alone are asked (0275), so nothing is opened. */
+  async readHasEndGame(runId: string): Promise<boolean> {
+    return (await this.pool.query<{ has: boolean }>("SELECT core.run_has_end_game($1) AS has", [runId])).rows[0]?.has === true;
   }
 
   /** The result report `reportId` was told of, once (its part): RECORDED, ALREADY (the first stays) or RUN_ERASED. */

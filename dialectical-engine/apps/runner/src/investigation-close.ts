@@ -1,10 +1,11 @@
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
 import {
   INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, type InvestigationReportAnswer, type InvestigationReportPath,
-  type InvestigationReportSource, type InvestigationReportStory, type MakerLineage, type ReportGraphic, debateResultText, type DebateResult
+  type InvestigationReportSource, type InvestigationReportStory, type MakerLineage, type ReportGraphic, debateResultText, type CorrectedEndGame,
+  type DebateResult, type EndGame, type Notebook
 } from "@debateai/contract";
 import type {
-  InvestigationReportOutcome, InvestigationReportRecord, InvestigationReportsRead, PostgresInvestigationReportRunnerRepository,
+  AnswerVersionKey, InvestigationReportOutcome, InvestigationReportRecord, InvestigationReportsRead, PostgresInvestigationReportRunnerRepository,
   UnreportedClosing, WebSealed
 } from "@debateai/db";
 import { TypedDomainError, replyLanguageCheckFor, teamAlarm, withQuestionLanguageField } from "@debateai/kernel";
@@ -23,7 +24,6 @@ import type { PathRewriteRoles } from "./path-rewrite.js";
 import { finalStepSeatsOf } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { trySubjectOf } from "./dig-retry.js";
-import type { ResultBasis } from "./paths-result.js";
 import { lateReportStepOf, lateWorkRepeatEnds, lateWorkRetriable, type LateReportPorts } from "./late-work.js";
 
 /**
@@ -76,15 +76,21 @@ export type InvestigationCloseInput = Readonly<{
    */
   goalStated?: boolean;
   /**
-   * Intent first, part 3a, Task 8: the ROOT debate's newest result (the newest finished main-answer version that carries one, else the
-   * first result's row, `readPathResult`). The report's answer is told of it (decision 10) and its version keeps it; a main-answer update
-   * after a dig builds it again (`rebuildResult`). Null: no result, every byte as before. Required (Task 8 review, fix 3), so a reader that
-   * gives none says so.
+   * The result the report's answer is told of (design 2026-12-21, decision 10) and its version keeps. No debate stores one any more; the
+   * report reads the end game in its place from stage 1's Task 12 on. Null: every byte as before.
    */
   result: DebateResult | null;
-  /** With `result`: what it is built again from after a dig (the brief and what each first-level path settles). Null: no rebuild. */
-  resultBasis: ResultBasis | null;
+  /** What a dig writes the whole answer again from (./end-game-after-dig.ts). Null: the debate never had an end game. */
+  endGame: EndGameBasis | null;
 }>;
+
+/**
+ * The debate's answer as an owner's dig finds it. `version`: the one in force, which its page shows, and `endGame` that version's (null when
+ * it has none: it was written as an ordinary answer). `notebook`: that of the newest version not written by a visitor of the debate's public
+ * page, with what each later allowed visitor's version settled and left open; `ownersEndGame`: the end game of the version that notebook is
+ * from, null when it does not read.
+ */
+export type EndGameBasis = Readonly<{ endGame: EndGame | CorrectedEndGame | null; notebook: Notebook; version: AnswerVersionKey; ownersEndGame: EndGame | null }>;
 
 export type InvestigationCloseSources = Readonly<{
   /** Everything the dossier reads for this closing (the earlier report's answer for `reportVersion` included). */

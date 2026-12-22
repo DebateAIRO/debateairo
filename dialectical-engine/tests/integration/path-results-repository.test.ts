@@ -492,14 +492,6 @@ describe("an answer version's end game and its notebook (0275)", () => {
     }
     expect([await has(runId), await has(other)]).toEqual([true, false]);
   });
-
-  it("what the store kept before is a stand-in until its last caller goes", async () => {
-    const runId = await encrypted();
-    await expect(store.recordPathResult({ runId, result: {} as DebateResult })).rejects.toThrow();
-    expect(await store.recordEndGame({ runId, version: "first", endGame: END_GAME, notebook: NOTEBOOK })).toBe("RECORDED");
-    expect(await store.readPathResult(runId)).toBeNull();
-    expect(await store.readPathResultRow(runId)).toEqual({ kind: "NONE" });
-  });
 });
 
 /*

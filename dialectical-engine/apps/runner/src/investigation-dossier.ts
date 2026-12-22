@@ -1037,8 +1037,10 @@ const withFieldBefore = (fields: readonly FramedMaterialField[], before: string,
   const at = fields.findIndex((entry) => entry.name === before);
   return Object.freeze([...fields.slice(0, at < 0 ? fields.length : at), added, ...fields.slice(at < 0 ? fields.length : at)]);
 };
+/** The field `withThisDig` adds, for a material built another way (the end game's after a dig). */
+export const thisDigField = (thisDig: ThisDig): FramedMaterialField => field("this_dig", thisDigJson(thisDig));
 export function withThisDig(material: ReportCallMaterial, thisDig: ThisDig): ReportCallMaterial {
-  const added = field("this_dig", thisDigJson(thisDig));
+  const added = thisDigField(thisDig);
   const answerWriter = withFieldBefore(material.answerWriter, "answer_length", added);
   // The update's own check reads it too, right before the candidate answer.
   const answerCheckerOf = (candidate: ReportAnswerDraft) => withFieldBefore(material.answerCheckerOf(candidate), "candidate_answer", added);
@@ -1061,7 +1063,7 @@ export function dossierFieldsOf(dossier: Dossier): readonly FramedMaterialField[
 /**
  * The dossier's own fields as the main answer reads them (the same input and the same fit), then `extra`, then the reader and
  * locked-language fields, last, as every step's material ends: the end game's material (./end-game.ts: what the person wants, the notebook,
- * the pages), and the result built again after a dig (./paths-result.ts).
+ * the pages), after a dig too (./end-game-after-dig.ts).
  */
 export function dossierFieldsWith(input: DossierInput, dossier: Dossier, extra: readonly FramedMaterialField[]): readonly FramedMaterialField[] {
   return closingFields(input, [...dossierFieldsOf(dossier), ...extra]);

@@ -64,6 +64,21 @@ describe("the result's shape", () => {
   });
 });
 
+describe("the result's one-line rule (contract)", () => {
+  it("refuses a line break of any kind inside a heading, a line or an item of the two lists: LF, CR, VT, FF, NEL, LS and PS", () => {
+    const base = { parts: [{ heading: "Ingredients", lines: ["Flour: 500 g"] }], still_argued: [], not_argued: [], testing_changed: null,
+      unargued_amount_lines: [], builds_on: null, harm: false };
+    expect(DebateResultSchema.safeParse(base).success).toBe(true);
+    for (const breaker of ["\n", "\r", "\u000B", "\u000C", "\u0085", "\u2028", "\u2029"]) {
+      const text = `Flour${breaker}500 g`;
+      expect(DebateResultSchema.safeParse({ ...base, parts: [{ heading: text, lines: ["Flour: 500 g"] }] }).success, JSON.stringify(breaker)).toBe(false);
+      expect(DebateResultSchema.safeParse({ ...base, parts: [{ heading: null, lines: [text] }] }).success, JSON.stringify(breaker)).toBe(false);
+      expect(DebateResultSchema.safeParse({ ...base, still_argued: [text] }).success, JSON.stringify(breaker)).toBe(false);
+      expect(DebateResultSchema.safeParse({ ...base, not_argued: [text] }).success, JSON.stringify(breaker)).toBe(false);
+    }
+  });
+});
+
 describe("the result as the AIs read it", () => {
   it("is each part's heading then its lines, a blank line between parts, then the two lists; nothing else", () => {
     expect(debateResultText(PANETTONE)).toBe([

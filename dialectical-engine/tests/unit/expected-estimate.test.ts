@@ -279,6 +279,19 @@ describe("plannedCallsOfPathDebate", () => {
     const picked = Object.fromEntries(plannedCallsOfPathDebate(debate(1, { origin: "DIG" })).map((call) => [call.kind, call.calls]));
     expect(picked["MAP:list"]).toBeUndefined();
   });
+
+  it("a dig of a debate with an end game: on a paid plan one repair and one check of it, on Free its one possible repair, over every call it had", () => {
+    const paid = debate(1, { origin: "DIG", digLevel: 2 });
+    const free = { ...paid, shape: { ...paid.shape, plan: "free" as const } };
+    for (const [dig, added] of [[paid, [{ kind: "ANSWER_UPDATE:ANSWER", calls: 1, models: [], endGame: true },
+      { kind: "ANSWER_UPDATE:ANSWER_CHECK", calls: 1, models: [], endGame: true }]],
+    [free, [{ kind: "ANSWER_UPDATE:ANSWER", calls: 1, models: [], endGame: true, possible: true }]]] as const) {
+      const planned = plannedCallsOfPathDebate({ ...dig, endGameUpdate: true });
+      expect(planned.filter((call) => call.endGame === true)).toEqual(added);
+      expect(planned.filter((call) => call.endGame !== true)).toEqual(plannedCallsOfPathDebate(dig));
+    }
+  });
+
   // The end game, stage 1 (Task 6): a debate where the person asked for a thing plans the answer calls it adds.
   const thing = (attackers: number, paths = 3): PlannedDebate => ({ ...debate(paths), endGame: { attackers, attackerModels: ["ai-two"] } });
   const answerCalls = (planned: PlannedDebate, kind: string): number =>
@@ -314,7 +327,7 @@ describe("plannedCallsOfPathDebate", () => {
 
   it("no plan counts a RESULT: call any more; an attack is counted under its own kind", () => {
     expect(plannedCallsOfPathDebate(thing(3)).filter((call) => call.kind.startsWith("RESULT"))).toEqual([]);
-    for (const family of ["RESULT:BUILD", "RESULT:TEST", "RESULT:REPAIR"]) expect(EXPECTED_PLAN_FAMILIES[family], family).toHaveProperty("leftOut");
+    expect(Object.keys(EXPECTED_PLAN_FAMILIES).filter((family) => family.includes("RESULT"))).toEqual([]);
     expect(EXPECTED_PLAN_FAMILIES["ENDGAME:ATTACK"]).toEqual({ counted: "ENDGAME:ATTACK" });
   });
 });
