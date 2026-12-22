@@ -77,7 +77,7 @@ import {
   PATH_OUTCOME_CALL_SITE_PREFIX, PathOutcomeCheckerReplySchema, PathOutcomeReplySchema, PathOutcomeResultCheckerReplySchema, PathOutcomeResultReplySchema
 } from "@debateai/story";
 // Intent first, part 3a: the result's build, testers and repairs (a family of their own).
-import { RESULT_CALL_SITE_PREFIX, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema } from "@debateai/story";
+import { END_GAME_ATTACK_PREFIX, RESULT_CALL_SITE_PREFIX, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema } from "@debateai/story";
 import {
   PREVIEW_PROVIDER_REF_MODELS,
   decodedRepairsOf,
@@ -224,7 +224,9 @@ export type PracticeLaterFamily = "WEB" | "WEB_RESEARCHED" | "STORY_CHARTS" | "S
   // V4 start step (Task 52): each path's answer so far (PATH_OUTCOME:<WRITER|CHECKER>:<path>:<round>), its writer and its checker.
   | "PATH_OUTCOME"
   // Intent first, part 3a: the result the person asked for (RESULT:BUILD, RESULT:TEST:<n>, RESULT:REPAIR:<r>).
-  | "RESULT";
+  | "RESULT"
+  // The end game: an attacker's call (ENDGAME:ATTACK:<n>).
+  | "ENDGAME";
 
 /** R2 (INTERFACE §15.4): the engine-2 verdict calls' key prefixes (A2's `pointInvestigationCallSiteKey`, `comparingJudgeCallSiteKey`). */
 const PRACTICE_VERDICT_KEY_PREFIXES = Object.freeze({ investigate: "VERDICT:investigate:", judge: "VERDICT:judge:" } as const);
@@ -243,6 +245,8 @@ export function callFamilyOf(callSiteKey: string): PracticeCallFamily {
   if (callSiteKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "PATH_OUTCOME";
   // Intent first, part 3a.
   if (callSiteKey.startsWith(RESULT_CALL_SITE_PREFIX)) return "RESULT";
+  // The end game, stage 1: the family; its step is the answer checker's (`lengthCallStepOf`), its reply's form comes with the runner's step.
+  if (callSiteKey.startsWith(END_GAME_ATTACK_PREFIX)) return "ENDGAME";
   if (callSiteKey.startsWith("STORY:STORYTELLER:")) return "STORYTELLER";
   if (callSiteKey.startsWith("STORY:CHECKER:")) return "STORY_CHECKER";
   if (callSiteKey.startsWith("STORY:CHARTS:")) return "STORY_CHARTS";
@@ -293,7 +297,9 @@ const PRACTICE_LATER_FAMILIES: ReadonlySet<PracticeCallFamily> = new Set<Practic
   // V4 start step (Task 52).
   "PATH_OUTCOME",
   // Intent first, part 3a.
-  "RESULT"]);
+  "RESULT",
+  // The end game, stage 1.
+  "ENDGAME"]);
 export function practiceStepOf(callSiteKey: string): PracticeStep {
   const step = lengthCallStepOf(callSiteKey);
   if (step !== null) return step;

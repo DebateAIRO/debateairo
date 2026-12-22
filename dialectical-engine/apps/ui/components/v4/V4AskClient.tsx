@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useGo, markNavigationPending } from "@/lib/navigationPending";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
-  askQuestionMaxBytes, purposeAnswerSentence, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeAnswer, type PurposeLines,
+  askQuestionMaxBytes, purposeAnswerSentence, purposeLinesAskForResult, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeAnswer, type PurposeLines,
   type QuestionLanguageOffer, type SavedQuestionDoc, type SavedQuestionRead, type SavedQuestionSummary, type TypicalShare
 } from "@debateai/contract";
 import { BetaNote } from "@/components/BetaNotice";
@@ -656,6 +656,9 @@ function V4AskForm({
   // with step 2's part.
   const filledByItself = againQuestion ?? initialQuestion;
 
+  // The end game, stage 1: whether Start's lines ask for a thing (set below, once the answers and the assumed ones are known), so the
+  // share shown before Start counts the calls that give it. Step 1's "Just answer it" is sent before any answer: never there.
+  const [linesAskForThing, setLinesAskForThing] = useState(false);
   const ask = useV4Ask({
     catalog,
     homeCatalog,
@@ -672,6 +675,7 @@ function V4AskForm({
     roomReads: !(session === "OUT" && sessionRefused),
     // Finding 22 (design C): the other depth's room too, for the one meter's ring (never on Free, a team grant or a dig).
     otherDepthRoom: true,
+    wantsThing: step !== "ask" && linesAskForThing,
     // A wording the check offered at Start instead of a question that would be public: it replaces the person's own words where they
     // typed them (step 2's box, keeping the answers' sentences under them; or step 1's question), and the cursor goes there.
     onAlternative: (text) => { putAlternative(text); }
@@ -1706,6 +1710,8 @@ function V4AskForm({
     const lines = withAssumedAnswers(purposeLinesOfGoal(goal, caresAsked), assumedAnswersLeft(reply, goal, !boxStands));
     return lines !== undefined && reply?.source === "AI" && reply.harm === true ? { ...lines, harm: true } : lines;
   }
+  const askForThing = purposeLinesAskForResult(startPurposeLines());
+  useEffect(() => { setLinesAskForThing(askForThing); }, [askForThing]);
 
   /**
    * Task 76: step 2's Start ("PERSON") and its "Just answer it" ("AIS"). Task 76b's rules: (1) crisis words in the box or the

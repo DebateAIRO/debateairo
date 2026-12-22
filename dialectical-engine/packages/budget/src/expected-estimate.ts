@@ -30,6 +30,9 @@ import { isWebSearchProviderRef } from "./web-charge.js";
  *   An AI with no recent calls of a kind is priced at the NEAREST stored figure: the same kind of call on every AI together;
  *   a kind never called lately, at every answered call together. With no recent call at all, or no plan, the figure comes
  *   from the start constants (`typicalStartPerPathMicros`), and it is FIRST too.
+ * The END GAME of a question that asks for a thing is told apart in both: the runs of a kind may or may not have written one (nothing
+ * stored says which), so a MEASURED figure, and one from the start constants, adds what the plan's end-game calls are expected to cost
+ * (`PlannedCall.endGame`); FIRST has them in its plan.
  * Every figure is capped at the most one run may spend and is at least one micro-unit; low <= typical <= high.
  */
 export type ExpectedRunKind = Readonly<{
@@ -63,8 +66,11 @@ export type ExpectedFigure = Readonly<{
   measuredRuns: number;
 }>;
 
-/** Calls of one kind a debate plans; `models` the AIs the calls are spread over evenly (empty: whichever AI takes that seat). */
-export type PlannedCall = Readonly<{ kind: string; calls: number; models: readonly string[] }>;
+/**
+ * Calls of one kind a debate plans; `models` the AIs the calls are spread over evenly (empty: whichever AI takes that seat). `endGame`
+ * (true only): calls the debate makes only because the person asked for a thing, on top of what every debate of its kind makes.
+ */
+export type PlannedCall = Readonly<{ kind: string; calls: number; models: readonly string[]; endGame?: true }>;
 
 /** One answered call's charge, by its kind (`expectedCallKindOf`) and the AI it was charged under. */
 export type CallCharge = Readonly<{ kind: string; model: string; chargeMicros: number }>;
@@ -193,10 +199,18 @@ function figureOf(values: readonly number[]): Readonly<{ medianMicros: number; l
 }
 
 /**
+ * The kinds of call no debate made before this release, and the kind each is priced as while it has no calls of its own: an attack on
+ * the end game reads and answers as an answer check does, and every answered call together, most of them small, would be too low for it.
+ */
+const STAND_IN_KINDS: Readonly<Record<string, string>> = Object.freeze({ "ENDGAME:ATTACK": "POST_COMPOSE_R9:EVALUATOR" });
+
+/**
  * The call table from recent answered calls. A kind on one AI is priced from its own calls once it has MIN_CALLS of them; else the
  * nearest stored figure: the same kind on every AI together, then every answered call together, each from MIN_CALLS calls.
  * Calls spread over several AIs are priced as the mean of each AI's figure. Null only with no usable call at all.
+ * A kind in STAND_IN_KINDS is priced at its stand-in's figures until it has its own.
  */
+
 export function callCostTableOf(charges: readonly CallCharge[]): CallCostTable {
   const byKindModel = new Map<string, number[]>();
   const byKind = new Map<string, number[]>();
@@ -223,6 +237,11 @@ export function callCostTableOf(charges: readonly CallCharge[]): CallCostTable {
     if (own !== null) return Object.freeze({ ...own, from: "MODEL" as const });
     const ofKind = figureFor(`k\u0000${kind}`, byKind.get(kind));
     if (ofKind !== null) return Object.freeze({ ...ofKind, from: "KIND" as const });
+    const standIn = STAND_IN_KINDS[kind];
+    if (standIn !== undefined) {
+      const figure = one(standIn, model);
+      return figure === null || figure.from === "ANY" ? figure : Object.freeze({ ...figure, from: "KIND" as const });
+    }
     return anyFigure === null ? null : Object.freeze({ ...anyFigure, from: "ANY" as const });
   };
   return Object.freeze({
@@ -251,7 +270,8 @@ function banded(raw: Readonly<{ typical: number; low: number; high: number }>, l
 
 /**
  * The expected figure from a kind's measured runs, the debate's plan and the call table (see the module's comment). `samples`: what
- * each recent finished run of the kind was charged. `fallbackTypicalMicros`: the start constants' figure for this debate.
+ * each recent finished run of the kind was charged. `fallbackTypicalMicros`: the start constants' figure for this debate. Neither knows
+ * the end game's calls, so the plan's are added to both.
  */
 export function expectedFigureOf(input: Readonly<{
   samples: readonly number[];
@@ -264,16 +284,34 @@ export function expectedFigureOf(input: Readonly<{
   for (const cost of input.samples) if (!wholeAtLeast(cost, 0)) invalid();
   if (input.samples.length >= MIN_RUNS) {
     const figure = figureOf(input.samples);
-    return banded({ typical: figure.medianMicros, low: figure.lowMicros, high: figure.highMicros },
+    return banded(withEndGame({ typical: figure.medianMicros, low: figure.lowMicros, high: figure.highMicros }, input.plan, input.table),
       MEASURED_LOW_HUNDREDTHS, MEASURED_HIGH_HUNDREDTHS, input.maximumMicros, "MEASURED", input.samples.length);
   }
   const fromPlan = input.plan === null ? null : planFigureOf(input.plan, input.table);
-  const raw = fromPlan ?? { typical: input.fallbackTypicalMicros, low: input.fallbackTypicalMicros, high: input.fallbackTypicalMicros };
+  const raw = fromPlan ?? withEndGame({ typical: input.fallbackTypicalMicros, low: input.fallbackTypicalMicros, high: input.fallbackTypicalMicros },
+    input.plan, input.table);
   return banded(raw, FIRST_LOW_HUNDREDTHS, FIRST_HIGH_HUNDREDTHS, input.maximumMicros, "FIRST", 0);
 }
 
+type RawFigure = Readonly<{ typical: number; low: number; high: number }>;
+
+/**
+ * A figure that does not know the end game, with the plan's end-game calls added: each at its price in the table; with no recent call to
+ * price them by, the share they are of the debate's planned calls. A plan with none: the figure as it is.
+ */
+function withEndGame(figure: RawFigure, plan: readonly PlannedCall[] | null, table: CallCostTable): RawFigure {
+  const added = (plan ?? []).filter((call) => call.endGame === true);
+  if (added.length === 0) return figure;
+  const priced = planFigureOf(added, table);
+  if (priced !== null) return { typical: figure.typical + priced.typical, low: figure.low + priced.low, high: figure.high + priced.high };
+  const countOf = (calls: readonly PlannedCall[]): number => calls.reduce((sum, call) => sum + call.calls, 0);
+  const all = countOf(plan ?? []);
+  const share = all / Math.max(1, all - countOf(added));
+  return { typical: figure.typical * share, low: figure.low * share, high: figure.high * share };
+}
+
 /** The plan priced call by call; null when the table has no call at all to price it with, or the plan is empty. */
-function planFigureOf(plan: readonly PlannedCall[], table: CallCostTable): Readonly<{ typical: number; low: number; high: number }> | null {
+function planFigureOf(plan: readonly PlannedCall[], table: CallCostTable): RawFigure | null {
   let typical = 0;
   let low = 0;
   let high = 0;
@@ -305,10 +343,10 @@ export type PlannedDebate = Readonly<{
   /** A dig's level (1 for a dig of the first debate): the paths above it its climb rewrites. 1 for a start. */
   digLevel: number;
   /**
-   * Intent first, part 3a, Task 7: a debate where the person asked for a thing builds it; `testers` the AIs of other companies that
-   * test it (its receipt's `end_game_attackers`, 0..3; 0 on Free). Absent: no result.
+   * The end game (design 2026-12-22), a first debate only: the person asked for a thing, so the main answer's calls give it. `attackers`: how
+   * many AIs attack it (0..3; 0 on Free), `attackerModels` the AIs they are of (never empty with an attacker). Absent: no end game.
    */
-  result?: Readonly<{ testers: number }>;
+  endGame?: Readonly<{ attackers: number; attackerModels: readonly string[] }>;
   /**
    * Intent first, part 3a, Task 8: a dig of a debate that has a result builds that result again once, after its main-answer update's
    * material (`ANSWER_UPDATE:RESULT`). A dig only; absent: no rebuild.
@@ -329,20 +367,22 @@ export type PlannedDebate = Readonly<{
  *   made only when the update's check objects to the result, is left to the high figure);
  * - with a web part: its planner, every planned search, reader 1's batches, on a dig's Quick look the choice of pages each path reads
  *   whole, the pick and readers 2 and 3;
- * - a result asked for (`result`): its one build, each tester once and, when it has testers, the repair after them. The repair after
- *   the answer's check (`RESULT:REPAIR:2`) is made only when the check objects to the result: left to the high figure.
+ * - an end game (`endGame`), its calls marked so: the main answer's writer and checker above write and check it; a paid plan adds each
+ *   attacker once, one repair and one check of the repair, whether or not it is needed; Free adds nothing, its possible repair left to the
+ *   high figure.
  * A loop's later rounds, a repair, a backup and a retry are left to the high figure, and to the measured runs once there are five.
  */
 export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly PlannedCall[] {
   if (!wholeAtLeast(debate.depth, 1) || !wholeAtLeast(debate.comparingJudges, 0) || !wholeAtLeast(debate.investigations, 0)
     || (debate.origin !== "START" && debate.origin !== "DIG") || !wholeAtLeast(debate.digLevel, 1)
     || !Array.isArray(debate.panelModels) || debate.panelModels.length === 0
-    || (debate.result !== undefined && (!wholeAtLeast(debate.result.testers, 0) || debate.result.testers > 3))) invalid();
+    || (debate.endGame !== undefined && (debate.origin !== "START" || !wholeAtLeast(debate.endGame.attackers, 0) || debate.endGame.attackers > 3
+      || !Array.isArray(debate.endGame.attackerModels) || (debate.endGame.attackers > 0 && debate.endGame.attackerModels.length === 0)))) invalid();
   const counts = debateShapeSiteCountsV2(debate.shape, debate.depth);
   const panel = debate.panelModels;
   const plan: PlannedCall[] = [];
-  const add = (kind: string, calls: number, models: readonly string[] = []): void => {
-    if (calls > 0) plan.push(Object.freeze({ kind, calls, models: Object.freeze([...models]) }));
+  const add = (kind: string, calls: number, models: readonly string[] = [], endGame = false): void => {
+    if (calls > 0) plan.push(Object.freeze({ kind, calls, models: Object.freeze([...models]), ...(endGame ? { endGame: true as const } : {}) }));
   };
   const paths = debate.shape.paths;
   add("JUDGE:root", counts.positionNodes, panel);
@@ -359,14 +399,14 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   add("VERDICT:investigate", debate.investigations, panel);
   add("PATH_OUTCOME:WRITER", paths);
   add("PATH_OUTCOME:CHECKER", paths);
-  if (debate.result !== undefined) {
-    add("RESULT:BUILD", 1);
-    add("RESULT:TEST", debate.result.testers);
-    add("RESULT:REPAIR", debate.result.testers > 0 ? 1 : 0);
-  }
   if (debate.origin === "START") {
     add("COMPOSER:SYNTHESIZER", 1);
     add("POST_COMPOSE_R9:EVALUATOR", 1);
+    if (debate.endGame !== undefined && debate.shape.plan !== "free") {
+      add("COMPOSER:SYNTHESIZER", 1, [], true);
+      add("POST_COMPOSE_R9:EVALUATOR", 1, [], true);
+      add("ENDGAME:ATTACK", debate.endGame.attackers, debate.endGame.attackerModels, true);
+    }
     add("STORY:STORYTELLER", 1);
     add("STORY:CHECKER", 1);
     add("STORY:CHARTS", 1);
@@ -397,6 +437,7 @@ export type ExpectedPlanTreatment = Readonly<{ counted: string }> | Readonly<{ l
 
 const LATER_ROUND = "a loop's later round or a second try, sent only after the first was refused: left to the high figure";
 const NOT_THE_RUNS = "charged before the run exists or outside it, never the run's own work";
+const OLD_RESULT = "the result step before the end game: a debate that starts now makes no such call, only a stored debate still holds one";
 const NO_CALL = "a charge with no call on record: there is no kind of call to price it by";
 
 /**
@@ -432,13 +473,13 @@ export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatme
   "WEB_SEARCH": { counted: "WEB_SEARCH" },
   "PATH_OUTCOME:WRITER": { counted: "PATH_OUTCOME:WRITER" },
   "PATH_OUTCOME:CHECKER": { counted: "PATH_OUTCOME:CHECKER" },
-  // Intent first, part 3a: the result a debate hands over is built in the paths' serve step (Task 2). Task 7 counts its build, its
-  // testers and the repair after them; the repair after the answer's check (RESULT:REPAIR:2, the same family) is made only when the
-  // check objects to the result, so it is left to the high figure.
+  // The end game, stage 1: the answer's writer and checker give and check the thing asked for, and its attackers are a family of their
+  // own; the old result step's families are only read.
+  "ENDGAME:ATTACK": { counted: "ENDGAME:ATTACK" },
   "RESULT": { leftOut: NO_CALL },
-  "RESULT:BUILD": { counted: "RESULT:BUILD" },
-  "RESULT:TEST": { counted: "RESULT:TEST" },
-  "RESULT:REPAIR": { counted: "RESULT:REPAIR" },
+  "RESULT:BUILD": { leftOut: OLD_RESULT },
+  "RESULT:TEST": { leftOut: OLD_RESULT },
+  "RESULT:REPAIR": { leftOut: OLD_RESULT },
   "COMPOSER:SYNTHESIZER": { counted: "COMPOSER:SYNTHESIZER" },
   "POST_COMPOSE_R9:EVALUATOR": { counted: "POST_COMPOSE_R9:EVALUATOR" },
   "REPAIR:STRUCTURE": { leftOut: "a broken reply put back into its form, only after a broken reply: left to the high figure" },
@@ -504,8 +545,9 @@ export const EXPECTED_GATE_CALLS: Readonly<Record<string, Readonly<{ counted: re
   DEBATE: { counted: ["JUDGE:root", "JUDGE:points", "PANEL", "JUDGE:review", "MAP:list", "MAP:choose", "MAP:gap-paths", "VERDICT:judge",
     "VERDICT:investigate"] },
   ANSWER_WRITER: { counted: ["COMPOSER:SYNTHESIZER"] },
-  // An end game's attackers are priced as the answer's checker calls (its receipt's `serve_leg.attack_sites`).
-  ANSWER_CHECKER: { counted: ["POST_COMPOSE_R9:EVALUATOR", "RESULT:TEST"] },
+  ANSWER_CHECKER: { counted: ["POST_COMPOSE_R9:EVALUATOR"] },
+  // An end game's attackers (its receipt's `serve_leg.attack_sites`).
+  END_GAME_ATTACK: { counted: ["ENDGAME:ATTACK"] },
   MAP_MERGE: { counted: ["MAP:merge"] },
   MAP_CHOOSE: { counted: ["MAP:choose"] },
   STORYTELLER: { counted: ["STORY:STORYTELLER"] },
@@ -570,7 +612,8 @@ export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
       this.#families.set(familyKey, kept);
     }
     // The call table is asked for beside the sample, so a process with neither yet waits for the slower of the two reads, not their sum;
-    // it is used only when the kind is short of measured runs, and a failure it brings is then the caller's.
+    // it is used when the kind is short of measured runs, a failure it brings then being the caller's, and to price an end game's calls on
+    // top of measured runs, which stand without it (their share of the debate's calls answers).
     const tableRead = this.#fresh(this.#table, now, CALL_CACHE_MS, async () => callCostTableOf(await this.#calls.readCallCharges({
       since: new Date(now - CALL_LOOKBACK_MS), limit: CALL_ROWS_MAX })));
     tableRead.catch(() => undefined);
@@ -578,7 +621,9 @@ export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
       family, since: new Date(now - RUN_LOOKBACK_MS), perPaths: SAMPLE_SIZE, perOwner: MAX_PER_OWNER }));
     const samples = byWidth.get(paths) ?? [];
     const fallbackTypicalMicros = Math.max(1, typicalStartPerPathMicros(ask.kind, this.#start) * paths);
-    const table = samples.length >= MIN_RUNS ? callCostTableOf([]) : await tableRead;
+    const none = callCostTableOf([]);
+    const table = samples.length < MIN_RUNS ? await tableRead
+      : ask.plan?.some((call) => call.endGame === true) === true ? await tableRead.catch(() => none) : none;
     return expectedFigureOf({ samples, plan: ask.plan, table, maximumMicros: this.#maximumMicros, fallbackTypicalMicros });
   }
 

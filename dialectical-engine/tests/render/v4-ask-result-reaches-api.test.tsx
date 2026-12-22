@@ -16,7 +16,7 @@ import type { ContractClient } from "../../packages/contract/src/client.js";
  * wire builder (`createDebate`) to the body it posts, and that body is read the way the API reads it (`AskRequestSchema`).
  * Only the session, the plan, the consent and the server are stood in; every text is made up.
  */
-const submitted = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+const submitted = vi.hoisted(() => ({ calls: [] as unknown[][], roomFor: [] as (boolean | undefined)[] }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => React.ReactNode }) => children("IN") }));
 vi.mock("@/components/billing/RoomNotice", () => ({ RoomNotice: () => null, alreadyWaitingShown: () => false }));
@@ -27,7 +27,7 @@ vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
-  useV4Ask: () => ({ planTier: "premium", planIsFree: false, planState: "KNOWN",
+  useV4Ask: (input: { wantsThing?: boolean }) => (submitted.roomFor.push(input.wantsThing), { planTier: "premium", planIsFree: false, planState: "KNOWN",
     submit: async (...args: unknown[]) => { submitted.calls.push(args); return { kind: "STOPPED" }; }, ensureConsent: async () => true,
     flagsCrisis: () => false, offerCrisisHelp: () => false, room: null, submitting: false, dialogs: null })
 }));
@@ -69,6 +69,7 @@ afterEach(async () => {
   root = null;
   host = null;
   submitted.calls = [];
+  submitted.roomFor = [];
   window.history.replaceState(null, "", "/debates");
 });
 
@@ -121,6 +122,20 @@ describe("the page's result mark is the one the API reads", () => {
     const body = await bodyTheApiReads(lines);
     expect(body.purpose_lines).toEqual({ answers: [{ question: OUTCOME_TEXT, answer: RECIPE, result: true, brief: RECIPE_BRIEF }] });
     expect(purposeLinesAskForResult(body.purpose_lines)).toBe(true);
+  });
+
+  // The end game, stage 1 (Task 6): the share shown before Start is read for the lines Start would send.
+  it("the room is read for a thing exactly while Start's lines would ask for one", async () => {
+    await linesAfterTicking(RECIPE);
+    // Step 1 knows no answer yet.
+    expect(submitted.roomFor[0]).toBe(false);
+    expect(submitted.roomFor.at(-1)).toBe(true);
+    await act(async () => root?.unmount());
+    host?.remove();
+    submitted.calls = [];
+    submitted.roomFor = [];
+    await linesAfterTicking(NO_RESULT);
+    expect(submitted.roomFor.at(-1)).toBe(false);
   });
 
   it("the answer that gives no particular thing: no mark in the posted body, and purposeLinesAskForResult is false", async () => {

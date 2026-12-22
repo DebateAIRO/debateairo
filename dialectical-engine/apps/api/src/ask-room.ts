@@ -93,14 +93,16 @@ export type RoomQuestion = Readonly<{
    * V4 start step, Task 38 (spec 2026-11-03 §2.6): a room read for a new question whose start step runs (GET /v1/asks/room,
    * `startStepWidthsFor`): How wide's widest choice, and the web depth each chosen path would search at (null: no web
    * part, as on Free or with no search gate). The answer then carries the share of today for each path count up to it.
+   * `result` (true only; the end game, stage 1): the page says the person asked for a thing (`wants_thing=1`), on a version that writes
+   * end games, so the figure plans the calls that give it, as the ask itself will.
    */
-  start?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null }>;
+  start?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null; result?: true }>;
   /**
    * The ask's own choices for its expected figure (`expectedQuestionOf`), set by the ask, where the room read derives them from
    * `start` or `dig`: a debate's start or a dig, the web depth its receipt reads at (null: none), and where its paths come from.
    */
   expected?: Readonly<{ origin: "START" | "DIG"; web: "QUICK" | "THOROUGH" | null; pathsSource: ExpectedPathsSource; digLevel: number;
-    /** Intent first, part 3a, Task 7: the ask asked for a thing (its start shape's `result`), so its figure plans the result's calls. */
+    /** The ask asked for a thing (its start shape's `result`), so its figure plans the end game's calls. */
     result?: true;
     /** Intent first, part 3a (Task 8 review, fix 1): a dig of a debate that has a result (true only), so its figure plans the rebuild. */
     rootResult?: true }>;
@@ -122,8 +124,8 @@ export type ExpectedQuestion = Readonly<{
   /** A dig's level (1 for a dig of the first debate; 1 for a start): the paths above it its climb rewrites. */
   digLevel: number;
   /**
-   * Intent first, part 3a, Task 7: the ask asked for a thing (true only, from the ask's own `expected`). A room read never knows it
-   * (the page sends no purpose lines to the room), so it plans no result.
+   * A debate's start that asks for a thing (true only): from the ask's own `expected`, or from what the page said of it on a room read
+   * (`RoomQuestion.start.result`), so the word before Start and the hold at Start plan the same end game.
    */
   result?: true;
   /**
@@ -160,11 +162,12 @@ export function expectedQuestionOf(question: RoomQuestion, paths: number): Expec
   const carried: CarriedPaths = origin === "START" ? Object.freeze({ source: "MENU" as const, count: paths })
     : paths === ownPathsOf(question) ? carriedPicksOf(Math.max(dig?.picks ?? 0, 0)) : Object.freeze({ source: "DIG_PICKS" as const, count: paths });
   const run = asked !== undefined ? { paths, pathsSource: asked.pathsSource } : startShapeOfCarried(carried, origin === "DIG", paths);
+  const result = asked !== undefined ? asked.result : origin === "START" ? question.start?.result : undefined;
   // A level below a dig of the first debate (a public tree's first level reads as 0 there) climbs nothing either.
   const digLevel = Math.max(1, asked?.digLevel ?? dig?.level ?? 1);
   return Object.freeze({
     settingsClass: Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths: run.paths }) }),
-    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel, ...(asked?.result === true ? { result: true as const } : {}),
+    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel, ...(result === true ? { result: true as const } : {}),
     ...(origin === "DIG" && (asked?.rootResult ?? dig?.rootResult) === true ? { rootResult: true as const } : {})
   });
 }

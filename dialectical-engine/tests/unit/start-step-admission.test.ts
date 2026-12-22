@@ -254,16 +254,16 @@ describe("a result ask is admitted with the result's calls on its receipt", () =
       .toMatchObject({ endGameAttackers: 2 });
   });
 
-  it("the price shown before Start plans the result's calls for an ask that asked for one", () => {
+  it("the price shown before Start plans the end game's calls for an ask that asked for a thing", () => {
     const settingsClass = { planTier: "premium", depth: 1, shape: { plan: "pro", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
       paths: 3 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
     const room = (result: boolean) => expectedQuestionOf({ access: { ownerRef: "o", legacyAskerId: null }, settingsClass,
       expected: { origin: "START", web: null, pathsSource: "MENU", digLevel: 1, ...(result ? { result: true as const } : {}) } }, 3)!;
     const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"];
-    const kinds = (result: boolean) => Object.fromEntries(expectedPlanOf({ question: room(result), shapePolicy: POLICY_RESULT, enginePolicy: ENGINE,
-      panelModels: panel })!.map((call) => [call.kind, call.calls]));
-    expect(kinds(true)).toMatchObject({ "RESULT:BUILD": 1, "RESULT:TEST": 3, "RESULT:REPAIR": 1 });
-    expect(Object.keys(kinds(false)).filter((kind) => kind.startsWith("RESULT"))).toEqual([]);
+    const kinds = (result: boolean) => expectedPlanOf({ question: room(result), shapePolicy: POLICY_RESULT, enginePolicy: ENGINE,
+      panelModels: panel })!.filter((call) => call.endGame === true).map((call) => [call.kind, call.calls]);
+    expect(kinds(true)).toEqual([["COMPOSER:SYNTHESIZER", 1], ["POST_COMPOSE_R9:EVALUATOR", 1], ["ENDGAME:ATTACK", 3]]);
+    expect(kinds(false)).toEqual([]);
   });
 });
 

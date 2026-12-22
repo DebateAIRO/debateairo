@@ -17,7 +17,7 @@ type Mode = "quick" | "thorough";
 type Level = "plain" | "background" | "expert";
 type AskConfigModule = Readonly<{
   effectiveDigMode(mode: Mode, planTier: Settings["planTier"]): Mode;
-  v4RoomQuery(mode: Mode, level: Level, settings: Settings): Record<string, unknown>;
+  v4RoomQuery(mode: Mode, level: Level, settings: Settings, wantsThing?: boolean): Record<string, unknown>;
   v4AskConfig(mode: Mode, level: Level, settings: Settings, submitTime: Date, catalog: Readonly<Record<string, string>>): Record<string, unknown>;
 }>;
 
@@ -129,5 +129,11 @@ describe("v4RoomQuery", () => {
       .toEqual({ plan_tier: "premium", composition_budget_tier: "low", depth: 2, depth_mode: "adaptive", scrutiny: "deep", answer_length: "short" });
     expect(mod.v4RoomQuery("thorough", "plain", { planTier: "free", shapeSettings: true, lengthSettings: true }))
       .toEqual({ plan_tier: "free", composition_budget_tier: "low", depth: 1, depth_mode: "adaptive", scrutiny: "standard", answer_length: "short" });
+  });
+
+  it("says the person asked for a thing only when they did", () => {
+    const settings: Settings = { planTier: "premium", shapeSettings: false, lengthSettings: false };
+    expect(mod.v4RoomQuery("quick", "plain", settings, true)).toEqual({ plan_tier: "premium", composition_budget_tier: "low", depth: 1, wants_thing: "1" });
+    expect(mod.v4RoomQuery("quick", "plain", settings, false)).toEqual({ plan_tier: "premium", composition_budget_tier: "low", depth: 1 });
   });
 });

@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 import type { ExpectedFigure, PersonWindow, RunSettingsClass } from "@debateai/budget";
-import { debateShapePolicyStartValues, engineVersionPolicyStartValues } from "@debateai/register";
+import { debateShapePolicyStartValues, engineVersionPolicyStartValues, withEndGamePolicy } from "@debateai/register";
 import {
   AskRoom, expectedQuestionOf, expectedShareOf, ownPathsOf, storedExpectedShareOf, type AskRoomOptions, type AskRoomSpend, type ExpectedQuestion,
   type ExpectedRoomEstimator, type RoomDecisionContext, type RoomQuestion
@@ -400,6 +400,61 @@ describe("a version's plan for the room", () => {
     const noLookUps = { ...ENGINE, investigate: { maxPerDebate: 0 } };
     expect(plan(questionAt("plus", 5), noLookUps)?.some((call) => call.kind === "VERDICT:investigate")).toBe(false);
     expect(plan(questionAt("free", 3), noLookUps)?.some((call) => call.kind === "VERDICT:investigate")).toBe(false);
+  });
+});
+
+/**
+ * The end game, stage 1 (Task 6): the figure before Start of a question that asks for a thing counts the answer calls its end game adds:
+ * nothing on Free (its possible repair is in the high figure only), the attackers, one repair and one check of it on a paid plan.
+ */
+describe("a question that asks for a thing plans its end game", () => {
+  const policy = withEndGamePolicy(debateShapePolicyStartValues());
+  const HAIKU = "claude-haiku-5-5";
+  const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+  const FOUR = [HAIKU, DEEPSEEK, "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"];
+  const planOf = (asked: Readonly<{ plan: "free" | "plus" | "pro"; wantsThing?: boolean; panel?: readonly string[]; policy?: typeof policy }>) => {
+    const read: RoomQuestion = { ...READ, settingsClass: { ...PLUS_CLASS, shape: { ...SHAPE, plan: asked.plan, paths: 3 } },
+      start: { maxPaths: 5, web: null, ...(asked.wantsThing === true ? { result: true as const } : {}) } };
+    return expectedPlanOf({ question: expectedQuestionOf(read, 3)!, shapePolicy: asked.policy ?? policy, enginePolicy: engineVersionPolicyStartValues(),
+      panelModels: asked.panel ?? FOUR });
+  };
+  const ANSWER = ["COMPOSER:SYNTHESIZER", "POST_COMPOSE_R9:EVALUATOR", "ENDGAME:ATTACK"];
+  const calls = (asked: Parameters<typeof planOf>[0]) => ({ answer: planOf(asked)!.filter((call) => ANSWER.includes(call.kind))
+    .reduce((sum, call) => sum + call.calls, 0) });
+  const attack = (asked: Parameters<typeof planOf>[0]) => planOf(asked)!.find((call) => call.kind === "ENDGAME:ATTACK");
+
+  it("Plus adds 4 answer calls, Pro 5, Free none", () => {
+    expect(calls({ plan: "plus", wantsThing: true }).answer - calls({ plan: "plus" }).answer).toBe(4);
+    expect(calls({ plan: "pro", wantsThing: true }).answer - calls({ plan: "pro" }).answer).toBe(5);
+    expect(calls({ plan: "free", wantsThing: true }).answer).toBe(calls({ plan: "free" }).answer);
+    expect(planOf({ plan: "free", wantsThing: true })).toEqual(planOf({ plan: "free" }));
+  });
+
+  it("the attackers are priced on the panel's AIs of companies other than the writer's, never more than those companies", () => {
+    expect(attack({ plan: "pro", wantsThing: true })).toMatchObject({ calls: 3, models: FOUR.slice(1) });
+    expect(attack({ plan: "pro", wantsThing: true, panel: FOUR.slice(0, 2) })).toMatchObject({ calls: 1, models: [DEEPSEEK] });
+    // A panel without the writer's fixed seat: which AI writes is not known, so each may attack.
+    expect(attack({ plan: "plus", wantsThing: true, panel: FOUR.slice(1) })).toMatchObject({ calls: 2, models: FOUR.slice(1) });
+  });
+
+  it("a version that writes no end game plans nothing more for a thing", () => {
+    const before = debateShapePolicyStartValues();
+    expect(planOf({ plan: "pro", wantsThing: true, policy: before })).toEqual(planOf({ plan: "pro", policy: before }));
+  });
+
+  it("one company: the figure exists, the attackers priced on that company's models, each model once", () => {
+    const TWO = [DEEPSEEK, "deepseek-ai/DeepSeek-V4.1-Flash"];
+    expect(attack({ plan: "pro", wantsThing: true, panel: TWO })).toMatchObject({ calls: 2, models: TWO });
+    expect(attack({ plan: "plus", wantsThing: true, panel: [HAIKU] })).toMatchObject({ calls: 1, models: [HAIKU] });
+    expect(calls({ plan: "plus", wantsThing: true, panel: [HAIKU] }).answer).toBe(2 + 1 + 2);
+    // Its arguing and its answer are planned too, with no grader: no company grades its own AI's work.
+    const plan = planOf({ plan: "plus", wantsThing: true, panel: [HAIKU] })!;
+    expect(plan.find((call) => call.kind === "JUDGE:root")).toMatchObject({ calls: 3, models: [HAIKU] });
+    expect(plan.some((call) => call.kind === "PANEL")).toBe(false);
+    expect(planOf({ plan: "free", wantsThing: true, panel: [HAIKU] })).not.toBeNull();
+    // A question that asks for a judgement keeps today's figures, and so does a version that writes no end game.
+    expect(planOf({ plan: "plus", panel: [HAIKU] })).toBeNull();
+    expect(planOf({ plan: "plus", wantsThing: true, panel: [HAIKU], policy: debateShapePolicyStartValues() })).toBeNull();
   });
 });
 

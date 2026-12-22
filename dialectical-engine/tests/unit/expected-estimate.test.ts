@@ -279,22 +279,84 @@ describe("plannedCallsOfPathDebate", () => {
     const picked = Object.fromEntries(plannedCallsOfPathDebate(debate(1, { origin: "DIG" })).map((call) => [call.kind, call.calls]));
     expect(picked["MAP:list"]).toBeUndefined();
   });
-  // Intent first, part 3a, Task 7: a debate where the person asked for a thing plans the calls that build it.
-  it("a result debate: one build, each tester once and the testers' repair; Free builds only; the check's repair left to the high figure", () => {
-    const callsOf = (testers: number | null) => Object.fromEntries(plannedCallsOfPathDebate({ ...debate(3),
-      ...(testers === null ? {} : { result: { testers } }) }).map((call) => [call.kind, call.calls]));
-    expect(callsOf(3)).toMatchObject({ "RESULT:BUILD": 1, "RESULT:TEST": 3, "RESULT:REPAIR": 1 });
-    expect(callsOf(2)).toMatchObject({ "RESULT:BUILD": 1, "RESULT:TEST": 2, "RESULT:REPAIR": 1 });
-    const free = callsOf(0);
-    expect(free["RESULT:BUILD"]).toBe(1);
-    expect(free["RESULT:TEST"]).toBeUndefined();
-    expect(free["RESULT:REPAIR"]).toBeUndefined();
-    const none = callsOf(null);
-    expect(Object.keys(none).filter((kind) => kind.startsWith("RESULT"))).toEqual([]);
-    // Every other call is the same with or without the result.
-    expect(Object.fromEntries(Object.entries(callsOf(3)).filter(([kind]) => !kind.startsWith("RESULT")))).toEqual(none);
-    expect(EXPECTED_PLAN_FAMILIES["RESULT:REPAIR"]).toEqual({ counted: "RESULT:REPAIR" });
-    expect(() => plannedCallsOfPathDebate({ ...debate(3), result: { testers: 4 } })).toThrow();
+  // The end game, stage 1 (Task 6): a debate where the person asked for a thing plans the answer calls it adds.
+  const thing = (attackers: number, paths = 3): PlannedDebate => ({ ...debate(paths), endGame: { attackers, attackerModels: ["ai-two"] } });
+  const answerCalls = (planned: PlannedDebate, kind: string): number =>
+    plannedCallsOfPathDebate(planned).filter((call) => call.kind === kind).reduce((sum, call) => sum + call.calls, 0);
+
+  it("a debate with an end game: one repair, one check of it and each attacker once, on top of every call it had", () => {
+    for (const attackers of [0, 1, 2, 3]) {
+      const planned = plannedCallsOfPathDebate(thing(attackers));
+      const added = planned.filter((call) => call.endGame === true);
+      expect(added, String(attackers)).toEqual([
+        { kind: "COMPOSER:SYNTHESIZER", calls: 1, models: [], endGame: true }, { kind: "POST_COMPOSE_R9:EVALUATOR", calls: 1, models: [], endGame: true },
+        ...(attackers === 0 ? [] : [{ kind: "ENDGAME:ATTACK", calls: attackers, models: ["ai-two"], endGame: true }])]);
+      expect(planned.filter((call) => call.endGame !== true)).toEqual(plannedCallsOfPathDebate(debate(3)));
+      expect([answerCalls(thing(attackers), "COMPOSER:SYNTHESIZER"), answerCalls(thing(attackers), "POST_COMPOSE_R9:EVALUATOR")]).toEqual([2, 2]);
+    }
+  });
+
+  it("Free plans nothing more: its possible repair is left to the high figure", () => {
+    const free = { ...debate(3), shape: { ...shape(3), plan: "free" as const } };
+    expect(plannedCallsOfPathDebate({ ...free, endGame: { attackers: 0, attackerModels: [] } })).toEqual(plannedCallsOfPathDebate(free));
+  });
+
+  it("refuses an end game with more than 3 attackers, with attackers and no AI to price them on, or on a dig", () => {
+    expect(() => plannedCallsOfPathDebate(thing(4))).toThrow(TypeError);
+    expect(() => plannedCallsOfPathDebate({ ...debate(3), endGame: { attackers: 1, attackerModels: [] } })).toThrow(TypeError);
+    expect(() => plannedCallsOfPathDebate({ ...debate(1, { origin: "DIG" }), endGame: { attackers: 1, attackerModels: ["ai-two"] } })).toThrow(TypeError);
+  });
+
+  it("no plan counts a RESULT: call any more; an attack is counted under its own kind", () => {
+    expect(plannedCallsOfPathDebate(thing(3)).filter((call) => call.kind.startsWith("RESULT"))).toEqual([]);
+    for (const family of ["RESULT:BUILD", "RESULT:TEST", "RESULT:REPAIR"]) expect(EXPECTED_PLAN_FAMILIES[family], family).toHaveProperty("leftOut");
+    expect(EXPECTED_PLAN_FAMILIES["ENDGAME:ATTACK"]).toEqual({ counted: "ENDGAME:ATTACK" });
+  });
+});
+
+describe("the figure of a debate with an end game", () => {
+  const KIND: ExpectedRunKind = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "START", paths: 2 };
+  const plain = plannedCallsOfPathDebate(debate(2));
+  const asked = plannedCallsOfPathDebate({ ...debate(2), endGame: { attackers: 2, attackerModels: ["ai-two"] } });
+  const { paths: _paths, ...family } = KIND;
+  const measured = { [expectedFamilyKey(family)]: { 2: [11_000, 22_000, 33_000, 44_000, 55_000] } };
+  const typicalOf = async (plan: readonly PlannedCall[], calls: readonly CallCharge[], runs: Parameters<typeof samplesOf>[0]) =>
+    new RecentChargesExpectedEstimator({ samples: samplesOf(runs).source, calls: { readCallCharges: async () => calls }, maximumMicros: MAX })
+      .expectedCost({ kind: KIND, plan });
+  /** The site's calls, with one of the panel's AIs checking answers too. */
+  const answerOnly: readonly CallCharge[] = [...CALLS, ...threeCalls("POST_COMPOSE_R9:EVALUATOR", "ai-two", 5_500)];
+
+  it("an attack with no calls of its own is priced as the same AI's check of an answer, never as an average call", () => {
+    const table = callCostTableOf(answerOnly);
+    expect(table.perCall("ENDGAME:ATTACK", ["ai-two"])).toMatchObject({ medianMicros: 5_500, from: "KIND" });
+    // An AI with no check of its own: every AI's checks together.
+    expect(table.perCall("ENDGAME:ATTACK", ["ai-new"])?.medianMicros).toBe(table.perCall("POST_COMPOSE_R9:EVALUATOR", [])!.medianMicros);
+    // Once there are attacks, their own price.
+    expect(callCostTableOf([...answerOnly, ...threeCalls("ENDGAME:ATTACK", "ai-two", 9_900)]).perCall("ENDGAME:ATTACK", ["ai-two"]))
+      .toMatchObject({ medianMicros: 9_900, from: "MODEL" });
+  });
+
+  it("FIRST: the plan's own price, the end game's calls in it", async () => {
+    const checks = callCostTableOf(answerOnly).perCall("POST_COMPOSE_R9:EVALUATOR", [])!.medianMicros;
+    const [without, asks_] = [await typicalOf(plain, answerOnly, {}), await typicalOf(asked, answerOnly, {})];
+    expect([without.basis, asks_.basis]).toEqual(["FIRST", "FIRST"]);
+    expect(asks_.typicalMicros - without.typicalMicros).toBe(11_000 + checks + 2 * 5_500);
+  });
+
+  it("MEASURED: the kind's finished runs may hold no end game, so its calls are added to what they cost", async () => {
+    const checks = callCostTableOf(answerOnly).perCall("POST_COMPOSE_R9:EVALUATOR", [])!.medianMicros;
+    const [without, asks_] = [await typicalOf(plain, answerOnly, measured), await typicalOf(asked, answerOnly, measured)];
+    expect(without).toMatchObject({ basis: "MEASURED", typicalMicros: 33_000, measuredRuns: 5 });
+    expect(asks_).toMatchObject({ basis: "MEASURED", typicalMicros: 33_000 + 11_000 + checks + 11_000, measuredRuns: 5 });
+    expect(asks_.highMicros).toBeGreaterThan(without.highMicros);
+  });
+
+  it("with no recent call to price them by, the end game's calls still add their share of the debate's calls", async () => {
+    const count = (plan: readonly PlannedCall[]) => plan.reduce((sum, call) => sum + call.calls, 0);
+    for (const runs of [{}, measured]) {
+      const [without, asks_] = [await typicalOf(plain, [], runs), await typicalOf(asked, [], runs)];
+      expect(asks_.typicalMicros).toBe(Math.round(without.typicalMicros * (count(asked) / count(plain))));
+    }
   });
 });
 

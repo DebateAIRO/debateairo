@@ -397,6 +397,7 @@ import {
   debateShapePlanKeyOf,
   isShapeReceiptV2,
   planById,
+  policyWritesEndGame,
   structuralBasisProvisionsBackup,
   type DebateShapeCeilingInput,
   type DebateShapePlanKey,
@@ -6273,7 +6274,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const maxPaths = Math.max(...startWidths.options);
       const web = webSitesForAsk({ searchGate, shape: null,
         shapeV2: { plan: roomPlanKey, paths: maxPaths }, depth: query.data.depth, parent: undefined });
-      return { start: Object.freeze({ maxPaths, web: web?.depth ?? null }) };
+      // The end game, stage 1: the page's word that the person asked for a thing counts where the ask's own would (`askWritesEndGame`).
+      const thing = query.data.wants_thing === "1" && policyWritesEndGame(view.debateShapePolicy);
+      return { start: Object.freeze({ maxPaths, web: web?.depth ?? null, ...(thing ? { result: true as const } : {}) }) };
     })();
     // V4 start step, Task 79b (owner answer Q19 of 4 Nov, "a dig's share follows a combine"; spec 2026-11-03 §4.4): a dig's read where
     // the start step runs for this person on the view's version (the same widths: such a dig is argued as paths, one per pick or as the
@@ -10465,7 +10468,7 @@ export function expectedChoicesOfAsk(settings: Pick<RunCreationSettings, "previe
     depth: Number(ask.depth_params.depth), parent: digParentOfAsk(ask) });
   return Object.freeze({ origin: digRun ? "DIG" as const : "START" as const, web: web?.depth ?? null, pathsSource: start.shape.pathsSource,
     digLevel: digRun ? digLevel ?? 1 : 1,
-    // Intent first, part 3a, Task 7: an ask that asked for a thing is expected with the result's calls (never a dig: `startOfAsk`).
+    // An ask that asked for a thing is expected with its end game's calls (never a dig: `startOfAsk`).
     ...(start.shape.result === true && !digRun ? { result: true as const } : {}),
     // Task 8 review, fix 1: a dig of a debate that has a result (the route's read of its root) plans the result built again.
     ...(digRun && rootResult === true ? { rootResult: true as const } : {}) });

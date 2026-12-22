@@ -208,9 +208,12 @@ const PREVIEW_PATH_OUTCOME_OUTPUT_TOKENS = Object.freeze({
   checker: Math.max(PATH_REWRITE_POLICY.outcomeCheckerBound.tokenCeiling, PREVIEW_GLM_GENERATION_TOKEN_FLOOR)
 });
 /** The final writers' call types, each with its role and its attempt (a `*_RETRY` type is attempt 2). */
-type PreviewFinalWriterCallType = "ANSWER_WRITER" | "ANSWER_CHECKER" | "STORYTELLER" | "STORYTELLER_RETRY" | "STORY_CHECKER" | "STORY_CHECKER_RETRY";
+type PreviewFinalWriterCallType = "ANSWER_WRITER" | "ANSWER_CHECKER" | "END_GAME_ATTACK" | "STORYTELLER" | "STORYTELLER_RETRY" | "STORY_CHECKER"
+  | "STORY_CHECKER_RETRY";
 const FINAL_WRITER_CALLS: Readonly<Record<PreviewFinalWriterCallType, readonly [PreviewFinalWriterRole, 1 | 2]>> = Object.freeze({
-  ANSWER_WRITER: ["ANSWER_WRITER", 1], ANSWER_CHECKER: ["ANSWER_CHECKER", 1], STORYTELLER: ["STORYTELLER", 1],
+  ANSWER_WRITER: ["ANSWER_WRITER", 1], ANSWER_CHECKER: ["ANSWER_CHECKER", 1],
+  // An attacker is asked as the answer's checker is (its call site reads as the checker's role).
+  END_GAME_ATTACK: ["ANSWER_CHECKER", 1], STORYTELLER: ["STORYTELLER", 1],
   STORYTELLER_RETRY: ["STORYTELLER", 2], STORY_CHECKER: ["STORY_CHECKER", 1], STORY_CHECKER_RETRY: ["STORY_CHECKER", 2]
 });
 /** V4 start step, Task 4: the max_tokens a v2 final writer asks: the same function the call policy sends (Task 3). */
@@ -360,10 +363,11 @@ export type PreviewVersionTerms = Readonly<{
  * maximum output, like the story's four kinds.
  * V4 start step, Task 40: PATH_OUTCOME_WRITER and PATH_OUTCOME_CHECKER are a path debate's answer so far (one writer and
  * one checker call per path and round, on the fixed final seats): STANDARD calls, measured with the debate's (DEBATE).
- * The end game (stage 1, Task 5): an attacker (its receipt's `serve_leg.attack_sites`) is priced as an ANSWER_CHECKER call.
+ * The end game (stage 1): END_GAME_ATTACK is one attacker's call (its receipt's `serve_leg.attack_sites`): a final writer, asked with
+ * the answer checker's prompt line and room to answer, so it costs what an ANSWER_CHECKER call on the same AI costs.
  */
-export type PreviewCallType = "DEBATE" | "ANSWER_WRITER" | "ANSWER_CHECKER" | "MAP_MERGE" | "MAP_CHOOSE" | "STORYTELLER" | "STORYTELLER_RETRY"
-  | "STORY_CHECKER" | "STORY_CHECKER_RETRY" | "STRUCTURE_REPAIR" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "PROBE"
+export type PreviewCallType = "DEBATE" | "ANSWER_WRITER" | "ANSWER_CHECKER" | "END_GAME_ATTACK" | "MAP_MERGE" | "MAP_CHOOSE" | "STORYTELLER"
+  | "STORYTELLER_RETRY" | "STORY_CHECKER" | "STORY_CHECKER_RETRY" | "STRUCTURE_REPAIR" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "PROBE"
   | "UNBILLED_RETRY";
 export type PreviewBilledCallType = Exclude<PreviewCallType, "UNBILLED_RETRY">;
 
@@ -430,7 +434,7 @@ export function previewGateKeyOf(model: string): PreviewGateKey | undefined {
 }
 
 /** The tier of each kind of call (LG-B, L26): the answer's and the story's writers and checkers are final writers. */
-const PREVIEW_FINAL_WRITER_CALL_TYPES: ReadonlySet<PreviewCallType> = new Set(["ANSWER_WRITER", "ANSWER_CHECKER", "STORYTELLER",
+const PREVIEW_FINAL_WRITER_CALL_TYPES: ReadonlySet<PreviewCallType> = new Set(["ANSWER_WRITER", "ANSWER_CHECKER", "END_GAME_ATTACK", "STORYTELLER",
   "STORYTELLER_RETRY", "STORY_CHECKER", "STORY_CHECKER_RETRY"]);
 function previewCallTypeTier(type: PreviewCallType): PreviewCallTier {
   return PREVIEW_FINAL_WRITER_CALL_TYPES.has(type) ? "FINAL_WRITER" : "STANDARD";
@@ -466,7 +470,7 @@ export function previewCallAverage(model: string, type: PreviewBilledCallType, m
 /** Where a call's measured usage is recorded: the debate's (the writer and the map are debate calls), the story's, or none. */
 function previewMeasuredBucketOf(type: PreviewBilledCallType): PreviewMeasuredBucket | null {
   switch (type) {
-    case "DEBATE": case "ANSWER_WRITER": case "ANSWER_CHECKER": case "MAP_MERGE": case "MAP_CHOOSE":
+    case "DEBATE": case "ANSWER_WRITER": case "ANSWER_CHECKER": case "END_GAME_ATTACK": case "MAP_MERGE": case "MAP_CHOOSE":
     case "PATH_OUTCOME_WRITER": case "PATH_OUTCOME_CHECKER": return "DEBATE";
     case "STORYTELLER": case "STORYTELLER_RETRY": case "STORY_CHECKER": case "STORY_CHECKER_RETRY": return "STORY";
     // A repair is never averaged: every pricer prices it at its ceiling (`structureRepairNanoUsd`).
@@ -523,7 +527,7 @@ function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewBilledCall
       case "MAP_CHOOSE": return output.mapChoose ?? output.debate;
       case "PATH_OUTCOME_WRITER": return output.pathOutcomeWriter ?? output.debate;
       case "PATH_OUTCOME_CHECKER": return output.pathOutcomeChecker ?? output.debate;
-      case "ANSWER_WRITER": case "ANSWER_CHECKER": return row.finalWriterOutputBound;
+      case "ANSWER_WRITER": case "ANSWER_CHECKER": case "END_GAME_ATTACK": return row.finalWriterOutputBound;
       case "STORYTELLER": return output.storyteller === 0 ? 0 : previewStorytellerTokenCeiling(row);
       case "STORYTELLER_RETRY": return output.storyteller === 0 ? 0
         : Math.min(lengthRetryTokenCeiling(previewStorytellerTokenCeiling(row), 1), previewStorytellerOutputCap(row));
@@ -558,7 +562,8 @@ function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewBilledCall
       ? v2FinalWriter(row, type as PreviewFinalWriterCallType, finalWriters)
       : previewCallNanoUsd(row, inputTokens[type] + handedBack(row, type), outputOf(row, type), previewCallTypeTier(type));
 }
-const everyCallAt = (tokens: bigint) => ({ DEBATE: tokens, ANSWER_WRITER: tokens, ANSWER_CHECKER: tokens, MAP_MERGE: tokens, MAP_CHOOSE: tokens,
+const everyCallAt = (tokens: bigint) => ({ DEBATE: tokens, ANSWER_WRITER: tokens, ANSWER_CHECKER: tokens, END_GAME_ATTACK: tokens,
+  MAP_MERGE: tokens, MAP_CHOOSE: tokens,
   STORYTELLER: tokens, STORYTELLER_RETRY: tokens, STORY_CHECKER: tokens, STORY_CHECKER_RETRY: tokens, STRUCTURE_REPAIR: tokens,
   PATH_OUTCOME_WRITER: tokens, PATH_OUTCOME_CHECKER: tokens });
 /**
@@ -572,6 +577,7 @@ export function strictUpperBoundPricer(output: PreviewCallOutputTokens, finalWri
   // LG-B (L29): a final writer's body may be up to the final-writer request cap.
   const finalWriter = previewChargedInputTokens(PREVIEW_CALL_TIER_LIMITS.FINAL_WRITER.requestBodyMaxBytes);
   return sentOutputPricer({ ...everyCallAt(PREVIEW_STRICT_INPUT_TOKENS_PER_CALL), ANSWER_WRITER: finalWriter, ANSWER_CHECKER: finalWriter,
+    END_GAME_ATTACK: finalWriter,
     STORYTELLER: finalWriter, STORYTELLER_RETRY: finalWriter, STORY_CHECKER: finalWriter, STORY_CHECKER_RETRY: finalWriter }, output, finalWriters);
 }
 /**
@@ -590,7 +596,7 @@ export function realisticWorstCasePricer(output: PreviewCallOutputTokens, storyT
   const storyteller = finalWriters === null ? previewEstimateInputTokens(story.storyteller) : PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS;
   const storyChecker = finalWriters === null ? previewEstimateInputTokens(story.storyChecker) : PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS;
   const answer = finalWriters === null ? PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL : PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS;
-  return sentOutputPricer({ DEBATE: PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL, ANSWER_WRITER: answer, ANSWER_CHECKER: answer,
+  return sentOutputPricer({ DEBATE: PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL, ANSWER_WRITER: answer, ANSWER_CHECKER: answer, END_GAME_ATTACK: answer,
     MAP_MERGE: PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL, MAP_CHOOSE: PREVIEW_REALISTIC_INPUT_TOKENS_PER_CALL,
     STORYTELLER: storyteller, STORYTELLER_RETRY: storyteller,
     STORY_CHECKER: storyChecker, STORY_CHECKER_RETRY: storyChecker, STRUCTURE_REPAIR: PREVIEW_REALISTIC_REPAIR_INPUT_TOKENS,
@@ -927,11 +933,13 @@ function addPathOutcomeBackups(input: Readonly<{
 }
 
 /**
- * THE END GAME'S ATTACKERS (stage 1, Task 5): the AIs that attack the answer before it is shown, priced as answer-checker calls, each
- * with its unbilled retry. Of several companies they are AIs of companies other than the writer's, so each gate carries as many as its own
+ * THE END GAME'S ATTACKERS (stage 1): the AIs that attack the answer before it is shown, one END_GAME_ATTACK call each, with its
+ * unbilled retry. Of several companies they are AIs of companies other than the writer's, so each gate carries as many as its own
  * eligible companies could make, at most `attackers`, at its dearest eligible member, as the answer's backups are priced
  * (`addAnswerBackups`); with the writer's company unknown (a rotated debate whose panel does not hold the seats) every company of the
- * gate is eligible. In a one-company debate they are that company's own AIs, however few its models, so each gate carries them all.
+ * gate is eligible. In a one-company debate they are that company's own AIs, each model at most once (the runner's
+ * `oneCompanyAttackerSeats`), so each gate carries as many as its own models, at most `attackers`. The answer's repair after them and
+ * the check of it are among the receipt's writer and checker sites (`serve_leg.synthesis_loop_sites`), never here.
  */
 function addAttackCalls(input: Readonly<{
   attackers: number;
@@ -948,9 +956,9 @@ function addAttackCalls(input: Readonly<{
   for (const models of input.panelGates.values()) {
     const eligible = input.oneCompany === true || input.writerMaker === null ? models
       : models.filter((model) => makerOf(model) !== input.writerMaker);
-    const onGate = input.oneCompany === true ? input.attackers : Math.min(input.attackers, new Set(eligible.map(makerOf)).size);
+    const onGate = Math.min(input.attackers, new Set(input.oneCompany === true ? models : eligible.map(makerOf)).size);
     if (onGate === 0) continue;
-    input.addDebate(input.dearestOf(eligible, "ANSWER"), BigInt(onGate) * input.perCall, "ANSWER_CHECKER");
+    input.addDebate(input.dearestOf(eligible, "ANSWER"), BigInt(onGate) * input.perCall, "END_GAME_ATTACK");
   }
 }
 

@@ -512,8 +512,14 @@ export const AskRoomQuerySchema = z.object({
   dig_public_under: z.uuid().optional(),
   dig_mode: DigLinkModeSchema.optional(),
   dig_picks: z.string().regex(/^[0-9]{1,2}$/u).transform(Number)
-    .pipe(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.digPicksMax)).optional()
+    .pipe(z.number().int().min(1).max(WEB_CONTRACT_LIMITS.digPicksMax)).optional(),
+  // The end game, stage 1: the person's answer to the outcome question asks for a thing, so the share says what giving it takes. "1" or
+  // absent, a new question only: a dig writes no end game.
+  wants_thing: z.literal("1").optional()
 }).strict().superRefine((query, context) => {
+  if (query.wants_thing !== undefined && (query.dig_parent !== undefined || query.dig_public_ref !== undefined)) {
+    context.addIssue({ code: "custom", message: "wants_thing goes only on a new question's read, never beside a dig" });
+  }
   if (query.dig_parent !== undefined && query.dig_public_ref !== undefined) {
     context.addIssue({ code: "custom", message: "a dig names its own debate or a public page, never both" });
   }

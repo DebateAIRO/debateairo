@@ -299,7 +299,7 @@ describe("Task 42: each case priced as the checked version would admit it", () =
 
   // The guard promises the WORST case a pot must cover, so a question is priced with an end game and its plan's attackers; a dig never has
   // one, so its case is priced as before.
-  it("a question is priced with an end game: its attackers are in the needs as checker calls; a dig is minted as before", async () => {
+  it("a question is priced with an end game: its attackers are in the needs; a dig is minted as before", async () => {
     const needsOf = (basis: Readonly<Record<string, unknown>>, roster: readonly string[]) =>
       estimatePreviewGateNeeds({ ...GATE_TERMS, basis, panel: panelOf(roster) });
     const costOf = (basis: Readonly<Record<string, unknown>>, roster: readonly string[]) =>

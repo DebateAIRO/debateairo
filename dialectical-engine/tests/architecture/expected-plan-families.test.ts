@@ -166,13 +166,13 @@ describe("the first figure's plan answers to the runner and the gates", () => {
         for (const depth of [1, 2]) {
           for (const web of [null, "QUICK", "THOROUGH"] as const) {
             for (const plan of ["plus", "free"] as const) {
-              // Intent first, part 3a, Task 7: a first debate where the person asked for a thing also builds it (Free: no tester).
-              for (const result of origin === "START" ? [null, { testers: plan === "free" ? 0 : 2 }] : [null]) {
+              // The end game, stage 1: a first debate where the person asked for a thing (Free: no attacker).
+              for (const endGame of origin === "START" ? [null, { attackers: plan === "free" ? 0 : 2, attackerModels: panel }] : [null]) {
                 // Task 8: a dig of a debate that has a result builds it again.
                 for (const resultUpdate of origin === "DIG" ? [false, true] : [false]) {
                   const debate: PlannedDebate = { shape: shape(3, pathsSource, plan), depth, panelModels: panel, comparingJudges: 2, investigations: 3,
                     web: web === null ? null : webSitesOf({ kind: "PATHS", depth: web, paths: 3, origin }), origin, digLevel: 3,
-                    ...(result === null ? {} : { result }), ...(resultUpdate ? { resultUpdate: true as const } : {}) };
+                    ...(endGame === null ? {} : { endGame }), ...(resultUpdate ? { resultUpdate: true as const } : {}) };
                   for (const call of plannedCallsOfPathDebate(debate)) priced.add(call.kind);
                 }
               }
@@ -186,16 +186,17 @@ describe("the first figure's plan answers to the runner and the gates", () => {
     expect([...COUNTED].filter((kind) => !priced.has(kind)).sort()).toEqual([]);
   });
 
-  // Intent first, part 3a, Task 7: the calls that build the result a person asked for are read out and priced before Start.
-  it("every RESULT: family has its words and its name in the read-out, and is counted by the plan; the gates price an attacker as a checker call", () => {
+  // The end game, stage 1 (Task 6): the calls the old result step still writes keep their words in the read-out (a stored debate has
+  // them) but no plan counts them; an attacker's call is counted, under the gates' own kind for it.
+  it("every RESULT: family keeps its words and its name in the read-out, and is left out of the plan; an attack is counted, and the gates name it", () => {
     for (const family of ["RESULT:BUILD", "RESULT:TEST", "RESULT:REPAIR"] as const) {
       expect(COST_STEP_WORDS[family], family).toEqual(expect.any(String));
       expect(COST_STEP_NAMES[family], family).toEqual(expect.any(String));
-      expect(EXPECTED_PLAN_FAMILIES[family], family).toEqual({ counted: family });
+      expect(EXPECTED_PLAN_FAMILIES[family], family).toHaveProperty("leftOut");
     }
-    // The end game, stage 1 (Task 5): the receipt bills its attackers in the answer's leg, so the gates' estimate has no kind of its own
-    // for them (nor for a build or a repair, which no receipt bills any more).
-    expect(EXPECTED_GATE_CALLS.ANSWER_CHECKER).toEqual({ counted: ["POST_COMPOSE_R9:EVALUATOR", "RESULT:TEST"] });
+    expect(EXPECTED_PLAN_FAMILIES["ENDGAME:ATTACK"]).toEqual({ counted: "ENDGAME:ATTACK" });
+    expect(EXPECTED_GATE_CALLS.END_GAME_ATTACK).toEqual({ counted: ["ENDGAME:ATTACK"] });
+    expect(EXPECTED_GATE_CALLS.ANSWER_CHECKER).toEqual({ counted: ["POST_COMPOSE_R9:EVALUATOR"] });
     expect(Object.keys(EXPECTED_GATE_CALLS).filter((kind) => kind.startsWith("RESULT_"))).toEqual([]);
     expect([COST_STEP_WORDS["RESULT:BUILD"], COST_STEP_WORDS["RESULT:TEST"], COST_STEP_WORDS["RESULT:REPAIR"]])
       .toEqual(["writing the result you asked for", "testing the result", "repairing the result"]);

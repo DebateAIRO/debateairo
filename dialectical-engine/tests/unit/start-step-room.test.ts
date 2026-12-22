@@ -13,7 +13,7 @@ import type { PersonWindow, RunSettingsClass } from "@debateai/budget";
 import type { InternalGrant } from "@debateai/kernel";
 import { parsePreviewProviderTestConfig, type PreviewProviderTestConfig } from "@debateai/providers";
 import {
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, withEndGamePolicy, type DebateShapePolicy
 } from "@debateai/register";
 import { AskRoom, wholeSharePercent, type AskRoomAnswer, type AskRoomReader, type RoomQuestion } from "../../apps/api/src/ask-room.js";
 import type { StartStepPort } from "../../apps/api/src/start-step/step.js";
@@ -263,6 +263,18 @@ describe("GET /v1/asks/room says the start step", () => {
     expect(JSON.parse(read.body).start_step).toEqual({ lists: "OFF", widths: { options: [3, 5, 7], default: 5 } });
     const noReader = await readRoute({ url: premiumUrl(), reader: false });
     expect(JSON.parse(noReader.body).start_step).toEqual({ lists: "OFF", widths: { options: [3, 5, 7], default: 5 } });
+  });
+
+  // The end game, stage 1 (Task 6): the page says the person asked for a thing, and the room plans the question Start would send.
+  it("wants_thing=1: the question asks for a thing, only on a version that writes end games", async () => {
+    const view = { debateShapePolicy: withEndGamePolicy(POLICY_ON) };
+    expect((await readRoute({ url: `${premiumUrl()}&wants_thing=1`, view })).questions[0]!.start).toEqual({ maxPaths: 7, web: null, result: true });
+    expect((await readRoute({ url: `${FREE_URL}&wants_thing=1`, view })).questions[0]!.start).toEqual({ maxPaths: 3, web: null, result: true });
+    expect((await readRoute({ url: premiumUrl(), view })).questions[0]!.start).toEqual({ maxPaths: 7, web: null });
+    expect((await readRoute({ url: `${premiumUrl()}&wants_thing=1` })).questions[0]!.start).toEqual({ maxPaths: 7, web: null });
+    for (const refused of ["wants_thing=0", "wants_thing=true", `wants_thing=1&dig_parent=${DIG_PARENT}`]) {
+      expect((await readRoute({ url: `${premiumUrl()}&${refused}`, view })).status, refused).toBe(400);
+    }
   });
 
   it("none on a dig's read: no start in the question, no start_step in the body", async () => {

@@ -166,16 +166,16 @@ describe("final review B-I1: a result debate only under a settings version that 
     expect(sourceRowsWithEndGamePolicy([], [{ ...debateShapePolicyRow(offOnly, "the owner's setting") }])).toEqual([]);
   });
 
-  it("the price shown before Start follows the version: the result's calls only under this release's", () => {
+  it("the price shown before Start follows the version: the end game's calls only under this release's", () => {
     const settingsClass = { planTier: "premium", depth: 1, shape: { plan: "pro", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
       paths: 3 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
     const question = expectedQuestionOf({ access: { ownerRef: "o", legacyAskerId: null }, settingsClass,
       expected: { origin: "START", web: null, pathsSource: "MENU", digLevel: 1, result: true } }, 3)!;
     const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash"];
     const kinds = (policy: DebateShapePolicy) => (expectedPlanOf({ question, shapePolicy: policy, enginePolicy: ENGINE, panelModels: panel }) ?? [])
-      .map((call) => call.kind).filter((kind) => kind.startsWith("RESULT"));
+      .filter((call) => call.endGame === true).map((call) => call.kind);
     expect(kinds(OLD_VERSION)).toEqual([]);
-    expect(kinds(NEW_VERSION)).toContain("RESULT:BUILD");
+    expect(kinds(NEW_VERSION)).toEqual(["COMPOSER:SYNTHESIZER", "POST_COMPOSE_R9:EVALUATOR", "ENDGAME:ATTACK"]);
     // Final review E2: the owner's off switch prices as a version before this release.
     expect(kinds({ ...NEW_VERSION, endGame: false })).toEqual([]);
   });

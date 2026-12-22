@@ -141,7 +141,7 @@ describe("the estimate prices both: the one-company pricing and its attackers", 
   const sharesOf = (basis: Readonly<Record<string, unknown>>, panel: readonly PreviewPanelMember[]) => previewCallShares({
     ...settings, basis, panel, dearestFor: (models) => models[models.length - 1]! });
 
-  it("the plan's attackers are priced as answer-checker calls on the company's own models, however few; nothing else is added", () => {
+  it("the plan's attackers are priced on the company's own models, each model once; nothing else is added", () => {
     for (const models of [[DS, DS17], [HAIKU]]) {
       const panel = panelOf(models);
       for (const plan of ["free", "plus", "max"] as const) {
@@ -151,12 +151,13 @@ describe("the estimate prices both: the one-company pricing and its attackers", 
         const both = withAttackers.denominator * without.denominator;
         const sum = (of: typeof withAttackers, type: string) => of.shares.filter((share) => share.type === type)
           .reduce((total, share) => total + share.numerator * (both / of.denominator), 0n);
-        const attacks = BigInt(END_GAME_ATTACKERS_START[plan]) * both;
-        // One gate: each attacker is one checker call there, with its unbilled retry.
-        expect(sum(withAttackers, "ANSWER_CHECKER") - sum(without, "ANSWER_CHECKER"), `${models.join()} ${plan}`).toBe(attacks);
+        // One gate: each attacker is one call there, with its unbilled retry; a model never sits twice (`oneCompanyAttackerSeats`).
+        const attacks = BigInt(Math.min(END_GAME_ATTACKERS_START[plan], models.length)) * both;
+        expect(sum(withAttackers, "END_GAME_ATTACK"), `${models.join()} ${plan}`).toBe(attacks);
+        expect(sum(without, "END_GAME_ATTACK")).toBe(0n);
         expect(sum(withAttackers, "UNBILLED_RETRY") - sum(without, "UNBILLED_RETRY"), `${models.join()} ${plan}`).toBe(attacks);
         for (const type of new Set([...withAttackers.shares, ...without.shares].map((share) => share.type))) {
-          if (type !== "ANSWER_CHECKER" && type !== "UNBILLED_RETRY") expect(sum(withAttackers, type), type).toBe(sum(without, type));
+          if (type !== "END_GAME_ATTACK" && type !== "UNBILLED_RETRY") expect(sum(withAttackers, type), type).toBe(sum(without, type));
         }
         for (const share of withAttackers.shares.filter((one) => one.type !== "PROBE")) expect(models, `${share.model} ${share.type}`).toContain(share.model);
       }

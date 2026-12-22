@@ -1,4 +1,19 @@
 import type { EndGameLineState } from "@debateai/contract";
+import { TypedDomainError } from "@debateai/kernel";
+
+/** An attacker's call on the end game: its prefix, read wherever a call is classified (an answer call, the answer checker's step). */
+export const END_GAME_ATTACK_PREFIX = "ENDGAME:ATTACK:";
+
+/**
+ * Attacker `n` (1 to 3, its seat) at its `turn` (0 the first asking, 1 and on a later one): ENDGAME:ATTACK:<n + 3 × turn>, so no two
+ * askings of any seat share a key, whichever copy of the run asks.
+ */
+export function endGameAttackKey(n: number, turn: number): string {
+  if ((n !== 1 && n !== 2 && n !== 3) || !Number.isSafeInteger(turn) || turn < 0) {
+    throw new TypedDomainError("END_GAME_ATTACK_CALL_SITE_INVALID", "An attack's call is of attacker 1 to 3, at a whole turn from 0");
+  }
+  return `${END_GAME_ATTACK_PREFIX}${String(n + 3 * turn)}`;
+}
 
 /**
  * THE END GAME AS ITS WRITER GIVES IT (design 2026-12-22, part 6): the reply's fields, read and not yet checked by code. `rests_on` names

@@ -469,6 +469,7 @@ apps/runner/src/dev-ui-process.ts
 apps/runner/src/dig-retry.ts
 apps/runner/src/dig-suggestions-step.ts
 apps/runner/src/end-game-checks.ts
+apps/runner/src/end-game-seats.ts
 apps/runner/src/engine-boot.ts
 apps/runner/src/engine-contracts.ts
 apps/runner/src/engine-investigations.ts

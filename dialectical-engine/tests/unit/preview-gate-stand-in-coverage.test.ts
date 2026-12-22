@@ -17,7 +17,7 @@ import { buildFramedPrompt, type FramedMaterialField, type PromptContract } from
 import {
   ReportAnswerCheckReplySchema, ReportStoryCheckReplySchema, answerUpdateCallSiteKey, classifyAnswerUpdateContent, classifyPathRewriteCheckerContent, classifyPathRewriteContent,
   classifyReportAnswerContent, classifyReportGraphicContent, classifyReportStoryContent, classifyStoryChartsContent, investigationReportCallSiteKey, pathRewriteCallSiteKey,
-  pathRewriteSuggestCallSiteKey, publicReportCallSiteKey, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema, resultReplyIssues
+  endGameAttackKey, pathRewriteSuggestCallSiteKey, publicReportCallSiteKey, ResultBuildReplySchema, ResultRepairReplySchema, ResultTestReplySchema, resultReplyIssues
 } from "@debateai/story";
 // V4 start step (Task 52): the path steps after Start, read by their own readers.
 import { PATH_GAP_LIMITS, pathGapCallSiteKey, pathGapSpec } from "@debateai/map";
@@ -327,13 +327,16 @@ const SITE_REPLY = (kind: LaterGateKind | null): string => kind === null
   : laterStepContent(kind, SITE_CHAT(kind), "en");
 
 describe("the practice's report names every call site", () => {
-  const prefixes = allOf(/\b[A-Z_]*CALL_SITE_PREFIX\b[^=\n]*=\s*"([A-Z_]+:)"/gu);
+  // The end game's attack prefix is named END_GAME_ATTACK_PREFIX and has two words.
+  const prefixes = allOf(/\b[A-Z_]*(?:CALL_SITE|ATTACK)_PREFIX\b[^=\n]*=\s*"([A-Z_:]+:)"/gu);
   const patterns = allOf(/\b[A-Z_]*CALL_SITE\b[^=\n]*=\s*\/\^([A-Z_]+:)/gu);
 
   it("found the code's call-site families (a scan that finds nothing would prove nothing)", () => {
     expect(prefixes).toEqual(expect.arrayContaining(["ANSWER_UPDATE:", "CONTRIBUTION_CHECK:", "INVESTIGATION_REPORT:", "PATH_CLIMB:", "PATH_REWRITE:", "PUBLIC_REPORT:", "WEB_RESEARCHED:",
       // V4 start step (Task 23).
-      "START:"]));
+      "START:",
+      // The end game, stage 1.
+      "ENDGAME:ATTACK:"]));
     expect(patterns).toEqual(expect.arrayContaining(["PATH_REWRITE:", "PUBLIC_REPORT:"]));
   });
 
@@ -354,6 +357,14 @@ describe("the practice's report names every call site", () => {
     const refused = recheckReply(key, "{\"nothing\":1}").issues;
     expect(refused.length).toBeGreaterThan(0);
     expect(refused).not.toContain("UNMAPPED");
+  });
+
+  // The end game, stage 1 (Task 6): the family and the step only; its reply is re-checked by its own form from Task 9.
+  it("an attack on the answer has its own family and runs at the answer checker's step", () => {
+    for (const key of [endGameAttackKey(1, 0), endGameAttackKey(2, 2)]) {
+      expect(callFamilyOf(key)).toBe("ENDGAME");
+      expect(practiceStepOf(key)).toBe("answer_checker");
+    }
   });
 
   it("a call the report cannot name keeps the practice from passing: NOT_PROVEN, by its name", () => {

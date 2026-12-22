@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import type { AskRequest, DigPick, StartPathChoice } from "@debateai/contract";
 import type { ExpectedFigure, ExpectedRunKind } from "@debateai/budget";
-import { debateShapePolicyStartValues, engineVersionPolicyStartValues, type DebateShapeWidths } from "@debateai/register";
+import { debateShapePolicyStartValues, engineVersionPolicyStartValues, withEndGamePolicy, type DebateShapeWidths } from "@debateai/register";
 import { expectedQuestionOf, ownPathsOf, runSettingsClassOfAsk, type RoomQuestion } from "../../apps/api/src/ask-room.js";
 import { expectedPlanOf, expectedRoomEstimatorOf } from "../../apps/api/src/expected-room.js";
 import { expectedChoicesOfAsk } from "../../apps/api/src/index.js";
@@ -24,7 +24,8 @@ const PARENT = "3c0a3c1e-5c0e-4c4e-8a38-000000000247";
 const PLAN = "plus" as const;
 const VERSION = 41;
 const WIDTHS: DebateShapeWidths = Object.freeze({ options: Object.freeze([1, 3, 5, 7]), default: 3 });
-const POLICY = debateShapePolicyStartValues();
+/** The version writes end games, as every version this release publishes. */
+const POLICY = withEndGamePolicy(debateShapePolicyStartValues());
 const PANEL = Object.freeze(["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash"]);
 const DEPTH = Object.freeze({ depth: 1, depthMode: "adaptive" as const, scrutiny: "standard" as const, answerLength: "standard" as const });
 const ACCESS = Object.freeze({ ownerRef: OWNER, legacyAskerId: null });
@@ -42,6 +43,10 @@ type Row = Readonly<{
   name: string;
   /** A first debate's chosen width, or a dig's picks and the paths sent for them (null: none sent). */
   first?: number;
+  /** The person's answer to the outcome question asks for a thing. */
+  thing?: true;
+  /** The plan's AIs; absent: three companies. */
+  panel?: readonly string[];
   dig?: Readonly<{ picks: number; sentPaths: number | null; level: number; public?: true }>;
 }>;
 
@@ -49,6 +54,8 @@ const ROWS: readonly Row[] = [
   { name: "a first debate of 1 path", first: 1 },
   { name: "a first debate of 3 paths", first: 3 },
   { name: "a first debate of 5 paths", first: 5 },
+  { name: "a first debate of 3 paths that asks for a thing", first: 3, thing: true },
+  { name: "a first debate that asks for a thing, on one company's AIs", first: 3, thing: true, panel: ["claude-haiku-5-5"] },
   { name: "an own dig with no pick", dig: { picks: 0, sentPaths: null, level: 1 } },
   { name: "an own dig with 3 picks and no paths", dig: { picks: 3, sentPaths: null, level: 1 } },
   { name: "an own dig with 3 picks sent as 2 paths", dig: { picks: 3, sentPaths: 2, level: 1 } },
@@ -62,7 +69,8 @@ function askQuestionOf(row: Row): RoomQuestion {
   let request: AskRequest;
   let handOver: AskStartHandOver | null = null;
   if (row.first !== undefined) {
-    request = ask();
+    request = ask(row.thing === true ? { purpose_lines: { answers: [{ question: "What should the answer give you?", answer: "A plan", result: true,
+      brief: "Every step, in order." }] } } : {});
     // The paths Next verified from the person's menu: what startOfAsk reads of them is their source and how many.
     const verified = { source: "MENU", paths: Array.from({ length: row.first }, (_, index) => ({ pathId: `b${index + 1}` })), carryOnToReport: false };
     handOver = { binding: { planKey: PLAN, settingsVersion: VERSION }, verified, lock: null } as unknown as AskStartHandOver;
@@ -86,7 +94,7 @@ function askQuestionOf(row: Row): RoomQuestion {
       handOver = { binding: { planKey: PLAN, settingsVersion: VERSION }, verified, lock: null } as unknown as AskStartHandOver;
     }
   }
-  const start = startOfAsk({ widths: WIDTHS, plan: PLAN, registerVersion: VERSION, ask: request, handOver, policy: null })!;
+  const start = startOfAsk({ widths: WIDTHS, plan: PLAN, registerVersion: VERSION, ask: request, handOver, policy: POLICY })!;
   const digRun = row.dig !== undefined;
   return Object.freeze({ access: ACCESS, settingsClass: runSettingsClassOfAsk(request, undefined, PLAN, start.shape.paths),
     expected: expectedChoicesOfAsk(VIEW, request, PLAN, start, digRun, row.dig?.level) });
@@ -96,7 +104,7 @@ function askQuestionOf(row: Row): RoomQuestion {
 function readQuestionOf(row: Row): Readonly<{ question: RoomQuestion; shown: number }> {
   if (row.first !== undefined) {
     const question: RoomQuestion = Object.freeze({ access: ACCESS, settingsClass: runSettingsClassOfAsk(ask(), undefined, PLAN, WIDTHS.default),
-      start: Object.freeze({ maxPaths: 7, web: null }) });
+      start: Object.freeze({ maxPaths: 7, web: null, ...(row.thing === true ? { result: true as const } : {}) }) });
     return { question, shown: row.first };
   }
   const dig = row.dig!;
@@ -121,8 +129,13 @@ describe("the room read and the ask agree on what a debate or a dig will run", (
       const read = readQuestionOf(row);
       const readQuestion = expectedQuestionOf(read.question, read.shown)!;
       expect(readQuestion).toEqual(askQuestion);
-      const plan = (question: typeof askQuestion) => expectedPlanOf({ question, shapePolicy: POLICY, enginePolicy: ENGINE, panelModels: PANEL });
+      const plan = (question: typeof askQuestion) => expectedPlanOf({ question, shapePolicy: POLICY, enginePolicy: ENGINE,
+        panelModels: row.panel ?? PANEL });
       expect(plan(readQuestion)).toEqual(plan(askQuestion));
+      expect(plan(readQuestion)).not.toBeNull();
+      expect(plan(readQuestion)!.some((call) => call.kind === "ENDGAME:ATTACK")).toBe(row.thing === true);
+      // The version's own estimator reads the plan's rosters, which this panel stands in for.
+      if (row.panel !== undefined) return;
       const kinds: ExpectedRunKind[] = [];
       const estimator = expectedRoomEstimatorOf({ shapePolicy: POLICY, enginePolicy: ENGINE, previewConfig: undefined,
         estimator: { expectedCost: async ({ kind, plan: calls }) => { kinds.push(kind); return figureOf(kind, calls?.reduce((sum, call) => sum + call.calls, 0) ?? 0); } } });

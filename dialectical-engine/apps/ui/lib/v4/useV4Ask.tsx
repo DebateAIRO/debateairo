@@ -3,7 +3,7 @@
 import * as React from "react";
 import {
   ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, FREE_DIG_PICKS_MAX, FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_EXPIRED,
-  START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, type AskParent, type PublicDigParent, type PurposeLines,
+  START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, purposeLinesAskForResult, type AskParent, type PublicDigParent, type PurposeLines,
   type QuestionCheckTypedText, type QuestionLanguageChoice, type QuestionNotStarted, type RunQuotaExpected
 } from "@debateai/contract";
 import { crisisWordsOf } from "./askText.js";
@@ -167,6 +167,11 @@ export function useV4Ask(input: Readonly<{
    */
   otherDepthRoom?: boolean;
   /**
+   * The end game, stage 1: the lines Start would send now ask for a thing, so every room read of a new question says so and its share
+   * counts the calls that give it. Absent, or on a dig: false. An ask being sent follows its own lines instead.
+   */
+  wantsThing?: boolean;
+  /**
    * What the page does with a wording the question check offered instead of a refused text that would be public (details that could
    * identify a person): puts it where the person typed it (`dig` false: the question box; true: the dig's one own view) and moves
    * focus there. Absent: the wording is not offered.
@@ -310,7 +315,8 @@ export function useV4Ask(input: Readonly<{
     ...(settingsVersion.current === undefined ? {} : { settingsVersion: settingsVersion.current })
   }), []);
   // Contract deviation 9: the room for the ask this page would send now (the page's mode and level).
-  const baseQuery = v4RoomQuery(mode, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings));
+  const wantsThing = input.wantsThing === true && digParent === null;
+  const baseQuery = v4RoomQuery(mode, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings), wantsThing);
   // W3-4 (owner Q14): a dig's read names its parent, mode and picks, so the answer says the dig's share of today.
   const roomQuery = digParent === null ? baseQuery : {
     ...baseQuery,
@@ -345,7 +351,7 @@ export function useV4Ask(input: Readonly<{
   const otherDepthReads = roomReads && input.otherDepthRoom === true && digParent === null && planState === "KNOWN" && !planIsFree
     && internalFunding === null;
   const [otherDepthRoom, , , , otherDepthAnswered] = useAskRoom(contractClient,
-    v4RoomQuery(otherDepthMode, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings)), { enabled: otherDepthReads });
+    v4RoomQuery(otherDepthMode, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings), wantsThing), { enabled: otherDepthReads });
   // Each read kept under the query it answered, so a press of a depth or a level finds the room it names at once, before (and
   // while) that query is read again; a room stays while a new query is read, so it is never filed under the new query.
   const [depthRoomsByQuery, setDepthRoomsByQuery] = React.useState<ReadonlyMap<string, AskRoom>>(() => new Map());
@@ -357,7 +363,7 @@ export function useV4Ask(input: Readonly<{
     setDepthRoomsByQuery((now) => add.every(([key, value]) => now.get(key) === value) ? now : new Map([...now, ...add]));
   }, [digParent, room, roomAnswered, otherDepthReads, otherDepthRoom, otherDepthAnswered]);
   const depthRoomOf = (depth: DigMode): AskRoom | null => digParent !== null ? null
-    : depthRoomsByQuery.get(JSON.stringify(v4RoomQuery(depth, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings)))) ?? null;
+    : depthRoomsByQuery.get(JSON.stringify(v4RoomQuery(depth, readingLevel, settingsFor(planTier, shapeSettings, lengthSettings), wantsThing))) ?? null;
   const depthRooms = { quick: depthRoomOf("quick"), thorough: otherDepthReads ? depthRoomOf("thorough") : null };
 
   /** Ruling R51: a read from another version is authoritative — its switches apply as they are (they may turn off). */
@@ -417,7 +423,8 @@ export function useV4Ask(input: Readonly<{
     submitFlight.current = true;
     setSubmitting(true);
     let askSettings = settingsFor(now.planTier, now.shapeSettings, now.lengthSettings);
-    const askRoomQuery = (): ReturnType<typeof v4RoomQuery> => v4RoomQuery(askMode, now.readingLevel, askSettings);
+    const askRoomQuery = (): ReturnType<typeof v4RoomQuery> => v4RoomQuery(askMode, now.readingLevel, askSettings,
+      !dig && purposeLinesAskForResult(purposeLines));
     // ASK-5: the rewrite the person accepted in this press, returned with any later refusal.
     let acceptedRewrite: string | undefined;
     // What the last pass sent, so an ask held for the one-company notice can be sent again exactly as it was.

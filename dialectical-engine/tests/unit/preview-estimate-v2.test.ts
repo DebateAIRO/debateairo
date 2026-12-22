@@ -24,7 +24,7 @@ import type { StartPathsSource } from "@debateai/contract";
 import { admittedShapeV2Of, expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picker.js";
 import {
   PREVIEW_V2_FINAL_WRITER_INPUT_TOKENS, PreviewDailyLimitRefusal, assertPreviewBudgetAdmits, estimatePreviewGateNeeds,
-  estimateUnfinishedRunHolds, previewCallNanoUsd, previewCallShares, previewExpectedCalls, previewFinalWriterPricingOf, previewGateKeyOf,
+  estimateUnfinishedRunHolds, previewCallNanoUsd, previewCallShares, previewEstimatePricer, previewExpectedCalls, previewFinalWriterPricingOf, previewGateKeyOf,
   previewOutputTokensForBasis, previewWebSitesOf, realisticWorstCasePricer, type PreviewBudgetGateSettings,
   type PreviewCallOutputTokens, type PreviewCallShare, type PreviewPanelMember, type PreviewRoleModels, type PreviewUnfinishedRun
 } from "../../apps/api/src/preview-budget-estimate.js";
@@ -230,10 +230,10 @@ describe("the main answer, the story and every path's answer so far sit on the f
 
 /**
  * The end game, stage 1 (Task 5): a debate where the person asked for a thing has it written as its answer, and its attackers (AIs of
- * other companies than the writer's) are the answer's own calls: priced as answer-checker calls on every gate at its dearest eligible
- * member, as many as the gate's companies could make, as the answer's backups are priced.
+ * other companies than the writer's) are the answer's own calls: a kind of their own (Task 6), at an answer check's price, on every gate at
+ * its dearest eligible member, as many as the gate's companies could make, as the answer's backups are priced.
  */
-describe("a debate with an end game: its attackers on every gate, as answer-checker calls", () => {
+describe("a debate with an end game: its attackers on every gate, at an answer check's price", () => {
   type Shares = ReturnType<typeof sharesOf>;
   /** What `asked` holds that `plain` does not, share by share: a share is `numerator / denominator` calls, and the denominators may differ. */
   const added = (asked: Shares, plain: Shares): readonly PreviewCallShare[] => {
@@ -255,8 +255,20 @@ describe("a debate with an end game: its attackers on every gate, as answer-chec
     const asked = sharesOf(basis);
     const { denominator } = asked;
     expect(added(asked, sharesOf(pathBasis("plus", 5, "MENU")))).toEqual([
-      { model: MIMO, type: "ANSWER_CHECKER", numerator: 2n * denominator }, { model: MIMO, type: "UNBILLED_RETRY", numerator: 2n * denominator }
+      { model: MIMO, type: "END_GAME_ATTACK", numerator: 2n * denominator }, { model: MIMO, type: "UNBILLED_RETRY", numerator: 2n * denominator }
     ]);
+  });
+
+  it("an attack costs what an answer check costs, in every pricing mode, on every receipt's terms", () => {
+    for (const model of [HAIKU, GLM, MIMO]) {
+      const row = previewModelRow(model)!;
+      for (const mode of ["REALISTIC_WORST_CASE", "CALIBRATED_ESTIMATE", "STRICT_BOUND"] as const) {
+        for (const finalWriters of [null, { plan: "paid" }, { plan: "free" }] as const) {
+          const pricer = previewEstimatePricer({ measured: [], callOutputTokens: OUTPUT, finalWriters }, mode);
+          expect(pricer(row, "END_GAME_ATTACK"), `${model} ${mode}`).toBe(pricer(row, "ANSWER_CHECKER"));
+        }
+      }
+    }
   });
 
   it("the attackers are the debate's own calls, out of the role split", () => {

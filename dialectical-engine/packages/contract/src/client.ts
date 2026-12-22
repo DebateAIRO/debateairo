@@ -617,6 +617,8 @@ export interface ContractClient {
     dig_public_under?: string;
     dig_mode?: DigLinkMode;
     dig_picks?: number;
+    /** The person asked for a thing: the share counts the calls that give it. A new question's read only; only when given. */
+    wants_thing?: "1";
   }>): Promise<AskRoomResponse>;
   /** Paid-plans spec §1.2 (U1): the person's windows as whole percentages; 404 when billing is off. */
   getBillingUsage(): Promise<BillingUsageResponse>;
@@ -1163,6 +1165,7 @@ export function createContractClient(
       dig_public_under?: string;
       dig_mode?: DigLinkMode;
       dig_picks?: number;
+      wants_thing?: "1";
     }>) => request(`/v1/asks/room?${new URLSearchParams({
       plan_tier: input.plan_tier,
       composition_budget_tier: input.composition_budget_tier,
@@ -1174,7 +1177,8 @@ export function createContractClient(
       ...(input.dig_public_ref === undefined ? {} : { dig_public_ref: input.dig_public_ref }),
       ...(input.dig_public_under === undefined ? {} : { dig_public_under: input.dig_public_under }),
       ...(input.dig_mode === undefined ? {} : { dig_mode: input.dig_mode }),
-      ...(input.dig_picks === undefined ? {} : { dig_picks: String(input.dig_picks) })
+      ...(input.dig_picks === undefined ? {} : { dig_picks: String(input.dig_picks) }),
+      ...(input.wants_thing === undefined ? {} : { wants_thing: input.wants_thing })
     }).toString()}`, AskRoomResponseSchema),
     getBillingUsage: () => request("/v1/billing/usage", BillingUsageResponseSchema),
     getBillingPlans: (place?: Readonly<{ country?: string }>) => {
