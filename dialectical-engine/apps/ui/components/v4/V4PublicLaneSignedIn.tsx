@@ -11,6 +11,7 @@ import { t } from "@/lib/i18n/translate";
 import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
+import { countedBeforeDig } from "@/lib/v4/digBrief";
 import { digBriefWideOf, digPathsPercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { publicDigPeriodLine } from "@/lib/v4/digQuota";
 import { addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, type DigUndoResult } from "@/lib/v4/digUndo";
@@ -200,9 +201,11 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         // One path for each candidate: the brief's signed candidates go as the dig's paths, with the line they were pressed for.
         // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
         const briefRef = press.brief?.wordsRef;
-        const handOver = sent.startPaths === undefined && briefRef === undefined ? undefined
+        // A dig with a counted call before it says so, for what the page says when the dig is refused.
+        const counted = countedBeforeDig(press.brief, sent.startPaths);
+        const handOver = sent.startPaths === undefined && briefRef === undefined && !counted ? undefined
           : { questionLine: sent.questionLine, ...(sent.startPaths === undefined ? {} : { startPaths: sent.startPaths }), ownWords: [],
-            ...(briefRef === undefined ? {} : { digBriefRef: briefRef }) };
+            ...(briefRef === undefined ? {} : { digBriefRef: briefRef }), ...(counted ? { countedBefore: true as const } : {}) };
         // A dig held for the one-company notice and started anyway goes again as it was sent, with the notice's sign.
         outcome = await (dig.oneCompany !== undefined
           ? submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about, handOver, { oneCompany: dig.oneCompany })

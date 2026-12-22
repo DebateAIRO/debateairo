@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ContractHttpError, type DigBrief, type DigBriefCandidatePath, type DigBriefRequest, type DigBriefResponse, type StartPaths } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import type { DigBriefChoice } from "./types.js";
 
 /*
  * THE DIG BRIEF ON THE PAGE. Pressing "Dig here" on one point asks the server for the brief (POST /v1/asks/dig-brief): what the dig will
@@ -100,6 +101,14 @@ export function useDigBrief(request: DigBriefRequest | null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return key === null ? NONE : state.key === key ? state.state : WAITING;
+}
+
+/**
+ * An AI was asked for something of this dig before it is sent, and that was counted: its brief was written, or picks were put together
+ * into one path (its question is asked for at once; the words may still be on their way when the dig goes).
+ */
+export function countedBeforeDig(brief: DigBriefChoice | undefined, paths: StartPaths | undefined): boolean {
+  return brief?.made === true || (paths?.paths.some((path) => path.members.length > 1) ?? false);
 }
 
 /**

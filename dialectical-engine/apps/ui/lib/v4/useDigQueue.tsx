@@ -16,6 +16,7 @@ import { useDigClickCheck } from "./useDigClickCheck.js";
 import { sharePeriodOf } from "./money.js";
 import { digPathsPercentOf } from "./digBriefWide.js";
 import { askParentOf, digPickKeysOf, placesOf, removePick } from "./suggestions.js";
+import { countedBeforeDig } from "./digBrief.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
 import { rememberSentDig } from "./useSentDigs.js";
 import type { useV4Ask, V4AskOutcome } from "./useV4Ask.js";
@@ -155,9 +156,11 @@ export function useDigQueue(input: Readonly<{
       const briefRef = dig.brief?.wordsRef;
       // A dig of a public debate says the page reads a refusal named text by text; a private debate's dig goes as before.
       // A dig held for the one-company notice and started anyway goes again as it was sent, with the notice's sign.
-      const handOver = paths === undefined && briefRef === undefined && digsGoPublic !== true ? undefined : { questionLine: question,
+      // A dig with a counted call before it says so, for what the page says when the dig is refused.
+      const counted = countedBeforeDig(dig.brief, paths);
+      const handOver = paths === undefined && briefRef === undefined && digsGoPublic !== true && !counted ? undefined : { questionLine: question,
         ...(paths === undefined ? {} : { startPaths: paths }), ownWords: [], ...(briefRef === undefined ? {} : { digBriefRef: briefRef }),
-        ...(digsGoPublic === true ? { digOnPublic: true as const } : {}) };
+        ...(digsGoPublic === true ? { digOnPublic: true as const } : {}), ...(counted ? { countedBefore: true as const } : {}) };
       outcome = await (dig.oneCompany !== undefined
         ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver, { oneCompany: dig.oneCompany })
         : handOver === undefined

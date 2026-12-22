@@ -207,7 +207,7 @@ describe("buildReportModel in the question's language (spec §10, §14.2, §14.3
     expect(model.cover.generatedLine).toBe("Generat pe 26 septembrie 2026 la 12:00 UTC");
     expect(model.cover.models).toEqual([OPENAI, ANTHROPIC, XAI]);
     expect(model.cover.modelsLine).toBe(`Modele care au participat: ${OPENAI}, ${ANTHROPIC}, ${XAI}`);
-    expect(model.cover.disclosure).toBe("Acest raport a fost scris de modele AI pe baza argumentelor din dezbatere.");
+    expect(model.cover.disclosure).toBe("Acest raport a fost scris de modele de IA pe baza argumentelor din dezbatere.");
   });
 
   it("carries the English disclosure line in the PDF's metadata, for machines, whatever the page's language", () => {
@@ -217,7 +217,7 @@ describe("buildReportModel in the question's language (spec §10, §14.2, §14.3
   });
 
   it("writes the footer and its page numbers in Romanian", () => {
-    expect(model.footer.text).toBe("Dialectical Engine · Raport generat de AI");
+    expect(model.footer.text).toBe("Dialectical Engine · Raport generat de IA");
     expect(reportPageWords(model, 3, 12)).toBe("Pagina 3 din 12");
     expect(reportPageWords(buildReportModel(STORY_FIXTURE_ANSWER, storyFixture("READY"), GENERATED, ENGLISH), 3, 12)).toBe("Page 3 of 12");
   });
@@ -316,14 +316,14 @@ describe("buildReportModel in the question's language (spec §10, §14.2, §14.3
       wayOfKnowing: `Cum se știe: ${message("ro", "compose", "compose.v3.wayOfKnowing.reasoning")}`,
       author: `Scris de ${OPENAI}`
     });
-    expect(byNumber.get("P2")?.review).toBe(`Un al doilea model AI (${OPENAI}) l-a verificat și nu a fost de acord. Costul mutării se plătește o singură dată, nu în fiecare an.`);
+    expect(byNumber.get("P2")?.review).toBe(`Un al doilea model de IA (${OPENAI}) l-a verificat și nu a fost de acord. Costul mutării se plătește o singură dată, nu în fiecare an.`);
     expect(byNumber.get("P4")?.stance).toBe("Susține P1");
     expect(byNumber.get("P5")?.stance).toBe("Contestă P1");
-    expect(byNumber.get("P7")?.review).toBe(`Un al doilea model AI (${XAI}) l-a verificat, dar nu s-a putut pronunța. Nu există date despre școala copiilor.`);
+    expect(byNumber.get("P7")?.review).toBe(`Un al doilea model de IA (${XAI}) l-a verificat, dar nu s-a putut pronunța. Nu există date despre școala copiilor.`);
     expect(byNumber.get("P8")?.stance).toBe("Contestă P3");
     // The forum objection was not followed further: it still counts, with little weight (round 2).
     expect(byNumber.get("P8")?.setAsideLine).toBe("A cântărit puțin în concluzie: nu ar fi putut schimba răspunsul.");
-    expect(byNumber.get("P8")?.review).toBe("Niciun al doilea model AI nu a verificat acest punct.");
+    expect(byNumber.get("P8")?.review).toBe("Niciun al doilea model de IA nu a verificat acest punct.");
     expect(byNumber.get("P1")?.setAsideLine).toBeNull();
   });
 

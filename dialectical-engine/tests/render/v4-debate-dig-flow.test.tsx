@@ -169,7 +169,7 @@ describe("V4DebateClient's dig flow", () => {
     const [question, , origin, parent, , , handOver] = harness.submit.mock.calls[0]! as unknown as [string, string, string, unknown, unknown, unknown, unknown];
     expect(origin).toBe("dig");
     expect(parent).toEqual({ parent_run_id: runId, places: ["path:n-smr"], mode: "quick" });
-    expect(handOver).toEqual({ questionLine: question, ownWords: [], startPaths: { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
+    expect(handOver).toEqual({ questionLine: question, ownWords: [], countedBefore: true, startPaths: { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
       paths: HARNESS_BRIEF.candidates.map((text, at) => ({ title: text, question: text, members: [{ candidate_no: at + 1 }], combine_ref: `cand${String(at)}.sig${String(at)}` })) } });
     // The note for such a dig goes with it; the note that weighs the candidates together does not.
     expect(question.split("\n").at(-1)).toBe(HARNESS_PER_CANDIDATE_NOTE);
