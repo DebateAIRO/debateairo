@@ -56,5 +56,15 @@ export const ROW_SAMPLES: readonly (readonly [text: string, isRow: boolean])[] =
   ["חלב: 1,5 ק״ג", true],
   ["חלב: ~200 גרם", true],
   ["Sugar: .5 kg", true],
-  ["Proof: <2 hours", true]
+  ["Proof: <2 hours", true],
+  // A list marker before the line has no say in whether it is a row.
+  ["- Butter: 180 g", true],
+  ["• Butter ..... 180 g", true],
+  ["1. Butter: 180 g", true],
+  ["1.Butter: 180 g", true],
+  ["2) Eggs: 3", true],
+  ["24. Dezember: 3 Stunden", true],
+  ["1. Bake at 180 °C for 45 minutes", false],
+  ["- Salt: a pinch", false],
+  ["3. Mix well… then rest 2 hours", false]
 ];

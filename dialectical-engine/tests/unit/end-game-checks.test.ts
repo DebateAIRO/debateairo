@@ -142,7 +142,8 @@ describe("itemOf: a line read as a name and its amounts", () => {
   it("reads the lines the page draws as a name and an amount, and no other", () => {
     for (const [text, isRow] of ROW_SAMPLES) {
       expect(itemOf(text) !== null, text).toBe(isRow);
-      expect(itemOf(text)?.name, text).toBe(resultRowOf(text)?.name);
+      // The page draws a list marker with the name; the check leaves it out (its own cases below).
+      if (!/^(?:[-•]|\d+[.)])/u.test(text)) expect(itemOf(text)?.name, text).toBe(resultRowOf(text)?.name);
     }
   });
 
@@ -176,7 +177,7 @@ describe("endGameGaps: a settled item with an amount", () => {
     expect(endGameGaps(caseWith("Weeks 1 and 2: 2 hours", "Weeks 1 and 2: 2 hours"))).toEqual([]);
   });
 
-  it.each(["- ", "* ", "• ", "•", "– ", "1. ", "1) ", "12. "])("a list marker (%j) is not part of the item, in the notebook or in the answer", (marker) => {
+  it.each(["- ", "* ", "• ", "•", "– ", "1. ", "1) ", "1.", "1)"])("a list marker (%j) is not part of the item, in the notebook or in the answer", (marker) => {
     expect(itemOf(`${marker}Butter: 180 g`)).toEqual({ name: "Butter", amounts: ["180"] });
     expect(endGameGaps(caseWith(`${marker}Butter: 180 g`, "Butter: 180 g"))).toEqual([]);
     expect(endGameGaps(caseWith("Butter: 180 g", `${marker}Butter: 180 g`))).toEqual([]);
@@ -189,10 +190,10 @@ describe("endGameGaps: a settled item with an amount", () => {
     expect(itemOf("2. Eggs: 2")).toEqual({ name: "Eggs", amounts: ["2"] });
     // The 2 of "2." does not stand in for the settled two eggs.
     expect(endGameGaps(caseWith("2. Eggs: 2", "2. Eggs: 3")).map((gap) => gap.kind)).toEqual(["SETTLED_AMOUNT_DIFFERS", "AMOUNT_NOT_FOUND"]);
-    expect(finish({ lines: [line("3. Fold in the peel", { state: "NOT_ARGUED" })] }).endGame.parts[1]!.lines[0]!.unargued_amount).toBe(false);
     expect(itemOf("2 eggs")).toBeNull();
     expect(itemOf("2 eggs: 100 g")!.name).toBe("2 eggs");
     expect(itemOf("1.5 l tin: 1")!.name).toBe("1.5 l tin");
+    expect(itemOf("12.Butter: 180 g")!.name).toBe("Butter");
     expect(itemOf("Weeks 1 and 2: 2 hours")!.name).toBe("Weeks 1 and 2");
     expect(gapsWith("2 eggs, beaten", { restsOn: [], setAside: ["N2", "not needed"] })).toEqual([{ kind: "AMOUNT_NOT_FOUND", entry: null, line: "L1" }]);
   });
@@ -204,12 +205,98 @@ describe("endGameGaps: a settled item with an amount", () => {
     expect(finish(caseWith("- Butter: 180 g", "Fold in the peel")).endGame.open.map((item) => item.text)).toEqual(["- Butter: 180 g"]);
   });
 
+  it("a name that ends or starts with a number is not found inside a longer number", () => {
+    expect(endGameGaps(caseWith("Week 1: 10 km", "Week 10: 10 km")).map((gap) => gap.kind)).toEqual(["SETTLED_MISSING"]);
+    expect(endGameGaps(caseWith("Week 1: 10 km", "Week 10, then week 1: 10 km"))).toEqual([]);
+    expect(endGameGaps(caseWith("2 eggs: 100 g", "12 eggs: 100 g")).map((gap) => gap.kind)).toEqual(["SETTLED_MISSING", "AMOUNT_NOT_FOUND"]);
+    // A name with no number at its edge may touch the amount, as in a language written without spaces.
+    expect(endGameGaps(caseWith("黄油: 180克", "加入180克黄油"))).toEqual([]);
+    expect(endGameGaps(caseWith("黄油: 180克", "黄油180克"))).toEqual([]);
+  });
+
   it("is taken in by an open line, a choice or a set-aside with a reason; 'used' alone is not enough", () => {
     expect(gapsOf("Sugar: 90 g", { setAside: ["N2", "too rich for a home oven"] })).not.toContain("SETTLED_MISSING");
     expect(gapsOf("Sugar: 90 g", { setAside: ["N2", "  "] })).toContain("SETTLED_MISSING");
     expect(gapsOf("Sugar: 90 g", { state: "STILL_OPEN" })).not.toContain("SETTLED_MISSING");
     expect(gapsOf("Fold in the peel", { choices: [{ choice: "Less butter", why: "It rises better.", rests_on: ["N2"] }] })).toEqual([]);
     expect(gapsOf("Fold in the peel")).toEqual(["SETTLED_MISSING"]);
+  });
+});
+
+/** An answer whose first part is `answer` (each line with the refs it rests on), from a path that settled `settled` as N2, N3, … */
+function listCase(settled: readonly string[], answer: readonly (readonly [text: string, ...restsOn: string[]])[], more: readonly string[] = []): Finish {
+  const entries = [entry(1, "BRIEF", "FOUND", "A plan."), ...settled.map((text, at) => entry(at + 2, "SETTLED", "SETTLED", text, { path_id: "b1", path: "The plan" }))];
+  const base = caseWith("Butter: 180 g", "Butter: 180 g");
+  return {
+    ...base,
+    draft: { ...base.draft, entries: entries.map((item) => used(item.ref)), parts: [
+      { heading: null, lines: answer.map(([text, ...restsOn]) => line(text, { rests_on: restsOn })) },
+      ...(more.length === 0 ? [] : [{ heading: "Then", lines: more.map((text) => line(text)) }])] },
+    notebook: { v: 1, rests_on: [], written: null, entries },
+    textsOfRef: new Map(entries.map((item) => [item.ref, [item.text]]))
+  };
+}
+/** Each gap as "KIND entry-or-line", and each line as stored: its state, and "!" when an amount of it is marked. */
+const gapNames = (sample: Finish) => endGameGaps(sample).map((gap) => `${gap.kind} ${gap.entry ?? gap.line ?? ""}`);
+const storedStates = (sample: Finish) => finish(sample).endGame.parts.flatMap((part) => part.lines).map((one) => `${one.state}${one.unargued_amount ? "!" : ""}`);
+
+describe("a number before a line: a list's own, or a date's, a week's", () => {
+  it("a wrong day or week is an amount nothing holds, and the line is not stored as settled", () => {
+    for (const [settled, answer] of [["24. Dezember: 3 Stunden", "25. Dezember: 3 Stunden"], ["Am 24. Dezember den Teig ansetzen", "23. Dezember: Teig ansetzen"],
+      ["3. hét: 30 km", "5. hét: 30 km"]] as const) {
+      const sample = listCase([settled], [[answer, "N2"]]);
+      expect(gapNames(sample), answer).toEqual(["AMOUNT_NOT_FOUND L1"]);
+      expect(storedStates(sample), answer).toEqual(["NOT_ARGUED!"]);
+    }
+    expect(gapNames(listCase(["24. Dezember: 3 Stunden", "26. Dezember: 2 Stunden"], [["24. Dezember: 3 Stunden", "N2"], ["25. Dezember: 2 Stunden", "N3"]])))
+      .toEqual(["SETTLED_MISSING N3", "AMOUNT_NOT_FOUND L2"]);
+  });
+
+  it("the right day or week gives none, however the line is put", () => {
+    expect(gapNames(listCase(["24. Dezember: 3 Stunden"], [["24. Dezember: 3 Stunden", "N2"], ["Am 24. Dezember den Teig ansetzen", "N2"]]))).toEqual([]);
+    expect(storedStates(listCase(["24. Dezember: 3 Stunden"], [["24. Dezember: 3 Stunden", "N2"], ["Am 24. Dezember den Teig ansetzen", "N2"]])))
+      .toEqual(["SETTLED", "SETTLED"]);
+    expect(gapNames(listCase(["1. Woche: 1 km", "2. Woche: 20 km"], [["1) Woche: 1 km", "N2"], ["In der 2. Woche: 20 km", "N3"]]))).toEqual([]);
+  });
+
+  it("weeks that changed places: where the number tells two settled items apart, it is part of the name", () => {
+    const weeks = ["1. Woche: 10 km", "2. Woche: 20 km", "3. Woche: 30 km"];
+    const swapped = listCase(weeks, [["1. Woche: 30 km", "N4"], ["2. Woche: 20 km", "N3"], ["3. Woche: 10 km", "N2"]]);
+    expect(gapNames(swapped)).toEqual(["SETTLED_MISSING N2", "SETTLED_MISSING N4"]);
+    expect(finish(swapped).endGame.open.map((item) => [item.text, item.mark])).toEqual([[weeks[0], "SETTLED_LEFT_OUT"], [weeks[2], "SETTLED_LEFT_OUT"]]);
+    expect(gapNames(listCase(weeks, [["1. Woche: 10 km", "N2"], ["2. Woche: 20 km", "N3"], ["3. Woche: 30 km", "N4"]]))).toEqual([]);
+    // Another path's item of the same name has no say in it.
+    const twoPaths = listCase(["1. Woche: 10 km", "2. Woche: 20 km"], [["Woche: 10 km", "N2"], ["Woche: 20 km", "N3"]]);
+    expect(gapNames(twoPaths)).toEqual(["SETTLED_MISSING N2", "SETTLED_MISSING N3"]);
+    expect(gapNames({ ...twoPaths, notebook: { ...twoPaths.notebook, entries: twoPaths.notebook.entries.map((item) =>
+      (item.ref === "N3" ? { ...item, path_id: "b2" } : item)) } })).toEqual([]);
+  });
+
+  it("a plain numbered list gives no gap, in any order and whatever its numbers were in the notebook", () => {
+    for (const settled of [["Butter: 180 g", "Sugar: 90 g"], ["7. Butter: 180 g", "5. Sugar: 90 g"]]) {
+      const reordered = listCase(settled, [["2. Sugar: 90 g", "N3"], ["1. Butter: 180 g", "N2"]]);
+      expect(gapNames(reordered)).toEqual([]);
+      expect(storedStates(reordered)).toEqual(["SETTLED", "SETTLED"]);
+    }
+    const steps = finish({ lines: ["1. Knead", "2. Rest", "3. Fold in the peel"].map((text) => line(text, { state: "NOT_ARGUED" })) }).endGame.parts[1]!.lines;
+    expect(steps.map((one) => one.unargued_amount)).toEqual([false, false, false]);
+  });
+
+  it("a list runs from 1 within its part; a number outside such a list is an amount", () => {
+    const butter = [["1. Butter: 180 g", "N2"], ["Rest it"], ["2. Knead"]] as const;
+    expect(gapNames(listCase(["Butter: 180 g"], butter, ["1. Bake", "2. Cool"]))).toEqual([]);
+    expect(gapNames(listCase(["Butter: 180 g"], butter, ["3. Bake"]))).toEqual(["AMOUNT_NOT_FOUND L4"]);
+    expect(gapNames(listCase(["Butter: 180 g"], [["1. Butter: 180 g", "N2"], ["4. Knead"], ["5. Bake"]]))).toEqual(["AMOUNT_NOT_FOUND L2", "AMOUNT_NOT_FOUND L3"]);
+  });
+
+  it("the list number of a settled item is not taken for the amount a line gives of it", () => {
+    for (const answer of ["Eggs: 3", "3. Eggs: 3"]) {
+      const sample = listCase(["3. Eggs: 2"], [[answer, "N2"]]);
+      expect(gapNames(sample), answer).toEqual(["SETTLED_AMOUNT_DIFFERS N2", "AMOUNT_NOT_FOUND L1"]);
+      expect(storedStates(sample), answer).toEqual(["NOT_ARGUED!"]);
+    }
+    expect(gapNames(listCase(["1. Flour: 500 g", "2. Sugar: 90 g", "3. Eggs: 2"], [["1. Flour: 500 g", "N2"], ["2. Sugar: 90 g", "N3"], ["3. Eggs: 3", "N4"]])))
+      .toEqual(["SETTLED_AMOUNT_DIFFERS N4", "AMOUNT_NOT_FOUND L3"]);
   });
 });
 
@@ -274,6 +361,14 @@ describe("finishEndGame: the lines", () => {
       line("Yeast: 7 g", { state: "STILL_OPEN", why: "Two paths differ." })] }).endGame.parts[1]!.lines;
     expect(lines.map((item) => [item.state, item.unargued_amount])).toEqual([["NOT_ARGUED", true], ["NOT_ARGUED", true], ["NOT_ARGUED", false], ["STILL_OPEN", true]]);
     expect(finish({}).endGame.parts[0]!.lines[0]).toEqual({ text: "Butter: 180 g", state: "SETTLED", other: null, why: null, unargued_amount: false });
+  });
+
+  it("another option counts only where it is shown: on a line that is open", () => {
+    const stray = { line: { other: "200 g" } };
+    expect(gapsOf("Butter: 180 g", stray)).toEqual([]);
+    expect(finish(stray).endGame.parts[0]!.lines[0]).toEqual({ text: "Butter: 180 g", state: "SETTLED", other: null, why: null, unargued_amount: false });
+    expect(finish({ ...stray, standing: [{ line: "L1", entry: null, text: "It may collapse." }] }).endGame.parts[0]!.lines[0])
+      .toMatchObject({ state: "STILL_OPEN", other: "200 g", unargued_amount: true });
   });
 
   it("another option and a reason stay only on a line that is open at the end", () => {

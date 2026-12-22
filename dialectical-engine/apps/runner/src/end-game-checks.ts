@@ -30,23 +30,36 @@ const COLON = /^([^:]*?)[ \t]*:[ \t]+(.*)$/u;
 const AMOUNT_START = /^[~≈<>±]?(?:\.?\p{Nd}|[\u00BC-\u00BE\u2150-\u215E])/u;
 
 /**
- * A list marker at the very start of a text: a bullet, or a number and "." or ")", with the spaces after it. A dash, an asterisk or a number
- * is one only before a space, so "1.5 l tin" and "2 eggs" start with none. It is left out where texts are compared, never where they are stored.
+ * A list marker at the very start of a text, with the spaces after it: a bullet (a dash or an asterisk is one only before a space), or a
+ * number and "." or ")" with no digit after them, so "1.5 l tin" and "2 eggs" start with none. Texts are stored with their markers.
+ *
+ * Many languages write a date or a week the same way ("24. Dezember", "1. Woche"), so a number is left out of a comparison only where it
+ * counts a list: `NumberedLine.listed` for an answer's line, `settledItemsOf` for a settled item's name.
  */
-const LIST_MARKER = /^\s*(?:[•‣◦▪●]\s*|(?:[-–—*]|\p{Nd}+[.)])\s+)(?=\S)/u;
-const withoutMarker = (text: string): string => text.replace(LIST_MARKER, "");
+const BULLET = /^\s*(?:[•‣◦▪●]\s*|[-–—*]\s+)(?=\S)/u;
+const LEADING_NUMBER = /^\s*(\p{Nd}+)[.)](?!\p{Nd})\s*(?=[^\s:])/u;
+
+/** A text's leading number in ASCII digits, or null, and the text after its marker. */
+function leadOf(text: string): Readonly<{ number: string | null; rest: string }> {
+  const numbered = LEADING_NUMBER.exec(text);
+  return numbered === null ? { number: null, rest: text.replace(BULLET, "") }
+    : { number: amountRunsOf(numbered[1]!)[0]!, rest: text.slice(numbered[0].length) };
+}
+const numberedText = (number: string, rest: string): string => `${number}. ${rest}`;
+
+type Item = Readonly<{ name: string; amounts: readonly string[] }>;
 
 /**
  * A line as a name, without its list marker, and the amounts of its tail (none for "½ cup"), or null when it is one plain line. The marker
  * has no say in whether the line is an item, which stays the page's rule.
  */
-export function itemOf(line: string): Readonly<{ name: string; amounts: readonly string[] }> | null {
+export function itemOf(line: string): Item | null {
   for (const rule of [LEADER, COLON]) {
     const match = rule.exec(line);
     if (match === null) continue;
     const name = match[1]!.trim();
     const tail = match[2]!.trim();
-    if (name !== "" && AMOUNT_START.test(tail) && [...tail].length <= AMOUNT_SIDE_MAX) return { name: withoutMarker(name), amounts: amountRunsOf(tail) };
+    if (name !== "" && AMOUNT_START.test(tail) && [...tail].length <= AMOUNT_SIDE_MAX) return { name: leadOf(name).rest, amounts: amountRunsOf(tail) };
   }
   return null;
 }
@@ -54,22 +67,63 @@ export function itemOf(line: string): Readonly<{ name: string; amounts: readonly
 /** A text as names are compared: one form of each character, no upper or lower case, no dot leaders, single spaces. */
 const nameForm = (text: string): string =>
   text.normalize("NFKC").toUpperCase().toLowerCase().replace(/\.{3,}/gu, " ").replace(/\s+/gu, " ").trim();
-const holdsName = (line: DraftLine, name: string): boolean => nameForm(line.text).includes(nameForm(name));
+const isDigitAt = (text: string, at: number): boolean => /^\p{Nd}$/u.test(text.charAt(at));
 
-/** Whether a line that holds the item's name holds all its amounts too. The name's own numbers ("Weeks 1 and 2") are not amounts. */
-function holdsAmounts(line: DraftLine, item: Readonly<{ name: string; amounts: readonly string[] }>): boolean {
-  const runs = amountRunsOf(withoutMarker(line.text));
-  for (const run of amountRunsOf(item.name)) {
-    const at = runs.indexOf(run);
-    if (at !== -1) runs.splice(at, 1);
+/** Whether `text` holds `name`. A name with a number at its edge ("Week 1") is not found inside a longer number ("Week 10"). */
+function holdsName(text: string, name: string): boolean {
+  const { number, rest } = leadOf(text);
+  const within = nameForm(number === null ? rest : numberedText(number, rest));
+  const sought = nameForm(name);
+  for (let at = within.indexOf(sought); at !== -1; at = within.indexOf(sought, at + 1)) {
+    const end = at + sought.length;
+    const cutsNumber = (isDigitAt(sought, 0) && isDigitAt(within, at - 1)) || (isDigitAt(sought, sought.length - 1) && isDigitAt(within, end));
+    if (!cutsNumber) return true;
   }
-  return item.amounts.every((amount) => runs.includes(amount));
+  return false;
 }
 
-/** The settled item an entry names with an amount, or null when it is no such entry. */
-function settledAmountOf(entry: NotebookEntry): Readonly<{ name: string; amounts: readonly string[] }> | null {
-  const item = entry.status === "SETTLED" ? itemOf(entry.text) : null;
-  return item !== null && item.amounts.length > 0 ? item : null;
+/** `runs` with each of `taken` left out once. */
+function runsWithout(runs: readonly string[], taken: readonly string[]): string[] {
+  const left = [...runs];
+  for (const run of taken) {
+    const at = left.indexOf(run);
+    if (at !== -1) left.splice(at, 1);
+  }
+  return left;
+}
+
+/**
+ * A settled item with an amount. `toldByNumber`: the number before it is part of `name`. `listNumber`: that number when it is not, so it
+ * only counts a list; null when it is, or when there is none.
+ */
+type SettledItem = Item & Readonly<{ toldByNumber: boolean; listNumber: string | null }>;
+
+/**
+ * The settled items with an amount, by their entry's ref. The number before an item is part of its name when the same path settled another
+ * item of that name under another number ("1. Woche", "2. Woche"): there it tells the two apart.
+ */
+function settledItemsOf(notebook: Notebook): ReadonlyMap<string, SettledItem> {
+  const read = notebook.entries.flatMap((entry) => {
+    const item = entry.status === "SETTLED" ? itemOf(entry.text) : null;
+    return item === null ? [] : [{ entry, item, form: nameForm(item.name), number: leadOf(entry.text).number }];
+  });
+  return new Map(read.filter(({ item }) => item.amounts.length > 0).map((one): [string, SettledItem] => {
+    const toldApart = read.some((other) => other.entry.path_id === one.entry.path_id && other.form === one.form
+      && other.number !== null && other.number !== one.number);
+    return [one.entry.ref, one.number !== null && toldApart
+      ? { name: numberedText(one.number, one.item.name), amounts: one.item.amounts, toldByNumber: true, listNumber: null }
+      : { ...one.item, toldByNumber: false, listNumber: one.number }];
+  }));
+}
+
+/**
+ * Whether a line that holds the item's name holds all its amounts too. The name's own numbers ("Weeks 1 and 2") are not amounts, nor is the
+ * number before the line, which `name` holds already when it tells the item apart.
+ */
+function holdsAmounts(line: DraftLine, item: SettledItem): boolean {
+  const before = item.toldByNumber ? null : leadOf(line.text).number;
+  const runs = runsWithout(amountRunsOf(line.text), [...(before === null ? [] : [before]), ...amountRunsOf(item.name)]);
+  return item.amounts.every((amount) => runs.includes(amount));
 }
 
 /** A text that says something, trimmed, or null. */
@@ -85,44 +139,80 @@ const linesRestingOn = (draft: EndGameDraft, ref: string): DraftLine[] =>
   draft.parts.flatMap((part) => part.lines).filter((line) => line.rests_on.includes(ref));
 const isUnreadExample = (entry: NotebookEntry): boolean => entry.kind === "EXAMPLE" && entry.status === "SET_ASIDE";
 
-function isCovered(draft: EndGameDraft, entry: NotebookEntry): boolean {
+function isCovered(draft: EndGameDraft, entry: NotebookEntry, items: ReadonlyMap<string, SettledItem>): boolean {
   if (entry.kind === "BRIEF" || isUnreadExample(entry)) return true;
   if (setAsideWhy(draft, entry.ref) !== null || draft.choices.some((choice) => choice.rests_on.includes(entry.ref))) return true;
   const resting = linesRestingOn(draft, entry.ref);
   if (entry.status === "OPEN" || entry.status === "NOT_ARGUED") return resting.some((line) => line.state !== "SETTLED");
-  const item = settledAmountOf(entry);
-  if (item !== null) return resting.some((line) => line.state === "STILL_OPEN" || (holdsName(line, item.name) && holdsAmounts(line, item)));
+  const item = items.get(entry.ref);
+  if (item !== undefined) return resting.some((line) => line.state === "STILL_OPEN" || (holdsName(line.text, item.name) && holdsAmounts(line, item)));
   return resting.length > 0 || draft.entries.some((named) => named.entry === entry.ref && named.used);
 }
-const uncoveredEntries = (draft: EndGameDraft, notebook: Notebook): NotebookEntry[] => notebook.entries.filter((entry) => !isCovered(draft, entry));
+const uncoveredEntries = (draft: EndGameDraft, notebook: Notebook, items: ReadonlyMap<string, SettledItem>): NotebookEntry[] =>
+  notebook.entries.filter((entry) => !isCovered(draft, entry, items));
 
-type NumberedLine = Readonly<{ ref: string; line: DraftLine }>;
-/** The draft's parts, their lines numbered L1, L2, … over all parts. */
+/** `listed`: the number before the line counts a list, so it is no amount. */
+type NumberedLine = Readonly<{ ref: string; line: DraftLine; listed: boolean }>;
+
+/** The last number of the list a part holds: its lines' leading numbers run from 1 to it, in any order. 0 when none is 1. */
+function listEndOf(lines: readonly DraftLine[]): number {
+  const numbers = new Set(lines.map((line) => Number(leadOf(line.text).number ?? Number.NaN)));
+  let end = 0;
+  while (numbers.has(end + 1)) end += 1;
+  return end;
+}
+
+/** The draft's parts, their lines numbered L1, L2, … over all parts; a list is counted within its part. */
 function numberedParts(draft: EndGameDraft): { heading: string | null; lines: NumberedLine[] }[] {
   let count = 0;
-  return draft.parts.map((part) => ({ heading: part.heading, lines: part.lines.map((line) => {
-    count += 1;
-    return { ref: `L${String(count)}`, line };
-  }) }));
+  return draft.parts.map((part) => {
+    const listEnd = listEndOf(part.lines);
+    return { heading: part.heading, lines: part.lines.map((line) => {
+      count += 1;
+      const number = Number(leadOf(line.text).number ?? 0);
+      return { ref: `L${String(count)}`, line, listed: number >= 1 && number <= listEnd };
+    }) };
+  });
 }
 
 type AmountSources = Readonly<{ textsOfRef: ReadonlyMap<string, readonly string[]>; alwaysArgued: readonly string[] }>;
-const amountsOfLine = (line: DraftLine): string[] => [withoutMarker(line.text), line.other ?? ""].flatMap(amountRunsOf);
+const wordsOf = ({ line, listed }: NumberedLine): string => (listed ? leadOf(line.text).rest : line.text);
+/** The amounts a line shows; its other option is shown only on an open line. */
+const amountsOfLine = (numbered: NumberedLine, open: boolean): string[] =>
+  [wordsOf(numbered), open ? numbered.line.other ?? "" : ""].flatMap(amountRunsOf);
 
-/** Whether a line gives an amount that no text of what it rests on holds, nor any of `alwaysArgued`. */
-function amountNotFound(line: DraftLine, sources: AmountSources): boolean {
-  const amounts = amountsOfLine(line);
-  if (line.state === "NOT_ARGUED" || amounts.length === 0) return false;
-  const argued = new Set([...line.rests_on.flatMap((ref) => sources.textsOfRef.get(ref) ?? []), ...sources.alwaysArgued].flatMap(amountRunsOf));
+/**
+ * Whether a line gives an amount that no text of what it rests on holds, nor any of `alwaysArgued`. When the line names a settled item and
+ * gives another amount of it, the item's list number is not taken for that amount ("3. Eggs: 2" does not argue "Eggs: 3").
+ */
+function amountNotFound(numbered: NumberedLine, open: boolean, sources: AmountSources, items: ReadonlyMap<string, SettledItem>): boolean {
+  const { line } = numbered;
+  if (line.state === "NOT_ARGUED") return false;
+  let amounts = amountsOfLine(numbered, open);
+  const texts = [...sources.alwaysArgued];
+  for (const ref of new Set(line.rests_on)) {
+    const held = sources.textsOfRef.get(ref) ?? [];
+    const item = items.get(ref);
+    const listNumber = item?.listNumber ?? null;
+    if (item === undefined || listNumber === null || !holdsName(line.text, item.name) || holdsAmounts(line, item)) {
+      texts.push(...held);
+      continue;
+    }
+    // The line may still say the number with the name ("Am 24. Dezember …"): said so, it is the item's own.
+    if (holdsName(wordsOf(numbered), numberedText(listNumber, item.name))) amounts = runsWithout(amounts, [listNumber]);
+    texts.push(...held.map((text) => (leadOf(text).number === listNumber ? leadOf(text).rest : text)));
+  }
+  const argued = new Set(texts.flatMap(amountRunsOf));
   return amounts.some((amount) => !argued.has(amount));
 }
 
 /** The gap an uncovered entry makes, the first that applies, or null (Ruling 8: a gap point and an unanswered attack are only listed). */
-function gapOfEntry(draft: EndGameDraft, entry: NotebookEntry, lines: readonly NumberedLine[]): EndGameGap | null {
+function gapOfEntry(draft: EndGameDraft, entry: NotebookEntry, lines: readonly NumberedLine[],
+  items: ReadonlyMap<string, SettledItem>): EndGameGap | null {
   if (entry.kind === "GAP" || entry.attack === "UNANSWERED") return null;
-  const item = settledAmountOf(entry);
-  if (item !== null) {
-    const differs = lines.find(({ line }) => line.rests_on.includes(entry.ref) && holdsName(line, item.name));
+  const item = items.get(entry.ref);
+  if (item !== undefined) {
+    const differs = lines.find(({ line }) => line.rests_on.includes(entry.ref) && holdsName(line.text, item.name));
     return differs === undefined ? { kind: "SETTLED_MISSING", entry: entry.ref, line: null }
       : { kind: "SETTLED_AMOUNT_DIFFERS", entry: entry.ref, line: differs.ref };
   }
@@ -138,9 +228,11 @@ function gapOfEntry(draft: EndGameDraft, entry: NotebookEntry, lines: readonly N
  */
 export function endGameGaps(input: Readonly<{ draft: EndGameDraft; notebook: Notebook } & AmountSources>): readonly EndGameGap[] {
   const lines = numberedParts(input.draft).flatMap((part) => part.lines);
+  const items = settledItemsOf(input.notebook);
   return [
-    ...uncoveredEntries(input.draft, input.notebook).flatMap((entry) => gapOfEntry(input.draft, entry, lines) ?? []),
-    ...lines.filter(({ line }) => amountNotFound(line, input)).map(({ ref }): EndGameGap => ({ kind: "AMOUNT_NOT_FOUND", entry: null, line: ref }))
+    ...uncoveredEntries(input.draft, input.notebook, items).flatMap((entry) => gapOfEntry(input.draft, entry, lines, items) ?? []),
+    ...lines.filter((numbered) => amountNotFound(numbered, numbered.line.state === "STILL_OPEN", input, items))
+      .map(({ ref }): EndGameGap => ({ kind: "AMOUNT_NOT_FOUND", entry: null, line: ref }))
   ];
 }
 
@@ -179,6 +271,7 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
   harm: boolean; buildsOn: EndGame["builds_on"] } & AmountSources>): Readonly<{ endGame: EndGame; notebook: Notebook }> {
   const { draft, notebook } = input;
   const numbered = numberedParts(draft);
+  const items = settledItemsOf(notebook);
   const lineOf = new Map<string, DraftLine>(numbered.flatMap((part) => part.lines).map(({ ref, line }) => [ref, line]));
   const whyOf = new Map<string, string | null>([...lineOf].map(([ref, line]) => [ref, said(line.why)]));
   const opened = new Set<string>();
@@ -194,13 +287,14 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
     else findingItems.push(openItem(withReason(line.text, finding.text), "STILL_OPEN"));
   }
 
-  const parts = numbered.map((part) => ({ heading: part.heading, lines: part.lines.map(({ ref, line }) => {
-    const notFound = amountNotFound(line, input);
+  const parts = numbered.map((part) => ({ heading: part.heading, lines: part.lines.map((one) => {
+    const { ref, line } = one;
+    const shownOpen = opened.has(ref) || line.state === "STILL_OPEN";
+    const notFound = amountNotFound(one, shownOpen, input, items);
     const kept = notFound && line.state === "SETTLED" ? "NOT_ARGUED" : line.state;
-    const state = opened.has(ref) ? "STILL_OPEN" : kept;
-    const open = state === "STILL_OPEN";
-    return { text: line.text, state, other: open ? said(line.other) : null, why: open ? whyOf.get(ref) ?? null : null,
-      unargued_amount: notFound || (line.state === "NOT_ARGUED" && amountsOfLine(line).length > 0) };
+    const state = shownOpen ? "STILL_OPEN" : kept;
+    return { text: line.text, state, other: shownOpen ? said(line.other) : null, why: shownOpen ? whyOf.get(ref) ?? null : null,
+      unargued_amount: notFound || (line.state === "NOT_ARGUED" && amountsOfLine(one, shownOpen).length > 0) };
   }) }));
   const openLines = parts.flatMap((part) => part.lines).filter((line) => line.state === "STILL_OPEN")
     .map((line) => openItem(withReason(line.other === null ? line.text : `${line.text} (${line.other})`, line.why), "STILL_OPEN"));
@@ -212,7 +306,8 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
       parts,
       choices: draft.choices.map(({ choice, why }) => ({ choice, why })),
       reasons: { why_this_version: draft.why_this_version, stands_against: draft.stands_against, what_next: draft.what_next },
-      open: [...openLines, ...findingItems, ...uncoveredEntries(draft, notebook).map((entry) => openItem(entry.text, LEFT_OUT_MARK[entry.status]))],
+      open: [...openLines, ...findingItems,
+        ...uncoveredEntries(draft, notebook, items).map((entry) => openItem(entry.text, LEFT_OUT_MARK[entry.status]))],
       set_aside: setAsideOf(draft, notebook),
       checking_changed: draft.checking_changed,
       builds_on: input.buildsOn,
