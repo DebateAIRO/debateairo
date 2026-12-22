@@ -2619,8 +2619,8 @@ describe("apps/runner — legal command lifecycle", () => {
     }
   });
 
-  it("re-probes once at claim, records a missing pinned member, shrinks, discloses, and serves", async () => {
-    const provider = await startProviderDouble([judgementDouble("Claim-time surviving position", 0.4)]);
+  it("re-probes once at claim and records a missing pinned member; two companies shrunk to one are set aside before any AI is asked", async () => {
+    const provider = await startProviderDouble([]);
     try {
       const runId = await createRun("claim-panel-revision", 1, 2);
       const workItemId = await new WorkItemRepository(database.pool).enqueue({
@@ -2635,31 +2635,25 @@ describe("apps/runner — legal command lifecycle", () => {
         }
       });
 
-      const result = await runner.executeWorkItem(workItemId);
-      expect(result.kind).toBe("COMPLETED");
+      await expect(runner.executeWorkItem(workItemId)).rejects.toMatchObject({ code: "SETTINGS_VERSION_UNSUPPORTED" });
       expect(claimProbeCalls).toBe(1);
-      expect(provider.calls()).toBe(1);
+      expect(provider.calls()).toBe(0);
       const absent = await database.pool.query<{ state: string; failure_code: string }>(
         `SELECT state, failure_code FROM core.provider_probe
          WHERE provider_ref='provider:test-layer:secondary' ORDER BY probed_at DESC LIMIT 1`
       );
       expect(absent.rows[0]).toEqual({ state: "ABSENT", failure_code: "CLAIM_GATEWAY_UNRESOLVED" });
-      if (result.kind !== "COMPLETED") throw new Error("TEST_EXPECTED_COMPLETION");
-      const projection = await new ServeRepository(database.pool).readAnswerProjection(
-        result.answerId, "asker:claim-panel-revision"
+      const item = await database.pool.query<{ state: string; terminal_reason: string | null }>(
+        "SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1", [workItemId]
       );
-      expect(projection?.condition_mark_records).toContainEqual(expect.objectContaining({
-        mark: "CRITIQUE-UNAVAILABLE",
-        reason: expect.stringContaining("CLAIM_PANEL_REVISED:provider:test-layer:secondary=CLAIM_GATEWAY_UNRESOLVED")
-      }));
-      expect(projection?.condition_marks.filter((mark) => mark === "CRITIQUE-UNAVAILABLE")).toHaveLength(1);
+      expect(item.rows[0]).toEqual({ state: "FAILED", terminal_reason: "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP" });
     } finally { await provider.stop(); }
   });
 
   it("a claim probe that met the pinned model under the vendor's stamped name keeps the seat, recorded under the vendor's name", async () => {
     const provider = await startProviderDouble([judgementDouble("Claim-time stamped name", 0.4)]);
     try {
-      const runId = await createRun("claim-stamped-name", 1, 2);
+      const runId = await createRun("claim-stamped-name", 1, 1);
       const workItemId = await new WorkItemRepository(database.pool).enqueue({
         runId, batteryRowId: "Q1", nodeSet: [], commandKey: "runner-test:claim-stamped-name"
       });
@@ -7878,9 +7872,11 @@ describe("T10/T11 · the served root and its label, through the production runne
     ]);
     try {
       const question = `t09-role-absent-at-claim-${digitsOnlyId()}`;
-      const panel = fixtureDiscoveredPanel(2);
+      const panel = fixtureDiscoveredPanel(3);
       const primaryMember = panel[0]!;
       const secondaryMember = panel[1]!;
+      // A third company, healthy too: with one company left the debate would stop for that reason, before its roles are read.
+      const thirdMember = panel[2]!;
       const runId = await new RunRepository(database.pool).startRun({
         questionLine: question,
         principal: { kind: "legacy", legacyAskerId: `asker:${question}` },
@@ -7895,7 +7891,7 @@ describe("T10/T11 · the served root and its label, through the production runne
         depthParams: { depth: 1 },
         discoveredPanel: panel,
         strangerSampleRate: 1,
-        envelopeBasis: fixtureReceipt(10, 2, 1),
+        envelopeBasis: fixtureReceipt(10, 3, 1),
         registerVersion: 1,
         batteryVersion: "s00",
         batteryRows
@@ -7918,6 +7914,13 @@ describe("T10/T11 · the served root and its label, through the production runne
           providerRef: secondaryMember.provider_ref,
           maker: secondaryMember.maker
         },
+        additionalMakers: [{
+          provider: createPostgresProviderGateway(runnerPool, {
+            endpoint: healthySecondary.endpoint, model: "test-layer/third-model", maker: "third-test-maker"
+          }),
+          providerRef: thirdMember.provider_ref,
+          maker: thirdMember.maker
+        }],
         scoringOperator: { deploymentRowValue: "accumulate", registerRef: "test-layer:DR-144" },
         // Only the ROLE's provider is absent; the other maker stays healthy, so
         // the run could have continued — which is exactly the substitution J24
@@ -12594,39 +12597,25 @@ describe("role rotation (spec 2026-10-11 Part 6): a pinned debate's roles come f
     eligibleModelIds: Object.freeze([SEAT_ROUTES.primary.model, SEAT_ROUTES.secondary.model])
   });
 
-  it("no claim-eligible panel member of another maker: the register's story ref checks the story when it is a panel ref", async () => {
-    // The secondary is absent: the answer's checker stands in as the sealed primary (a panel ref), and no other maker
-    // is left for the story checker, so the register's story ref (the primary, a claim-eligible panel ref) checks.
-    const story = seatStoryWriter(SEAT_ROUTES.primary.providerRef);
-    const answers = Object.freeze({ storyteller: positionStory(1), checker: SEAT_STORY_CHECKER_SATISFIED });
-    const scenario = await executeSeatScenario({
-      label: "rotation-story-register-ref", rotation: TWO_MAKER_ROTATION, panelSize: 2,
-      ...rotationDoubles("rotation-story-register-ref", "primary", "primary"),
-      settings: { story: story.writer, claimTimeProbe: absentFor(SEAT_ROUTES.secondary.providerRef) },
-      storyAnswers: { primary: answers }
-    });
-    expect(scenario.error).toBeNull();
-    expect(story.records).toEqual([expect.objectContaining({
-      outcome: "READY", failureCode: null,
-      storytellerLineage: expect.objectContaining({ provider_ref: SEAT_ROUTES.primary.providerRef }),
-      checkerLineage: expect.objectContaining({ provider_ref: SEAT_ROUTES.primary.providerRef })
-    })]);
-  });
+  /** Set aside before any AI is asked: no call, no story, no answer. */
+  const expectSetAsideAtPickup = async (scenario: Awaited<ReturnType<typeof executeSeatScenario>>) => {
+    expect(scenario.error).toMatchObject({ code: "SETTINGS_VERSION_UNSUPPORTED" });
+    expect([scenario.calls, scenario.answer]).toEqual([[], null]);
+    expect(await workItemOf(scenario.runId)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP" }]);
+  };
 
-  it("no claim-eligible panel member of another maker and a register story ref off the panel: today's STORY_ROLE_UNAVAILABLE", async () => {
-    // The register's story refs name the twin route: configured, healthy, of the primary's model, but not on the panel.
-    const story = seatStoryWriter(SEAT_TWIN.providerRef);
-    const answers = Object.freeze({ storyteller: seatHarnessStory(), checker: SEAT_STORY_CHECKER_SATISFIED });
-    const scenario = await executeSeatScenario({
-      label: "rotation-story-unavailable", rotation: TWO_MAKER_ROTATION, panelSize: 2, twin: true,
-      ...rotationDoubles("rotation-story-unavailable", "primary", "primary"),
-      settings: { story: story.writer, claimTimeProbe: absentFor(SEAT_ROUTES.secondary.providerRef) },
-      storyAnswers: { primary: answers }
-    });
-    expect(scenario.error).toBeNull();
-    expect(scenario.result?.kind).toBe("COMPLETED");
-    expect(story.records).toEqual([expect.objectContaining({ outcome: "FAILED", failureCode: "STORY_ROLE_UNAVAILABLE" })]);
-    expect(scenario.calls.filter((call) => call.call_site_key.startsWith("STORY:"))).toEqual([]);
+  it("no claim-eligible panel member of another maker is one company left: set aside at pickup, wherever the register's story refs point", async () => {
+    // The register's story ref is a panel ref (the primary), then the twin route off the panel: a story is never reached.
+    for (const [label, storyRef, twin] of [["panel", SEAT_ROUTES.primary.providerRef, false], ["off-panel", SEAT_TWIN.providerRef, true]] as const) {
+      const story = seatStoryWriter(storyRef);
+      const scenario = await executeSeatScenario({
+        label: `rotation-story-one-left-${label}`, rotation: TWO_MAKER_ROTATION, panelSize: 2, twin,
+        ...rotationDoubles(`rotation-story-one-left-${label}`, "primary", "primary"),
+        settings: { story: story.writer, claimTimeProbe: absentFor(SEAT_ROUTES.secondary.providerRef) }
+      });
+      await expectSetAsideAtPickup(scenario);
+      expect(story.records, label).toEqual([]);
+    }
   });
 
   /**
@@ -12724,25 +12713,11 @@ describe("role rotation (spec 2026-10-11 Part 6): a pinned debate's roles come f
     expect(await j24Events(scenario.runId)).toEqual([]);
   });
 
-  it("a pinned writer absent and the sealed writer absent too: the one member left writes and checks, told on the owner's row", async () => {
-    // Before, this debate was refused at pickup. Only the third passed its check: it is the pinned checker, so it takes the
-    // writer's role as the last resort (no company is left that is neither the failed writer's nor the checker's), and its
-    // check of its own draft is marked on the owner's row (one ref for both roles).
-    const scenario = await executeSeatScenario({
+  it("a pinned writer absent and the sealed writer absent too, one member left: set aside at pickup, it never writes and checks alone", async () => {
+    await expectSetAsideAtPickup(await executeSeatScenario({
       label: "rotation-both-absent", rotation: ROTATION, panelSize: 3, ...rotationDoubles("rotation-both-absent", "third", "third"),
       settings: { claimTimeProbe: absentFor(SEAT_ROUTES.secondary.providerRef, SEALED_REF) }
-    });
-    expect(scenario.error).toBeNull();
-    const answerId = answerIdOf(scenario);
-    expect(await servedRoundMakers(answerId)).toEqual([expect.objectContaining({
-      writer: SEAT_ROUTES.third.providerRef, checker: SEAT_ROUTES.third.providerRef
-    })]);
-    expect(await disclosureRowOf(answerId)).toMatchObject({
-      writerPlannedRef: SEAT_ROUTES.secondary.providerRef, writerServedRef: SEAT_ROUTES.third.providerRef,
-      writerFallback: true, writerFallbackReason: "ROLE_UNAVAILABLE", checkerSameAsWriter: true
-    });
-    expect(await workItemOf(scenario.runId)).toEqual([{ state: "DONE", terminal_reason: null }]);
-    expect(await j24Events(scenario.runId)).toEqual([]);
+    }));
   });
 
   it("a pinned writer absent at claim and no member the estimate covers to stand in: J24, terminally, with today's event", async () => {
@@ -13481,6 +13456,47 @@ describe("A16 · a seat whose main fails is answered by its runner-up, and the a
     expect(plainBackupRecords(scenario.answer)).toEqual([standInRecord()]);
     // The runner-up SAVED the seat, so no maker position was lost at claim.
     expect(scenario.answer?.condition_marks).not.toContain("CRITIQUE-UNAVAILABLE");
+  });
+
+  it("one debater seat left at claim, its runner-up none: set aside before any AI, even with another company on the panel", async () => {
+    // Under an assignment the debater seats are counted, not the panel: the third passed its check, but it holds no debater seat.
+    const scenario = await executeSeatScenario({
+      label: "a16-one-seat-left", panelSize: 3,
+      assignment: pinnedAssignment({
+        POSITION: [pinnedSeat(0, "primary"), pinnedSeat(1, "secondary")],
+        SUPPORT_ATTACK: [pinnedSeat(0, "third")],
+        CROSS_EXCHANGE: [pinnedSeat(0, "primary"), pinnedSeat(1, "secondary")],
+        JUDGE: [pinnedSeat(0, "third")], REVIEWER: [pinnedSeat(0, "third")],
+        ANSWER_WRITER: [pinnedSeat(0, "third")], ANSWER_CHECKER: [pinnedSeat(0, "primary")]
+      }),
+      settings: {
+        claimTimeProbe: async (member) => member.provider_ref === SEAT_ROUTES.secondary.providerRef
+          ? { state: "ABSENT", modelId: null, failureCode: "CLAIM_PROVIDER_ABSENT" }
+          : { state: "HEALTHY", modelId: member.model_id, failureCode: null }
+      },
+      primary: [], secondary: [], third: []
+    });
+    expect(scenario.error).toMatchObject({ code: "SETTINGS_VERSION_UNSUPPORTED" });
+    expect(scenario.calls).toEqual([]);
+    const work = await database.pool.query<{ state: string; terminal_reason: string | null }>(
+      "SELECT state, terminal_reason FROM core.work_item WHERE run_id=$1", [scenario.runId]
+    );
+    expect(work.rows).toEqual([{ state: "FAILED", terminal_reason: "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP" }]);
+  });
+
+  it("an assignment that seats one debater by itself lost no company: it is not stopped, whatever its panel holds", async () => {
+    const scenario = await executeSeatScenario({
+      label: "a16-one-seat-assigned", panelSize: 3,
+      assignment: pinnedAssignment({
+        POSITION: [pinnedSeat(0, "primary")], SUPPORT_ATTACK: [pinnedSeat(0, "third")], CROSS_EXCHANGE: [],
+        JUDGE: [pinnedSeat(0, "secondary")], REVIEWER: [pinnedSeat(0, "secondary")],
+        ANSWER_WRITER: [pinnedSeat(0, "secondary")], ANSWER_CHECKER: [pinnedSeat(0, "third")]
+      }),
+      primary: [judgementDouble("Primary single seat", 0.5)],
+      ...debaterDoubles
+    });
+    expect(scenario.calls.filter((call) => call.call_site_key === "JUDGE:seat:main").map((call) => call.outcome)).toEqual(["OK"]);
+    expect(String((scenario.error as { code?: string } | null)?.code ?? "")).not.toMatch(/ONE_COMPANY|SETTINGS_VERSION/u);
   });
 
   it("8a: a usage cap moves a leg to its runner-up at once — the cap's own cause on the stream", async () => {

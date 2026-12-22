@@ -184,12 +184,9 @@ describe("Fastify sole facade / FX-WIRE-03", () => {
     };
     await expect(evaluateAskAdmission(admissionSettings({
       resolveDiscoveredPanel: async () => rosterPanel("free", ["maker:1", "maker:1"])
-    }), ask)).resolves.toMatchObject({
-      criticUnavailableCap: {
-        serves: true,
-        confidenceBandCapRequired: true,
-        conditionMarks: ["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE"]
-      }
+    }), ask)).rejects.toMatchObject({
+      name: "AskRefusal",
+      code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE"
     });
 
     await expect(evaluateAskAdmission(admissionSettings({
