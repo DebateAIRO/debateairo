@@ -23,6 +23,8 @@ const FUNCTIONS = [
   "identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text)",
   "identity.link_before_start_calls(uuid,text,uuid)",
   "core.run_line(uuid)",
+  "core.run_stop_is_the_persons(text)",
+  "core.run_deleted_by_person_at(uuid)",
   "core.before_start_given_back_until(uuid,boolean)",
   "core.run_cancelled_by_person(uuid)",
   "identity.before_start_calls(uuid,timestamptz,timestamptz)",

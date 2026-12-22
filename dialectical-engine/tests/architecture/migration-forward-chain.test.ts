@@ -5270,7 +5270,8 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     const tables = [...statements.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.0-9]+) \(/gmu)].map((match) => match[1]!);
     const functions = [...statements.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
     expect(tables).toEqual(["identity.ask_clarify_try", "identity.before_start_link"]);
-    expect(functions).toEqual(["identity.guard_before_start_rows", "identity.record_ask_clarify_try_charge", "core.run_line", "core.before_start_given_back_until",
+    expect(functions).toEqual(["identity.guard_before_start_rows", "identity.record_ask_clarify_try_charge", "core.run_line", "core.run_stop_is_the_persons",
+      "core.run_deleted_by_person_at", "core.before_start_given_back_until",
       "core.run_cancelled_by_person", "identity.link_before_start_calls", "identity.before_start_calls", "identity.read_before_start_spent",
       "identity.read_before_start_given_back", "staff.read_team_before_start_given_back", "identity.read_run_quota_used_v2"]);
     for (const name of names.slice(0, at)) {
@@ -5280,8 +5281,9 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     const touched = [...statements.matchAll(/^(?:ALTER FUNCTION|GRANT [A-Z, ]+? ON(?: FUNCTION)?|REVOKE ALL ON(?: FUNCTION)?|DROP TRIGGER IF EXISTS \S+ ON) ([a-z_.0-9]+)/gmu)].map((match) => match[1]!);
     expect(touched.length).toBeGreaterThan(30);
     for (const name of touched) expect([...tables, ...functions], name).toContain(name);
-    // The one code of a person's own cancel is left out of the give-back, and the refusals of a stored path set are the runner's own list.
-    expect(statements).toContain("item.terminal_reason IS DISTINCT FROM 'RUN_SETUP_FAILED:CANCELLED_BY_PERSON'");
+    // A stop that is the person's own act is left out of the give-back by its exact codes, and the refusals of a stored path set are the runner's own list.
+    expect(statements).toContain("AND NOT core.run_stop_is_the_persons(item.terminal_reason)");
+    expect(statements).toContain("IN ('RUN_SETUP_FAILED:CANCELLED_BY_PERSON', 'RUN_SETUP_FAILED:DELETED_BY_PERSON', 'DELETED_BY_PERSON',\n    'RUNNER_EXECUTION_FAILED:DELETED_BY_PERSON')");
     expect(statements).toContain("item.terminal_reason IN ('PATHS_SET_MISSING', 'START_MENU_INVALID', 'PATHS_OVER_RECEIPT')");
     const loader = await readFile(new URL("migration-forward0276.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0275_same_company_review.sql";');

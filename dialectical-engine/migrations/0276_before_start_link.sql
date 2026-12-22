@@ -12,6 +12,8 @@
 --   §3 core.run_line                                  the runs one waiting debate has been: a debate that waits through an upload is re-admitted
 --                                                     as a new run (0123's core.run_supersession), and its calls stay linked to the old one.
 --      core.before_start_given_back_until             THE RULE: a call made before Start and recorded before this time is given back.
+--      core.run_stop_is_the_persons                   the codes of a stop that is the person's own act.
+--      core.run_deleted_by_person_at                  when the person deleted the debate.
 --      core.run_cancelled_by_person                   whether the person took the debate back before it started.
 --   §4 identity.link_before_start_calls               at Start: that question's calls, given to the person's new debate or dig.
 --   §5 identity.before_start_calls                    one person's calls before Start in a window, each with whether it counts.
@@ -29,7 +31,9 @@
 --   stopped at a limit of the person's own            0165's rule (given back while it is stopped, unless its chosen paths are kept).
 --   taken back by the person while it waited          nothing. The question goes back to them with its paths, so its calls may be given to
 --   (RUN_SETUP_FAILED:CANCELLED_BY_PERSON)            the next debate they start from it, and that debate then decides.
---   anything else                                     nothing: never started, waiting, running or finished. Deleting a debate changes nothing.
+--   deleted by the person                             what we had given back before stays given back; nothing more is, whatever becomes of
+--                                                     the run afterwards.
+--   anything else                                     nothing: never started, waiting, running or finished.
 -- A give-back counts in the window the call was made in, as 0165's: an ended month can only go down by a small call's, and the current month
 -- is not credited. The site's day keeps every call.
 --
@@ -133,11 +137,37 @@ AS $$
   SELECT line.run_id, NOT EXISTS (SELECT 1 FROM core.run_supersession AS onward WHERE onward.old_run_id = line.run_id) FROM line
 $$;
 
+-- The stops that are the person's own act, by their exact codes: they took a waiting debate back, or their Delete stopped it. No code writes
+-- any of them yet; whatever stops a debate for its person must record one of these, or this rule would read the stop as ours.
+CREATE OR REPLACE FUNCTION core.run_stop_is_the_persons(p_terminal_reason text) RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+  SELECT COALESCE(p_terminal_reason IN ('RUN_SETUP_FAILED:CANCELLED_BY_PERSON', 'RUN_SETUP_FAILED:DELETED_BY_PERSON', 'DELETED_BY_PERSON',
+    'RUNNER_EXECUTION_FAILED:DELETED_BY_PERSON'), false)
+$$;
+
+-- When the person deleted this run's debate (NULL: they did not). Their Delete writes this record in the transaction that marks the run, and
+-- it leaves only with the account. A run the site erased (the end-of-debate check, a closed private copy) has another record and none here.
+CREATE OR REPLACE FUNCTION core.run_deleted_by_person_at(p_run_id uuid) RETURNS timestamptz
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+  SELECT min(binding.created_at) FROM identity.private_erasure_audit_binding AS binding WHERE binding.run_id = p_run_id
+$$;
+
 -- For exactly this run: a call made before its Start and recorded before this time is given back ('-infinity': none is, 'infinity': all are).
 -- The small calls (p_lists false): all when the debate was never set up or its stored paths can never run (both final, never continued), else
 -- 0168's bound, which 0261 makes 'infinity' once the debate is ended. A debate that failed and can still continue so keeps them counted.
 -- The path list's calls (p_lists true): 0168's own rule, all while a failed debate keeps nothing they bought, else the same bound.
--- One set-up failure is no stop of ours: the person took the waiting debate back. It gives nothing back, of either kind.
+-- A stop that is the person's own act gives nothing back, of either kind. After the person's Delete only what we stopped before it counts as
+-- our stop: what was given back stays given back, and nothing that happens to the run afterwards gives anything back. The last lines are
+-- 0261's ledger.spend_waived_until as it stood at the Delete. A failure with no time on record is read as before it, so that a Delete
+-- never makes a person's total rise.
 CREATE OR REPLACE FUNCTION core.before_start_given_back_until(p_run_id uuid, p_lists boolean) RETURNS timestamptz
 LANGUAGE sql
 STABLE
@@ -146,12 +176,22 @@ SET search_path=pg_catalog
 AS $$
   SELECT CASE
     WHEN EXISTS (SELECT 1 FROM core.work_item AS item WHERE item.run_id = p_run_id AND item.state = 'FAILED'
-      AND item.terminal_reason IS DISTINCT FROM 'RUN_SETUP_FAILED:CANCELLED_BY_PERSON'
+      AND NOT core.run_stop_is_the_persons(item.terminal_reason)
+      AND COALESCE(item.failed_at < deleted.at, true)
       AND (item.terminal_reason LIKE 'RUN_SETUP_FAILED:%'
         OR item.terminal_reason IN ('PATHS_SET_MISSING', 'START_MENU_INVALID', 'PATHS_OVER_RECEIPT')
         OR (p_lists AND NOT core.run_pre_start_kept(p_run_id)))) THEN 'infinity'::timestamptz
-    ELSE ledger.spend_waived_until(p_run_id)
+    WHEN deleted.at IS NULL THEN ledger.spend_waived_until(p_run_id)
+    WHEN EXISTS (SELECT 1 FROM ledger.run_end_waiver AS ended WHERE ended.run_id = p_run_id AND ended.recorded_at < deleted.at) THEN 'infinity'::timestamptz
+    WHEN NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = p_run_id AND waiver.recorded_at < deleted.at) THEN '-infinity'::timestamptz
+    WHEN NOT EXISTS (SELECT 1 FROM ledger.set_aside_continue AS continued WHERE continued.run_id = p_run_id) THEN 'infinity'::timestamptz
+    WHEN EXISTS (SELECT 1 FROM (SELECT item.state, item.terminal_reason, item.failed_at FROM core.work_item AS item WHERE item.run_id = p_run_id
+        ORDER BY item.created_at_seq DESC LIMIT 1) AS newest
+      WHERE newest.state = 'FAILED' AND COALESCE(newest.failed_at < deleted.at, true)
+        AND (newest.terminal_reason LIKE 'RUN_SET_ASIDE:%' OR newest.terminal_reason LIKE 'RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:%')) THEN 'infinity'::timestamptz
+    ELSE (SELECT max(continued.continued_at) FROM ledger.set_aside_continue AS continued WHERE continued.run_id = p_run_id)
   END
+  FROM (SELECT core.run_deleted_by_person_at(p_run_id) AS at) AS deleted
 $$;
 
 -- Whether the person took this debate back while it waited (its newest run's own code, exactly).
@@ -365,6 +405,8 @@ REVOKE ALL ON FUNCTION identity.guard_before_start_rows() FROM PUBLIC;
 REVOKE ALL ON FUNCTION identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION identity.link_before_start_calls(uuid,text,uuid) FROM PUBLIC,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION core.run_line(uuid) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+REVOKE ALL ON FUNCTION core.run_stop_is_the_persons(text) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+REVOKE ALL ON FUNCTION core.run_deleted_by_person_at(uuid) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION core.run_cancelled_by_person(uuid) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION core.before_start_given_back_until(uuid,boolean) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION identity.before_start_calls(uuid,timestamptz,timestamptz) FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
@@ -407,6 +449,8 @@ BEGIN
   END LOOP;
   -- Every function is a definer pinned to pg_catalog, with exactly the one role beside its owner that may call it, or none.
   FOR v_item IN SELECT * FROM (VALUES
+      ('core.run_stop_is_the_persons(text)', NULL, NULL),
+      ('core.run_deleted_by_person_at(uuid)', NULL, NULL),
       ('core.run_line(uuid)', NULL, 'debateai_staff_security_owner'),
       ('core.before_start_given_back_until(uuid,boolean)', NULL, 'debateai_staff_security_owner'),
       ('core.run_cancelled_by_person(uuid)', NULL, 'debateai_staff_security_owner'),

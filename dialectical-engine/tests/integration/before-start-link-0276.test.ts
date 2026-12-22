@@ -25,6 +25,8 @@ const CALLERS: Readonly<Record<string, string | null>> = {
   "identity.guard_before_start_rows()": null,
   "identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text)": "debateai_rls_all_accounts",
   "core.run_line(uuid)": "debateai_staff_security_owner",
+  "core.run_stop_is_the_persons(text)": null,
+  "core.run_deleted_by_person_at(uuid)": null,
   "core.before_start_given_back_until(uuid,boolean)": "debateai_staff_security_owner",
   "core.run_cancelled_by_person(uuid)": "debateai_staff_security_owner",
   "identity.link_before_start_calls(uuid,text,uuid)": "debateai_runtime",
@@ -176,6 +178,20 @@ async function readmitted(runId: string): Promise<string> {
   await seeded(["INSERT INTO core.run_supersession (old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [runId, next]]);
   return next;
 }
+/** The person's own Delete of one debate, as the API's route asks it: a fresh confirmation, then 0248's checked prepare. */
+async function deletes(runId: string): Promise<void> {
+  const raw = randomBytes(32).toString("base64url");
+  await database.pool.query(`INSERT INTO identity.step_up_grant(step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,target_account_id,issued_at,expires_at,consumed_at)
+    VALUES ($1,$2,$3,$4,'DELETE_PRIVATE_DEBATE',$5,NULL,now(),now()+interval '10 minutes',NULL)`, [randomUUID(), hashToken("step-up-grant", raw), owner.sessionId, owner.userId, runId]);
+  expect((await database.pool.query<{ outcome: string }>("SELECT outcome FROM erasure_dig_rule.prepare_private_run_erasure_checked($1,$2,$3,$4,$5)",
+    [runId, owner.userId, owner.ownerRef, owner.sessionId, hashToken("step-up-grant", raw)])).rows[0]!.outcome).toBe("PREPARED");
+}
+/** What becomes of the run of a debate already deleted: its content is gone, so the failure is written past the checks that refuse it. */
+const endsDeleted = async (runId: string, reason: string, waiver: string | null = null): Promise<void> => {
+  const id = (await database.pool.query<{ id: string }>("SELECT work_item_id AS id FROM core.work_item WHERE run_id=$1", [runId])).rows[0]?.id ?? await claimed(runId);
+  await seeded(["UPDATE core.work_item SET state='FAILED', claimed_by=NULL, claim_deadline=NULL, terminal_reason=$2, failed_at=clock_timestamp() WHERE work_item_id=$1", [id, reason]],
+    ...(waiver === null ? [] : [["INSERT INTO ledger.model_spend_waiver (run_id,reason) VALUES ($1,$2) ON CONFLICT (run_id) DO NOTHING", [runId, waiver]] as const]));
+};
 const spends = (runId: string, micros: number) => database.pool.query(`INSERT INTO ledger.model_spend (spend_id,spend_source,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens)
   VALUES (gen_random_uuid(),'RUN',$1,'fake-provider',(clock_timestamp() AT TIME ZONE 'UTC')::date,$2,1,1)`, [runId, micros]);
 
@@ -298,6 +314,8 @@ const CASES: readonly Case[] = [
     { name: `not our stop: ${code}, a dig (the lists by 0165's rule)`, small: true, lists: false, becomes: (run) => stopped(run, code) }]),
   { name: "the person took it back while it waited", small: true, lists: true, menu: true, becomes: (run) => stopped(run, CANCELLED) },
   { name: "the person took a dig back while it waited", small: true, lists: true, becomes: (run) => stopped(run, CANCELLED) },
+  ...["RUN_SETUP_FAILED:DELETED_BY_PERSON", "DELETED_BY_PERSON", "RUNNER_EXECUTION_FAILED:DELETED_BY_PERSON"].map((code): Case => ({
+    name: `stopped by the person's Delete, before it is marked: ${code}`, small: true, lists: true, becomes: (run) => stopped(run, code) })),
   { name: "a code that only starts like the person's own cancel", small: false, lists: false, becomes: (run) => stopped(run, `${CANCELLED}_LATE`) }
 ];
 
@@ -330,7 +348,7 @@ describe("0276 what comes back, by what became of the debate", () => {
     expect([await quota(ran), await quota(aside)]).toEqual(["SOME", "NONE"]);
   }, 120_000);
 
-  it("a debate its person deletes changes nothing: what counted stays counted, what was given back stays given back", async () => {
+  it("the person's Delete changes nothing: what counted stays counted, what was given back stays given back", async () => {
     const before = await counted();
     const [kept, back] = [await debate(), await debate()];
     await link(await question(), kept);
@@ -338,14 +356,128 @@ describe("0276 what comes back, by what became of the debate", () => {
     await finishes(await claimed(kept));
     await stopped(back, "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE");
     expect(minus(await counted(), before)).toEqual(adds(true, true));
-    for (const run of [kept, back]) {
-      const raw = randomBytes(32).toString("base64url");
-      await database.pool.query(`INSERT INTO identity.step_up_grant(step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,target_account_id,issued_at,expires_at,consumed_at)
-        VALUES ($1,$2,$3,$4,'DELETE_PRIVATE_DEBATE',$5,NULL,now(),now()+interval '10 minutes',NULL)`, [randomUUID(), hashToken("step-up-grant", raw), owner.sessionId, owner.userId, run]);
-      expect((await database.pool.query<{ outcome: string }>("SELECT outcome FROM erasure_dig_rule.prepare_private_run_erasure_checked($1,$2,$3,$4,$5)",
-        [run, owner.userId, owner.ownerRef, owner.sessionId, hashToken("step-up-grant", raw)])).rows[0]!.outcome).toBe("PREPARED");
-    }
+    for (const run of [kept, back]) await deletes(run);
     expect(minus(await counted(), before)).toEqual(adds(true, true));
+  }, 120_000);
+});
+
+describe("0276 the person's Delete", () => {
+  /** We stopped it first. What each reader counts just before the Delete is what it counts after it, and after anything later. */
+  const STOPPED_FIRST: ReadonlyArray<readonly [string, boolean, boolean, boolean, (runId: string) => Promise<unknown>]> = [
+    ["never set up", true, false, false, (run) => stopped(run, "RUN_SETUP_FAILED:DISPATCH")],
+    ["its stored paths can never run", true, false, false, (run) => stopped(run, "PATHS_SET_MISSING")],
+    ["set aside by an update", true, false, false, (run) => setAside(run, "BACKSTOP", "RUN_SET_ASIDE:BACKSTOP")],
+    ["one company left when its turn came", true, false, false, (run) => setAside(run, "OWNER_STOPPED", "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP")],
+    ["set aside, continued, running", true, false, false, async (run) => continuesSetAside(run, await setAside(run, "BACKSTOP", "RUN_SET_ASIDE:BACKSTOP"))],
+    ["ended for good", true, false, false, async (run) => {
+      const id = await stopped(run, OURS);
+      for (let press = 0; press < 2; press += 1) { await continues(run, id); await fails(run, id, OURS); }
+      await ends(run);
+    }],
+    ["stopped on our side with its paths kept: counted, and stays counted", true, true, true, (run) => stopped(run, OURS)],
+    ["a dig stopped on our side: its lists stay given back", false, true, false, (run) => stopped(run, OURS)]
+  ];
+  it.each(STOPPED_FIRST)("our stop, then their Delete: %s", async (_name, menu, smallCounts, lists, becomes) => {
+    const before = await counted();
+    const run = await debate();
+    if (menu) await keepsPaths(run);
+    await link(await question(), run);
+    await becomes(run);
+    expect(minus(await counted(), before)).toEqual(adds(smallCounts, lists));
+    const said = await quota(run);
+    await deletes(run);
+    expect(minus(await counted(), before)).toEqual(adds(smallCounts, lists));
+    expect(await quota(run)).toBe(said);
+  }, 120_000);
+
+  const DELETED_FIRST: ReadonlyArray<readonly [string, (runId: string) => Promise<unknown>]> = [
+    ["never set up", (run) => endsDeleted(run, "RUN_SETUP_FAILED:DISPATCH")],
+    ["its stored paths cannot run", (run) => endsDeleted(run, "PATHS_SET_MISSING")],
+    ["its private content is gone", (run) => endsDeleted(run, "RUNNER_EXECUTION_FAILED:PRIVATE_CONTENT_ERASED")],
+    ["a failure on our side", (run) => endsDeleted(run, OURS)],
+    ["set aside by an update", (run) => endsDeleted(run, "RUN_SET_ASIDE:BACKSTOP", "BACKSTOP")],
+    ["one company left when its turn came", (run) => endsDeleted(run, "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", "OWNER_STOPPED")],
+    ["ended for good", async (run) => {
+      await endsDeleted(run, OURS, "RUN_ENDED");
+      await seeded(["INSERT INTO ledger.run_end_waiver (run_id) VALUES ($1)", [run]]);
+    }]
+  ];
+  it.each(DELETED_FIRST)("their Delete of a waiting, a running and a re-admitted debate, then its run ends: %s", async (_name, becomes) => {
+    const before = await counted();
+    const [waiting, running, first] = [await debate(), await debate(), await debate()];
+    for (const run of [waiting, running, first]) await link(await question(), run);
+    await claimed(running);
+    const next = await readmitted(first);
+    const all = await counted();
+    for (const run of [waiting, running, next]) {
+      await deletes(run);
+      expect(await counted()).toEqual(all);
+      await becomes(run);
+      expect(await counted()).toEqual(all);
+      expect(await quota(run)).toBe("SOME");
+    }
+    expect(minus(all, before)).toEqual({ person: 3 * (SMALL + LISTS), member: 3 * (TEAM_SMALL + TEAM_LISTS), memberTotal: 3 * (TEAM_SMALL + TEAM_LISTS), team: 3 * (TEAM_SMALL + TEAM_LISTS) });
+  }, 120_000);
+
+  it("their Delete of a finished debate gives nothing back", async () => {
+    const before = await counted();
+    const run = await debate();
+    await link(await question(), run);
+    await finishes(await claimed(run));
+    await deletes(run);
+    expect(minus(await counted(), before)).toEqual(adds(true, true));
+  }, 120_000);
+
+  it("a debate set aside, continued, deleted and set aside again keeps the first give-back and gains none", async () => {
+    const before = await counted();
+    const tryRef = await question();
+    const run = await debate();
+    await link(tryRef, run);
+    await continuesSetAside(run, await setAside(run, "BACKSTOP", "RUN_SET_ASIDE:BACKSTOP"));
+    // A call recorded after the Continue counts: the set-aside gave back only what came before it.
+    await small(tryRef, 55);
+    expect(await link(tryRef, run)).toBe(1);
+    const after = { person: 55, member: 0, memberTotal: 0, team: 0 };
+    expect(minus(await counted(), before)).toEqual(after);
+    await deletes(run);
+    await endsDeleted(run, "RUN_SET_ASIDE:BACKSTOP", "BACKSTOP");
+    expect(minus(await counted(), before)).toEqual(after);
+  }, 120_000);
+
+  it("set aside a second time before the Delete, everything stays given back", async () => {
+    const before = await counted();
+    const tryRef = await question();
+    const run = await debate();
+    await link(tryRef, run);
+    const id = await setAside(run, "BACKSTOP", "RUN_SET_ASIDE:BACKSTOP");
+    await continuesSetAside(run, id);
+    await small(tryRef, 55);
+    await link(tryRef, run);
+    await fails(run, id, "RUN_SET_ASIDE:BACKSTOP");
+    expect(minus(await counted(), before)).toEqual(adds(false, false));
+    await deletes(run);
+    expect(minus(await counted(), before)).toEqual(adds(false, false));
+  }, 120_000);
+
+  it("a failure with no time on record is read as before the Delete, so the person's total never rises", async () => {
+    const before = await counted();
+    const run = await debate();
+    await link(await question(), run);
+    const id = await stopped(run, "RUN_SETUP_FAILED:DISPATCH");
+    await seeded(["UPDATE core.work_item SET failed_at=NULL WHERE work_item_id=$1", [id]]);
+    await deletes(run);
+    expect(minus(await counted(), before)).toEqual(adds(false, false));
+  }, 120_000);
+
+  it("a run the site erased is not the person's Delete: a stop of ours after it still gives back", async () => {
+    const before = await counted();
+    const run = await debate();
+    await link(await question(), run);
+    await seeded([`INSERT INTO identity.synthesis_check_erasure_binding (request_ref,run_id,owner_ref,audit_id,audit_actor_ref,audit_target_ref,created_at)
+      VALUES (gen_random_uuid(),$1,$2,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),clock_timestamp())`, [run, owner.ownerRef]],
+    ["INSERT INTO serve.private_run_key_cleanup_intent (request_ref,user_id,run_id,requested_at,cleanup_publication_refs) VALUES (gen_random_uuid(),$1,$2,clock_timestamp(),'{}')", [owner.userId, run]]);
+    await endsDeleted(run, "RUN_SETUP_FAILED:DISPATCH");
+    expect(minus(await counted(), before)).toEqual(adds(false, false));
   }, 120_000);
 });
 
