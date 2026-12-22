@@ -354,7 +354,7 @@ describe("what the report's PDF prints", () => {
   it("says the totals in the report's language: Romanian and German in their own words, a language with no own words in English", async () => {
     const romanian = await withTotalsWords(await catalogsOf("ro"), loadNamespace);
     expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: romanian, totals: TOTALS }).totals)
-      .toBe("5 modele IA, fiecare de la altă companie · 198 de apeluri către modelele IA · 16 căutări pe web · 47 de pagini citite · inclusiv cele 3 aprofundări ale sale");
+      .toBe("5 modele de IA, fiecare de la altă companie · 198 de apeluri către modelele de IA · 16 căutări pe web · 47 de pagini citite · inclusiv cele 3 aprofundări ale sale");
     const german = await withTotalsWords(await catalogsOf("de"), loadNamespace);
     expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: german, totals: TOTALS }).totals)
       .toBe("5 KI-Modelle, jedes von einem anderen Unternehmen · 198 KI-Aufrufe · 16 Websuchen · 47 gelesene Seiten · einschließlich ihrer 3 Vertiefungen");

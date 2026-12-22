@@ -60,7 +60,7 @@ describe("the report by email: the PDF", () => {
     const [input] = drawn.inputs;
     expect(input!.totals).toEqual(TOTALS);
     expect(buildInvestigationReportPdfModel(input!).totals)
-      .toBe("4 modele IA, fiecare de la altă companie · 120 de apeluri către modelele IA · 9 căutări pe web · 21 de pagini citite · inclusiv cele 2 aprofundări ale sale");
+      .toBe("4 modele de IA, fiecare de la altă companie · 120 de apeluri către modelele de IA · 9 căutări pe web · 21 de pagini citite · inclusiv cele 2 aprofundări ale sale");
     expect(asked).toContain("ro/v4");
     // No totals (an older sweep, a read that failed): no words are loaded and nothing is printed for them.
     asked.length = 0;
