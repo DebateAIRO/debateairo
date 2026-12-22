@@ -263,6 +263,7 @@ describe("the answer serves the end game of the version whose text it serves", (
     const exported = [await view.readRun(owner.ownerRef, runId), await view.readRunAnswer(owner.ownerRef, runId),
       await view.readAnswer(owner.ownerRef, answer.answer_id, answer.answer_version)];
     for (const one of exported.slice(1)) expect((one as Answer).end_game).toEqual(FIRST);
+    // Only a NOTEBOOK's `rests_on` (a list of objects) is looked for: `branches.paths[].outcome.rests_on` (a list of texts) was always the owner's.
     expect(JSON.stringify(exported)).not.toMatch(/notebook|rests_on":\[\{/u);
     expect(JSON.stringify(exported)).not.toContain(NOTEBOOK_WORDS);
   });

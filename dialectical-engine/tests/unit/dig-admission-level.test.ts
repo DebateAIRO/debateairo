@@ -95,8 +95,14 @@ const PUBLIC_ROOT = "55555555-5555-4555-8555-555555555555";
 /** A dig the page shows, by its page reference, and its own run. */
 const PAGE_DIG = "66666666-6666-4666-8666-666666666666";
 const PAGE_DIG_RUN = "77777777-7777-4777-8777-777777777777";
-/** The debates that have an end game, for an API that reads it; `targetFails`: which debate the page's first is cannot be read. */
-type PageRoot = Readonly<{ has: readonly string[]; targetFails?: true }>;
+/**
+ * The debates that have an end game, for an API that reads it; `target`: which debate the page's first is cannot be read (FAILS), or is not
+ * found (NONE); `treeFails`: on which page a debate stands cannot be read.
+ */
+type PageRoot = Readonly<{ has: readonly string[]; target?: "FAILS" | "NONE"; treeFails?: true }>;
+/** The lines written when a dig's price could not read its root. */
+const toldOf = (errors: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } }): string[] =>
+  errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("api.dig.root_result_unread"));
 const publicParentOf = () => ({ public_ref: PUBLIC_REF, places: ["path:pos-a"], mode: "quick" as const,
   picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: "path:pos-a", text: "Rent in Munich eats most of the difference." }] });
 /**
@@ -123,8 +129,9 @@ function publicApiWith(joined: string | Error, page?: PageRoot) {
       tree: {
         readDigParent: async (publicationRef: string, digRef?: string | null) => publicationRef !== PUBLIC_REF ? null
           : (digRef ?? null) === null ? { parent_run_id: PUBLIC_ROOT, level: 1 } : digRef === PAGE_DIG ? { parent_run_id: PAGE_DIG_RUN, level: 2 } : null,
-        readTreeOfRun: async (runId: string) => runId === PUBLIC_ROOT ? { publication_ref: PUBLIC_REF, dig_update_id: null }
-          : runId === PAGE_DIG_RUN ? { publication_ref: PUBLIC_REF, dig_update_id: PAGE_DIG } : null,
+        readTreeOfRun: async (runId: string) => { if (page?.treeFails === true) throw new Error("test-layer: secret words");
+          return runId === PUBLIC_ROOT ? { publication_ref: PUBLIC_REF, dig_update_id: null }
+            : runId === PAGE_DIG_RUN ? { publication_ref: PUBLIC_REF, dig_update_id: PAGE_DIG } : null; },
         join: async () => { calls.push("publicJoin"); if (joined instanceof Error) throw joined; return { outcome: joined, digLevel: null }; }
       } as never,
       contributions: { recordPicks: async () => { calls.push("picks"); return "RECORDED"; } } as never,
@@ -138,8 +145,8 @@ function publicApiWith(joined: string | Error, page?: PageRoot) {
       digModel: { readDigLevel: async () => 1, readPause: async () => null, resume: async () => "NOT_OWNED" as const,
         readDigRootHasEndGame: async (runId: string) => { rootsAsked.push(runId); return page.has.includes(runId); } },
       publicFlags: { repository: { open: async () => { throw new Error("no flag is raised here"); },
-        readTarget: async (publicationRef: string) => { if (page.targetFails === true) throw new Error("test-layer: secret words");
-          return publicationRef === PUBLIC_REF ? PUBLIC_ROOT : null; } } } as never
+        readTarget: async (publicationRef: string) => { if (page.target === "FAILS") throw new Error("test-layer: secret words");
+          return publicationRef === PUBLIC_REF && page.target !== "NONE" ? PUBLIC_ROOT : null; } } } as never
     })
   });
   return { api, submitted, calls, tails, rootsAsked, asked };
@@ -297,7 +304,7 @@ describe("the dig level at the asks route", () => {
     expect(asked[0]!.dig).toEqual({ parentRunId: PARENT, mode: "quick", picks: 1, level: 3 });
     await read.api.close();
     // Told once per failed read, by its code alone: no message text, no run id.
-    const told = errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("api.dig.root_result_unread"));
+    const told = toldOf(errors);
     expect(told).toHaveLength(2);
     for (const line of told) {
       expect(JSON.parse(line)).toEqual({ event: "api.dig.root_result_unread", diagnostic: expect.any(String) });
@@ -359,14 +366,44 @@ describe("the dig level at the asks route", () => {
 
   it("a page whose first debate cannot be read just now never fails the dig, and says so once with no words of the failure", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const ask = publicApiWith("JOINED", { has: [PUBLIC_ROOT], targetFails: true });
+    const ask = publicApiWith("JOINED", { has: [PUBLIC_ROOT], target: "FAILS" });
     expect((await ask.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: publicAsk() })).statusCode).toBe(202);
     expect(ask.tails[0]![1]).toEqual({ digLevel: 1 });
     await ask.api.close();
-    const told = errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("api.dig.root_result_unread"));
+    const told = toldOf(errors);
     expect(told).toHaveLength(1);
     expect(told[0]).not.toContain("secret");
     expect(told[0]).not.toContain(PUBLIC_REF);
+    errors.mockRestore();
+  });
+
+  it("a page just admitted whose first debate is not found: today's figure, by the ask and the room read alike, and each says so once, no id told", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const ask = publicApiWith("JOINED", { has: [PUBLIC_ROOT], target: "NONE" });
+    expect((await ask.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: publicAsk() })).statusCode).toBe(202);
+    expect(ask.tails[0]![1]).toEqual({ digLevel: 1 });
+    expect(ask.rootsAsked).toEqual([]);
+    await ask.api.close();
+    const read = publicApiWith("JOINED", { has: [PUBLIC_ROOT], target: "NONE" });
+    expect((await read.api.inject({ method: "GET", headers: testSessionHeaders(IDENTITY), url: roomOn(`dig_public_ref=${PUBLIC_REF}`) })).statusCode).toBe(200);
+    expect(read.asked.at(-1)!.dig).not.toHaveProperty("rootResult");
+    await read.api.close();
+    expect(toldOf(errors).map((line) => JSON.parse(line) as unknown)).toEqual(Array.from({ length: 2 }, () =>
+      ({ event: "api.dig.root_result_unread", diagnostic: "PAGE_FIRST_DEBATE_NOT_FOUND" })));
+    errors.mockRestore();
+  });
+
+  it("where the parent stands cannot be read: the room read is priced by the parent's own debate, and says so once with no words of the failure", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const read = publicApiWith("JOINED", { has: [PAGE_DIG_RUN], treeFails: true });
+    expect((await read.api.inject({ method: "GET", headers: testSessionHeaders(IDENTITY), url: roomOn(`dig_parent=${PAGE_DIG_RUN}`) })).statusCode).toBe(200);
+    expect(read.asked.at(-1)!.dig).toMatchObject({ parentRunId: PAGE_DIG_RUN, rootResult: true });
+    expect(read.rootsAsked).toEqual([PAGE_DIG_RUN]);
+    await read.api.close();
+    const told = toldOf(errors);
+    expect(told.map((line) => JSON.parse(line) as unknown)).toEqual([{ event: "api.dig.root_result_unread", diagnostic: expect.any(String) }]);
+    expect(told[0]).not.toContain("secret");
+    expect(told[0]).not.toContain(PAGE_DIG_RUN);
     errors.mockRestore();
   });
 

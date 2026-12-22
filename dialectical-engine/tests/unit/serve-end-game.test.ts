@@ -3,7 +3,7 @@
 // advice" line stays when it has none (`readAdviceLine`), and what of the two an answer carries, with what it costs to know
 // (`endGameMembersOf`: one read of a name for a judgement debate). The database side runs in tests/integration/end-game-serve-database.test.ts
 // and tests/integration/v2-paths-run.test.ts. Every id and text here is made up.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AnswerMainAnswerSchema, EndGameSchema, type EndGame, type PurposeLines } from "@debateai/contract";
 import type { AnswerVersionKey, MainAnswerUpdateRead } from "@debateai/db";
 import { CryptoAuthenticationError } from "@debateai/crypto";
@@ -78,9 +78,17 @@ describe("the end game of one version (readEndGameOf)", () => {
     expect(reads).toEqual([`structure ${RUN} first`, `structure ${RUN} ${idOf(1)}`]);
   });
 
-  it("is none when it cannot be read; only the debate's erasure goes on", async () => {
+  it("is none when it cannot be read, each time told by a code and the run, never by the failure's words; only the debate's erasure goes on, untold", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     for (const structure of BROKEN) expect(await readEndGameOf(portsOf({ first: FIRST }, null, { structure }).ports, RUN, "first")).toBeNull();
+    const told = errors.mock.calls.map((call) => JSON.parse(String(call[0])) as unknown);
+    expect(told).toEqual(["Error", "CryptoAuthenticationError", "CONTENT_DECRYPT_FAILED"].map((diagnostic) =>
+      ({ event: "serve.end_game_unread", run_id: RUN, diagnostic })));
+    // A version that has none is no fault.
+    expect(await readEndGameOf(portsOf({ first: FIRST }).ports, RUN, idOf(1))).toBeNull();
     await expect(readEndGameOf(portsOf({ first: FIRST }, null, { structure: ERASED }).ports, RUN, "first")).rejects.toBe(ERASED);
+    expect(errors).toHaveBeenCalledTimes(BROKEN.length);
+    errors.mockRestore();
   });
 });
 

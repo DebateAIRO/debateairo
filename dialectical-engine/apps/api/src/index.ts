@@ -4085,23 +4085,27 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * The end game, stage 1: whether the first debate a dig may change has an end game, so its figure plans that answer written again. `page`: the
    * public page the dig is on, or the page its private copy is of; asked then of the page's FIRST debate (the run the publication is of), never
    * of the debate the dig hangs under. Without a page, of the root of the dig's own parent. It only feeds the price estimate, so a read that
-   * fails never fails the dig: it reads as none (today's figure), told once by its recorded code, no text and no id.
+   * fails, or a page just admitted whose first debate is not found, never fails the dig: it reads as none (today's figure), told once by its
+   * recorded code, no text and no id.
    */
   type DigRootAsked = Readonly<{ page: string } | { parentRunId: string }>;
+  const tellDigRootUnread = (diagnostic: string): void =>
+    console.error(JSON.stringify({ event: "api.dig.root_result_unread", diagnostic }));
   const digRootHasEndGame = async (of: DigRootAsked): Promise<boolean> => {
     if (options.digModel?.readDigRootHasEndGame === undefined) return false;
     try {
       const runId = "page" in of ? await options.publicFlags?.repository.readTarget(of.page) ?? null : of.parentRunId;
-      return runId !== null && await options.digModel.readDigRootHasEndGame(runId);
+      if (runId === null) { tellDigRootUnread("PAGE_FIRST_DEBATE_NOT_FOUND"); return false; }
+      return await options.digModel.readDigRootHasEndGame(runId);
     } catch (error) {
-      console.error(JSON.stringify({ event: "api.dig.root_result_unread", diagnostic: apiOperationalErrorDiagnostic(error) }));
+      tellDigRootUnread(apiOperationalErrorDiagnostic(error));
       return false;
     }
   };
   /**
    * Whose first debate the room read of a dig from the person's own map asks, as the ask of the same dig does: the page's when the parent is on a
    * public page (`publicParentOf`) or is a dig on the person's private copy of one, else the parent's own. Where the parent stands could not
-   * be read: its own, as before.
+   * be read: its own, as before, told by the same event.
    */
   const digRootAskedOf = async (ownerRef: string, parentRunId: string): Promise<DigRootAsked> => {
     if (options.digModel?.readDigRootHasEndGame === undefined) return { parentRunId };
@@ -4110,7 +4114,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (tree !== null) return { page: tree.publication_ref };
       const held = options.privateCopy?.offered === true ? await privateCopyParentOf(options.privateCopy, ownerRef, parentRunId) : null;
       return held?.kind === "MINE" ? { page: held.dig.publication_ref } : { parentRunId };
-    } catch {
+    } catch (error) {
+      tellDigRootUnread(apiOperationalErrorDiagnostic(error));
       return { parentRunId };
     }
   };

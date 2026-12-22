@@ -107,10 +107,16 @@ const erasedOr = <T>(otherwise: T) => (error: unknown): T => {
 
 /**
  * The end game of `version`, and of no other: a version without one has none, never an older version's under its newer text. One that cannot
- * be read or opened is none as well: a broken structure never costs the person the answer.
+ * be read or opened is none as well: a broken structure never costs the person the answer. A read that throws is told by the run and the
+ * failure's code or class, never its message; the debate's erasure is no fault and is not told.
  */
 export function readEndGameOf(ports: Pick<EndGameReadPorts, "readEndGame">, runId: string, version: AnswerVersionKey): Promise<EndGame | null> {
-  return ports.readEndGame(runId, version).catch(erasedOr(null));
+  return ports.readEndGame(runId, version).catch((error: unknown) => {
+    const none = erasedOr(null)(error);
+    console.error(JSON.stringify({ event: "serve.end_game_unread", run_id: runId,
+      diagnostic: error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNKNOWN" }));
+    return none;
+  });
 }
 
 /**
@@ -166,13 +172,16 @@ export function postgresEndGameReadPorts(pool: Pool): EndGameReadPorts {
  * Whether the answer of a debate that still runs is being written or checked (`RunProjection.answer_step`), read once every path is done.
  * Null unless the debate's receipt holds an end game (`end_game_attackers`, Free's 0 included). WRITING until a reply of the answer's writer
  * is recorded, at any key it or its backup is asked (apps/runner end-game.ts), a reply its structure repair answered included; then CHECKING.
- * A debate too wide for its end game reads the same: its ordinary answer is asked at those keys.
+ * A debate too wide for its end game reads the same: its ordinary answer is asked at those keys. The ledger is asked only for such a debate.
+ *
+ * NO OWNER CHECK OF ITS OWN: callers outside this package must use `ServeRepository.readRunAnswerStep`, which has it.
  */
 export async function readAnswerStep(pool: Pool, runId: string): Promise<RunAnswerStep | null> {
   const row = (await pool.query<{ envelope_basis: unknown; replied: boolean }>(
-    `SELECT run.envelope_basis, EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
-         WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL' AND entry.call_site_key LIKE 'COMPOSER:SYNTHESIZER:%'
-           AND (entry.outcome = 'OK' OR ${structureRepairAnsweredSql("entry")})) AS replied
+    `SELECT run.envelope_basis, CASE WHEN run.envelope_basis->'shape'->'end_game_attackers' IS NULL THEN false
+         ELSE EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
+           WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL' AND entry.call_site_key LIKE 'COMPOSER:SYNTHESIZER:%'
+             AND (entry.outcome = 'OK' OR ${structureRepairAnsweredSql("entry")})) END AS replied
        FROM core.run AS run WHERE run.run_id = $1`, [runId])).rows[0];
   if (row === undefined || !isObject(row.envelope_basis) || !isShapeReceiptV2(row.envelope_basis)) return null;
   const shape = row.envelope_basis.shape;
