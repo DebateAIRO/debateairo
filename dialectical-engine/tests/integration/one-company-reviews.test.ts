@@ -371,10 +371,11 @@ describe("a debate taken up again in the middle of its reviews", () => {
   }, 900_000);
 
   it("one AI's tries at a point spent over two lost copies, the other's answer there on record: that answer is used, though nobody answers now", async () => {
-    const nobody = options("spent-one", { ...TWO, before: (request) => request.kind === "REVIEW" ? { vendorStatus: 500 } : null });
+    // As on the live site, where each AI's tries at a step are counted apart.
+    const nobody = options("spent-one", { ...TWO, resilience: true, before: (request) => request.kind === "REVIEW" ? { vendorStatus: 500 } : null });
     const { debate } = await admittedPathsRun(harness, database.pool, nobody);
     await lostAfterSomeCalls(world, debate, nobody, "PATH_OUTCOME_WRITER");
-    await lostAfterSomeCalls(world, debate, options("spent-one", { ...TWO,
+    await lostAfterSomeCalls(world, debate, options("spent-one", { ...TWO, resilience: true,
       before: (request) => request.kind === "REVIEW" && request.model === DS_OLDER_MODEL ? { vendorStatus: 500 } : null }), "PATH_OUTCOME_WRITER");
     const calls = reviewCalls(await callsOf(debate.runId));
     const answered = await answeredReviews(debate.runId);
