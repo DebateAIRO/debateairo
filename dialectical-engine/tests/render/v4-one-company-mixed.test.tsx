@@ -510,22 +510,22 @@ describe("the report page left open while a dig lands, then a report finishes wr
   });
 
   /** The report page of a debate with one dig, open (`versions` null: its reports could not be read); `covers` keeps every "How sure" line its cover was ever drawn with. */
-  async function open(options: Readonly<{ versions: readonly unknown[] | null; history?: readonly MainAnswerVersion[]; dig?: unknown }>) {
+  async function open(options: Readonly<{ versions: readonly unknown[] | null; history?: readonly MainAnswerVersion[]; dig?: unknown; reopened?: true }>) {
     const { InvestigationReportsSchema } = await import("../../packages/contract/src/index.js");
     const { V4ReportClient } = await import("../../apps/ui/components/v4/V4ReportClient.js");
     const { act } = await import("react");
     const { createRoot } = await import("react-dom/client");
     const runId = crypto.randomUUID();
-    const reports = (versions: readonly unknown[]): void => {
+    const reports = (versions: readonly unknown[], reopened?: true): void => {
       const list = versions as readonly { state: string; report_version: number }[];
-      one.reports = InvestigationReportsSchema.parse({ investigation_id: "5b0c0000-0000-4000-8000-0000000000a1", root_run_id: runId, state: list.length === 0 ? "OPEN" : "CLOSED",
+      one.reports = InvestigationReportsSchema.parse({ investigation_id: "5b0c0000-0000-4000-8000-0000000000a1", root_run_id: runId, state: list.length === 0 || reopened === true ? "OPEN" : "CLOSED",
         digs: 1, versions, current: list.filter((one) => one.state === "READY").at(-1)?.report_version ?? null });
     };
     harness.records = { parent: null, children: [{ parent_run_id: runId, child_run_id: crypto.randomUUID(), places: ["path:n-smr"], mode: "quick", created_at: "2026-10-31T10:00:00.000Z" }] };
     harness.digView = (options.dig ?? RUNNING) as typeof harness.digView;
     harness.answer = answerOf(runId, options.history ?? BEFORE);
     if (options.versions === null) one.reports = null;
-    else reports(options.versions);
+    else reports(options.versions, options.reopened);
     const host = document.createElement("div");
     document.body.append(host);
     const covers = new Set<string>();
@@ -609,6 +609,62 @@ describe("the report page left open while a dig lands, then a report finishes wr
     reads[0]!(answerOf(page.runId, BEFORE));
     await settle();
     expect(page.s7()).toBe(S7);
+  });
+
+  it("the read of the answer fails once just as the report arrives: it is tried once more, and the report never says \"Sure.\"", async () => {
+    const page = await open({ versions: [writing(0)] });
+    page.stands(ONE_LANDED);
+    harness.loadAnswer.mockImplementationOnce(async () => null);
+    const before = harness.loadAnswer.mock.calls.length;
+    page.reports([ready()]);
+    await page.later();
+    expect(page.shown()).toBe("1");
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+    expect(harness.loadAnswer.mock.calls.length).toBe(before + 2);
+  });
+
+  it("the read keeps failing: two tries, no more however long the page stays open, and the report shows with what the page knew", async () => {
+    const page = await open({ versions: [writing(0)] });
+    page.stands(null);
+    const before = harness.loadAnswer.mock.calls.length;
+    page.reports([ready()]);
+    await page.later(600_000);
+    expect(page.shown()).toBe("1");
+    expect(harness.loadAnswer.mock.calls.length).toBe(before + 2);
+  });
+
+  it("a second report, written from a page that already shows a first: it too is drawn from the answer that stands then", async () => {
+    const page = await open({ versions: [ready()], reopened: true });
+    expect(page.shown()).toBe("1");
+    expect([...page.covers]).toEqual([expect.stringContaining(SURE)]);
+    page.stands(ONE_LANDED);
+    one.onWrite = () => page.reports([ready(), { ...writing(0), report_version: 2 }]);
+    await page.write();
+    page.covers.clear();
+    page.reports([ready(), ready(2)]);
+    await page.later();
+    expect(page.shown()).toBe("2");
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+  });
+
+  it("\"Write my report\" when the report already stands at the press's own read: the same from its first draw", async () => {
+    const page = await open({ versions: [] });
+    page.stands(ONE_LANDED);
+    one.onWrite = () => page.reports([ready()]);
+    await page.write();
+    expect(page.shown()).toBe("1");
+    expect(page.s7()).toBe(S7);
+    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+  });
+
+  it("opening the page on a finished report waits for no read of the answer: the report shows while the read its digs bring is still out", async () => {
+    harness.loadAnswer.mockImplementation(() => new Promise<Answer | null>(() => undefined));
+    const page = await open({ versions: [ready()] });
+    expect(page.shown()).toBe("1");
+    // Its list of digs filling in reads each once; the report brings no read of its own.
+    expect({ answers: harness.loadAnswer.mock.calls.length, runs: one.readRuns.length }).toEqual({ answers: 1, runs: 1 });
   });
 
   it("a read that fails changes nothing: the report shows, and a note the page already knew stays", async () => {
