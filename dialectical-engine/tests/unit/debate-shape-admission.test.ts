@@ -55,10 +55,15 @@ describe("admission with the debate shape (spec 2026-10-12 §3.1, §3.6)", () =>
     const plus = await evaluateAskAdmission(settings({ policy: true }), normaliseAskForDebateShape(ASK, POLICY, "plus"), null, undefined, "plus");
     expect(plus.envelopeBasis.shape).toMatchObject({ plan: "plus" });
   });
-  it("a one-maker panel keeps today's shape even with the row", async () => {
+  it("two models of one company and no start step: refused as the plan's AIs not available, with the row and without it, no receipt made", async () => {
     const oneMaker = [member("development:codex-cli", "OpenAI", "gpt-5.6-luna"), member("development:claude-cli", "OpenAI", "claude-sonnet-5")];
-    const admitted = await evaluateAskAdmission(settings({ policy: true, panel: oneMaker }), normaliseAskForDebateShape(ASK, POLICY, "free"));
-    expect(admitted.envelopeBasis.formula_version).toBe("DR-184-v4");
+    for (const policy of [true, false]) {
+      const seen: unknown[] = [];
+      await expect(evaluateAskAdmission(settings({ policy, panel: oneMaker, seen }), policy ? normaliseAskForDebateShape(ASK, POLICY, "free") : ASK))
+        .rejects.toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE",
+          message: "The free plan needs AIs of two companies or more, and they are not available right now" });
+      expect(seen).toEqual([]);
+    }
   });
   it("an ask that was never normalised for its plan is an engine fault, never admitted", async () => {
     const unnormalised = { ...ASK, depth_params: { depth: 1, depthMode: "fixed" as const, scrutiny: "standard" as const, answerLength: "standard" as const } };

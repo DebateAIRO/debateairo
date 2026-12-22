@@ -7,7 +7,7 @@
 //     bought again, no charge is made twice, no charge made before the stop changed;
 //  2. a dig of a finished debate: the same dig goes on, no second one started, and it rewrites the path it was dug from;
 //  3. the companies still away when Continue is pressed: it stops again, still continuable, and the next Continue finishes it;
-//  4. a debate paused at the month wall and continued: the same stop, and Continue finishes it.
+//  4. a debate paused at the month wall and continued, and one without paths: the same stop, and Continue finishes it.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and figure is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -99,7 +99,7 @@ async function stoppedWithOneLeft(debate: AdmittedRun, opts: PathsDebateOptions,
 }
 
 /** The next copy, every company back, runs the continued debate to its end and what it had saved is kept and paid once. */
-async function finishedAfterContinue(debate: AdmittedRun, opts: PathsDebateOptions, paths: number): Promise<void> {
+async function finishedAfterContinue(debate: AdmittedRun, opts: PathsDebateOptions, paths: number | null, terminal = "SERVED"): Promise<void> {
   const callsBefore = await callsOf(debate.runId);
   const chargesBefore = await chargesOf(debate.runId);
   const answeredBefore = new Set(callsBefore.filter((call) => call.ok).map((call) => call.site));
@@ -110,13 +110,14 @@ async function finishedAfterContinue(debate: AdmittedRun, opts: PathsDebateOptio
 
   // It ended as the path debate it is: every path has its answer and its root, one main answer is served, nothing is left to continue.
   expect(await rows("SELECT state, terminal_reason FROM core.work_item WHERE work_item_id=$1", debate.workItemId)).toEqual([{ state: "DONE", terminal_reason: null }]);
-  const pathIds = Array.from({ length: paths }, (_, at) => `b${String(at + 1)}`);
+  // `paths` null: a debate without paths, whose one main answer is all it owes.
+  const pathIds = Array.from({ length: paths ?? 0 }, (_, at) => `b${String(at + 1)}`);
   const outcomes = await new PostgresPathResultsRepository(database.pool).readPathOutcomes(debate.runId);
   expect([...outcomes].map(([pathId, outcome]) => [pathId, outcome.state]).sort()).toEqual(pathIds.map((pathId) => [pathId, "READY"]));
   const roots = await new PostgresPathResultsRepository(database.pool).readPathRoots(debate.runId);
   expect(roots.filter((root) => !root.stale).map((root) => root.pathId).sort()).toEqual(pathIds);
   const served = await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", debate.runId);
-  expect(served).toEqual([{ terminal: "SERVED" }]);
+  expect(served).toEqual([{ terminal }]);
   expect(await markOf(world, { ownerRef: owner!.ownerRef, runId: debate.runId })).toBeNull();
   // Its points were argued across companies again: more than one company took part in this copy.
   const last = Math.max(...callsBefore.map((call) => Number(call.sequence)));
@@ -176,6 +177,19 @@ describe("a debate stopped because one company was left: Continue finishes it on
     expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
     expect(await reopens(debate)).toEqual([1, 2]);
     await finishedAfterContinue(debate, opts, 3);
+  }, 900_000);
+
+  it("a debate without paths (the start step switched off): the same stop, and Continue finishes it", async () => {
+    const opts: PathsDebateOptions = { label: "continue-no-paths", owner: owner!, question: "preview-continue-no-paths", money: hostedMoney() };
+    const debate = await harness.admittedRun("continue-no-paths", { panelRefs: PANEL_REFS, owner: owner!, depth: 1 });
+    await stoppedWithOneLeft(debate, opts, 6, ONLY_DEEPSEEK);
+    expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
+    // The same debate never interrupted, to compare with: the answer it ends with has the same standing.
+    const control = await harness.admittedRun("no-paths-control", { panelRefs: PANEL_REFS, owner: owner!, depth: 1 });
+    const uninterrupted = await composedPathsRunner(harness, control, { ...opts, label: "no-paths-control", money: hostedMoney() });
+    await harness.completedRun(uninterrupted.composed, control, uninterrupted.gates);
+    const [served] = await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", control.runId);
+    await finishedAfterContinue(debate, opts, null, served!.terminal as string);
   }, 900_000);
 
   it("a debate paused at the month wall and continued with one company left: the same stop, and Continue finishes it", async () => {

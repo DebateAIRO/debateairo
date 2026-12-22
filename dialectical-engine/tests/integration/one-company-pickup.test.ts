@@ -9,7 +9,8 @@
 //     as that company's lone answer: it stops before any AI is asked, ONE_COMPANY_LEFT_LATER, a failure of ours: parked for its one
 //     retry, then FAILED with Continue, nothing served, everything it saved kept (that Continue then finishes it:
 //     one-company-later-continue.test.ts);
-//  4. every member absent: unchanged (RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM).
+//  4. a debate without paths (the start step switched off) stops the same two ways;
+//  5. every member absent: unchanged (RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM).
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -181,11 +182,23 @@ describe("one company left at a later pickup, and what is no such stop", () => {
     }, 900_000);
   }
 
-  it("a classic debate (no paths) left with one company at its first pickup is never stopped this way", async () => {
-    const debate = await harness.admittedRun("classic-one-left", { panelRefs: [DS, MIMO_REF], owner: owner!, depth: 1, noRotation: true });
-    const claimed = await claimedOnce(debate, { ...options("classic-one-left"), probeScripts: MIMO_ABSENT });
-    expect(String(claimed.item!.terminal_reason ?? "")).not.toContain("ONE_COMPANY_AT_PICKUP");
-    expect(claimed.waivers).toEqual([]);
+  it("a debate without paths (the start step switched off) stops the same two ways: set aside at its first pickup, a failure later", async () => {
+    const opts = options("classic-one-left", { panelRefs: [DS, DS_OLDER, MIMO_REF], enabledModels: WITH_OLDER_DEEPSEEK, probeScripts: MIMO_ABSENT });
+    const admission = { panelRefs: opts.panelRefs!, owner: owner!, depth: 1 } as const;
+    const first = await harness.admittedRun("classic-one-left", admission);
+    const claimed = await claimedOnce(first, opts);
+    expect(claimed.code).toBe("SETTINGS_VERSION_UNSUPPORTED");
+    expect(claimed.item).toEqual(STOPPED);
+    expect(claimed.waivers).toEqual([{ reason: "OWNER_STOPPED" }]);
+    expect([claimed.asked, claimed.calls]).toEqual([0, 0]);
+
+    const lost = await harness.admittedRun("classic-one-left-later", admission);
+    await lostAfterSomeCalls(world, lost, { ...opts, probeScripts: {} });
+    const before = await savedWork(world, lost.runId);
+    const ended = await dispatchedUntilEnded(world, lost, opts);
+    expect(ended.answers).toEqual(["RETRY_PARKED", "FAILED ONE_COMPANY_LEFT_LATER"]);
+    expect(ended).toMatchObject({ asked: 0, mark: "CONTINUABLE", served: [], waivers: [] });
+    expect(await savedWork(world, lost.runId)).toEqual(before);
   }, 900_000);
 
   it("a debate whose only record is a prompt sent and never answered (a lost copy) is not set aside: it stops as at a later pickup", async () => {

@@ -62,6 +62,8 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(stopAt).toBeGreaterThan(RUNNER.indexOf("\"RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM\","));
     expect(stopAt).toBeLessThan(RUNNER.indexOf("const synthesisMakers = [...configuredMakers];"));
     expect(RUNNER).toContain("reason: \"OWNER_STOPPED\", cause: \"ONE_COMPANY_AT_PICKUP\", readyOnly: false });");
+    // Both stops: a debate admitted with several companies, with paths or without (under a scorecard's assignment, its debater seats).
+    expect(RUNNER).toContain("if (!oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {");
     // The later stop, a failure of ours: the same place, only where an AI call is on the record, and no catch sets it aside.
     const laterAt = RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_LEFT_LATER\",");
     expect(laterAt).toBeGreaterThan(stopAt);
