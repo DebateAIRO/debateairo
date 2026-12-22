@@ -6945,12 +6945,20 @@ export class WalkingSkeletonRunner {
      * whose panel members that passed the probe above are all of one company (companies counted, so two models of one company are one)
      * is stopped here, before any AI is asked: the person was never told it would run on one company's AIs. It is set aside with a
      * waiver (the task's catch, ONE_COMPANY_AT_PICKUP), so none of their quota is counted, and they ask again. Only at the first
-     * pickup: a debate with any AI call on its record (an earlier copy's, answered or not) keeps today's rules for a company lost
-     * later. Every member absent was refused above, as before. No retry, no AI call.
+     * pickup: a debate with any AI call on its record (an earlier copy's, answered or not) stops the other way, below. Every member
+     * absent was refused above, as before. No retry, no AI call.
+     *
+     * ONE COMPANY LEFT AT A LATER PICKUP. The same debate, with an AI call on its record (its server restarted, its automatic retry or
+     * the person's Continue picked it up again), never ends as one company's lone answer: it stops here as a failure of ours
+     * (ONE_COMPANY_LEFT_LATER), before any AI is asked and before anything it saved is set aside. The task parks it for its one automatic
+     * retry, and a second stop is FAILED with Continue offered, so a copy that finds the other companies back goes on from what was
+     * saved, each call already answered replayed and never bought twice.
      */
-    if (shapeV2 !== null && !oneCompany && new Set(configuredMakers.map((member) => member.maker)).size === 1
-      && !(await runHasRecordedAiCall(this.pool, run.runId))) {
-      throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the path debate was first picked up");
+    if (shapeV2 !== null && !oneCompany && new Set(configuredMakers.map((member) => member.maker)).size === 1) {
+      if (!(await runHasRecordedAiCall(this.pool, run.runId))) {
+        throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the path debate was first picked up");
+      }
+      throw new TypedDomainError("ONE_COMPANY_LEFT_LATER", "Only one company's AIs were left when the path debate was picked up again");
     }
     // Role rotation: a debate is never refused because the AI chosen at Start for an answer role failed its check at pickup.
     // The role goes to a stand-in that passed its check: the SEALED register ref for that role first, when it is one of the
