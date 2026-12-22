@@ -64,8 +64,8 @@ describe("the wire form", () => {
 
   it("an answer's release is not reported: a line that returns after an upload never brings up the reload note", async () => {
     const { newerVersionReason } = await import("../../apps/ui/lib/v3/releaseWatch.js");
-    vi.stubEnv("NEXT_PUBLIC_DEBATEAI_RELEASE_CODE", "a".repeat(40));
-    await openWith(inPieces([": open\n\n"], { "x-debateai-release": `${"b".repeat(40)}-50` }));
+    vi.stubEnv("NEXT_PUBLIC_DEBATEAI_RELEASE_CODE", "a".repeat(12));
+    await openWith(inPieces([": open\n\n"], { "x-debateai-release": `r50-${"b".repeat(12)}` }));
     expect(newerVersionReason()).toBeNull();
     vi.unstubAllEnvs();
   });

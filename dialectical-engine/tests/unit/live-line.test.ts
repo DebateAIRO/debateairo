@@ -109,15 +109,26 @@ describe("one line per tab", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("a line dropped while nobody listens is not opened again", async () => {
+  it.each(["before", "after"])("a line dropped just %s the last listener left is not opened again", async (order) => {
     const tab = openTab(server);
     const page = tab.listen(tab.read());
     await pass(SETTLE_MS);
+    if (order === "before") server.closeAll();
+    await pass(0);
     page.stop();
     server.closeAll();
     await pass(10 * 60_000);
     expect(lines(server)).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("parts of a page that start a moment apart are one opening", async () => {
+    const tab = openTab(server, { session: "s1" });
+    tab.listen({ list: true, readAt: Date.now() });
+    await pass(SETTLE_MS / 2);
+    tab.listen(tab.read());
+    await pass(5_000);
+    expect(lines(server).map((one) => one.path)).toEqual([`/v1/live?publication=${REF}`]);
   });
 
   it("follows the page to another debate with one line, and a second debate on the same page is looked at once a minute", async () => {
@@ -336,7 +347,8 @@ describe("a dropped line", () => {
 });
 
 describe("sleep, the background and the back button", () => {
-  it("a phone asleep for ten minutes with a public debate open asks once on waking, and is told what changed", async () => {
+  it.each([[["shown", "online"]], [["online", "shown"]], [["shown"]]] as const)(
+    "a phone asleep for ten minutes with a public debate open asks once on waking (%s), and is told what changed", async (events) => {
     const tab = openTab(server);
     const page = tab.listen(tab.read());
     await pass(SETTLE_MS + 60_000);
@@ -345,9 +357,8 @@ describe("sleep, the background and the back button", () => {
     server.change("PAGE", REF);
     vi.setSystemTime(Date.now() + 10 * 60_000);
     const before = server.asked.length;
-    tab.show();
-    tab.event("shown");
-    tab.event("online");
+    tab.showQuietly();
+    for (const event of events) tab.event(event);
     await pass(5_000);
     expect(server.asked).toHaveLength(before + 1);
     expect(server.openLines).toBe(1);
@@ -372,6 +383,24 @@ describe("sleep, the background and the back button", () => {
     await pass(0);
     expect(server.asked).toHaveLength(before + 1);
     expect(page.told).toMatchObject([{ kinds: ["CARDS"], certain: true }]);
+  });
+
+  it("the device's clock set back an hour holds neither the news nor the return back", async () => {
+    server.spreadMs = 20_000;
+    const tab = openTab(server);
+    const page = tab.listen(tab.read());
+    await pass(SETTLE_MS);
+    server.change("PAGE", REF);
+    await pass(100);
+    vi.setSystemTime(Date.now() - 60 * 60_000);
+    await pass(15_000);
+    expect(page.told).toHaveLength(1);
+    server.closeAll();
+    tab.hide();
+    vi.setSystemTime(Date.now() - 60 * 60_000);
+    tab.show();
+    await pass(5_000);
+    expect(server.openLines).toBe(1);
   });
 
   it("a short look at another tab keeps the line", async () => {
@@ -493,7 +522,7 @@ describe("without a line: the slow look, and not a word", () => {
     const tab = openTab(server);
     const page = tab.listen(tab.read());
     server.change("PAGE", REF);
-    await pass(LOOK_EVERY_MS + SETTLE_MS);
+    await pass(LOOK_EVERY_MS / 2 + SETTLE_MS);
     expect(page.told).toHaveLength(1);
     await pass(50 * 60_000);
     expect(lines(server)).toHaveLength(1);

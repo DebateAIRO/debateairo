@@ -1,5 +1,5 @@
 import { heldSessionCookie } from "../contractClient.js";
-import { createLiveWire, livePath, type LiveAddress, type LiveDebate, type LiveEnd, type LiveKind, type LiveWire } from "./liveWire.js";
+import { createLiveWire, LIVE_SPREAD_MAX_MS, livePath, type LiveAddress, type LiveDebate, type LiveEnd, type LiveKind, type LiveWire } from "./liveWire.js";
 
 /*
  * The tab's one live line to the server. Every part of the page that wants to hear of a change listens here (`useLiveChanges`), and they
@@ -155,7 +155,8 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
     for (const listener of [...listeners]) {
       const { pending } = listener;
       if (pending === null || !listeners.includes(listener)) continue;
-      if (pending.due > now) {
+      // Further ahead than any wait here: the device's clock was set back, and the news is due.
+      if (pending.due > now && pending.due - now <= LIVE_SPREAD_MAX_MS + TELL_GAP_MS) {
         next = Math.min(next, pending.due);
         continue;
       }
@@ -255,8 +256,10 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
     planOpen(ms);
   };
 
+  /** Asked again when the moment comes: by then the listeners may have left, or the tab gone out of sight. */
+  const mayOpen = (): boolean => current === null && target !== null && listeners.length > 0 && !surroundings.hidden();
   const planOpen = (ms: number): void => {
-    if (current !== null || target === null || listeners.length === 0 || surroundings.hidden()) return;
+    if (!mayOpen()) return;
     if (ms > 0) later("open", ms, open);
     else open();
   };
@@ -264,7 +267,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
   /** Now, unless the line was put aside, or failed a moment ago: neither a quick change of tabs nor of pages may hammer a server in trouble. */
   const openWhenAllowed = (): void => {
     const now = Date.now();
-    planOpen(aside !== null ? aside.until - now : failures > 0 ? triedAt + RETURN_GAP_MS - now : 0);
+    planOpen(aside !== null ? aside.until - now : failures > 0 ? Math.min(RETURN_GAP_MS, triedAt + RETURN_GAP_MS - now) : 0);
   };
 
   const close = (): void => {
@@ -280,7 +283,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
   };
 
   const open = (): void => {
-    if (current !== null || target === null || listeners.length === 0 || surroundings.hidden()) return;
+    if (!mayOpen() || target === null) return;
     drop("open");
     aside = null;
     look?.abort();
@@ -474,6 +477,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
             leaveSurroundings = null;
             target = null;
             token = null;
+            failures = 0;
           });
         }
       });

@@ -173,4 +173,20 @@ describe("useLiveChanges", () => {
     expect(server.asked).toHaveLength(asked);
     expect(heard).toHaveLength(0);
   });
+
+  it("one's own debate, read a while ago and again just before the line opened: nobody is sent to look", async () => {
+    vi.spyOn(document, "cookie", "get").mockReturnValue(`__Host-debateai-csrf=${"s".repeat(43)}`);
+    vi.stubGlobal("fetch", liveLineFetch(server, () => true));
+    const heard: LiveChange[] = [];
+    const Part = ({ readAt }: Readonly<{ readAt: number }>) => {
+      useLiveChanges({ runId: "run-1", readAt }, (told) => heard.push(told));
+      return null;
+    };
+    await render(<Part readAt={Date.now() - 60_000} />);
+    await render(<Part readAt={Date.now()} />);
+    await pass(SETTLE_MS);
+    expect(server.asked.map((one) => one.path)).toEqual(["/v1/live?run=run-1"]);
+    await pass(20_000);
+    expect(heard).toHaveLength(0);
+  });
 });
