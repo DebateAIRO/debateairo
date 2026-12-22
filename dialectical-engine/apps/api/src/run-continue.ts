@@ -1,4 +1,4 @@
-import { FAILED_CONTINUES_MAX, RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
+import { failedContinuesAtLimit, RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
 import { costEnvelopeDay } from "@debateai/budget";
 import { exhaustive } from "@debateai/kernel";
 import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
@@ -51,7 +51,7 @@ export type RunContinueFacts = Readonly<{
    * Task 57j (the coordinator's addendum): how many of its newest work item's re-opens ended FAILED again on their own (0168). Task 57m-fix
    * (the owner's answer of 8 Nov, "Update doesn't count"): a re-open that ended in an update's set-aside is never counted, the newest (set
    * aside now) nor an earlier one (0168 knows it by the next Continue of a set-aside). Task 57m (the owner's rule "stop after 2 continues that
-   * fail"): at FAILED_CONTINUES_MAX the rule below says no, and the read says `keeps_failing`.
+   * fail"): at that limit (`failedContinuesAtLimit`) the rule below says no, and the read says `keeps_failing`.
    */
   failed_continues: number;
 }>;
@@ -161,10 +161,10 @@ function continuableButForRepeats(facts: RunContinueFacts | null, moves: boolean
 /**
  * THE ONE RULE: whether Continue would continue this failed debate (the read's `continuable`, the route's re-open). `moves`: Continue would
  * move it to this release (the route's hand-over has a destination), which a set-aside needs (Task 57j). Task 57m: never once
- * FAILED_CONTINUES_MAX continues of it failed.
+ * its continues that failed have reached the limit.
  */
 export function failedRunContinuable(facts: RunContinueFacts | null, moves = false): boolean {
-  return continuableButForRepeats(facts, moves) && facts.failed_continues < FAILED_CONTINUES_MAX;
+  return continuableButForRepeats(facts, moves) && !failedContinuesAtLimit(facts.failed_continues);
 }
 
 /**
@@ -176,11 +176,11 @@ export function failedRunReopenable(facts: RunContinueFacts | null, moves = fals
 }
 
 /**
- * Task 57m: the read's `keeps_failing`: it would be continuable but for its FAILED_CONTINUES_MAX continues that failed. A debate refused for
+ * Task 57m: the read's `keeps_failing`: it would be continuable but for its continues that failed, which have reached the limit. A debate refused for
  * any other reason never reads it.
  */
 export function failedRunKeepsFailing(facts: RunContinueFacts | null, moves = false): boolean {
-  return continuableButForRepeats(facts, moves) && facts.failed_continues >= FAILED_CONTINUES_MAX;
+  return continuableButForRepeats(facts, moves) && failedContinuesAtLimit(facts.failed_continues);
 }
 
 /**

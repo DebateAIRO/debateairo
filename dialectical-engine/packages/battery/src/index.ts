@@ -319,7 +319,12 @@ export const RUN_STOPS_NOT_OURS: ReadonlySet<string> = new Set([
  * ended FAILED again on our side (0168's `failed_continues`, which never counts an update's set-aside), a debate or a dig is no longer
  * continued.
  */
-export const FAILED_CONTINUES_MAX = 2;
+const FAILED_CONTINUES_MAX = 2;
+
+/** THE RULE of that limit, for all who ask it: whether so many continues that failed end a debate's or a dig's continuing. */
+export function failedContinuesAtLimit(failedContinues: number): boolean {
+  return failedContinues >= FAILED_CONTINUES_MAX;
+}
 
 /**
  * Whether a debate that is running now is tried again should this copy stop on our side: its one automatic retry is not used yet, or its
@@ -328,7 +333,7 @@ export const FAILED_CONTINUES_MAX = 2;
  */
 export function runMayBeTriedAgain(tries: Readonly<{ retried: boolean; reopened: boolean; failedContinues: number | null }>): boolean {
   if (!tries.retried) return true;
-  return tries.failedContinues !== null && tries.failedContinues + (tries.reopened ? 1 : 0) < FAILED_CONTINUES_MAX;
+  return tries.failedContinues !== null && !failedContinuesAtLimit(tries.failedContinues + (tries.reopened ? 1 : 0));
 }
 
 /**
