@@ -436,3 +436,53 @@ describe("the one-company notice after the reading step", () => {
     saysAtStart();
   });
 });
+
+/*
+ * A Start the server refuses because the AIs are busy: once the reading step ran for this ask, the reading was counted, so the page says that
+ * the debate has not started and nothing about the quota. A first ask (step 1's "Just answer it") keeps the line that names the quota:
+ * v4-ask-next.test.tsx.
+ */
+describe("the busy AIs' refusal after the reading step", () => {
+  const BUSY = (code: string) => new ContractHttpError("UNPROCESSABLE", 422, `${code}: ${code}`, code);
+  const EMPTY = (): PathPlan => ({ ...pathPlanFromMenu(NUCLEAR_MENU, 5, false), paths: [], more: [], cards: [], suggestions: [], seenPathRefs: [] });
+  const agree = (): HTMLButtonElement => consentScreen()!.querySelector<HTMLButtonElement>('[data-part="agree"]')!;
+  const refusals = (): string[] => [...host!.querySelectorAll(".a4AskRefusal")].map((line) => line.textContent ?? "");
+  const AT_START = "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.";
+
+  it.each(["ASK_PLAN_TIER_MODEL_UNAVAILABLE", "ASK_MODEL_CANDIDATE_UNAVAILABLE"])("Start after a path list (%s): the debate has not started, and no word of the quota", async (code) => {
+    server.createDebate.mockRejectedValueOnce(BUSY(code));
+    keep();
+    await pickedUp();
+    await press(startButton());
+    await press(agree());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(lane()?.startPaths).toBeDefined();
+    expect(refusals()).toEqual([AT_START]);
+  });
+
+  it.each([
+    ["left early", { menu: null, end: "LEFT_EARLY", lateLists: [] }],
+    ["too slow", { menu: null, end: "NONE", noneReason: "DEADLINE", lateLists: [] }]
+  ] as const)("Start after a reading with no list (%s): the same", async (_name, reading) => {
+    server.createDebate.mockRejectedValueOnce(BUSY("ASK_PLAN_TIER_MODEL_UNAVAILABLE"));
+    keep(keptOf(EMPTY(), reading));
+    await pickedUp();
+    await press(startButton());
+    await press(agree());
+    expect(lane()?.startCheck).toEqual({ ref: "chk.sig" });
+    expect(lane()?.startPaths).toBeUndefined();
+    expect(refusals()).toEqual([AT_START]);
+  });
+
+  it("\"Start with one company\" after a path list, refused because the AIs are busy by then: the same", async () => {
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("UNPROCESSABLE", 409, "ASK_ONE_COMPANY_NOTICE_REQUIRED", "ASK_ONE_COMPANY_NOTICE_REQUIRED"));
+    server.createDebate.mockRejectedValueOnce(BUSY("ASK_PLAN_TIER_MODEL_UNAVAILABLE"));
+    keep();
+    await pickedUp();
+    await press(startButton());
+    await press(agree());
+    await press(host!.querySelector<HTMLButtonElement>("[data-one-company-start]")!);
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect(refusals()).toEqual([AT_START]);
+  });
+});

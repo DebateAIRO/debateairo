@@ -29,7 +29,7 @@ import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDeta
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
 import { privateCopyRefusalKey } from "./privateCopy";
 import { isOneCompanyNoticeRequired, withOneCompanyNotice, type OneCompanyAsk } from "./oneCompany";
-import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
+import { readingRanFor, type DigMode, type ReadingLevel, type V4StartHandOver } from "./types";
 
 /*
  * V4 initial (spec 2026-10-28, B2): ONE hook for the ask page and the dig buttons — a faithful port of /new's submit
@@ -655,7 +655,8 @@ export function useV4Ask(input: Readonly<{
       // used, so V4 says that plainly, instead of /new's "coordinator" sentence, which also offers a plan choice V4 does not have.
       const failureKind = classifyRequestFailure("DEBATE_CREATE", exc).kind;
       if (failureKind === "MODEL_UNAVAILABLE" || failureKind === "PLAN_TIER_UNAVAILABLE") {
-        return refused(t(now.catalog, "v4.askError.aisBusy"));
+        // After the reading step that reading was counted, so the line says only that the debate has not started. A dig keeps today's line.
+        return refused(t(now.catalog, !dig && readingRanFor(handOver) ? "v4.askError.aisBusyAtStart" : "v4.askError.aisBusy"));
       }
       // A plan the server does not know (also a 422, so nothing was started): V4 offers no plan to choose, so its plain
       // "nothing was started" line instead of /new's "Choose Free or Premium".
