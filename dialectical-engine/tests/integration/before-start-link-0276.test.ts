@@ -266,6 +266,8 @@ const CASES: readonly Case[] = [
   { name: "finished", small: true, lists: true, becomes: async (run) => finishes(await claimed(run)) },
   { name: "stopped on our side, a dig: can still continue", small: true, lists: false, becomes: (run) => stopped(run, OURS) },
   { name: "stopped on our side, a debate that keeps its chosen paths: can still continue", small: true, lists: true, menu: true, becomes: (run) => stopped(run, OURS) },
+  { name: "one company left at a later pickup: can still continue", small: true, lists: true, menu: true,
+    becomes: (run) => stopped(run, "RUNNER_EXECUTION_FAILED:ONE_COMPANY_LEFT_LATER") },
   { name: "stopped on our side, continued, runs", small: true, lists: true, becomes: async (run) => continues(run, await stopped(run, OURS)) },
   { name: "stopped on our side, continued, finished", small: true, lists: true, becomes: async (run) => { const id = await stopped(run, OURS); await continues(run, id); await finishes(id); } },
   { name: "its two Continues failed: with the team, not ended", small: true, lists: true, menu: true, becomes: async (run) => {
