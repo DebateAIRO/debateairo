@@ -78,7 +78,7 @@ export function failureIsDelayed(failureCode: string, sinceMs: number, nowMs: nu
   log: (event: string, detail: Record<string, unknown>) => void, detail: Record<string, unknown>): boolean {
   const ours = retriableOnOurSide(failureCode);
   if (ours && nowMs - sinceMs < giveUpMs) return true;
-  if (ours || /_(?:MATERIAL|DOSSIER)_TOO_LARGE$|^PATH_REWRITE_INPUT_EMPTY$/u.test(failureCode)) {
+  if (ours || /_(?:MATERIAL|DOSSIER)_TOO_LARGE$|^(?:PATH_REWRITE|MAIN_ANSWER)_INPUT_EMPTY$/u.test(failureCode)) {
     log("DIG_RESULT_NEEDS_A_PERSON", { ...detail, failureCode, givenUp: ours });
   }
   return false;

@@ -527,6 +527,12 @@ export function servedVersionKeyOf(rows: readonly MainAnswerRow[], served: Answe
   return rows.find(({ row }) => row.answer_seq === current)?.row.update_id ?? "first";
 }
 
+/** The texts of version `key` as they were stored, before `serveMainAnswer` reads them (the contract trims each); none for "first" or a version not among `rows`. */
+export function storedVersionTextOf(rows: readonly MainAnswerRow[], key: AnswerVersionKey): readonly string[] {
+  const opened = rows.find(({ row }) => row.update_id === key)?.opened;
+  return isRecord(opened) && Array.isArray(opened.segments) ? opened.segments.filter((text): text is string => typeof text === "string") : [];
+}
+
 /**
  * The main answer with each version a dig of one company wrote marked `one_company` (`triggers`: each version's trigger run by its number,
  * as identity.main_answer_update keeps it; `oneCompanyRuns`: the trigger runs whose own receipt has the member). The same object when none is.

@@ -461,6 +461,16 @@ describe("runEndGame", () => {
     }
   });
 
+  it("serves the very structure and texts its row reads back as, also with a space at the edge of what it holds", async () => {
+    // A page's title cut after a space, on an example the answer neither uses nor sets aside.
+    const packs = debateWebPacks([pack("b1", [[page("p1", { title: "A panettone recipe cut after a word " }), [example("One", 600)]]])]);
+    const { store, held } = storeOf();
+    const served = await copyOf({ store, over: { packs, askedFor: ` ${ASKED_FOR} ` } }).run();
+    expect(held.endGame!.open.map((item) => item.text)).toContain("A panettone recipe cut after a word");
+    expect(served.endGame).toEqual(held.endGame);
+    expect(served.segments.map((segment) => segment.text)).toEqual([...endGamePlainTexts(held.endGame!)]);
+  });
+
   it("reads a stored answer back and asks nobody, with the same segments and the same reference", async () => {
     const { store } = storeOf();
     const first = await copyOf({ store }).run();

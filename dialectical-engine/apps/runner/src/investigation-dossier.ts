@@ -191,6 +191,13 @@ export type DossierPath = Readonly<{
    * fingerprint never read it, so a dossier is the same bytes with or without it. Absent: an R22 path, nothing kept.
    */
   stored?: Readonly<{ pathId: PathId | null; trust: TrustWord | null; ownWords: readonly string[]; view: DossierView | null }>;
+  /**
+   * On a path a dig under the main question added: which one it is, the dig's run and the path's id there, since `ref` is a name two digs of
+   * one item share but for its "#2". `name`: what the map calls it, without that; `question`: as stored; `places`: what it was dug from on the
+   * map ("w", "o:<n>", "more-<id>"; a point's own place), none when not known; `card`: the first of its own picks on a card. Read by code
+   * alone, never by the material or the fingerprint. Absent: a path of the first debate itself.
+   */
+  added?: Readonly<{ runId: string; pathId: string; name: string; question: string; places: readonly string[]; card?: Readonly<{ place: string; text: string }> }>;
 }>;
 
 /** A verdict on the person's own words: helped, did not help or not settled, for the path or the main question, and why. */
@@ -1037,8 +1044,10 @@ const withFieldBefore = (fields: readonly FramedMaterialField[], before: string,
   const at = fields.findIndex((entry) => entry.name === before);
   return Object.freeze([...fields.slice(0, at < 0 ? fields.length : at), added, ...fields.slice(at < 0 ? fields.length : at)]);
 };
+/** The field `withThisDig` adds, for a material built another way (the end game's after a dig). */
+export const thisDigField = (thisDig: ThisDig): FramedMaterialField => field("this_dig", thisDigJson(thisDig));
 export function withThisDig(material: ReportCallMaterial, thisDig: ThisDig): ReportCallMaterial {
-  const added = field("this_dig", thisDigJson(thisDig));
+  const added = thisDigField(thisDig);
   const answerWriter = withFieldBefore(material.answerWriter, "answer_length", added);
   // The update's own check reads it too, right before the candidate answer.
   const answerCheckerOf = (candidate: ReportAnswerDraft) => withFieldBefore(material.answerCheckerOf(candidate), "candidate_answer", added);
@@ -1061,7 +1070,7 @@ export function dossierFieldsOf(dossier: Dossier): readonly FramedMaterialField[
 /**
  * The dossier's own fields as the main answer reads them (the same input and the same fit), then `extra`, then the reader and
  * locked-language fields, last, as every step's material ends: the end game's material (./end-game.ts: what the person wants, the notebook,
- * the pages), and the result built again after a dig (./paths-result.ts).
+ * the pages), after a dig too (./end-game-after-dig.ts).
  */
 export function dossierFieldsWith(input: DossierInput, dossier: Dossier, extra: readonly FramedMaterialField[]): readonly FramedMaterialField[] {
   return closingFields(input, [...dossierFieldsOf(dossier), ...extra]);

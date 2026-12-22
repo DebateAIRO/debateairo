@@ -1,4 +1,5 @@
 import { EndGameSourceSchema, type Notebook, type NotebookEntry, type PathGapRound } from "@debateai/contract";
+import { TypedDomainError } from "@debateai/kernel";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
 import { amountRunsOf } from "./result-amounts.js";
@@ -19,9 +20,9 @@ import type { DebateWebPacks, WebPack, WebPackPage } from "./web-packs.js";
 
 type NewEntry = Omit<NotebookEntry, "ref">;
 
-/** An entry with the members given; the others are the empty ones. */
+/** An entry with the members given; the others are the empty ones. Its text has no space at its edges, as the contract reads it back. */
 const entryOf = (entry: Pick<NewEntry, "kind" | "status" | "text"> & Partial<NewEntry>): NewEntry =>
-  ({ path_id: null, path: null, attack: null, page: null, reason: null, node_ids: [], ...entry });
+  ({ path_id: null, path: null, attack: null, page: null, reason: null, node_ids: [], ...entry, text: entry.text.trim() });
 
 /** The entries numbered N<after + 1>, N<after + 2>, … */
 const numberedAfter = (after: number, entries: readonly NewEntry[]): NotebookEntry[] =>
@@ -94,7 +95,7 @@ function examplePagesOf(pack: WebPack | undefined): readonly WebPackPage[] {
 }
 
 /** The ids of the pages whose address decides which examples are one: every page of the paths' packs that holds an example, each once. */
-export function examplePageIdsOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks | null): readonly string[] {
+export function examplePageIdsOf(paths: readonly Readonly<{ pathId: string }>[], packs: DebateWebPacks | null): readonly string[] {
   return [...new Set(paths.flatMap((path) => examplePagesOf(packs?.packOf(path.pathId)).map((page) => page.pageId)))];
 }
 
@@ -123,7 +124,7 @@ export function exampleSourcesOf(notebook: Notebook, packs: DebateWebPacks | nul
   return new Map(notebook.entries.flatMap((entry): (readonly [string, Readonly<{ pageId: string; quote: string }>])[] => {
     const named = entry.kind === "EXAMPLE" ? entry.page : null;
     const pack = named === null || entry.path_id === null ? undefined : packs?.packOf(entry.path_id);
-    const page = examplePagesOf(pack).find((candidate) => candidate.title === named!.title && candidate.site === named!.site
+    const page = examplePagesOf(pack).find((candidate) => candidate.title?.trim() === named!.title?.trim() && candidate.site.trim() === named!.site.trim()
       && (named!.link === null || linkIn(linkOf, candidate.pageId) === named!.link) && !taken.some((kept) => samePage(kept, candidate, linkOf)));
     if (pack === undefined || page === undefined) return [];
     taken.push(page);
@@ -161,26 +162,68 @@ export function withExamplesNotRead(notebook: Notebook, refs: readonly string[])
     (entry.kind === "EXAMPLE" && notRead.has(entry.ref) ? { ...entry, status: "SET_ASIDE" } : entry)) };
 }
 
-/**
- * The notebook the answer is written from again after a dig (Ruling 22): the dug path's settled entries give way to what it settles now, one
- * entry a text, and what the dig left open is added as an open gap. Every other entry keeps its ref, and the new ones are numbered after the
- * highest, the removed ones counted, so a ref never names two things. Its lines and its writing are those to come: none yet.
- *
- * PRECONDITION: a dig always brings at least one settled text. With none, and nothing left open, the highest ref could be among the removed
- * and be given again at the next dig.
- */
-export function notebookAfterDig(previous: Notebook, dig: Readonly<{ pathId: string; path: string; settled: readonly string[];
-  stillOpen: string | null; nodeIds: readonly string[] }>): Notebook {
-  const from = { path_id: dig.pathId, path: dig.path, node_ids: [...dig.nodeIds] };
-  const highest = Math.max(0, ...previous.entries.map((entry) => Number(entry.ref.slice(1))));
-  const added = [
-    ...said(dig.settled).map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text })),
-    ...said(dig.stillOpen === null ? [] : [dig.stillOpen]).map((text) => entryOf({ ...from, kind: "GAP", status: "OPEN", text }))
-  ];
+/** The highest number among the refs, the entries about to go counted, so a new ref never names two things. */
+const highestRefOf = (notebook: Notebook): number => Math.max(0, ...notebook.entries.map((entry) => Number(entry.ref.slice(1))));
+/** The notebook with a path's newer entries: with a settled one among them, what the path settled before and its missing answer go. */
+function withPathEntries(previous: Notebook, pathId: string, added: readonly NewEntry[]): Notebook {
+  const settles = added.some((entry) => entry.kind === "SETTLED");
+  const gone = (entry: NotebookEntry): boolean => settles && entry.path_id === pathId && (entry.kind === "SETTLED" || entry.kind === "PATH_FAILED");
   return {
     v: 1,
-    entries: [...previous.entries.filter((entry) => !(entry.kind === "SETTLED" && entry.path_id === dig.pathId)), ...numberedAfter(highest, added)],
+    entries: [...previous.entries.filter((entry) => !gone(entry)), ...numberedAfter(highestRefOf(previous), added)],
     rests_on: [],
     written: null
   };
+}
+
+/** A dig that settles nothing: the highest ref could be among those removed and be given again at the next dig, so none is ever put in. */
+export const END_GAME_DIG_SETTLES_NOTHING = "END_GAME_DIG_SETTLES_NOTHING" as const;
+
+/**
+ * The notebook the answer is written from again after a dig (Ruling 22): the dug path's settled entries give way to what it settles now, one
+ * entry a text, and what the dig left open is added as an open gap. A path that had no answer has one now, so the entry that said it had
+ * none goes too. Every other entry keeps its ref, and the new ones are numbered after the highest, the removed ones counted, so a ref never
+ * names two things. Its lines and its writing are those to come: none yet.
+ *
+ * PRECONDITION: a dig always brings at least one settled text; one that brings none is refused with END_GAME_DIG_SETTLES_NOTHING.
+ */
+export function notebookAfterDig(previous: Notebook, dig: Readonly<{ pathId: string; path: string; settled: readonly string[];
+  stillOpen: string | null; nodeIds: readonly string[] }>): Notebook {
+  const settled = said(dig.settled);
+  if (settled.length === 0) throw new TypedDomainError(END_GAME_DIG_SETTLES_NOTHING, "A dig brings what its path settles now");
+  const from = { path_id: dig.pathId, path: dig.path, node_ids: [...dig.nodeIds] };
+  return withPathEntries(previous, dig.pathId, [
+    ...settled.map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text })),
+    ...said(dig.stillOpen === null ? [] : [dig.stillOpen]).map((text) => entryOf({ ...from, kind: "GAP", status: "OPEN", text }))
+  ]);
+}
+
+/** A path a dig added that has no answer: what such a path of the first debate has (`pathEntriesOf`), its question, its points kept. */
+export function notebookWithFailedPath(previous: Notebook, path: Readonly<{ pathId: string; question: string; nodeIds: readonly string[] }>): Notebook {
+  return withPathEntries(previous, path.pathId, [entryOf({ kind: "PATH_FAILED", status: "NOT_ARGUED", path_id: path.pathId, path: path.question.trim(),
+    text: path.question, node_ids: [...path.nodeIds] })]);
+}
+
+/**
+ * The notebook of a version just written, with what its writing says the dig left open: an open gap of the dug path, once a text, under the
+ * next free ref. The answer's own lines and writing stay as they are: the next dig's writing reads this entry, this one named it itself.
+ */
+export function notebookWithLeftOpen(written: Notebook, open: Readonly<{ pathId: string; text: string; nodeIds: readonly string[] }>): Notebook {
+  const text = open.text.trim();
+  const ofPath = written.entries.filter((entry) => entry.path_id === open.pathId);
+  if (text === "" || ofPath.some((entry) => entry.kind === "GAP" && entry.text === text)) return written;
+  return { ...written, entries: [...written.entries, ...numberedAfter(highestRefOf(written), [entryOf({ kind: "GAP", status: "OPEN", path_id: open.pathId,
+    path: ofPath.find((entry) => entry.path !== null)?.path ?? null, text, node_ids: [...open.nodeIds] })])] };
+}
+
+/**
+ * The owner's notebook with what an allowed dig on the debate's public page changed: `positionRef`, the path it dug, settles what the
+ * visitor's notebook says it settles, and what it left open there is added, once a text. Nothing else of the visitor's is taken, and
+ * nothing of the path is taken away when the visitor's notebook says nothing it settled. Read for the owner's own next dig, never stored.
+ */
+export function notebookWithPublicDig(previous: Notebook, publicNotebook: Notebook, positionRef: string): Notebook {
+  const ofPath = (notebook: Notebook): readonly NotebookEntry[] => notebook.entries.filter((entry) => entry.path_id === positionRef);
+  const known = new Set(ofPath(previous).map((entry) => entry.text));
+  const added = ofPath(publicNotebook).filter((entry) => entry.kind === "SETTLED" || (entry.kind === "GAP" && entry.status === "OPEN" && !known.has(entry.text)));
+  return withPathEntries(previous, positionRef, added.map(({ ref: _ref, ...entry }) => entry));
 }

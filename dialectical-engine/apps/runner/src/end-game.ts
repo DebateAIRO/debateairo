@@ -1,6 +1,6 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
 import {
-  END_GAME_LIMITS, EndGameSourceSchema, WEB_CONTRACT_LIMITS, endGamePlainFits, endGamePlainTexts, type EndGame, type EndGameSource, type Notebook,
+  END_GAME_LIMITS, EndGameSchema, EndGameSourceSchema, WEB_CONTRACT_LIMITS, endGamePlainFits, endGamePlainTexts, type EndGame, type EndGameSource, type Notebook,
   type NotebookEntry, type PathGapRound
 } from "@debateai/contract";
 import { runMayBeTriedAgain } from "@debateai/battery";
@@ -21,7 +21,7 @@ import { attackerSeats, oneCompanyAttackerSeats } from "./end-game-seats.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes } from "./investigation-close.js";
-import { dossierFieldsWith, dossierRefsOf, investigationReportGuard, type Dossier } from "./investigation-dossier.js";
+import { dossierFieldsWith, dossierRefsOf, investigationReportGuard, type Dossier, type DossierInput } from "./investigation-dossier.js";
 import { examplePageIdsOf, exampleSourcesOf, notebookOf, withExamplesNotRead, type PageLinks } from "./notebook.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, refToNodeOf, type PathsDossierPath, type PathsMainAnswerInput } from "./paths-main-answer.js";
 import type { ReplayBook } from "./run-replay.js";
@@ -39,17 +39,19 @@ import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type 
  * asked again, and the failed turns' calls become the site's once the new turn's writer answers (`waiveTurn`).
  *
  * WHAT A FAILURE LEAVES: nothing stored and nothing served. The debate stops with END_GAME_WRITE_FAILED, a stop of ours: it is tried again
- * by itself, and the person can carry it on. When no further try is possible (`endGameLastTryOf`), the run writes the ordinary main answer
- * instead, which ends at worst in the paths' own lines. A debate too wide for this writing, whatever is cut, is no failure: there is no end
- * game, nobody was asked, and the run writes the ordinary main answer too. So a person always gets one. Logs ids, counts, sizes and codes only.
+ * by itself, and the person can carry it on. When no further try is possible (`endGameLastTryOf`), whatever failed, or when an earlier copy
+ * already went on to it and got it answered, the run writes the ordinary main answer instead, which ends at worst in the paths' own lines. A
+ * debate too wide for this writing, whatever is cut, is no failure: there is no end game, nobody was asked, and the run writes the ordinary main answer too. So a person always gets one. Logs ids, counts, sizes and codes only.
  */
 
 export const END_GAME_WRITE_FAILED = "END_GAME_WRITE_FAILED" as const;
 /** Logged when the material fits only without the room for code's gaps (`gapRoomBytes`), and when it does not fit even so: no end game. */
 export const END_GAME_GAP_ROOM_GIVEN_UP = "END_GAME_GAP_ROOM_GIVEN_UP" as const;
 export const END_GAME_MATERIAL_TOO_LARGE = "END_GAME_MATERIAL_TOO_LARGE" as const;
-/** Logged when nobody could write it and no further try is possible: the run goes on to the ordinary main answer. */
+/** Logged when it failed and no further try is possible, or an earlier copy's ordinary main answer is on record: the run goes on to that one. */
 export const END_GAME_LAST_TRY = "END_GAME_LAST_TRY" as const;
+/** Logged before `END_GAME_LAST_TRY` when what failed is a fault of ours (its code or class only), not a writing nobody could do. */
+export const END_GAME_UNEXPECTED_ERROR = "END_GAME_UNEXPECTED_ERROR" as const;
 /** Logged when another copy stored its end game while this one wrote the ordinary main answer: the stored one is served. */
 export const END_GAME_STORED_MEANWHILE = "END_GAME_STORED_MEANWHILE" as const;
 
@@ -185,19 +187,19 @@ export type EndGameMaterialBuilt = Readonly<{
   cuts: readonly EndGameCut[];
 }>;
 
-const field = (name: string, content: string): FramedMaterialField => Object.freeze({ name, content });
+export const materialField = (name: string, content: string): FramedMaterialField => Object.freeze({ name, content });
 const bytesOf = (text: string): number => Buffer.byteLength(JSON.stringify(text), "utf8");
-const said = (...texts: readonly (string | null | undefined)[]): string[] => texts.filter((text): text is string => typeof text === "string" && text.trim() !== "");
+export const said = (...texts: readonly (string | null | undefined)[]): string[] => texts.filter((text): text is string => typeof text === "string" && text.trim() !== "");
 
 /** An example as `pages` may hold it: the page and the text to keep whole, and whether a path of the debate cites that page. */
-type Example = Readonly<{ pathId: string; pageId: string; quote: string; cited: boolean }>;
+export type EndGameExample = Readonly<{ pathId: string; pageId: string; quote: string; cited: boolean }>;
 /** How much of the pages goes: every text a pack shows and every example; the examples alone; the examples a path cites. */
 type PageTexts = "ALL" | "EXAMPLES" | "CITED_EXAMPLES";
 
 /** A quote of the dossier may end in an ellipsis (`cutQuoteAtWordEdge`). */
 const quoteStart = (quote: string): string => quote.replace(/\s*…$/u, "");
 /** Whether a path's points cite the page: by its site and title, or, with no title, by the words quoted from it. */
-function citesPage(path: PathsDossierPath, page: WebPackPage, pack: WebPack): boolean {
+function citesPage(path: Pick<PathsDossierPath, "sources">, page: WebPackPage, pack: WebPack): boolean {
   return path.sources.some((source) => source.site === page.site && source.title === page.title && (page.title !== null
     || pack.extracts.some((extract) => extract.pageId === page.pageId && extract.quote.startsWith(quoteStart(source.quote)))));
 }
@@ -206,8 +208,8 @@ function citesPage(path: PathsDossierPath, page: WebPackPage, pack: WebPack): bo
  * The pages, under the path whose pack holds them, each page one ref `W<n>` numbered from `firstRef`: what a pack shows within the packs'
  * shared size, and every example whole, also one that size left out. Null when no path kept a pack.
  */
-function pagesOf(input: Readonly<{ paths: readonly PathsDossierPath[]; packs: DebateWebPacks | null; pathRefOf: ReadonlyMap<string, string>;
-  firstRef: number; examples: readonly Example[]; texts: PageTexts }>)
+function pagesOf(input: Readonly<{ paths: readonly Readonly<{ pathId: string }>[]; packs: DebateWebPacks | null; pathRefOf: ReadonlyMap<string, string>;
+  firstRef: number; examples: readonly EndGameExample[]; texts: PageTexts }>)
   : Readonly<{ json: string; sources: ReadonlyMap<string, AnswerSourceRef>; textsOf: ReadonlyMap<string, readonly string[]> }> | null {
   const kept = input.paths.flatMap((path): { ref: string; pathId: string; pack: WebPack }[] => {
     const pack = input.packs?.packOf(path.pathId);
@@ -251,8 +253,8 @@ const GAP_ROOM_BYTES = 256;
 const gapRoomBytes = (notebook: Notebook): number => notebook.entries.filter((entry) => entry.kind !== "BRIEF" && entry.kind !== "GAP")
   .reduce((sum, entry) => sum + bytesOf(entry.text) + GAP_ROOM_BYTES, 0);
 /** Room for the longest instruction, which may be longer than the one the dossier is fitted under. */
-function instructionRoomBytes(): number {
-  const { write, check, attack, repair } = endGameContractsOf({ afterDig: false });
+function instructionRoomBytes(afterDig: boolean): number {
+  const { write, check, attack, repair } = endGameContractsOf({ afterDig });
   return Math.max(...[write, check, attack, repair].map((contract) => bytesOf(contract.instruction) + bytesOf(contract.answerForm)));
 }
 
@@ -270,7 +272,7 @@ const MATERIAL_TRIES: readonly Readonly<{ texts: PageTexts; cut: EndGameCut | nu
 const CLOSING_FIELDS: ReadonlySet<string> = new Set([READER_FIELD, QUESTION_LANGUAGE_FIELD]);
 
 /** How far the dossier's own ladder went with the points: to six a path or fewer, and to none at all. */
-function pointCutsOf(built: Dossier, paths: readonly PathsDossierPath[]): readonly EndGameCut[] {
+function pointCutsOf(built: Dossier, paths: DossierInput["first"]["paths"]): readonly EndGameCut[] {
   if (built.leftOut === 0) return [];
   const none = paths.some((path) => path.points.length > 0) && ![...built.material.index.refs].some((ref) => ref.startsWith("P"));
   return none ? ["POINTS_SIX", "NO_POINTS"] : ["POINTS_SIX"];
@@ -305,31 +307,53 @@ function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleText: (e
   return texts;
 }
 
-/**
- * What every call of the answer reads: the main answer's dossier, what the person asked for, the notebook, the pages and the length line, with
- * the examples whole. Over the size line it is cut (`EndGameCut`), the notebook never: an example whose text had to go is marked as not read
- * in full, so no example is said to be read that was not. Null when it is too large at every try (`MATERIAL_TRIES`), with the sizes logged.
- */
-export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGameMaterialBuilt | null> {
-  const linkOf: PageLinks = new Map(await Promise.all(examplePageIdsOf(input.paths, input.packs).map(async (pageId) =>
-    [pageId, await input.pageLinkOf(pageId)] as const)));
-  const whole = notebookOf({ brief: input.brief, paths: input.paths, gap: input.gap, packs: input.packs, linkOf });
-  const sourceOf = exampleSourcesOf(whole, input.packs, linkOf);
-  const examples = whole.entries.flatMap((entry): Example[] => {
+/** The notebook's examples whose text the packs hold: the page of each, and whether a path of the debate cites it. */
+export function endGameExamplesOf(notebook: Notebook, packs: DebateWebPacks | null, linkOf: PageLinks, paths: readonly Pick<PathsDossierPath, "sources">[])
+  : Readonly<{ sourceOf: ReturnType<typeof exampleSourcesOf>; examples: readonly EndGameExample[] }> {
+  const sourceOf = exampleSourcesOf(notebook, packs, linkOf);
+  return Object.freeze({ sourceOf, examples: notebook.entries.flatMap((entry): EndGameExample[] => {
     const source = sourceOf.get(entry.ref);
-    const pack = entry.path_id === null ? undefined : input.packs?.packOf(entry.path_id);
+    const pack = entry.path_id === null ? undefined : packs?.packOf(entry.path_id);
     const page = pack?.pages.find((candidate) => candidate.pageId === source?.pageId);
     return source === undefined || pack === undefined || page === undefined ? []
-      : [{ pathId: entry.path_id!, ...source, cited: input.paths.some((path) => citesPage(path, page, pack)) }];
-  });
-  const dossierInput = pathsDossierInput(input);
-  const refs = dossierRefsOf(dossierInput, []);
+      : [{ pathId: entry.path_id!, ...source, cited: paths.some((path) => citesPage(path, page, pack)) }];
+  }) });
+}
+
+/** What one writing's material is made of, the first answer's and one after a dig (./end-game-after-dig.ts). */
+export type EndGameMaterialParts = Readonly<{
+  afterDig: boolean;
+  dossierInput: DossierInput;
+  refs: ReturnType<typeof dossierRefsOf>;
+  /** The notebook, whole, before an example whose text had to go is marked. */
+  whole: Notebook;
+  wanted: string;
+  packs: DebateWebPacks | null;
+  /** The paths whose packs `pages` may show. */
+  pagePaths: readonly Readonly<{ pathId: string }>[];
+  sourceOf: ReturnType<typeof exampleSourcesOf>;
+  examples: readonly EndGameExample[];
+  /** The fields after the pages; `lineNumbered`: those whose texts name the answer's lines, so their "L1" is no word of the debate. */
+  told: readonly FramedMaterialField[];
+  lineNumbered: readonly string[];
+  textsOfRefs: (notebook: Notebook, exampleText: (entry: NotebookEntry) => string | null) => Map<string, readonly string[]>;
+  nodesOfRefs: (notebook: Notebook) => ReadonlyMap<string, readonly string[]>;
+  tokenCount: EndGameRunInput["tokenCount"];
+  log: EndGameRunInput["log"];
+}>;
+
+/**
+ * The parts within the size line. Over it they are cut (`EndGameCut`), the notebook never: an example whose text had to go is marked as not
+ * read in full, so no example is said to be read that was not. Null when it is too large at every try (`MATERIAL_TRIES`), the sizes logged.
+ */
+export async function endGameMaterialWithin(input: EndGameMaterialParts): Promise<(EndGameMaterialBuilt & Readonly<{ dossier: Dossier }>) | null> {
+  const { dossierInput, refs, whole, sourceOf, examples } = input;
   let last: string | null = null;
   const pageCuts: EndGameCut[] = [];
-  const counts = { paths: input.paths.length, entries: whole.entries.length };
+  const counts = { paths: dossierInput.first.paths.length, entries: whole.entries.length };
   let sizes = { bodyBytes: 0, addedBytes: 0 };
   for (const { texts, cut, gapRoom } of MATERIAL_TRIES) {
-    const pages = pagesOf({ paths: input.paths, packs: input.packs, pathRefOf: refs.pathRef, firstRef: refs.sources.length + 1, examples, texts });
+    const pages = pagesOf({ paths: input.pagePaths, packs: input.packs, pathRefOf: refs.pathRef, firstRef: refs.sources.length + 1, examples, texts });
     // A cut that takes nothing away is none.
     if (cut !== null && (pages?.json ?? null) === last) continue;
     last = pages?.json ?? null;
@@ -339,8 +363,9 @@ export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGame
     const notRead = whole.entries.filter((entry) => entry.kind === "EXAMPLE").map((entry) => entry.ref)
       .filter((ref) => { const source = sourceOf.get(ref); return source === undefined || !isGiven(source); });
     const notebook = withExamplesNotRead(whole, notRead);
-    const extra = [field("wanted", input.brief), field("notebook", notebookForAi(notebook)), ...(pages === null ? [] : [field("pages", pages.json)])];
-    const addedBytes = fieldBytes(extra) + instructionRoomBytes();
+    const extra = [materialField("wanted", input.wanted), materialField("notebook", notebookForAi(notebook)),
+      ...(pages === null ? [] : [materialField("pages", pages.json)]), ...input.told];
+    const addedBytes = fieldBytes(extra) + instructionRoomBytes(input.afterDig);
     const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, input.log, addedBytes + (gapRoom ? gapRoomBytes(notebook) : 0));
     if (built.kind === "TOO_LARGE") {
       sizes = { bodyBytes: built.bodyBytes, addedBytes };
@@ -350,7 +375,7 @@ export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGame
     const length = built.material.answerWriter.filter((entry) => entry.name === "answer_length");
     const fields = dossierFieldsWith(dossierInput, built, [...extra, ...length]);
     const shared = fields.filter((entry) => !CLOSING_FIELDS.has(entry.name));
-    const textsOfRef = textsOfRefs(input, notebook, (entry) => {
+    const textsOfRef = input.textsOfRefs(notebook, (entry) => {
       const source = sourceOf.get(entry.ref);
       return source !== undefined && isGiven(source) ? source.quote : null;
     });
@@ -365,13 +390,29 @@ export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGame
     return Object.freeze({
       material: Object.freeze({ shared, closing: fields.filter((entry) => CLOSING_FIELDS.has(entry.name)),
         refs: new Set([...built.material.index.refs, ...pages?.sources.keys() ?? [], ...notebook.entries.map((entry) => entry.ref)]),
-        questionLine: input.question.line, ordinaryRefWords: endGameOrdinaryRefWordsOf(shared.map((entry) => entry.content)) }),
-      notebook, textsOfRef, nodesOfRef: nodesOfRefs(input, notebook), sources, pages: pages !== null,
-      cuts: Object.freeze([...pointCutsOf(built, input.paths), ...pageCuts])
+        questionLine: dossierInput.question.line,
+        ordinaryRefWords: endGameOrdinaryRefWordsOf(shared.filter((entry) => !input.lineNumbered.includes(entry.name)).map((entry) => entry.content)) }),
+      notebook, textsOfRef, nodesOfRef: input.nodesOfRefs(notebook), sources, pages: pages !== null,
+      cuts: Object.freeze([...pointCutsOf(built, dossierInput.first.paths), ...pageCuts]), dossier: built
     });
   }
   input.log(END_GAME_MATERIAL_TOO_LARGE, { ...counts, ...sizes });
   return null;
+}
+
+/**
+ * What every call of the first answer reads: the main answer's dossier, what the person asked for, the notebook, the pages and the length
+ * line, with the examples whole; cut and refused as `endGameMaterialWithin` says.
+ */
+export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGameMaterialBuilt | null> {
+  const linkOf: PageLinks = new Map(await Promise.all(examplePageIdsOf(input.paths, input.packs).map(async (pageId) =>
+    [pageId, await input.pageLinkOf(pageId)] as const)));
+  const whole = notebookOf({ brief: input.brief, paths: input.paths, gap: input.gap, packs: input.packs, linkOf });
+  const dossierInput = pathsDossierInput(input);
+  return endGameMaterialWithin({ afterDig: false, dossierInput, refs: dossierRefsOf(dossierInput, []), whole, wanted: input.brief, packs: input.packs,
+    pagePaths: input.paths, ...endGameExamplesOf(whole, input.packs, linkOf, input.paths), told: [], lineNumbered: [],
+    textsOfRefs: (notebook, exampleText) => textsOfRefs(input, notebook, exampleText), nodesOfRefs: (notebook) => nodesOfRefs(input, notebook),
+    tokenCount: input.tokenCount, log: input.log });
 }
 
 /* ----------------------------------------------------------------- the pages the answer names */
@@ -515,7 +556,7 @@ export async function endGameStoredMeanwhile(input: EndGameReadInput, ordinary: 
 }
 
 /** What code found, as the writer reads it: the entry's text, or the line's for an amount nothing holds. */
-function codeFindingsOf(draft: EndGameDraft, notebook: Notebook, sources: Pick<Parameters<typeof endGameGaps>[0], "textsOfRef" | "alwaysArgued">)
+export function codeFindingsOf(draft: EndGameDraft, notebook: Notebook, sources: Pick<Parameters<typeof endGameGaps>[0], "textsOfRef" | "alwaysArgued">)
   : readonly EndGameFinding[] {
   const lines = draft.parts.flatMap((part) => part.lines);
   return endGameGaps({ draft, notebook, ...sources }).map(({ kind, entry, line }): EndGameFinding => {
@@ -534,8 +575,18 @@ function checkOnRecordOf(input: EndGameRunInput): Pick<EndGameCall, "checkOnReco
 }
 
 /** What the checker and the attackers still object to, for a person: what was found and why, never the change it asked the writer for. */
-const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStanding[] => findings.filter((finding) => finding.by !== "CODE")
+export const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStanding[] => findings.filter((finding) => finding.by !== "CODE")
   .map(({ line, entry, found, why }) => Object.freeze({ line, entry, text: said(found, why).join(" ") }));
+
+/**
+ * The finished answer as its row will be read back: the contract takes the spaces off the edges of its texts, so what is served and stored
+ * is said from this one, and the text of a version is always the text of its structure. One the contract refuses is left as it is: its
+ * texts are served all the same.
+ */
+export function endGameAsReadBack(endGame: EndGame): EndGame {
+  const read = EndGameSchema.safeParse(endGame);
+  return read.success ? read.data : endGame;
+}
 
 /**
  * THE ANSWER IS WRITTEN, FINISHED AND STORED, once. An answer a copy already stored is read back and nobody is asked. Else the loop writes it,
@@ -599,9 +650,10 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
   const finished = finish(draft, standingOf(written.standing), await buildsOnOf([...restsOn, ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)],
     built, input.pageLinkOf));
   const writing = { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs], checked: written.checked };
-  const answer = servedOf(input, finished.endGame, finished.notebook, writing);
+  const endGame = endGameAsReadBack(finished.endGame);
+  const answer = servedOf(input, endGame, finished.notebook, writing);
   try {
-    const recorded = await input.store.recordEndGame({ runId: input.runId, version: "first", endGame: finished.endGame,
+    const recorded = await input.store.recordEndGame({ runId: input.runId, version: "first", endGame,
       notebook: { ...finished.notebook, written: writing } });
     if (recorded === "RECORDED") return answer;
     log("END_GAME_NOT_RECORDED", { outcome: recorded });

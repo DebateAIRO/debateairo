@@ -180,6 +180,20 @@ describe("final review B-I1: a result debate only under a settings version that 
     expect(kinds({ ...NEW_VERSION, endGame: false })).toEqual([]);
   });
 
+  it("a dig is priced by the debate it digs into, never by the switch: with an end game there it plans the whole answer again, also once the switch is off", () => {
+    const settingsClass = { planTier: "premium", depth: 1, shape: { plan: "pro", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
+      paths: 2 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
+    const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash"];
+    const planOf = (policy: DebateShapePolicy, rootResult: boolean) => expectedPlanOf({ shapePolicy: policy, enginePolicy: ENGINE, panelModels: panel,
+      question: expectedQuestionOf({ access: { ownerRef: "o", legacyAskerId: null }, settingsClass,
+        expected: { origin: "DIG", web: null, pathsSource: "DIG_PICKS", digLevel: 1, ...(rootResult ? { rootResult: true } : {}) } }, 2)! })!;
+    const OFF: DebateShapePolicy = { ...NEW_VERSION, endGame: false };
+    expect(planOf(OFF, true)).toEqual(planOf(NEW_VERSION, true));
+    expect(planOf(OFF, true).some((call) => call.endGame === true)).toBe(true);
+    expect(planOf(NEW_VERSION, false)).toEqual(planOf(OFF, false));
+    expect(planOf(NEW_VERSION, false).some((call) => call.endGame === true)).toBe(false);
+  });
+
   it("a readmission keeps the side the debate started on, whatever the version it is planned with writes", async () => {
     const stored: StoredAsk = Object.freeze({
       runId: "00000000-0000-4000-8000-000000000001", releaseKey: TEST_RELEASE_KEY, registerVersion: 1, questionLine: ASK.question_line,

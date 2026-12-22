@@ -8,10 +8,10 @@
 // debate gives nothing; and the run read says WRITING until the writer's reply is recorded, then CHECKING, only once every path is done and
 // only for a debate whose receipt holds an end game. Data is made up.
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import {
-  AnswerSchema, EndGameSchema, NotebookSchema, RunProjectionSchema, type Answer, type EndGame, type PathId, type PurposeLines, type RunProjection,
+  AnswerSchema, EndGameSchema, NotebookSchema, RunProjectionSchema, endGamePlainTexts, type Answer, type EndGame, type PathId, type PurposeLines, type RunProjection,
   type Session
 } from "@debateai/contract";
 import {
@@ -90,7 +90,7 @@ function application(): PostgresAskApplication {
 }
 
 const results = () => new PostgresPathResultsRepository(runner);
-const sealed = async (runId: string, carrier: typeof MAIN_ANSWER_UPDATE_CARRIER | typeof RUN_PURPOSE_LINES_CARRIER, id: string, value: unknown) =>
+const sealed = async (runId: string, carrier: typeof MAIN_ANSWER_UPDATE_CARRIER | typeof RUN_PURPOSE_LINES_CARRIER | "serve.composed_text", id: string, value: unknown) =>
   (await withRunContentLease(database.pool, [runId], () => encryptAttestedContentForRun(database.pool, runId, carrier, id, value)))!;
 
 type Debate = Readonly<{ endGame?: EndGame | "UNREADABLE" | undefined; lines?: PurposeLines | "UNREADABLE" | undefined; receipt?: boolean; source?: "RUN_BUILT" | "DIG_PICKS" }>;
@@ -123,7 +123,18 @@ async function debate({ endGame, lines, receipt = endGame !== undefined, source 
 const pathsDone = async (runId: string, ids: readonly PathId[] = ["b1", "b2", "b3"]): Promise<void> => {
   for (const pathId of ids) expect(await results().recordPathOutcome({ runId, pathId, outcome: outcomeFixture(pathId === "b3" ? "FAILED" : "READY") })).toBe("RECORDED");
 };
-const settle = (runId: string) => persistTerminalRun({ pool: database.pool, runId, fixtureKey: `s1t10-${randomUUID()}`, factBundle: FACTS });
+/** The debate's answer: its first text as given (the run stores an end game's two plain texts), else the components alone. */
+async function settle(runId: string, text: readonly string[] = []): Promise<void> {
+  const { answerId } = await persistTerminalRun({ pool: database.pool, runId, fixtureKey: `s1t10-${randomUUID()}`, factBundle: FACTS });
+  if (text.length === 0) return;
+  const composedId = randomUUID();
+  const value = await sealed(runId, "serve.composed_text", composedId, { segments: text.map((one, at) =>
+    ({ segment_id: `s${String(at + 1)}`, text: one, load_bearing: at === 0, served_number_refs: [] })) });
+  await seeded([[`INSERT INTO serve.composed_text (composed_text_id, fact_bundle_id, segments, raw_artifact_ref, attempt, content_ciphertext, content_attestation)
+      SELECT $1, answer.fact_bundle_id, '[]'::jsonb, $2, 1, $3::jsonb, $4 FROM serve.answer AS answer WHERE answer.answer_id = $5`,
+    [composedId, randomUUID(), JSON.stringify(value.envelope), value.attestation, answerId]],
+  ["UPDATE serve.answer SET composed_text_id = $1 WHERE answer_id = $2", [composedId, answerId]]]);
+}
 /** Rows written past their triggers and references, as the database's own fixtures write them. */
 async function seeded(statements: ReadonlyArray<readonly [string, readonly unknown[]]>): Promise<void> {
   const seed = await database.pool.connect();
@@ -137,15 +148,16 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
 /** The debate's erasure, as its tombstone says it. */
 const tombstone = (runId: string) => seeded([[`INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count)
   VALUES ($1,clock_timestamp(),1,0)`, [runId]]]);
-/** The next version of the debate's answer, with its own end game or, as the release before writes it, without one. */
-async function newerVersion(runId: string, basedOnUpdateId: string | null, endGame?: EndGame): Promise<string> {
+/** The next version of the debate's answer, with its own end game (its text that structure's two, unless given) or, as the release before writes it, without one. */
+async function newerVersion(runId: string, basedOnUpdateId: string | null, endGame?: EndGame, text?: readonly string[]): Promise<string> {
   const updateId = randomUUID();
+  const segments = text ?? (endGame === undefined ? [`Text of ${updateId}.`] : [...endGamePlainTexts(endGame)]);
   const partOf = async (part: string, value: unknown) => (await withRunContentLease(database.pool, [runId], () =>
     encryptAttestedContentForRun(database.pool, runId, PATH_RESULT_CARRIERS.part, part, value)))!;
   expect(await new PostgresTreeUpdateRunnerRepository(runner).recordMainAnswer({ updateId, rootRunId: runId, basedOnUpdateId, triggerKind: "PATH_UPDATE", triggerId: randomUUID(),
     triggerRunId: randomUUID(), paidByOwnerRef: owner.ownerRef, outcome: "READY", failureCode: null, writerLineage: LINEAGE, checkerLineage: LINEAGE, rounds: 1, artifactRefs: [],
     spentMicros: 1, settingsVersion: 4,
-    content: await sealed(runId, MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments: [`Text of ${updateId}.`], position_ref: "b1", trigger: "PATH_REWRITE" }),
+    content: await sealed(runId, MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments, position_ref: "b1", trigger: "PATH_REWRITE" }),
     ...(endGame === undefined ? {} : { endGameParts: { endGame: await partOf(endGamePartOf(updateId), endGame), notebook: await partOf(notebookPartOf(updateId), NOTEBOOK) } }) }))
     .toMatchObject({ outcome: "RECORDED" });
   return updateId;
@@ -159,7 +171,13 @@ async function answerOf(runId: string): Promise<Answer> {
   expect(JSON.stringify(answer)).not.toContain(NOTEBOOK_WORDS);
   return answer!;
 }
-const settled = async (given: Debate): Promise<string> => { const runId = await debate(given); await pathsDone(runId); await settle(runId); return runId; };
+/** Settled with the text a run would store: its end game's own, unless another is given. */
+const settled = async (given: Debate, text?: readonly string[]): Promise<string> => {
+  const runId = await debate(given);
+  await pathsDone(runId);
+  await settle(runId, text ?? (given.endGame === undefined || given.endGame === "UNREADABLE" ? [] : endGamePlainTexts(given.endGame)));
+  return runId;
+};
 const FIRST = endGameOf("Panettone at home");
 
 describe("the answer serves the end game of the version whose text it serves", () => {
@@ -174,7 +192,7 @@ describe("the answer serves the end game of the version whose text it serves", (
     const second = endGameOf("Panettone, a longer rise");
     const update = await newerVersion(runId, null, second);
     const after = await answerOf(runId);
-    expect(after.main_answer!.current!.segments).toEqual([{ text: `Text of ${update}.` }]);
+    expect(after.main_answer!.current!.segments).toEqual(endGamePlainTexts(second).map((text) => ({ text })));
     expect(after.end_game).toEqual(second);
 
     // The release before writes a newer version with no structure: neither of the two older ones is served under its text.
@@ -202,6 +220,39 @@ describe("the answer serves the end game of the version whose text it serves", (
     expect((await newerWithout(undefined)).advice_line).toBe(true);
     expect((await newerWithout("UNREADABLE")).advice_line).toBe(true);
     expect(await newerWithout(linesOf(false))).not.toHaveProperty("advice_line");
+  });
+
+  it("a structure beside another text is never served, on the first version or a newer one: the text stays, the line is said, and the log names the code and the run alone", async () => {
+    const dose = endGameOf("A dose", true);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const told = (runId: string) => errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes(runId));
+    // Another copy stored its end game after this one had settled on the ordinary answer.
+    const runId = await settled({ endGame: dose, lines: linesOf(true) }, ["The ordinary answer.", "Its reasons."]);
+    const line = JSON.stringify({ event: "serve.end_game_unread", run_id: runId, diagnostic: "TEXT_MISMATCH" });
+    const first = await answerOf(runId);
+    expect(first.composed_text.map((segment) => segment.text)).toEqual(["The ordinary answer.", "Its reasons."]);
+    expect(first).toMatchObject({ advice_line: true });
+    expect(first).not.toHaveProperty("end_game");
+    expect(told(runId)).toEqual([line]);
+    // The same inside a caller's lease (a publication's read).
+    expect(await withRunContentLease(api, [runId], () => readAnswer(runId))).not.toHaveProperty("end_game");
+    const update = await newerVersion(runId, null, dose, ["Another text."]);
+    const newer = await answerOf(runId);
+    expect(newer.main_answer!.current!.segments).toEqual([{ text: "Another text." }]);
+    expect(newer).toMatchObject({ advice_line: true });
+    expect(newer).not.toHaveProperty("end_game");
+    expect(told(runId)).toEqual([line, line, line]);
+    // What is compared is the text as it was stored, before the contract trims a version's: one character more is another text.
+    const [answer, details] = endGamePlainTexts(dose);
+    const spaced = await newerVersion(runId, update, dose, [answer, `${details} `]);
+    const trimmed = await answerOf(runId);
+    expect(trimmed.main_answer!.current!.segments).toEqual([{ text: answer }, { text: details }]);
+    expect(trimmed).not.toHaveProperty("end_game");
+    expect(told(runId)).toEqual([line, line, line, line]);
+    await newerVersion(runId, spaced, dose);
+    expect((await answerOf(runId)).end_game).toEqual(dose);
+    expect(told(runId)).toHaveLength(4);
+    errors.mockRestore();
   });
 
   it("a structure that does not read: none served, the line said, also inside a caller's lease (a publication's read)", async () => {

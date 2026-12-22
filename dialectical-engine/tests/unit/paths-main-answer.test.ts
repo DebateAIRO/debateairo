@@ -561,7 +561,7 @@ function updateTreeOf(gateway: ProviderGateway, input: DossierInput, goalStated:
     sealMainAnswer: async (_rootRunId: string, updateId: string) => Object.freeze({ envelope: { sealed: updateId } as never, attestation: Buffer.from("made-up") }),
     openMainAnswer: async () => [CJK.repeat(3000), CJK.repeat(3000)],
     answerInputOf: async (_rootRunId, earlier) => Object.freeze({ input: { ...input, earlier }, free: false, questionLine: input.question.line,
-      result: null, resultBasis: null, ...(goalStated ? { goalStated: true } : {}) }),
+      result: null, endGame: null, ...(goalStated ? { goalStated: true } : {}) }),
     payerOf: async () => null, answerSpentMicros: async () => 0,
     addedPathOf: async (runId: string) => (runId === MORE_DIG ? Object.freeze({ rootRunId: RUN, positionRef: "more-kp07", free: false }) : null)
   };

@@ -142,6 +142,8 @@ function secondPlainText(endGame: EndGame, listed: readonly string[]): string {
  * followed by its other option in brackets), then the reasons, the choices, what is open, what was set aside and what checking changed. It
  * carries no label, since the text has no language of its own. When the second would pass `plainTextMaxChars`, whole items are left out of
  * it, the last first: of `set_aside`, then of `open`; the structure keeps them all.
+ * A stored answer's structure is served only while this gives, character for character, the text stored beside it (packages/serve
+ * branches.ts `endGameMembersOf`): changed for stored end games, it would hide the structure of every answer written before.
  */
 export function endGamePlainTexts(endGame: EndGame): readonly [string, string] {
   const items = [...endGame.open.map((item) => withNote(item.text, item.would_change)),

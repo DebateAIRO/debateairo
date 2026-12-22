@@ -1,27 +1,23 @@
 // tests/unit/result-known-to-writers.test.ts
-// Intent first, part 3a, Task 5 (plan decisions 4, 5, 8, 9 and 11): THE ANSWER, ITS CHECK AND THE STORY KNOW THE RESULT. With a result
-// the answer's material carries it as one field (`result`, right after the dossier's shared fields) for the writer and the check, and both
-// ask the variant contracts (wordings L and N); the fit counts it. A check that names the part "result" ends the answer's loop as
-// satisfied and hands its problem on (`resultObjection`), and the builder then repairs the result ONCE (`repairPathsResult`,
-// result.repair.v1, at the key it is given). What testing changed is joined, the first then the second, and always fits. A first answer has
-// no result any more (the end game): these are the update's and the report's of a debate that has one. With no result every packet is today's
-// (pinned in paths-main-answer and story-paths-v5 by hash). Data made up.
+// Intent first, part 3a, Task 5 (plan decisions 4, 5, 8 and 9): THE FINAL REPORT'S ANSWER KNOWS THE RESULT of a debate that has one. The
+// answer's material carries it as one field (`result`, right after the dossier's shared fields) for the writer and the check, and both ask
+// the variant contracts (wordings L and N); the fit counts it. A check that names the part "result" ends the answer's loop as satisfied and
+// hands its problem on (`resultObjection`). Neither a first answer nor a dig has a result any more (the end game). With no result every
+// packet is today's (pinned in paths-main-answer and story-paths-v5 by hash). Data made up.
 import { describe, expect, it } from "vitest";
-import { DEBATE_RESULT_LIMITS, DebateResultSchema, debateResultText, type DebateResult, type PathOutcome } from "@debateai/contract";
-import { TypedDomainError, type PathId } from "@debateai/kernel";
+import { debateResultText, type DebateResult, type PathOutcome } from "@debateai/contract";
+import type { PathId } from "@debateai/kernel";
 import {
-  ANTHROPIC_TOKEN_COUNT, PREVIEW_V2_FINAL_SEATS, ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket,
+  ANTHROPIC_TOKEN_COUNT, PREVIEW_V2_FINAL_SEATS, ProviderContentUnacceptedError, readPromptFrame, type PromptPacket,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type TokenCounter
 } from "@debateai/providers";
 import {
-  ANSWER_UPDATE_CHECK_RESULT_CONTRACT_ID, ANSWER_UPDATE_RESULT_CONTRACT_ID, REPORT_ANSWER_CHECK_RESULT_CONTRACT_ID, REPORT_ANSWER_RESULT_CONTRACT_ID,
-  RESULT_REPAIR_CONTRACT_ID, RESULT_REPAIR_TESTING_CHANGED_MAX_CHARS, ResultRepairReplySchema, writeOverallAnswer, type OverallAnswerCall,
+  REPORT_ANSWER_CHECK_RESULT_CONTRACT_ID, REPORT_ANSWER_RESULT_CONTRACT_ID, RESULT_REPAIR_TESTING_CHANGED_MAX_CHARS, ResultRepairReplySchema, writeOverallAnswer, type OverallAnswerCall,
   type ReportAnswerDraft, type StoryRoleMaker
 } from "@debateai/story";
 import { buildInvestigationDossier, investigationReportGuard, type Dossier, type DossierInput } from "../../apps/runner/src/investigation-dossier.js";
 import type { PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import { pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
-import { joinTestingChanged, rebuildResult, repairPathsResult, type ResultMaterial } from "../../apps/runner/src/paths-result.js";
 import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
 
 /* ----------------------------------------------------------------- the world */
@@ -153,7 +149,7 @@ describe("the dossier with a result: one field, after the shared fields, for the
 /* ----------------------------------------------------------------- the answer's step */
 
 describe("writeOverallAnswer with a result", () => {
-  it("asks report.answer.result.v1 and report.answer-check.result.v1, each over the result; an update asks the update's variants", async () => {
+  it("asks report.answer.result.v1 and report.answer-check.result.v1, each over the result", async () => {
     const material = dossierOf(withResult()).material;
     const first = team();
     const written = await writeOverallAnswer(overall(first.gateway, material, { result: true }));
@@ -161,9 +157,6 @@ describe("writeOverallAnswer with a result", () => {
     for (const request of first.requests) expect(fieldOf(request, "result")).toBe(RESULT_TEXT);
     expect(written.outcome.outcome).toBe("READY");
     expect(written.resultObjection).toBeNull();
-    const update = team();
-    await writeOverallAnswer(overall(update.gateway, material, { result: true, update: true }));
-    expect(update.requests.map((request) => frameOf(request.packet).contractId)).toEqual([ANSWER_UPDATE_RESULT_CONTRACT_ID, ANSWER_UPDATE_CHECK_RESULT_CONTRACT_ID]);
   });
 
   it("checkResult false (the report): the L writer, and today's check over today's material, without the result", async () => {
@@ -227,85 +220,11 @@ describe("writeOverallAnswer with a result", () => {
   });
 });
 
-/* ----------------------------------------------------------------- the repair (decisions 4 and 11) */
-
-describe("joinTestingChanged: what testing changed, the first then the second", () => {
-  it("one space between; the first alone when there is none before; two of the longest replies still fit", () => {
-    expect(joinTestingChanged(null, "The oven is now 170 °C.")).toBe("The oven is now 170 °C.");
-    expect(joinTestingChanged("The butter goes in three stages.", "The oven is now 170 °C."))
-      .toBe("The butter goes in three stages. The oven is now 170 °C.");
-    const longest = "a".repeat(RESULT_REPAIR_TESTING_CHANGED_MAX_CHARS);
-    expect(joinTestingChanged(longest, longest).length).toBeLessThanOrEqual(DEBATE_RESULT_LIMITS.testingChangedMaxChars);
-  });
-
+describe("the sealed repair of a result", () => {
   it("the repair's reply holds what testing changed to 590 characters", () => {
     expect(RESULT_REPAIR_TESTING_CHANGED_MAX_CHARS).toBe(590);
     const reply = { parts: RESULT.parts, not_argued: [], still_argued: [], rests_on: [] };
     expect(ResultRepairReplySchema.safeParse({ ...reply, testing_changed: "a".repeat(590) }).success).toBe(true);
     expect(ResultRepairReplySchema.safeParse({ ...reply, testing_changed: "a".repeat(591) }).success).toBe(false);
-  });
-});
-
-describe("repairPathsResult: one call by the builder, result.repair.v1, at the key it is given", () => {
-  /** The material a result is built again over, as one that names no page (its own pages and the earlier result's are result-after-dig's). */
-  const materialP = (async (): Promise<ResultMaterial> => {
-    const input = withResult(null);
-    const { gateway } = scripted(() => JSON.stringify({ parts: RESULT.parts, not_argued: [], still_argued: [], rests_on: ["A1"] }));
-    const built = await rebuildResult({ runId: RUN, subjectItemId: "paths-result", input, dossier: dossierOf(input), earlier: RESULT,
-      basis: { brief: "A full panettone recipe.", settled: PATHS.map((path) => ({ ref: path.pathId, settled: path.outcome!.settled! })), roots: [] },
-      writer: { provider: gateway, providerRef: HAIKU.providerRef }, send: (maker, request) => maker.provider.call(request), log: () => undefined });
-    const { afterDig: _earlierPages, ...material } = built!.material;
-    return material;
-  })();
-  const REPAIRED = Object.freeze({ parts: [{ heading: "Dough", lines: ["Flour: 500 g", "Butter: 180 g, in three stages"] },
-    { heading: "Steps", lines: ["Rise it for 12 hours.", "Bake at 170 °C for 50 minutes."] }], not_argued: [], still_argued: ["How long the second rise takes"],
-    rests_on: ["A1"], testing_changed: "The recipe now says how hot the oven is and for how long." });
-  const finding = Object.freeze({ found: RESULT_PROBLEM, why: null, fix: null });
-  const repair = async (answer: Answer, over: Partial<Parameters<typeof repairPathsResult>[0]> = {}) => {
-    const material = await materialP;
-    const { gateway, requests } = scripted(answer);
-    const events: string[] = [];
-    const done = await repairPathsResult({ runId: RUN, callSiteKey: "RESULT:REPAIR:2", send: (maker, request) => maker.provider.call(request),
-      material, result: RESULT, restsOn: ["A1"], pageLinkOf: async () => null, findings: [finding],
-      builder: Object.freeze({ provider: gateway, providerRef: HAIKU.providerRef }), log: (event) => { events.push(event); }, ...over });
-    return { repaired: done?.result ?? null, restsOn: done?.restsOn ?? null, requests, material, events };
-  };
-
-  it("asks the builder at the key, over the material it was built from, then the result and the findings; the repaired result replaces it", async () => {
-    const { repaired, restsOn, requests, material } = await repair(() => JSON.stringify(REPAIRED));
-    expect(requests).toHaveLength(1);
-    const [request] = requests;
-    expect(request).toMatchObject({ runId: RUN, subjectItemId: "paths-result", callSiteKey: "RESULT:REPAIR:2", role: "SYNTHESIZER", lane: "served",
-      providerRef: HAIKU.providerRef, preferredResponseFormat: "json_object", sharedFirstFieldCount: material.sharedFieldCount });
-    expect(frameOf(request!.packet).contractId).toBe(RESULT_REPAIR_CONTRACT_ID);
-    const fields = frameOf(request!.packet).fields;
-    expect(fields.slice(0, material.fields.length)).toEqual(material.fields);
-    expect(fields.slice(material.fields.length).map((entry) => entry.name)).toEqual(["result", "findings"]);
-    // Fix round 1: the repair is shown what the result rested on (the reply's own refs).
-    expect(JSON.parse(fieldOf(request!, "result")!)).toEqual({ parts: RESULT.parts, not_argued: RESULT.not_argued, still_argued: RESULT.still_argued,
-      rests_on: ["A1"] });
-    expect(JSON.parse(fieldOf(request!, "findings")!)).toEqual([{ found: RESULT_PROBLEM, why: null, fix: null }]);
-    expect(repaired).toEqual({ parts: REPAIRED.parts, still_argued: REPAIRED.still_argued, not_argued: [], testing_changed: REPAIRED.testing_changed,
-      // Fix round 1: no page was given to the build (no packs), so the repaired result builds on no page either.
-      unargued_amount_lines: [], builds_on: null, harm: RESULT.harm });
-    expect(restsOn).toEqual(REPAIRED.rests_on);
-    expect(DebateResultSchema.safeParse(repaired).success).toBe(true);
-  });
-
-  it("joins what testing changed after an earlier repair's", async () => {
-    const { repaired } = await repair(() => JSON.stringify(REPAIRED), { result: { ...RESULT, testing_changed: "The butter now goes in three stages." } });
-    expect(repaired!.testing_changed).toBe(`The butter now goes in three stages. ${REPAIRED.testing_changed}`);
-  });
-
-  it("a reply refused after its repair, a provider failure or a result too large to store: null, the result stays as it was", async () => {
-    expect((await repair(() => JSON.stringify({ ...REPAIRED, rests_on: ["W99"] }))).repaired).toBeNull();
-    expect((await repair(() => JSON.stringify({ ...REPAIRED, testing_changed: "a".repeat(591) }))).repaired).toBeNull();
-    expect((await repair(() => { throw new ProviderCallFailedError(new Error("down"), 1, "FAILED", "ledger:failed"); })).repaired).toBeNull();
-    const huge = Array.from({ length: 12 }, () => ({ heading: null, lines: Array.from({ length: 60 }, () => "Mix the flour and the butter well. ".repeat(11).trim()) }));
-    expect((await repair(() => JSON.stringify({ ...REPAIRED, parts: huge }))).repaired).toBeNull();
-  });
-
-  it("a stop that ends this copy leaves as it came", async () => {
-    await expect(repair(() => { throw new TypedDomainError("RUNNER_CLAIM_LOST", "lost"); })).rejects.toMatchObject({ code: "RUNNER_CLAIM_LOST" });
   });
 });

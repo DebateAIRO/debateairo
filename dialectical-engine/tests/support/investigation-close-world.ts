@@ -292,7 +292,7 @@ export function settingsOver(input: Readonly<{
         const dossier = input.dossier ?? investigationInput();
         return { free: input.free === true, questionLine: dossier.question.line,
           input: { ...dossier, earlier: opened === undefined || opened === null ? null : { version: prior!.report_version, segments: opened.answer.segments } },
-          result: input.result ?? null, resultBasis: null };
+          result: input.result ?? null, endGame: null };
       }
     },
     seal: async (rootRunId: string, reportId: string, content: unknown) => {

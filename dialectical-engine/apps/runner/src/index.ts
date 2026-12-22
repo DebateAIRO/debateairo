@@ -230,8 +230,8 @@ import {
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 // The end game: in a debate that asks for a thing, the main answer is that thing.
 import {
-  END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor, endGameKeysOfTurn, endGameLastTryOf,
-  endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame
+  END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor,
+  endGameKeysOfTurn, endGameLastTryOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame
 } from "./end-game.js";
 import { purposeLinesHarm, resultBriefOf, type EndGame } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
@@ -13134,9 +13134,9 @@ export class WalkingSkeletonRunner {
          * THE END GAME (./end-game.ts): in a debate that asks for a thing, that thing is the main answer, on the main answer's own calls and
          * its own money. Nobody could write it, or no two AIs are there to: the debate stops with END_GAME_WRITE_FAILED before anything is
          * served, a stop of ours, so it is tried again and can be carried on, since waiting can cure it. When no further try is possible
-         * (`endGameLastTryOf`) it takes the main answer below, its end game's failed calls the site's, and ends at worst in its paths' own
-         * lines. A debate whose receipt holds no end game (one started before it) or whose purpose lines name no thing takes the main answer
-         * below, as ever; so does one too wide for the end game (null: nobody was asked and nothing is stored). So it always gets an answer;
+         * (`endGameLastTryOf`), whatever failed, a fault of ours included, it takes the main answer below, its end game's failed calls the
+         * site's, and ends at worst in its paths' own lines. A debate whose receipt holds no end game (one started before it) or whose purpose
+         * lines name no thing takes the main answer below, as ever; so does one too wide for the end game (null: nobody was asked and nothing is stored). So it always gets an answer;
          * without an end game its story is told of no answer asked for either.
          */
         const endGameAttackers = pathsShape?.endGameAttackers;
@@ -13146,10 +13146,17 @@ export class WalkingSkeletonRunner {
         const writesEndGame = endGameAttackers !== undefined && endGameBrief !== null && endGameAskedFor !== undefined;
         if (writesEndGame) {
           const began = await settings.pathResults!.readEndGameTurn(run.runId);
-          const calls = await mainAnswerCallsOnce();
+          const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+          // An earlier copy already went on to the main answer below and got it answered: that answer is the one to finish. The end game is not
+          // asked again, though the calls handed to the site then no longer count and the ceiling reads as open: it would use up what the
+          // answer's own check needs, at the person's cost.
+          let ordinary = false;
           try {
+            const calls = await mainAnswerCallsOnce();
             if (pathsFinalSeats === null) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate has no writer and checker for its answer");
-            const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
+            // An end game already stored is the debate's answer all the same: `runEndGame` reads it first and asks nobody.
+            ordinary = ordinaryAnswerOnRecord(calls.mainAnswerBook) && await pathsStops.store.readEndGame(run.runId, "first") === null;
+            if (ordinary) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate's ordinary answer is already on record");
             const answeredBy = endGameAnsweredBy(calls.mainAnswerBook);
             const turn = endGameTurnOf(answeredBy, began.turn);
             endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
@@ -13163,14 +13170,17 @@ export class WalkingSkeletonRunner {
               turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
             pathsStops.throwIfStopped();
           } catch (error) {
-            if (!(error instanceof TypedDomainError) || error.code !== END_GAME_WRITE_FAILED) throw error;
+            const code = error instanceof TypedDomainError ? error.code : null;
+            if (endsCopy(error) || code === "PRIVATE_CONTENT_ERASED") throw error;
             pathsStops.throwIfStopped();
-            const lastTry = await endGameLastTryOf(began, () => this.#budget.assertModelAttemptAllowed(run.runId, "SERVE"));
+            const lastTry = ordinary ? "ORDINARY_ANSWER_ON_RECORD" as const
+              : await endGameLastTryOf(began, () => this.#budget.assertModelAttemptAllowed(run.runId, "SERVE"));
             if (lastTry === null) throw error;
+            if (code !== END_GAME_WRITE_FAILED) pathsLog(END_GAME_UNEXPECTED_ERROR, { runId: run.runId, code: pointInvestigationFailureCode(error) });
             pathsLog(END_GAME_LAST_TRY, { runId: run.runId, reason: lastTry, turn: began.turn });
             // The person pays the main answer below as a debate without an end game does, never the end game that gave them nothing. The first
             // turn's keys are the main answer's own: an earlier copy's answer there, on this same way out, stays theirs.
-            for (let turn = ordinaryAnswerOnRecord(calls.mainAnswerBook) ? 1 : 0; turn <= began.turn; turn += 1) {
+            for (let turn = ordinary ? 1 : 0; turn <= began.turn; turn += 1) {
               for (const key of endGameKeysOfTurn(turn)) await waiveMainAnswerCall(key);
             }
           }

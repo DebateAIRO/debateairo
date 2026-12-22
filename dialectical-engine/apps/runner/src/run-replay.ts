@@ -93,8 +93,8 @@ export interface LostSend {
   readonly messages: PromptPacket["messages"];
 }
 
-/** The calls of a debate's answer: its writer's, its checks' and an end game's attackers'. */
-const ANSWER_CALL_KEYS = /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME):/u;
+/** The calls of a debate's answer: its writer's, its checks' and an end game's attackers'; and those that write it again after a dig. */
+const ANSWER_CALL_KEYS = /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME|ANSWER_UPDATE):/u;
 
 /** The key prefix of a structure-repair call (the copy of another call's reply whose form was broken). */
 const STRUCTURE_REPAIR_KEY_PREFIX = "REPAIR:STRUCTURE:";
@@ -326,6 +326,9 @@ export type ReplayStepMember = Readonly<{ callSiteKey: string; providerRef: stri
 /** What a recorded answer is to this request; `stood` when it answers another release's wording. */
 export type TakenReplay = Replay & Readonly<{ stood: boolean; step: string | null }>;
 
+/** A request as the book compares it: its site, its member, its prompt's fingerprint and the release it is asked under. */
+export type ReplayRequest = Readonly<{ callSiteKey: string; providerRef: string; fingerprint: string; contractHash?: string }>;
+
 export interface ReplayBook {
   /** The recorded calls not replayed yet. */
   readonly pending: number;
@@ -353,7 +356,9 @@ export interface ReplayBook {
    */
   siteNodeId(nodeId: string): string;
   /** The recorded answer to this request, consumed, or null. `contractHash`: what the request is asked under. */
-  take(request: Readonly<{ callSiteKey: string; providerRef: string; fingerprint: string; contractHash?: string }>): TakenReplay | null;
+  take(request: ReplayRequest): TakenReplay | null;
+  /** Whether `take` would hand out an answer to this request now; nothing is taken, counted or settled by asking. */
+  holds(request: ReplayRequest): boolean;
   /**
    * This copy is asking the call at `callSiteKey` anew (no recorded answer was taken for it). A checker's recorded answer of the same round
    * may then no longer stand under another release's wording: it judged a draft this copy did not keep (`checkedSitesOf`).
@@ -483,6 +488,28 @@ export function createReplayBook(input: Readonly<{
   let stood = 0;
   const hashOf = (call: RecordedCall): string | undefined => call.attempts[call.attempts.length - 1]?.contractHash;
   const stepOf = (callSiteKey: string) => steps.find((step) => step.sites.some((site) => onSite(callSiteKey, site)));
+  /** The recorded call that answers `request`, by its place in `pending`, or null; nothing changes. */
+  const answerTo = (request: ReplayRequest): Readonly<{ index: number; replay: Replay; stood: boolean }> | null => {
+    for (const [index, call] of pending.entries()) {
+      if (call.actorRef !== request.providerRef || call.callSiteKey !== request.callSiteKey) continue;
+      const replay = replayOf(call, request.fingerprint);
+      if (replay !== null) return { index, replay, stood: false };
+    }
+    // No answer to these bytes. The newest answer here under another release's wording stands, unless its step cannot, or unless it is a
+    // checker's whose writer of the same round this copy asked anew: that verdict judged a draft that is not the one now being checked.
+    if (request.contractHash === undefined || barred.some((site) => onSite(request.callSiteKey, site))) return null;
+    if (checkedSitesOf(request.callSiteKey).some((site) => askedAnew.has(site))) return null;
+    for (let index = pending.length - 1; index >= 0; index -= 1) {
+      const call = pending[index]!;
+      if (call.actorRef !== request.providerRef || call.callSiteKey !== request.callSiteKey) continue;
+      const hash = hashOf(call);
+      if (hash === undefined || hash === request.contractHash) continue;
+      const original = originalFingerprintOf(call);
+      const replay = original === null ? null : replayOf(call, original);
+      if (replay !== null) return { index, replay, stood: true };
+    }
+    return null;
+  };
   return {
     get pending() { return pending.length; },
     get stood() { return stood; },
@@ -571,31 +598,16 @@ export function createReplayBook(input: Readonly<{
       return siteNode.get(nodeId.toLowerCase()) ?? nodeId;
     },
     take(request) {
-      for (const [index, call] of pending.entries()) {
-        if (call.actorRef !== request.providerRef || call.callSiteKey !== request.callSiteKey) continue;
-        const replay = replayOf(call, request.fingerprint);
-        if (replay === null) continue;
-        pending.splice(index, 1);
-        return Object.freeze({ ...replay, stood: false, step: null });
-      }
-      // No answer to these bytes. The newest answer here under another release's wording stands, unless its step cannot, or unless it is a
-      // checker's whose writer of the same round this copy asked anew: that verdict judged a draft that is not the one now being checked.
-      if (request.contractHash === undefined || barred.some((site) => onSite(request.callSiteKey, site))) return null;
-      if (checkedSitesOf(request.callSiteKey).some((site) => askedAnew.has(site))) return null;
-      for (let index = pending.length - 1; index >= 0; index -= 1) {
-        const call = pending[index]!;
-        if (call.actorRef !== request.providerRef || call.callSiteKey !== request.callSiteKey) continue;
-        const hash = hashOf(call);
-        if (hash === undefined || hash === request.contractHash) continue;
-        const original = originalFingerprintOf(call);
-        const replay = original === null ? null : replayOf(call, original);
-        if (replay === null) continue;
-        pending.splice(index, 1);
-        stood += 1;
-        stepOf(request.callSiteKey)?.stood.add(request.callSiteKey);
-        return Object.freeze({ ...replay, stood: true, step: request.callSiteKey });
-      }
-      return null;
+      const found = answerTo(request);
+      if (found === null) return null;
+      pending.splice(found.index, 1);
+      if (!found.stood) return Object.freeze({ ...found.replay, stood: false, step: null });
+      stood += 1;
+      stepOf(request.callSiteKey)?.stood.add(request.callSiteKey);
+      return Object.freeze({ ...found.replay, stood: true, step: request.callSiteKey });
+    },
+    holds(request) {
+      return answerTo(request) !== null;
     },
     askedAnew(callSiteKey) {
       askedAnew.add(callSiteKey);
@@ -656,6 +668,13 @@ function copiedContentOf(replay: Replay, request: ProviderCallRequest, structure
  * first copy's gateway rescued in code or answered with its short follow-up to a broken form is replayed, not bought again. Without it
  * (hosted, local: no route) the rebuild is today's.
  */
+/** R22: the record holds a passage by its name, so the request is compared in that form. */
+const replayRequestOf = (request: ProviderCallRequest): ReplayRequest => ({ callSiteKey: request.callSiteKey, providerRef: request.providerRef,
+  fingerprint: canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages), contractHash: request.contractHash });
+
+/** Whether an earlier copy got exactly this request answered, as `replayingGateway` compares it; the answer stays in the book. */
+export const replayHolds = (book: Pick<ReplayBook, "holds">, request: ProviderCallRequest): boolean => book.holds(replayRequestOf(request));
+
 /** A stood answer could not be read and the step's other members already stood: asking it again would mix the step. */
 export const RUN_HANDOVER_IMPOSSIBLE = "RUN_HANDOVER_IMPOSSIBLE" as const;
 
@@ -737,13 +756,7 @@ export function replayingGateway(
       const redo = (waiveCalls !== undefined || waiveMadeAgain !== undefined) && ((book.redoCredits ?? 0) > 0 || book.repeating === true);
       if (book.pending === 0 && !redo) return askAnew(request);
       mayCall();
-      const replay = book.pending === 0 ? null : book.take({
-        callSiteKey: request.callSiteKey,
-        providerRef: request.providerRef,
-        // R22: the record holds a passage by its name, so the request is compared in that form.
-        fingerprint: canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages),
-        contractHash: request.contractHash
-      });
+      const replay = book.pending === 0 ? null : book.take(replayRequestOf(request));
       if (replay === null) {
         book.askedAnew?.(request.callSiteKey);
         return redo ? boughtAgain(request, null) : askAnew(request);

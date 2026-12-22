@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import {
-  ANSWER_BRANCH_LIMITS, PurposeLinesSchema, RUN_PATH_LIMITS, mainAnswerTrustWordOf, purposeLinesHarm, startMoreOf, type Answer, type AnswerBranch,
-  type AnswerBranches, type BranchState, type EndGame, type PathGapRound, type PathId, type PathOutcome, type PurposeLines, type RunAnswerStep,
+  ANSWER_BRANCH_LIMITS, PurposeLinesSchema, RUN_PATH_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, purposeLinesHarm, startMoreOf, type Answer,
+  type AnswerBranch, type AnswerBranches, type BranchState, type EndGame, type PathGapRound, type PathId, type PathOutcome, type PurposeLines, type RunAnswerStep,
   type RunPathFinding, type RunPathPointState, type RunPathProgress
 } from "@debateai/contract";
 import {
@@ -105,6 +105,17 @@ const erasedOr = <T>(otherwise: T) => (error: unknown): T => {
   return otherwise;
 };
 
+/** A failure as a log may name it: its code when it has one in a code's shape (ours, or the database's SQLSTATE), else its class; never its words. */
+const diagnosticOf = (error: unknown): string => {
+  const code = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
+  return typeof code === "string" && /^[A-Z0-9][A-Z0-9_]{0,95}$/u.test(code) ? code : error instanceof Error ? error.name : "UNKNOWN";
+};
+
+/** One structure withheld, told by the run and a code or a class, never by a text. */
+const tellEndGameUnread = (runId: string, diagnostic: string): void => {
+  console.error(JSON.stringify({ event: "serve.end_game_unread", run_id: runId, diagnostic }));
+};
+
 /**
  * The end game of `version`, and of no other: a version without one has none, never an older version's under its newer text. One that cannot
  * be read or opened is none as well: a broken structure never costs the person the answer. A read that throws is told by the run and the
@@ -113,8 +124,7 @@ const erasedOr = <T>(otherwise: T) => (error: unknown): T => {
 export function readEndGameOf(ports: Pick<EndGameReadPorts, "readEndGame">, runId: string, version: AnswerVersionKey): Promise<EndGame | null> {
   return ports.readEndGame(runId, version).catch((error: unknown) => {
     const none = erasedOr(null)(error);
-    console.error(JSON.stringify({ event: "serve.end_game_unread", run_id: runId,
-      diagnostic: error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNKNOWN" }));
+    tellEndGameUnread(runId, diagnosticOf(error));
     return none;
   });
 }
@@ -134,15 +144,22 @@ export async function readAdviceLine(ports: Pick<EndGameReadPorts, "runHasEndGam
  * The end game, stage 1: what the served answer says beside its text, read under the answer's own lease or its caller's: `end_game`, the
  * structure of `version`, the version whose text is served (null: the answer serves no text now, so no structure goes out either), or, when
  * there is none, `advice_line`. A debate that asked for no thing (every judgement debate) costs one read and gets neither.
+ * `text`: that version's segments as they were stored (before the contract trims a newer version's). A structure goes out only when they are
+ * its own two plain texts, character for character: two copies of a run may store the one an end game and the other an ordinary answer, and a
+ * structure is never shown beside another reply's text. It is then withheld as one that cannot be read, told by TEXT_MISMATCH.
  * Neither, and nothing read, on a debate that keeps no paths (every R22 answer), for a legacy asker and on a dig's own answer: a dig is told
  * by the caller, or by its paths, a dig's picks, where the caller's lease keeps the dig's own rows from being read.
  */
 export async function endGameMembersOf(ports: EndGameReadPorts, input: Readonly<{ runId: string; branches: AnswerBranches | null;
-  version: AnswerVersionKey | null; legacyAsker: boolean; dig: boolean }>): Promise<Pick<Answer, "end_game" | "advice_line">> {
+  version: AnswerVersionKey | null; text: readonly string[]; legacyAsker: boolean; dig: boolean }>): Promise<Pick<Answer, "end_game" | "advice_line">> {
   if (input.branches === null || input.legacyAsker || input.dig || input.branches.source === "DIG_PICKS") return {};
   if (!await ports.runHasEndGame(input.runId)) return {};
   const endGame = input.version === null ? null : await readEndGameOf(ports, input.runId, input.version);
-  if (endGame !== null) return { end_game: endGame };
+  if (endGame !== null) {
+    const own = endGamePlainTexts(endGame);
+    if (input.text.length === own.length && own.every((one, at) => one === input.text[at])) return { end_game: endGame };
+    tellEndGameUnread(input.runId, "TEXT_MISMATCH");
+  }
   const said = await readAdviceLine({ ...ports, runHasEndGame: async () => true }, input.runId);
   return said === true ? { advice_line: true } : {};
 }

@@ -48,10 +48,6 @@ describe("each call site's kind and path", () => {
     ["PATH_REWRITE:SUGGEST:96", "SUMMING", null],
     ["COMPOSER:SYNTHESIZER:RETRY:2", "ANSWER", null],
     ["POST_COMPOSE_R9:EVALUATOR:2", "ANSWER", null],
-    // Intent first, part 3a: the result's build, testers and repairs are the answer's.
-    ["RESULT:BUILD", "ANSWER", null],
-    ["RESULT:TEST:3", "ANSWER", null],
-    ["RESULT:REPAIR:2", "ANSWER", null],
     // The end game: an attacker's call is the answer's, and so is its broken reply put back into its form.
     ["ENDGAME:ATTACK:1", "ANSWER", null],
     ["REPAIR:STRUCTURE:ENDGAME:ATTACK:4", "ANSWER", null],
