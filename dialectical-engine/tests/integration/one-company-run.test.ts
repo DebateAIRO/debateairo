@@ -81,7 +81,10 @@ async function expectOneCompanyDebate(run: Awaited<ReturnType<typeof runPathsDeb
   for (const outcome of outcomes.values()) expect(STRONG.has(String(outcome.trust)), String(outcome.trust)).toBe(false);
   const points = (await q(database.pool, "SELECT node_id::text AS id FROM core.node WHERE run_id=$1", runId)).map((row) => String(row.id));
   expect(points.length).toBeGreaterThan(3);
-  for (const word of (await trustWordsOf(database.pool, runId, false, points)).values()) expect(STRONG.has(word), word).toBe(false);
+  const read = await trustWordsOf(database.pool, runId, false, points);
+  for (const word of read.words.values()) expect(STRONG.has(word), word).toBe(false);
+  // Nobody checked a point, so none carries the grey mark of a same-company check.
+  expect([...read.sameCompanyAgreed]).toEqual([]);
   const found = await q(database.pool, "SELECT trust FROM core.path_point_mark WHERE run_id=$1 AND mark='FOUND'", runId);
   for (const mark of found) expect(STRONG.has(String(mark.trust))).toBe(false);
   // The label is never "Clear answer".

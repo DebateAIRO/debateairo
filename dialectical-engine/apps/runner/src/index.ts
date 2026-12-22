@@ -218,14 +218,15 @@ import {
 } from "@debateai/contract";
 // V4 start step, Task 54: each path's answer so far, the main answer's trust word and label, and the points' trust words.
 import {
-  cutQuoteAtWordEdge, mainAnswerTrustWordOf, purposeLinesMaterial, trustOfPoint, type PathOutcome, type TrustWord
+  cutQuoteAtWordEdge, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, purposeLinesMaterial, trustOfPoint, type PathOutcome, type TrustWord
 } from "@debateai/contract";
 import { LivenessRepository, verdictDerivationOfPaths } from "@debateai/serve";
 import { storyLengthField, withoutStoryNodeIds } from "@debateai/story";
 import {
-  PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomeSubjectOf, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, oneCompanyFinalSeatsOf, oneCompanyTrustWord, pathsFinalSeatsOf,
+  PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomeSubjectOf, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, oneCompanyFinalSeatsOf, pathsFinalSeatsOf,
   runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
+import { trustRulePointOf } from "./trust-words.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
@@ -11536,10 +11537,13 @@ export class WalkingSkeletonRunner {
       const words = new Map<string, TrustWord>();
       const outcomes = new Map<string, string | null>();
       if (nodes.length === 0) return Object.freeze({ words, outcomes });
-      const rows = (await this.pool.query<{ node_id: string; relevant_as_of: Date; outcome: string | null }>(
-        `SELECT node.node_id::text AS node_id, node.relevant_as_of, review.outcome
+      const rows = (await this.pool.query<{ node_id: string; relevant_as_of: Date; outcome: string | null; writer_maker: string | null; checker_maker: string | null }>(
+        `SELECT node.node_id::text AS node_id, node.relevant_as_of, review.outcome, writer.maker AS writer_maker, checker.maker AS checker_maker
            FROM core.node AS node
-           LEFT JOIN LATERAL (SELECT outcome FROM ledger.node_review WHERE node_id = node.node_id ORDER BY at_seq DESC LIMIT 1) AS review ON true
+           LEFT JOIN LATERAL (SELECT outcome, review_raw_artifact_ref FROM ledger.node_review
+             WHERE node_id = node.node_id ORDER BY at_seq DESC LIMIT 1) AS review ON true
+           LEFT JOIN ledger.raw_artifact AS writer ON writer.raw_artifact_id = node.provenance_ref
+           LEFT JOIN ledger.raw_artifact AS checker ON checker.raw_artifact_id = review.review_raw_artifact_ref
           WHERE node.run_id = $1 AND node.node_id = ANY($2::uuid[])`, [run.runId, nodes.map((node) => node.nodeId)])).rows;
       const byId = new Map(nodes.map((node) => [node.nodeId.toLowerCase(), node] as const));
       const cited = webCitedExtractsOf(webPacks, nodes);
@@ -11550,8 +11554,8 @@ export class WalkingSkeletonRunner {
         outcomes.set(node.nodeId, row.outcome);
         const staleness = await liveness.readSubjectStaleness({ runId: run.runId, subjectKind: "NODE", subjectRef: row.node_id,
           relevantAsOf: row.relevant_as_of });
-        const placed = trustOfPoint({ review: row.outcome === null ? null : { outcome: row.outcome }, staleness_state: staleness.state,
-          way_of_knowing: node.wayOfKnowing, looked_up_checked: node.wayOfKnowing === "LOOKED_UP" && cited.has(node.nodeId) },
+        const placed = trustOfPoint(trustRulePointOf({ wayOfKnowing: node.wayOfKnowing, outcome: row.outcome, staleness: staleness.state,
+          writerMaker: row.writer_maker, checkerMaker: row.checker_maker }, node.wayOfKnowing === "LOOKED_UP" && cited.has(node.nodeId)),
           { free: pathsFree, fell: false, oneCompany });
         if (placed.trust !== null) words.set(node.nodeId, placed.trust);
       }
@@ -12345,8 +12349,12 @@ export class WalkingSkeletonRunner {
     });
     // V4 start step, Task 54 (spec §4.3): a path debate's label is code's, from its main answer's trust word, the weakest its paths'
     // words hold, in the person's path order (`mainAnswerTrustWordOf`); no judge and no ladder chose it. It rides the receipt below.
+    // In a debate one company wrote, a path's word may be withheld, so it is asked whether its points were checked
+    // (`oneCompanyMainTrustWordOf`), as the served answer asks (packages/serve branches.ts).
     const pathsMainTrust = pathOutcomes === null || pathsRunPaths === null ? null
-      : oneCompanyTrustWord(mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null)), oneCompany);
+      : oneCompany ? oneCompanyMainTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId) ?? null),
+        (await this.#judgements.readReviewedNodeIds(run.runId)).length > 0)
+        : mainAnswerTrustWordOf(pathsRunPaths.map((path) => pathOutcomes!.get(path.pathId)?.trust ?? null));
     // Engine 2 (spec 2026-10-15 §4.4; R2b): a path debate's label is its paths' (above); every other debate's is the comparing
     // judges', rung 5. One of the two is always here: a path debate's chains always end with their outcomes, and every other
     // debate has its judges. Neither is a code defect, refused typed: no label is ever derived from T11's ladder here.
