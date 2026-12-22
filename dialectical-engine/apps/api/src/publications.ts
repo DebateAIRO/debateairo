@@ -165,12 +165,11 @@ const STORY_READ_DIAGNOSTIC_SHAPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
 const LIST_READS_AT_ONCE = 4;
 
 /**
- * Whether a page's "how sure" count turns on the one-company fact: some agreed point does not name the company that wrote it or the
- * one that checked it (`checkedBySameCompany`, packages/contract/src/web.ts).
+ * Whether the published debate can be one that ran on the AIs of one company, by its own points alone: no two companies wrote them. A
+ * point whose company cannot be read rules nothing out.
  */
-function countNeedsOneCompany(debate: PublicDebate): boolean {
-  return (debate.answer.nodes ?? []).some((node) => node.review?.outcome === "agree"
-    && ((node.maker_lineage?.maker ?? "") === "" || (node.review.reviewer_lineage?.maker ?? "") === ""));
+function mayBeOneCompanys(debate: PublicDebate): boolean {
+  return new Set((debate.answer.nodes ?? []).flatMap((node) => node.maker_lineage?.maker || [])).size < 2;
 }
 
 /**
@@ -693,6 +692,7 @@ export interface PublicationApplication {
       totals?: RunTotals;
       language?: string;
       main_answer_one_company?: true;
+      one_company?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -1329,11 +1329,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * `withOneCompany: false`: a reader whose rows carry no one-company fact (the list) reads the page without the published run's receipt,
-   * but for a page whose "how sure" count needs it (`countNeedsOneCompany`).
+   * `unlessSeveral: true`: the published run's receipt is not read for a debate whose own points two companies wrote (`mayBeOneCompanys`),
+   * so a list asks it only for the few debates it can be true of. The debate served is the same.
    */
-  async readPublicDebate(publicationRef: string, read?: Readonly<{ withOneCompany?: false }>): Promise<PublicDebate | null> {
-    return this.#readPublicDebate(publicationRef, null, read?.withOneCompany !== false);
+  async readPublicDebate(publicationRef: string, read?: Readonly<{ unlessSeveral?: true }>): Promise<PublicDebate | null> {
+    return this.#readPublicDebate(publicationRef, null, read?.unlessSeveral === true);
   }
 
   async readPublicDebateAsOf(publicationRef: string, asOf: PublicPageAsOf, added: readonly AddedPageUpdate[]): Promise<PublicDebate | null> {
@@ -1341,7 +1341,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   async #readPublicDebate(publicationRef: string, view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null,
-    withOneCompany = true): Promise<PublicDebate | null> {
+    unlessSeveral = false): Promise<PublicDebate | null> {
     if (this.publicReadsHeld()) return null;
     return this.repository.withContentLease(publicationRef,async (client) => {
       const snapshot = await this.repository.readPublic(publicationRef, client);
@@ -1374,7 +1374,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
         if (page === null) return null;
         // Only AIs from one company took part, as the page shows it (the owner's rule for later digs, "drop the notes"): the published
         // run's own receipt, read at each read and never sealed in a copy, while the page shows no copy of a several-company dig.
-        return !(withOneCompany || countNeedsOneCompany(page.debate)) || page.severalCompanyDigShown
+        return (unlessSeveral && !mayBeOneCompanys(publicDebate.data)) || page.severalCompanyDigShown
           || !(await this.#runOneCompany(snapshot.runId)) ? page.debate
           : PublicDebateSchema.parse({ ...page.debate, one_company: true });
       }
@@ -1450,6 +1450,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       totals?: RunTotals;
       language?: string;
       main_answer_one_company?: true;
+      one_company?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -1474,8 +1475,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
         const place = next;
         next += 1;
         // Side-by-side C14: a newer release's snapshot is skipped here like an unreadable one; `total` stays the count.
-        // The list's rows carry no one-company fact, so its receipt is read only for a row whose count needs it.
-        debates[place] = await this.readPublicDebate(page.refs[place]!, { withOneCompany: false }).catch((error: unknown) => {
+        // A row says when one company ran its debate, as its page does; the receipt is read only for a debate it can be true of.
+        debates[place] = await this.readPublicDebate(page.refs[place]!, { unlessSeveral: true }).catch((error: unknown) => {
           if (error instanceof MadeByNewerReleaseError) return null;
           failed = true;
           throw error;
@@ -1512,7 +1513,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
         ...(debate.calls?.totals === undefined ? {} : { totals: debate.calls.totals }),
         ...(page.languageOf?.[publicationRef] === undefined ? {} : { language: page.languageOf[publicationRef] }),
         // The answer the page shows now was rewritten by a dig of one company: from the copy just read, so nothing more is read.
-        ...(debate.main_answer_update?.one_company === true ? { main_answer_one_company: true as const } : {})
+        ...(debate.main_answer_update?.one_company === true ? { main_answer_one_company: true as const } : {}),
+        // The debate itself ran on one company's AIs: the very member its page carries.
+        ...(debate.one_company === true ? { one_company: true as const } : {})
       }));
     }
     return Object.freeze({

@@ -657,12 +657,16 @@ describe("a stranger's dig on a public debate", () => {
     const debate = await publishedDebate(ana);
     await seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [debate.root]]]);
     expect(await page(debate.ref)).toMatchObject({ one_company: true });
+    // The public list's row says it of the debate as its page does, now and after the dig.
+    const row = async () => (await application().list(100, 0)).items.find((item) => item.public_ref === debate.ref);
+    expect(await row()).toMatchObject({ public_ref: debate.ref, one_company: true });
     const world = vendors();
     await dig(dan, debate, world);
     await settleAll(world);
     const shown = await page(debate.ref);
     expect(shown.contributions).toHaveLength(1);
     expect(shown).not.toHaveProperty("one_company");
+    expect(await row()).not.toHaveProperty("one_company");
     expect(shown.contributions![0]).not.toHaveProperty("one_company");
     expect(shown.main_answer_update).not.toHaveProperty("one_company");
   });
@@ -762,7 +766,9 @@ describe("a stranger's dig on a public debate", () => {
     expect(statements[1]!.rows).toEqual([{ run_id: dansDig }]);
     // The page says the same of its copy, and the public list's row says it of the answer the page shows now, from that same read.
     expect((await page(debate.ref)).main_answer_update).toMatchObject({ one_company: true });
-    expect((await application().list(100, 0)).items.find((item) => item.public_ref === debate.ref)).toMatchObject({ main_answer_one_company: true });
+    const row = (await application().list(100, 0)).items.find((item) => item.public_ref === debate.ref);
+    expect(row).toMatchObject({ main_answer_one_company: true });
+    expect(row).not.toHaveProperty("one_company");
   });
 
   it("0260: a dig's own rewrite whose checker could never be asked is served marked; the one check still reads it, and the page shows it with the line", async () => {

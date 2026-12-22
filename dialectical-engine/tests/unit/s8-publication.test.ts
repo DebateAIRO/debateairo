@@ -1225,18 +1225,24 @@ describe("S8 publication crypto and projection", () => {
       const before = reads;
       const item = (await harness.application.list(10, 0)).items[0]!;
       const page = await harness.application.readPublicDebate(ref);
-      expect(item).not.toHaveProperty("one_company");
+      // The row carries the page's own fact.
+      expect(item.one_company).toBe(oneCompany ? true : undefined);
+      expect(page!.one_company).toBe(item.one_company);
       expect(item.trust_counts).toEqual(publicTrustCounts(page!));
       return { counts: item.trust_counts, readForTheList: reads - before - 1 };
     };
     // The tree's other point has no review.
     const none = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 1 };
-    // Both companies on the point: they decide, and the receipt is not read for the row.
-    expect(await countOf(agreed(own, own), true)).toEqual({ counts: { ...none, same_company_agreed: 1 }, readForTheList: 0 });
-    expect(await countOf(agreed(own, { maker: "company-b", model_id: "b" }), true)).toEqual({ counts: { ...none, sure_for_case: 1 }, readForTheList: 0 });
+    // Both companies on the point: they decide the count.
+    expect(await countOf(agreed(own, own), true)).toEqual({ counts: { ...none, same_company_agreed: 1 }, readForTheList: 1 });
+    expect(await countOf(agreed(own, { maker: "company-b", model_id: "b" }), true)).toEqual({ counts: { ...none, sure_for_case: 1 }, readForTheList: 1 });
     // The writer's company not on the point: the debate's own receipt decides.
     expect(await countOf(agreed(null, own), true)).toEqual({ counts: { ...none, same_company_agreed: 1 }, readForTheList: 1 });
     expect(await countOf(agreed(null, own), false)).toEqual({ counts: { ...none, sure_for_case: 1 }, readForTheList: 1 });
+    // Two companies wrote the points: it cannot be one company's debate, and the list asks no receipt.
+    const several = agreed(own, { maker: "company-b", model_id: "b" });
+    several.nodes[1]!.maker_lineage = { maker: "company-b", model_id: "b", transport: "test", provider_ref: "test:other-writer" };
+    expect(await countOf(several, false)).toEqual({ counts: { ...none, sure_for_case: 1 }, readForTheList: 0 });
   });
 
   it("serves each listed debate's upvote count from the page it read, and 0 when the page carries none", async () => {
