@@ -6,6 +6,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { teaserOf } from "@/lib/v4/answerTeasers";
 import { OPEN_NOW_SHOWN } from "@/lib/v4/digResult";
 import { cardLabel } from "@/lib/v4/mapLooks";
+import { companyLineKey } from "@/lib/v4/oneCompany";
 import type { V4Map } from "@/lib/v4/types";
 import { scrollerOf, V4AnswerTeasers } from "./V4AnswerTeasers";
 import { shortText } from "./V4MapTree";
@@ -521,7 +522,7 @@ export function V4AnswerCard(props: Readonly<{
             {props.sure !== undefined ? props.sure : (
               <>
                 <div className="m4AnswerSure">
-                  <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null}
+                  <V4TrustBar counts={map.counts} unchecked={map.unchecked} sameCompanyAgreed={map.sameCompanyAgreed} catalog={catalog} size="large" showCounts answerWord={map.mainTrust ?? null}
                     {...(map.oneCompany === true ? { oneCompany: true } : {})} {...(map.answerOneCompany === true ? { answerOneCompany: true } : {})} />
                 </div>
                 <ShadeKey
@@ -537,7 +538,7 @@ export function V4AnswerCard(props: Readonly<{
             {/* The debate is one company's, or its main answer as it stands is (a one-company dig rewrote it): the note beside its word.
                 (the one-company line is about how sure the answer is: it stays with the bar, in its box) */}
             {props.oneCompany === true || map.answerOneCompany === true
-              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
+              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
             </div>
             <div className="mp-ansChange">
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that

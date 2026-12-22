@@ -293,7 +293,8 @@ svg{flex:none}
 
 /* ---------- the trust words, the two sides, the four shades ---------- */
 .tw{display:inline-flex;align-items:center;font-size:.875rem;font-weight:600;line-height:1.45;padding:0 10px;border-radius:6px;border:1px solid transparent;white-space:nowrap}
-.t-check{color:var(--muted);border-color:var(--line-strong);border-style:dashed;font-weight:500}
+/* it can be a whole sentence, so it breaks into lines where the others stay one word */
+.t-check{color:var(--muted);border-color:var(--line-strong);border-style:dashed;font-weight:500;white-space:normal}
 .t-sure{background:var(--ink);border-color:var(--ink);color:var(--surface)}
 .t-case{color:var(--ink);border-color:var(--ink)}
 .t-argued{color:var(--con-text);border-color:var(--con-text)}

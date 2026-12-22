@@ -1116,7 +1116,7 @@ describe("V4 mock API: one path per path sent at Start, filling in one by one (T
     expect(between("function runProjection(", "const MOCK_RUN_SHARE_BASIS_POINTS")).toContain("mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,");
     // A one-company run's path steps follow the same fact as its `one_company` (onecompany=ALL, started with the sign, or `mixed=`).
     const projection = between("function runProjection(", "const MOCK_RUN_SHARE_BASIS_POINTS");
-    expect(projection).toContain('sinceAnswerMs: now - (run.settleAt ?? now),\n      ...(runOneCompanyNow(run, now) ? { oneCompany: true } : {}) })),');
+    expect(projection).toContain('sinceAnswerMs: now - (run.settleAt ?? now),\n      ...(runOneCompanyNow(run, now) && sameCompanyMode === "OFF" ? { oneCompany: true } : {}) })),');
     expect(projection).toContain("...(runOneCompanyNow(run, now) ? { one_company: true } : {}),");
     // `mixed=REVERSE` reaches the public page, its list row and the private copy's debate read through the one page reading.
     expect(between("function mockReviewed(", "function reviewedAsIs(")).toContain("return { ...reviewed, ...mixedPagePart(reviewed) };");

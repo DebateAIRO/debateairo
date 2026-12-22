@@ -6,20 +6,23 @@ import { cx, I, Mix, TrustWord, HowSure, type Trust } from "@/components/ui/kit"
 import { Fold } from "@/components/ui/live";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { publicDebateLevel } from "@/lib/v4/debateLevel";
-import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
+import { cardLabel } from "@/lib/v4/mapLooks";
 import { findOpenQuestion } from "@/lib/v4/mapModel";
+import { pointBasisKey, pointReasonsKey, SAME_COMPANY_MARK_KEY, whyOpenKey } from "@/lib/v4/oneCompany";
 import { pathSureOf, pointPointer, type PublicSub } from "@/lib/v4/publicMap";
 import { publicCardPathOf, publicCardView, publicPointView, publicStillOpenView, type PublicPathView } from "@/lib/v4/publicPage";
+import { pointWasChecked, type PointCounts } from "@/lib/v4/trust";
 import { storyFateWords } from "@/lib/v3/storyWords";
 import { callsWithoutWeb, pathCallCounts } from "@/lib/v4/runCalls";
-import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion,
+import { TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCounts, type TrustWord as TrustWordName, type V4Map, type V4OpenQuestion,
   type V4Path, type V4Point, type V4Selection } from "@/lib/v4/types";
 import { openKindWords, rootPanelOpen, shortText, viaKeyboard } from "./V4MapTree";
 import { digFromWords, useDigMakers, V4EditedByAuthor, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
 import { PublicSourceCard } from "./V4PublicSource";
 import { V4PublicFlag } from "./V4PublicFlag";
+import { dotParts } from "./V4Sources";
 import { V4PrivateCopyDigsHere } from "./V4PrivateCopyDigState";
-import { howSureSentence } from "./V4TrustBar";
+import { answerSureSentence, howSureSentence } from "./V4TrustBar";
 import { V4CallsFold, V4PublicDigCalls } from "./V4Calls";
 import { V4DigGaveBack } from "./V4DigGaveBack";
 import { V4PanelHeading, V4PointTeasers } from "./V4AnswerTeasers";
@@ -49,11 +52,14 @@ export function shadesOf(counts: TrustCounts): Parameters<typeof Mix>[0] {
   return { sure: counts.SURE, cased: counts.SURE_FOR_CASE, argued: counts.STILL_ARGUED, fell: counts.DIDNT_HOLD };
 }
 
-/** "How sure: …" over the large bar (kit.howSure): the sentence in words, never a count (map-f8, map-f28). */
-export function PublicHowSure({ counts, unchecked, catalog, oneCompany = false }: Readonly<{ counts: TrustCounts; unchecked: number; catalog: MessageCatalog;
-  /** Only AIs from one company took part: nothing checked is said without "yet". */
-  oneCompany?: boolean }>) {
-  return <HowSure label={t(catalog, "v4.panel.confidence")} sentence={howSureSentence(counts, catalog, unchecked, oneCompany)} shares={shadesOf(counts)} />;
+/**
+ * "How sure: …" over the large bar (kit.howSure): the sentence in words, a number only for the points with the grey mark (map-f8, map-f28).
+ * One company's AIs wrote it and nothing is left to say but that it is sure: the shades alone.
+ */
+export function PublicHowSure({ of, catalog }: Readonly<{ of: PointCounts & Readonly<{ oneCompany?: true }>; catalog: MessageCatalog }>) {
+  const sentence = howSureSentence(of.counts, catalog, of.unchecked, of.oneCompany === true, of.sameCompanyAgreed);
+  return sentence.length === 0 ? <div className="howSure"><Mix {...shadesOf(of.counts)} /></div>
+    : <HowSure label={t(catalog, "v4.panel.confidence")} sentence={sentence} shares={shadesOf(of.counts)} />;
 }
 
 /** The page's date, as written on it (a calendar day, read in UTC so it never moves a day), in the long form with the year. */
@@ -61,7 +67,7 @@ function pageDate(locale: string, day: string): string {
   return formatDate(locale, `${day}T00:00:00Z`, { dateStyle: "long", timeZone: "UTC" });
 }
 
-/** The basis line of a point: why it holds as it does (lib/v4/types basisKey), with the date when it was true as of one. */
+/** The basis line of a point: why it holds as it does (lib/v4/oneCompany pointBasisKey), with the date when it was true as of one. */
 function basisLine(point: V4Point, catalog: MessageCatalog, locale: string): string | null {
   if (point.basis === null) return null;
   if (point.basis === "AGREED_BUT_DATED") {
@@ -69,7 +75,8 @@ function basisLine(point: V4Point, catalog: MessageCatalog, locale: string): str
       ? t(catalog, "v4.basis.AGREED_BUT_DATED.noDate")
       : t(catalog, "v4.basis.AGREED_BUT_DATED", { date: formatDate(locale, point.asOf, { dateStyle: "long" }) });
   }
-  return t(catalog, basisKey(point.basis));
+  const key = pointBasisKey(point);
+  return key === null ? null : t(catalog, key);
 }
 
 /** Question 27 A (owner, 5 Nov): the bases a second AI's check gave the point; a point with one and no sources gets, at Plain words, the folded line. */
@@ -92,22 +99,25 @@ function sourcesLine(sources: readonly WebSource[], catalog: MessageCatalog, loc
  * sources folded, each card with the code the words cite it by (`scope` gives the cards the ids the codes link to). Null when nothing is.
  */
 function publicPointMore({ point, word, level, scope, catalog, locale, oneCompany = false }: Readonly<{
-  point: V4Point; word: TrustWordName; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string; oneCompany?: boolean;
+  point: V4Point; word: TrustWordName | null; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string; oneCompany?: boolean;
 }>): ReactNode {
   const basis = level === "plain" ? null : basisLine(point, catalog, locale);
   const sources = point.sources ?? [];
   const ownKnowledge = level === "plain" && sources.length === 0 && point.basis !== null && SECOND_AI_CHECKED.has(point.basis)
     ? basisLine(point, catalog, locale)
     : null;
+  // A point with the grey mark has no check line of its own to open: its own-knowledge line stands plain, not folded.
+  const greyKnowledge = level === "plain" && sources.length === 0 && point.mark !== undefined;
+  const knowledgeWords = point.sameCompany === true ? dotParts(t(catalog, "v4.public.ownKnowledgeSameCompany")).join(", ") : t(catalog, "v4.public.ownKnowledge");
   const reasons = level === "expert" ? point.reasons.filter((reason) => reason.trim().length > 0) : [];
   const answeredBy = level === "expert" && word === "DIDNT_HOLD" && point.answeredBy !== null ? point.answeredBy : null;
-  if (basis === null && reasons.length === 0 && sources.length === 0 && ownKnowledge === null && answeredBy === null) return null;
+  if (basis === null && reasons.length === 0 && sources.length === 0 && ownKnowledge === null && !greyKnowledge && answeredBy === null) return null;
   const targets = pointSourceTargets(scope, sources);
   return (
     <>
       {basis === null ? null : <p className="sm t2" data-public-basis="">{basis}</p>}
       {reasons.length === 0 ? null : (
-        <div className="sm t2"><span className="b">{t(catalog, "v4.panel.reasons")}</span>{" "}
+        <div className="sm t2"><span className="b">{t(catalog, pointReasonsKey(point))}</span>{" "}
           <span data-ai-generated="true">{reasons.join(" ")}</span>
         </div>
       )}
@@ -128,10 +138,11 @@ function publicPointMore({ point, word, level, scope, catalog, locale, oneCompan
         </Fold>
       )}
       {ownKnowledge === null ? null : (
-        <Fold className="pd-mini pd-miniS" head={t(catalog, "v4.public.ownKnowledge")}>
+        <Fold className="pd-mini pd-miniS" head={knowledgeWords}>
           <p className="sm t2">{ownKnowledge}</p>
         </Fold>
       )}
+      {greyKnowledge ? <p className="sm t2" data-public-own-knowledge="">{knowledgeWords}</p> : null}
       {answeredBy === null ? null : (
         <p className="sm t2"><span className="b">{t(catalog, "v4.panel.answeredBy")}</span>{" "}<span data-ai-generated="true">{answeredBy}</span></p>
       )}
@@ -141,22 +152,26 @@ function publicPointMore({ point, word, level, scope, catalog, locale, oneCompan
 
 /**
  * "What we found": a path's points under the four trust words, each word a fold; only words that have points. map-f1: the first word that has points
- * is open at first, in the words' order (Sure, then Sure for the case named, then Still argued); "Didn't hold" always starts folded.
+ * is open at first, in the words' order (Sure, then Sure for the case named, then Still argued); "Didn't hold" always starts folded. The
+ * points only an AI of the writer's own company checked, and agreed with, follow in a grey group of their own, open when no word's group is.
  */
 export function PublicFound({ points, level, catalog, locale, oneCompany = false }: Readonly<{ points: readonly V4Point[]; level: ReadingLevel;
   catalog: MessageCatalog; locale: string;
   /** Only AIs from one company took part in this debate: a quote one AI read says so plainly. */
   oneCompany?: boolean }>) {
-  const groups = TRUST_WORDS.map((word) => ({ word, points: points.filter((point) => point.trust === word) })).filter((group) => group.points.length > 0);
+  const groups = [
+    ...TRUST_WORDS.map((word) => ({ key: word as string, word: word as TrustWordName | null, says: `v4.trust.${word}`, points: points.filter((point) => point.trust === word) })),
+    { key: "SAME_COMPANY", word: null, says: SAME_COMPANY_MARK_KEY as string, points: points.filter((point) => point.mark === "SAME_COMPANY_AGREED") }
+  ].filter((group) => group.points.length > 0);
   if (groups.length === 0) return null;
-  const opened = groups.find((group) => group.word !== "DIDNT_HOLD")?.word ?? null;
+  const opened = groups.find((group) => group.word !== "DIDNT_HOLD")?.key ?? null;
   return (
     <section className="mp-sec m4PanelSection">
       <h3 className="h-sec row g8 m4PanelH3">{t(catalog, "v4.panel.found")} <span className="aiBadge sm" aria-hidden="true">AI</span></h3>
       <div className="pd-found" data-public-found>
         {groups.map((group) => (
-          <Fold key={group.word} defaultOpen={group.word === opened} className={`pd-grp pd-grp-${group.word}`}
-            head={<TrustWord kind={TRUST_KIND[group.word]}>{t(catalog, `v4.trust.${group.word}`)}</TrustWord>}>
+          <Fold key={group.key} defaultOpen={group.key === opened} className={`pd-grp pd-grp-${group.key}`}
+            head={<TrustWord kind={group.word === null ? "check" : TRUST_KIND[group.word]}>{t(catalog, group.says)}</TrustWord>}>
             {/* V 2026-12-13: each point a numbered teaser (the answer's design); its codes link to its source cards. */}
             <V4PointTeasers className="m4PanelTz" points={group.points.map((point) => {
               const scope = `pp-${point.id}`;
@@ -182,7 +197,7 @@ export function PathHowSure({ path, view, words, catalog, publicCatalog }: Reado
 }>) {
   const sure = pathSureOf(path, view);
   if (sure === null) return null;
-  if (sure.kind === "counts") return <PublicHowSure counts={path.counts} unchecked={path.unchecked} catalog={catalog} oneCompany={path.oneCompany === true} />;
+  if (sure.kind === "counts") return <PublicHowSure of={path} catalog={catalog} />;
   if (sure.kind === "result") {
     // What the newest dig that rewrote or added it gave back, in place of the story's fate word ("Set aside" never shows beside it).
     return (
@@ -191,7 +206,7 @@ export function PathHowSure({ path, view, words, catalog, publicCatalog }: Reado
       </div>
     );
   }
-  const said = sure.kind === "word" ? t(catalog, answerSureKey(sure.word)) : storyFateWords(sure.fate, publicCatalog);
+  const said = sure.kind === "word" ? answerSureSentence(sure.word, catalog, path.sameCompanyAgreed) : storyFateWords(sure.fate, publicCatalog);
   return (
     <div className="howSure" {...(sure.kind === "word" ? { "data-public-how-sure": sure.word } : { "data-public-path-fate": sure.fate })}>
       <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{said}</span></p>
@@ -332,11 +347,11 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
   const view = props.views.get(path.id);
   const line = path.line.replace(/\s+/gu, " ").trim();
   const ownWords = (view?.ownWords ?? []).filter((one) => one !== view?.title);
-  const found = path.points.some((point) => point.trust !== null)
+  const found = path.points.some(pointWasChecked)
     ? <PublicFound points={path.points} level={publicDebateLevel(debate)} catalog={catalog} locale={locale} oneCompany={debate.one_company === true} />
     : null;
   // The open points that are this path's own checked points, by the id publicMap gives them ("p:" and the point's id): shown whole above.
-  const foundIds = new Set(path.points.filter((point) => point.trust !== null).map((point) => `p:${point.id}`));
+  const foundIds = new Set(path.points.filter(pointWasChecked).map((point) => `p:${point.id}`));
   // A path a dig added from a card is dug through what that dig found (its own paths, under it on the map), not as a whole.
   const added = path.added !== undefined;
   const onOpenSub = (digRef: string | null, ref: string): void => {
@@ -455,7 +470,7 @@ function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion;
   return (
     <>
       <Section title={t(catalog, "v4.panel.answerHere")}>
-        <p className="m4PanelText">{t(catalog, `v4.panel.whyOpen.${question.kind}`)}</p>
+        <p className="m4PanelText">{t(catalog, whyOpenKey(question))}</p>
         {question.star ? <p className="sm b m4PanelText" data-public-star><span className="pd-star" aria-hidden="true">★</span> {t(catalog, "v4.map.starHint")}</p> : null}
       </Section>
       {point === null ? null : <PublicFound points={[point]} level={publicDebateLevel(debate)} catalog={catalog} locale={locale} oneCompany={debate.one_company === true} />}

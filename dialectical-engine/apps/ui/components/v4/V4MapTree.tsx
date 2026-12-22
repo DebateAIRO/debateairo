@@ -728,7 +728,7 @@ export function V4PathCard(props: Readonly<{
         ) : (
           <>
             {showLine ? fold.line : null}
-            <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} word={path.trust ?? null}
+            <V4TrustBar counts={path.counts} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} catalog={catalog} word={path.trust ?? null}
               {...(path.oneCompany === true ? { oneCompany: true } : {})} />
             <span className="mp-cFoot">
               <span className={compact ? "mp-cWords m4OutMeta" : "mp-cWords m4MapPathMeta"}>
@@ -964,7 +964,7 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
         ? <span className="sm t2 m4MapDigHeadline" data-ai-generated="true">{dig.headline}</span>
         : null}
       {/* A dig of one company (its own run read) says so in its bar's words, whatever the debate above it is. */}
-      {dig.state === "DONE" && dig.counts !== null ? <V4TrustBar counts={dig.counts} catalog={catalog} {...(dig.oneCompany === true ? { oneCompany: true } : {})} /> : null}
+      {dig.state === "DONE" && dig.counts !== null ? <V4TrustBar counts={dig.counts} sameCompanyAgreed={dig.sameCompanyAgreed} catalog={catalog} {...(dig.oneCompany === true ? { oneCompany: true } : {})} /> : null}
     </>
   );
 }
@@ -1388,7 +1388,7 @@ export function V4MapTree(props: MapPiecesProps) {
                 >
                   <span className="q m4MapRootTitle" {...textLangOf(props.textLang)}>{firstCardQuestion(map)}</span>
                   {/* The question's bar says the answer's own word where it has one (a path debate's main trust), as the answer card does. */}
-                  {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} catalog={catalog} answerWord={map.mainTrust ?? null}
+                  {run ? null : <V4TrustBar counts={map.counts} unchecked={map.unchecked} sameCompanyAgreed={map.sameCompanyAgreed} catalog={catalog} answerWord={map.mainTrust ?? null}
                     {...(map.oneCompany === true ? { oneCompany: true } : {})} {...(map.answerOneCompany === true ? { answerOneCompany: true } : {})} />}
                   {props.changed.has("root") ? <NewDot catalog={catalog} /> : null}
                   <LevelWords level={1} catalog={catalog} />
@@ -1456,7 +1456,7 @@ export function V4MapTree(props: MapPiecesProps) {
                           ) : null}
                           <TitleText className="q m4MapPathTitle" title={title} catalog={catalog} lang={props.textLang} />
                           {lineNode}
-                          <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
+                          <V4TrustBar counts={path.counts} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
                           <span className="mp-cFoot">
                             <span className="mp-cWords m4MapPathMeta">
                               {path.result === undefined ? null : <DigResultWord view={path.result} catalog={catalog} />}

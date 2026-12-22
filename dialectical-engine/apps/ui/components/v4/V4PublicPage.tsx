@@ -7,10 +7,11 @@ import { Fold } from "@/components/ui/live";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
-import { answerSureKey, cardLabel } from "@/lib/v4/mapLooks";
+import { cardLabel } from "@/lib/v4/mapLooks";
+import { stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
-import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Selection } from "@/lib/v4/types";
+import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Point, type V4Selection } from "@/lib/v4/types";
 import { wordsOfMap } from "@/lib/v4/trust";
 import { DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM } from "./V4PublicSession";
 import { glowOnPage, PublicPathLeadContext } from "./V4PublicDig";
@@ -21,6 +22,7 @@ import { V4AnswerTeasers } from "./V4AnswerTeasers";
 import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
+import { answerSureSentence } from "./V4TrustBar";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
 import { digFromWords, useDigMakers } from "./V4PublicLane";
 
@@ -102,7 +104,9 @@ function aiText(storyLocale: string): Readonly<{ "data-ai-generated": "true"; la
  * What each of the four trust words means, folded under the key. This page is where most readers first meet the words, so
  * their meaning is one press away from them. The sentences are the report's own, so a word means the same on both pages.
  */
-function TrustWordsMeaning({ catalog, shown }: Readonly<{ catalog: MessageCatalog;
+function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: MessageCatalog;
+  /** The page's points: who checked those still argued says whose words explain "Still argued". */
+  points: readonly V4Point[];
   /** A one-company debate: only the words its page shows are explained (none: no list). Absent: all four, as on every other debate. */
   shown?: ReadonlySet<TrustWord> }>) {
   const words = shown === undefined ? TRUST_WORDS : TRUST_WORDS.filter((word) => shown.has(word));
@@ -114,7 +118,8 @@ function TrustWordsMeaning({ catalog, shown }: Readonly<{ catalog: MessageCatalo
         {words.map((word) => (
           <div key={word}>
             <dt className="b">{t(catalog, `v4.trust.${word}`)}</dt>
-            <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED") : `v4.report.word.${word}`)}</dd>
+            <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED")
+              : word === "STILL_ARGUED" ? stillArguedMeaningKey(points, shown !== undefined) : `v4.report.word.${word}`)}</dd>
           </div>
         ))}
       </dl>
@@ -136,25 +141,26 @@ function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4M
     <>
       <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
         argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
-      <TrustWordsMeaning catalog={catalog} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
+      <TrustWordsMeaning catalog={catalog} points={map.points} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
     </>
   ) : null;
   if (word === null && story === null) {
     // The answer as it stands is one company's while the points are several companies': the count of the points never speaks for it (it
     // could say "Sure."), so the shades are drawn with no sentence.
     if (map.answerOneCompany === true) return words ? <><Mix {...shadesOf(map.counts)} />{key}</> : null;
-    return words ? <><PublicHowSure counts={map.counts} unchecked={map.unchecked} catalog={catalog} oneCompany={map.oneCompany === true} />{key}</> : null;
+    return words ? <><PublicHowSure of={map} catalog={catalog} />{key}</> : null;
   }
   return (
     <>
       {word === null ? null : (
         <div className="howSure" data-public-how-sure={word}>
-          <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{t(catalog, answerSureKey(word))}</span></p>
+          <p className="sm"><span className="mut">{t(catalog, "v4.panel.confidence")}</span> <span className="b">{answerSureSentence(word, catalog, map.sameCompanyAgreed)}</span></p>
           {words ? <Mix {...shadesOf(map.counts)} /> : null}
         </div>
       )}
       {story}
-      {word === null && words ? <Mix {...shadesOf(map.counts)} /> : null}
+      {/* The points with the grey mark are in no shade: their sentence stands with the bar (it never says that the answer is sure). */}
+      {word === null && words ? map.sameCompanyAgreed === undefined ? <Mix {...shadesOf(map.counts)} /> : <PublicHowSure of={map} catalog={catalog} /> : null}
       {key}
     </>
   );

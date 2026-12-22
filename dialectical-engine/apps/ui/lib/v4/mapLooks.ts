@@ -42,18 +42,36 @@ function mostOf(counts: TrustCounts, total: number): TrustWord | null {
  * named on a tie), else "The findings are mixed."; then one sentence each for points still argued and points that didn't
  * hold, unless the main sentence already says it; then, with `unchecked`, that some points were not checked. Nothing
  * checked: one sentence saying so.
+ *
+ * `oneCompany`: one company's AIs wrote what the sentence speaks of, so it never says that it is sure, whoever checked the points: the
+ * sure sentence is left out (the list can then be empty: there is nothing to say, and the caller draws the shades alone).
+ * `sameCompanyAgreed`: how many points carry the grey mark. They are in no word's count, so no sentence speaks for all the points then:
+ * only how many are still argued or didn't hold, and last the grey points' own number ({count}).
  */
-export function howSureKeys(counts: TrustCounts, unchecked = 0, oneCompany = false): readonly string[] {
+export function howSureKeys(counts: TrustCounts, unchecked = 0, oneCompany = false, sameCompanyAgreed = 0): readonly string[] {
   const present = TRUST_WORDS.filter((word) => counts[word] > 0);
-  // A one-company debate's points are never checked by a second AI, so "…yet" would be untrue: the same words without it.
-  if (present.length === 0) return [oneCompany ? "v4.trustCount.none" : "v4.sure.none"];
+  if (present.length === 0) {
+    if (sameCompanyAgreed > 0) return ["v4.sure.sameCompany.all", ...(unchecked > 0 ? ["v4.sure.unchecked"] : [])];
+    // A one-company debate's unchecked points stay so, so "…yet" would be untrue: the same words without it.
+    return [oneCompany ? "v4.trustCount.none" : "v4.sure.none"];
+  }
   const total = present.reduce((sum, word) => sum + counts[word], 0);
   const main = present.length === 1 ? present[0]! : mostOf(counts, total);
-  const keys = [main === null ? "v4.sure.mixed" : present.length === 1 ? MAIN_KEYS[main].all : MAIN_KEYS[main].most];
-  if (main !== "STILL_ARGUED" && counts.STILL_ARGUED > 0) keys.push(counts.STILL_ARGUED === 1 ? "v4.sure.argued.one" : "v4.sure.argued.some");
-  if (main !== "DIDNT_HOLD" && counts.DIDNT_HOLD > 0) keys.push(counts.DIDNT_HOLD === 1 ? "v4.sure.fell.one" : "v4.sure.fell.some");
+  const keys: string[] = [];
+  const spoken = sameCompanyAgreed > 0 ? null : main;
+  if (sameCompanyAgreed === 0 && !(oneCompany && (main === "SURE" || main === "SURE_FOR_CASE"))) {
+    keys.push(main === null ? "v4.sure.mixed" : present.length === 1 ? MAIN_KEYS[main].all : MAIN_KEYS[main].most);
+  }
+  if (spoken !== "STILL_ARGUED" && counts.STILL_ARGUED > 0) keys.push(counts.STILL_ARGUED === 1 ? "v4.sure.argued.one" : "v4.sure.argued.some");
+  if (spoken !== "DIDNT_HOLD" && counts.DIDNT_HOLD > 0) keys.push(counts.DIDNT_HOLD === 1 ? "v4.sure.fell.one" : "v4.sure.fell.some");
   if (unchecked > 0) keys.push("v4.sure.unchecked");
+  if (sameCompanyAgreed > 0) keys.push(sameCompanyCountKey(sameCompanyAgreed));
   return keys;
+}
+
+/** "{count} checked only by the same company's AI": its form for one point or for more. */
+export function sameCompanyCountKey(agreed: number): string {
+  return agreed === 1 ? "v4.sure.sameCompany.one" : "v4.sure.sameCompany.some";
 }
 
 /**
@@ -133,6 +151,8 @@ export function pathOutcome(path: V4Path, digs: readonly DigView[]): Readonly<{ 
 
 /** dig-d4 B: a path holds when its own trust word is sure (its fate, when it has no word yet). */
 export function pathHolds(path: V4Path): boolean {
+  // One company's AIs wrote it: its page never says that it holds, whoever checked its points.
+  if (path.oneCompany === true) return false;
   if (path.trust === "SURE" || path.trust === "SURE_FOR_CASE") return true;
   if (path.trust !== undefined && path.trust !== null) return false;
   return path.fate === "HELD_UP" || path.fate === "PARTLY_HELD";

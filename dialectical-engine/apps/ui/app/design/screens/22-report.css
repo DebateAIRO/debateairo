@@ -255,6 +255,8 @@
 /* a path's points at the expert level, and its other pages */
 .rp-points{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid var(--line)}
 .rp-point{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+/* a grey mark can be a whole sentence: one line where it fits, more on a phone */
+.rp-point .tag.line{height:auto;min-height:26px;padding-block:3px;white-space:normal}
 .rp-smallHead{font-size:.875rem;font-weight:600;line-height:1.45;color:var(--ink)}
 /* a path card's first path: its parts lie in the card as the design lays them out */
 .rp-pathOwn{display:contents}

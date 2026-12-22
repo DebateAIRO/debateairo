@@ -262,7 +262,9 @@ export function PublicDebatesBuffer({
         // The "how sure" mix (LibraryPublic; owner, 30 Nov 2026): the shares the API counted by the page's own rule, drawn only
         // when a second AI checked at least one point, as the page draws its bar; said in the page's own words for a screen reader.
         const mix = debate.trust_counts === undefined ? null : publicCountsOf(debate.trust_counts);
-        const drawn = mix !== null && TRUST_WORDS.some((word) => mix.counts[word] > 0) ? mix : null;
+        // Points only an AI of the writer's own company checked are in no shade: said in the words alone, and then never as sure.
+        const agreed = mix?.sameCompanyAgreed ?? 0;
+        const drawn = mix !== null && (agreed > 0 || TRUST_WORDS.some((word) => mix.counts[word] > 0)) ? mix : null;
         // The row's language: the one the debate was asked in, each language's debates its own (never a translation).
         const language = debate.language;
         const languageName = language === undefined ? undefined : languageNames?.[language];
@@ -285,7 +287,7 @@ export function PublicDebatesBuffer({
               <>
                 <Mix sure={drawn.counts.SURE} cased={drawn.counts.SURE_FOR_CASE} argued={drawn.counts.STILL_ARGUED} fell={drawn.counts.DIDNT_HOLD} />
                 <span className="sr" data-library-sure="">
-                  {`${t(cardWords, "v4.panel.confidence")} ${howSureSentence(drawn.counts, cardWords, drawn.unchecked)}`}
+                  {`${t(cardWords, "v4.panel.confidence")} ${howSureSentence(drawn.counts, cardWords, drawn.unchecked, agreed > 0, agreed)}`}
                 </span>
               </>
             )}

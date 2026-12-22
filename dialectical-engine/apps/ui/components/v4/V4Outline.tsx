@@ -349,7 +349,7 @@ export function V4Outline(props: MapPiecesProps) {
                         onClick={(event) => props.onSelect(id, viaKeyboard(event))}
                       >
                         <TitleText className="q m4OutTitle" title={pathTitle(path, catalog)} catalog={catalog} lang={props.textLang} />
-                        <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
+                        <V4TrustBar counts={path.counts} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
                         <span className="mp-cFoot">
                           <span className="mp-cWords m4OutMeta">
                             {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}

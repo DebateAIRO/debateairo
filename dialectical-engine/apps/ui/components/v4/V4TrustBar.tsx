@@ -1,5 +1,5 @@
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { answerSureKey, howSureKeys } from "@/lib/v4/mapLooks";
+import { answerSureKey, howSureKeys, sameCompanyCountKey } from "@/lib/v4/mapLooks";
 import { TRUST_WORDS, type TrustCounts, type TrustWord } from "@/lib/v4/types";
 
 /*
@@ -29,16 +29,25 @@ export function trustCountWords(counts: TrustCounts, catalog: MessageCatalog): r
 }
 
 /**
- * map-f8: the "How sure" sentence for these counts (no numbers), with the unchecked line when some were not checked. `oneCompany`: only AIs
- * from one company took part, so nothing checked is said without "yet" (it never will be).
+ * map-f8: the "How sure" sentence for these counts (a number only for the points with the grey mark), with the unchecked line when some
+ * were not checked. `oneCompany`: one company's AIs wrote what it speaks of, so it never says that it is sure; "" when nothing is left to
+ * say (howSureKeys).
  */
-export function howSureSentence(counts: TrustCounts, catalog: MessageCatalog, unchecked = 0, oneCompany = false): string {
-  return howSureKeys(counts, unchecked, oneCompany).map((key) => t(catalog, key)).join(" ");
+export function howSureSentence(counts: TrustCounts, catalog: MessageCatalog, unchecked = 0, oneCompany = false, sameCompanyAgreed = 0): string {
+  return howSureKeys(counts, unchecked, oneCompany, sameCompanyAgreed).map((key) => t(catalog, key, { count: sameCompanyAgreed })).join(" ");
+}
+
+/** An answer's sentence from its own trust word, then the number of points with the grey mark when there are any: no word speaks for them. */
+export function answerSureSentence(word: TrustWord, catalog: MessageCatalog, sameCompanyAgreed = 0): string {
+  const said = t(catalog, answerSureKey(word));
+  return sameCompanyAgreed === 0 ? said : `${said} ${t(catalog, sameCompanyCountKey(sameCompanyAgreed), { count: sameCompanyAgreed })}`;
 }
 
 export function V4TrustBar(props: Readonly<{
   counts: TrustCounts;
   unchecked?: number;
+  /** How many of the points carry the grey mark: never drawn in the shades, named in the sentence. Absent: none. */
+  sameCompanyAgreed?: number | undefined;
   catalog: MessageCatalog;
   size?: "small" | "large";
   /** Shows the bar's words under it: "How sure: …" (map-f8; never a count, map-f28). */
@@ -50,7 +59,7 @@ export function V4TrustBar(props: Readonly<{
    * points, so the answer card never says "Mostly sure" over an answer that is still argued.
    */
   answerWord?: TrustWord | null;
-  /** Only AIs from one company took part in this debate (the map's or the path's `oneCompany`). Absent: as always. */
+  /** One company's AIs wrote what the bar is of (the map's, the path's or the dig's `oneCompany`): never said as sure. Absent: as always. */
   oneCompany?: boolean;
   /**
    * The bar is the answer's, and the answer as it stands is one company's while the points are several companies' (the map's
@@ -64,8 +73,10 @@ export function V4TrustBar(props: Readonly<{
   const size = props.size ?? "small";
   const total = TRUST_WORDS.reduce((sum, word) => sum + counts[word], 0);
   const answerWord = props.answerWord ?? null;
-  const quiet = answerWord === null && props.answerOneCompany === true;
-  const sentence = answerWord === null ? howSureSentence(counts, catalog, unchecked, props.oneCompany === true) : t(catalog, answerSureKey(answerWord));
+  const sentence = answerWord === null ? howSureSentence(counts, catalog, unchecked, props.oneCompany === true, props.sameCompanyAgreed)
+    : answerSureSentence(answerWord, catalog, props.sameCompanyAgreed);
+  // Nothing true to say of how sure it is: the shades alone.
+  const quiet = sentence.length === 0 || (answerWord === null && props.answerOneCompany === true);
   const word = props.word ?? null;
   const said = t(catalog, "v4.bar.label", { counts: sentence });
   const label = word === null ? said : `${said} ${t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${word}`) })}`;
