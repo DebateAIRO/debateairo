@@ -31,10 +31,10 @@ const openWith = async (fetchOne: typeof fetch, address: Parameters<typeof liveP
 describe("the wire form", () => {
   it("frames cut anywhere, either line ending, heartbeats, an event of a later release, a spread that is no number", async () => {
     const { got, end } = await openWith(inPieces([
-      ": open\n\nevent: PA", "GE\nid: t1\ndata: {\"spread_ms\": 250}\n", "\nevent: CARDS\r\nid: t2\r\ndata: {}\r\n\r\n: still here\n\n",
+      ": open\n\nid: t0\n\nevent: PA", "GE\nid: t1\ndata: {\"spread_ms\": 250}\n", "\nevent: CARDS\r\nid: t2\r\ndata: {}\r\n\r\n: still here\n\n",
       "event: SOMETHING_LATER\nid: t3\ndata: {\"spread_ms\": 5}\n\n", "event: LIST\ndata: not json\n\nid: t4\n\nevent: DEBATE\ndata: {\"spread_ms\": -4}\n\nevent: PAGE\ndata: {}"
     ], { "x-debateai-live": "t0" }));
-    expect(got.filter((one) => one !== "byte")).toEqual(["token t0", "token t1", "PAGE 250", "token t2", "CARDS 0", "token t3", "LIST 0", "token t4", "DEBATE 0"]);
+    expect(got.filter((one) => one !== "byte")).toEqual(["token t0", "token t0", "token t1", "PAGE 250", "token t2", "CARDS 0", "token t3", "LIST 0", "token t4", "DEBATE 0"]);
     expect(got[0]).toBe("byte");
     expect(end).toEqual({ kind: "CLOSED" });
   });
@@ -105,7 +105,7 @@ describe("over HTTP, through the site's own proxy", () => {
     await vi.waitFor(() => expect(got).toContain("CARDS 0"));
     expect(server.asked[0]!.lastEventId).toBe(read);
     // The opening's own token, in its header.
-    expect(got.slice(0, 2)).toEqual(["byte", `token ${server.publicToken("pub-1")}`]);
+    expect(got.slice(0, 2)).toEqual(["byte", `token ${read}`]);
     server.spreadMs = 400;
     server.change("PAGE", "pub-1");
     await vi.waitFor(() => expect(got).toContain("PAGE 400"));

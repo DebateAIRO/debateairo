@@ -1,15 +1,16 @@
 import { API_BASE, forgetEndedSession, heldSessionCookie } from "../contractClient.js";
 
 /*
- * The live line's wire form, and nothing else: which address is opened, what a frame looks like, what each refusal means. Everything the
- * server's side may still settle differently is in this file; `liveLine.ts` knows only the types below.
+ * The live line's wire form, and nothing else: which address is opened, what a frame looks like, what each refusal means. The API's
+ * side is apps/api/src/live; `liveLine.ts` knows only the types below.
  *
  *   GET /v1/public/debates/{ref}/live          a public debate, for a browser with no session
  *   GET /v1/live[?publication={ref}|?run={id}]  the account's own list, and with it the one debate on screen
  *   `?once=1` on either                        no line: the token now, for a page that cannot hold a line
  *
  * A frame is `event: PAGE|CARDS|DEBATE|LIST`, `id: <token>` and `data: {"spread_ms": n}`; a comment line (":") is a heartbeat. The token is
- * opaque: the page only compares it and sends it back as `last-event-id`, and the server then tells at once what changed since it.
+ * opaque: the page only compares it and sends it back as `last-event-id`, and the server then tells at once what changed since it. The
+ * first frame of a line is a token alone.
  */
 
 export const LIVE_KINDS = ["PAGE", "CARDS", "DEBATE", "LIST"] as const;
@@ -37,7 +38,7 @@ export type LiveReceiver = Readonly<{
 
 /**
  * How a line ended. CLOSED: the server ended a line it had opened (its longest life, an upload). OVER: too many lines. MISSING: this server
- * does not know the route, or not this debate. SIGNED_OUT: the session is over. UNREADABLE: the browser cannot read an answer as it arrives.
+ * does not know the route, or has no such debate to show this reader (404, or 410 while it is reviewed). SIGNED_OUT: the session is over. UNREADABLE: the browser cannot read an answer as it arrives.
  * FAILED: no connection, or a server fault (`answered`: a server did answer).
  */
 export type LiveRefusal =

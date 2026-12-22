@@ -4,7 +4,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 /*
  * A stand-in for the live line's two routes (GET /v1/live and GET /v1/public/debates/{ref}/live, each with ?once=1): the mock serves it
  * over HTTP, and the website's unit tests run it with a driven clock. A change is made by hand (`change`, or /__mock/live-line?change=PAGE&ref=…);
- * nothing in the mock moves it by itself. The wire form it speaks is described in apps/ui/lib/v4/liveWire.ts.
+ * nothing in the mock moves it by itself. It speaks the API's wire form (apps/api/src/live), described in
+ * apps/ui/lib/v4/liveWire.ts.
  */
 
 export const LIVE_LINE_MODES = ["ON", "OVER", "OLD", "DOWN", "HELD"] as const;
@@ -26,7 +27,18 @@ export type LiveLineAnswer = Readonly<{
 }>;
 
 type Watched = Readonly<{ publicRef: string | null; runId: string | null; account: boolean }>;
-type OpenLine = { watched: Watched; sink: LiveLineSink; end: () => void };
+/** One mark per kind that a line watches, each starting with its kind's letter, joined by dots into the token, as the API does. */
+type Marks = Readonly<Partial<Record<LiveLineKind, string>>>;
+type OpenLine = { watched: Watched; told: Marks; sink: LiveLineSink; end: () => void };
+const LETTERS: readonly (readonly [LiveLineKind, string])[] = [["DEBATE", "d"], ["PAGE", "p"], ["CARDS", "c"], ["LIST", "l"]];
+const tokenOf = (marks: Marks): string => LETTERS.flatMap(([kind]) => marks[kind] ?? []).join(".");
+function marksOf(token: string | null): Marks {
+  const parts = token?.split(".") ?? [];
+  return Object.fromEntries(LETTERS.flatMap(([kind, letter]) => {
+    const part = parts.find((one) => one.startsWith(letter));
+    return part === undefined ? [] : [[kind, part]];
+  }));
+}
 
 const PUBLIC_LIVE = /^\/v1\/public\/debates\/([^/]+)\/live$/u;
 
@@ -34,7 +46,7 @@ export class LiveLineStandIn {
   mode: LiveLineMode = "ON";
   /** `spread_ms` of every event from now on. */
   spreadMs = 0;
-  retryAfterSeconds = 30;
+  retryAfterSeconds = 900;
   /** Every request to the two routes, oldest first. */
   readonly asked: Readonly<{ at: number; path: string; once: boolean; lastEventId: string | null; status: number }>[] = [];
   readonly #marks = new Map<string, number>();
@@ -45,23 +57,22 @@ export class LiveLineStandIn {
   }
 
   #mark(kind: LiveLineKind, ref: string): string {
-    return createHash("sha256").update(`stand-in ${kind} ${ref} ${this.#marks.get(`${kind} ${ref}`) ?? 0}`).digest("base64url").slice(0, 10);
+    const letter = LETTERS.find(([one]) => one === kind)![1];
+    return letter + createHash("sha256").update(`stand-in ${kind} ${ref} ${this.#marks.get(`${kind} ${ref}`) ?? 0}`).digest("base64url").slice(0, 22);
   }
 
-  /** One part per kind, so a returning page is told what changed; a public read's token has the first two only. */
-  #parts(watched: Watched): readonly (readonly [LiveLineKind, string])[] {
-    const shown = watched.publicRef ?? watched.runId ?? "";
-    const page = [["PAGE", this.#mark("PAGE", shown)], ["CARDS", this.#mark("CARDS", shown)]] as const;
-    return watched.account ? [...page, ["DEBATE", this.#mark("DEBATE", watched.runId ?? "")], ["LIST", this.#mark("LIST", "")]] : page;
-  }
-
-  #token(watched: Watched): string {
-    return this.#parts(watched).map(([, mark]) => mark).join(".");
+  #now(watched: Watched): Marks {
+    const shown = watched.publicRef ?? watched.runId;
+    return {
+      ...(watched.runId === null ? {} : { DEBATE: this.#mark("DEBATE", watched.runId) }),
+      ...(shown === null ? {} : { PAGE: this.#mark("PAGE", shown), CARDS: this.#mark("CARDS", shown) }),
+      ...(watched.account ? { LIST: this.#mark("LIST", "") } : {})
+    };
   }
 
   /** The token of a public debate's read, for its `x-debateai-live` header; null as an older API answers. */
   publicToken(publicRef: string): string | null {
-    return this.mode === "OLD" ? null : this.#token({ publicRef, runId: null, account: false });
+    return this.mode === "OLD" ? null : tokenOf(this.#now({ publicRef, runId: null, account: false }));
   }
 
   /** Something changed: the lines that watch it are told. `ref` names the debate; the list needs none. */
@@ -69,14 +80,24 @@ export class LiveLineStandIn {
     const key = kind === "LIST" ? "LIST " : `${kind} ${ref}`;
     this.#marks.set(key, (this.#marks.get(key) ?? 0) + 1);
     for (const line of [...this.#lines]) {
-      const { publicRef, runId, account } = line.watched;
-      const concerned = kind === "LIST" ? account : kind === "DEBATE" ? runId === ref : (publicRef ?? runId) === ref;
-      if (concerned) line.sink.write(this.#frame(kind, line.watched));
+      const frames = this.#frames(line.told, line.watched);
+      line.told = this.#now(line.watched);
+      if (frames !== "") line.sink.write(frames);
     }
   }
 
-  #frame(kind: LiveLineKind, watched: Watched): string {
-    return `event: ${kind}\nid: ${this.#token(watched)}\ndata: ${JSON.stringify({ spread_ms: this.spreadMs })}\n\n`;
+  /** A frame for each kind that moved since `known`. Each token names only what was told so far: a line cut in between loses nothing. */
+  #frames(known: Marks, watched: Watched): string {
+    const now = this.#now(watched);
+    let told: Marks = { ...now, ...known };
+    let frames = "";
+    for (const [kind] of LETTERS) {
+      const mark = now[kind];
+      if (mark === undefined || known[kind] === undefined || known[kind] === mark) continue;
+      told = { ...told, [kind]: mark };
+      frames += `event: ${kind}\nid: ${tokenOf(told)}\ndata: ${JSON.stringify({ spread_ms: this.spreadMs })}\n\n`;
+    }
+    return frames;
   }
 
   /** Ends every open line cleanly, as an API that hands over to the next one does. */
@@ -99,32 +120,34 @@ export class LiveLineStandIn {
     const refuse = (status: number, error: string, headers: Readonly<Record<string, string>> = {}): LiveLineAnswer =>
       ({ status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }, body: JSON.stringify({ error }) });
     if (this.mode === "OLD") return refuse(404, "NOT_FOUND");
-    if (this.mode === "DOWN") return refuse(503, "UNAVAILABLE");
+    if (request.query.has("publication") && request.query.has("run")) return refuse(404, "DEBATE_NOT_FOUND");
+    if (this.mode === "DOWN") return refuse(503, "LIVE_LINE_UNAVAILABLE", { "retry-after": "5" });
     if (publicRef === null && !request.signedIn) return refuse(401, "SESSION_REQUIRED");
-    if (this.mode === "OVER" && !once) return refuse(429, "RATE_LIMITED", { "retry-after": String(this.retryAfterSeconds) });
+    if (this.mode === "OVER" && !once) return refuse(429, "LIVE_LINES_LIMITED", { "retry-after": String(this.retryAfterSeconds) });
     const watched: Watched = publicRef !== null ? { publicRef, runId: null, account: false }
       : { publicRef: request.query.get("publication"), runId: request.query.get("run"), account: true };
-    const token = this.#token(watched);
+    const now = this.#now(watched);
+    const token = tokenOf(now);
     if (once) {
       return { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", [LIVE_LINE_TOKEN_HEADER]: token },
         body: JSON.stringify({ token }) };
     }
-    const headers = { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", [LIVE_LINE_TOKEN_HEADER]: token };
+    const presented = marksOf(request.lastEventId);
+    // What the page may keep at the first byte: its own older marks, until the frames after it have told what moved.
+    const opening = tokenOf(Object.fromEntries(Object.entries(now).map(([kind, mark]) => [kind, presented[kind as LiveLineKind] ?? mark])));
+    const headers = { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", [LIVE_LINE_TOKEN_HEADER]: opening };
     if (this.mode === "HELD") return { status: 200, headers, open: () => () => undefined };
-    const before = request.lastEventId?.split(".") ?? [];
-    const missed = this.#parts(watched).filter(([, mark], place) => before[place] !== undefined && before[place] !== mark).map(([kind]) => kind);
     return {
       status: 200,
       headers,
       open: (sink) => {
-        sink.write(": open\n\n");
-        for (const kind of missed) sink.write(this.#frame(kind, watched));
-        const heartbeat = setInterval(() => sink.write(": still here\n\n"), HEARTBEAT_MS);
+        sink.write(`: open\n\nid: ${opening}\n\n${this.#frames(presented, watched)}`);
+        const heartbeat = setInterval(() => sink.write(": keep-alive\n\n"), HEARTBEAT_MS);
         const leave = (): void => {
           clearInterval(heartbeat);
           this.#lines.delete(line);
         };
-        const line: OpenLine = { watched, sink, end: () => {
+        const line: OpenLine = { watched, told: this.#now(watched), sink, end: () => {
           leave();
           sink.end();
         } };
