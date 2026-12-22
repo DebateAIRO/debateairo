@@ -249,7 +249,9 @@ describe("R22 decisions 2 and 5: what else the report reads", () => {
     const nodes = (await database.pool.query<{ node_id: string }>("SELECT node_id::text AS node_id FROM core.node WHERE run_id = $1 ORDER BY created_at_seq LIMIT 5", [tree.root])).rows;
     expect(nodes.length).toBeGreaterThan(0);
     const ids = nodes.map((node) => node.node_id);
-    const before = await trustWordsOf(runner, tree.root, false, ids);
+    const { words: before, sameCompanyAgreed } = await trustWordsOf(runner, tree.root, false, ids);
+    // Several companies took part: no point carries the grey mark.
+    expect([...sameCompanyAgreed]).toEqual([]);
     const reviewed = (await database.pool.query<{ node_id: string; outcome: string }>(
       "SELECT node_id::text AS node_id, outcome FROM ledger.node_review WHERE run_id = $1 AND node_id = ANY($2::uuid[]) ORDER BY at_seq", [tree.root, ids])).rows;
     // Every reviewed point has its word, and only those.

@@ -1,5 +1,5 @@
 import { publicMaterialOf } from "./public-tree.js";
-import { openPointPathOf, trustOfPoint, type Answer, type OpenNow, type PublicDebate, type StoryBody } from "@debateai/contract";
+import { openPointPathOf, trustOfPoint, type Answer, type OpenNow, type PublicDebate, type StoryBody, type TrustRulePoint } from "@debateai/contract";
 import type { DigBriefBesideItem, DigBriefBesidePath, DigBriefMaterial } from "@debateai/judgement";
 
 /**
@@ -77,13 +77,12 @@ export function withoutNodeIds(text: string): string {
     .trim();
 }
 
-type NodeLike = Readonly<{ node_id: string; claim: string; review: Readonly<{ outcome: string }> | null; staleness_state: string; way_of_knowing: string;
-  looked_up_checked?: boolean | undefined }>;
+type NodeLike = TrustRulePoint & Readonly<{ node_id: string; claim: string }>;
 type EdgeLike = Readonly<{ edge_id: string; from_node_ref: string; target_kind: string; target_ref: string }>;
 
 /**
- * The points of `refs`, each once, in order: still argued when the second AI disputed it or could not assess it (`trustOfPoint`), and
- * never "Sure" in a debate of one company's AIs (`oneCompany`, the trust rule's own limit).
+ * The points of `refs`, each once, in order: still argued when the second AI disputed it or could not assess it (`trustOfPoint`). A
+ * point any AI agreed with is no open question, one of its writer's own company included (it then carries the grey mark, no word).
  */
 function pointsOf(nodes: readonly NodeLike[], refs: readonly string[], oneCompany = false): readonly BriefPoint[] {
   const byId = new Map(nodes.map((node) => [node.node_id, node] as const));
