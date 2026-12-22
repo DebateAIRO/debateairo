@@ -510,6 +510,20 @@ describe("S4b · a Free ask's seats and fallbacks come only from the Free roster
     });
   });
 
+  it("the picker's own assignment never starts a debate of one debater: one company reachable, or only one company's model scored to debate", async () => {
+    const refused = { name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" };
+    const onlyOpenAi = PANEL.filter((entry) => entry.maker === "OpenAI");
+    await expect(evaluateAskAdmission(settingsWith(hostedPicker(false), onlyOpenAi), ask("premium", "ECONOMY"))).rejects.toMatchObject(refused);
+    // Every company is reachable, but the scorecard scores one company's model as a debater, so the picker comes up short: one seat.
+    const oneDebater = testScorecard(candidates, Object.fromEntries(DEBATE_ROLES.map((role) => [
+      role, (role === "POSITION" ? candidates.slice(0, 1) : candidates).map((candidate, index) => testEntry(candidate.candidateId, 95 - index, 10))
+    ])), { diversityShare: 0.2, planStrengthCaps: { free: "ECONOMY" }, economyCap: everyRole(EXAMPLE_ECONOMY_CAP_MICROS), freeCap: freeCaps(EXAMPLE_FREE_CAP_MICROS) });
+    await expect(evaluateAskAdmission(settingsWith(hostedPicker(false, oneDebater)), ask("premium", "ECONOMY"))).rejects.toMatchObject(refused);
+    // Two companies scored to debate: admitted, as before.
+    const admitted = await evaluateAskAdmission(settingsWith(hostedPicker(false)), ask("premium", "ECONOMY"));
+    expect(new Set(admitted.discoveredPanel.map((entry) => entry.maker)).size).toBeGreaterThan(1);
+  });
+
   it("with billing on and no Free-roster model reachable, the Free ask takes the existing no-model path", async () => {
     const premiumOnly = PANEL.filter((entry) => !PLAN_TIER_ROSTERS.free.includes(entry.model_id));
     await expect(evaluateAskAdmission(settingsWith(hostedPicker(true), premiumOnly), ask("free")))

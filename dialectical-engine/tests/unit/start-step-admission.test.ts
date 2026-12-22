@@ -141,7 +141,7 @@ describe("admission mints shape receipt v2", () => {
 
   // Changed on purpose (the one-company door): "one maker with a start" used to give today's receipt (DR-184-v4, the paths dropped). A
   // start on a one-company panel is now refused without the person's sign, and with it is a one-company receipt v2.
-  it("no start (the switch absent or off): today's receipt, even with the switch on; one company with a start: refused, or v2 with the sign", async () => {
+  it("no start (the switch absent or off): today's receipt, even with the switch on, and one company refused; one company with a start: refused, or v2 with the sign", async () => {
     const seen: Seen[] = [];
     const today = await evaluateAskAdmission(settings({ engine: true, seen }), freeAsk, null, undefined, "free");
     expect(seen).toEqual([{ shape: expect.objectContaining({ plan: "free", answers: 2 }), shapeV2: null, web: null }]);
@@ -159,10 +159,11 @@ describe("admission mints shape receipt v2", () => {
       null, undefined, "free", MENU_3);
     expect(oneMaker.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", one_company: true, no_structure_repair: true });
     expect(admittedShapeV2Of(oneMaker.envelopeBasis)).toMatchObject({ shape: { graders: 0, closeCallExtraGraders: 0, paths: 3 } });
-    // Without a start, one company is today's receipt, the sign or not.
-    const noStart = await evaluateAskAdmission(settings({ engine: true, panel: ONE_MAKER }), freeAsk, null, undefined, "free");
-    expect(admittedShapeV2Of(noStart.envelopeBasis)).toBeNull();
-    expect(noStart.envelopeBasis).not.toHaveProperty("one_company");
+    // Without a start, one company is refused, the sign or not: only a path debate has the notice that tells the person.
+    for (const ask of [freeAsk, { ...freeAsk, one_company_notice: true as const }]) {
+      await expect(evaluateAskAdmission(settings({ engine: true, panel: ONE_MAKER }), ask, null, undefined, "free"))
+        .rejects.toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+    }
   });
 });
 
