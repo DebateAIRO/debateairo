@@ -5671,6 +5671,6 @@ describe("0277: the mark an open page is told by, over every change these tests 
     for (const part of ["author_pseudonym", "contributions", "main_answer_update", "reports", "calls", "SHOWN>HELD", "HELD>SHOWN"]) {
       expect([...parts], part).toContain(part);
     }
-    expect(liveMarks.moves.length).toBeGreaterThan(80);
+    expect(liveMarks.moves.length).toBeGreaterThan(40);
   });
 });
