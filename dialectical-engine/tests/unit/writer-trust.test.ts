@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  mainAnswerTrustWordOf, oneCompanyTrustWord, pathTrustWordOf, trustOfPoint, type PathId, type PathOutcome, type TrustWord
+  oneCompanyMainTrustWordOf, oneCompanyTrustWord, pathTrustWordOf, trustOfPoint, type PathId, type PathOutcome, type TrustWord
 } from "@debateai/contract";
 import { storyPathsMaterial } from "@debateai/story";
 import { buildInvestigationDossier, type DossierInput } from "../../apps/runner/src/investigation-dossier.js";
@@ -62,6 +62,17 @@ const checkedOf = (paths: readonly Path[]): ReadonlySet<string> => new Set(paths
 const toldOf = (paths: readonly Path[], unread = false) => writerTrustOf({ outcomes: new Map(paths.map((path) => [path.pathId, path.outcome] as const)),
   pointsOf: (pathId) => unread ? undefined : paths.find((path) => path.pathId === pathId)?.points, checked: checkedOf(paths) });
 
+/**
+ * The main answer's limit as the rule says it, on its own: a standing path that rests on a checked point, still argued; else, when a path
+ * fell, still argued while another stands in a debate somebody checked, and "Didn't hold" otherwise; else no word.
+ */
+const mainLimitOf = (paths: readonly Path[]): TrustWord | null => {
+  const standing = paths.filter((path) => path.outcome.state !== "FAILED" && path.limit !== "DIDNT_HOLD");
+  if (standing.some((path) => path.limit === "STILL_ARGUED")) return "STILL_ARGUED";
+  if (!paths.some((path) => path.limit === "DIDNT_HOLD")) return null;
+  return standing.length > 0 && checkedOf(paths).size > 0 ? "STILL_ARGUED" : "DIDNT_HOLD";
+};
+
 const TRIPLES = KINDS.flatMap((a) => KINDS.flatMap((b) => KINDS.map((c) => [a, b, c] as const)));
 
 describe("the limit a one-company debate's writers and checkers are told", () => {
@@ -74,7 +85,7 @@ describe("the limit a one-company debate's writers and checkers are told", () =>
           const told = toldOf([path, beside]);
           const label = JSON.stringify([checks, restsOn, beside.outcome.state]);
           expect([...told.outcomes.values()].map((outcome) => outcome.trust), label).toEqual([path.limit, beside.limit]);
-          expect(told.mainTrust, label).toBe(mainAnswerTrustWordOf([path.limit, beside.limit]));
+          expect(told.mainTrust, label).toBe(mainLimitOf([path, beside]));
           expect(["SURE", "SURE_FOR_CASE"], label).not.toContain(told.mainTrust);
           // Nothing else of an outcome changes, and the stored one is never written on.
           expect({ ...told.outcomes.get(path.pathId)!, trust: null }).toEqual({ ...path.outcome, trust: null });
@@ -83,6 +94,32 @@ describe("the limit a one-company debate's writers and checkers are told", () =>
       }
     }
     expect(withheld).toBeGreaterThan(300);
+  });
+
+  it("never calls the whole answer fallen while a path stands in a checked debate, and leaves no withheld word without a limit", () => {
+    const fell = pathOf(1, ["same agrees"], { fate: "FELL" });
+    expect(toldOf([fell, pathOf(2, ["nobody"])]).mainTrust).toBe("STILL_ARGUED");
+    expect(toldOf([fell, pathOf(2, ["nobody"], { failed: true })]).mainTrust).toBe("DIDNT_HOLD");
+    expect(toldOf([fell, pathOf(2, ["other agrees"], { fate: "FELL" })]).mainTrust).toBe("DIDNT_HOLD");
+    expect(toldOf([pathOf(1, ["nobody"], { fate: "FELL" }), pathOf(2, ["nobody"])]).mainTrust).toBe("DIDNT_HOLD");
+    // Every mix of two paths of two points, each path standing, fallen or failed, against the page's own word for the answer.
+    const SHAPES = [{}, { fate: "FELL" }, { failed: true }] as const;
+    const pairs = (no: number) => KINDS.flatMap((a) => KINDS.flatMap((b) => SHAPES.map((shape) => pathOf(no, [a, b], shape))));
+    const seen = { cases: 0, fallenPageSilent: 0 };
+    for (const one of pairs(1)) for (const two of pairs(2)) {
+      const paths = [one, two];
+      const told = toldOf(paths).mainTrust;
+      const page = oneCompanyMainTrustWordOf(paths.map((path) => path.outcome), checkedOf(paths).size > 0);
+      const label = JSON.stringify(paths.map((path) => [path.checks, path.outcome.state, path.limit]));
+      expect(told, label).toBe(mainLimitOf(paths));
+      expect(told === "SURE" || told === "SURE_FOR_CASE", label).toBe(false);
+      expect(told === "DIDNT_HOLD", label).toBe(page === "DIDNT_HOLD");
+      if (page !== null) expect(told, label).toBe(page);
+      seen.cases += 1;
+      if (page === null && paths.some((path) => path.limit === "DIDNT_HOLD")) { seen.fallenPageSilent += 1; expect(told, label).toBe("STILL_ARGUED"); }
+    }
+    expect(seen.cases).toBe(11_664);
+    expect(seen.fallenPageSilent).toBeGreaterThan(500);
   });
 
   it("is on every checked point too, and an unchecked point keeps no word", () => {
