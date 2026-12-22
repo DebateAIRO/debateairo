@@ -333,8 +333,8 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up, unl
     expect(await dig(unavailable())).toEqual({ kind: "REFUSED", message: CATALOG["v4.ask.failed"] });
   });
 
-  // The line for after the reading step speaks of "your debate": a dig that carries its chosen paths keeps the line that names neither.
-  it("the AIs are busy, for a dig that carries its chosen paths: today's line, never \"your debate has not started\"", async () => {
+  // Chosen paths alone say nothing of a call made before the dig: the page says that apart (`countedBefore`).
+  it("the AIs are busy, for a dig that carries its chosen paths and no counted call: today's line", async () => {
     const code = "ASK_PLAN_TIER_MODEL_UNAVAILABLE";
     expect(await dig(new ContractHttpError("UNPROCESSABLE", 422, `${code}: ${code}`, code), {
       questionLine: "What would the tram line cost each year to run?", ownWords: [], startPaths: { paths: [], chosen_by: "PERSON" } as never }))

@@ -205,6 +205,7 @@
   "v4.askError.tooShort": "질문이 너무 짧습니다. 몇 단어를 더 추가해 주세요.",
   "v4.askError.aisBusy": "필요한 AI들이 지금 바쁩니다. 아무것도 시작되지 않았고 할당량도 사용되지 않았습니다. 몇 분 후에 다시 시도해 주세요.",
   "v4.askError.aisBusyAtStart": "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.",
+  "v4.askError.aisBusyDig": "The AIs we need are busy right now. Your dig has not started. Please try again in a few minutes.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.",
   "v4.oneCompany.ask.bodyAtStart": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. The debate has not started yet.",

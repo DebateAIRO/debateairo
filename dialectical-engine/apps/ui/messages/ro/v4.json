@@ -205,6 +205,7 @@
   "v4.askError.tooShort": "Întrebarea este prea scurtă. Vă rugăm să mai adăugați câteva cuvinte.",
   "v4.askError.aisBusy": "Modelele de IA de care avem nevoie sunt ocupate în acest moment. Nu a fost pornit nimic și nu s-a folosit nimic din cota dumneavoastră. Vă rugăm să încercați din nou peste câteva minute.",
   "v4.askError.aisBusyAtStart": "Modelele de IA de care avem nevoie sunt ocupate în acest moment. Dezbaterea dumneavoastră nu a pornit. Vă rugăm să încercați din nou peste câteva minute.",
+  "v4.askError.aisBusyDig": "Modelele de IA de care avem nevoie sunt ocupate în acest moment. Aprofundarea dumneavoastră nu a pornit. Vă rugăm să încercați din nou peste câteva minute.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "Dacă porniți acum, modele de IA de la o singură companie vor scrie toată dezbaterea și niciun model de IA de la altă companie nu le va verifica punctele. Nu a pornit încă nimic și nu s-a folosit nimic din cota dumneavoastră.",
   "v4.oneCompany.ask.bodyAtStart": "Dacă porniți acum, modele de IA de la o singură companie vor scrie toată dezbaterea și niciun model de IA de la altă companie nu le va verifica punctele. Dezbaterea nu a pornit încă.",

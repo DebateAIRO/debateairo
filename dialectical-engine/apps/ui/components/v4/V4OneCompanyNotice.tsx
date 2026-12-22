@@ -13,7 +13,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 export function V4OneCompanyNotice({ kind, busy = false, afterReading = false, onStart, onLater, catalog }: Readonly<{
   kind: "ask" | "dig";
   /**
-   * The ask comes after the reading step (it carries the reading's check or the chosen paths): reading the question was already counted,
+   * The ask comes after the reading step (its question was read, whichever button sends it): reading the question was already counted,
    * so the body says only that the debate has not started yet, nothing about the quota. Absent or false: a first ask's body, as before.
    * Ignored for a dig.
    */
