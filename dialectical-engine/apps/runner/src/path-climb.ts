@@ -972,16 +972,16 @@ async function updateMainAnswer(settings: TreeUpdateSettings, update: AnswerUpda
       const record: MainAnswerUpdateRecord & Readonly<{ endGameParts?: EndGameParts }> = composed;
       if (record.failureCode === null) settings.delays?.cleared(update.digRunId);
       // Task 57p: the version notes the settings its calls were charged under: the dig's, never the root's.
-      const settingsVersion = settings.settingsVersionOf?.(update.digRunId) ?? null;
-      const stored = await ports.tree.recordMainAnswer({ ...record, settingsVersion }).catch((error: unknown) => {
+      const store = async (record: MainAnswerUpdateRecord & Readonly<{ endGameParts?: EndGameParts }>) =>
+        await ports.tree.recordMainAnswer({ ...record, settingsVersion: settings.settingsVersionOf?.(update.digRunId) ?? null });
+      const stored = await store(record).catch((error: unknown) => {
         // An end game that cannot be kept with its version: neither was written, and no other try would keep them. The version ends as failed,
         // so the answer before it stays the one people read and the dig ends.
         const code = codeOf(error);
         if (!PARTS_NOT_KEPT.has(code) || record.outcome === "FAILED") throw error;
         log("MAIN_ANSWER_NOT_KEPT", { runId: update.digRunId, rootRunId: update.rootRunId, code });
         const { endGameParts: _parts, ...rest } = record;
-        return ports.tree.recordMainAnswer({ ...rest, outcome: "FAILED", failureCode: MAIN_ANSWER_NOT_KEPT, writerLineage: null, checkerLineage: null, content: null,
-          settingsVersion });
+        return store({ ...rest, outcome: "FAILED", failureCode: MAIN_ANSWER_NOT_KEPT, writerLineage: null, checkerLineage: null, content: null });
       });
       log("MAIN_ANSWER_STORED", { runId: update.digRunId, outcome: record.outcome, failureCode: record.failureCode, stored: stored.outcome, version: stored.answerSeq });
       if (stored.outcome === "BASE_MOVED") continue;

@@ -116,7 +116,7 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
     // first pick on one, whose words are the card's.
     const card = own.picks.find((pick) => pick.place === "w" || /^o:(?:0|[1-9][0-9]*)$/u.test(pick.place) || pick.place.startsWith("more-"));
     return Object.freeze({ rootRunId: next.root_run_id, positionRef: refOf(path), free: ask?.planTier === "free",
-      ...(pathRef === null ? { answeredRef: answered === null ? null : refOf(answered) } : {}),
+      ...(pathRef !== null || answered === path ? {} : { answeredRef: answered === null ? null : refOf(answered) }),
       ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) });
   };
   return Object.freeze({
