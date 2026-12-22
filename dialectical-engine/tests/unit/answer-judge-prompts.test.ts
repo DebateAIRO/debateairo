@@ -180,20 +180,39 @@ describe("a call told what the person asked for", () => {
   });
 });
 
+/** Every shape of the three calls, as sent, with only the two random per-call marks replaced; `given` rides on each. */
+async function everyShapeSent(given: Extra): Promise<string> {
+  const sent: string[] = [];
+  for (const call of CALLS) {
+    for (const extra of [{}, { questionLanguage: RO }, { length: GUIDE }, { length: GUIDE, questionLanguage: RO },
+      { length: GUIDE, citedExtract: CITED }, { length: GUIDE, citedExtract: CITED, questionLanguage: RO }] satisfies Extra[]) {
+      const request = await call.ask({ ...extra, ...given });
+      const frame = readPromptFrame(request.packet);
+      expect(frame.fields.map((field) => field.name)).not.toContain("wanted");
+      expect(frame.contractId).not.toContain(".answer.");
+      sent.push(bytesOf(request.packet), besidePacket(request));
+    }
+  }
+  return sha256(JSON.stringify(sent));
+}
+/** Taken on the code before the three calls knew `wanted`. */
+const TODAYS_REQUESTS = "10f1683fe40688bdc8e51c2fe8781808f942f5191d8c57cadee2b954ee589796";
+
 describe("a call without it", () => {
   it("is sent byte for byte as before this change (every shape of the three calls, pinned)", async () => {
-    // The pin was taken on the code before the change. Only the two random per-call marks are replaced.
-    const sent: string[] = [];
+    expect(await everyShapeSent({})).toBe(TODAYS_REQUESTS);
+  });
+
+  it.each([["empty", ""], ["only white space", "  \n"]])("a blank one (%s) is none: today's bytes, with and without sources, and no refusal without a length",
+    async (_name, wanted) => {
+      expect(await everyShapeSent({ wanted })).toBe(TODAYS_REQUESTS);
+    });
+
+  it("one that says something is sent exactly as given, its outer white space too", async () => {
+    const wanted = `  ${WANTED}\n`;
     for (const call of CALLS) {
-      for (const extra of [{}, { questionLanguage: RO }, { length: GUIDE }, { length: GUIDE, questionLanguage: RO },
-        { length: GUIDE, citedExtract: CITED }, { length: GUIDE, citedExtract: CITED, questionLanguage: RO }] satisfies Extra[]) {
-        const request = await call.ask(extra);
-        const frame = readPromptFrame(request.packet);
-        expect(frame.fields.map((field) => field.name)).not.toContain("wanted");
-        expect(frame.contractId).not.toContain(".answer.");
-        sent.push(bytesOf(request.packet), besidePacket(request));
-      }
+      const frame = readPromptFrame((await call.ask({ wanted, length: GUIDE })).packet);
+      expect(frame.fields[1], call.name).toEqual({ name: "wanted", content: wanted });
     }
-    expect(sha256(JSON.stringify(sent))).toBe("10f1683fe40688bdc8e51c2fe8781808f942f5191d8c57cadee2b954ee589796");
   });
 });

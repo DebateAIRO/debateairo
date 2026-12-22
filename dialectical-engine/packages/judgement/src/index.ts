@@ -510,7 +510,7 @@ export interface JudgeSubjectInput {
   readonly length?: LengthGuide;
   /**
    * The end game, stage 2 (wording S): what the person asked for, on a lengthed call only. Present: the call's `.answer.`
-   * variant (./answer-judge-prompts.ts) with `wanted` right after the question. Absent: today's call, byte for byte.
+   * variant (./answer-judge-prompts.ts) with `wanted` right after the question. Absent or blank: today's call, byte for byte.
    */
   readonly wanted?: string;
   readonly statement: string;
@@ -786,6 +786,12 @@ function framedJudgePrompt(
 
 /** Whether a leg carries the `sources` field (the legs a shared fence and the shared-first form apply to). */
 const legReadsSources = (leg: JudgeLeg): boolean => "sources" in leg && leg.sources !== undefined;
+
+/**
+ * The end game, stage 2: what the person asked for as the three judge calls read it, once, at their top. A blank one is none,
+ * so wording S never stands beside an empty field; any other is sent exactly as given.
+ */
+const wantedOf = (given: string | undefined): string | undefined => (given === undefined || given.trim() === "" ? undefined : given);
 
 /** The end game, stage 2: the `wanted` field, on a call that carries it. */
 const wantedField = (wanted: string | undefined): readonly Readonly<{ name: string; content: string }>[] =>
@@ -1197,6 +1203,7 @@ export class Judge {
    * Panel judging stays a separate call (`assess`).
    */
   async review(input: NodeReviewInput): Promise<ReviewedNode> {
+    const wanted = wantedOf(input.wanted);
     const schema = nodeReviewArtifactSchema(input.edges.length);
     // W4-1 (design §7.1 item 6): a point that names one of this debate's extracts is reviewed with it, under the sources
     // variant (lengthed only); every other review is today's, byte for byte.
@@ -1204,11 +1211,11 @@ export class Judge {
     if (cited !== undefined && input.length === undefined) {
       throw new TypedDomainError("JUDGE_SOURCES_UNLENGTHED", "A review that reads an extract is always told its length");
     }
-    requireWantedLengthed(input.wanted, input.length !== undefined);
-    const contract = input.wanted !== undefined
+    requireWantedLengthed(wanted, input.length !== undefined);
+    const contract = wanted !== undefined
       ? (cited === undefined ? reviewAnswerPromptContract(input.edges.length) : reviewAnswerSourcesPromptContract(input.edges.length))
       : cited === undefined ? reviewPromptContract(input.edges.length, input.length !== undefined) : reviewSourcesPromptContract(input.edges.length, JUDGE_SOURCES_VERSION_IN_USE);
-    const declaredFields = input.wanted !== undefined
+    const declaredFields = wanted !== undefined
       ? (cited === undefined ? REVIEW_ANSWER_MATERIAL_FIELDS : REVIEW_ANSWER_SOURCES_MATERIAL_FIELDS)
       : cited === undefined ? null : REVIEW_SOURCES_MATERIAL_FIELDS;
     const framed = buildFramedPrompt({
@@ -1220,7 +1227,7 @@ export class Judge {
       // The run's lock rides LAST (code-owned, never model or user text); without one, today's three fields.
       material: withQuestionLanguageField(reviewMaterialChecked([
         { name: "question_line", content: input.questionLine },
-        ...wantedField(input.wanted),
+        ...wantedField(wanted),
         { name: "statement", content: input.statement },
         ...(cited === undefined ? [] : [{ name: "cited_extract", content: cited }]),
         {
@@ -1360,12 +1367,13 @@ export class Judge {
    * records WHICH way the member fell over instead of collapsing the panel.
    */
   async assess(input: PanelAssessmentInput): Promise<PanelAssessment> {
+    const wanted = wantedOf(input.wanted);
     const panelCited = input.citedExtract;
     if (panelCited !== undefined && input.length === undefined) {
       throw new TypedDomainError("JUDGE_SOURCES_UNLENGTHED", "A panel call that reads an extract is always told its length");
     }
-    requireWantedLengthed(input.wanted, input.length !== undefined);
-    const contract = input.wanted !== undefined
+    requireWantedLengthed(wanted, input.length !== undefined);
+    const contract = wanted !== undefined
       ? (panelCited === undefined ? PANEL_ANSWER_PROMPT_CONTRACT : PANEL_ANSWER_SOURCES_PROMPT_CONTRACT)
       : input.length === undefined ? PANEL_PROMPT_CONTRACT : panelCited === undefined ? PANEL_LENGTH_PROMPT_CONTRACT : PANEL_SOURCES_V2_PROMPT_CONTRACT;
     const framed = buildFramedPrompt({
@@ -1377,7 +1385,7 @@ export class Judge {
       // The run's lock rides LAST (code-owned, never model or user text); without one, today's two fields.
       material: withQuestionLanguageField([
         { name: "question_line", content: input.questionLine },
-        ...wantedField(input.wanted),
+        ...wantedField(wanted),
         { name: "statement", content: input.statement },
         ...(panelCited === undefined ? [] : [{ name: "cited_extract", content: panelCited }]),
         // Length guidance (spec 2026-10-15 §3.2): the variant's target, right before the lock.
@@ -1476,6 +1484,7 @@ export type PanelPathCallInput = Readonly<{
 /** The framed grouped call and the order the scoring model reads the arguments in (by the caller's keys). */
 export function framePanelPathCall(input: PanelPathCallInput): Readonly<{ framed: FramedPrompt; order: readonly string[]; contractId: string }> {
   if (input.nodes.length === 0) throw new TypeError("PANEL_PATH_NODES_EMPTY");
+  const wanted = wantedOf(input.wanted);
   const sourced = input.nodes.some((node) => node.citedExtract !== undefined);
   if (input.length !== undefined && input.lengthText !== undefined) throw new TypeError("PANEL_PATH_LENGTH_TWICE");
   const lengthField = input.length !== undefined
@@ -1484,15 +1493,15 @@ export function framePanelPathCall(input: PanelPathCallInput): Readonly<{ framed
   if (sourced && lengthField === null) {
     throw new TypedDomainError("JUDGE_SOURCES_UNLENGTHED", "A panel call that reads an extract is always told its length");
   }
-  requireWantedLengthed(input.wanted, lengthField !== null);
-  const contract = input.wanted !== undefined ? (sourced ? PANEL_PATH_ANSWER_SOURCES_PROMPT_CONTRACT : PANEL_PATH_ANSWER_PROMPT_CONTRACT)
+  requireWantedLengthed(wanted, lengthField !== null);
+  const contract = wanted !== undefined ? (sourced ? PANEL_PATH_ANSWER_SOURCES_PROMPT_CONTRACT : PANEL_PATH_ANSWER_PROMPT_CONTRACT)
     : lengthField === null ? PANEL_PATH_PROMPT_CONTRACT : sourced ? PANEL_PATH_SOURCES_PROMPT_CONTRACT : PANEL_PATH_LENGTH_PROMPT_CONTRACT;
   const order = panelPathOrder({ runId: input.runId, providerRef: input.providerRef, pathRef: input.pathRef }, input.nodes.map((node) => node.key));
   const framed = buildFramedPrompt({
     contract: promptContractInArgumentLanguage(contract, input.argumentLanguageName, input.questionLanguage),
     material: withQuestionLanguageField([
       { name: "question_line", content: input.questionLine },
-      ...wantedField(input.wanted),
+      ...wantedField(wanted),
       { name: "nodes", content: panelPathNodesText(input.nodes, order) },
       ...(lengthField === null ? [] : [lengthField])
     ], input.questionLanguage)
