@@ -106,17 +106,13 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
     const outcomes = await pathResults.readPathOutcomes(runId);
     if (set.paths.some((path) => !outcomes.has(path.pathId))) return null;
     const path = set.paths.find((candidate) => candidate.pathId === pathRef) ?? set.paths[0]!;
-    const refOf = (named: (typeof set.paths)[number]): string => named.viewpoints
-      .map((viewpoint) => own.picks.find((pick) => pick.pickNo === viewpoint.pickNo)?.place)
-      .find((candidate): candidate is string => candidate !== undefined && candidate.startsWith("more-")) ?? `${named.pathId}@${runId.toLowerCase()}`;
-    const hasAnswer = (named: (typeof set.paths)[number]): boolean => outcomes.get(named.pathId)!.state !== "FAILED";
-    const answered = hasAnswer(path) ? path : set.paths.find(hasAnswer) ?? null;
+    const place = path.viewpoints.map((viewpoint) => own.picks.find((pick) => pick.pickNo === viewpoint.pickNo)?.place)
+      .find((candidate): candidate is string => candidate !== undefined && candidate.startsWith("more-"));
     const ask = await runs.readStoredAsk(runId);
     // The card under the main question the dig was started from (what would change the answer, an objection, a left-out path): its
     // first pick on one, whose words are the card's.
     const card = own.picks.find((pick) => pick.place === "w" || /^o:(?:0|[1-9][0-9]*)$/u.test(pick.place) || pick.place.startsWith("more-"));
-    return Object.freeze({ rootRunId: next.root_run_id, positionRef: refOf(path), free: ask?.planTier === "free",
-      ...(pathRef !== null || answered === path ? {} : { answeredRef: answered === null ? null : refOf(answered) }),
+    return Object.freeze({ rootRunId: next.root_run_id, positionRef: place ?? `${path.pathId}@${runId.toLowerCase()}`, free: ask?.planTier === "free",
       ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) });
   };
   return Object.freeze({

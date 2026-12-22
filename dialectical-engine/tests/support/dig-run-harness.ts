@@ -38,6 +38,14 @@ export function digSet(runId: string): StoredStartPathSet {
   ]) });
 }
 
+/** A pick of a path left out before Start: its item ("more-kp07") and the item's question. */
+export type LeftOutPick = Readonly<{ place: string; text: string }>;
+/** A dig's set as Start seals it for one pick a path: b1 the first, b2 the second, …, each argued as its pick says it. */
+export const leftOutSet = (picks: readonly LeftOutPick[]) => (runId: string): StoredStartPathSet => Object.freeze({ runId, source: "DIG_PICKS", width: picks.length, chosenBy: "PERSON",
+  carryOnToReport: false, menu: null, paths: Object.freeze(picks.map((pick, at) => Object.freeze({ pathId: `b${String(at + 1)}` as "b1", pathNo: at + 1, author: "AI_SUGGESTION",
+    title: `T${String(at + 1)}`, question: pick.text, ownWords: Object.freeze([]),
+    viewpoints: Object.freeze([Object.freeze({ viewpointId: null, pickNo: at + 1, title: null, question: pick.text, own: false })]) }))) });
+
 /** The runs of one test file, on its database and its owner. */
 export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previewDebateHarness>; pool: () => Pool; owner: () => StoryEncryptedOwner }>) {
   const { harness, owner: own } = ports;
@@ -51,9 +59,9 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
    * mode kept.
    */
   async function runOnFive(label: string, options: Readonly<{ plan: "plus" | "free"; count: number; set: (runId: string) => StoredStartPathSet;
-    dig?: Readonly<{ parentRunId: string; positionRef: string }>;
-    /** A dig of a card under the main question ("w"), joined as the asks route joins one: no picks, no path under it. */
-    card?: Readonly<{ parentRunId: string; place: string }>;
+    dig?: Readonly<{ parentRunId: string; positionRef: string; level?: number }>;
+    /** A dig of a card under the main question ("w"), joined as the asks route joins one: no path under it, no picks unless given. */
+    card?: Readonly<{ parentRunId: string; place: string; picks?: readonly LeftOutPick[] }>;
     web?: "PLUS" | "FREE"; before?: (request: GateRequest, chat: string) => GateOverride | null;
     /** The run's question line as asked (absent: the harness's own). */
     question?: string;
@@ -81,7 +89,7 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
     if (options.dig !== undefined) {
       const place = `path:${options.dig.positionRef}`;
       expect(await new PostgresInvestigationRepository(database.pool).join({ ownerRef: own().ownerRef, parentRunId: options.dig.parentRunId,
-        childRunId: debate.runId, places: [place], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: 1 });
+        childRunId: debate.runId, places: [place], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: options.dig.level ?? 1 });
       expect(await new PostgresDigPicksRepository(database.pool).record({ ownerRef: own().ownerRef, runId: debate.runId,
         parentRunId: options.dig.parentRunId, positionRef: options.dig.positionRef,
         picks: PICKS.map((text, at) => ({ kind: "NEEDS_MORE_WEB" as const, suggestionId: `sg-${String(at + 1)}`, place, author: "AI_SUGGESTION" as const, text }))
@@ -89,9 +97,11 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
     }
     if (options.card !== undefined) {
       expect(await new PostgresInvestigationRepository(database.pool).join({ ownerRef: own().ownerRef, parentRunId: options.card.parentRunId,
-        childRunId: debate.runId, places: [options.card.place], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: 1 });
+        childRunId: debate.runId, places: [...new Set([options.card.place, ...(options.card.picks ?? []).map((pick) => pick.place)])], mode: "quick" }))
+        .toMatchObject({ outcome: "JOINED", digLevel: 1 });
       expect(await new PostgresDigPicksRepository(database.pool).record({ ownerRef: own().ownerRef, runId: debate.runId,
-        parentRunId: options.card.parentRunId, positionRef: null, picks: [] })).toBe("RECORDED");
+        parentRunId: options.card.parentRunId, positionRef: null, picks: (options.card.picks ?? []).map(({ place, text }) =>
+          ({ kind: "HELPS_MAIN_QUESTION" as const, suggestionId: place, place, author: "AI_SUGGESTION" as const, text })) })).toBe("RECORDED");
     }
     const scripted = scriptedShapeAnswers(debate.question);
     const planSearch = options.web === "PLUS";
@@ -157,22 +167,26 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
     set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES, endGameAttackers: 0,
     before: (request, chat) => answerAs("The quay plan")(request) ?? settling(request, chat), ...over });
 
+  /** A dig of paths left out before Start, one path a pick. */
+  const leftOutDigOf = (parentId: string, label: string, picks: readonly LeftOutPick[], before: (request: GateRequest, chat: string) => GateOverride | null) =>
+    runOnFive(label, { plan: "plus", count: picks.length, set: leftOutSet(picks), card: { parentRunId: parentId, place: picks[0]!.place, picks }, before });
+
   /** A card dig of `parentId` under the main question. */
   async function cardDigOf(parentId: string, label: string, before: (request: GateRequest, chat: string) => GateOverride | null,
-    over: Partial<Parameters<typeof runOnFive>[1]> = {}) {
+    over: Partial<Parameters<typeof runOnFive>[1]> = {}, place = "w") {
     const key = newStartStepKey();
     const ownerScope = `owner:${own().ownerRef}`;
     const goal = "Which kind of winter queue is the most likely, and what follows from it?";
-    const signed = signBriefCandidatePaths(key, { ownerScope, parentRunId: parentId, place: "w" }, CANDIDATES);
+    const signed = signBriefCandidatePaths(key, { ownerScope, parentRunId: parentId, place }, CANDIDATES);
     const startPaths: StartPaths = { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
       paths: signed.map((path, at) => ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) };
     const ask = AskRequestSchema.parse({ question_line: goal, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:brief",
       composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "brief", as_of: "2026-12-03T00:00:00.000Z", steering_presets: [],
-      plan_tier: "premium", steering_annotations: [], parent: { parent_run_id: parentId, places: ["w"], mode: "quick" }, start_paths: startPaths });
+      plan_tier: "premium", steering_annotations: [], parent: { parent_run_id: parentId, places: [place], mode: "quick" }, start_paths: startPaths });
     const verified = verifyStartPathsAtAsk({ key, ownerScope, ask, planKey: "plus", settingsVersion: 1, widths: { options: [3, 5, 7], default: 5 },
-      dig: { parentRunId: parentId, picks: [], pickAuthors: [], place: "w" }, now: new Date() });
-    return runOnFive(label, { plan: "plus", count: 3, set: (runId) => storedSetOf(runId, verified), card: { parentRunId: parentId, place: "w" },
+      dig: { parentRunId: parentId, picks: [], pickAuthors: [], place }, now: new Date() });
+    return runOnFive(label, { plan: "plus", count: 3, set: (runId) => storedSetOf(runId, verified), card: { parentRunId: parentId, place },
       question: goal, before, ...over });
   }
-  return { runOnFive, parentOf, cardDigOf, answerAs, settling, longPage, notebookOf, updates, versionsOf, versionOf, updateCalls, servedAnswer, RESULT_LINES, SETTLED };
+  return { runOnFive, parentOf, cardDigOf, leftOutDigOf, answerAs, settling, longPage, notebookOf, updates, versionsOf, versionOf, updateCalls, servedAnswer, RESULT_LINES, SETTLED };
 }

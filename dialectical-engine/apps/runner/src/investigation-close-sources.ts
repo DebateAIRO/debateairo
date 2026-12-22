@@ -591,10 +591,13 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
         const ofDig = await v2FirstPathsOf({ set: pathRun.set, roots: await pathResults.readPathRoots(dig.runId), outcomes: pathRun.outcomes,
           newest: digNewest, pointsOf: (rootNodeId) => pointsUnderRoot(pool, dig.runId, rootNodeId) });
         const picked = picksOf.get(dig.runId.toLowerCase())?.picks ?? [];
+        // A dig asked from its brief keeps no pick: the one card it was joined under is what each of its paths was dug from.
+        const joinedAt = members.find((member) => member.run_id.toLowerCase() === dig.runId.toLowerCase())?.places ?? [];
         for (const path of ofDig) {
-          const viewpoints = pathRun.set.paths.find((candidate) => candidate.pathId === path.ref)?.viewpoints ?? [];
-          const place = viewpoints.map((viewpoint) => picked.find((pick) => pick.pickNo === viewpoint.pickNo)?.place)
-            .find((candidate): candidate is string => candidate !== undefined && candidate.startsWith("more-"));
+          const own = pathRun.set.paths.find((candidate) => candidate.pathId === path.ref);
+          const ownPicks = (own?.viewpoints ?? []).flatMap((viewpoint) => picked.find((pick) => pick.pickNo === viewpoint.pickNo) ?? []);
+          const card = ownPicks.find((pick) => isCardPlace(pick.place));
+          const place = ownPicks.map((pick) => pick.place).find((candidate) => candidate.startsWith("more-"));
           const name = place ?? `${path.ref}@${dig.runId.toLowerCase()}`;
           let ref = name;
           for (let times = 2; taken.has(ref); times += 1) ref = `${name}#${String(times)}`;
@@ -602,6 +605,9 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
           moved.set(`${dig.runId.toLowerCase()}\u0000${path.ref}`, Object.freeze({ parentRunId: root, positionRef: ref }));
           const ids = path.points.map((point) => point.id);
           paths.push(Object.freeze({ ...path, ref, sources: await sourcesOfPoints(pool, dig.runId, path.points),
+            added: Object.freeze({ runId: dig.runId, pathId: path.ref, name, question: own?.question ?? path.storyLine,
+              places: Object.freeze(ownPicks.length > 0 ? [...new Set(ownPicks.map((pick) => pick.place))] : picked.length === 0 && joinedAt.length === 1 ? [...joinedAt] : []),
+              ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) }),
             ...(path.stored === undefined ? {} : { stored: Object.freeze({ ...path.stored, pathId: null }) }) }));
           firstPointRuns.push([dig.runId, ids]);
         }

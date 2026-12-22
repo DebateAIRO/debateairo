@@ -15,13 +15,15 @@ import { notebookOfDig, endGameAfterDigCallSiteKey } from "../../apps/runner/src
 import type { EndGameBasis } from "../../apps/runner/src/investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath } from "../../apps/runner/src/investigation-dossier.js";
 import {
-  advanceTree, mainAnswerSubjectOf, mainAnswerUpdateIdOf, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings
+  advanceTree, climbFrom, mainAnswerSubjectOf, mainAnswerUpdateIdOf, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings
 } from "../../apps/runner/src/path-climb.js";
 import { contractIdOf, createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { debateWebPacks } from "../../apps/runner/src/web-packs.js";
 import { firstPaths, investigationInput, readyDig, ROOT } from "../support/investigation-close-world.js";
 
 const DIG = "66666666-6666-4666-8666-666666666666";
+/** An earlier dig under the main question. */
+const EARLIER = "55555555-5555-4555-8555-555555555555";
 const FIRST_VERSION = "99999999-9999-4999-8999-999999999999";
 const UPDATE_ID = mainAnswerUpdateIdOf(ROOT, "PATH_ADDED", DIG);
 const AT = "2026-11-05T10:00:00.000Z";
@@ -47,7 +49,12 @@ const BEFORE: EndGame = EndGameSchema.parse({ asked_for: "A timetable", title: "
   builds_on: [PAGE], harm: true });
 const [firstPath, secondPath] = firstPaths(1);
 const NOW = Object.freeze({ line: "Boats: 5 an hour hold up.", summary: "The arguing showed why.", fate: "HELD_UP" as const });
-const PATHS: readonly DossierPath[] = [{ ...firstPath!, ref: "b1", storyLine: "Boats: 4 an hour", current: NOW }, { ...secondPath!, ref: "b2", storyLine: "Buses: 6 an hour" }];
+/** What the tree says of a path a dig under the main question added: the dig's run, the path's id there, what it was dug from. */
+const added = (runId: string, pathId: string, over: Partial<NonNullable<DossierPath["added"]>> = {}): NonNullable<DossierPath["added"]> =>
+  ({ runId, pathId, name: `${pathId}@${runId}`, question: `Would ${pathId} help?`, places: [], ...over });
+/** The path the dig added (in the notebook since before, under the title it has there), and one of the debate's own. */
+const PATHS: readonly DossierPath[] = [{ ...firstPath!, ref: "b1", storyLine: "Boats: 4 an hour", current: NOW, added: added(DIG, "b1", { name: "b1" }) },
+  { ...secondPath!, ref: "b2", storyLine: "Buses: 6 an hour" }];
 const treeInput = (paths: readonly DossierPath[] = PATHS, digs: readonly DossierDig[] = []): DossierInput =>
   investigationInput({ first: { runId: ROOT, answer: null, paths }, digs });
 const PACKS = debateWebPacks([{ pathRef: "b2" as PathId, pages: [{ pageId: "page-1", rank: 1, title: PAGE.title, site: PAGE.site, date: null, readDepth: "whole" as const }],
@@ -260,9 +267,13 @@ describe("the notebook a dig's version is written from", () => {
   });
 
   /** A path a card dig added that has no answer so far: its text is its question. */
-  const failedPath = (ref: string, over: Partial<DossierPath> = {}): DossierPath => ({ ...secondPath!, ref, storyLine: `Would ${ref.slice(0, 2)} help?`, storyFate: "SET_ASIDE", sources: [], current: null,
-    stored: { pathId: null, trust: null, ownWords: [], view: null } as never, ...over });
+  const failedPath = (ref: string, over: Partial<DossierPath> = {}): DossierPath => ({ ...secondPath!, ref, storyLine: `Would ${ref.startsWith("more-") ? "b1" : ref.slice(0, 2)} help?`, storyFate: "SET_ASIDE", sources: [], current: null,
+    stored: { pathId: null, trust: null, ownWords: [], view: null } as never, added: added(DIG, ref.slice(0, 2)), ...over });
   const NEW = `b1@${DIG}`;
+  /** The debate's paths when none of them is the dig's. */
+  const ELSEWHERE = PATHS.map(({ added: _added, ...path }) => path);
+  const ANSWER = Object.freeze({ line: "Piers: 2 hold up.", summary: null, fate: "HELD_UP" as const });
+  const answeredPath = (ref: string, over: Partial<DossierPath> = {}): DossierPath => failedPath(ref, { storyLine: ANSWER.line, storyFate: "HELD_UP", current: ANSWER, ...over });
   const onPath = (notebook: Notebook, ref: string) => notebook.entries.filter((one) => one.path_id === ref).map((one) => [one.ref, one.kind, one.status, one.text]);
 
   it("a path the dig added that has no answer is said to have none, never settled: the named one", () => {
@@ -291,26 +302,122 @@ describe("the notebook a dig's version is written from", () => {
   });
 
   it("a dig none of whose paths has an answer writes no version: nothing is asked, and the next dig's notebook says so", async () => {
-    const paths = [...PATHS, failedPath(NEW)];
-    const tree = treeOf({ paths, over: { addedPathOf: async () => ({ rootRunId: ROOT, positionRef: NEW, answeredRef: null, free: false }) } });
+    const paths = [...ELSEWHERE, failedPath(NEW)];
+    const tree = treeOf({ paths, over: { addedPathOf: async () => ({ rootRunId: ROOT, positionRef: NEW, free: false }) } });
     expect(await tree.run()).toBe("ANSWER_UPDATED");
     expect([tree.sent, tree.parts]).toEqual([[], []]);
     expect(tree.recorded).toMatchObject([{ outcome: "FAILED", failureCode: "MAIN_ANSWER_INPUT_EMPTY", rounds: 0, content: null }]);
-    const next = treeOf({ paths });
+    // An outcome like another, which its stored version says: no person is called to it.
+    expect(tree.logged.some((said) => said.includes("DIG_RESULT_NEEDS_A_PERSON"))).toBe(false);
+    const next = treeOf({ paths: [PATHS[0]!, PATHS[1]!, failedPath(NEW, { added: added(EARLIER, "b1") })] });
     await next.run();
     expect(onPath(next.parts[0]!.notebook, NEW)).toMatchObject([[expect.any(String), "PATH_FAILED", "NOT_ARGUED", "Would b1 help?"]]);
   });
 
   it("a dig whose first path has no answer is told by one that has; an ordinary update names its first path, as today", async () => {
-    const over = { addedPathOf: async () => ({ rootRunId: ROOT, positionRef: NEW, answeredRef: "b1", free: false, card: { place: "w", text: NOW.line } }) };
-    const tree = treeOf({ paths: [...PATHS, failedPath(NEW)], over });
+    const [first, second] = [{ place: "more-kp07", text: "Would b1 help?" }, { place: "more-kp08", text: "Would a second pier help?" }];
+    const paths = [...ELSEWHERE, failedPath("more-kp07", { added: added(DIG, "b1", { name: "more-kp07", places: [first.place], card: first }) }),
+      answeredPath("more-kp08", { added: added(DIG, "b2", { name: "more-kp08", places: [second.place], card: second }) })];
+    const over = { addedPathOf: async () => ({ rootRunId: ROOT, positionRef: "more-kp07", free: false, card: first }) };
+    const tree = treeOf({ paths, over });
     await tree.run();
     // The answered path held up, which settles its card; a question nobody answered would have settled nothing.
-    expect(tree.sealed[0]).toMatchObject({ position_ref: "b1", dig_result: { result: "SETTLED" } });
-    const ordinary = treeOf({ paths: [...PATHS, failedPath(NEW)], over, basis: null,
+    expect(tree.sealed[0]).toMatchObject({ position_ref: "more-kp08", dig_result: { place: "more-kp08", result: "SETTLED" } });
+    // Its card is the title of what it settles, and what the writer is told the dig was started from.
+    const book = tree.parts[0]!.notebook;
+    expect(book.entries.filter((one) => one.path_id === "more-kp08").map((one) => [one.kind, one.path, one.text])).toEqual([["SETTLED", second.text, ANSWER.line]]);
+    expect(onPath(book, "more-kp07").map(([, kind, , text]) => [kind, text])).toEqual([["PATH_FAILED", "Would b1 help?"]]);
+    expect(fieldsOf(tree.callOf(WRITE)).get("this_dig")).toContain(second.text);
+    expect(fieldsOf(tree.callOf(WRITE)).get("this_dig")).not.toContain(first.text);
+    const ordinary = treeOf({ paths, over, basis: null,
       script: says((key) => (key.includes("CHECK") ? { satisfied: true, problem: null, part: null } : { segments: [{ text: "Five boats an hour.", rests_on: ["A1"] }], moved: "", ...NOTHING_OPEN })) });
     await ordinary.run();
-    expect(ordinary.sealed[0]).toMatchObject({ position_ref: NEW });
+    expect(ordinary.sealed[0]).toMatchObject({ position_ref: "more-kp07", dig_result: { place: "more-kp07", result: "UNMOVED" } });
+  });
+
+  /** What the tree holds once an item was dug twice, its first dig without an answer; `twice`: what the second dig's path says. */
+  const dugAgain = (twice: Partial<DossierPath> = {}, was: Partial<NonNullable<DossierPath["added"]>> = {}, now: Partial<NonNullable<DossierPath["added"]>> = {}): readonly DossierPath[] => {
+    const card = { place: "more-kp07", text: "Would b1 help?" };
+    const item = { name: "more-kp07", places: [card.place], card };
+    return [...ELSEWHERE, failedPath("more-kp07", { added: added(EARLIER, "b1", { ...item, ...was }) }),
+      answeredPath("more-kp07#2", { added: added(DIG, "b1", { ...item, ...now }), ...twice })];
+  };
+  const afterTheFirst = (): Notebook => held({ input: treeInput([...PATHS, dugAgain()[2]!]) })!;
+  /** An answer written from `afterTheFirst` once the item has its answer: the entry that said it had none (N6) is gone, its answer is N9. */
+  const ofTheSecond = (over: Record<string, unknown> = {}) => ({ ...written(), parts: [{ heading: null, lines: [{ text: ANSWER.line, state: "settled", other: null, why: null, rests_on: ["N9"] }] }],
+    entries: ["N1", "N3", "N4", "N5", "N7", "N8", "N9"].map((name) => ({ entry: name, used: true, why: null })), ...over });
+  const kindsOn = (notebook: Notebook, ref: string) => onPath(notebook, ref).map(([, kind, , text]) => [kind, text]);
+
+  it("a left-out path without an answer, dug again and answered: the new path is the one that is told, and nothing says any more that it has none", async () => {
+    const before = afterTheFirst();
+    expect(kindsOn(before, "more-kp07")).toEqual([["PATH_FAILED", "Would b1 help?"]]);
+    const over = { addedPathOf: async () => ({ rootRunId: ROOT, positionRef: "more-kp07", free: false, card: { place: "more-kp07", text: "Would b1 help?" } }) };
+    const settling = treeOf({ paths: dugAgain(), over, basis: basisOf({ notebook: before }), script: says((key) => (key === WRITE ? ofTheSecond() : undefined)) });
+    await settling.run();
+    // The word is the new path's: it held up, which settles the item. The version names the item, as the map does.
+    expect(settling.sealed[0]).toMatchObject({ position_ref: "more-kp07", dig_result: { place: "more-kp07", result: "SETTLED" } });
+    const book = settling.parts[0]!.notebook;
+    expect([kindsOn(book, "more-kp07"), kindsOn(book, "more-kp07#2")]).toEqual([[], [["SETTLED", ANSWER.line]]]);
+    expect(new Set([...before.entries, ...book.entries].map((one) => one.ref)).size).toBe(before.entries.length + kindsOn(book, "more-kp07#2").length);
+    // What it left open is on the new path too.
+    const opened = ofTheSecond({ still_open: { text: "Whether it helps in winter.", would_settle: "A winter's count." } });
+    const open = treeOf({ paths: dugAgain(), over, basis: basisOf({ notebook: before }), script: says((key) => (key === WRITE ? opened : undefined)) });
+    await open.run();
+    expect(open.sealed[0]).toMatchObject({ dig_result: { result: "NARROWED" } });
+    expect(kindsOn(open.parts[0]!.notebook, "more-kp07#2")).toEqual([["SETTLED", ANSWER.line], ["GAP", "Whether it helps in winter."]]);
+    expect(kindsOn(open.parts[0]!.notebook, "more-kp07")).toEqual([]);
+    // And it does not come back at the dig after it, though the tree still holds the first dig.
+    const later = held({ input: treeInput([PATHS[0]!, PATHS[1]!, ...dugAgain().slice(2)]), basis: basisOf({ notebook: book }) })!;
+    expect([kindsOn(later, "more-kp07"), kindsOn(later, "more-kp07#2")]).toEqual([[], [["SETTLED", ANSWER.line]]]);
+  });
+
+  it("the same for one open point dug twice, and for a card dug again with the very same question; anything else keeps both", () => {
+    const [was, now] = [`b1@${EARLIER}`, `b1@${DIG}`];
+    const after = (earlier: Partial<NonNullable<DossierPath["added"]>>, later: Partial<NonNullable<DossierPath["added"]>>, twice: Partial<DossierPath> = {}) => {
+      const [own, other, first, second] = dugAgain(twice, { name: was, ...earlier }, { name: now, ...later });
+      const paths = [own!, other!, { ...first!, ref: was }, { ...second!, ref: now }];
+      return kindsOn(held({ input: treeInput(paths), basis: basisOf({ notebook: BOOK }), positionRef: now })!, was).map(([kind]) => kind);
+    };
+    expect(after({ places: ["o:1"] }, { places: ["o:1"], question: "Another question of it?" })).toEqual([]);
+    expect(after({ places: ["o:1"] }, { places: ["o:2"] })).toEqual(["PATH_FAILED"]);
+    expect(after({ places: ["w"] }, { places: ["w"] })).toEqual([]);
+    expect(after({ places: ["w"] }, { places: ["w"], question: "Would b1 help? " })).toEqual(["PATH_FAILED"]);
+    expect(after({ places: ["more-kp07"] }, { places: ["more-kp08"] })).toEqual(["PATH_FAILED"]);
+    expect(after({ places: [] }, { places: [] })).toEqual(["PATH_FAILED"]);
+    // A path combined from two items has its answer only when both were dug again; one that hangs on a point of its own keeps its word.
+    expect(after({ places: ["more-kp07", "more-kp08"] }, { places: ["more-kp07"] })).toEqual(["PATH_FAILED"]);
+    expect(after({ places: ["more-kp07"] }, { places: ["more-kp07", "more-kp08"] })).toEqual([]);
+    expect(after({ places: ["more-kp07", "p:node"] }, { places: ["more-kp07", "p:node"] })).toEqual(["PATH_FAILED"]);
+    // Another path of the very same dig answers nothing for it.
+    expect(after({ places: ["o:1"], runId: DIG, pathId: "b2" }, { places: ["o:1"] })).toEqual(["PATH_FAILED"]);
+  });
+
+  it("an older dig's answer takes nothing from a newer dig that has none", () => {
+    const [own, other, failed, answered] = dugAgain();
+    const paths = [{ ...own!, ...PATHS[0]! }, other!, { ...answered!, ref: "more-kp07", added: { ...answered!.added!, runId: EARLIER } }, { ...failed!, ref: "more-kp07#2", added: { ...failed!.added!, runId: DIG } }];
+    expect(kindsOn(held({ input: treeInput(paths) })!, "more-kp07#2")).toEqual([["PATH_FAILED", "Would b1 help?"]]);
+  });
+
+  it("a dig below the second dig of an item climbs to that dig's path, never to the first one's; an ordinary update names the item, as today", async () => {
+    const DEEPER = "77777777-7777-4777-8777-777777777777";
+    const start = { digRunId: DEEPER, debateRunId: DIG, positionRef: "b1", cause: { kind: "PATH_REWRITE" as const, id: "88888888-8888-4888-8888-888888888888" }, step: 1 };
+    const over = { addedPathOf: async () => ({ rootRunId: ROOT, positionRef: "more-kp07", free: false }),
+      digOf: async () => ({ parentRunId: DIG, positionRef: "b1", level: 2, free: false, question: treeInput().question, picks: [] }) as never };
+    const next = { readClimbNext: async (runId: string) => (runId === DIG ? { parent_run_id: ROOT, root_run_id: ROOT, position_ref: null } : null) };
+    const climbed = async (basis?: EndGameBasis | null) => {
+      const tree = treeOf({ paths: dugAgain(), over, ...(basis === undefined ? {} : { basis }), ...(basis === null ? { script: says((key) => (key.includes("CHECK")
+        ? { satisfied: true, problem: null, part: null } : { segments: [{ text: "Five boats an hour.", rests_on: ["A1"] }], moved: "", ...NOTHING_OPEN })) }
+        : { script: says((key) => (key === WRITE ? ofTheSecond() : undefined)) }) });
+      Object.assign(tree.settings.ports.tree, next);
+      expect(await climbFrom(tree.settings, start)).toBe("ANSWER_UPDATED");
+      return tree;
+    };
+    const tree = await climbed(basisOf({ notebook: afterTheFirst() }));
+    expect(tree.sealed[0]).toMatchObject({ position_ref: "more-kp07", trigger: "PATH_REWRITE" });
+    expect(tree.sealed[0]).not.toHaveProperty("dig_result");
+    const book = tree.parts[0]!.notebook;
+    expect([kindsOn(book, "more-kp07"), kindsOn(book, "more-kp07#2")]).toEqual([[], [["SETTLED", ANSWER.line]]]);
+    expect((await climbed(null)).sealed[0]).toMatchObject({ position_ref: "more-kp07" });
   });
 
   it("a path the material has no line for: nothing is asked, nothing is written, the update fails for good", async () => {
@@ -318,6 +425,7 @@ describe("the notebook a dig's version is written from", () => {
     expect(await tree.run()).toBe("ANSWER_UPDATED");
     expect(tree.sent).toEqual([]);
     expect(tree.recorded).toMatchObject([{ outcome: "FAILED", failureCode: "MAIN_ANSWER_INPUT_EMPTY", content: null }]);
+    expect(tree.logged.some((said) => said.includes("DIG_RESULT_NEEDS_A_PERSON"))).toBe(true);
     expect(tree.parts).toEqual([]);
   });
 });

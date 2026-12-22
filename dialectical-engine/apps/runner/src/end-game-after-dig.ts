@@ -55,7 +55,7 @@ export type EndGameAfterDigInput = Readonly<{
   /** The tree as the update reads it, the version in force as its earlier answer. */
   input: DossierInput;
   basis: EndGameBasis;
-  /** The first-level path the dig changed, by its id on the map; of the paths a card dig added, the first that has an answer. */
+  /** The first-level path the dig changed, by its ref in the tree (`dugPathOf`). */
   positionRef: string;
   thisDig: Omit<ThisDig, "ref">;
   /** The first debate's pages; null: it kept none, or they are gone. */
@@ -114,6 +114,41 @@ function textNowOf(input: DossierInput, path: DossierPath): DossierText | null {
   return text === null || text.line.trim() === "" ? null : text;
 }
 /**
+ * Which path a dig changed: the run it was argued in (the first debate's, or a dig's under its main question) and its id there. `pathId` null:
+ * the dig is that run and added its paths, so it is told by the first of them that has an answer.
+ */
+export type DugPath = Readonly<{ runId: string; pathId: string | null }>;
+/** That path in the tree: by the run and the id alone, never by a name, which two digs of one item share. Null: the tree has none. */
+export function dugPathOf(input: DossierInput, dug: DugPath): DossierPath | null {
+  const placed = (path: DossierPath) => path.added ?? { runId: input.first.runId, pathId: path.ref };
+  return input.first.paths.filter((path) => lower(placed(path).runId) === lower(dug.runId))
+    .find((path) => (dug.pathId === null ? textNowOf(input, path) !== null : placed(path).pathId === dug.pathId)) ?? null;
+}
+
+/**
+ * What a path was dug from, as two digs of the same thing name it alike: a left-out item or an open point by its place, a card by the very
+ * question asked. Null when it hangs on anything else, or on nothing known.
+ */
+function dugFromOf(path: DossierPath): readonly string[] | null {
+  const { places = [], question = "" } = path.added ?? {};
+  if (places.length === 0 || !places.every((place) => place === "w" || /^(?:o:\d+$|more-)/u.test(place))) return null;
+  return places.map((place) => (place === "w" ? `w ${question}` : place));
+}
+/**
+ * The added paths without an answer whose every item, point or card a NEWER dig found an answer to (the tree holds the digs' paths in the
+ * order the digs settled): nothing is missing there any more.
+ */
+function answeredSince(input: DossierInput): ReadonlySet<string> {
+  const { paths } = input.first;
+  return new Set(paths.flatMap((path, at) => {
+    const from = textNowOf(input, path) === null ? dugFromOf(path) : null;
+    const newer = paths.slice(at + 1).filter((other) => other.added !== undefined && lower(other.added.runId) !== lower(path.added?.runId ?? ""));
+    const since = newer.flatMap((other) => (textNowOf(input, other) === null ? null : dugFromOf(other)) ?? []);
+    return from !== null && from.every((one) => since.includes(one)) ? [path.ref] : [];
+  }));
+}
+
+/**
  * Whether the notebook lacks what a path says: an earlier dig changed the path (or made it) and that dig's own version was never written so;
  * or the path has no answer, and no entry says that yet.
  */
@@ -128,7 +163,8 @@ function isMissing(notebook: Notebook, path: DossierPath, text: DossierText | nu
  * The notebook the version is written from: the earlier one with what the dug path settles now and what the dig left open; first, any path
  * the notebook does not hold yet: one an earlier dig changed or added whose version could not be written, and the other paths this dig added,
  * so nothing a dig found is missing from it. A path without an answer is said to have none, once, and never settles its question; the dig that
- * gives it an answer takes that entry away. Null when the material has no line for the dug path.
+ * gives it an answer takes that entry away, and so does a newer dig of the same thing that found one. Null when the material has no line for
+ * the dug path.
  */
 export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input" | "basis" | "positionRef" | "thisDig">): Notebook | null {
   const { input: tree, basis, positionRef } = input;
@@ -147,9 +183,12 @@ export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input
     return notebookAfterDig(notebook, { pathId: path.ref, path: named ?? (path === dug ? input.thisDig.dug?.text : undefined) ?? text.line,
       settled: said(text.line, text.summary), stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds: points.map((point) => point.id) });
   };
-  const missing = tree.first.paths.filter((path) => path !== dug && isMissing(basis.notebook, path, textNowOf(tree, path)));
+  const since = answeredSince(tree);
+  const missing = tree.first.paths.filter((path) => path !== dug && !since.has(path.ref) && isMissing(basis.notebook, path, textNowOf(tree, path)));
   const whole = missing.reduce((notebook, path) => withPath(notebook, path, newestDigOn(tree, path.ref)), basis.notebook);
-  return withPath(whole, dug, tree.digs.find((dig) => lower(dig.runId) === lower(input.runId)) ?? null);
+  const after = withPath(whole, dug, tree.digs.find((dig) => lower(dig.runId) === lower(input.runId)) ?? null);
+  // Taken away last, once the dug path's entries are numbered: no later entry is ever given one of these refs.
+  return { ...after, entries: after.entries.filter((entry) => !(entry.kind === "PATH_FAILED" && entry.path_id !== null && since.has(entry.path_id))) };
 }
 
 /* ----------------------------------------------------------------- the material */

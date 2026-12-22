@@ -191,6 +191,13 @@ export type DossierPath = Readonly<{
    * fingerprint never read it, so a dossier is the same bytes with or without it. Absent: an R22 path, nothing kept.
    */
   stored?: Readonly<{ pathId: PathId | null; trust: TrustWord | null; ownWords: readonly string[]; view: DossierView | null }>;
+  /**
+   * On a path a dig under the main question added: which one it is, the dig's run and the path's id there, since `ref` is a name two digs of
+   * one item share but for its "#2". `name`: what the map calls it, without that; `question`: as stored; `places`: what it was dug from on the
+   * map ("w", "o:<n>", "more-<id>"; a point's own place), none when not known; `card`: the first of its own picks on a card. Read by code
+   * alone, never by the material or the fingerprint. Absent: a path of the first debate itself.
+   */
+  added?: Readonly<{ runId: string; pathId: string; name: string; question: string; places: readonly string[]; card?: Readonly<{ place: string; text: string }> }>;
 }>;
 
 /** A verdict on the person's own words: helped, did not help or not settled, for the path or the main question, and why. */

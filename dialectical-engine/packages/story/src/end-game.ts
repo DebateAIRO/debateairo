@@ -477,9 +477,9 @@ type Checked = StoryCallRecord & Readonly<{ verdict: StoryLoopVerdict; gaps: rea
  *
  * What a failure leaves. No writer: FAILED, and nothing is stored. No checker: the answer goes on unchecked (`checked: false`), since a
  * check of ours never ends paid work; after a dig nothing more is bought either, since a dig's version waits for a reader. An attacker that
- * fails or is refused found nothing. A repair that fails: the first draft, with everything found standing. A second reading that was due and fails: the repaired draft, with code's gaps and with what the checker and the
- * attackers had found, since nobody confirmed that the repair closed it. A stop that ends this copy of the run (`endsCopy`) leaves as it
- * came, from any call. Logs ids, counts and codes only.
+ * fails or is refused found nothing. A repair that fails: the first draft, with everything found standing. A second reading that was due and
+ * fails: the repaired draft, with code's gaps and with what the checker and the attackers had found, since nobody confirmed that the repair
+ * closed it. A stop that ends this copy of the run (`endsCopy`) leaves as it came, from any call. Logs ids, counts and codes only.
  */
 export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   const log: EndGameCall["log"] = (event, detail) => {
