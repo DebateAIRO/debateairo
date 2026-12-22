@@ -5242,6 +5242,69 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
+  it("chains what was made before Start comes back when we stop the debate 0276 after 0275 as an expand step of new tables and functions only, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0276_before_start_link.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0275_same_company_review.sql", "0276_before_start_link.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/before-start-link-forward0276.json")).toString("utf8"))).toEqual({
+      version: "before-start-link-forward0276-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0275_same_company_review.sql", manifestSha256: sha256(await bytesOf("lineage/same-company-review-forward0275.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0276_before_start_link.sql", sha256: sha256(await bytesOf("0276_before_start_link.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/before-start-link-forward0276.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // New objects only: no name an earlier step made is created again, altered, granted or revoked.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    const tables = [...statements.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.0-9]+) \(/gmu)].map((match) => match[1]!);
+    const functions = [...statements.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
+    expect(tables).toEqual(["identity.ask_clarify_try", "identity.before_start_link"]);
+    expect(functions).toEqual(["identity.guard_before_start_rows", "identity.record_ask_clarify_try_charge", "core.run_line", "core.before_start_given_back_until",
+      "core.run_cancelled_by_person", "identity.link_before_start_calls", "identity.before_start_calls", "identity.read_before_start_spent",
+      "identity.read_before_start_given_back", "staff.read_team_before_start_given_back", "identity.read_run_quota_used_v2"]);
+    for (const name of names.slice(0, at)) {
+      const earlier = (await bytesOf(name)).toString("utf8");
+      for (const made of [...tables, ...functions]) expect(new RegExp(`${made.replace(".", "\\.")}\\b`, "u").test(earlier), `${name} ${made}`).toBe(false);
+    }
+    const touched = [...statements.matchAll(/^(?:ALTER FUNCTION|GRANT [A-Z, ]+? ON(?: FUNCTION)?|REVOKE ALL ON(?: FUNCTION)?|DROP TRIGGER IF EXISTS \S+ ON) ([a-z_.0-9]+)/gmu)].map((match) => match[1]!);
+    expect(touched.length).toBeGreaterThan(30);
+    for (const name of touched) expect([...tables, ...functions], name).toContain(name);
+    // The one code of a person's own cancel is left out of the give-back, and the refusals of a stored path set are the runner's own list.
+    expect(statements).toContain("item.terminal_reason IS DISTINCT FROM 'RUN_SETUP_FAILED:CANCELLED_BY_PERSON'");
+    expect(statements).toContain("item.terminal_reason IN ('PATHS_SET_MISSING', 'START_MENU_INVALID', 'PATHS_OVER_RECEIPT')");
+    const loader = await readFile(new URL("migration-forward0276.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0275_same_company_review.sql";');
+    for (const made of functions) expect(loader, made).toContain(`"${made}(`);
+    for (const made of tables) expect(loader, made).toContain(`"${made}"`);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## What was made before Start comes back when we stop the debate (0276)"));
+    expect(section.startsWith("## What was made before Start comes back when we stop the debate (0276)")).toBe(true);
+    for (const needle of ["0275", "same-company-review-forward0275.json", "0276_before_start_link.sql", "before-start-link-forward0276.json",
+      "packages/db/src/migration-forward0276.ts", "MIGRATION_FORWARD0276_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      ...tables, ...functions.filter((name) => !/guard_|before_start_calls$|run_cancelled/u.test(name)), "identity.link_before_start_calls", "BEFORE_START_APPEND_ONLY",
+      "RUN_SETUP_FAILED:CANCELLED_BY_PERSON", "tests/integration/before-start-link-0276.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and what was made before Start comes back when we stop the debate \(0276, below\) the one hundred and sixty-fourth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0276_before_start_link.sql") {
+      expect(flat).toContain("(0276, below) the one hundred and sixty-fourth. A step is added");
+      for (const needle of ["(after 0276: 0276, `before-start-link-forward0276.json`, and", "0131 to 0276 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

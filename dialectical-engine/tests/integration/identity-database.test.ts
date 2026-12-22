@@ -60,9 +60,13 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0171 (the security review, F5): a call's charge reserved for its person before the call is paid, until the charge takes it or, an hour old, a
       // later reservation or the API's hourly sweep.
       "ask_clarify_reservation",
+      // 0276: which question each small call before Start was made for.
+      "ask_clarify_try",
       "audit_event", "authentication_risk_signal",
       // 0105 backup-email verification, 0106 known-password MFA recovery, 0104 password-only reset.
       "backup_email_control", "backup_email_notice", "backup_email_notice_binding", "backup_email_proof_window", "backup_email_source_window",
+      // 0276: the debate a call before Start was given to, each time it was.
+      "before_start_link",
       "channel_binding",
       "consumer_passkey_challenge", "consumer_passkey_credential", "consumer_passkey_subject",
       "consumer_recovery_enrollment", "consumer_recovery_gate", "consumer_recovery_reservation", "consumer_recovery_token",
