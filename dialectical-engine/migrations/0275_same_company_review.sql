@@ -5,30 +5,36 @@
 -- trigger refuses a review whose two texts come from one company. A debate that could only start on the AIs of one company has no other
 -- company to ask, so none of its points could ever be reviewed. This step lets the same company review a point there, and only there:
 --
---   ledger.reject_same_maker_node_review()   0019's, word for word, with one exception to its refusal of equal makers: the review's own
---                                            run says in its receipt that it is a one-company debate (core.run.envelope_basis holds
---                                            `one_company`, exactly the JSON value true), and the review's text is another record than
---                                            the author's, both of them written in that same run. No such run row, or one the writer may
---                                            not see, is a refusal. A missing maker is refused as before.
+--   ledger.reject_same_maker_node_review_v2()  0019's function, word for word, with 0056's path and one exception to its refusal of equal
+--                                              makers: the review's own run says in its receipt that it is a one-company debate
+--                                              (core.run.envelope_basis holds `one_company`, exactly the JSON value true), and the
+--                                              review's text is another record than the author's, both of them written in that same run.
+--                                              No such run row, or one the writer may not see, is a refusal. A missing maker is refused
+--                                              as before.
+--   the trigger reject_same_maker_node_review  0019's, before every new row of ledger.node_review, now calling the function above.
 --
 -- The receipt is written once, when the debate is admitted, and core.run refuses every later change of it (0177's guard), so a debate of
--- several companies can never become one of these, also when it loses a company while it runs. For every other review the function gives
--- 0019's answer: the refusals keep their codes, and a review by another company is taken in both kinds of debate. The table's own rules
--- stay: one review per point, never changed, never deleted.
+-- several companies can never become one of these, also when it loses a company while it runs. The database keeps the receipt admission
+-- hands it and does not check that only one company could be reached: that is admission's own rule. For every other review the function
+-- gives 0019's answer: the refusals keep their codes, and a review by another company is taken in both kinds of debate. The table's own
+-- rules stay: one review per point, never changed, never deleted.
+--
+-- 0019's function, ledger.reject_same_maker_node_review(), stays as it is and nothing calls it any more: a step that runs beside the
+-- release before drops nothing. A later step may drop it once no release older than this one can run on the database.
 --
 -- n1 (side-by-side spec §5, the database rule):
--- n1: drained
---   drained         it restates one function of 0019 in place (whose path 0056 pinned). No step of the chain digests that function, so
---                   none is declared as amended. The release before keeps working on it: it never writes a same-company review, and every
---                   review it does write gets the same answer.
+-- n1: expand
+--   expand          one new function, and one trigger that keeps its name, table, timing and event and calls it (the reviewed line below).
+--                   The release before starts on a database that has this step, and every review it writes gets the answer 0019's function
+--                   gives: no receipt it writes says one company.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
 --   row security    outside 0130's scope rule: no relation is created or granted.
 --
--- Replay-safe in the repository's form: CREATE OR REPLACE FUNCTION.
+-- Replay-safe in the repository's form: CREATE OR REPLACE FUNCTION, REVOKE, DROP TRIGGER IF EXISTS before CREATE TRIGGER.
 
--- The function runs with the writer's own rights, as before, so row security decides what it can see: what it cannot see, it refuses.
-CREATE OR REPLACE FUNCTION ledger.reject_same_maker_node_review()
+-- The function runs with the writer's own rights, as 0019's does, so row security decides what it can see: what it cannot see, it refuses.
+CREATE OR REPLACE FUNCTION ledger.reject_same_maker_node_review_v2()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   author_maker text;
@@ -56,15 +62,41 @@ BEGIN
 END;
 $$;
 
--- What this step promises, checked when it applies: the function still runs with the writer's rights and 0056's path, no login may call
--- it, and it still stands before every new review.
+-- A trigger function needs no caller's grant.
+REVOKE ALL ON FUNCTION ledger.reject_same_maker_node_review_v2() FROM PUBLIC;
+
+-- n1: reviewed same trigger, table, timing and event; the v2 function differs from 0019's only for a run whose receipt says one company, which the release before never writes, so every review it writes gets the same answer
+DROP TRIGGER IF EXISTS reject_same_maker_node_review ON ledger.node_review;
+CREATE TRIGGER reject_same_maker_node_review
+BEFORE INSERT ON ledger.node_review
+FOR EACH ROW EXECUTE FUNCTION ledger.reject_same_maker_node_review_v2();
+
+-- What this step promises, checked when it applies: the new function runs with the writer's rights and 0056's path, no login may call it,
+-- and it stands before every new review; 0019's function is still there as 0019 and 0056 left it, and no trigger calls it.
 DO $same_company_review$
 DECLARE
-  v_guard text := 'ledger.reject_same_maker_node_review()';
+  v_guard text := 'ledger.reject_same_maker_node_review_v2()';
+  v_before text := 'ledger.reject_same_maker_node_review()';
+  v_signature text;
   v_role text;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_guard)
-      AND NOT p.prosecdef AND p.provolatile = 'v' AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']) THEN
+  FOREACH v_signature IN ARRAY ARRAY[v_guard, v_before] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_signature)
+        AND NOT p.prosecdef AND p.provolatile = 'v' AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']) THEN
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='SAME_COMPANY_REVIEW_0275_DRIFT';
+    END IF;
+    FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
+      'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
+      IF pg_catalog.has_function_privilege(v_role, v_signature, 'EXECUTE') THEN
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='SAME_COMPANY_REVIEW_0275_DRIFT';
+      END IF;
+    END LOOP;
+  END LOOP;
+  -- The body of 0019's function, by its SHA-256.
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_before)
+      AND pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')
+        = '5cb0a84715d29c794b3fd6e5d5670f6c395c6d324ec24dcb54b89eb791f74a00')
+    OR EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgfoid = pg_catalog.to_regprocedure(v_before)) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='SAME_COMPANY_REVIEW_0275_DRIFT';
   END IF;
   -- tgtype 7: before, insert, for each row. tgenabled O: on.
@@ -73,10 +105,4 @@ BEGIN
       AND t.tgtype = 7 AND t.tgenabled = 'O' AND t.tgqual IS NULL) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='SAME_COMPANY_REVIEW_0275_DRIFT';
   END IF;
-  FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
-    'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
-    IF pg_catalog.has_function_privilege(v_role, v_guard, 'EXECUTE') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='SAME_COMPANY_REVIEW_0275_DRIFT';
-    END IF;
-  END LOOP;
 END $same_company_review$;

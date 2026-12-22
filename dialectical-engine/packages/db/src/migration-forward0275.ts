@@ -4,19 +4,20 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0275, a one-company debate's points checked by the same company (drained; migrations/lineage/README.md "A one-company debate's points
- * checked by the same company (0275)"): 0019's ledger.reject_same_maker_node_review restated with one exception to its refusal of equal
- * makers, a review inside a run whose own receipt says one company. Its postcondition pins the function whole (owner, definer, settings,
- * volatility, body and ACL) and the trigger that calls it. No step of the chain digests that function, so it amends none. It keeps 0130's
- * verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * 0275, a one-company debate's points checked by the same company (expand; migrations/lineage/README.md "A one-company debate's points
+ * checked by the same company (0275)"): ledger.reject_same_maker_node_review_v2, 0019's function with one exception to its refusal of equal
+ * makers, a review inside a run whose own receipt says one company, and 0019's trigger re-created on it. 0019's function stays, uncalled.
+ * Its postcondition pins the new function whole (owner, definer, settings, volatility, body and ACL) and the trigger that calls it. No step
+ * of the chain digests that trigger, so it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its
+ * postcondition, compared on every later migrate().
  */
 const NAME = "0275_same_company_review.sql";
 const VERSION = "same-company-review-forward0275-v1";
 const MANIFEST_PATH = "lineage/same-company-review-forward0275.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0274_run_ready_by.sql";
-/** The one function it restates, digested whole. */
-const FUNCTIONS: readonly string[] = ["ledger.reject_same_maker_node_review()"];
+/** The one function it adds, digested whole. */
+const FUNCTIONS: readonly string[] = ["ledger.reject_same_maker_node_review_v2()"];
 /** The trigger that calls it before every new review, digested as the database spells it, with whether it is on. */
 const TRIGGER = Object.freeze({ table: "ledger.node_review", name: "reject_same_maker_node_review" });
 const AMENDS: readonly never[] = [];

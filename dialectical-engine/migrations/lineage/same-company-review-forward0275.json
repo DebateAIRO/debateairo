@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0275_same_company_review.sql",
-    "sha256": "ee9deb791d5f9996dc5b6e233e254109dd4b2fe069c69cc3c7986a7f64460aa5"
+    "sha256": "fd8f78193524c6298e7c158046f2c08a6ce403206d78e99562aca4eb8771edb1"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

@@ -1,7 +1,7 @@
 // tests/integration/same-company-review-0275.test.ts
-// Migration 0275 on real PostgreSQL: who may review a point (ledger.reject_same_maker_node_review, the trigger before every new row of
-// ledger.node_review). A review by the author's own company is taken only inside a debate whose own receipt says one company; everything
-// else gets the answer 0019's function gave, which this file asks again of 0019's own text.
+// Migration 0275 on real PostgreSQL: who may review a point (ledger.reject_same_maker_node_review_v2, which the trigger before every new row
+// of ledger.node_review calls). A review by the author's own company is taken only inside a debate whose own receipt says one company;
+// everything else gets the answer of 0019's function, which still stands in the database, uncalled, and which this file asks again.
 //  - the receipt: exactly `one_company: true`, in the run the review belongs to; false, text, another place, no run row, a hidden run row: refused;
 //  - the texts: another record than the author's, both of that run; a missing maker on either side: refused;
 //  - another company's review: taken in both kinds of debate, as before; one review per point, never changed or deleted;
@@ -27,6 +27,11 @@ const RUNNER_LOGIN = "debateai_prod_runner_runtime";
 const FORBIDDEN = "P0001:PRODUCER_GRADING_FORBIDDEN";
 const LINEAGE = "P0001:NODE_REVIEW_AUTHOR_LINEAGE_MISMATCH";
 const TAKEN = "taken";
+const DRIFT = "55000:SAME_COMPANY_REVIEW_0275_DRIFT";
+/** The function the trigger calls, and 0019's, which stays uncalled. */
+const GUARD = "ledger.reject_same_maker_node_review_v2()";
+const EARLIER = "ledger.reject_same_maker_node_review()";
+const stepSql = (): Promise<string> => readFile(new URL("../../migrations/0275_same_company_review.sql", import.meta.url), "utf8");
 /** The two receipts most cases use: only the member matters to the trigger. */
 const ONE = { one_company: true } as const;
 const SEVERAL = {} as const;
@@ -251,9 +256,11 @@ describe("0275 a one-company debate's points checked by the same company", () =>
   }, timeout);
 
   it("a debate of several companies gets 0019's answer for every review, and so does another company's review in a one-company debate", async () => {
+    // 0019's own trigger, on its own function as the step left it.
     const source = await readFile(new URL("../../migrations/0019_xrev01_node_review.sql", import.meta.url), "utf8");
-    const start = source.indexOf("CREATE OR REPLACE FUNCTION ledger.reject_same_maker_node_review()");
-    const before = source.slice(start, source.indexOf("$$;", start) + 3);
+    const start = source.indexOf("DROP TRIGGER IF EXISTS reject_same_maker_node_review ON ledger.node_review;");
+    const end = "EXECUTE FUNCTION ledger.reject_same_maker_node_review();";
+    const before = source.slice(start, source.indexOf(end, start) + end.length);
     const cases: (readonly [string, Review, string])[] = [];
     for (const [kind, receipt] of [["several", SEVERAL], ["one", ONE]] as const) {
       const runId = await runWith(receipt);
@@ -279,6 +286,12 @@ describe("0275 a one-company debate's points checked by the same company", () =>
     });
     expect(await answers()).toEqual(cases.map(([name, , expected]) => [name, expected]));
     expect(await answers(before)).toEqual(await answers());
+    // The comparison above really asked 0019's function: it refuses the one review the new one takes.
+    const runId = await runWith(ONE);
+    const of = await point(runId);
+    const sameCompany = { ...of, reviewRef: await text(runId, "house-a") };
+    expect(await answer(sameCompany)).toBe(TAKEN);
+    expect(await rolledBack(database.pool, async (client) => { await client.query(before); return answerOn(client, sameCompany); })).toBe(FORBIDDEN);
   }, timeout);
 
   it("still takes one review per point, and no change, deletion or emptying of the table", async () => {
@@ -370,22 +383,50 @@ describe("0275 a one-company debate's points checked by the same company", () =>
     expect((await database.pool.query("SELECT envelope_basis ? 'one_company' AS one FROM core.run WHERE run_id = $1", [existing])).rows).toEqual([{ one: false }]);
   }, timeout);
 
-  it("keeps the writer's rights, 0056's path and no caller, and applies a second time over itself; it refuses to apply without its trigger", async () => {
-    const shape = async () => (await database.pool.query(`
-      SELECT p.prosecdef, p.proconfig, p.provolatile, md5(pg_get_functiondef(p.oid)) AS body, p.proacl::text AS acl
-      FROM pg_proc AS p WHERE p.oid = 'ledger.reject_same_maker_node_review()'::regprocedure`)).rows[0] as Record<string, unknown>;
-    const first = await shape();
-    expect(first).toMatchObject({ prosecdef: false, proconfig: ["search_path=pg_catalog, pg_temp"], provolatile: "v" });
-    const step = await readFile(new URL("../../migrations/0275_same_company_review.sql", import.meta.url), "utf8");
-    await database.pool.query(step);
-    expect(await shape()).toEqual(first);
-    for (const broken of ["ALTER TABLE ledger.node_review DISABLE TRIGGER reject_same_maker_node_review",
-      "DROP TRIGGER reject_same_maker_node_review ON ledger.node_review",
-      "GRANT EXECUTE ON FUNCTION ledger.reject_same_maker_node_review() TO debateai_runtime"]) {
-      expect(await rolledBack(database.pool, async (client) => {
-        await client.query(broken);
-        return outcomeOf(client.query(step));
-      }), broken).toBe("55000:SAME_COMPANY_REVIEW_0275_DRIFT");
+  it("has the writer's rights, 0056's path and no caller, leaves 0019's function as it was and uncalled, and applies a second time over itself", async () => {
+    const shape = async (signature: string) => (await database.pool.query(`
+      SELECT p.prosecdef, p.proconfig, p.provolatile, pg_get_userbyid(p.proowner) AS owner, md5(pg_get_functiondef(p.oid)) AS body, p.proacl::text AS acl
+      FROM pg_proc AS p WHERE p.oid = to_regprocedure($1)`, [signature])).rows[0] as Record<string, unknown>;
+    const triggers = async () => (await database.pool.query<{ name: string; fn: string; on: string }>(`
+      SELECT t.tgname AS name, t.tgfoid::regprocedure::text AS fn, t.tgenabled AS on FROM pg_trigger AS t
+      WHERE t.tgname = 'reject_same_maker_node_review' OR t.tgfoid::regproc::text LIKE 'ledger.reject_same_maker_node_review%'`)).rows;
+    const first = await shape(GUARD);
+    const earlier = await shape(EARLIER);
+    for (const one of [first, earlier]) expect(one).toMatchObject({ prosecdef: false, proconfig: ["search_path=pg_catalog, pg_temp"], provolatile: "v" });
+    // Same owner and grants as 0019's: nobody's but the owner's.
+    expect([first.owner, first.acl]).toEqual([earlier.owner, earlier.acl]);
+    expect(await triggers()).toEqual([{ name: "reject_same_maker_node_review", fn: GUARD, on: "O" }]);
+    await database.pool.query(await stepSql());
+    expect(await shape(GUARD)).toEqual(first);
+    expect(await shape(EARLIER)).toEqual(earlier);
+    expect(await triggers()).toEqual([{ name: "reject_same_maker_node_review", fn: GUARD, on: "O" }]);
+  }, timeout);
+
+  it("refuses to apply when what it promises does not hold: its trigger, either function's rights, path or grants, or 0019's function", async () => {
+    const step = await stepSql();
+    const tries = (setUp: string | undefined, sql: string) => rolledBack(database.pool, async (client) => {
+      if (setUp !== undefined) await client.query(setUp);
+      return outcomeOf(client.query(sql));
+    });
+    expect(await tries(undefined, step)).toBe(TAKEN);
+    // A trigger lost or switched off is put back by the step itself.
+    for (const lost of ["ALTER TABLE ledger.node_review DISABLE TRIGGER reject_same_maker_node_review", "DROP TRIGGER reject_same_maker_node_review ON ledger.node_review"]) {
+      expect(await tries(lost, step), lost).toBe(TAKEN);
+    }
+    for (const broken of [`GRANT EXECUTE ON FUNCTION ${GUARD} TO debateai_runtime`, `GRANT EXECUTE ON FUNCTION ${EARLIER} TO debateai_runtime`,
+      `ALTER FUNCTION ${EARLIER} RESET search_path`, `ALTER FUNCTION ${EARLIER} SECURITY DEFINER`, `DROP FUNCTION ${EARLIER}`,
+      `CREATE OR REPLACE FUNCTION ${EARLIER} RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN RETURN NEW; END; $$`,
+      `CREATE TRIGGER left_over BEFORE INSERT ON ledger.node_review FOR EACH ROW EXECUTE FUNCTION ${EARLIER}`]) {
+      expect(await tries(broken, step), broken).toBe(DRIFT);
+    }
+    // The step itself written wrongly.
+    for (const [right, wrong] of [
+      [`EXECUTE FUNCTION ${GUARD};`, `WHEN (NEW.outcome = 'agree') EXECUTE FUNCTION ${GUARD};`], [`EXECUTE FUNCTION ${GUARD};`, `EXECUTE FUNCTION ${EARLIER};`],
+      ["\nBEFORE INSERT ON ledger.node_review", "\nAFTER INSERT ON ledger.node_review"], [`REVOKE ALL ON FUNCTION ${GUARD} FROM PUBLIC;`, `GRANT ALL ON FUNCTION ${GUARD} TO PUBLIC;`],
+      ["LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS", "LANGUAGE plpgsql AS"], ["LANGUAGE plpgsql SET", "LANGUAGE plpgsql SECURITY DEFINER SET"]
+    ] as const) {
+      expect(step.split(right), right).toHaveLength(2);
+      expect(await tries(undefined, step.replace(right, wrong)), wrong).toBe(DRIFT);
     }
   }, timeout);
 });

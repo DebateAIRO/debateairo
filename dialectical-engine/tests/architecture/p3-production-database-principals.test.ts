@@ -4420,11 +4420,12 @@ it("discloses exactly 0274's grants and takes none back: the person's own ready-
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("0275 grants nothing and takes nothing back: CREATE OR REPLACE keeps the review guard's owner, and a trigger function needs no grant", async () => {
+it("0275 grants nothing and closes only its own new function to PUBLIC: a trigger function needs no grant", async () => {
   const SOURCE = "migrations/0275_same_company_review.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
-  expect([...sql.matchAll(/^(?:GRANT|REVOKE|ALTER) [^\n]+;$/gmu)]).toEqual([]);
+  expect([...sql.matchAll(/^(?:GRANT|REVOKE|ALTER) [^\n]+;$/gmu)].map(([statement]) => statement))
+    .toEqual(["REVOKE ALL ON FUNCTION ledger.reject_same_maker_node_review_v2() FROM PUBLIC;"]);
   expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SOURCE)).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

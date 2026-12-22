@@ -5287,7 +5287,8 @@ company to ask, so its points could never be reviewed. This step lets the same c
 
 - `0275_same_company_review.sql`, `same-company-review-forward0275.json`, `packages/db/src/migration-forward0275.ts`
   (`loadForward0275`, appended last to `STEPS`, `MIGRATION_FORWARD0275_` refusals).
-- `ledger.reject_same_maker_node_review()`: 0019's, word for word, except that equal makers are taken when all of this holds:
+- `ledger.reject_same_maker_node_review_v2()`, new: 0019's function, word for word, except that equal makers are taken when all of this
+  holds:
   - the review's own run row says, in its receipt, that it is a one-company debate: `core.run.envelope_basis` holds the member
     `one_company` with exactly the JSON value `true`. A receipt without it, with `false` or with the text "true", and a run row that is
     missing or that row security hides from the writer, are a refusal;
@@ -5295,21 +5296,28 @@ company to ask, so its points could never be reviewed. This step lets the same c
 - What stays refused everywhere: a missing maker on either side, and a point that is not that run's or not that text's
   (`NODE_REVIEW_AUTHOR_LINEAGE_MISMATCH`). A review by another company is taken in both kinds of debate, exactly as before: the two new
   conditions on the texts are asked only when the makers are equal, so no answer changes for a debate of several companies.
+- The trigger `reject_same_maker_node_review` on `ledger.node_review` is 0019's (same name, table, timing and event), re-created on the new
+  function. A second trigger beside it could only refuse more, and the rule about who may review a point must stand in one place.
+- `ledger.reject_same_maker_node_review()`, 0019's function, stays as 0019 and 0056 left it and nothing calls it: a step that runs beside the
+  release before drops nothing. A later step may drop it once no release older than this one can run on the database.
 - Why the receipt can be trusted: it is written once, by `core.create_encrypted_run` at admission; no application role may insert into
-  `core.run` or update it, and 0177's guard refuses every later change of the receipt, the table's owner included.
-- Same owner, writer's rights (`SECURITY INVOKER`), path (0056's) and grants (none: a trigger function needs none). The table keeps one
-  review per point (`UNIQUE (node_id)`) and its append-only guards. The step's closing `DO` block refuses to apply
-  (`SAME_COMPANY_REVIEW_0275_DRIFT`) where the function's rights or path, its trigger, or its grants are not as 0019 and 0056 left them.
-- 0063's rule ("never CREATE OR REPLACE a function another migration defines") is broken here for this one function: a second trigger
-  could only refuse more, and the rule about who may review a point must stand in one place.
+  `core.run` or update it, and 0177's guard refuses every later change of the receipt, the table's owner included. The database keeps the
+  receipt it is handed: that a debate really had one company to ask is the rule of the API's admission code, whose login is the only one
+  that can hand one over. `packages/budget` refuses a malformed receipt when it reads it, not when it is written.
+- Writer's rights (`SECURITY INVOKER`), 0056's path and no grant (a trigger function needs none; `PUBLIC`'s default one is revoked). The
+  table keeps one review per point (`UNIQUE (node_id)`) and its append-only guards. The step's closing `DO` block refuses to apply
+  (`SAME_COMPANY_REVIEW_0275_DRIFT`) where the new function's rights, path or grants or its trigger are not as said here, or where 0019's
+  function is missing, changed or still called.
 - Its behaviour on real rows: `tests/integration/same-company-review-0275.test.ts`.
 
-Its header declares `-- n1: drained` and `-- n1: keeps-verifier`: it restates one function of an earlier step in place. 0019 and 0056 are
-in the sealed base, whose steps have no postcondition, and no step of the chain digests this function, so its `amendsPostconditionsOf` is
-empty. The release before keeps working on it: it never writes a same-company review, and every review it does write gets the same answer
-as before. No billing relation or function, so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both
-`previous.verifierSha256` and its own. It has no `replayVerifierSql`: its check is its postcondition digest (the function whole, and the
-trigger that calls it with whether it is on), which every later `migrate()` compares.
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: it adds one function, and swaps one trigger's function under a
+`-- n1: reviewed` line, as 0178 does. The release before starts on a database that has it and writes its reviews there: no receipt it writes
+says one company, so each review gets the answer 0019's function gives. The swap takes the table's strongest lock until the step commits,
+so a read or write of a review waits that long, as in 0178 and 0232. 0019 and 0056 are in the sealed base, whose steps have no
+postcondition, and no step of the chain digests this trigger, so its `amendsPostconditionsOf` is empty. No billing relation or function, so
+its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It has no
+`replayVerifierSql`: its check is its postcondition digest (the new function whole, and the trigger that calls it with whether it is on),
+which every later `migrate()` compares.
 
 The database step goes first: a release that writes such a review is refused by a database without this step.
 
