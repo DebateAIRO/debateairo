@@ -156,6 +156,10 @@ test("the public namespace exists and covers every public translation call", () 
   for (const match of sources.get("lib/report/investigationReportModel.ts").matchAll(/\bpublic\.report\.(?:trust|investigation)\.[A-Za-z0-9_]+/g)) {
     usedKeys.add(match[0]);
   }
+  // Who checked a point, a story or the debate picks these through small tables.
+  for (const path of ["lib/report/reportModel.ts", "lib/v4/oneCompany.ts"]) {
+    for (const match of readFileSync(join(root, path), "utf8").matchAll(/"(public\.report\.[A-Za-z0-9.]+)"/g)) usedKeys.add(match[1]);
+  }
   // 0157: the statements page picks each line by the statement's kind, ground code, source and place.
   for (const kind of ["DEBATE_HIDDEN", "DEBATE_DECIDED", "CONTRIBUTION_REMOVED", "REPORT_REMOVED", "CORRECTED", "CONTRIBUTION_AFFECTED", "REPORT_AFFECTED", "CONTRIBUTION_DECIDED", "REPORT_DECIDED",
     "CONTRIBUTION_KEPT_OFF", "REPORT_KEPT_OFF", "CONTRIBUTION_BACK", "REPORT_BACK"]) {
