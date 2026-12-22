@@ -418,6 +418,8 @@ export function previewDebateHarness(input: Readonly<{
       reword?: (request: ProviderCallRequest) => ProviderCallRequest;
       /** Side-by-side spec §4 (B8): the retirement signal, as main.ts passes it; absent, the runner never retires. */
       retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
+      /** The AIs of other companies that head a one-company debate's list of checkers; absent, none, as main.ts composes it. */
+      oneCompanyOtherCheckers?: (runId: string) => readonly Readonly<{ providerRef: string; maker: string; model: string }>[];
       /**
        * Side-by-side spec §13 (Task S19): the runner composed PER SETTINGS VERSION, as apps/runner/src/main.ts composes it
        * from the loader's cache (apps/runner/src/run-settings.ts): the site version's debate members spread once
@@ -643,6 +645,7 @@ export function previewDebateHarness(input: Readonly<{
       callSubjects: previewCallSubjects(PREVIEW),
       ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
       ...(options.retirement === undefined ? {} : { retirement: options.retirement }),
+      ...(options.oneCompanyOtherCheckers === undefined ? {} : { oneCompanyOtherCheckers: options.oneCompanyOtherCheckers }),
       // Side-by-side spec §13 (Task S19), as main.ts's literal: the site version's debate members, then every debate on its
       // own stamped version through the cache and the run → version map; hosted, the targets' prices and the band's fallback.
       ...(perVersion === undefined ? {} : {

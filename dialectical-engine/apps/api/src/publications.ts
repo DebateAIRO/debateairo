@@ -165,6 +165,15 @@ const STORY_READ_DIAGNOSTIC_SHAPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
 const LIST_READS_AT_ONCE = 4;
 
 /**
+ * Whether a page's "how sure" count turns on the one-company fact: some agreed point does not name the company that wrote it or the
+ * one that checked it (`checkedBySameCompany`, packages/contract/src/web.ts).
+ */
+function countNeedsOneCompany(debate: PublicDebate): boolean {
+  return (debate.answer.nodes ?? []).some((node) => node.review?.outcome === "agree"
+    && ((node.maker_lineage?.maker ?? "") === "" || (node.review.reviewer_lineage?.maker ?? "") === ""));
+}
+
+/**
  * What a failed publish-time story read logs: the error's typed code, or its
  * class name, and never its message, which may carry a query, an id or story
  * text. Anything that is not identifier-shaped logs as UNEXPECTED_ERROR.
@@ -1319,7 +1328,10 @@ export class PostgresPublicationApplication implements PublicationApplication {
     return this.publicPage?.isHeld?.(publicationRef) ?? false;
   }
 
-  /** `withOneCompany: false`: a reader whose rows carry no one-company fact (the list) reads the page without the published run's receipt. */
+  /**
+   * `withOneCompany: false`: a reader whose rows carry no one-company fact (the list) reads the page without the published run's receipt,
+   * but for a page whose "how sure" count needs it (`countNeedsOneCompany`).
+   */
   async readPublicDebate(publicationRef: string, read?: Readonly<{ withOneCompany?: false }>): Promise<PublicDebate | null> {
     return this.#readPublicDebate(publicationRef, null, read?.withOneCompany !== false);
   }
@@ -1362,7 +1374,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
         if (page === null) return null;
         // Only AIs from one company took part, as the page shows it (the owner's rule for later digs, "drop the notes"): the published
         // run's own receipt, read at each read and never sealed in a copy, while the page shows no copy of a several-company dig.
-        return !withOneCompany || page.severalCompanyDigShown || !(await this.#runOneCompany(snapshot.runId)) ? page.debate
+        return !(withOneCompany || countNeedsOneCompany(page.debate)) || page.severalCompanyDigShown
+          || !(await this.#runOneCompany(snapshot.runId)) ? page.debate
           : PublicDebateSchema.parse({ ...page.debate, one_company: true });
       }
       const releaseKey = await this.#runReleaseKey(snapshot.runId);
@@ -1461,7 +1474,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
         const place = next;
         next += 1;
         // Side-by-side C14: a newer release's snapshot is skipped here like an unreadable one; `total` stays the count.
-        // The list's rows carry no one-company fact, so its receipt is not read for them (no query per row for it).
+        // The list's rows carry no one-company fact, so its receipt is read only for a row whose count needs it.
         debates[place] = await this.readPublicDebate(page.refs[place]!, { withOneCompany: false }).catch((error: unknown) => {
           if (error instanceof MadeByNewerReleaseError) return null;
           failed = true;
@@ -1476,9 +1489,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
       if (debate === null) continue;
       // The row's "how sure" mix (owner, 30 Nov 2026), counted from the page just read by the contract's one public rule, the
       // rule the page itself counts with, so the row and its page agree. None for a debate published without its tree.
-      // Counted without the page's one-company fact (the list reads no receipt), and still the page's mix: the rule goes by who
-      // wrote and who checked each point (`checkedBySameCompany`), both named on every published point that was checked (the
-      // database keeps no check whose company is not on record), and reads that fact only for a company that cannot be read.
+      // The page's mix, whatever the debate: the rule goes by who wrote and who checked each point (`checkedBySameCompany`), and asks
+      // whether the debate ran on one company only for a company that cannot be read; the page was then read with that fact, so a point
+      // its own company alone checked is never counted as sure.
       const trust = publicTrustCounts(debate);
       items.push(Object.freeze({
         public_ref: debate.public_ref,

@@ -152,6 +152,7 @@ import {
   type ProviderCallRequest,
   type ProviderCallResult,
   type ProviderCostEnvelopeSeam,
+  PREVIEW_V2_FINAL_SEATS,
   type ProviderDiscoveryTarget,
   type ProviderGateway,
   type ReplyFailureClass
@@ -336,7 +337,7 @@ import {
   askAnswerBackups, backupAnswerRequest, plannedAfterAnswerBackups, type AnswerBackups
 } from "./answer-backups.js";
 import {
-  oneCompanyWriterSeat, pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
+  type CheckerOfACompany, oneCompanyCheckersOf, oneCompanyWriterSeat, pathsRootHandOver, shapeDistinctMakers, shapeHandOverRoot, shapeMakerBar, shapeRootMakerBar, shapeSeatOrder, shapeSpareForRefusedRoot,
   shapeSpareThatAnswered, shapeWriterSeat
 } from "./shape-seats.js";
 // V4 start step, Task 53: a path debate's set, plan, roots and progress marks.
@@ -1643,6 +1644,8 @@ export interface HaltedExpansionRecord {
  * (`ownErrorAttemptsSpent`, `siteAttemptsSpent`).
  */
 export const OWN_ERROR_LEDGER_ENTRY_REF = "OWN_ERROR_NOT_ON_LEDGER" as const;
+/** The same, for a one-company debate's review given up with nobody left to ask: no one row is its cause, and nothing reads it back. */
+const NO_REVIEWER_LEDGER_ENTRY_REF = "NO_REVIEWER_LEFT_NOT_ON_LEDGER" as const;
 
 /**
  * The answer's class-N record for one halted leg: the branch under `parentNodeId` was never authored. A transport halt
@@ -2358,8 +2361,8 @@ export async function runReviewCatchUp(input: {
   // REVIEWER seats — the models the drawer lists for reviewing — never from the
   // pinned panel, which on such a run is the POSITION mains. A legacy run keeps
   // its pinned panel exactly as before.
-  // A debate run on the AIs of one company reviews nothing (no company checks its own AI's work): no reviewer is probed or asked, and
-  // the catch-up ends below with no other company's reviewer, before any version is prepared.
+  // A debate run on the AIs of one company has its points checked while it runs, never here: a catch-up review is one by another
+  // company's AI, and its panel has none. No reviewer is probed or asked, and the catch-up ends below before any version is prepared.
   const oneCompanyRun = input.envelopeBasis !== undefined && receiptIsOneCompany(input.envelopeBasis);
   const pinnedReviewers = oneCompanyRun ? null : await input.dependencies.readPinnedReviewers(input.runId);
   const reviewers = oneCompanyRun ? [] : await input.dependencies.probePinnedPanel(pinnedReviewers ?? input.pinnedPanel);
@@ -3143,6 +3146,12 @@ export interface WalkingSkeletonSettings {
    * `targetCallSubjects` elsewhere). Read only with `callScheduler`; absent, each ref is its own model behind no gate.
    */
   readonly callSubjects?: CallSubjectResolver;
+  /**
+   * The AIs of OTHER companies (first asked first) that can be asked now to check a point or an answer of a debate admitted on one
+   * company's AIs: they head its ordered list of checkers (shape-seats.ts `oneCompanyCheckersOf`). Asked each time a check starts, so
+   * the answer may change while the debate runs; it must not wait. Read for a one-company debate only. Absent: no other company's.
+   */
+  readonly oneCompanyOtherCheckers?: (runId: string) => readonly CheckerOfACompany[];
   /**
    * The provider refs whose gateway has the vendor's own count of a packet (main.ts: `targetCountsTokens`, a target on Anthropic's
    * wire). A path story's checker that the 100K line kept from its draft asks a backup checker among these before the draft is served
@@ -6385,7 +6394,8 @@ export class WalkingSkeletonRunner {
       else if (skip === null || outcome.record.haltedBy !== "OWN_ERROR") ownErrorSkips.ended(input.failureScope, "OTHER");
       else {
         ownErrorSkips.note(input.failureScope, skip.rank, skip.error, skip.seat);
-        if (input.failureScope !== "MAKER_POSITION") {
+        // A missing check never ends a one-company debate.
+        if (input.failureScope !== "MAKER_POSITION" && !(oneCompany && input.failureScope === "REVIEW")) {
           const cover = ownErrorCover?.(input.failureScope) ?? null;
           const stop = cover === null ? null : ownErrorSkips.stopEarly(input.failureScope, cover);
           if (stop !== null) throw stop.error;
@@ -6478,7 +6488,7 @@ export class WalkingSkeletonRunner {
         ownErrorSkips.unanswered(input.step);
         ownErrorSkips.note(input.step, skip.rank, skip.error, skip.seat);
         const cover = input.step === "MAKER_POSITION" ? null : ownErrorCover?.(input.step) ?? null;
-        const stop = cover === null || input.step === "MAKER_POSITION" ? null : ownErrorSkips.stopEarly(input.step, cover);
+        const stop = cover === null || input.step === "MAKER_POSITION" || (oneCompany && input.step === "REVIEW") ? null : ownErrorSkips.stopEarly(input.step, cover);
         if (stop !== null) throw stop.error;
       }
       return record;
@@ -6518,10 +6528,10 @@ export class WalkingSkeletonRunner {
      * A path debate admitted on the AIs of one company, the person told so before Start (its receipt's `one_company` member, the only
      * record of that fact; the parse above accepts it on a path debate with no grader only). It never changes, so a resumed or a
      * continued pass reads the same answer. Every one-company rule below keys on this value, never on a count of the companies left:
-     * that company's AIs sit in every seat (another of its models where the panel holds one, else the same one); no AI grades,
-     * reviews or looks up a point (no company checks its own AI's work); the final answers are written and checked within it, never
-     * called checked by a second AI; and no point, path or answer is ever "Sure" nor the label "Clear answer". False on every other
-     * run: today's rules, every one.
+     * that company's AIs sit in every seat (another of its models where the panel holds one, else the same one); each point is reviewed
+     * once, by the first of an ordered list of AIs that can answer (`oneCompanyCheckers`), and no AI grades it with numbers or
+     * investigates it; the final answers are written within the company and checked through the same kind of list; and nothing only the
+     * company's own AIs checked is ever "Sure", nor the label "Clear answer". False on every other run: today's rules, every one.
      */
     const oneCompany = receiptIsOneCompany(run.envelopeBasis);
     settings.runFinalWriterTerms?.set(run.runId, shapeV2 === null ? null : Object.freeze({ plan: shapeV2.plan === "free" ? "free" as const : "paid" as const }));
@@ -6795,7 +6805,7 @@ export class WalkingSkeletonRunner {
      * Debate shape (Task 13 fix round 1): a shaped leg's maker bar (`shapeMakerBar`), by call site, so a call moved to
      * a cheaper maker never lands on the maker the leg must avoid. Empty on today's run.
      */
-    const movedCallBars = new Map<string, (member: Readonly<{ maker: string }>) => boolean>();
+    const movedCallBars = new Map<string, (member: Readonly<{ maker: string; providerRef: string }>) => boolean>();
     const bodyMakers = Object.freeze([...configuredMakers]);
     const bodyPrices = settings.providerPrices ?? EMPTY_PROVIDER_PRICES;
     const bodyGatewayFor = (planned: ConfiguredSeatMaker, provider: ProviderGateway): ProviderGateway =>
@@ -7219,12 +7229,55 @@ export class WalkingSkeletonRunner {
     const effectiveMakerCount = seatBook.position.length;
     /**
      * No company other than a point's own takes part: a one-company debate (its receipt's member, and only that), whatever its
-     * members, or today's run with one member. Its points rest on their authors' own grades (disclosed as today), and no AI grades,
-     * reviews or investigates anything (no company checks its own AI's work). A debate of several companies that is left with one
-     * company's members takes no shortcut here: it keeps every rule of today, its recorded reviews and disputes included, and stops
-     * arguing through "too few left to argue" (below).
+     * members, or today's run with one member. Its points rest on their authors' own grades (disclosed as today), and no AI grades or
+     * investigates anything. A debate of several companies that is left with one company's members takes no shortcut here: it keeps
+     * every rule of today, its recorded reviews and disputes included, and stops arguing through "too few left to argue" (below).
      */
     const noOtherCompany = oneCompany || effectiveMakerCount <= 1;
+    /** Whether the points are reviewed: in a one-company debate too (`oneCompanyCheckers`), never in another run with one member. */
+    const pointsReviewed = oneCompany || !noOtherCompany;
+    /**
+     * An AI that may check in a one-company debate, by its ref: a panel member that passed the claim's probe, or any other AI this runner
+     * holds (through this debate's lane, sit-out book and, when calls refused for money move, that same rule), each in a reviewer seat of
+     * its own. Kept once made, so an AI has one seat for the whole debate. Empty on every other run.
+     */
+    const checkersHeld = new Map<string, Readonly<{ providerRef: string; maker: string; model: string; provider: ProviderGateway; seat: RunSeat }>>();
+    const checkerOfRef = (providerRef: string, model?: string) => {
+      const held = checkersHeld.get(providerRef);
+      if (held !== undefined) return held;
+      const onPanel = configuredMakers.find((maker) => maker.providerRef === providerRef);
+      const configured = configuredByProviderRef.get(providerRef);
+      if (onPanel === undefined && configured === undefined) return null;
+      const maker = onPanel ?? ((): ConfiguredSeatMaker => {
+        const wrapped = sitOutMaker(configured!);
+        return settings.bodyCostFallback === true
+          ? Object.freeze({ ...wrapped, judge: new Judge(bodyGatewayFor(wrapped, wrapped.provider)) }) : wrapped;
+      })();
+      const seatIndex = checkersHeld.size;
+      const made = Object.freeze({ providerRef, maker: maker.maker, provider: maker.provider,
+        model: model ?? panelModelIds.get(providerRef) ?? callSubjects?.subjectOf(providerRef).model ?? providerRef,
+        seat: Object.freeze({ ...buildLegacyRunSeatBook([maker]).reviewer[0]!, seatIndex, pinnedSeatIndex: seatIndex }) });
+      checkersHeld.set(providerRef, made);
+      return made;
+    };
+    /** THE HEAD OF EVERY ONE-COMPANY LIST: the AIs of other companies that can be asked now, first asked first. */
+    const otherCompaniesNow = (): readonly CheckerOfACompany[] => settings.oneCompanyOtherCheckers?.(run.runId) ?? [];
+    const checkersOfRefs = (refs: readonly string[]) => refs.flatMap((ref) => checkerOfRef(ref) ?? []);
+    /**
+     * Who may check one point or one answer of a one-company debate now, in the order they are asked (`oneCompanyCheckersOf`): the AIs of
+     * other companies that can be asked now, then the company's. An AI that already answered this check in an earlier copy is held even
+     * when it is on neither list today: its answer is on record. One that sits out is passed over.
+     */
+    const oneCompanyCheckers = (input: Readonly<{ writerRef: string; company?: readonly string[]; firstModel?: string;
+      answeredHere: readonly string[]; passedOver?: (providerRef: string) => boolean }>) => {
+      const company = checkersOfRefs(input.company ?? configuredMakers.map((maker) => maker.providerRef));
+      const writer = checkerOfRef(input.writerRef) ?? Object.freeze({ providerRef: input.writerRef, model: input.writerRef });
+      return oneCompanyCheckersOf({ company, writer, answeredHere: input.answeredHere,
+        otherCompanies: [...otherCompaniesNow().flatMap((other) => checkerOfRef(other.providerRef, other.model) ?? []),
+          ...checkersOfRefs(input.answeredHere.filter((ref) => !company.some((member) => member.providerRef === ref)))],
+        ...(input.firstModel === undefined ? {} : { firstModel: input.firstModel }),
+        passedOver: (ref) => sitOut?.sitsOut(ref) === true || input.passedOver?.(ref) === true });
+    };
     /**
      * Debate shape (spec §3.3 step 1): the run's shape context — its frozen sizes, its settings and the sealed map
      * hash — or null. A shaped run left with one maker at claim keeps today's single-position path (null). A one-company debate is
@@ -8085,6 +8138,9 @@ export class WalkingSkeletonRunner {
         // has, as on that copy. An assigned run's seat keys are planned at the site as before
         // (`ledgerSeatRule`): a slot that can still answer is asked first.
         if (!isJudgeSite) continue;
+        // A one-company debate's review: the AI that spent its tries there may have been followed by another, whose answer is on record.
+        // The site is reached as on the copy that spent it: who answered comes first, and a spent AI is passed over when it is asked.
+        if (oneCompany && exhaustedSite.startsWith("JUDGE:review:")) continue;
         if (exhaustedMarker !== null && (settings.runDeathPolicy?.finalRetryAttempts ?? 0) >= 1) {
           const spentSlot: SeatSlot = exhaustedMarker === "main" ? "MAIN" : "RUNNER_UP";
           const rootSeat = exhaustedSite === "JUDGE"
@@ -9245,7 +9301,7 @@ export class WalkingSkeletonRunner {
      */
     const engineLinkedGraphNow = async (graph: EvaluationSnapshot, reviewedNodeIds: readonly string[]):
       Promise<EngineLinkedGraph> => {
-      const [disputedNodeIds, cannotAssessNodeIds] = noOtherCompany
+      const [disputedNodeIds, cannotAssessNodeIds] = !pointsReviewed
         ? [[], []] as const
         : await Promise.all([this.#judgements.readDisputedNodeIds(run.runId), this.#judgements.readCannotAssessNodeIds(run.runId)]);
       return engineLinkedGraph({ engine, snapshot: graph, reviewedNodeIds, disputedNodeIds, cannotAssessNodeIds,
@@ -9665,8 +9721,11 @@ export class WalkingSkeletonRunner {
      * Per node, the makers whose reply to its review was refused after every repair (`NodeReviewContentRefusedError`).
      * Such a reply is its reviewer's, not the point's: the point is offered to another reviewer, never to these makers
      * again, and only when no other maker may take it does the review end as unavailable (`offeredToAnotherReviewer`).
+     * In a one-company debate it is kept per AI (its ref), as several AIs are one company's, and an AI that could not answer
+     * at all, or that spent its tries there, is in it too (`reviewerKeyOf`).
      */
     const refusedReviewers = new Map<string, Set<string>>();
+    const reviewerKeyOf = (member: SeatIdentity): string => oneCompany ? member.providerRef : member.maker;
     /**
      * Per node, its refused review replies in this copy of the run: the last one's FAILED ledger row and every refused call's
      * attempts, so a review given up on them records them as a halted review records its transport's.
@@ -9680,6 +9739,13 @@ export class WalkingSkeletonRunner {
     }
     /** The reviewer seats in the order one node tries them, and those that may still review it, each with its first member. */
     const reviewerCandidatesOf = (authoredNode: AuthoredDebateNode, reviewCallSiteKey: string) => {
+      if (oneCompany) {
+        const inOrder = oneCompanyCheckers({ writerRef: authoredNode.member.providerRef,
+          answeredHere: replayBook.answeredBy((key) => seatBaseCallSiteKey(key) === reviewCallSiteKey),
+          passedOver: (ref) => refusedReviewers.get(authoredNode.nodeId)?.has(ref) === true });
+        return { reviewerSeats: inOrder.map((checker) => checker.seat),
+          candidates: inOrder.map((checker) => ({ seat: checker.seat, maker: checker.maker, plan: seatCallPlan(checker.seat, reviewCallSiteKey) })) };
+      }
       // A15 (R5): reviewers come from the REVIEWER seats, and a seat may review
       // only through a member of a different maker than the author — checked
       // per member, so whichever member answers is held to the same rule. Nor
@@ -9711,6 +9777,8 @@ export class WalkingSkeletonRunner {
      * Today's reviewer choice for ONE node, given the latest reviewer of its author's maker. "MEMBERS_SAT_OUT" ends
      * the arguing (`membersSatOutStop`); a node no maker but its author's could review throws, as always. A node whose every
      * other reviewer's reply was refused is "REFUSED_BY_EVERY_REVIEWER": its review is given up (`reviewGivenUp`).
+     * A one-company debate asks the first of its ordered list; with nobody left on it the review is given up the same way, and
+     * neither ends the arguing.
      */
     const chooseReviewer = (authoredNode: AuthoredDebateNode, latestReviewerMaker: string | null):
       | { readonly kind: "MEMBERS_SAT_OUT" }
@@ -9719,6 +9787,10 @@ export class WalkingSkeletonRunner {
       // Reclaim resume: a node an earlier copy saved from the same reply keeps that copy's review site (`siteNodeId`).
       const reviewCallSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
       const { reviewerSeats, candidates: reviewerCandidates } = reviewerCandidatesOf(authoredNode, reviewCallSiteKey);
+      if (oneCompany) {
+        const first = reviewerCandidates[0];
+        return first === undefined ? { kind: "REFUSED_BY_EVERY_REVIEWER" } : { kind: "REVIEW", reviewer: first };
+      }
       // Fix (d): every reviewer that could judge this node sits out — the same state as too few members left, so
       // the arguing ends here and the node keeps its own panel's footing (`membersSatOutStop`), never a dead run.
       // Finding 3 (review, 2026-10-12): only when a reviewer seat's member actually sat out; a node that never had a
@@ -9743,9 +9815,9 @@ export class WalkingSkeletonRunner {
      * offered to another reviewer, as a node whose reviewer sat out is, when another may still take it and
      * enough members are left to argue. False: no other reviewer can, and the review ends as it always has.
      */
-    const offeredToAnotherReviewer = (authoredNode: AuthoredDebateNode, refusedMaker: string): boolean => {
+    const offeredToAnotherReviewer = (authoredNode: AuthoredDebateNode, refusedReviewer: SeatIdentity): boolean => {
       const refused = refusedReviewers.get(authoredNode.nodeId) ?? new Set<string>();
-      refused.add(refusedMaker);
+      refused.add(reviewerKeyOf(refusedReviewer));
       refusedReviewers.set(authoredNode.nodeId, refused);
       const reviewCallSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
       return !tooFewLeftToArgue() && reviewerCandidatesOf(authoredNode, reviewCallSiteKey).candidates.length > 0;
@@ -9755,21 +9827,22 @@ export class WalkingSkeletonRunner {
      * the call site's allowance (CALL_BUDGET_EXHAUSTED). Unless the gateway counts each maker's attempts apart (the
      * preview's call policy), every reviewer of a node shares that allowance, and the refused reply spent it: no other
      * reviewer can take the node, so its review is given up as a refused reply's is (`reviewGivenUp`), never ended as a
-     * step's tries used up.
+     * step's tries used up. A one-company debate goes down its list to the end instead (`refusedInAnEarlierCopy`).
      */
     const allowanceSpentByRefusedReply = (authoredNode: AuthoredDebateNode, error: unknown): boolean =>
-      refusedReviewers.has(authoredNode.nodeId) && error instanceof TypedDomainError && error.code === "CALL_BUDGET_EXHAUSTED";
+      !oneCompany && refusedReviewers.has(authoredNode.nodeId) && error instanceof TypedDomainError && error.code === "CALL_BUDGET_EXHAUSTED";
     /**
      * A node that every reviewer able to take it answered with a reply refused after every repair (or whose next reviewer found
      * the site's allowance spent by those replies): the reviewers failed, not the point, and not the debate. Its review ends as a
      * review whose reviewer could not be reached ends: the halt is recorded (`ledger.could_not_do` REVIEW_HALTED, naming the last
      * refused reply's FAILED row), the node is disclosed as unreviewed and kept out of the served number, and the debate goes on. A
      * run with no run-death policy ends here as it does when a reviewer cannot be reached: NODE_REVIEW_UNAVAILABLE.
+     * A one-company debate's review also ends here when no AI is left on its list and none of them gave a refused reply.
      */
     const reviewGivenUp = async (authoredNode: AuthoredDebateNode): Promise<Extract<ReviewCallOutcome, { readonly kind: "HIDDEN" }>> => {
       const refused = refusedReviewReplies.get(authoredNode.nodeId);
       const policy = settings.runDeathPolicy;
-      if (policy === undefined || refused === undefined) throw reviewUnavailable(authoredNode);
+      if (policy === undefined || (refused === undefined && !oneCompany)) throw reviewUnavailable(authoredNode);
       const hold = runHoldRecorder;
       if (hold === undefined) {
         throw new TypedDomainError("RUN_HOLD_RECORDER_UNRESOLVED", "runDeathPolicy requires a production hold recorder");
@@ -9777,7 +9850,8 @@ export class WalkingSkeletonRunner {
       const callSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
       const record: HaltedExpansionRecord = Object.freeze({
         callSiteKey, parentNodeId: authoredNode.nodeId, plannedLegCount: 1, terminalTransportOutcome: "FAILED" as const,
-        lastLedgerEntryRef: refused.ledgerEntryRef, haltedBy: "CONTENT_REFUSED" as const
+        ...(refused === undefined ? { lastLedgerEntryRef: NO_REVIEWER_LEDGER_ENTRY_REF }
+          : { lastLedgerEntryRef: refused.ledgerEntryRef, haltedBy: "CONTENT_REFUSED" as const })
       });
       await hold.record({
         kind: "ledger.could_not_do",
@@ -9788,24 +9862,26 @@ export class WalkingSkeletonRunner {
         holdMs: policy.cooldownMs,
         holdUntil: null,
         // As a halted review's: an assigned site's seat keys off the ledger; the legacy book, the refused calls' own attempts.
-        attemptsSpent: seatBook.assigned ? await seatSiteAttemptsOffLedger(callSiteKey) : refused.attempts,
+        attemptsSpent: seatBook.assigned ? await seatSiteAttemptsOffLedger(callSiteKey) : refused?.attempts
+          ?? await this.#ledger.countModelAttempts({ runId: run.runId, workItemId: claimed.workItemId,
+            contractHash: settings.judgeContractHash, callSiteKey }),
         transportOutcome: "FAILED",
         plannedLegCount: 1
       });
       return { kind: "HIDDEN", record };
     };
     /**
-     * A review reply refused after every repair (by `refusedMaker`'s member) is its reviewer's, not the node's: the node is offered
+     * A review reply refused after every repair (by `refusedReviewer`) is its reviewer's, not the node's: the node is offered
      * to another reviewer, as one whose reviewer sat out is. When no other reviewer can take it, its review is given up as one whose
      * reviewer could not be reached is (`reviewGivenUp`), and the debate goes on. Anything that is no refused reply (a reviewer that
      * could not be reached on a run with no run-death policy, a defect, an unknown failure) never comes here.
      */
-    const afterRefusedReview = async (authoredNode: AuthoredDebateNode, error: NodeReviewContentRefusedError, refusedMaker: string)
+    const afterRefusedReview = async (authoredNode: AuthoredDebateNode, error: NodeReviewContentRefusedError, refusedReviewer: SeatIdentity)
       : Promise<ReviewCallOutcome> => {
       const before = refusedReviewReplies.get(authoredNode.nodeId);
       refusedReviewReplies.set(authoredNode.nodeId, Object.freeze({
         ledgerEntryRef: error.refusal.lastLedgerEntryRef, attempts: (before?.attempts ?? 0) + error.refusal.attempts }));
-      return offeredToAnotherReviewer(authoredNode, refusedMaker) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
+      return offeredToAnotherReviewer(authoredNode, refusedReviewer) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
     };
     /**
      * A copy that claims the run again knows nothing of the refusals an earlier copy met (`refusedReviewers` lives in one copy), so
@@ -9813,11 +9889,12 @@ export class WalkingSkeletonRunner {
      * (CALL_BUDGET_EXHAUSTED), a stop that would end the debate with no Continue. When every attempt that member made at this site
      * (with none of its own, every attempt made there) was a reply refused after its repairs, this is that refused reply again: the
      * point goes to another reviewer, or its review is given up (`afterRefusedReview`'s path). Null: the allowance was spent some
-     * other way, which ends as it always has.
+     * other way, which ends as it always has. In a one-company debate tries spent any way there pass the point on: its list goes on.
      */
     const refusedInAnEarlierCopy = async (authoredNode: AuthoredDebateNode, error: unknown, member: SeatMember | null)
       : Promise<ReviewCallOutcome | null> => {
       if (!(error instanceof TypedDomainError && error.code === "CALL_BUDGET_EXHAUSTED") || member === null) return null;
+      if (oneCompany) return offeredToAnotherReviewer(authoredNode, member) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
       const callSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
       const read = (actorRef?: string) => this.#ledger.readRefusedReplyAttempts({ runId: run.runId, workItemId: claimed.workItemId,
         contractHash: settings.judgeContractHash, callSiteKey, ...(actorRef === undefined ? {} : { actorRef }) });
@@ -9827,7 +9904,7 @@ export class WalkingSkeletonRunner {
       const before = refusedReviewReplies.get(authoredNode.nodeId);
       refusedReviewReplies.set(authoredNode.nodeId, Object.freeze({
         ledgerEntryRef: spent.latestRefusedLedgerEntryRef, attempts: (before?.attempts ?? 0) + spent.refusedReplies }));
-      return offeredToAnotherReviewer(authoredNode, member.maker) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
+      return offeredToAnotherReviewer(authoredNode, member) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
     };
     /** How one node's review call ended (nothing recorded yet): `recordReviewOutcome` records it in review order. */
     type ReviewCallOutcome =
@@ -9861,8 +9938,10 @@ export class WalkingSkeletonRunner {
        */
       const asked: { member: SeatMember | null } = { member: null };
       try {
-        // B9: a review that has to move never moves onto the node's ACTUAL author.
-        reviewAuthorMakers.set(callSiteKey, authoredNode.maker);
+        // B9: a review that has to move never moves onto the node's ACTUAL author. A one-company debate's may move to any of its AIs
+        // but those already passed over for this node.
+        if (oneCompany) movedCallBars.set(callSiteKey, (member) => refusedReviewers.get(authoredNode.nodeId)?.has(member.providerRef) !== true);
+        else reviewAuthorMakers.set(callSiteKey, authoredNode.maker);
         const reviewAttempt = await cooldownAttempt({
           callSiteKey,
           parentNodeId: authoredNode.nodeId,
@@ -9898,6 +9977,12 @@ export class WalkingSkeletonRunner {
           })
         });
         if (reviewAttempt.kind === "HALTED") {
+          // A one-company debate: the AI could not answer, so the node goes to the next on its list, if any. An error of ours would meet
+          // the next one too: the point is left unchecked.
+          if (oneCompany && reviewAttempt.record.haltedBy !== "OWN_ERROR" && offeredToAnotherReviewer(authoredNode, reviewer.seat.main)) {
+            return { kind: "GIVEN_BACK" };
+          }
+          if (oneCompany) return { kind: "HIDDEN", record: reviewAttempt.record };
           // Fix (d): the reviewer itself now sits out (busy, or its gate unavailable): the node is not unjudgeable,
           // its reviewer was; it is offered to another reviewer once this pass ends (the one that sat out is left
           // out of the choice), unless too few members are left to argue.
@@ -9923,7 +10008,7 @@ export class WalkingSkeletonRunner {
         }
         // A reply still refused after every repair is its reviewer's, not the node's (`afterRefusedReview`). Anything else
         // ends the review as it always has.
-        if (error instanceof NodeReviewContentRefusedError) return afterRefusedReview(authoredNode, error, asked.member?.maker ?? reviewer.maker);
+        if (error instanceof NodeReviewContentRefusedError) return afterRefusedReview(authoredNode, error, asked.member ?? reviewer.seat.main);
         throw reviewUnavailable(authoredNode);
       }
     };
@@ -9985,8 +10070,8 @@ export class WalkingSkeletonRunner {
      * not yet reviewed, in review order, the reviewer turn read off the ledger per node, exactly as before.
      */
     const reviewPendingAuthoredNodes = async (): Promise<void> => {
-      // No point is reviewed by its own company: with no other company left, there is no review.
-      if (noOtherCompany) return;
+      // With no other company left there is no review, but in a one-company debate (`pointsReviewed`).
+      if (!pointsReviewed) return;
       // RE-REVIEW I5: three call sites are unconditional, and each review is a
       // billed call. The guard lives HERE rather than at each of them, so a
       // fourth call site added tomorrow inherits it.
@@ -10105,7 +10190,7 @@ export class WalkingSkeletonRunner {
       }
     };
     const reviewInChainOnce = async (slot: ReviewSlot, authoredNode: AuthoredDebateNode, gaveBack: () => void): Promise<void> => {
-      if (noOtherCompany) return;
+      if (!pointsReviewed) return;
       const reviewer = await slot.choices.commit(slot.position, async (): Promise<ReviewerChoice | "REFUSED_BY_EVERY_REVIEWER" | null> => {
         await slot.batch.ready;
         if (arguingStopped()) return null;
@@ -10262,9 +10347,7 @@ export class WalkingSkeletonRunner {
           await scrutinyChosen.promise;
           await Promise.all(pathScrutinyPositionsOf(rootIndex).map((position) => nodeRecorder.at(position)));
         }
-        // A one-company debate checks no point (no company checks its own AI's work): its path keeps its earlier step mark until
-        // its answer so far is ready.
-        if (!oneCompany) pathMarks.step(pathId, "CHECKING");
+        pathMarks.step(pathId, "CHECKING");
         return true;
       })();
       pathsArgued.set(pathId, argued);
@@ -11242,7 +11325,8 @@ export class WalkingSkeletonRunner {
       };
       const ownErrorWatches = Promise.all([
         ownErrorWatch("EXPANSION", nodeRecorder, rootCount, ownErrorReplyEnds),
-        ownErrorWatch("REVIEW", reviewRecorder, 0, ownErrorReviewEnds)
+        // A missing check never ends a one-company debate: its reviews are not in the book.
+        ...(oneCompany ? [] : [ownErrorWatch("REVIEW", reviewRecorder, 0, ownErrorReviewEnds)])
       ]).catch(() => undefined);
       const allSettled = (async () => {
         await Promise.allSettled(chains);
@@ -11467,7 +11551,8 @@ export class WalkingSkeletonRunner {
      */
     const pathsStops = pathCopyStops(Object.freeze({
       call: (request: ProviderCallRequest): Promise<ProviderCallResult> => {
-        const member = pathsFinalMembers.find((candidate) => candidate.providerRef === request.providerRef);
+        const member = pathsFinalMembers.find((candidate) => candidate.providerRef === request.providerRef)
+          ?? checkersHeld.get(request.providerRef);
         return member === undefined
           ? Promise.reject(new TypedDomainError("PATHS_FINAL_SEAT_UNRESOLVED", "A path's final call names a member the run does not hold"))
           : member.provider.call(request);
@@ -11501,6 +11586,18 @@ export class WalkingSkeletonRunner {
       return writer === undefined || checker === undefined || writer.maker === checker.maker ? null
         : Object.freeze({ writer: seat(writer), checker: seat(checker) });
     })();
+    /**
+     * Who writes and who checks an answer whose step starts now (`answeredHere`: who an earlier copy asked to check it and got answered).
+     * A one-company debate picks the checker here, each time, off the same ordered list as its points' reviewers; with nobody left on it,
+     * and on every other run, the seats above.
+     */
+    const pathsSeatsNow = (answeredHere: readonly string[]): PathOutcomesJob["seats"] | null => {
+      if (!oneCompany || pathsFinalSeats === null) return pathsFinalSeats;
+      const checker = oneCompanyCheckers({ writerRef: pathsFinalSeats.writer.providerRef, company: pathsFinalMembers.map((member) => member.providerRef),
+        firstModel: PREVIEW_V2_FINAL_SEATS.checker, answeredHere })[0];
+      return checker === undefined ? pathsFinalSeats : Object.freeze({ writer: pathsFinalSeats.writer,
+        checker: Object.freeze({ providerRef: checker.providerRef, model: checker.model, maker: checker.maker }) });
+    };
     /**
      * The question the paths' answers so far and the main answer read (Task 53 (a)): the run's line as the person asked it, the step-2
      * place, time and purpose in their own fields, the reading level and the question's language lock.
@@ -11658,7 +11755,10 @@ export class WalkingSkeletonRunner {
           const firstWrittenBy = book.answeredBy((key) => key === writerSite);
           // An earlier copy's first write answered by a backup: this copy goes to it first, and its answer comes back from the record.
           const backupWroteEarlier = firstWrittenBy.find((ref) => ref !== pathOutcomesBase.seats.writer.providerRef);
+          const checkerSite = pathOutcomeCallSiteKey("CHECKER", jobPath.pathNo, 1).slice(0, -1);
+          const checkedBy = book.answeredBy((key) => key.startsWith(checkerSite) && firstCheckerKeyOfBackup(key) === null);
           return runPathOutcomeFor(pathOutcomesJobFor({ base: Object.freeze({ ...pathOutcomesBase, gateway,
+            seats: pathsSeatsNow(checkedBy) ?? pathOutcomesBase.seats,
             ...(backupWroteEarlier === undefined ? {} : { backupWroteEarlier }),
             // A one-company debate: a backup writer of the company (never the writer nor its checker), and no backup checker.
             writerBackups: oneCompany ? Object.freeze({ ...backupsOf(firstWrittenBy), sameCompany: true as const }) : backupsOf(firstWrittenBy),
@@ -12044,12 +12144,12 @@ export class WalkingSkeletonRunner {
      * reads this link-weighted graph and its seed.
      */
     const engineServeLinked = await engineLinkedGraphNow(snapshot,
-      noOtherCompany ? [] : await this.#judgements.readReviewedNodeIds(run.runId));
+      pointsReviewed ? await this.#judgements.readReviewedNodeIds(run.runId) : []);
     const serveDecisionInput = Object.freeze({
       // It counts the servable roots: the shape's P (always at least two, never the mono-maker footing) or today's M. V4 start step,
       // Task 53: a path debate may argue one path, cross-reviewed by its makers: its footing is its makers', never the mono-maker one.
-      // A one-company debate reviews nothing: its points stand on the one-maker footing (every point counted), never hidden for want
-      // of a review no other company could give.
+      // A one-company debate's points stand on the one-maker footing (every point counted), so one whose review could not be had is
+      // never hidden for it.
       effectiveMakerCount: pathsRunPaths === null ? rootCount : oneCompany ? 1 : effectiveMakerCount,
       runBodyBudgetStop,
       authoredMakerPositions,
@@ -13098,10 +13198,12 @@ export class WalkingSkeletonRunner {
             const mainAnswerWriterBackups = oneCompany ? Object.freeze({ ...writersAsked, sameCompany: true as const }) : writersAsked;
             const mainAnswerCheckerBackups = oneCompany ? Object.freeze({ candidates: Object.freeze([]) })
               : mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null));
+            const mainAnswerSeats = pathsSeatsNow(mainAnswerBook.answeredBy((key) =>
+              key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null)) ?? pathsFinalSeats;
             main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree,
               answerWords: lengthGuidance?.steps.answer_writer ?? pathsShape!.answerWords,
               // Task 50's note: the main answer reads the language lock and the reading level from its question.
-              question: pathsQuestion, paths, seats: pathsFinalSeats, gateway: mainAnswerGateway, checkerBackups: mainAnswerCheckerBackups,
+              question: pathsQuestion, paths, seats: mainAnswerSeats, gateway: mainAnswerGateway, checkerBackups: mainAnswerCheckerBackups,
               // A writer of another company when Haiku's draft cannot be had: the same members.
               writerBackups: mainAnswerWriterBackups,
               tokenCount: pathsTokenCount, log: pathsLog,
@@ -14043,11 +14145,13 @@ export class WalkingSkeletonRunner {
       }
       /** Haiku tells a path debate's story and GLM checks it (the main answer's seats), when the run holds both. */
       const pathsStoryRoles = pathsStory === null ? null : (() => {
-        // A one-company debate's story sits with its main answer's seats too, the company's own.
+        // A one-company debate's story is written by its main answer's writer and checked by whom the list gives now.
         const final = oneCompany ? oneCompanyFinalSeatsOf(pathsFinalMembers) : pathsFinalSeatsOf(pathsFinalMembers);
-        return final === null ? null : Object.freeze({
+        if (final === null) return null;
+        const checker = oneCompany ? checkerOfRef(pathsSeatsNow([])!.checker.providerRef) ?? final.checker : final.checker;
+        return Object.freeze({
           storyteller: Object.freeze({ provider: final.writer.provider, providerRef: final.writer.providerRef }),
-          checker: Object.freeze({ provider: final.checker.provider, providerRef: final.checker.providerRef })
+          checker: Object.freeze({ provider: checker.provider, providerRef: checker.providerRef })
         });
       })();
       if (storyWriter !== undefined && (answerCarriesLabel || floorRecorded)) {

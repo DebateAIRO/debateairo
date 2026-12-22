@@ -148,6 +148,8 @@ export type PathsDebateOptions = Readonly<{
    * member. Absent: a debate of several companies.
    */
   oneCompany?: true;
+  /** The AIs of other companies that head a one-company debate's list of checkers (the runner's setting); absent, none. */
+  otherCheckers?: () => readonly Readonly<{ providerRef: string; maker: string; model: string }>[];
   /** No rotation pin: the debate's answer roles are the register's own refs (a one-company debate never has one). */
   noRotation?: true;
   /** Each model's claim probes in turn (the stubs' `probeScripts`: UNBILLED makes the member absent at the claim); absent, all OK. */
@@ -240,6 +242,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.reword === undefined ? {} : { reword: options.reword }),
     ...(options.money === undefined ? {} : { money: options.money }),
+    ...(options.otherCheckers === undefined ? {} : { oneCompanyOtherCheckers: options.otherCheckers }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });
   return { gates, composed, web };

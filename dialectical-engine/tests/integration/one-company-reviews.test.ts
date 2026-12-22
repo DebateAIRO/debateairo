@@ -1,0 +1,439 @@
+// EACH POINT OF A ONE-COMPANY DEBATE IS CHECKED ONCE. A path debate whose receipt says one company runs the review step for every point,
+// its reviewer the first of an ordered list that can answer: who already answered this review, AIs of other companies the runner names,
+// the company's other models, the writer's own model. On real PostgreSQL (0275's rule in force), with the REAL runner composed as main.ts
+// composes it on the preview, scripted gates, one encrypted owner and, where money is read, a hosted runner's guard:
+//  1. one model and two: every point one review, by the right AI, charged once; the words and the grey mark at the run's own reads;
+//  2. an AI that cannot answer is followed by the next on the list; with nobody left the point is unchecked and the debate still finishes;
+//  3. a copy lost in the middle of the reviews, resumed by itself or by Continue, and a pause at the month wall there: no point reviewed
+//     twice, nothing bought twice, and who already answered comes first even when the list has a new head;
+//  4. a one-company dig of a debate of several companies, and a further dig of that dig: their own receipts decide;
+//  5. another company's AI at the head of the list: its review is taken, the point reads the normal words, and it checks the answers too.
+// Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and figure is made up.
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { CostEnvelopeGuard, MonthWallReachedError, PostgresModelSpendStore } from "@debateai/budget";
+import { publicTrustCounts, trustOfPoint } from "@debateai/contract";
+import {
+  PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository,
+  PostgresStartPathsStore, createPool, migrate, type Pool, type StoredStartPathSet
+} from "@debateai/db";
+import { TypedDomainError } from "@debateai/kernel";
+import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { ServeRepository } from "@debateai/serve";
+import { continuePausedRun } from "../../apps/api/src/month-pause.js";
+import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
+import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
+import { trustWordsOf } from "../../apps/runner/src/trust-words.js";
+import { admittedPathsRun, composedPathsRunner, runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import {
+  DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, PANEL_REFS, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
+} from "../support/preview-debate-harness.js";
+import { stubChatBody, type GateOverride, type GateRequest } from "../support/preview-gate-stubs.js";
+import { reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
+import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
+import { GONE, dispatchedUntilEnded, lapse, lostAfterSomeCalls, markOf, pressedContinue, savedWork } from "../support/stopped-debate-harness.js";
+import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+
+let database: TestDatabase;
+let owner: StoryEncryptedOwner | undefined;
+let logins: RlsLogins | undefined;
+/** The API's login inside the person's own request, as main.ts's Continue store reads. */
+let personal: Pool;
+const stubClosers: (() => Promise<void>)[] = [];
+const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
+const world = { harness, pool: () => database.pool, personal: () => personal };
+beforeAll(async () => {
+  database = await startTestDatabase();
+  await migrate(database.pool);
+  owner = await provisionStoryEncryptedOwner(database.pool);
+  logins = await provisionRlsLogins(database);
+  const token = await seedLiveSession(database.pool, owner.userId);
+  personal = asRequestOf(createPool(logins.url("DATABASE_URL"), { crossAccount: createPool(logins.url("DATABASE_URL")) }), token);
+}, 600_000);
+afterEach(async () => { await Promise.all(stubClosers.splice(0).map((close) => close())); });
+afterAll(async () => {
+  await personal?.end().catch(() => undefined);
+  await logins?.end();
+  await database?.stop();
+  if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
+});
+
+/** DeepSeek's two models: one company, two models; and an AI of another company. */
+const DS = "preview:deepseek-v4-1-flash-1017";
+const DS_OLDER = "preview:deepseek-v4-1-flash";
+const DS_OLDER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
+const MIMO_REF = "preview:mimo-v2-6-pro";
+const MIMO_AI = Object.freeze({ providerRef: MIMO_REF, maker: "XiaomiMiMo", model: MIMO });
+const WITH_OLDER_DEEPSEEK = Object.freeze({ deepinfra: [GLM, DEEPSEEK, DS_OLDER_MODEL, MIMO, QWEN], anthropic: [HAIKU] });
+const TWO = Object.freeze({ panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK });
+const ONE = Object.freeze({ panelRefs: [DS] });
+
+const rows = async (sql: string, id: string) => (await database.pool.query(sql, [id])).rows;
+const options = (label: string, extra: Partial<PathsDebateOptions> = {}): PathsDebateOptions =>
+  ({ label: `reviews-${label}`, owner: owner!, question: `preview-one-company-reviews-${label}`, oneCompany: true, ...extra });
+
+/** One token, one micro: every answered request reports 100 tokens in and 50 out, so one charged call costs 150. */
+const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
+const ONE_CALL = 150;
+/** A hosted runner's money, as main.ts composes it; `wall` true: the month's wall refuses the next walled call, as the shared wall does. */
+function hostedMoney(wall: () => boolean = () => false): PreviewRunnerMoney {
+  const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(database.pool),
+    policy: { perRunCeilingMicros: 50_000_000, dailyCeilingMicros: Number.MAX_SAFE_INTEGER }, inFlight: createRunInFlight() });
+  const pause = new MonthPause({ store: new PostgresDigModelRunnerRepository(database.pool) });
+  const storySeam: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, recordCall: () => undefined, assertUsageReported: () => undefined };
+  return {
+    buildCostEnvelopeSeam: () => (runId, phase, sharedWall) => {
+      const seam = guard.providerSeam({ runId, price: PRICE, requireReportedUsage: true, phase, sharedWall });
+      return monthPaused({ ...seam, assertCallAllowed: (projection: Parameters<typeof seam.assertCallAllowed>[0]) => {
+        if (phase === "BODY" && wall()) throw new MonthWallReachedError(new Date(Date.now() + 3_600_000));
+        return seam.assertCallAllowed(projection);
+      } }, { runId, phase, sharedWall, pause });
+    },
+    buildStoryCostEnvelopeSeam: () => () => storySeam,
+    buildDigStepsCostEnvelopeSeam: () => () => storySeam,
+    providerPrices: new Map(TARGETS.map((target) => [target.providerRef, PRICE]))
+  };
+}
+
+/** Every AI call of a run the ledger holds, with whether it was charged. */
+const callsOf = async (runId: string) => (await database.pool.query<{ site: string; key: string; actor: string; ok: boolean; sequence: string; charged: number }>(
+  `SELECT entry.call_site_key || '|' || entry.actor_ref AS site, entry.call_site_key AS key, entry.actor_ref AS actor, entry.outcome = 'OK' AS ok, entry.sequence::text AS sequence,
+          (SELECT count(*)::int FROM ledger.model_spend AS spend WHERE spend.run_id = entry.run_id AND spend.attempt_id = entry.attempt_id) AS charged
+     FROM ledger.ledger_entry AS entry WHERE entry.run_id=$1 AND entry.action_kind='MODEL_CALL' ORDER BY entry.sequence`, [runId])).rows;
+const reviewCalls = (calls: Awaited<ReturnType<typeof callsOf>>) => calls.filter((call) => call.key.startsWith("JUDGE:review:"));
+const personPays = async (runId: string): Promise<number> => Number((await rows(
+  `SELECT coalesce(sum(spend.charge_micros),0)::text AS n FROM ledger.model_spend AS spend WHERE spend.run_id=$1
+      AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waived WHERE waived.attempt_id = spend.attempt_id)`, runId))[0]!.n);
+
+type Checked = Readonly<{ node_id: string; writer: string; checker: string | null; outcome: string | null; reviews: number }>;
+/** Each point in force: who wrote it, how many reviews it has, whose and what it said. */
+const pointsOf = async (runId: string): Promise<readonly Checked[]> => (await rows(
+  `SELECT node.node_id::text AS node_id, writer.provider_ref AS writer, checker.provider_ref AS checker, review.outcome,
+          (SELECT count(*)::int FROM ledger.node_review AS every_review WHERE every_review.node_id = node.node_id) AS reviews
+     FROM core.node AS node
+     JOIN ledger.raw_artifact AS writer ON writer.raw_artifact_id = node.provenance_ref
+     LEFT JOIN ledger.node_review AS review ON review.node_id = node.node_id
+     LEFT JOIN ledger.raw_artifact AS checker ON checker.raw_artifact_id = review.review_raw_artifact_ref
+    WHERE node.run_id=$1 AND node.generation_status <> 'stale' ORDER BY node.node_id`, runId)) as Checked[];
+/** What the served answer and the report read of each point: its word, or the grey mark. */
+async function wordsOf(runId: string) {
+  const [served] = await rows("SELECT answer_id::text AS id FROM serve.answer WHERE run_id=$1", runId);
+  const answer = (await new ServeRepository(database.pool).readAnswerProjection(String(served!.id), { ownerRef: owner!.ownerRef, legacyAskerId: null }))!;
+  const page = new Map(answer.nodes.map((node) => {
+    const placed = trustOfPoint(node, { free: false, fell: false, oneCompany: true });
+    return [node.node_id.toLowerCase(), placed.mark ?? placed.trust ?? "UNCHECKED"] as const;
+  }));
+  const read = await trustWordsOf(database.pool, runId, false, [...page.keys()]);
+  const report = new Map([...page.keys()].map((id) => [id, read.sameCompanyAgreed.has(id) ? "SAME_COMPANY_AGREED" : read.words.get(id) ?? "UNCHECKED"] as const));
+  const counts = publicTrustCounts({ answer: { ...answer, tree_included: true }, one_company: true } as unknown as Parameters<typeof publicTrustCounts>[0]);
+  return { answer, page, report, counts };
+}
+
+const reviewSaying = (outcome: "agree" | "dispute" | "cannot-assess", chat: string): GateOverride =>
+  ({ content: withRequestDerivedBearings(reviewArtifact(outcome, ["It was read once more."]), chat) });
+/** Every reviewer agrees. */
+const agreeing = (request: GateRequest, chat: string): GateOverride | null => request.kind === "REVIEW" ? reviewSaying("agree", chat) : null;
+/** The first of the company's other models, else the writer itself: who checks a point of `writer` when nothing fails. */
+const otherOf = (writer: string): string => writer === DS ? DS_OLDER : DS;
+
+/** Every point reviewed once, by `checkerOf` its writer. */
+function expectEachReviewedOnce(points: readonly Checked[], checkerOf: (writer: string) => string): void {
+  expect(points.length).toBeGreaterThan(3);
+  expect(points.map((point) => [point.node_id, point.reviews, point.checker]))
+    .toEqual(points.map((point) => [point.node_id, 1, checkerOf(point.writer)]));
+}
+/** No other step that only another company's AI could do was asked for. */
+const expectOnlyReviews = (kinds: readonly string[]) => {
+  for (const kind of ["PANEL", "INVESTIGATE", "VERDICT_JUDGE", "WEB_READ_TOP"]) expect(kinds.includes(kind), kind).toBe(false);
+};
+/** No answered call bought twice, none charged twice, and the person pays each charged call once. */
+async function expectBoughtOnce(runId: string): Promise<void> {
+  const answered = (await callsOf(runId)).filter((call) => call.ok);
+  expect(new Set(answered.map((call) => call.site)).size).toBe(answered.length);
+  const charged = answered.filter((call) => call.charged > 0);
+  expect(charged.length).toBeGreaterThan(0);
+  expect(charged.every((call) => call.charged === 1)).toBe(true);
+  expect(reviewCalls(answered).every((call) => call.charged === 1)).toBe(true);
+  expect(await personPays(runId)).toBe(charged.length * ONE_CALL);
+}
+
+describe("every point of a one-company debate is checked once", () => {
+  it("one model: by the writer's own model, charged once each; a point it agreed with carries the grey mark, never a word", async () => {
+    const run = await runPathsDebate(harness, database.pool, options("one", { ...ONE, money: hostedMoney(), before: agreeing }));
+    const points = await pointsOf(run.debate.runId);
+    expectEachReviewedOnce(points, () => DS);
+    expectOnlyReviews(run.gates.requests.map((request) => request.kind));
+    expect(run.gates.requests.filter((request) => request.kind === "REVIEW")).toHaveLength(points.length);
+    // The reviewer is never told who wrote the point.
+    for (const request of run.gates.requests.filter((entry) => entry.kind === "REVIEW")) {
+      const { model: _asked, ...said } = JSON.parse(stubChatBody(request.provider, request.body)) as Record<string, unknown>;
+      expect(JSON.stringify(said)).toContain("edge_bearings");
+      expect(JSON.stringify(said)).not.toMatch(/deepseek/iu);
+    }
+    await expectBoughtOnce(run.debate.runId);
+    const { answer, page, report, counts } = await wordsOf(run.debate.runId);
+    expect(page.size).toBe(points.length);
+    expect(new Set(page.values())).toEqual(new Set(["SAME_COMPANY_AGREED"]));
+    expect(report).toEqual(page);
+    expect(counts).toEqual({ sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0, same_company_agreed: points.length });
+    expect(answer.verdict_state).not.toBe("SUPPORTED");
+  }, 900_000);
+
+  it("two models: by the other model; a dispute and a check that could not tell read \"Still argued\", the rest the grey mark", async () => {
+    let asked = 0;
+    const run = await runPathsDebate(harness, database.pool, options("two", { ...TWO, before: (request, chat) => {
+      if (request.kind !== "REVIEW") return null;
+      asked += 1;
+      return reviewSaying(asked === 2 ? "dispute" : asked === 3 ? "cannot-assess" : "agree", chat);
+    } }));
+    const points = await pointsOf(run.debate.runId);
+    expectEachReviewedOnce(points, otherOf);
+    expect(new Set(points.map((point) => point.writer))).toEqual(new Set([DS, DS_OLDER]));
+    expect(points.filter((point) => point.outcome === "dispute")).toHaveLength(1);
+    expect(points.filter((point) => point.outcome === "cannot-assess")).toHaveLength(1);
+    const { page, report } = await wordsOf(run.debate.runId);
+    expect(report).toEqual(page);
+    for (const point of points) {
+      expect(page.get(point.node_id), String(point.outcome)).toBe(point.outcome === "agree" ? "SAME_COMPANY_AGREED" : "STILL_ARGUED");
+    }
+  }, 900_000);
+});
+
+describe("an AI that cannot check is followed by the next on the list", () => {
+  for (const [name, failure, extra] of [
+    ["its replies are refused", { content: "not a review" }, {}],
+    ["its vendor fails", { vendorStatus: 500 }, {}],
+    ["it is busy and sits out", { unbilled: true }, { resilience: true }]
+  ] as const) {
+    it(`${name}: the writer's own model checks`, async () => {
+      const run = await runPathsDebate(harness, database.pool, options(`next-${name.replaceAll(/[^a-z]+/gu, "-")}`, { ...TWO, ...extra,
+        before: (request) => request.kind === "REVIEW" && request.model === DS_OLDER_MODEL ? failure as GateOverride : null }));
+      const points = await pointsOf(run.debate.runId);
+      // Nobody but the older model fails: what it cannot check, and what it wrote, the newer one checks.
+      expectEachReviewedOnce(points, () => DS);
+      expect(points.some((point) => point.writer === DS)).toBe(true);
+      expect(reviewCalls(await callsOf(run.debate.runId)).some((call) => call.actor === DS_OLDER && !call.ok)).toBe(true);
+    }, 900_000);
+  }
+
+  for (const [name, failure, callConcurrency] of [
+    ["every reply is refused", { content: "not a review" }, undefined],
+    ["every vendor call fails", { vendorStatus: 500 }, undefined],
+    ["every reply is refused, one call at a time", { content: "not a review" }, null]
+  ] as const) {
+    it(`nobody left on the list (${name}): every point unchecked, and the debate still finishes`, async () => {
+      const run = await runPathsDebate(harness, database.pool, options(`none-${name.replaceAll(/[^a-z]+/gu, "-")}`, { ...TWO,
+        ...(callConcurrency === null ? { callConcurrency } : {}), before: (request) => request.kind === "REVIEW" ? failure as GateOverride : null }));
+      expect(run.result.kind).toBe("COMPLETED");
+      const points = await pointsOf(run.debate.runId);
+      expect(points.length).toBeGreaterThan(3);
+      expect(points.map((point) => point.reviews)).toEqual(points.map(() => 0));
+      // Both were asked for each point, the writer's own model after the other.
+      const asked = new Map<string, Set<string>>();
+      for (const call of reviewCalls(await callsOf(run.debate.runId))) asked.set(call.key, (asked.get(call.key) ?? new Set()).add(call.actor));
+      expect(asked.size).toBe(points.length);
+      for (const actors of asked.values()) expect(actors).toEqual(new Set([DS, DS_OLDER]));
+      // Every point is still served, with no word and no mark.
+      const { page, report } = await wordsOf(run.debate.runId);
+      expect([...page.keys()].sort()).toEqual(points.map((point) => point.node_id).sort());
+      expect(new Set(page.values())).toEqual(new Set(["UNCHECKED"]));
+      expect(report).toEqual(page);
+    }, 900_000);
+  }
+
+  for (const callConcurrency of [undefined, null] as const) {
+    it(`an error of ours in every review${callConcurrency === null ? ", one call at a time" : ""}: every point unchecked, and the debate still finishes`, async () => {
+      const run = await runPathsDebate(harness, database.pool, options(`own-error-${callConcurrency === null ? "serial" : "together"}`, { ...TWO,
+        ...(callConcurrency === null ? { callConcurrency } : {}), reword: (request) => {
+          if (request.callSiteKey.startsWith("JUDGE:review:")) throw new TypedDomainError("FRAMED_MATERIAL_INVALID", "made up: a check of ours refused the call");
+          return request;
+        } }));
+      expect(run.result.kind).toBe("COMPLETED");
+      const points = await pointsOf(run.debate.runId);
+      expect(points.map((point) => point.reviews)).toEqual(points.map(() => 0));
+      expect(run.gates.requests.filter((request) => request.kind === "REVIEW")).toEqual([]);
+    }, 900_000);
+  }
+});
+
+/** What the reviews of a lost copy were: the answered ones, by site. */
+const answeredReviews = async (runId: string) => new Map(reviewCalls(await callsOf(runId)).filter((call) => call.ok).map((call) => [call.key, call.actor]));
+const personOf = (debate: AdmittedRun) => ({ ownerRef: owner!.ownerRef, runId: debate.runId });
+/** The next copy takes the debate to its end. */
+async function finished(debate: AdmittedRun, opts: PathsDebateOptions) {
+  const { gates, composed } = await composedPathsRunner(harness, debate, opts);
+  expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+  return gates;
+}
+
+describe("a debate taken up again in the middle of its reviews", () => {
+  it("a lost copy resumed: no point reviewed twice, nothing bought twice; who already answered comes first though the list has a new head", async () => {
+    const opts = options("resumed", { ...TWO, money: hostedMoney() });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, { kind: "REVIEW", nth: 4 });
+    const before = await answeredReviews(debate.runId);
+    expect(before.size).toBeGreaterThan(0);
+    // An AI of another company can be asked by now: it heads the list of every check not answered yet.
+    await finished(debate, { ...opts, otherCheckers: () => [MIMO_AI] });
+    const after = await answeredReviews(debate.runId);
+    for (const [site, actor] of before) expect(after.get(site), site).toBe(actor);
+    const points = await pointsOf(debate.runId);
+    expect(points.map((point) => point.reviews)).toEqual(points.map(() => 1));
+    const byFirstCopy = points.filter((point) => point.checker !== MIMO_REF);
+    expect(byFirstCopy.length).toBe(before.size);
+    expect(byFirstCopy.map((point) => point.checker)).toEqual(byFirstCopy.map((point) => otherOf(point.writer)));
+    expect(points.length).toBeGreaterThan(byFirstCopy.length);
+    await expectBoughtOnce(debate.runId);
+  }, 900_000);
+
+  for (const [name, failure, everyone] of [
+    ["one AI's tries spent on vendor failures", { vendorStatus: 500 }, false],
+    ["one AI's tries spent on refused replies", { content: "not a review" }, false],
+    ["every AI's tries spent on vendor failures", { vendorStatus: 500 }, true]
+  ] as const) {
+    it(`a lost copy resumed, ${name} there: the list goes on where it was, and the debate finishes`, async () => {
+      const label = `spent-${name.replaceAll(/[^a-z]+/gu, "-")}`;
+      const opts = options(label, { ...TWO, before: (request) => request.kind === "REVIEW" && (everyone || request.model === DS_OLDER_MODEL)
+        ? failure as GateOverride : null });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      // Lost at the first call after the points' own: every review was tried, none of it spent again below.
+      await lostAfterSomeCalls(world, debate, opts, "PATH_OUTCOME_WRITER");
+      const tried = reviewCalls(await callsOf(debate.runId));
+      expect(tried.some((call) => call.actor === DS_OLDER && !call.ok)).toBe(true);
+      await finished(debate, opts);
+      const points = await pointsOf(debate.runId);
+      expect(points.length).toBeGreaterThan(3);
+      expect(points.map((point) => [point.reviews, point.checker])).toEqual(points.map(() => everyone ? [0, null] : [1, DS]));
+      const answered = reviewCalls(await callsOf(debate.runId)).filter((call) => call.ok);
+      expect(new Set(answered.map((call) => call.site)).size).toBe(answered.length);
+    }, 900_000);
+  }
+
+  it("a debate that failed there, and Continue: the same", async () => {
+    const opts = options("continued", { ...TWO, money: hostedMoney() });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, { kind: "REVIEW", nth: 5 });
+    const before = await answeredReviews(debate.runId);
+    expect(before.size).toBeGreaterThan(0);
+    const saved = await savedWork(world, debate.runId);
+    const ended = await dispatchedUntilEnded(world, debate, { ...opts, probeScripts: { [DEEPSEEK]: GONE, [DS_OLDER_MODEL]: GONE } });
+    expect(ended).toMatchObject({ asked: 0, mark: "CONTINUABLE", served: [] });
+    expect(await savedWork(world, debate.runId)).toEqual(saved);
+    expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
+    await finished(debate, opts);
+    const after = await answeredReviews(debate.runId);
+    for (const [site, actor] of before) expect(after.get(site), site).toBe(actor);
+    expectEachReviewedOnce(await pointsOf(debate.runId), otherOf);
+    await expectBoughtOnce(debate.runId);
+    expect(await markOf(world, personOf(debate))).toBeNull();
+  }, 900_000);
+
+  it("the month wall there: the debate pauses, no review is asked past it, and Continue in the new month finishes the rest", async () => {
+    let wall = false;
+    let reviews = 0;
+    const opts = options("wall", { ...TWO, money: hostedMoney(() => wall), before: (request) => {
+      if (request.kind === "REVIEW" && (reviews += 1) === 3) wall = true;
+      return null;
+    } });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    const first = await composedPathsRunner(harness, debate, opts);
+    const stopped = await first.composed.runner.executeWorkItem(debate.workItemId).then((result) => result, (error: unknown) => error);
+    expect(stopped).toMatchObject({ kind: "MONTH_PAUSED" });
+    const store = new PostgresDigModelRunnerRepository(database.pool);
+    expect((await store.readPause(debate.runId))?.state).toBe("PAUSED");
+    expect(await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", debate.runId)).toEqual([]);
+    const before = await answeredReviews(debate.runId);
+    expect(before.size).toBeGreaterThan(0);
+    wall = false;
+    expect(await continuePausedRun({ ...personOf(debate), now: new Date(Date.now() + 7_200_000) }, new PostgresDigModelRepository(personal),
+      { monthHasRoom: async () => true })).toEqual({ kind: "CONTINUING" });
+    await lapse(world, debate.workItemId);
+    await finished(debate, opts);
+    const after = await answeredReviews(debate.runId);
+    for (const [site, actor] of before) expect(after.get(site), site).toBe(actor);
+    expectEachReviewedOnce(await pointsOf(debate.runId), otherOf);
+    await expectBoughtOnce(debate.runId);
+  }, 900_000);
+});
+
+/** A dig's one pick, its one path. */
+function digSet(runId: string, question: string): StoredStartPathSet {
+  return Object.freeze({ runId, source: "DIG_PICKS", width: 1, chosenBy: "PERSON", carryOnToReport: false, menu: null, paths: Object.freeze([
+    Object.freeze({ pathId: "b1", pathNo: 1, author: "AI_SUGGESTION", title: "T1", question,
+      viewpoints: Object.freeze([Object.freeze({ viewpointId: null, pickNo: 1, title: null, question, own: false })]), ownWords: Object.freeze([]) })
+  ]) });
+}
+/** A one-company dig under `place` of a debate or of an earlier dig, run to its end. */
+async function oneCompanyDig(label: string, parentRunId: string, place: string, digLevel: number) {
+  const opts = options(label, { ...TWO, paths: 1, source: "DIG_PICKS", sealSet: false, before: agreeing });
+  const { debate } = await admittedPathsRun(harness, database.pool, opts);
+  const text = "Do winter crossings fall by half?";
+  expect(await new PostgresStartPathsStore(database.pool).recordStartPaths(digSet(debate.runId, text))).toBe("RECORDED");
+  expect(await new PostgresInvestigationRepository(database.pool).join({ ownerRef: owner!.ownerRef, parentRunId, childRunId: debate.runId,
+    places: [`path:${place}`], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel });
+  expect(await new PostgresDigPicksRepository(database.pool).record({ ownerRef: owner!.ownerRef, runId: debate.runId, parentRunId, positionRef: place,
+    picks: [{ kind: "NEEDS_MORE_WEB", suggestionId: "sg-1", place: `path:${place}`, author: "AI_SUGGESTION", text }] })).toBe("RECORDED");
+  await finished(debate, opts);
+  return debate.runId;
+}
+
+describe("a one-company dig", () => {
+  it("of a debate of several companies, and a further dig of that dig: each point of theirs checked once by the company; the debate's own untouched", async () => {
+    const parent = await runPathsDebate(harness, database.pool, { label: "reviews-dig-parent", owner: owner!, question: "preview-reviews-dig-parent", panelRefs: FIVE_MAKER_REFS });
+    const parentId = parent.debate.runId;
+    const parentPoints = await pointsOf(parentId);
+    // The debate of several companies: no point of it is checked by its writer.
+    expect(parentPoints.every((point) => point.reviews === 1 && point.checker !== point.writer)).toBe(true);
+    const digId = await oneCompanyDig("dig", parentId, "b2", 1);
+    const further = await oneCompanyDig("dig-further", digId, "b1", 2);
+    for (const runId of [digId, further]) {
+      expect((await rows("SELECT envelope_basis->'one_company' AS one FROM core.run WHERE run_id=$1", runId))[0]!.one).toBe(true);
+      const points = await pointsOf(runId);
+      expect(points.length).toBeGreaterThan(0);
+      expect(points.map((point) => [point.reviews, point.checker])).toEqual(points.map((point) => [1, otherOf(point.writer)]));
+      expect(new Set((await wordsOf(runId)).page.values())).toEqual(new Set(["SAME_COMPANY_AGREED"]));
+    }
+    expect(await pointsOf(parentId)).toEqual(parentPoints);
+  }, 1_800_000);
+});
+
+describe("another company's AI at the head of the list", () => {
+  it("reviews every point, reads as a normal check, and checks the answers", async () => {
+    const run = await runPathsDebate(harness, database.pool, options("other-company", { ...TWO, otherCheckers: () => [MIMO_AI], money: hostedMoney(),
+      before: agreeing }));
+    const points = await pointsOf(run.debate.runId);
+    expectEachReviewedOnce(points, () => MIMO_REF);
+    expect(points.every((point) => point.writer !== MIMO_REF)).toBe(true);
+    await expectBoughtOnce(run.debate.runId);
+    const { page, report } = await wordsOf(run.debate.runId);
+    expect(report).toEqual(page);
+    expect(new Set(page.values())).toEqual(new Set(["SURE_FOR_CASE"]));
+    const checkers = (await callsOf(run.debate.runId)).filter((call) => call.ok && /^(PATH_OUTCOME:CHECKER|POST_COMPOSE_R9):/u.test(call.key));
+    expect(checkers.length).toBeGreaterThan(3);
+    expect(new Set(checkers.map((call) => call.actor))).toEqual(new Set([MIMO_REF]));
+  }, 900_000);
+
+  it("named only once the answers start: the points are the company's, the answers' checks the other company's", async () => {
+    let answers = false;
+    const run = await runPathsDebate(harness, database.pool, options("other-late", { ...TWO, otherCheckers: () => answers ? [MIMO_AI] : [],
+      before: (request: GateRequest) => { if (request.kind === "PATH_OUTCOME_WRITER") answers = true; return null; } }));
+    const ok = (await callsOf(run.debate.runId)).filter((call) => call.ok);
+    expect(reviewCalls(ok).some((call) => call.actor !== MIMO_REF)).toBe(true);
+    // The main answer's step starts after the paths' answers: its checker is picked then.
+    expect(new Set(ok.filter((call) => call.key.startsWith("POST_COMPOSE_R9:")).map((call) => call.actor))).toEqual(new Set([MIMO_REF]));
+  }, 900_000);
+
+  it("that cannot answer: the company's other model checks, as without it", async () => {
+    const run = await runPathsDebate(harness, database.pool, options("other-fails", { ...TWO, otherCheckers: () => [MIMO_AI],
+      before: (request) => request.kind === "REVIEW" && request.model === MIMO ? { vendorStatus: 500 } : null }));
+    expectEachReviewedOnce(await pointsOf(run.debate.runId), otherOf);
+  }, 900_000);
+
+  it("named for a debate of several companies: never read", async () => {
+    let read = 0;
+    const run = await runPathsDebate(harness, database.pool, { label: "reviews-several", owner: owner!, question: "preview-reviews-several", panelRefs: PANEL_REFS,
+      otherCheckers: () => { read += 1; return [MIMO_AI]; } });
+    expect(run.result.kind).toBe("COMPLETED");
+    expect(read).toBe(0);
+  }, 900_000);
+});

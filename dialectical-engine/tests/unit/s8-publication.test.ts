@@ -1208,6 +1208,37 @@ describe("S8 publication crypto and projection", () => {
     expect(await failing.application.readPublicDebate(other)).not.toHaveProperty("one_company");
   });
 
+  it("the list never counts as sure a point its writer's own company alone checked, whether or not both companies can be read", async () => {
+    const own = { maker: "company-a", model_id: "a-small" };
+    const agreed = (writer: typeof own | null, checker: typeof own) => {
+      const answer = answerWithTree();
+      answer.nodes[0]!.maker_lineage = writer === null ? null : { ...writer, transport: "test", provider_ref: "test:writer" };
+      answer.nodes[0]!.review = { outcome: "agree", reasons: ["It holds."], provenance_ref: "review:raw",
+        reviewer_lineage: { ...checker, transport: "test", provider_ref: "test:checker" } };
+      return answer;
+    };
+    const countOf = async (answer: Answer, oneCompany: boolean) => {
+      let reads = 0;
+      const harness = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
+        readRunOneCompany: async () => { reads += 1; return oneCompany; } });
+      const ref = (await harness.publish(answer)).transition.public_ref;
+      const before = reads;
+      const item = (await harness.application.list(10, 0)).items[0]!;
+      const page = await harness.application.readPublicDebate(ref);
+      expect(item).not.toHaveProperty("one_company");
+      expect(item.trust_counts).toEqual(publicTrustCounts(page!));
+      return { counts: item.trust_counts, readForTheList: reads - before - 1 };
+    };
+    // The tree's other point has no review.
+    const none = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 1 };
+    // Both companies on the point: they decide, and the receipt is not read for the row.
+    expect(await countOf(agreed(own, own), true)).toEqual({ counts: { ...none, same_company_agreed: 1 }, readForTheList: 0 });
+    expect(await countOf(agreed(own, { maker: "company-b", model_id: "b" }), true)).toEqual({ counts: { ...none, sure_for_case: 1 }, readForTheList: 0 });
+    // The writer's company not on the point: the debate's own receipt decides.
+    expect(await countOf(agreed(null, own), true)).toEqual({ counts: { ...none, same_company_agreed: 1 }, readForTheList: 1 });
+    expect(await countOf(agreed(null, own), false)).toEqual({ counts: { ...none, sure_for_case: 1 }, readForTheList: 1 });
+  });
+
   it("serves each listed debate's upvote count from the page it read, and 0 when the page carries none", async () => {
     const harness = publicationHarness();
     const ref = (await harness.publish(answerWithTree())).transition.public_ref;
