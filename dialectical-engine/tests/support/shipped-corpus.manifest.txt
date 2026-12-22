@@ -468,6 +468,7 @@ apps/runner/src/dev-ui-process-cli.ts
 apps/runner/src/dev-ui-process.ts
 apps/runner/src/dig-retry.ts
 apps/runner/src/dig-suggestions-step.ts
+apps/runner/src/end-game-checks.ts
 apps/runner/src/engine-boot.ts
 apps/runner/src/engine-contracts.ts
 apps/runner/src/engine-investigations.ts
@@ -1991,6 +1992,7 @@ packages/story/src/blocks.ts
 packages/story/src/charts.ts
 packages/story/src/contracts.ts
 packages/story/src/dig-result-text.ts
+packages/story/src/end-game.ts
 packages/story/src/enrichment.ts
 packages/story/src/forms.ts
 packages/story/src/index.ts

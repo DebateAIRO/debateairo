@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DebateResultSchema, type DebateResult } from "../../packages/contract/src/index.js";
 import { resultLeadOf, resultRowOf, v4ResultOf } from "../../apps/ui/lib/v4/resultModel.js";
+import { ROW_SAMPLES } from "../support/end-game-samples.js";
 
 /*
  * Intent first, part 3b, Task 1 (plan decisions 2 and 5): the view-model of a debate's result. Code, never the AI's dots, makes the
@@ -56,6 +57,12 @@ describe("resultRowOf: which lines are a name and an amount", () => {
     // 33 characters is a sentence; 32 is still an amount.
     expect(resultRowOf(`Flour ..... 5${"0".repeat(32)}`)).toBeNull();
     expect(resultRowOf(`Flour ..... 5${"0".repeat(31)}`)).toEqual({ name: "Flour", amount: `5${"0".repeat(31)}` });
+  });
+});
+
+describe("resultRowOf over the list it shares with the runner's reader of the same lines (itemOf, end-game-checks.test.ts)", () => {
+  it.each(ROW_SAMPLES)("%j is a name and an amount: %s", (text, isRow) => {
+    expect(resultRowOf(text) !== null).toBe(isRow);
   });
 });
 
