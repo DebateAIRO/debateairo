@@ -285,7 +285,8 @@ const SECOND_AI_CHECKED: ReadonlySet<TrustBasis> = new Set<TrustBasis>([
  * (each item with the id its code in the words links to, `scope`), the own-knowledge line (Plain) and what answered it (Expert, Didn't hold).
  * Null when nothing is.
  */
-function pointMore(props: Readonly<{ point: V4Point; word: TrustWord; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string }>): ReactNode {
+function pointMore(props: Readonly<{ point: V4Point; word: TrustWord; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string;
+  oneCompany?: boolean }>): ReactNode {
   const { point, word, level, catalog } = props;
   const basis = level === "plain" ? null : basisLine(point, catalog, props.locale);
   // Question 27 A: at Plain words a point a second AI checked that has no sources gets one folded grey line, the twin of
@@ -310,7 +311,7 @@ function pointMore(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
         )
         : null}
       {/* map-d4 A: the sources folded into one line under the point; open, each page in full. */}
-      <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={props.scope} />
+      <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={props.scope} {...(props.oneCompany === true ? { oneCompany: true } : {})} />
       {ownKnowledge === null ? null : (
         <PanelFold inline="sm" className="m4SourcesFold m4OwnKnowledge" headClassName="m4SourcesFoldLine" head={dotParts(t(catalog, "v4.web.ownKnowledge")).join(", ")}>
           <p className="t2 m4PanelBasis">{ownKnowledge}</p>
@@ -338,6 +339,8 @@ export function PointGroups(props: Readonly<{
   points: readonly V4Point[]; level: ReadingLevel; catalog: MessageCatalog; locale: string;
   /** What closes the section (the design's "Some points were not checked by a second AI." line). */
   after?: ReactNode;
+  /** Only AIs from one company took part: its quotes say so (V4SourceList). */
+  oneCompany?: boolean;
 }>) {
   const headId = useId();
   const groups = TRUST_WORDS.map((word) => ({ word, points: props.points.filter((point) => point.trust === word) }))
@@ -371,7 +374,8 @@ export function PointGroups(props: Readonly<{
                   key: point.id,
                   text: point.text,
                   targets: pointSourceTargets(scope, point.sources),
-                  more: pointMore({ point, word: group.word, level: props.level, scope, catalog: props.catalog, locale: props.locale }),
+                  more: pointMore({ point, word: group.word, level: props.level, scope, catalog: props.catalog, locale: props.locale,
+                    ...(props.oneCompany === true ? { oneCompany: true } : {}) }),
                   className: `m4PanelPoint m4PanelPoint${group.word}`,
                   textClassName: "m4PanelPointText"
                 };
@@ -902,7 +906,8 @@ function TrustSection(props: Readonly<{
         oneCompany={panel.map.oneCompany === true} />}
       {/* The design closes "What we found" with the unchecked line; with no findings it stands alone. */}
       {found
-        ? <PointGroups points={props.points} level={panel.readingLevel} catalog={panel.catalog} locale={panel.locale} after={unchecked} />
+        ? <PointGroups points={props.points} level={panel.readingLevel} catalog={panel.catalog} locale={panel.locale} after={unchecked}
+          {...(panel.map.oneCompany === true ? { oneCompany: true } : {})} />
         : unchecked}
     </>
   );
@@ -1091,7 +1096,9 @@ function BranchAnswer(props: Readonly<{ path: V4Path; branch: V4Branch; starting
   const { path, branch, catalog } = props;
   if (branch.state === "LOOKING") {
     const title = pathTitle(path, catalog, HEADING_MAX);
-    const [before = "", after = ""] = t(catalog, "v4.paths.lookingPanel", { title: PATH_MARK }).split(PATH_MARK);
+    // A one-company path is never checked point by point: its findings show once the path is ready.
+    const [before = "", after = ""] = t(catalog, path.oneCompany === true ? "v4.paths.lookingPanelOneCompany" : "v4.paths.lookingPanel", { title: PATH_MARK })
+      .split(PATH_MARK);
     return (
       <p className="t2 m4PanelText m4PathLookingLine">
         {before}<span data-ai-generated={title.ai ? "true" : undefined}>{title.text}</span>{after}

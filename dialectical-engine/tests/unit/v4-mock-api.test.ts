@@ -901,6 +901,30 @@ describe("V4 mock API: one path per path sent at Start, filling in one by one (T
     expect(B.mockPathRunMs(B.mockPathRunOf(askOf(startPaths, { question_line: `${QUESTION} #slowfill` })))).toBe(92_000);
   });
 
+  it("a one-company run has no checking step, as the runner writes none for it: arguing until argued, every dot put forward", async () => {
+    const B = await branches();
+    const at = (elapsedMs: number, oneCompany: boolean) => B.mockPathProgress({ pathId: "b1", pathNo: 1, free: false, elapsedMs, scene: null,
+      ...(oneCompany ? { oneCompany: true } : {}) });
+    expect(at(5_999, true)).toEqual(at(5_999, false));
+    expect(at(13_999, true)).toEqual(at(13_999, false));
+    expect(at(14_000, false).step).toBe("CHECKING");
+    for (const ms of [14_000, 16_000, 19_999]) {
+      expect(at(ms, true)).toEqual({ path_id: "b1", step: "ARGUING", points: at(ms, false).points.map(() => "PUT_FORWARD"), findings: [] });
+    }
+    expect(at(20_000, true)).toEqual(at(20_000, false));
+    // Through the run read: no path, at any moment, says CHECKING or carries a point being checked or checked.
+    const { startPaths } = await sentFromMenu();
+    const run = B.mockPathRunOf(askOf(startPaths));
+    const answerAt = B.mockPathRunMs(run);
+    for (let ms = 0; ms < answerAt; ms += 1_000) {
+      const part = B.mockRunPathsPart({ run, positionNodeIds: ROOTS, state: "RUNNING", elapsedMs: ms, sinceAnswerMs: ms - answerAt, oneCompany: true });
+      expect(part.path_progress!.map((entry) => entry.step)).not.toContain("CHECKING");
+      expect(part.path_progress!.flatMap((entry) => entry.points).every((point) => point === "PUT_FORWARD")).toBe(true);
+    }
+    expect(B.mockRunPathsPart({ run, positionNodeIds: ROOTS, state: "RUNNING", elapsedMs: 15_000, sinceAnswerMs: 15_000 - answerAt })
+      .path_progress!.map((entry) => entry.step)).toContain("CHECKING");
+  });
+
   it("no read ever has more than 6 points, each point is checked one by one, and every read parses with RunProjectionSchema", async () => {
     const B = await branches();
     const samples = B.mockPathRunSamples();
@@ -1091,6 +1115,9 @@ describe("V4 mock API: one path per path sent at Start, filling in one by one (T
     // The answer, the run read and the answer read.
     expect(between("function settledRun(", "settledRun({")).toContain("mockAnswerPathsPart({ run: input.paths, positionNodeIds: POSITION_NODE_IDS, web: base.web })");
     expect(between("function runProjection(", "const MOCK_RUN_SHARE_BASIS_POINTS")).toContain("mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,");
+    // A one-company run's path steps follow the same fact as its `one_company` (onecompany=ALL, or started with the sign).
+    expect(between("function runProjection(", "const MOCK_RUN_SHARE_BASIS_POINTS"))
+      .toContain('sinceAnswerMs: now - (run.settleAt ?? now),\n      ...(oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef) ? { oneCompany: true } : {}) })),');
     expect(between("function answerNow(", "function withClimb(")).toContain("mockAnswerCarryOn({ run: run.paths, sinceAnswerMs: now - (run.settleAt ?? now) })");
     // #reportwaits: the investigation read's flag, and the press refused before anything closes.
     expect(between("function investigationReports(", "function startupCheck(")).toContain("first_closing_left: mockFirstClosingLeft({ question: root?.question ?? \"\", versions: versions.length })");

@@ -198,17 +198,20 @@ export function mockBranchesOf(input: Readonly<{ startPaths: StartPaths | undefi
 /**
  * One path's step line and dots, or its findings once argued (none once failed), at `elapsedMs` on its clock. Finding sources until 6 s
  * (paid only); arguing, one more point every 2 s (from 6 s, Free from 0 s) up to 6; checking from 14 s, each point being checked, then
- * checked, one by one, the last just as the path is argued.
+ * checked, one by one, the last just as the path is argued. A one-company debate (`oneCompany`) checks no point, as the runner has it (no
+ * company checks its own AI's work): its path stays at arguing, every dot put forward, until it is argued.
  */
-export function mockPathProgress(input: Readonly<{ pathId: PathId; pathNo: number; free: boolean; elapsedMs: number; scene: string | null }>): RunPathProgress {
+export function mockPathProgress(input: Readonly<{ pathId: PathId; pathNo: number; free: boolean; elapsedMs: number; scene: string | null;
+  oneCompany?: boolean }>): RunPathProgress {
   const argued = arguedAtMs(input.pathNo, input.scene);
   if (input.elapsedMs >= argued) {
     return { path_id: input.pathId, step: null, points: [], findings: failsOf(input.pathNo, input.scene) ? [] : findingsOf(input.pathId, input.pathNo, input.free) };
   }
   const at = Math.max(0, input.elapsedMs);
   const arguingFrom = input.free ? 0 : FILL.sourcesUntilMs;
-  const step: RunPathStep = at < arguingFrom ? "FINDING_SOURCES" : at < FILL.checkingFromMs ? "ARGUING" : "CHECKING";
+  const step: RunPathStep = at < arguingFrom ? "FINDING_SOURCES" : at < FILL.checkingFromMs || input.oneCompany === true ? "ARGUING" : "CHECKING";
   const put = at < arguingFrom ? 0 : Math.min(POINTS_MAX, 1 + Math.floor((at - arguingFrom) / FILL.pointEveryMs));
+  if (input.oneCompany === true) return { path_id: input.pathId, step, points: Array.from({ length: put }, (): RunPathPointState => "PUT_FORWARD"), findings: [] };
   const pace = (argued - FILL.checkingFromMs) / POINTS_MAX;
   const points = Array.from({ length: put }, (_, index): RunPathPointState => {
     const from = FILL.checkingFromMs + index * pace;
@@ -250,10 +253,11 @@ export function mockPathRunMs(run: MockPathRun): number {
 
 /**
  * The run read's path members now (server.ts runProjection): the paths, each one's progress in order, and the carry-on part. While the AIs
- * choose: `path_progress: []` alone (with the part, the answer, when the box is ticked). A failed debate carries nothing on.
+ * choose: `path_progress: []` alone (with the part, the answer, when the box is ticked). A failed debate carries nothing on. `oneCompany`:
+ * the run read says `one_company: true`, so no path shows the checking step (mockPathProgress).
  */
 export function mockRunPathsPart(input: Readonly<{ run: MockPathRun; positionNodeIds: readonly string[]; state: RunProjection["state"];
-  elapsedMs: number; sinceAnswerMs: number }>): Pick<RunProjection, "branches" | "path_progress" | "carry_on_part"> {
+  elapsedMs: number; sinceAnswerMs: number; oneCompany?: boolean }>): Pick<RunProjection, "branches" | "path_progress" | "carry_on_part"> {
   const { run } = input;
   const settled = input.state === "SETTLED";
   const branches = mockBranchesOf({ startPaths: run.startPaths, free: run.free, positionNodeIds: input.positionNodeIds, phase: settled ? "ANSWER" : "RUN",
@@ -263,7 +267,8 @@ export function mockRunPathsPart(input: Readonly<{ run: MockPathRun; positionNod
   const carried = part === null ? {} : { carry_on_part: part };
   if (branches === null) return { path_progress: [], ...carried };
   const clock = settled ? Number.MAX_SAFE_INTEGER : pathClockOf(run.startPaths, input.elapsedMs);
-  const progress = branches.paths.map((branch) => mockPathProgress({ pathId: pathIdOf(branch.order), pathNo: branch.order, free: run.free, elapsedMs: clock, scene: run.scene }));
+  const progress = branches.paths.map((branch) => mockPathProgress({ pathId: pathIdOf(branch.order), pathNo: branch.order, free: run.free, elapsedMs: clock, scene: run.scene,
+    ...(input.oneCompany === true ? { oneCompany: true } : {}) }));
   return { branches, path_progress: progress, ...carried };
 }
 

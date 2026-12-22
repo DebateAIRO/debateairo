@@ -166,7 +166,14 @@ describe("the updated answer", () => {
     const update = page.querySelector("[data-public-answer] [data-answer-update]")!;
     const headings = [...update.querySelectorAll("h1, h2, h3, h4, h5, h6")];
     expect(headings.map((heading) => [heading.tagName, heading.textContent])).toEqual([["H2", V4["v4.mainAnswer.title"]]]);
-    expect([...update.querySelectorAll("p.lead")].map((paragraph) => paragraph.textContent)).toEqual([...READS_UPDATE_PARAGRAPHS, READS_UPDATE_SECOND]);
+    // V 2026-12-18: on a wide window these paragraphs are an index and a page, and the page sets a paragraph's first sentence a
+    // second time, hidden from a screen reader. The words of each paragraph are the ones read out: once, and whole.
+    const wordsOf = (paragraph: Element) => {
+      const copy = paragraph.cloneNode(true) as Element;
+      for (const drawnOnly of [...copy.querySelectorAll("[aria-hidden='true']")]) drawnOnly.remove();
+      return (copy.textContent ?? "").replace(/\s+/gu, " ").trim();
+    };
+    expect([...update.querySelectorAll("p.lead")].map(wordsOf)).toEqual([...READS_UPDATE_PARAGRAPHS, READS_UPDATE_SECOND]);
     for (const heading of [...page.querySelectorAll("h1, h2, h3, h4, h5, h6")]) expect(heading.textContent).not.toContain(READS_UPDATE_PARAGRAPHS[0]);
   });
 });

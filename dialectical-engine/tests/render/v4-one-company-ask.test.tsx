@@ -130,6 +130,8 @@ describe("the notice at Start", () => {
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(notice()).not.toBeNull();
     expect(notice()!.querySelector("[role='alert']")!.textContent).toBe(`${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.body"]}`);
+    // A first ask with no path list (no start step here: the ask carries no chosen paths) keeps the body that names the quota.
+    expect(((server.createDebate.mock.calls[0] as unknown[])[8] as Record<string, unknown> | undefined)?.startPaths).toBeUndefined();
     expect(notice()!.querySelector("[data-one-company-start]")!.textContent).toBe(CATALOG["v4.oneCompany.ask.start"]);
     expect(notice()!.querySelector("[data-one-company-later]")!.textContent).toBe(CATALOG["v4.oneCompany.ask.later"]);
     // Nothing started and nothing was used: the notice says it, and no refusal line says anything else.
@@ -257,6 +259,11 @@ describe("the notice at Start", () => {
     await sent();
     expect(onStepTwo()).toBe(false);
     expect(notice()).not.toBeNull();
+    // No reading ran for this ask (it carries no check and no paths): the first ask's body, which says nothing was used from the quota.
+    const handed = (server.createDebate.mock.calls[0] as unknown[])[8] as Record<string, unknown> | undefined;
+    expect(handed?.startCheck).toBeUndefined();
+    expect(handed?.startPaths).toBeUndefined();
+    expect(notice()!.querySelector("[role='alert']")!.textContent).toBe(`${CATALOG["v4.oneCompany.ask.title"]}${CATALOG["v4.oneCompany.ask.body"]}`);
     await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-start]")!);
     const [first, second] = server.createDebate.mock.calls as unknown[][];
     for (const at of [0, 1, 2]) expect(second![at]).toBe(first![at]);

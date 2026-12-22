@@ -110,7 +110,8 @@ function TrustWordsMeaning({ catalog, shown }: Readonly<{ catalog: MessageCatalo
   const words = shown === undefined ? TRUST_WORDS : TRUST_WORDS.filter((word) => shown.has(word));
   if (words.length === 0) return null;
   return (
-    <Fold head={t(catalog, "v4.public.wordsMean")} className="pd-words">
+    // A one-company page explains only the words it shows: fewer than four, under a heading that does not count them.
+    <Fold head={t(catalog, shown !== undefined && words.length < TRUST_WORDS.length ? "v4.public.wordsMeanOneCompany" : "v4.public.wordsMean")} className="pd-words">
       <dl className="pd-wordsList" data-public-words-mean>
         {words.map((word) => (
           <div key={word}>
@@ -201,7 +202,7 @@ function AnswerWords({ debate, map, catalog, storyCatalog, storyLocale, place }:
           <div className="pd-contents" {...aiText(storyLocale)}>
             {lead(fallback[0]!, 0)}
             {place === "slab"
-              ? <V4AnswerTeasers paragraphs={fallback.slice(1)} className={() => "lead t2"} />
+              ? <V4AnswerTeasers paragraphs={fallback.slice(1)} className={() => "lead t2"} index />
               : fallback.slice(1).map((paragraph, at) => rest(paragraph, at + 1))}
           </div>
         )
