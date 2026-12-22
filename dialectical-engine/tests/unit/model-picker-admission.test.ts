@@ -313,12 +313,12 @@ describe("A20 · with a VALID scorecard the picker replaces the roster filter", 
   });
 
   it("re-sizes the envelope when the picker seats fewer debaters than planned", async () => {
-    picker.outcome = assigned([candidate(at("development:claude-premium-cli"), "max")]);
+    picker.outcome = assigned([candidate(at("development:claude-premium-cli"), "max"), candidate(at("development:grok-cli"))]);
     const panelSizes: number[] = [];
     const result = await evaluateAskAdmission(settingsWith({ modelPicker: valid(), panelSizes }), ask("premium"));
-    expect(panelSizes).toEqual([3, 1]);
-    expect(result.envelopeBasis).toMatchObject({ panel_size: 1 });
-    expect(result.criticUnavailableCap.conditionMarks).toEqual(["SINGLE-LINEAGE", "CRITIQUE-UNAVAILABLE"]);
+    expect(panelSizes).toEqual([3, 2]);
+    expect(result.envelopeBasis).toMatchObject({ panel_size: 2 });
+    expect(result.criticUnavailableCap.conditionMarks).toEqual([]);
   });
 
   it("logs the picker's notes and estimate for the operator", async () => {
@@ -419,11 +419,26 @@ describe("A20 · refusals", () => {
     expect(discoveries.count).toBe(1);
     expect(panelSizes).toEqual([]);
     expect(picker.calls).toEqual([]);
-    // One reachable maker is not zero: the picker is asked for one debater.
+    // One reachable maker is not zero: the picker is asked for one debater, whose debate is then refused (below).
     picker.outcome = assigned([candidate(at("development:pi-glm-cli"))]);
-    await evaluateAskAdmission(settingsWith({ modelPicker: valid(), panel: [at("development:pi-glm-cli")] }), ask("premium"));
+    await expect(evaluateAskAdmission(settingsWith({ modelPicker: valid(), panel: [at("development:pi-glm-cli")] }), ask("premium")))
+      .rejects.toMatchObject({ code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
     expect(picker.calls).toHaveLength(1);
     expect(lastInput().seatDemand.POSITION).toBe(1);
+  });
+
+  it.each([
+    ["one company reachable", [at("development:pi-glm-cli")]],
+    ["two models of one company reachable", [at("development:codex-cli"), at("development:codex-premium-cli")]],
+    ["every company reachable, one debater seated", LOCAL_PANEL]
+  ] as const)("refuses an assignment that seats one debater, as the plan's AIs not available, and logs no assignment: %s", async (_name, panel) => {
+    const lines: string[] = [];
+    picker.outcome = assigned([candidate(panel[0]!)]);
+    const refusal = await evaluateAskAdmission(settingsWith({ modelPicker: valid({ log: (line) => lines.push(line) }), panel }), ask("free"))
+      .catch((failure: unknown) => failure);
+    expect(refusal).toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE",
+      message: "The free plan needs AIs of two companies or more, and they are not available right now" });
+    expect(lines.filter((line) => line.includes("assigned"))).toEqual([]);
   });
 
   it("still asks the day's money first: a reached day refuses before discovery and before the picker", async () => {
