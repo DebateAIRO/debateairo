@@ -128,8 +128,8 @@ describe("the public list's cards say their page's totals line", () => {
   it("says the line in Romanian", () => {
     const host = library([{ public_ref: WITH, author_pseudonym: "Calm Otter", question: "Ar trebui autobuzele să fie gratuite?",
       published_at: "2026-10-24T08:00:00.000Z", verdict: "SUPPORTED", confidence_band: "moderate", totals: DIGS_ONLY }], "ro");
-    expect(flat(host.querySelector("[data-v4-totals]"))).toBe("Ce a stat la baza acestui răspuns: 4 modele IA, fiecare de la altă companie · "
-      + "58 de apeluri către modelele IA · prima dezbatere fără verificare pe web · 3 căutări pe web în aprofundări · 7 pagini citite · "
+    expect(flat(host.querySelector("[data-v4-totals]"))).toBe("Ce a stat la baza acestui răspuns: 4 modele de IA, fiecare de la altă companie · "
+      + "58 de apeluri către modelele de IA · prima dezbatere fără verificare pe web · 3 căutări pe web în aprofundări · 7 pagini citite · "
       + "inclusiv aprofundarea sa");
   });
 });

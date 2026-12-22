@@ -66,7 +66,7 @@ test("count catalogues render the numeral in the grammatical position and form",
     "1 model AI", "2 modely AI", "1.5 modelu AI", "5 modelů AI"
   ]);
   assert.deepEqual(rendered("ro", "home", "home.models", numbers(1, 2, 20)), [
-    "1 model IA", "2 modele IA", "20 de modele IA"
+    "1 model de IA", "2 modele de IA", "20 de modele de IA"
   ]);
   assert.deepEqual(rendered("sk", "home", "home.models", numbers(1, 2, 1.5, 5)), [
     "1 model AI", "2 modely AI", "1.5 modelu AI", "5 modelov AI"
