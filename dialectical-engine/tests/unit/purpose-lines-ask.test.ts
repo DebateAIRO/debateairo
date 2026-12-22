@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import type { AskRequest, PurposeLines } from "@debateai/contract";
+import { TypedDomainError } from "@debateai/kernel";
 import {
   openPurposeLinesOf, questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort
 } from "../../apps/api/src/purpose-lines.js";
@@ -117,5 +118,9 @@ describe("a stored debate's lines, read back", () => {
       expect(await openPurposeLinesOf(pool, "o", RUN_ID)).toBe("UNREADABLE");
       expect(await readPurposeLinesOf(pool, "o", RUN_ID)).toBeNull();
     }
+    // Erased with its debate: it will never open again.
+    const erased = { query: async () => { throw new TypedDomainError("PRIVATE_CONTENT_ERASED", "gone"); } } as never;
+    expect(await openPurposeLinesOf(erased, "o", RUN_ID)).toBe("GONE");
+    expect(await readPurposeLinesOf(erased, "o", RUN_ID)).toBeNull();
   });
 });

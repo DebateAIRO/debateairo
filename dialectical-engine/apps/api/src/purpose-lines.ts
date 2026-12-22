@@ -1,7 +1,9 @@
 import { PurposeLinesSchema, type PurposeLines } from "@debateai/contract";
+import { CryptoAuthenticationError } from "@debateai/crypto";
 import {
   PostgresTreeUpdateRepository, RUN_PURPOSE_LINES_CARRIER, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool
 } from "@debateai/db";
+import { TypedDomainError } from "@debateai/kernel";
 
 /**
  * A DEBATE'S STEP-2 LINES (plan 2026-10-31-r22-owner-changes decisions 5 and 29: the clarifying answers, what matters, the angles), at the ask: sealed under the new run's key
@@ -24,25 +26,32 @@ export function postgresPurposeLines(pool: Pool): PurposeLinesPort {
 }
 
 /**
- * A debate's lines opened under its key: null when it has none, "UNREADABLE" when they could not be read now (the database, the lease or
- * the key store failed: a later read may succeed). Stored lines this release's schema refuses will never open here: none.
+ * What a read of a debate's lines finds: the lines; null when none were stored; "UNREADABLE" when they could not be read now (the database,
+ * the lease or the key store failed: a later read may succeed); "GONE" when they cannot come back.
  */
-export async function openPurposeLinesOf(pool: Pool, ownerRef: string, runId: string): Promise<PurposeLines | null | "UNREADABLE"> {
+export type OpenedPurposeLines = PurposeLines | null | "UNREADABLE" | "GONE";
+
+/** A stored value no later read opens: it does not authenticate under its key (damaged or wrongly bound), or its debate is erased. */
+const neverOpens = (error: unknown): boolean => error instanceof CryptoAuthenticationError
+  || (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED");
+
+/** A debate's lines opened under its key. Lines that open and do not fit this release's schema are "GONE" too: no later read changes them. */
+export async function openPurposeLinesOf(pool: Pool, ownerRef: string, runId: string): Promise<OpenedPurposeLines> {
   try {
     const sealed = await new PostgresTreeUpdateRepository(pool).readPurposeLines(ownerRef, runId);
     if (sealed === null) return null;
     const opened = await withRunContentLease(pool, [runId], () => decryptContentForRun<unknown>(pool, runId, RUN_PURPOSE_LINES_CARRIER, runId, sealed, null));
     const parsed = PurposeLinesSchema.safeParse(opened);
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return "UNREADABLE";
+    return parsed.success ? parsed.data : "GONE";
+  } catch (error) {
+    return neverOpens(error) ? "GONE" : "UNREADABLE";
   }
 }
 
 /** Decision 13: a debate's lines, for what a Free debate publishes with its question; null when it has none or they cannot be read. */
 export async function readPurposeLinesOf(pool: Pool, ownerRef: string, runId: string): Promise<PurposeLines | null> {
   const lines = await openPurposeLinesOf(pool, ownerRef, runId);
-  return lines === "UNREADABLE" ? null : lines;
+  return typeof lines === "string" ? null : lines;
 }
 
 /** Stores the lines; a failure is logged by code and the ask goes on. Never rejects. */

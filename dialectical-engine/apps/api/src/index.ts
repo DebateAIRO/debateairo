@@ -9826,6 +9826,10 @@ export class PostgresAskApplication implements AskApplication {
         });
         // The START committed (edge, hold, first job): from here only the lease's release can throw.
         if (outcome.kind === "STARTED") readmitted.startedRunId = outcome.runId;
+        // Said only when the room closes the run on it, not at each tick a full room keeps it waiting.
+        if (outcome.kind === "ASK_AGAIN" && plan.kind === "ASK_AGAIN" && plan.code !== undefined) {
+          console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_ask_again", runId: run.runId, code: plan.code })));
+        }
         return outcome;
       } catch (error) {
         if (error instanceof TypedDomainError && error.code === "RUN_READMISSION_TAKEN") {
