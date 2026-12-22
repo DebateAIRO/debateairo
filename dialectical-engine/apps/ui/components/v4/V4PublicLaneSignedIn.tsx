@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { publicAddedPathRefOf, type PublicDebate } from "@debateai/contract";
 import {
-  placeKeyOf, publicBoxKeptAt, type DigPress, type DigRefused, type LaneActions, type TypedNote, type TypedNotes, type V4PublicLaneConfig
+  placeKeyOf, type DigPress, type DigRefused, type LaneActions, type TypedNote, type TypedNotes, type V4PublicLaneConfig
 } from "@/components/v4/V4PublicLane";
 import { placeAboutLine } from "@/components/v4/digAbout";
 import { t } from "@/lib/i18n/translate";
@@ -12,7 +12,6 @@ import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
 import { countedBeforeDig } from "@/lib/v4/digBrief";
-import { dropDigBriefs, dropDigKept } from "@/lib/v4/digKept";
 import { digBriefWideOf, digPathsPercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { publicDigPeriodLine } from "@/lib/v4/digQuota";
 import { addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, type DigUndoResult } from "@/lib/v4/digUndo";
@@ -216,10 +215,6 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       } catch {
         return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
       }
-      // What this tab keeps of the box goes with the dig that started; a brief found out of date goes alone.
-      const keptAt = publicBoxKeptAt(publicRef, path, inCopy !== null);
-      if (outcome.kind === "STARTED") dropDigKept(keptAt);
-      else if (outcome.kind === "REFUSED" && outcome.startPathsStale === true) dropDigBriefs(keptAt);
       // A dig pressed from its brief whose signed paths Start found out of date: the box asks the brief again (V4PublicLane), saying whether
       // the dig was going on the person's private copy (only then may its line say the brief was out of date because of the copy's debate).
       if (outcome.kind === "REFUSED") {

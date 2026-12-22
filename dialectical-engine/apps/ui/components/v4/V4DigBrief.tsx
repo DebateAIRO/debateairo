@@ -6,7 +6,6 @@ import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { candidateStartPaths, useDigBrief, type DigBriefRefusal } from "@/lib/v4/digBrief";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
-import { digWordsOf, keepDigWords, openDigKept } from "@/lib/v4/digKept";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
 /** The sentence for a brief the dig's own admission refused: a card someone is digging, or one already dug. */
@@ -21,18 +20,6 @@ function refusalKey(code: DigBriefRefusal, where: "MAP" | "PUBLIC"): string {
 const QUESTION_MAX_CHARS = 1_000;
 
 type Given = Readonly<{ answer: string; other: boolean }>;
-
-/** What the person gave in the box, as this tab kept it (lib/v4/digKept.ts); anything of another shape is as if not given. */
-function givenKept(keptAt: string | undefined): Readonly<{ question: string | null; editing: boolean; answers: ReadonlyMap<string, Given>; each: boolean }> {
-  const held = keptAt === undefined ? null : digWordsOf(keptAt);
-  const answers = new Map<string, Given>();
-  for (const one of Array.isArray(held?.answers) ? held.answers as unknown[] : []) {
-    if (!Array.isArray(one)) continue;
-    const [text, given] = one as unknown as readonly [unknown, Partial<Given> | null | undefined];
-    if (typeof text === "string" && typeof given?.answer === "string") answers.set(text, { answer: given.answer, other: given.other === true });
-  }
-  return { question: typeof held?.question === "string" ? held.question : null, editing: held?.editing === true, answers, each: held?.each === true };
-}
 
 /** One of the brief's questions to the person: its offered answers, "Other…" with a box, and no answer at all (skipped). */
 function BriefQuestion({ question, given, onGiven, catalog }: Readonly<{ question: ClarifyQuestion; given: Given | null; onGiven: (given: Given | null) => void;
@@ -112,8 +99,6 @@ export function V4DigBrief(props: Readonly<{
   read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>;
   /** A new number asks the brief again for the same point (the one read was found out of date at Start). Absent: 0. */
   round?: number;
-  /** The box this brief is drawn in, as this tab keeps it over a reload (lib/v4/digKept.ts); absent: nothing of it is kept. */
-  keptAt?: string;
   /**
    * The line the box says about a brief asked again after Start found the last one out of date: `ready` once the fresh brief is shown,
    * `none` when none came. Nothing while it is being asked (the usual waiting line), and nothing of it when the fresh ask is refused (that
@@ -123,25 +108,16 @@ export function V4DigBrief(props: Readonly<{
 }>) {
   const { catalog } = props;
   const ids = useId();
-  const { keptAt } = props;
-  // The box is open: it has a try from now on, before anything is asked for it.
-  useEffect(() => {
-    if (keptAt !== undefined) openDigKept(keptAt);
-  }, [keptAt]);
-  const state = useDigBrief(props.asks === false ? null : props.request, props.read, props.round ?? 0, props.keptAt);
+  const state = useDigBrief(props.asks === false ? null : props.request, props.read, props.round ?? 0);
   const brief = state.kind === "READY" ? state.brief : null;
   const offered = brief?.goal_question ?? props.fallback;
-  const [before] = useState(() => givenKept(keptAt));
-  const [question, setQuestion] = useState<string | null>(before.question);
-  const [editing, setEditing] = useState(before.editing);
-  const [answers, setAnswers] = useState<ReadonlyMap<string, Given>>(before.answers);
+  const [question, setQuestion] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [answers, setAnswers] = useState<ReadonlyMap<string, Given>>(new Map());
   // The choice belongs to the point it was made for: another point's box starts at one path again, whoever hosts the box.
   const place = props.request.place;
-  const [perCandidateAt, setPerCandidateAt] = useState<string | null>(before.each ? place : null);
+  const [perCandidateAt, setPerCandidateAt] = useState<string | null>(null);
   const perCandidate = perCandidateAt === place;
-  useEffect(() => {
-    if (keptAt !== undefined) keepDigWords(keptAt, { question, editing, answers: [...answers], each: perCandidate });
-  }, [keptAt, question, editing, answers, perCandidate]);
   const setPerCandidate = (on: boolean): void => setPerCandidateAt(on ? place : null);
   // The wider dig goes only with the note that tells its debaters what each path argues, and is offered only with its own share known:
   // never one path's share for it, and never none.

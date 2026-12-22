@@ -121,11 +121,8 @@ const BROWSER_STORAGE = /\.setItem\(|localStorage|sessionStorage|indexedDB|docum
 /** A write to this tab's history entry, and one that keeps something in the entry's state (anything but `null`). */
 const HISTORY_WRITE = /\bhistory\.(?:pushState|replaceState)\s*\(/u;
 const HISTORY_STATE_WRITE = /\bhistory\.(?:pushState|replaceState)\s*\(\s*(?!null\s*,)/u;
-/**
- * The files that keep something in the entry: two for the ask page's words, a saved question's id and a started question's debate, and one
- * for what a dig's open box holds (its brief, the person's words and picks).
- */
-const HISTORY_KEEPERS: readonly string[] = ["lib/v4/askHistory.ts", "components/v4/V4AskClient.tsx", "lib/v4/digKept.ts"];
+/** The two files that keep the ask page's words, a saved question's id and a started question's debate in the entry. */
+const HISTORY_KEEPERS: readonly string[] = ["lib/v4/askHistory.ts", "components/v4/V4AskClient.tsx"];
 
 describe("V4 start step, Task 82: the start step keeps nothing in the browser but this tab's history entry", () => {
   const source = (path: string): string => readFileSync(resolve(ui, path), "utf8");
@@ -139,10 +136,6 @@ describe("V4 start step, Task 82: the start step keeps nothing in the browser bu
     // The ask page does write its entry (step 2, a started question), so the check reads real calls.
     expect(writers).toContain("components/v4/V4AskClient.tsx");
     expect(writers.filter((path) => !HISTORY_KEEPERS.includes(path))).toEqual([]);
-  });
-
-  it("a dig's kept box writes the entry only, never browser storage or a cookie", () => {
-    expect(BROWSER_STORAGE.test(source("lib/v4/digKept.ts"))).toBe(false);
   });
 
   it("no other V4 file keeps anything in the tab's history entry: elsewhere a write changes the address alone (state null)", () => {

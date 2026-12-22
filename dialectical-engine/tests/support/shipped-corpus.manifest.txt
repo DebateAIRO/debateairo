@@ -1256,7 +1256,6 @@ apps/ui/lib/v4/digBriefWide.ts
 apps/ui/lib/v4/digCheck.ts
 apps/ui/lib/v4/digDock.ts
 apps/ui/lib/v4/digIndex.ts
-apps/ui/lib/v4/digKept.ts
 apps/ui/lib/v4/digPathPlan.ts
 apps/ui/lib/v4/digProgress.ts
 apps/ui/lib/v4/digQuota.ts
@@ -1319,7 +1318,6 @@ apps/ui/lib/v4/useAskClarify.ts
 apps/ui/lib/v4/useBorrowed.ts
 apps/ui/lib/v4/useBrowserLayoutEffect.ts
 apps/ui/lib/v4/useDigClickCheck.ts
-apps/ui/lib/v4/useDigKept.ts
 apps/ui/lib/v4/useDigProgress.ts
 apps/ui/lib/v4/useDigQueue.tsx
 apps/ui/lib/v4/useDigQuota.ts

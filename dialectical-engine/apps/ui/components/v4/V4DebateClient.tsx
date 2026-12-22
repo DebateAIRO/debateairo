@@ -26,7 +26,6 @@ import { digShareLine as digButtonShareLine, type V4DigChoice } from "@/componen
 import type { TypedNote } from "@/components/v4/V4TypedTextNote";
 import { V4DigTray, V4PicksList } from "@/components/v4/V4DigTray";
 import { useDigPaths } from "@/components/v4/V4DigPaths";
-import { useDigKept } from "@/lib/v4/useDigKept";
 import { V4DigNotes, V4DigStartingLine } from "@/components/v4/V4DigUndo";
 import { V4FailedScreen } from "@/components/v4/V4FailedScreen";
 import { V4Header } from "@/components/v4/V4Header";
@@ -961,8 +960,6 @@ function V4Debate({
   const canDig = !digOff && (mapLevel === null || canDigFromLevel(mapLevel));
 
   // ── What the person chose to dig (W3-4): picks of one path, kept in memory only ─────────────────────────────────
-  // The dig boxes and picks this tab keeps over a reload come back (lib/v4/digKept.ts).
-  useDigKept();
   const [draft, setDraft] = useState<V4DigDraft>(EMPTY_DRAFT);
   const draftRef = useRef(draft);
   const commitDraft = useCallback((next: V4DigDraft): void => {
@@ -1039,8 +1036,7 @@ function V4Debate({
   const digPathsParent = served !== null && (isPathsParent(served.answer) || digRoomRead?.dig_share_by_paths !== undefined);
   const digPathPlan = useDigPaths({
     pathsParent: digPathsParent, parentRunId: servedRunId === null || !canDig ? null : servedRunId,
-    freePlan: ask.planTier === "free", planTier: ask.planTier, readingLevel, draft, draftRef, commitDraft, holding: picksUndo.offered,
-    map: canDig && addressPicks !== null ? map : null
+    freePlan: ask.planTier === "free", planTier: ask.planTier, readingLevel, draft, draftRef, commitDraft, holding: picksUndo.offered
   });
   const digPaths = digPathPlan.pathCount;
   // A dig's quote follows the paths it argues, on every button (quotaByPaths): the draft's picks as the dig plan shaped them,
@@ -1571,9 +1567,7 @@ function V4Debate({
       },
       onEditPick: (key: string, text: string) => keep(editPick(draftRef.current, key, text, digPathsParent)),
       onAddOwnView: (pathId: string, text: string) => {
-        // A view that came back after a reload keeps its key, so a new one takes the next that is free.
-        do ownViewSerial.current += 1;
-        while (draftRef.current.picks.some((pick) => pick.key === ownViewPick(pathId, text, ownViewSerial.current).key));
+        ownViewSerial.current += 1;
         return keep(addPick(draftRef.current, ownViewPick(pathId, text, ownViewSerial.current), planTier, digPathsParent));
       },
       onRemovePick: (key: string) => commitDraft(removePick(draftRef.current, key)),
@@ -2837,7 +2831,6 @@ function V4Debate({
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
                 {...(digBriefWide === undefined ? {} : { digBriefWide })}
                 searchesWeb={planTier !== "free"}
-                {...(servedRunId === null ? {} : { digsKeptOf: servedRunId })}
                 openBrief={openBrief}
                 onBriefOpened={clearOpenBrief}
                 // dig-d3: other dig buttons stay active while a dig waits; the place being dug says it is starting.
