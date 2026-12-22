@@ -63,9 +63,11 @@ describe("an answer version's end game and notebook, in its writer's own stateme
     const { pool, sent } = capturing({ outcome: "RECORDED", answer_seq: 1, end_game: "RECORDED", notebook: "RECORDED" });
     expect(await writeAnswerVersion(pool, WRITER, { runId: RUN, version: VERSION, ...PARTS })).toMatchObject({ outcome: "RECORDED", answer_seq: 1 });
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.sql).toBe(`WITH written AS MATERIALIZED (${WRITER.sql}) SELECT written.*, `
+    expect(sent[0]!.sql).toBe(`WITH written AS MATERIALIZED (${WRITER.sql}), kept AS MATERIALIZED (SELECT written.*, `
       + "CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($3,$4,$5::jsonb,$6) END AS end_game, "
-      + "CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($3,$7,$8::jsonb,$9) END AS notebook FROM written");
+      + "CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($3,$7,$8::jsonb,$9) END AS notebook FROM written) SELECT kept.*, "
+      + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game <> 'RECORDED' OR kept.notebook <> 'RECORDED') "
+      + "THEN ('END_GAME_PARTS:' || kept.end_game || ',' || kept.notebook)::integer END AS refused FROM kept");
     expect(sent[0]!.values).toEqual(["one", 2, RUN, `endgame:${VERSION.toLowerCase()}`, JSON.stringify(PARTS.endGame.envelope), PARTS.endGame.attestation,
       `notebook:${VERSION.toLowerCase()}`, JSON.stringify(PARTS.notebook.envelope), PARTS.notebook.attestation]);
     expect([endGamePartOf("first"), notebookPartOf("first")]).toEqual(["endgame:first", "notebook:first"]);
@@ -100,6 +102,16 @@ describe("an answer version's end game and notebook, in its writer's own stateme
         .toMatchObject({ code: "END_GAME_PART_TOO_LARGE" }))).toEqual([{ kind: "END_GAME_PART_TOO_LARGE", version: "first", ...sizes }]);
       expect(sent).toEqual([]);
     }
+  });
+
+  it("the statement's refusal of a version without both parts is named, with ids and outcomes in the log; another cast's error is not", async () => {
+    const cast = (value: string): Error => Object.assign(new Error(`invalid input syntax for type integer: "${value}"`), { code: "22P02" });
+    const refused = capturing(null, cast("END_GAME_PARTS:RECORDED,RUN_ERASED"));
+    expect(await logged(() => expect(writeAnswerVersion(refused.pool, WRITER, { runId: RUN, version: "first", ...PARTS })).rejects
+      .toMatchObject({ code: "END_GAME_PARTS_NOT_KEPT" }))).toEqual([
+      { kind: "END_GAME_PARTS_NOT_KEPT", run_id: RUN, version: "first", end_game: "RECORDED", notebook: "RUN_ERASED" }]);
+    const other = cast("butter");
+    await expect(writeAnswerVersion(capturing(null, other).pool, WRITER, { runId: RUN, version: "first", ...PARTS })).rejects.toBe(other);
   });
 
   it("the table's own size check becomes the same error; every other refusal is passed on as it is", async () => {

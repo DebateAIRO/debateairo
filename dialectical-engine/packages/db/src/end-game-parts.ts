@@ -5,7 +5,8 @@ import type { WebSealed } from "./web-evidence.js";
 /**
  * An answer version's end game and notebook, as the two sealed parts that stand beside its text (0275's `core.path_result_part`). The first
  * answer's are written by PostgresPathResultsRepository.recordEndGame. A later version's are written by that version's own writer, in the
- * same statement (`writeAnswerVersion`), so a version and its parts are kept together or not at all.
+ * same statement (`writeAnswerVersion`), which undoes itself when a part is not kept: a version and its parts are kept together or not at
+ * all, also when the parts are kept with another debate than the one the writer checks.
  *
  * Neither is ever cut, so each part's size is checked instead, before the statement that would write it. A part too large is refused by
  * name (END_GAME_PART_TOO_LARGE) and nothing is written; the log is told the sizes and the version, never a text.
@@ -50,10 +51,23 @@ export async function withinPartSize<T>(version: AnswerVersionKey, parts: EndGam
   }
 }
 
+/** The words the statement refuses with when a version would stand without both its parts: the outcome each part answered. */
+const PARTS_REFUSED = /END_GAME_PARTS:([A-Z_]+),([A-Z_]+)/u;
+/** What each part answered, when `error` is that refusal (a cast made to fail, 22P02); null for every other error. */
+function refusedParts(error: unknown): Readonly<{ endGame: string; notebook: string }> | null {
+  if (typeof error !== "object" || error === null || (error as { readonly code?: unknown }).code !== "22P02") return null;
+  const found = PARTS_REFUSED.exec(String((error as { readonly message?: unknown }).message));
+  return found === null ? null : { endGame: found[1]!, notebook: found[2]! };
+}
+
 /**
  * Runs the writer of an answer version: one SELECT that answers one row with an `outcome`. With parts, both are written in the same
- * statement, only when it answers RECORDED, and kept with `runId`: the debate whose key they are sealed under. Without parts the statement
- * is sent as it is. The row is the writer's own.
+ * statement, only when it answers RECORDED, and kept with `runId`: the debate whose key they are sealed under, which need not be the one
+ * the writer checks. Without parts the statement is sent as it is. The row is the writer's own.
+ *
+ * A version is never RECORDED without both its parts. When one answers anything else (RUN_ERASED: `runId` was erased; ALREADY: it holds
+ * such a part), the statement ends in a cast made to fail, so Postgres undoes all of it, the version included. That is thrown as
+ * END_GAME_PARTS_NOT_KEPT, and the log is told the ids and the two outcomes. In a transaction of the caller's own, the caller rolls back.
  */
 export async function writeAnswerVersion<Row extends Readonly<{ outcome: string }>>(pool: Pick<Pool, "query">,
   writer: Readonly<{ sql: string; values: readonly unknown[] }>,
@@ -62,9 +76,19 @@ export async function writeAnswerVersion<Row extends Readonly<{ outcome: string 
   const next = writer.values.length + 1;
   const partWhenRecorded = (at: number): string =>
     `CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($${next},$${at},$${at + 1}::jsonb,$${at + 2}) END`;
-  const sql = `WITH written AS MATERIALIZED (${writer.sql}) SELECT written.*, `
-    + `${partWhenRecorded(next + 1)} AS end_game, ${partWhenRecorded(next + 4)} AS notebook FROM written`;
-  return withinPartSize(kept.version, kept, async () => (await pool.query<Row>(sql, [...writer.values, kept.runId,
-    endGamePartOf(kept.version), JSON.stringify(kept.endGame.envelope), kept.endGame.attestation,
-    notebookPartOf(kept.version), JSON.stringify(kept.notebook.envelope), kept.notebook.attestation])).rows[0]!);
+  const sql = `WITH written AS MATERIALIZED (${writer.sql}), kept AS MATERIALIZED (SELECT written.*, `
+    + `${partWhenRecorded(next + 1)} AS end_game, ${partWhenRecorded(next + 4)} AS notebook FROM written) SELECT kept.*, `
+    + "CASE WHEN kept.outcome = 'RECORDED' AND (kept.end_game <> 'RECORDED' OR kept.notebook <> 'RECORDED') "
+    + "THEN ('END_GAME_PARTS:' || kept.end_game || ',' || kept.notebook)::integer END AS refused FROM kept";
+  try {
+    return await withinPartSize(kept.version, kept, async () => (await pool.query<Row>(sql, [...writer.values, kept.runId,
+      endGamePartOf(kept.version), JSON.stringify(kept.endGame.envelope), kept.endGame.attestation,
+      notebookPartOf(kept.version), JSON.stringify(kept.notebook.envelope), kept.notebook.attestation])).rows[0]!);
+  } catch (error) {
+    const refused = refusedParts(error);
+    if (refused === null) throw error;
+    console.warn(JSON.stringify({ kind: "END_GAME_PARTS_NOT_KEPT", run_id: kept.runId, version: kept.version,
+      end_game: refused.endGame, notebook: refused.notebook }));
+    throw new TypedDomainError("END_GAME_PARTS_NOT_KEPT", "An answer's version was not written: its end game and notebook could not both be kept");
+  }
 }

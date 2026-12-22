@@ -5346,7 +5346,7 @@ before picks one by one.
   guard, modelled on 0147's `identity.public_debate_report`:
   - `identity.public_debate_result`: one row per publication (`publication_ref` its key, referencing `serve.publication_snapshot`), its
     sealed result (`content_ciphertext`, 0147's content check: the publication's own key id `publication-snapshot:<ref>:v1`, a nonce, a
-    ciphertext and a tag, at most 262144 bytes, 0275's bound; the whole check false where 0147's is NULL, so an object without the
+    ciphertext and a tag, at most 262144 bytes, 0160's gap round's bound; the whole check false where 0147's is NULL, so an object without the
     envelope's members is refused) and `recorded_at`. Truncate guard and `reject_mutation` on UPDATE (append-only), as
     0147's copy; DELETE goes through the table's own guard, `identity.public_debate_result_delete_guard()` (trigger
     `reject_unpurged_delete`, a row trigger, not a definer), which refuses with 0000's SQLSTATE 55000 any DELETE of a row whose page has

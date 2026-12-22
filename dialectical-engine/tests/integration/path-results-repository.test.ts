@@ -437,6 +437,11 @@ describe("an answer version's end game and its notebook (0275)", () => {
     }
     // Sealed as the end game, offered as the notebook.
     await expect(recordPart(runId, notebookPartOf("first"), sealed)).rejects.toMatchObject({ code: "22023", message: "CONTENT_ATTESTATION_INVALID" });
+    // Sealed for another debate under the very same part name, offered for this one.
+    const elsewhere = await encrypted();
+    for (const [part, value] of [[endGamePartOf("first"), END_GAME], [notebookPartOf("first"), NOTEBOOK]] as const) {
+      await expect(recordPart(runId, part, await sealPart(elsewhere, part, value)), part).rejects.toMatchObject({ code: "22023", message: "CONTENT_ATTESTATION_INVALID" });
+    }
     await expect(store.recordEndGame({ runId: await legacy(), version: "first", endGame: END_GAME, notebook: NOTEBOOK }))
       .rejects.toMatchObject({ code: "PATH_RESULTS_NOT_SEALED" });
     expect(await partsOf(runId)).toEqual([]);
