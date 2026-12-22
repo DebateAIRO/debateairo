@@ -113,10 +113,10 @@ export type PathsDebateOptions = Readonly<{
   /** The companies on the panel (default 4). */
   makers?: number;
   /**
-   * Intent first, part 3a: the receipt's result testers (`result_testers`, with its `result_sites`), as the admission mints them for an
-   * ask that wants a thing; absent, a receipt without the result's members (today's).
+   * The end game's attackers on the receipt (`end_game_attackers`, billed as `serve_leg.attack_sites`), as the admission mints them for an
+   * ask that wants a thing; absent, a receipt without an end game (today's).
    */
-  resultTesters?: number;
+  endGameAttackers?: number;
   depth?: number;
   question?: string;
   /** The run's own reading level (depth params); absent, none. */
@@ -197,9 +197,9 @@ export async function admittedPathsRun(harness: PathsHarness, pool: Pool, option
   const panelRefs = options.panelRefs ?? panelOf(options.makers ?? PANEL_REFS.length);
   const makers = options.oneCompany === true ? 1 : options.makers ?? panelRefs.length;
   // One company: the sizes as two companies' less the grading (`oneCompanyShape`), as `resolveDebateShapeV2` gives for one company.
-  // Intent first, part 3a: the result's testers as given (an ask that wants a thing), on the shape as minted.
+  // The end game's attackers as given (an ask that wants a thing), on the shape as minted.
   const minted: DebateShapeV2Input = Object.freeze({ ...pathsShapeOf(plan, count, source, options.oneCompany === true ? 2 : makers),
-    ...(options.resultTesters === undefined ? {} : { resultTesters: options.resultTesters }) });
+    ...(options.endGameAttackers === undefined ? {} : { endGameAttackers: options.endGameAttackers }) });
   const shape: DebateShapeV2Input = options.oneCompany === true ? Object.freeze({ ...minted, graders: 0, closeCallExtraGraders: 0 }) : minted;
   const { length, engine } = newGradingReceipt({ makers, mapOpening: false, plan, answerLength: PATHS_SETTINGS.answerLength });
   const debate = options.debate ?? await harness.admittedRun(options.label, {

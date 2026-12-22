@@ -306,7 +306,7 @@ export type PlannedDebate = Readonly<{
   digLevel: number;
   /**
    * Intent first, part 3a, Task 7: a debate where the person asked for a thing builds it; `testers` the AIs of other companies that
-   * test it (its receipt's `result_testers`, 0..3; 0 on Free). Absent: no result.
+   * test it (its receipt's `end_game_attackers`, 0..3; 0 on Free). Absent: no result.
    */
   result?: Readonly<{ testers: number }>;
   /**
@@ -504,7 +504,8 @@ export const EXPECTED_GATE_CALLS: Readonly<Record<string, Readonly<{ counted: re
   DEBATE: { counted: ["JUDGE:root", "JUDGE:points", "PANEL", "JUDGE:review", "MAP:list", "MAP:choose", "MAP:gap-paths", "VERDICT:judge",
     "VERDICT:investigate"] },
   ANSWER_WRITER: { counted: ["COMPOSER:SYNTHESIZER"] },
-  ANSWER_CHECKER: { counted: ["POST_COMPOSE_R9:EVALUATOR"] },
+  // An end game's attackers are priced as the answer's checker calls (its receipt's `serve_leg.attack_sites`).
+  ANSWER_CHECKER: { counted: ["POST_COMPOSE_R9:EVALUATOR", "RESULT:TEST"] },
   MAP_MERGE: { counted: ["MAP:merge"] },
   MAP_CHOOSE: { counted: ["MAP:choose"] },
   STORYTELLER: { counted: ["STORY:STORYTELLER"] },
@@ -514,9 +515,6 @@ export const EXPECTED_GATE_CALLS: Readonly<Record<string, Readonly<{ counted: re
   STRUCTURE_REPAIR: { leftOut: "a broken reply put back into its form, only after a broken reply: left to the high figure" },
   PATH_OUTCOME_WRITER: { counted: ["PATH_OUTCOME:WRITER"] },
   PATH_OUTCOME_CHECKER: { counted: ["PATH_OUTCOME:CHECKER"] },
-  RESULT_BUILD: { counted: ["RESULT:BUILD"] },
-  RESULT_TEST: { counted: ["RESULT:TEST"] },
-  RESULT_REPAIR: { counted: ["RESULT:REPAIR"] },
   PROBE: { leftOut: "a health check of an AI: never charged to a person's month" },
   UNBILLED_RETRY: { leftOut: "a call the gate proved unbilled, sent again: it costs nothing" },
   readerOne: { counted: ["WEB:read1"] },

@@ -11,7 +11,7 @@ import {
   type MapSeat, type StartClock, type StartPlanned, type StartStepTiming
 } from "@debateai/map";
 import type { PreviewProviderTestConfig } from "@debateai/providers";
-import { debateShapePlanKeyOf, debateShapeStartStepOf, policyBuildsResults, type DebateShapePlanKey, type DebateShapePolicy } from "@debateai/register";
+import { debateShapePlanKeyOf, debateShapeStartStepOf, policyWritesEndGame, type DebateShapePlanKey, type DebateShapePolicy } from "@debateai/register";
 import { decideRoomSettingsAndPlan, type AskBilling } from "../ask-billing.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "../question-check/ask-gate.js";
 import { questionCheckFirstPart } from "../question-check/verdict.js";
@@ -144,7 +144,7 @@ type Prepared = { readonly at: number; readonly tryRef: string; readonly checks:
   decided: Promise<Decided> | null };
 /** Steps 1 to 3 passed: what the check and the lists run on. */
 type SetUp = Readonly<{ transport: StartTransport; config: PreviewProviderTestConfig; language: QuestionLanguagePort; seats: readonly MapSeat[];
-  planner: MapSeat; questionCheck: AskQuestionCheck; buildsResults: boolean }>;
+  planner: MapSeat; questionCheck: AskQuestionCheck; writesEndGame: boolean }>;
 /** Step 4b: one reading's events, in order, from its first to its end, and who is listening while it runs. */
 type Reading = { readonly key: string; readonly createdAt: number; firstAt: number | null; readonly events: StartListsEvent[]; bytes: number;
   answeredNone: boolean; ended: boolean; inBook: boolean; readonly listeners: Set<(event: StartListsEvent) => void> };
@@ -482,7 +482,7 @@ export function createStartStep(deps: Readonly<{
     if (planner === undefined) return "NO_LISTS";
     const questionCheck = deps.questionCheck;
     if (questionCheck === undefined) return "CHECK_UNAVAILABLE";
-    return Object.freeze({ transport, config, language, seats, planner, questionCheck, buildsResults: policyBuildsResults(policy) });
+    return Object.freeze({ transport, config, language, seats, planner, questionCheck, writesEndGame: policyWritesEndGame(policy) });
   };
 
   /**
@@ -584,7 +584,7 @@ export function createStartStep(deps: Readonly<{
    */
   const read = async (reading: Reading, run: Readonly<{ input: StartListsInput; seats: readonly MapSeat[]; planner: MapSeat; caller: MapCaller;
     lock: QuestionLanguageLock; binding: Readonly<{ ownerScope: string; questionLine: string; planKey: DebateShapePlanKey; settingsVersion: number }>;
-    boxHash: string; tryRef: string; questionCheck: AskQuestionCheck; buildsResults: boolean }>): Promise<void> => {
+    boxHash: string; tryRef: string; questionCheck: AskQuestionCheck; writesEndGame: boolean }>): Promise<void> => {
     const { input, seats, planner, caller, lock, binding, boxHash, tryRef } = run;
     const startedAt = now();
     timed("STARTED", startedAt);
@@ -638,10 +638,10 @@ export function createStartStep(deps: Readonly<{
     // marked `result`) are asked with the result wording, start.list.result.v1; read from every answer posted, ticked and assumed, as the
     // purpose lines Start stores hold them. No such answer: today's start.list.v1, packet for packet. The planner has no result wording.
     // The box hash `b` keys the reading and holds each answer's mark, so another outcome answer is another reading. Final review B-I1:
-    // only under a settings version that builds results (register `policyBuildsResults`); under any other the debate is no result
+    // only under a settings version that writes end games (register `policyWritesEndGame`); under any other the debate is no result
     // debate, so its lists are asked as today.
     const result = await mapRunStartLists({ questionLine, languageName: lock.language.name, languageTag: lock.language.code,
-      readingLevel: input.reading_level, result: run.buildsResults && purposeLinesAskForResult({ answers: input.said.answers }), seats, planner, caller, ...withClock,
+      readingLevel: input.reading_level, result: run.writesEndGame && purposeLinesAskForResult({ answers: input.said.answers }), seats, planner, caller, ...withClock,
       signal: RUNS_ON, cut: "STREAM", planned,
       onSeatDone: (answered, of) => { publish(reading, { event: "progress", data: { answered, of } }); },
       onList: (list, late) => {
@@ -707,7 +707,7 @@ export function createStartStep(deps: Readonly<{
         for (const event of none(ready)) emit(event);
         return;
       }
-      const { transport, config, seats, planner, questionCheck, buildsResults } = ready;
+      const { transport, config, seats, planner, questionCheck, writesEndGame } = ready;
       // Step 4b: the reading book. This line under this check (its language, its try and its version, as they verified, never as the
       // reference is spelled), with this box material, from this person, on this plan, version, level and way of judging, read once.
       const boxHash = startBoxHashOf(input.box_line, input.said.answers);
@@ -731,7 +731,7 @@ export function createStartStep(deps: Readonly<{
         settingsVersion: readingVersion });
       // Task 57c: every call of the reading is charged to the try the check carries (Task 57d: a random id).
       void read(reading, { input, seats, planner, caller: callerOf(transport, config, input, tryRef), lock, binding, boxHash, tryRef,
-        questionCheck, buildsResults }).catch(() => {
+        questionCheck, writesEndGame }).catch(() => {
         for (const event of none("TRANSPORT")) publish(reading, event);
       });
       return listening;

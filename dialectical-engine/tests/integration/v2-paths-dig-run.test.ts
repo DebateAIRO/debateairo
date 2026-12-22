@@ -105,10 +105,10 @@ async function runOnFive(label: string, options: Readonly<{ plan: "plus" | "free
   /** Intent first, part 3a, Task 8: the run's step-2 lines, recorded as submit records them (absent: none). */
   purposeLines?: PurposeLines;
   /** Final review B-I1: the result's testers on the receipt, as a version that builds results mints them (absent: no result members). */
-  resultTesters?: number }>) {
+  endGameAttackers?: number }>) {
   const source = options.dig === undefined && options.card === undefined ? "MENU" : "DIG_PICKS";
   const plain = pathsShapeOf(options.plan, options.count, source, FIVE_MAKER_REFS.length);
-  const shape = options.resultTesters === undefined ? plain : Object.freeze({ ...plain, resultTesters: options.resultTesters });
+  const shape = options.endGameAttackers === undefined ? plain : Object.freeze({ ...plain, endGameAttackers: options.endGameAttackers });
   const length = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: options.plan, answerLength: PATHS_SETTINGS.answerLength });
   const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers: FIVE_MAKER_REFS.length, mapOpening: false });
   const debate = await harness.admittedRun(label, { panelRefs: FIVE_MAKER_REFS, depth: 1, shapeV2: shape, settings: PATHS_SETTINGS, length, engine,
@@ -426,7 +426,7 @@ describe("a dig of a result debate builds the result again (intent first, part 3
     result: true, brief: "A plan for the quay with each step in order." }] }) as PurposeLines;
 
   it("the card dig's update: one ANSWER_UPDATE:RESULT:1 call on the dig's run, the update told of the new result, the version storing it", async () => {
-    const parent = await runOnFive("v2-dig-result-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES, resultTesters: 0 });
+    const parent = await runOnFive("v2-dig-result-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES, endGameAttackers: 0 });
     const parentId = parent.debate.runId;
     const first = await new PostgresPathResultsRepository(database.pool).readPathResult(parentId);
     expect(first).not.toBeNull();
@@ -497,7 +497,7 @@ describe("a dig of a result debate builds the result again (intent first, part 3
 
   // Task 8 review, fix 6: the root's newest result is the newest finished version that carries one, not the first result's row.
   it("after two digs the root's result read is the second dig's version's, over the first row and the first dig's version", async () => {
-    const parent = await runOnFive("v2-dig-result-twice-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES, resultTesters: 0 });
+    const parent = await runOnFive("v2-dig-result-twice-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES, endGameAttackers: 0 });
     const parentId = parent.debate.runId;
     const first = (await new PostgresPathResultsRepository(database.pool).readPathResult(parentId))!;
     expect(first).not.toBeNull();
@@ -521,7 +521,7 @@ describe("a dig of a result debate builds the result again (intent first, part 3
   // served answer picks the newest finished version carrying one (packages/serve `mainAnswerResultOf`), else the first row. Neither branch
   // could test the two together: the owner's SERVED answer, after a dig whose rebuild failed and then after one whose rebuild held.
   it("the served answer: the first result after a dig whose rebuild failed, the rebuilt one after a dig whose rebuild held", async () => {
-    const parent = await runOnFive("v2-dig-result-served-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES, resultTesters: 0 });
+    const parent = await runOnFive("v2-dig-result-served-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES, endGameAttackers: 0 });
     const parentId = parent.debate.runId;
     const first = (await new PostgresPathResultsRepository(database.pool).readPathResult(parentId))!;
     expect(first).not.toBeNull();

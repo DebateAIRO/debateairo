@@ -14,9 +14,6 @@ import {
   lengthGuidanceReceiptSchema,
   webSitesOfReceipt,
   // V4 start step, Task 13: shape receipt v2 and web receipt v2 beside v1.
-  DEBATE_SHAPE_V2_FORMULA_VERSION,
-  // Intent first, part 3a, Task 7: a result debate's receipt formula.
-  DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION,
   debateShapeV2FormulaOf,
   debateShapeReceiptV2Schema,
   debateShapeSiteCountsV2,
@@ -428,6 +425,9 @@ export function receiptIsOneCompany(basis: unknown): boolean {
     && (basis as Readonly<Record<string, unknown>>)[ONE_COMPANY_RECEIPT_MEMBER] === true;
 }
 
+/** Every receipt formula with a `shape` member starts so (DR-185-shape-v1, -v2 and its variants). */
+const DEBATE_SHAPE_FORMULA_FAMILY = "DR-185-shape-";
+
 const costEnvelopeBasisSchema = z.object({
   kind: z.literal("COMPUTED_STRUCTURAL_CEILING"),
   max_model_attempts: z.number().int().positive(),
@@ -460,10 +460,13 @@ const costEnvelopeBasisSchema = z.object({
    * `.strict()` makes a receipt that re-introduces them fail loudly. `selected`
    * survives as the discriminator: it is `SERVE_LEG.chain`, READ from the
    * constructor's package, so a pre-T9 basis naming COMPOSITION is refused.
+   * `attack_sites` (end game, stage 1, Task 5): the end game's attackers, billed in the answer's own leg; present exactly on a
+   * receipt of the end-game formula and equal to its shape's `end_game_attackers` (checked below).
    */
   serve_leg: z.object({
     synthesis_loop_sites: z.number().int().positive(),
-    selected: z.literal(SERVE_LEG.chain)
+    selected: z.literal(SERVE_LEG.chain),
+    attack_sites: z.number().int().min(0).optional()
   }).strict(),
   /**
    * Engine money rule, Task M1 — the answer's calls, held back from the body
@@ -477,8 +480,8 @@ const costEnvelopeBasisSchema = z.object({
   bounds_source_ref: z.string().trim().min(1),
   /**
    * Debate shape (spec 2026-10-12 §3.6): the run's frozen sizes; present exactly on a DR-185-shape-v1 receipt (version 1)
-   * or a DR-185-shape-v2 one (version 2, V4 start step Task 13: a path debate's sizes), or a DR-185-shape-v2-result one (version 2
-   * with the result's two members, intent first part 3a Task 7: a path debate that builds the thing the person asked for).
+   * or a DR-185-shape-v2 one (version 2, V4 start step Task 13: a path debate's sizes), or a DR-185-shape-v2-end-game one (version 2
+   * with `end_game_attackers`: a path debate whose answer is the thing the person asked for).
    */
   shape: z.discriminatedUnion("version", [debateShapeReceiptSchema, debateShapeReceiptV2Schema]).optional(),
   /** Length guidance (spec 2026-10-15 §3.1): the run's frozen numbers; present exactly when the row was in force at admission. */
@@ -584,19 +587,25 @@ const costEnvelopeBasisSchema = z.object({
    * never bill a shape its own numbers do not support, nor carry sizes the debaters cannot fill.
    */
   const anyShape = basis.shape;
-  // Intent first, part 3a, Task 7: a version-2 member with the result's two members goes with the result formula, one without them with
-  // today's, so each formula refuses the other's members (the schema refuses one member without the other).
+  // A version-2 member with `end_game_attackers` goes with the end-game formula, one without it with today's, so each formula refuses the
+  // other's. A formula of the debate-shape family without a shape is refused whatever its name, one this release never mints included.
   const shapeFormula = anyShape === undefined ? null : anyShape.version === 1 ? DEBATE_SHAPE_FORMULA_VERSION
-    : debateShapeV2FormulaOf(anyShape.result_testers === undefined ? {} : { resultTesters: anyShape.result_testers });
+    : debateShapeV2FormulaOf(anyShape.end_game_attackers === undefined ? {} : { endGameAttackers: anyShape.end_game_attackers });
   if (shapeFormula !== null ? basis.formula_version !== shapeFormula
-    : basis.formula_version === DEBATE_SHAPE_FORMULA_VERSION || basis.formula_version === DEBATE_SHAPE_V2_FORMULA_VERSION
-      || basis.formula_version === DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION) {
+    : basis.formula_version.startsWith(DEBATE_SHAPE_FORMULA_FAMILY)) {
     ctx.addIssue({ code: "custom", path: ["shape"], message: `formula ${basis.formula_version} and its shape member disagree` });
+  }
+  // The end game (stage 1, Task 5): the attackers are disclosed twice, in the shape and in the leg that pays them, and the two agree on
+  // every receipt: both absent on any but the end-game formula's, both there (0 too) and equal on its own.
+  const attackers = anyShape?.version === 2 ? anyShape.end_game_attackers : undefined;
+  if (basis.serve_leg.attack_sites !== attackers) {
+    ctx.addIssue({ code: "custom", path: ["serve_leg", "attack_sites"],
+      message: `attack sites ${String(basis.serve_leg.attack_sites ?? "none")} are not the shape's ${String(attackers ?? "none")} attackers` });
   }
   /**
    * V4 start step, Task 13: a path debate's legs are the ones its own sizes give (`debateShapeSiteCountsV2`, the
    * constructor's rule, READ here): author sites = map + nodes + every path's answer so far; no cross exchange (so no
-   * backup); graders and reviewers on every node. Intent first, part 3a, Task 7: plus a result debate's result sites (0 without).
+   * backup); graders and reviewers on every node.
    */
   if (anyShape !== undefined && anyShape.version === 2) {
     const shape = anyShape;
@@ -607,12 +616,10 @@ const costEnvelopeBasisSchema = z.object({
       ctx.addIssue({ code: "custom", path: ["shape", "nodes"],
         message: `shape sites cannot be counted at ${basis.depth} rounds (${error instanceof Error ? error.message : String(error)})` });
     }
-    const resultSites = shape.result_sites ?? 0;
     if (counts !== null && (counts.mapSites !== shape.map_sites || counts.nodes !== shape.nodes
-      || counts.pathOutcomeSites !== shape.path_outcome_sites || counts.resultSites !== resultSites)) {
+      || counts.pathOutcomeSites !== shape.path_outcome_sites)) {
       ctx.addIssue({ code: "custom", path: ["shape", "nodes"],
-        message: `shape sites ${shape.map_sites}/${shape.nodes}/${shape.path_outcome_sites}`
-          + `${shape.result_sites === undefined ? "" : `/${String(resultSites)}`} disagree with its sizes` });
+        message: `shape sites ${shape.map_sites}/${shape.nodes}/${shape.path_outcome_sites} disagree with its sizes` });
     }
     const noScrutiny = shape.scrutiny === "standard";
     if (noScrutiny !== (shape.scrutiny_rounds_per_point === 0) || noScrutiny !== (shape.scrutiny_points_per_debate === 0)) {
@@ -620,10 +627,9 @@ const costEnvelopeBasisSchema = z.object({
         message: `scrutiny ${shape.scrutiny} with ${shape.scrutiny_rounds_per_point} rounds and ${shape.scrutiny_points_per_debate} points`
           + " disagrees: standard scrutiny means 0 rounds and 0 points" });
     }
-    if (basis.call_sites.author !== shape.map_sites + shape.nodes + shape.path_outcome_sites + resultSites) {
+    if (basis.call_sites.author !== shape.map_sites + shape.nodes + shape.path_outcome_sites) {
       ctx.addIssue({ code: "custom", path: ["call_sites", "author"],
-        message: `author sites ${basis.call_sites.author} are not map plus nodes plus path outcomes`
-          + `${shape.result_sites === undefined ? "" : " plus result sites"}` });
+        message: `author sites ${basis.call_sites.author} are not map plus nodes plus path outcomes` });
     }
     if (basis.call_sites.panel !== (shape.graders + shape.close_call_extra_graders) * shape.nodes) {
       ctx.addIssue({ code: "custom", path: ["call_sites", "panel"], message: `panel sites ${basis.call_sites.panel} are not graders per node` });
@@ -642,13 +648,15 @@ const costEnvelopeBasisSchema = z.object({
         ctx.addIssue({ code: "custom", path: ["shape", "graders"],
           message: `a one-company debate has no grader, not ${shape.graders} and ${shape.close_call_extra_graders} close-call extras` });
       }
-      // Intent first: a result's testers are AIs of other companies, so a one-company result debate has none (`result_testers` 0).
-      if (shape.result_testers !== undefined && shape.result_testers !== 0) {
-        ctx.addIssue({ code: "custom", path: ["shape", "result_testers"],
-          message: `a one-company debate's result has no tester, not ${shape.result_testers}` });
+      // Its end game keeps the plan's attackers, that company's own AIs, whatever the number of its models: 0 to 3, the shape schema's bound.
+    } else {
+      if (shape.graders < 1) {
+        ctx.addIssue({ code: "custom", path: ["shape", "graders"], message: "a debate of several companies has one grader at least" });
       }
-    } else if (shape.graders < 1) {
-      ctx.addIssue({ code: "custom", path: ["shape", "graders"], message: "a debate of several companies has one grader at least" });
+      // Several companies: the attackers are never the writer's own, so there are fewer of them than debaters (admission's own rule).
+      if ((shape.end_game_attackers ?? 0) > basis.panel_size - 1) {
+        ctx.addIssue({ code: "custom", path: ["shape", "end_game_attackers"], message: `the end game's attackers exceed ${basis.panel_size} debaters` });
+      }
     }
     if (basis.per_site_attempts.cross_exchange_site !== undefined) {
       ctx.addIssue({ code: "custom", path: ["shape", "backup_sequences"], message: "a path debate provisions no backup sequence" });

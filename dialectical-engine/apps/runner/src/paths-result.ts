@@ -734,7 +734,7 @@ export const PATHS_RESULT_TEST_FAILED = "PATHS_RESULT_TEST_FAILED" as const;
 export type ResultTesterSeat<T extends StoryRoleMaker = StoryBackupCandidate> = Readonly<{ n: number; seat: T }>;
 
 /**
- * Plan decision 3: who tests the result: at most `count` (the receipt's `result_testers`) seats, each of a company other than the builder's
+ * Plan decision 3: who tests the result: at most `count` (the receipt's `end_game_attackers`) seats, each of a company other than the builder's
  * and than every seat before it (the checker's company may test). The builder's company is read as the backup writers' rule reads
  * companies (`makers` before the sit-out filter, then the candidates). Fix round 1 of Task 6's review: A TESTER'S CALL KEY IS ITS SEAT,
  * decided before any call. For n from 1 to `count`, seat n first keeps the AI an earlier copy's record holds at RESULT:TEST:<n>

@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import { AskRequestSchema, type AskRequest, type PurposeLines } from "@debateai/contract";
-import type { RunSettingsClass } from "@debateai/budget";
+import { AskRequestSchema, purposeLinesAskForResult, type AskRequest, type PurposeLines } from "@debateai/contract";
+import { receiptIsOneCompany, type RunSettingsClass } from "@debateai/budget";
 import type { StartPathsStore, StoredAsk, StoredStartPathSet } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  askBuildsResult, debateShapePlanKeyOf, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapeWidths, type PlanId
+  DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, debateShapePlanKeyOf, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapeWidths, type PlanId
 } from "@debateai/register";
 import type { Pool } from "pg";
 import { admittedShapeV2Of } from "./ask-model-picker.js";
@@ -127,12 +127,28 @@ export function keepsEveryStoredChoice(stored: Readonly<Record<string, unknown>>
 }
 
 /**
+ * What a waiting run's own receipt (core.run.envelope_basis) keeps for its re-admission, in one read: the sign its person gave to start
+ * on one company (`one_company`), and whether it was admitted with an end game (a receipt v2 of the end-game formula, the attackers named,
+ * Free's 0 included). A receipt this release cannot read as one says neither.
+ */
+export async function readWaitingReceiptFacts(pool: Pick<Pool, "query">, runId: string): Promise<Readonly<{ oneCompanySigned: boolean;
+  startedWithEndGame: boolean }>> {
+  const basis = (await pool.query<{ basis: unknown }>("SELECT envelope_basis AS basis FROM core.run WHERE run_id = $1", [runId])).rows[0]?.basis;
+  const receipt = typeof basis === "object" && basis !== null && !Array.isArray(basis) ? basis as Readonly<Record<string, unknown>> : null;
+  return Object.freeze({
+    oneCompanySigned: receiptIsOneCompany(receipt),
+    startedWithEndGame: receipt !== null && receipt.formula_version === DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION && isShapeReceiptV2(receipt)
+  });
+}
+
+/**
  * V4 start step, Task 39: `startPaths` is the waiting run's sealed set (null or absent: none); `startWidths` answers the
  * plan's widths when the start step runs for the person under this version (`startStepWidthsFor`; absent: never), and
  * `evaluate` gets the start as its third argument only when there is one.
- * Intent first, part 3a, Task 7: `readPurposeLines` reads the waiting run's purpose lines (the ones `keepStartForReadmission` copies to
- * the new run); when they ask for a thing and the run is no dig, the start is marked `result`, so the new receipt prices the result's
- * calls its runner will make. Read only for a start; absent: never a result.
+ * `readPurposeLines` reads the waiting run's purpose lines (the ones `keepStartForReadmission` copies to the new run). A DEBATE KEEPS THE
+ * SIDE IT STARTED ON (end game, stage 1, Task 5): when its own receipt held an end game (`startedWithEndGame`), its lines ask for a thing
+ * and it is no dig, the start is marked for one, so the new receipt has one too, whatever the version woken under writes (the owner's
+ * switch may be off by now); a debate whose receipt held none gets none, though the switch may be on by now. Read only for a start.
  */
 export async function planReadmission(input: Readonly<{
   stored: StoredAsk;
@@ -148,6 +164,8 @@ export async function planReadmission(input: Readonly<{
    * the sign is ignored and it is an ordinary debate, as at the ask. Absent: the stored ask alone, as before.
    */
   oneCompanySigned?: boolean;
+  /** Whether the waiting run's own receipt held an end game (`readWaitingReceiptFacts`). Absent: it held none. */
+  startedWithEndGame?: boolean;
 }>): Promise<ReadmissionPlan> {
   const stored = rebuiltAsk(input.stored);
   if (stored === null) return ASK_AGAIN;
@@ -164,9 +182,9 @@ export async function planReadmission(input: Readonly<{
   const readLines = kept !== null && kept.pathsSource !== "DIG_PICKS" && input.stored.askContract.dig_run !== true
     && input.readPurposeLines !== undefined;
   const lines = readLines ? await input.readPurposeLines!() : null;
-  // Final review B-I1: the one definition the ask follows, under the settings version this readmission is planned with.
-  const start = kept === null || !askBuildsResult({ policy: input.settings.debateShapePolicy ?? null, dig: input.stored.askContract.dig_run === true,
-    pathsSource: kept.pathsSource, lines }) ? kept : Object.freeze({ ...kept, result: true as const });
+  // The waiting debate's own side, never the version's: `lines` are read only for a start that is no dig (null otherwise).
+  const start = kept === null || input.startedWithEndGame !== true || !purposeLinesAskForResult(lines) ? kept
+    : Object.freeze({ ...kept, result: true as const, keepsEndGame: true as const });
   const evaluation = start === null ? await input.evaluate(ask, shapePlan) : await input.evaluate(ask, shapePlan, start);
   if (evaluation instanceof AskRefusal) {
     return READMISSION_CHOICE_REFUSALS.has(evaluation.code) || READMISSION_PERMANENT_REFUSALS.has(evaluation.code)
@@ -238,7 +256,7 @@ export async function keepStartForReadmission(input: Readonly<{
     throw startChanged();
   }
   if (input.purposeLines === undefined) return;
-  // Intent first, part 3a, Task 7: the lines the plan already read (to price a result asked for), else read here.
+  // Intent first, part 3a, Task 7: the lines the plan already read, else read here.
   const lines = input.plan.purposeLines !== undefined ? input.plan.purposeLines
     : await readPurposeLinesOf(input.pool, input.ownerRef, input.fromRunId);
   if (lines !== null) await recordPurposeLinesAtAsk({ ownerRef: input.ownerRef, runId: input.toRunId, lines }, input.purposeLines);

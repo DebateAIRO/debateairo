@@ -21,8 +21,8 @@ export function digRunOfAskContract(askContract: unknown): boolean {
  * start-step path debate that is not a dig and whose lines ask for a result. A dig never is: a dig's lines may be its first debate's
  * copy, `result` mark included (start-paths-at-ask.ts `sealStartPathsAtSetup`), and a dig keeps today's contract ids, packets and
  * charges. A dig of picks (DIG_PICKS) is refused by its source as well; a run whose stored ask is not read is not one.
- * Final review B-I1: and only a run whose receipt was minted for a result (`receiptResult`: its shape carries the result's testers,
- * which register `askBuildsResult` gives only under a settings version that builds results). A run admitted under any other version, or
+ * And only a run whose receipt was minted with an end game (`receiptResult`: its shape carries `end_game_attackers`, Free's 0 included,
+ * which register `askWritesEndGame` gives only under a settings version that writes end games). A run admitted under any other version, or
  * by the release before, is argued, charged and stored as today, whatever its lines ask.
  */
 export function resultDebateOf(input: Readonly<{ pathsSource: StartPathsSource; askContract: unknown;

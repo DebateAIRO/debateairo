@@ -5,7 +5,7 @@ import { START_STEP_HAIKU_MODEL } from "@debateai/map";
 import { PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_V2_FINAL_SEATS, parsePreviewLineUp, previewModelRow } from "@debateai/providers";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeSiteCounts, debateShapeSiteCountsV2,
-  engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, normaliseDepthParamsForShape, RESULT_TESTERS_START, parseDebateShapePolicy,
+  engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, normaliseDepthParamsForShape, END_GAME_ATTACKERS_START, parseDebateShapePolicy,
   resolveDebateShape, resolveDebateShapeV2, resolveLengthGuidance, settingsRowKind, type DebateShapePolicy
 } from "@debateai/register";
 import { ASK_CLARIFY_MODEL_SETTINGS } from "../../apps/api/src/ask-clarify.js";
@@ -220,7 +220,7 @@ describe("the owner's leaner Free (R22 item 11): what four Free debates a month 
 function freePathDebate(paths: number, pathsSource: "MENU" | "DIG_PICKS", result = false) {
   // Final review B-I1: a thing asked builds a result only under a version with the result policy (this release's row adds it).
   const row = parseDebateShapePolicy(JSON.parse(LEAN_FREE_SHAPE_SV1));
-  const lean = result ? parseDebateShapePolicy({ ...row, resultTesters: RESULT_TESTERS_START }) : row;
+  const lean = result ? parseDebateShapePolicy({ ...row, endGameAttackers: END_GAME_ATTACKERS_START }) : row;
   const makers = LEAN_FREE_MODEL_IDS.length;
   const settings = normaliseDepthParamsForShape({ depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" }, lean, "free");
   const shapeV2 = resolveDebateShapeV2(lean, "free",
@@ -330,17 +330,15 @@ describe("the Free month with paths (V4 start step): 2 questions and 2 digs, at 
     expect(month(3, "today")).toBeGreaterThan(month(2, "today"));
   });
 
-  // Intent first, part 3a, Task 7: a Free question that asked for a thing builds it once, with no tester (Free has none), and its
-  // receipt also holds the repair after the answer's check: two result sites, written on the writer's seat (Haiku).
-  it("a Free question that asked for a thing: two result sites, the role split as without; the month still below the credit", () => {
+  // The end game, stage 1: on Free the thing asked for is the answer itself, with no attacker, so the question costs what it did.
+  it("a Free question that asked for a thing: no attacker, today's sites and split; the month still below the credit", () => {
     for (const p of PATH_COUNTS) {
       const asked = freePathDebate(p, "MENU", true);
       const plain = freePathDebate(p, "MENU");
-      expect(asked.formulaVersion).toBe("DR-185-shape-v2-result");
-      expect(asked.counts.resultSites).toBe(2);
+      expect(asked.formulaVersion).toBe("DR-185-shape-v2-end-game");
+      expect(asked.counts).toEqual(plain.counts);
       expect(asked.byRole).toEqual(plain.byRole);
-      const resultMicros = asked.counts.resultSites * callMicros(PREVIEW_V2_FINAL_SEATS.writer);
-      expect(2 * (freeQuestionV2(p).micros + resultMicros) + 2 * freeDigV2(p).micros).toBeLessThan(FREE_MONTH_MICROS);
+      expect(month(p, "paths")).toBeLessThan(FREE_MONTH_MICROS);
     }
   });
 });

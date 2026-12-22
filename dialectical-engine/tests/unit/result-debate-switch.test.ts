@@ -143,6 +143,8 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: PLAIN_LINES, receiptResult: true })).toBe(false);
     expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: null, receiptResult: true })).toBe(false);
     expect(resultDebateOf({ pathsSource: "MENU", askContract: null, lines: RESULT_LINES, receiptResult: true })).toBe(false);
+    // A run whose receipt holds no end game (a version that writes none) is not one, whatever its lines ask.
+    expect(resultDebateOf({ pathsSource: "MENU", askContract: START_ASK, lines: RESULT_LINES, receiptResult: false })).toBe(false);
   });
 
   it("a run of a dig's picks never reads its stored ask: a read that would throw does not stop it, and the flag is false", async () => {
@@ -158,6 +160,15 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     expect(reads).toBe(3);
     // Such a read failing on a run that is not a dig's picks is that run's own failure, as before.
     await expect(resultDebateOfRun({ pathsSource: "MENU", readAskContract: throwing, lines: RESULT_LINES, receiptResult: true })).rejects.toThrow("test: the stored ask");
+  });
+
+  it("a run whose receipt holds no end game never reads its stored ask", async () => {
+    const throwing = async (): Promise<never> => { throw new Error("test: the stored ask cannot be read"); };
+    expect(await resultDebateOfRun({ pathsSource: "MENU", readAskContract: throwing, lines: RESULT_LINES, receiptResult: false })).toBe(false);
+  });
+
+  it("the runner reads \"the receipt holds an end game\" from the receipt's shape: its `end_game_attackers` is there, Free's 0 included", () => {
+    expect(RUNNER.split("receiptResult: pathsShape.endGameAttackers !== undefined")).toHaveLength(2);
   });
 
   it("a copy that resumes reads the same stored ask and lines, so it gets the same value", () => {

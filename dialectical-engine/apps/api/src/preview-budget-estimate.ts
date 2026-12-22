@@ -360,24 +360,12 @@ export type PreviewVersionTerms = Readonly<{
  * maximum output, like the story's four kinds.
  * V4 start step, Task 40: PATH_OUTCOME_WRITER and PATH_OUTCOME_CHECKER are a path debate's answer so far (one writer and
  * one checker call per path and round, on the fixed final seats): STANDARD calls, measured with the debate's (DEBATE).
- * Intent first, part 3a, Task 7: RESULT_BUILD, RESULT_TEST and RESULT_REPAIR are the calls that build, test and repair the result a
- * person asked for (its receipt's `result_sites`), priced as the answer's own calls (`previewPricedAs`): the build and a repair as
- * the writer, a tester as the checker.
+ * The end game (stage 1, Task 5): an attacker (its receipt's `serve_leg.attack_sites`) is priced as an ANSWER_CHECKER call.
  */
 export type PreviewCallType = "DEBATE" | "ANSWER_WRITER" | "ANSWER_CHECKER" | "MAP_MERGE" | "MAP_CHOOSE" | "STORYTELLER" | "STORYTELLER_RETRY"
-  | "STORY_CHECKER" | "STORY_CHECKER_RETRY" | "STRUCTURE_REPAIR" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "RESULT_BUILD" | "RESULT_TEST"
-  | "RESULT_REPAIR" | "PROBE" | "UNBILLED_RETRY";
+  | "STORY_CHECKER" | "STORY_CHECKER_RETRY" | "STRUCTURE_REPAIR" | "PATH_OUTCOME_WRITER" | "PATH_OUTCOME_CHECKER" | "PROBE"
+  | "UNBILLED_RETRY";
 export type PreviewBilledCallType = Exclude<PreviewCallType, "UNBILLED_RETRY">;
-/** The kinds a pricer prices by their own terms: a result's calls are priced as the answer's (`previewPricedAs`). */
-type PreviewPricedCallType = Exclude<PreviewBilledCallType, "RESULT_BUILD" | "RESULT_TEST" | "RESULT_REPAIR">;
-/** Intent first, part 3a, Task 7: a result's build and repairs at the answer writer's terms, a tester at the answer checker's. */
-function previewPricedAs(type: PreviewBilledCallType): PreviewPricedCallType {
-  switch (type) {
-    case "RESULT_BUILD": case "RESULT_REPAIR": return "ANSWER_WRITER";
-    case "RESULT_TEST": return "ANSWER_CHECKER";
-    default: return type;
-  }
-}
 
 /**
  * The app's own recorded usage of recent preview calls (ledger.model_spend), per model and kind:
@@ -479,7 +467,7 @@ export function previewCallAverage(model: string, type: PreviewBilledCallType, m
 function previewMeasuredBucketOf(type: PreviewBilledCallType): PreviewMeasuredBucket | null {
   switch (type) {
     case "DEBATE": case "ANSWER_WRITER": case "ANSWER_CHECKER": case "MAP_MERGE": case "MAP_CHOOSE":
-    case "PATH_OUTCOME_WRITER": case "PATH_OUTCOME_CHECKER": case "RESULT_BUILD": case "RESULT_TEST": case "RESULT_REPAIR": return "DEBATE";
+    case "PATH_OUTCOME_WRITER": case "PATH_OUTCOME_CHECKER": return "DEBATE";
     case "STORYTELLER": case "STORYTELLER_RETRY": case "STORY_CHECKER": case "STORY_CHECKER_RETRY": return "STORY";
     // A repair is never averaged: every pricer prices it at its ceiling (`structureRepairNanoUsd`).
     case "STRUCTURE_REPAIR": case "PROBE": return null;
@@ -508,8 +496,7 @@ const PREVIEW_REALISTIC_REPAIR_INPUT_TOKENS = previewEstimateInputTokens(PREVIEW
  * (LG-C); switching to it under-prices those calls.
  */
 export function calibratedEstimatePricer(measured: PreviewMeasuredCallUsage): PreviewCallPricer {
-  return (row, asked) => {
-    const type = previewPricedAs(asked);
+  return (row, type) => {
     if (type === "STRUCTURE_REPAIR") return structureRepairNanoUsd(row, PREVIEW_REALISTIC_REPAIR_INPUT_TOKENS);
     const average = previewCallAverage(row.model, type, measured);
     return previewCallNanoUsd(row, average.inputTokens, average.outputTokens, previewCallTypeTier(type));
@@ -527,9 +514,9 @@ export function calibratedEstimatePricer(measured: PreviewMeasuredCallUsage): Pr
  * V4 start step, Task 40: a path's answer-so-far writer and checker (STANDARD) at their own max_tokens, a debate call's
  * when the receipt sets none.
  */
-function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewPricedCallType, "PROBE">, bigint>>,
+function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewBilledCallType, "PROBE">, bigint>>,
   output: PreviewCallOutputTokens, finalWriters: PreviewFinalWriterPricing | null = null, retryHandsBack = false): PreviewCallPricer {
-  const outputOf = (row: PreviewModelRow, type: Exclude<PreviewPricedCallType, "PROBE" | "STRUCTURE_REPAIR">): number => {
+  const outputOf = (row: PreviewModelRow, type: Exclude<PreviewBilledCallType, "PROBE" | "STRUCTURE_REPAIR">): number => {
     switch (type) {
       case "DEBATE": return output.debate;
       case "MAP_MERGE": return output.mapMerge ?? output.debate;
@@ -550,7 +537,7 @@ function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewPricedCall
    * request. With `retryHandsBack` they are counted in the retry's input, at the estimate's bytes per token; a story not priced
    * hands nothing back. The strict bound's input is already the largest body the cap lets through, so it adds none.
    */
-  const handedBack = (row: PreviewModelRow, type: Exclude<PreviewPricedCallType, "PROBE" | "STRUCTURE_REPAIR">): bigint => {
+  const handedBack = (row: PreviewModelRow, type: Exclude<PreviewBilledCallType, "PROBE" | "STRUCTURE_REPAIR">): bigint => {
     const first = type === "STORYTELLER_RETRY" ? "STORYTELLER" : type === "STORY_CHECKER_RETRY" ? "STORY_CHECKER" : null;
     if (!retryHandsBack || first === null || (first === "STORYTELLER" ? output.storyteller : output.storyChecker) === 0) return 0n;
     const limit = finalWriters === null ? outputOf(row, first) : previewFinalWriterAsk(row, FINAL_WRITER_CALLS[first][0], 1, finalWriters.plan).maxTokens;
@@ -564,14 +551,12 @@ function sentOutputPricer(inputTokens: Readonly<Record<Exclude<PreviewPricedCall
     const noStory = (role === "STORYTELLER" && output.storyteller === 0) || (role === "STORY_CHECKER" && output.storyChecker === 0);
     return previewCallNanoUsd(row, inputTokens[type] + handedBack(row, type), noStory ? 0 : ask.maxTokens, ask.tier);
   };
-  const priced = (row: PreviewModelRow, type: PreviewPricedCallType): bigint => type === "PROBE"
+  return (row, type) => type === "PROBE"
     ? previewCallNanoUsd(row, PREVIEW_STRICT_PROBE_INPUT_TOKENS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR)
     : type === "STRUCTURE_REPAIR" ? structureRepairNanoUsd(row, inputTokens.STRUCTURE_REPAIR)
     : finalWriters !== null && Object.hasOwn(FINAL_WRITER_CALLS, type)
       ? v2FinalWriter(row, type as PreviewFinalWriterCallType, finalWriters)
       : previewCallNanoUsd(row, inputTokens[type] + handedBack(row, type), outputOf(row, type), previewCallTypeTier(type));
-  // Intent first, part 3a, Task 7: a result's call at the answer's own terms.
-  return (row, asked) => priced(row, previewPricedAs(asked));
 }
 const everyCallAt = (tokens: bigint) => ({ DEBATE: tokens, ANSWER_WRITER: tokens, ANSWER_CHECKER: tokens, MAP_MERGE: tokens, MAP_CHOOSE: tokens,
   STORYTELLER: tokens, STORYTELLER_RETRY: tokens, STORY_CHECKER: tokens, STORY_CHECKER_RETRY: tokens, STRUCTURE_REPAIR: tokens,
@@ -728,10 +713,10 @@ export function previewExpectedCalls(input: Readonly<{
  * The basis's one-call-per-site split: the panel's calls and the answer writer's and checker's; null without a split.
  * V4 start step, Task 40: a path debate's answer so far (`pathOutcomes`, its receipt's `path_outcome_sites`) is out of the
  * role split (Task 34) but still the debate's own calls, so it is in `total` and nowhere else (0 on every other receipt).
- * Intent first, part 3a, Task 7: a result debate's result sites (`resultSites`, its receipt's `result_sites`) likewise.
+ * An end game's attackers (`attackSites`, its receipt's `serve_leg.attack_sites`) likewise.
  */
 function debateSitesByRole(basis: Readonly<Record<string, unknown>>): Readonly<{ panel: number; reviewer: number; authored: number;
-  judge: number; answerWriter: number; answerChecker: number; pathOutcomes: number; resultSites: number; total: number }> | null {
+  judge: number; answerWriter: number; answerChecker: number; pathOutcomes: number; attackSites: number; total: number }> | null {
   let byRole: ReturnType<typeof expectedCallsByRoleFromBasis>;
   try {
     byRole = expectedCallsByRoleFromBasis(basis);
@@ -742,15 +727,16 @@ function debateSitesByRole(basis: Readonly<Record<string, unknown>>): Readonly<{
     return null;
   }
   const pathOutcomes = previewShapeV2Of(basis)?.counts.pathOutcomeSites ?? 0;
-  // Intent first, part 3a, Task 7: a result debate's result sites, out of the role split as the answers so far are (0 elsewhere).
-  const resultSites = previewShapeV2Of(basis)?.counts.resultSites ?? 0;
-  const total = Object.values(byRole).reduce((sum, calls) => sum + calls, 0) + pathOutcomes + resultSites;
+  // The end game's attackers, out of the role split as the answers so far are (0 elsewhere); the shape's count, which the receipt's
+  // parser holds equal to `serve_leg.attack_sites`.
+  const attackSites = previewShapeV2Of(basis)?.shape.endGameAttackers ?? 0;
+  const total = Object.values(byRole).reduce((sum, calls) => sum + calls, 0) + pathOutcomes + attackSites;
   if (total < 1) return null;
-  return Object.freeze({ panel: total - byRole.ANSWER_WRITER - byRole.ANSWER_CHECKER - pathOutcomes - resultSites, reviewer: byRole.REVIEWER,
+  return Object.freeze({ panel: total - byRole.ANSWER_WRITER - byRole.ANSWER_CHECKER - pathOutcomes - attackSites, reviewer: byRole.REVIEWER,
     // The two parts of the non-review panel sites (panel − reviewer = authored + judge). On a shaped receipt POSITION
     // holds every map site too (answers + map sites) and JUDGE is (J + E) × nodes.
     authored: byRole.POSITION + byRole.SUPPORT_ATTACK + byRole.CROSS_EXCHANGE, judge: byRole.JUDGE,
-    answerWriter: byRole.ANSWER_WRITER, answerChecker: byRole.ANSWER_CHECKER, pathOutcomes, resultSites, total });
+    answerWriter: byRole.ANSWER_WRITER, answerChecker: byRole.ANSWER_CHECKER, pathOutcomes, attackSites, total });
 }
 
 /**
@@ -941,36 +927,30 @@ function addPathOutcomeBackups(input: Readonly<{
 }
 
 /**
- * THE RESULT A PERSON ASKED FOR (intent first, part 3a, Task 7; the runner's apps/runner/src/paths-result.ts): its one build and its
- * repairs (after the testers when there are any, after the answer's check) on the writer's seat, at the answer writer's terms
- * (`writers`: the fixed seat when the seats are held, else each gate's dearest member, as the main answer's writer); its testers, AIs
- * of companies other than the writer's, at the answer checker's terms: each gate carries as many as its own eligible companies could
- * make, at most `testers`, at its dearest eligible member, as the answer's backups are priced (`addAnswerBackups`). With the writer's
- * company unknown (a rotated debate whose panel does not hold the seats) every company of the gate is eligible. Each call with its
- * unbilled retry. The receipt's `result_sites` are these calls: 1 + testers + (testers > 0 ? 1 : 0) + 1.
+ * THE END GAME'S ATTACKERS (stage 1, Task 5): the AIs that attack the answer before it is shown, priced as answer-checker calls, each
+ * with its unbilled retry. Of several companies they are AIs of companies other than the writer's, so each gate carries as many as its own
+ * eligible companies could make, at most `attackers`, at its dearest eligible member, as the answer's backups are priced
+ * (`addAnswerBackups`); with the writer's company unknown (a rotated debate whose panel does not hold the seats) every company of the
+ * gate is eligible. In a one-company debate they are that company's own AIs, however few its models, so each gate carries them all.
  */
-function addResultCalls(input: Readonly<{
-  testers: number;
-  writers: readonly string[];
+function addAttackCalls(input: Readonly<{
+  attackers: number;
   /** The writer's company when known; null: a panel member the estimate does not know (a rotated debate). */
   writerMaker: string | null;
   panelGates: ReadonlyMap<string, readonly string[]>;
   perCall: bigint;
   dearestOf: (models: readonly string[], role: PreviewRotatedRoleKind) => string;
   addDebate: (model: string, numerator: bigint, type: PreviewCallType) => void;
+  oneCompany?: boolean;
 }>): void {
+  if (input.attackers === 0) return;
   const makerOf = (model: string): string => previewModelRow(model)?.maker ?? `model:${model}`;
-  const repairs = BigInt((input.testers > 0 ? 1 : 0) + 1);
-  for (const writer of input.writers) {
-    input.addDebate(writer, input.perCall, "RESULT_BUILD");
-    input.addDebate(writer, repairs * input.perCall, "RESULT_REPAIR");
-  }
-  if (input.testers === 0) return;
   for (const models of input.panelGates.values()) {
-    const eligible = input.writerMaker === null ? models : models.filter((model) => makerOf(model) !== input.writerMaker);
-    const onGate = Math.min(input.testers, new Set(eligible.map(makerOf)).size);
+    const eligible = input.oneCompany === true || input.writerMaker === null ? models
+      : models.filter((model) => makerOf(model) !== input.writerMaker);
+    const onGate = input.oneCompany === true ? input.attackers : Math.min(input.attackers, new Set(eligible.map(makerOf)).size);
     if (onGate === 0) continue;
-    input.addDebate(input.dearestOf(eligible, "ANSWER"), BigInt(onGate) * input.perCall, "RESULT_TEST");
+    input.addDebate(input.dearestOf(eligible, "ANSWER"), BigInt(onGate) * input.perCall, "ANSWER_CHECKER");
   }
 }
 
@@ -1185,12 +1165,9 @@ export function previewCallShares(input: Readonly<{
         addPathOutcomeBackups({ outcomesPerSeat: BigInt(sites.pathOutcomes / 2), panelGates, roleMakers: seatsHeld ? roleMakers : null,
           perCall: debate * members, dearestOf, addDebate, ...(oneCompany ? { oneCompany: true } : {}) });
       }
-      // Intent first, part 3a, Task 7: the result a person asked for (see `addResultCalls`), its receipt's `result_sites`.
-      if (pathDebate !== null && sites.resultSites > 0) {
-        addResultCalls({ testers: pathDebate.shape.resultTesters ?? 0,
-          writers: finalSeatsHeld ? [PREVIEW_V2_FINAL_SEATS.writer] : perGate("ANSWER_WRITER"),
-          writerMaker: finalSeatsHeld ? makerOf(PREVIEW_V2_FINAL_SEATS.writer) : null, panelGates, perCall: debate * members, dearestOf, addDebate });
-      }
+      // The end game's attackers (see `addAttackCalls`), its receipt's `serve_leg.attack_sites`.
+      addAttackCalls({ attackers: sites.attackSites, writerMaker: finalSeatsHeld ? makerOf(PREVIEW_V2_FINAL_SEATS.writer) : null, panelGates,
+        perCall: debate * members, dearestOf, addDebate, ...(oneCompany ? { oneCompany: true } : {}) });
     }
     const pickups = BigInt(previewPickups(input.basis, input.maxCooldownHoldsPerRun)) * denominator;
     const modelOfRef = input.roleModelOfRef ?? ((ref: string) => previewModelRowForRef(ref)?.model ?? `unreviewed-ref:${ref}`);

@@ -8,7 +8,7 @@ import {
 import type { StartPathsStore, StoredPathViewpoint, StoredStartMenu, StoredStartPath, StoredStartPathSet } from "@debateai/db";
 import { TypedDomainError, cutOnWholeCharacters, cutPathText, joinedPathWords } from "@debateai/kernel";
 import {
-  askBuildsResult, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type PlanId
+  askWritesEndGame, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type PlanId
 } from "@debateai/register";
 import type { Pool } from "pg";
 import { askStartShapeOf, carriedPicksOf, startStepWidthsFor, type AskStartShape } from "./debate-shape-ask.js";
@@ -636,9 +636,9 @@ export function freeNoticeMissing(input: Readonly<{ ask: AskRequest; signedIn: b
  * never carries on to the report (Task 56), whatever a client sends, so the verified set's flag follows the ask's own rule.
  * Intent first, part 3a, Task 7: the shape is marked `result` when the ask's purpose lines ask for a thing (`purposeLinesAskForResult`)
  * and it is no dig. The lines are the ask's FINAL ones (the page's, or the route's own for "Just answer it", made before submit), the
- * ones the run is stored with; a dig copies its first debate's lines but never builds a result (the runner's `resultDebateOf`), so it
- * is never priced for one. Final review B-I1: only under a settings version that builds results (`policy`, the version's shape row:
- * register `askBuildsResult`, the one definition readmission and the runner follow); under any other the shape is today's.
+ * ones the run is stored with; a dig copies its first debate's lines but never writes an end game of its own (the runner's
+ * `resultDebateOf`), so it is never priced for one. Only under a settings version that writes end games (`policy`, the version's shape
+ * row: register `askWritesEndGame`, which the runner reads back from the receipt); under any other the shape is today's.
  */
 export function startOfAsk(input: Readonly<{ widths: DebateShapeWidths | null; plan: DebateShapePlanKey; registerVersion: number;
   ask: AskRequest; handOver: AskStartHandOver | null; policy: DebateShapePolicy | null }>): AskStart | null {
@@ -657,7 +657,7 @@ export function startOfAsk(input: Readonly<{ widths: DebateShapeWidths | null; p
   const dig = ask.parent !== undefined || ask.public_parent !== undefined;
   const shape = askStartShapeOf(widths, plan, verified, dig);
   if (shape === null) throw new TypeError("START_SHAPE_MISSING");
-  const result = askBuildsResult({ policy: input.policy, dig, pathsSource: shape.pathsSource, lines: ask.purpose_lines });
+  const result = askWritesEndGame({ policy: input.policy, dig, pathsSource: shape.pathsSource, lines: ask.purpose_lines });
   return Object.freeze({ shape: result ? Object.freeze({ ...shape, result: true as const }) : shape, verified, purposeLines: ask.purpose_lines ?? null, carryOnToReport,
     parentRunId: ask.parent?.parent_run_id ?? null });
 }

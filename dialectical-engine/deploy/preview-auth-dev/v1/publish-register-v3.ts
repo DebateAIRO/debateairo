@@ -86,7 +86,7 @@ import { internalAllowancePolicyFromValue } from '../../../packages/register/src
 import { publishPreviewRegister, type RuntimeObservation, type PreviewSnapshot } from './publish-register.js';
 import {
   buildPreviewSourceRowsV2, previewAnswerSeatRefs, previewStorySeatRows, previewDeltaSha256V2, assertPreviewEngineBootRows,
-  PREVIEW_SOURCE_ROW_KEYS_V2, PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2, PREVIEW_BASE_OWNED_KEYS, sourceRowsWithResultPolicy,
+  PREVIEW_SOURCE_ROW_KEYS_V2, PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2, PREVIEW_BASE_OWNED_KEYS, sourceRowsWithEndGamePolicy,
   type PreviewAnswerSeatsChoice, type PreviewCheckerChoice, type PreviewRoleRotationChoice, type SnapshotDeltaV2
 } from './publish-register-v2.js';
 import { assertBaseIsActive } from './publish-register-base.js';
@@ -434,7 +434,7 @@ export function assertPreviewTeamFundingRows(rows:readonly RegisterPublicationRo
 
 export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly RegisterPublicationRow[];baseRows:readonly RegisterPublicationRow[];baseRegisterVersion:string;baseSnapshotSha256:string}>) {
   // Final review B-I1 (completion round): a carried debate shape row is published with the result policy (v2's rule).
-  const source=canonicalRows(sourceRowsWithResultPolicy(input.sourceRows,input.baseRows)),base=canonicalRows(input.baseRows);
+  const source=canonicalRows(sourceRowsWithEndGamePolicy(input.sourceRows,input.baseRows)),base=canonicalRows(input.baseRows);
   const baseRegisterVersion=parseRegisterVersionText(input.baseRegisterVersion);
   if(computeRegisterSnapshotSha256(base)!==input.baseSnapshotSha256)fail('base-snapshot');
   const sourceMap=new Map(source.map(row=>[row.rowKey,row])),baseMap=new Map(base.map(row=>[row.rowKey,row]));

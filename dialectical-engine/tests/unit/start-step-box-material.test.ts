@@ -19,7 +19,7 @@ import {
   PREVIEW_REVIEWED_PROVIDER_REFS, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
   type PromptContract, type ProviderDiscoveryTarget
 } from "@debateai/providers";
-import { RESULT_TESTERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
+import { END_GAME_ATTACKERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import type { QuestionLanguageLock, QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
@@ -62,7 +62,7 @@ const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({
 }))!;
 /** Final review B-I1: this release's version (the switch on and the result policy: only such a version builds results). */
 const POLICY_ON: DebateShapePolicy = Object.freeze({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues(),
-  resultTesters: RESULT_TESTERS_START });
+  endGameAttackers: END_GAME_ATTACKERS_START });
 /** A version before this release: the switch on, no result policy. */
 const POLICY_BEFORE: DebateShapePolicy = Object.freeze({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() });
 

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
 import { parsePreviewEnvironmentConfig, type PreviewGateRemaining, type PreviewGateSettings } from "@debateai/providers";
 import {
-  computeStructuralCeilingBasis, RESULT_TESTERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
+  computeStructuralCeilingBasis, END_GAME_ATTACKERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues, normaliseDepthParamsForShape, type DebateShapePolicy
 } from "@debateai/register";
 import type { AdmissionSiteContext, AdmissionVersionSettings } from "../../apps/api/src/admission-settings.js";
@@ -297,43 +297,41 @@ describe("Task 42: each case priced as the checked version would admit it", () =
     expect(found.needs).toEqual(estimatePreviewGateNeeds({ ...GATE_TERMS, basis: minted[0]!, panel: panelOf(PREMIUM_ROSTER), rotated: true }));
   });
 
-  // Intent first, part 3a, Task 7 (fix round 1): the guard promises the WORST case a pot must cover, so a question is priced as a result
-  // debate (its build, testers and repairs); a dig is never one, so its case is priced as before.
-  it("a question is priced as a result debate: its build, testers and repairs are in the needs; a dig is minted as before", async () => {
-    const callTypesOf = (basis: Readonly<Record<string, unknown>>, roster: readonly string[]): ReadonlySet<string> => {
-      const types = new Set<string>();
-      estimatePreviewGateNeeds({ ...GATE_TERMS, basis, panel: panelOf(roster), pricer: (_row, type) => { types.add(type); return 1n; } });
-      return types;
-    };
-    // Final review B-I1: only a version with the result policy builds results, so only such a version's worst case holds one.
-    const buildsResults = { debateShapePolicy: Object.freeze({ ...ON, resultTesters: RESULT_TESTERS_START }) };
-    const plus = loadedVersion(buildsResults);
+  // The guard promises the WORST case a pot must cover, so a question is priced with an end game and its plan's attackers; a dig never has
+  // one, so its case is priced as before.
+  it("a question is priced with an end game: its attackers are in the needs as checker calls; a dig is minted as before", async () => {
+    const needsOf = (basis: Readonly<Record<string, unknown>>, roster: readonly string[]) =>
+      estimatePreviewGateNeeds({ ...GATE_TERMS, basis, panel: panelOf(roster) });
+    const costOf = (basis: Readonly<Record<string, unknown>>, roster: readonly string[]) =>
+      needsOf(basis, roster).reduce((sum, need) => sum + need.callsNanoUsd, 0n);
+    const attackSites = (basis: Readonly<Record<string, unknown>>) => (basis.serve_leg as { attack_sites?: number }).attack_sites;
+    // Only a version with the end-game policy writes end games, so only such a version's worst case holds one.
+    const writesEndGames = { debateShapePolicy: Object.freeze({ ...ON, endGameAttackers: END_GAME_ATTACKERS_START }) };
+    const plus = loadedVersion(writesEndGames);
     const choice: GatePotCase = Object.freeze({ plan: "plus", kind: "QUESTION", depth: 2, paths: 7, web: true });
     const found = await gatePotCaseNeeds({ settings: plus.settings, site: SITE, lineUp: LINE_UP, choice });
-    // Plus seats 2 testers (three makers on its roster: at most 2 of other companies than the writer's).
-    expect(plus.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).toMatchObject({ plan: "plus", paths: 7, pathsSource: "RUN_BUILT", resultTesters: 2 });
-    expect(admittedShapeV2Of(plus.minted[0]!)!.counts.resultSites).toBe(5);
-    for (const type of ["RESULT_BUILD", "RESULT_TEST", "RESULT_REPAIR"]) expect(callTypesOf(plus.minted[0]!, PREMIUM_ROSTER), type).toContain(type);
-    expect(found.needs).toEqual(estimatePreviewGateNeeds({ ...GATE_TERMS, basis: plus.minted[0]!, panel: panelOf(PREMIUM_ROSTER) }));
-    // Free: the build and the check's repair, no tester.
-    const free = loadedVersion(buildsResults);
+    // Plus has 2 attackers (three makers on its roster: at most 2 of other companies than the writer's).
+    expect(plus.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).toMatchObject({ plan: "plus", paths: 7, pathsSource: "RUN_BUILT", endGameAttackers: 2 });
+    expect(attackSites(plus.minted[0]!)).toBe(2);
+    expect(found.needs).toEqual(needsOf(plus.minted[0]!, PREMIUM_ROSTER));
+    // Free: no attacker.
+    const free = loadedVersion(writesEndGames);
     await gatePotCaseNeeds({ settings: free.settings, site: SITE, lineUp: LINE_UP,
       choice: Object.freeze({ plan: "free", kind: "QUESTION", depth: 1, paths: 3, web: false }) });
-    expect(admittedShapeV2Of(free.minted[0]!)!.shape.resultTesters).toBe(0);
-    const freeTypes = callTypesOf(free.minted[0]!, FREE_ROSTER);
-    expect([freeTypes.has("RESULT_BUILD"), freeTypes.has("RESULT_REPAIR"), freeTypes.has("RESULT_TEST")]).toEqual([true, true, false]);
-    // A dig: the mint is asked exactly as before (no result member), and its basis has no result share.
-    const dig = loadedVersion(buildsResults);
+    expect(admittedShapeV2Of(free.minted[0]!)!.shape.endGameAttackers).toBe(0);
+    expect(attackSites(free.minted[0]!)).toBe(0);
+    // A dig: the mint is asked exactly as before (no end-game member), and its basis has no attack site.
+    const dig = loadedVersion(writesEndGames);
     await gatePotCaseNeeds({ settings: dig.settings, site: SITE, lineUp: LINE_UP,
       choice: Object.freeze({ plan: "plus", kind: "DIG", depth: 2, paths: 7, web: true }) });
-    expect(dig.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).not.toHaveProperty("resultTesters");
-    expect(admittedShapeV2Of(dig.minted[0]!)!.counts.resultSites).toBe(0);
-    expect([...callTypesOf(dig.minted[0]!, PREMIUM_ROSTER)].filter((type) => type.startsWith("RESULT_"))).toEqual([]);
-    // A version without the result policy builds none, so its question's worst case has no result share.
+    expect(dig.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).not.toHaveProperty("endGameAttackers");
+    expect(dig.minted[0]!.serve_leg).not.toHaveProperty("attack_sites");
+    // A version without the end-game policy writes none, so its question's worst case has no attacker, and is cheaper by them.
     const before = loadedVersion();
     await gatePotCaseNeeds({ settings: before.settings, site: SITE, lineUp: LINE_UP, choice });
-    expect(before.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).not.toHaveProperty("resultTesters");
-    expect(admittedShapeV2Of(before.minted[0]!)!.counts.resultSites).toBe(0);
+    expect(before.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).not.toHaveProperty("endGameAttackers");
+    expect(before.minted[0]!.serve_leg).not.toHaveProperty("attack_sites");
+    expect(costOf(plus.minted[0]!, PREMIUM_ROSTER)).toBeGreaterThan(costOf(before.minted[0]!, PREMIUM_ROSTER));
   });
 });
 

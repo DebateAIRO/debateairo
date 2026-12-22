@@ -187,13 +187,16 @@ describe("the first figure's plan answers to the runner and the gates", () => {
   });
 
   // Intent first, part 3a, Task 7: the calls that build the result a person asked for are read out and priced before Start.
-  it("every RESULT: family has its words and its name in the read-out, and is counted by the plan and by the gates' kinds", () => {
-    for (const [family, gate] of [["RESULT:BUILD", "RESULT_BUILD"], ["RESULT:TEST", "RESULT_TEST"], ["RESULT:REPAIR", "RESULT_REPAIR"]] as const) {
+  it("every RESULT: family has its words and its name in the read-out, and is counted by the plan; the gates price an attacker as a checker call", () => {
+    for (const family of ["RESULT:BUILD", "RESULT:TEST", "RESULT:REPAIR"] as const) {
       expect(COST_STEP_WORDS[family], family).toEqual(expect.any(String));
       expect(COST_STEP_NAMES[family], family).toEqual(expect.any(String));
       expect(EXPECTED_PLAN_FAMILIES[family], family).toEqual({ counted: family });
-      expect(EXPECTED_GATE_CALLS[gate], gate).toEqual({ counted: [family] });
     }
+    // The end game, stage 1 (Task 5): the receipt bills its attackers in the answer's leg, so the gates' estimate has no kind of its own
+    // for them (nor for a build or a repair, which no receipt bills any more).
+    expect(EXPECTED_GATE_CALLS.ANSWER_CHECKER).toEqual({ counted: ["POST_COMPOSE_R9:EVALUATOR", "RESULT:TEST"] });
+    expect(Object.keys(EXPECTED_GATE_CALLS).filter((kind) => kind.startsWith("RESULT_"))).toEqual([]);
     expect([COST_STEP_WORDS["RESULT:BUILD"], COST_STEP_WORDS["RESULT:TEST"], COST_STEP_WORDS["RESULT:REPAIR"]])
       .toEqual(["writing the result you asked for", "testing the result", "repairing the result"]);
   });

@@ -14,7 +14,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
 import { debateResultText, type PurposeLines } from "@debateai/contract";
-import { DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION } from "@debateai/register";
+import { DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION } from "@debateai/register";
 import { PostgresPathResultsRepository, migrate, type Pool } from "@debateai/db";
 import { ServeRepository } from "@debateai/serve";
 import { StoryRepository } from "@debateai/story";
@@ -206,8 +206,9 @@ describe("a one-company debate claimed again reads the same receipt", () => {
 /*
  * Intent first × one company (integration step 4, 21 Dec): the result's work stays within the company. The result is built by the
  * company's writer and, when the answer's check names it, repaired by the same writer (RESULT:REPAIR:2); no RESULT:TEST seat is ever
- * planned or asked; the answer, its check and the story are told of the result and asked of the company's own models. A receipt that
- * holds a tester beside one company (no door writes that) is refused by the receipt's own reader before any call.
+ * planned or asked; the answer, its check and the story are told of the result and asked of the company's own models. A one-company
+ * receipt keeps its plan's attackers, 0 to 3 (end game, stage 1, Task 5); one that holds more (no door writes that) is refused by the
+ * receipt's own reader before any call.
  */
 describe("a one-company debate that asked for a thing: its result is built and repaired within the company, never tested", () => {
   const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
@@ -224,7 +225,7 @@ describe("a one-company debate that asked for a thing: its result is built and r
   it("two models of one company: built and repaired by its writer, no tester, the answer, check and story told of it by the company", async () => {
     let checks = 0;
     const run = await runPathsDebate(harness, database.pool, options("result", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK,
-      resultTesters: 0, purposeLines: RESULT_LINES,
+      endGameAttackers: 0, purposeLines: RESULT_LINES,
       before: (request) => {
         if (request.kind === "RESULT_BUILD") return reply({ parts: BUILT, not_argued: [], still_argued: [], rests_on: [] });
         if (request.kind === "RESULT_REPAIR") return reply({ parts: REPAIRED, not_argued: [], still_argued: [], rests_on: [], testing_changed: CHANGED });
@@ -233,12 +234,12 @@ describe("a one-company debate that asked for a thing: its result is built and r
         return checks === 1 ? reply({ satisfied: false, problem: PROBLEM, part: "result" }) : null;
       } }));
     const runId = run.debate.runId;
-    // The receipt: the result's formula, one company, no grader and no tester.
+    // The receipt: the result's formula, one company, no grader and, here, no attacker.
     const stored = (await q(database.pool, "SELECT envelope_basis FROM core.run WHERE run_id=$1", runId))[0]!.envelope_basis as
       Readonly<Record<string, unknown>> & { shape: Readonly<Record<string, unknown>> };
-    expect(stored.formula_version).toBe(DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION);
+    expect(stored.formula_version).toBe(DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION);
     const basis = parseCostEnvelopeBasis(stored);
-    expect([basis.wire[ONE_COMPANY_RECEIPT_MEMBER], basis.shapeV2?.graders, basis.shapeV2?.resultTesters]).toEqual([true, 0, 0]);
+    expect([basis.wire[ONE_COMPANY_RECEIPT_MEMBER], basis.shapeV2?.graders, basis.shapeV2?.endGameAttackers]).toEqual([true, 0, 0]);
     // Every one-company rule of the debate holds (every call on the company's two models, no grade, review or look-up, never Sure).
     await expectOneCompanyDebate(run, [DS, DS_OLDER]);
     // The result's calls: the build and the check's repair, both by the main answer's writer; no tester was asked or recorded.
@@ -261,24 +262,27 @@ describe("a one-company debate that asked for a thing: its result is built and r
       .find((entry) => entry.name === "result")!.content).toBe(debateResultText(result!));
   }, 900_000);
 
-  it("a receipt that names a tester beside one company is refused before any call: no result is built or stored", async () => {
-    // Nothing mints this (the shape gives one company 0 testers, and the register's own check refuses one): the minted receipt is
-    // rewritten by hand to hold a tester and its sites (the build, the tester, the repair after it, the check's repair).
-    const opts = options("result-tester", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, resultTesters: 0, purposeLines: RESULT_LINES });
+  it("a one-company receipt with more than 3 attackers is refused before any call: no result is built or stored", async () => {
+    // Nothing mints this (the policy's own counts stop at 3, and the register's check refuses one): the minted receipt is rewritten by
+    // hand to hold 4 attackers, with the serve leg, its sites and the answer's reserve that 4 would make.
+    const opts = options("result-attackers", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, endGameAttackers: 0, purposeLines: RESULT_LINES });
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
     const client = await database.pool.connect();
     try {
       await client.query("BEGIN");
       await client.query("SET LOCAL session_replication_role = 'replica'");
       await client.query(`UPDATE core.run SET envelope_basis = envelope_basis
-        || jsonb_build_object('shape', envelope_basis->'shape' || '{"result_testers":1,"result_sites":4}'::jsonb)
+        || jsonb_build_object('shape', envelope_basis->'shape' || '{"end_game_attackers":4}'::jsonb)
+        || jsonb_build_object('serve_leg', envelope_basis->'serve_leg' || '{"attack_sites":4}'::jsonb)
         || jsonb_build_object('call_sites', envelope_basis->'call_sites'
-          || jsonb_build_object('author', (envelope_basis->'call_sites'->>'author')::int + 2)) WHERE run_id = $1`, [debate.runId]);
+          || jsonb_build_object('serve', (envelope_basis->'call_sites'->>'serve')::int + 4))
+        || jsonb_build_object('serve_reserve_attempts', (envelope_basis->>'serve_reserve_attempts')::int
+          + 4 * (envelope_basis->'per_site_attempts'->>'organ')::int) WHERE run_id = $1`, [debate.runId]);
       await client.query("COMMIT");
     } finally { client.release(); }
     const refused = await refusedPathsRun(harness, database.pool, { ...opts, debate });
     const stored = (await q(database.pool, "SELECT envelope_basis FROM core.run WHERE run_id=$1", refused.runId))[0]!.envelope_basis;
-    expect(() => parseCostEnvelopeBasis(stored)).toThrow("a one-company debate's result has no tester");
+    expect(() => parseCostEnvelopeBasis(stored)).toThrow(expect.objectContaining({ code: "RUN_COST_ENVELOPE_UNRESOLVED" }));
     // The runner's reader refuses it as this release cannot read it: set aside before any probe or call, no quota used.
     expect([refused.code, refused.state, refused.terminalReason]).toEqual(["SETTINGS_VERSION_UNSUPPORTED", "FAILED",
       "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED"]);

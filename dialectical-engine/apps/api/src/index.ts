@@ -383,7 +383,7 @@ import {
   type WaitingStart
 } from "./ask-room.js";
 import {
-  keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
+  keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readWaitingReceiptFacts, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
 } from "./readmission.js";
 import {
   ASK_SIGN_IN_REQUIRED,
@@ -9787,16 +9787,17 @@ export class PostgresAskApplication implements AskApplication {
     // composed) are planned with it, the start priced only where the start step runs for that person on this version
     // (`startStepWidthsFor`, submit's one v2 predicate; an owner's encrypted run is the signed-in person's).
     const startPaths = settings.startPaths === undefined ? null : await settings.startPaths.readStartPaths(run.runId);
-    // A waiting run admitted on one company (its receipt's member) keeps the sign its person gave; nothing else carries it.
-    const oneCompanySigned = await readRunReceiptOneCompany(this.pool, run.runId);
+    // What only the waiting run's own receipt carries: the sign its person gave to start on one company, and the end game it started with.
+    const { oneCompanySigned, startedWithEndGame } = await readWaitingReceiptFacts(this.pool, run.runId);
     const plan = await planReadmission({
       stored, planId: first.planId, settings,
       evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
       ...(oneCompanySigned ? { oneCompanySigned: true } : {}),
+      ...(startedWithEndGame ? { startedWithEndGame: true } : {}),
       startPaths,
       startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
         scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan),
-      // Intent first, part 3a, Task 7: the waiting run's lines (the ones the new run is given), so a result asked for is priced again.
+      // Intent first, part 3a, Task 7: the waiting run's lines (the ones the new run is given), so its end game's attackers are priced again.
       ...(stored.contentEncrypted && run.ownerRef !== null && settings.purposeLines !== undefined
         ? { readPurposeLines: () => readPurposeLinesOf(this.pool, run.ownerRef!, run.runId) } : {})
     });

@@ -8566,10 +8566,10 @@ export class WalkingSkeletonRunner {
       const terminalCodes: readonly string[] = [PATHS_RUN_CODES.noSet, PATHS_RUN_CODES.menuInvalid];
       pathsPurposeLines = await purposeLinesOf(this.pool, run.runId);
       // A dig of picks is never a result debate (`resultDebateOfRun` refuses its source first): its stored ask is not read. Nor is a run
-      // whose receipt was minted without the result's testers (final review B-I1: a settings version that builds no result).
+      // whose receipt was minted without an end game (`end_game_attackers`: a settings version that writes none).
       resultDebate = await resultDebateOfRun({ pathsSource: pathsShape.pathsSource,
         readAskContract: async () => (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null, lines: pathsPurposeLines,
-        receiptResult: pathsShape.resultTesters !== undefined });
+        receiptResult: pathsShape.endGameAttackers !== undefined });
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */
@@ -13156,7 +13156,7 @@ export class WalkingSkeletonRunner {
         }
         /**
          * Intent first, part 3a, Task 6 (plan decision 3): on a paid plan AIs of other companies test the result this copy built, before the
-         * main answer: as many as the debate's receipt holds (`result_testers`, the count its spending is checked against; a receipt
+         * main answer: as many as the debate's receipt holds (`end_game_attackers`, the count its spending is checked against; a receipt
          * without the result's members: none), each of a company other than the builder's and every one before it, seated before any
          * call (`resultTesterSeats`): seat n keeps the AI an earlier copy's record answered at RESULT:TEST:<n>, so it is asked at that key
          * again and its recorded answer comes back; the empty seats are filled asked-first-then-cheapest; all through the result's own
@@ -13164,8 +13164,8 @@ export class WalkingSkeletonRunner {
          * RESULT:REPAIR:1 (then the check's repair, RESULT:REPAIR:2, joins what testing changed after this one's). A repair that fails, or
          * that its row would refuse, leaves the built result. A result read back from its row is final: no tester, no repair.
          */
-        const resultTesters = pathsShape?.resultTesters ?? 0;
-        if (resultTesters > 0 && resultBrief !== null && pathsResultBuilt !== null && pathsResultMaterial !== null && pathsResultGateway !== null
+        const endGameAttackers = pathsShape?.endGameAttackers ?? 0;
+        if (endGameAttackers > 0 && resultBrief !== null && pathsResultBuilt !== null && pathsResultMaterial !== null && pathsResultGateway !== null
           && pathsResultBook !== null && pathsFinalSeats !== null) {
           try {
             const testerGateway = pathsResultGateway;
@@ -13173,12 +13173,12 @@ export class WalkingSkeletonRunner {
             // Fix round 1 of Task 6's review: each seat's key is fixed before any call. Seat n keeps whom an earlier copy's record
             // answered at RESULT:TEST:<n>, so that answer is replayed at its own key; the empty seats take the rest in today's order.
             const recordedAt = (n: number): readonly string[] => book.answeredBy((callSiteKey) => callSiteKey === resultCallSiteKey("TEST", n));
-            const askedBefore = Array.from({ length: resultTesters }, (_, at) => recordedAt(at + 1)).flat();
+            const askedBefore = Array.from({ length: endGameAttackers }, (_, at) => recordedAt(at + 1)).flat();
             const ordered = askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
               (candidate) => pathsFinalMembers.find((entry) => entry.providerRef === candidate.providerRef)?.model, askedBefore);
             const testers = resultTesterSeats(Object.freeze({ ...pathsCheckerBackups,
               candidates: Object.freeze(ordered.map((candidate) => Object.freeze({ ...candidate, provider: testerGateway }))) }),
-            pathsFinalSeats.writer.providerRef, resultTesters, recordedAt);
+            pathsFinalSeats.writer.providerRef, endGameAttackers, recordedAt);
             const findings = await testPathsResult({ runId: run.runId, question: pathsQuestion, brief: resultBrief, result: pathsResultBuilt,
               testers, send: (maker, request) => maker.provider.call(request), log: pathsLog, endsCopy: pathsResultEndsCopy });
             pathsStops.throwIfStopped();

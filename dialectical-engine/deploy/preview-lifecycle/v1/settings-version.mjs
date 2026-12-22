@@ -139,8 +139,8 @@ export const CHECK_HINTS = Object.freeze({
   GATE_POT_UNANSWERED: 'a spending gate did not answer the pot question: check it runs this release\'s gate code, then check again',
   START_STEP_UNREACHABLE: 'the start step is switched on for this plan but would not run: the owner decides whether to clear the scorecard or turn the step off for that plan',
   // Final review B-I1 and E2/E3: the two result notes; neither fails the check.
-  RESULTS_OFF_UNDER_THIS_VERSION: 'a note, not a failure: no debate under this version builds the thing a person asked for, because its debate shape has no result policy; every debate under it runs as before, and a version this release publishes carries the policy',
-  RESULTS_OFF_BY_OWNER_SETTING: 'a note, not a failure: results are off by the owner\'s setting in this version; every debate under it runs as before, and taking the setting out switches results on again',
+  END_GAME_OFF_UNDER_THIS_VERSION: 'a note, not a failure: no debate under this version builds the thing a person asked for, because its debate shape has no result policy; every debate under it runs as before, and a version this release publishes carries the policy',
+  END_GAME_OFF_BY_OWNER_SETTING: 'a note, not a failure: results are off by the owner\'s setting in this version; every debate under it runs as before, and taking the setting out switches results on again',
   DEFAULT: 'the dry boot refused this version: read the code in the receipt and ask'
 });
 export const hintFor = code => {

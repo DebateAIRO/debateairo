@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { RESULT_TESTERS_START, loadBootstrapRegister, canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256, CALL_CONCURRENCY_POLICY_ROW_KEY, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, BILLING_POLICY_DEPLOYMENT_REGISTER_ROW, DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyStartValues, QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyStartValues, LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues, ENGINE_CONTRACT_HASH_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow, engineVersionPolicyStartValues, PREVIEW_LINE_UP_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_DEPLOYMENT_REGISTER_ROW } from '@debateai/register';
+import { END_GAME_ATTACKERS_START, loadBootstrapRegister, canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256, CALL_CONCURRENCY_POLICY_ROW_KEY, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, BILLING_POLICY_DEPLOYMENT_REGISTER_ROW, DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyStartValues, QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyStartValues, LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues, ENGINE_CONTRACT_HASH_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow, engineVersionPolicyStartValues, PREVIEW_LINE_UP_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_DEPLOYMENT_REGISTER_ROW } from '@debateai/register';
 import { engineContractHash } from '../../apps/runner/src/engine-contracts.js';
 import { mapPromptContractHash } from '@debateai/map';
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from '../../packages/register/src/staff-access-policy.js';
@@ -291,9 +291,9 @@ describe('publish kit v3: the optional debateShapePolicy row and the sealed map 
   const edit = (rows: Row[], key: string, change: (value: any) => any) => rows.map(row => row.rowKey === key ? { ...row, valueJsonText: canonical(change(JSON.parse(row.valueJsonText))) } : row);
 
   // Final review E2 (release guide round): kit v3 publishes the owner's off switch and own tester counts as kit v2 does, given or carried.
-  it('the owner\'s results: false and own tester counts survive a publish, given or carried', async () => {
+  it('the owner\'s endGame: false and own tester counts survive a publish, given or carried', async () => {
     const owned = { free: 0, plus: 1, pro: 1, max: 2, premium: 3 };
-    for (const chosen of [{ ...policy, results: false }, { ...policy, results: false, resultTesters: owned }, { ...policy, resultTesters: owned }]) {
+    for (const chosen of [{ ...policy, endGame: false }, { ...policy, endGame: false, endGameAttackers: owned }, { ...policy, endGameAttackers: owned }]) {
       const given = await v3(chosen);
       expect(JSON.parse(shapeRow(given)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify(chosen)));
       const f = await fixture();
@@ -307,7 +307,7 @@ describe('publish kit v3: the optional debateShapePolicy row and the sealed map 
     const given = await v3(policy);
     expect(shapeRow(given)).toEqual(shapeRow(await v2(policy)));
     // Final review B-I1 (completion round): a policy the operator gives is published with the result policy.
-    expect(JSON.parse(shapeRow(given)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify({ ...policy, resultTesters: RESULT_TESTERS_START })));
+    expect(JSON.parse(shapeRow(given)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START })));
     expect(JSON.parse(shapeRow(await v3('off'))!.valueJsonText)).toEqual({ ...JSON.parse(JSON.stringify(policy)), enabled: false });
     const absent = await v3();
     expect(shapeRow(absent)).toBeUndefined();

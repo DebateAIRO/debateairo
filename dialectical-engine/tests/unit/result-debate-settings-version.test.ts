@@ -1,6 +1,6 @@
 // tests/unit/result-debate-settings-version.test.ts (final review B-I1).
 // ONE definition of a result debate, gated on the run's settings version: only a version whose shape row carries the result policy
-// (`resultTesters`, written only for this release) builds results. Under any other, an ask whose person asked for a thing is admitted as
+// (`endGameAttackers`, written only for this release) builds results. Under any other, an ask whose person asked for a thing is admitted as
 // today: the ask's start (`startOfAsk`), a readmission (`planReadmission`), the shape and its estimate (`resolveDebateShapeV2`,
 // `expectedPlanOf`), the list writers' wording, and the runner (`resultDebateOfRun`, read back from the receipt) all agree, and the receipt
 // is byte for byte the one the release before (835a6d892) mints, parsing under its own strict schema. Made-up data only.
@@ -9,11 +9,11 @@ import { evaluateAskAdmission, type PlannedAskAdmission, type RunCreationSetting
 import type { AskRequest, PurposeLines } from "@debateai/contract";
 import type { DiscoveredPanelMember, StoredAsk } from "@debateai/db";
 import {
-  RESULT_TESTERS_START, askBuildsResult, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeReceiptV2Schema,
-  debateShapeStartStepStartValues, debateShapeV2OfReceipt, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, policyBuildsResults,
-  debateShapePolicyRow, parseDebateShapePolicy, resolveDebateShapeV2, withResultPolicy, type DebateShapePolicy
+  END_GAME_ATTACKERS_START, askWritesEndGame, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeReceiptV2Schema,
+  debateShapeStartStepStartValues, debateShapeV2OfReceipt, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, policyWritesEndGame,
+  debateShapePolicyRow, parseDebateShapePolicy, resolveDebateShapeV2, withEndGamePolicy, type DebateShapePolicy
 } from "@debateai/register";
-import { sourceRowsWithResultPolicy } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
+import { sourceRowsWithEndGamePolicy } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
 import { normaliseAskForDebateShape } from "../../apps/api/src/debate-shape-ask.js";
 import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
 import { expectedQuestionOf } from "../../apps/api/src/ask-room.js";
@@ -33,7 +33,7 @@ const PANEL = Object.freeze([member("development:codex-cli", "OpenAI", "gpt-5.6-
 /** A settings version before this release: the start step on, no result policy. */
 const OLD_VERSION: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
 /** This release's version: the same row with the result policy. */
-const NEW_VERSION: DebateShapePolicy = { ...OLD_VERSION, resultTesters: RESULT_TESTERS_START };
+const NEW_VERSION: DebateShapePolicy = { ...OLD_VERSION, endGameAttackers: END_GAME_ATTACKERS_START };
 const ENGINE = engineVersionPolicyStartValues();
 const LENGTH_POLICY = lengthGuidancePolicyStartValues();
 const THING: PurposeLines = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can bake on Sunday",
@@ -67,16 +67,16 @@ async function admitted(policy: DebateShapePolicy, lines: PurposeLines | undefin
 async function runnerOf(basis: Readonly<Record<string, unknown>>, lines: PurposeLines | null): Promise<boolean> {
   const shape = debateShapeV2OfReceipt(debateShapeReceiptV2Schema.parse(basis.shape));
   return resultDebateOfRun({ pathsSource: shape.pathsSource, readAskContract: async () => ({ decision_scope: "personal" }), lines,
-    receiptResult: shape.resultTesters !== undefined });
+    receiptResult: shape.endGameAttackers !== undefined });
 }
 
 describe("final review B-I1: a result debate only under a settings version that builds results", () => {
   it("the one definition: a version without the result policy builds none; this release's does, never for a dig or a dig's picks", () => {
-    expect(policyBuildsResults(OLD_VERSION)).toBe(false);
-    expect(policyBuildsResults(null)).toBe(false);
-    expect(policyBuildsResults(NEW_VERSION)).toBe(true);
-    const of = (policy: DebateShapePolicy, change: Partial<Parameters<typeof askBuildsResult>[0]> = {}) =>
-      askBuildsResult({ policy, dig: false, pathsSource: "MENU", lines: THING, ...change });
+    expect(policyWritesEndGame(OLD_VERSION)).toBe(false);
+    expect(policyWritesEndGame(null)).toBe(false);
+    expect(policyWritesEndGame(NEW_VERSION)).toBe(true);
+    const of = (policy: DebateShapePolicy, change: Partial<Parameters<typeof askWritesEndGame>[0]> = {}) =>
+      askWritesEndGame({ policy, dig: false, pathsSource: "MENU", lines: THING, ...change });
     expect(of(OLD_VERSION)).toBe(false);
     expect(of(NEW_VERSION)).toBe(true);
     expect(of(NEW_VERSION, { dig: true })).toBe(false);
@@ -88,8 +88,8 @@ describe("final review B-I1: a result debate only under a settings version that 
     const old = await admitted(OLD_VERSION, THING);
     expect(old.start.shape).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
     expect(old.basis.formula_version).toBe(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
-    expect(old.basis.shape).not.toHaveProperty("result_testers");
-    expect(old.basis.shape).not.toHaveProperty("result_sites");
+    expect(old.basis.shape).not.toHaveProperty("end_game_attackers");
+    expect(old.basis.serve_leg).not.toHaveProperty("attack_sites");
     expect(wayBack.debateShapeReceiptV2Schema.safeParse(old.basis.shape).success).toBe(true);
     expect(wayBack.isShapeReceiptV2(old.basis)).toBe(true);
     // The same ask with no thing asked: the same receipt, member for member.
@@ -99,21 +99,22 @@ describe("final review B-I1: a result debate only under a settings version that 
     expect(await runnerOf(old.basis, THING)).toBe(false);
     // Even told `result`, the shape under that version adds nothing.
     expect(resolveDebateShapeV2(OLD_VERSION, "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 3,
-      pathsSource: "MENU", result: true }, 3)).not.toHaveProperty("resultTesters");
+      pathsSource: "MENU", result: true }, 3)).not.toHaveProperty("endGameAttackers");
     expect(resolveDebateShapeV2(NEW_VERSION, "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 3,
-      pathsSource: "MENU", result: true }, 3)).toMatchObject({ resultTesters: 2 });
+      pathsSource: "MENU", result: true }, 3)).toMatchObject({ endGameAttackers: 2 });
   });
 
   it("this release's version and a thing asked: the start, the receipt and the runner all say result debate", async () => {
     const fresh = await admitted(NEW_VERSION, THING);
     expect(fresh.start.shape).toEqual({ paths: 3, pathsSource: "RUN_BUILT", result: true });
-    expect(fresh.basis.formula_version).toBe("DR-185-shape-v2-result");
-    // Free: the build and the check's repair, no tester.
-    expect(fresh.basis.shape).toMatchObject({ result_testers: 0, result_sites: 2 });
+    expect(fresh.basis.formula_version).toBe("DR-185-shape-v2-end-game");
+    // Free: no attacker; the answer's reserve is today's.
+    expect(fresh.basis.shape).toMatchObject({ end_game_attackers: 0 });
+    expect(fresh.basis.serve_leg).toMatchObject({ attack_sites: 0 });
     expect(await runnerOf(fresh.basis, THING)).toBe(true);
     // Completion round, item 3 (a), written down, not changed: the release before does not take this receipt for a path debate's (its
-    // formula and its two members), so after a way back its run read shows a finished result debate without its paths and carry-on. Its
-    // strict parser also refuses it: its author sites hold the result's, which that release's rule (map + nodes + path outcomes) has not.
+    // formula and its member), so after a way back its run read shows a finished result debate without its paths and carry-on. Its strict
+    // parser also refuses it: its shape and its serve leg each hold a member that release does not know.
     expect(wayBack.isShapeReceiptV2(fresh.basis)).toBe(false);
     // No thing asked under this version: today's receipt, and no result debate.
     const plain = await admitted(NEW_VERSION, undefined);
@@ -124,18 +125,18 @@ describe("final review B-I1: a result debate only under a settings version that 
   // Completion round: reading a stored version never supplies the row, but every version this code PUBLISHES carries it (hosted and
   // local kits alike: kit v3 composes through kit v2's rule), so a version made after the upload builds results with no hand-written row.
   it("a version published by this code carries the result policy and mints a result receipt; the stored old row mints today's", async () => {
-    expect(withResultPolicy(OLD_VERSION)).toEqual(NEW_VERSION);
-    expect(withResultPolicy(NEW_VERSION)).toBe(NEW_VERSION);
+    expect(withEndGamePolicy(OLD_VERSION)).toEqual(NEW_VERSION);
+    expect(withEndGamePolicy(NEW_VERSION)).toBe(NEW_VERSION);
     const off = { ...OLD_VERSION, enabled: false };
-    expect(withResultPolicy(off)).toBe(off);
+    expect(withEndGamePolicy(off)).toBe(off);
     // As the kit publishes it from a base that holds the stored old row: the row read back from the published version.
     const storedRow = { ...debateShapePolicyRow(OLD_VERSION, "stored before this release") };
-    const published = sourceRowsWithResultPolicy([], [storedRow]);
+    const published = sourceRowsWithEndGamePolicy([], [storedRow]);
     expect(published).toHaveLength(1);
     const read = parseDebateShapePolicy(JSON.parse(published[0]!.valueJsonText));
-    expect(policyBuildsResults(read)).toBe(true);
+    expect(policyWritesEndGame(read)).toBe(true);
     const fresh = await admitted(read, THING);
-    expect(fresh.basis.formula_version).toBe("DR-185-shape-v2-result");
+    expect(fresh.basis.formula_version).toBe("DR-185-shape-v2-end-game");
     expect(await runnerOf(fresh.basis, THING)).toBe(true);
     // The stored old row, read as it is: today's receipt.
     const stored = await admitted(parseDebateShapePolicy(JSON.parse(storedRow.valueJsonText)), THING);
@@ -145,24 +146,24 @@ describe("final review B-I1: a result debate only under a settings version that 
 
   // Final review E2 (release guide round): the owner's off switch. Under it a thing asked is admitted, priced, started and run as today,
   // byte for byte as under a version before this release, whatever testers the row names; a publish keeps the switch.
-  it("results: false is off for every reader: today's start, receipt, price and runner; a publish keeps it", async () => {
-    const OFF: DebateShapePolicy = { ...NEW_VERSION, results: false };
-    expect(policyBuildsResults(OFF)).toBe(false);
-    expect(askBuildsResult({ policy: OFF, dig: false, pathsSource: "MENU", lines: THING })).toBe(false);
+  it("endGame: false is off for every reader: today's start, receipt, price and runner; a publish keeps it", async () => {
+    const OFF: DebateShapePolicy = { ...NEW_VERSION, endGame: false };
+    expect(policyWritesEndGame(OFF)).toBe(false);
+    expect(askWritesEndGame({ policy: OFF, dig: false, pathsSource: "MENU", lines: THING })).toBe(false);
     expect(parseDebateShapePolicy(JSON.parse(JSON.stringify(OFF)))).toEqual(OFF);
-    expect(() => parseDebateShapePolicy({ ...JSON.parse(JSON.stringify(NEW_VERSION)), results: true })).toThrow("DEBATE_SHAPE_POLICY_INVALID:results");
+    expect(() => parseDebateShapePolicy({ ...JSON.parse(JSON.stringify(NEW_VERSION)), endGame: true })).toThrow("DEBATE_SHAPE_POLICY_INVALID:endGame");
     const off = await admitted(OFF, THING);
     const old = await admitted(OLD_VERSION, THING);
     expect(off.start.shape).toEqual(old.start.shape);
     expect(JSON.stringify(off.basis)).toBe(JSON.stringify(old.basis));
     expect(await runnerOf(off.basis, THING)).toBe(false);
     expect(resolveDebateShapeV2(OFF, "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 3,
-      pathsSource: "MENU", result: true }, 3)).not.toHaveProperty("resultTesters");
+      pathsSource: "MENU", result: true }, 3)).not.toHaveProperty("endGameAttackers");
     // A publish never overwrites it: given, or carried from the base.
-    expect(withResultPolicy(OFF)).toBe(OFF);
-    const offOnly: DebateShapePolicy = { ...OLD_VERSION, results: false };
-    expect(withResultPolicy(offOnly)).toBe(offOnly);
-    expect(sourceRowsWithResultPolicy([], [{ ...debateShapePolicyRow(offOnly, "the owner's setting") }])).toEqual([]);
+    expect(withEndGamePolicy(OFF)).toBe(OFF);
+    const offOnly: DebateShapePolicy = { ...OLD_VERSION, endGame: false };
+    expect(withEndGamePolicy(offOnly)).toBe(offOnly);
+    expect(sourceRowsWithEndGamePolicy([], [{ ...debateShapePolicyRow(offOnly, "the owner's setting") }])).toEqual([]);
   });
 
   it("the price shown before Start follows the version: the result's calls only under this release's", () => {
@@ -176,10 +177,10 @@ describe("final review B-I1: a result debate only under a settings version that 
     expect(kinds(OLD_VERSION)).toEqual([]);
     expect(kinds(NEW_VERSION)).toContain("RESULT:BUILD");
     // Final review E2: the owner's off switch prices as a version before this release.
-    expect(kinds({ ...NEW_VERSION, results: false })).toEqual([]);
+    expect(kinds({ ...NEW_VERSION, endGame: false })).toEqual([]);
   });
 
-  it("a readmission follows the version it is planned with, as the ask does", async () => {
+  it("a readmission keeps the side the debate started on, whatever the version it is planned with writes", async () => {
     const stored: StoredAsk = Object.freeze({
       runId: "00000000-0000-4000-8000-000000000001", releaseKey: TEST_RELEASE_KEY, registerVersion: 1, questionLine: ASK.question_line,
       askContract: Object.freeze({ decision_scope: "personal", steering_presets: Object.freeze([]), steering_annotations: Object.freeze([]),
@@ -189,10 +190,11 @@ describe("final review B-I1: a result debate only under a settings version that 
       compositionBudgetTier: "low", planTier: "free", depthParams: Object.freeze({ depth: 1 }), argumentLanguageTag: "en",
       argumentLanguageName: "English", contentEncrypted: false
     }) as StoredAsk;
-    const startOf = async (policy: DebateShapePolicy) => {
+    const startOf = async (policy: DebateShapePolicy, startedWithEndGame?: boolean) => {
       const seen: unknown[] = [];
       const plan = await planReadmission({ stored, planId: null, settings: { debateShapePolicy: policy, lengthGuidancePolicy: LENGTH_POLICY },
         startWidths: () => Object.freeze({ options: Object.freeze([3]), default: 3 }), readPurposeLines: async () => THING,
+        ...(startedWithEndGame === undefined ? {} : { startedWithEndGame }),
         evaluate: async (_ask, _plan, start) => {
           seen.push(start);
           return Object.freeze({ risk: Object.freeze({ effectiveRiskTier: "casual", tierSource: "ASKER", tierProvenanceRef: "asker:result-version" }),
@@ -201,7 +203,11 @@ describe("final review B-I1: a result debate only under a settings version that 
       expect(plan.kind).toBe("READMIT");
       return seen[0];
     };
-    expect(await startOf(OLD_VERSION)).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
-    expect(await startOf(NEW_VERSION)).toEqual({ paths: 3, pathsSource: "RUN_BUILT", result: true });
+    const OFF: DebateShapePolicy = { ...NEW_VERSION, endGame: false };
+    for (const policy of [OLD_VERSION, NEW_VERSION, OFF]) {
+      expect(await startOf(policy, true)).toEqual({ paths: 3, pathsSource: "RUN_BUILT", result: true, keepsEndGame: true });
+      expect(await startOf(policy, false)).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
+      expect(await startOf(policy)).toEqual({ paths: 3, pathsSource: "RUN_BUILT" });
+    }
   });
 });

@@ -38,7 +38,7 @@ import {
   type WaitingRun
 } from "@debateai/db";
 import {
-  RESULT_TESTERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
+  END_GAME_ATTACKERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   isShapeReceiptV2, lengthGuidancePolicyStartValues, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths
 } from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
@@ -59,8 +59,9 @@ const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, 
   synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5 });
 /** The switch on (Task 11). */
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
-/** Final review B-I1: this release's version, with the result policy (only such a version builds results). */
-const POLICY_RESULT: DebateShapePolicy = { ...POLICY_ON, resultTesters: RESULT_TESTERS_START };
+/** This release's version, with the end-game policy (only such a version writes end games), and the same with the owner's switch off. */
+const POLICY_END_GAME: DebateShapePolicy = { ...POLICY_ON, endGameAttackers: END_GAME_ATTACKERS_START };
+const POLICY_OFF: DebateShapePolicy = { ...POLICY_END_GAME, endGame: false };
 const FREE: DebateShapeWidths = Object.freeze({ options: Object.freeze([3]), default: 3 });
 const PAID: DebateShapeWidths = Object.freeze({ options: Object.freeze([3, 5, 7]), default: 5 });
 
@@ -278,7 +279,19 @@ const member = (providerRef: string, maker: string, modelId: string): Discovered
 const PANEL = Object.freeze([member("development:codex-cli", "OpenAI", "gpt-5.6-luna"), member("development:claude-cli", "Anthropic", "claude-sonnet-5")]);
 const ONE_MAKER = Object.freeze(PANEL.map((seat) => Object.freeze({ ...seat, maker: "OpenAI" })));
 
-/** `basis`: what the waiting run's stored receipt reads as (the one-company sign's read); absent, no receipt member. */
+/** The paid plans' three local roster models (PLAN_TIER_ROSTERS.premium), three makers. */
+const THREE_MAKERS = Object.freeze([member("development:codex-cli", "OpenAI", "gpt-5.6-sol"), member("development:claude-cli", "Anthropic", "claude-opus-5"),
+  member("development:grok-cli", "xAI", "grok-4.7-build")]);
+/** The final step-2 lines of a person who asked for a thing. */
+const RECIPE: PurposeLines = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
+  result: true as const, brief: "A full panettone recipe" })] });
+/** A waiting run's own receipt, as admission minted it on Plus: with an end game, and today's. */
+const receiptOf = (policy: DebateShapePolicy) => computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: 3, depth: 1, backupSequencesProvisioned: 0,
+  shapeV2: askShapesForPanel(policy, { depth: 1 }, "plus", 3, { paths: 2, pathsSource: "MENU", result: true }).shapeV2! });
+const END_GAME_RECEIPT = receiptOf(POLICY_END_GAME);
+const TODAYS_RECEIPT = receiptOf(POLICY_ON);
+
+/** `basis`: what the waiting run's stored receipt reads as (its one-company sign and its end game); absent, no receipt member. */
 function stubPool(basis?: Readonly<Record<string, unknown>>): Pool {
   const query = vi.fn(async () => ({ rows: [{ locked: true, unlocked: true, ...(basis === undefined ? {} : { basis }) }], rowCount: 1 } as unknown as QueryResult));
   const client = Object.assign(new EventEmitter(), { query, release: vi.fn() }) as unknown as PoolClient;
@@ -398,56 +411,48 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     expect(dispatched).toEqual([NEW_RUN]);
   });
 
-  // Intent first, part 3a, Task 7: the waiting run's lines ask for a thing, so the new receipt prices the result its runner builds;
-  // the lines are read once (the plan's read is the one the new run is given).
-  it("v2 whose lines ask for a thing: the new receipt is a result debate's, the lines read once and kept", async () => {
-    const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
-      result: true as const, brief: "A full panettone recipe" })] });
-    const { application, started, recordedLines } = arrangeWaker({ policy: POLICY_RESULT });
-    parent.lines = recipe;
-    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
-    expect(parent.reads).toEqual([{ ownerRef: OWNER_REF, runId: OLD_RUN }]);
-    expect(recordedLines).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: recipe }]);
-    expect(isShapeReceiptV2(started[0]!.envelopeBasis)).toBe(true);
-    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result",
-      shape: { plan: "free", paths: 2, paths_source: "MENU", result_testers: 0, result_sites: 2 } });
+  // The end game, stage 1 (Task 5): a waiting debate keeps the side it started on. Its own receipt says which: with an end game, the new
+  // receipt has one too, whatever the version woken under now writes; without one, the new receipt is today's. The lines are read once
+  // (the plan's read is the one the new run is given).
+  it("started with an end game: the new receipt has one, on every version, the owner's switch off included", async () => {
+    for (const [name, policy] of [["on", POLICY_END_GAME], ["off", POLICY_OFF], ["a version before this release", POLICY_ON]] as const) {
+      const { application, started, recordedLines } = arrangeWaker({ policy, receipt: END_GAME_RECEIPT, planId: "PLUS", stored: stored({ planTier: "premium" }),
+        panel: THREE_MAKERS });
+      parent.lines = RECIPE;
+      await expect(application.wakeWaitingRuns(), name).resolves.toMatchObject({ started: 1, failed: 0 });
+      expect(parent.reads, name).toEqual([{ ownerRef: OWNER_REF, runId: OLD_RUN }]);
+      expect(recordedLines, name).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: RECIPE }]);
+      expect(isShapeReceiptV2(started[0]!.envelopeBasis), name).toBe(true);
+      expect(started[0]!.envelopeBasis, name).toMatchObject({ formula_version: "DR-185-shape-v2-end-game",
+        serve_leg: { attack_sites: 2 }, shape: { plan: "plus", paths: 2, paths_source: "MENU", end_game_attackers: 2 } });
+      vi.restoreAllMocks();
+    }
   });
 
-  // Final review B-I1: the same waiting run woken under a settings version without the result policy is readmitted as today; its lines
-  // are still read once and kept.
-  it("v2 whose lines ask for a thing, woken under a version that builds no result: today's receipt, the lines kept", async () => {
-    const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
-      result: true as const, brief: "A full panettone recipe" })] });
-    const { application, started, recordedLines } = arrangeWaker({ policy: POLICY_ON });
-    parent.lines = recipe;
-    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
-    expect(recordedLines).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: recipe }]);
-    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", shape: { plan: "free", paths: 2, paths_source: "MENU" } });
-    const shape = (started[0]!.envelopeBasis as { shape: Readonly<Record<string, unknown>> }).shape;
-    expect(shape).not.toHaveProperty("result_testers");
-    expect(shape).not.toHaveProperty("result_sites");
+  it("started without one (the switch off, or the release before): today's receipt under a version that writes end games, the lines kept", async () => {
+    for (const receipt of [TODAYS_RECEIPT, undefined, { formula_version: "DR-185-shape-v2-end-game", shape: { version: 2, end_game_attackers: 2 } }]) {
+      const { application, started, recordedLines } = arrangeWaker({ policy: POLICY_END_GAME, ...(receipt === undefined ? {} : { receipt }) });
+      parent.lines = RECIPE;
+      await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+      expect(recordedLines).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: RECIPE }]);
+      expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", shape: { plan: "free", paths: 2, paths_source: "MENU" } });
+      expect((started[0]!.envelopeBasis as { shape: Readonly<Record<string, unknown>> }).shape).not.toHaveProperty("end_game_attackers");
+      expect((started[0]!.envelopeBasis as { serve_leg: Readonly<Record<string, unknown>> }).serve_leg).not.toHaveProperty("attack_sites");
+      vi.restoreAllMocks();
+    }
   });
 
-  // Part 3a, Task 7, fix round 1: a dig is never a result debate, so a waiting run marked as a dig keeps today's receipt formula even when
-  // its lines ask for a thing; the same run without the mark gets the result formula.
-  it("v2 marked as a dig whose lines ask for a thing: readmitted with today's receipt (no result members); unmarked, the result's", async () => {
-    const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
-      result: true as const, brief: "A full panettone recipe" })] });
+  // A dig never writes its first debate's end game, and lines that ask for no thing have none, whatever the waiting receipt says.
+  it("a run marked as a dig, or whose lines ask for no thing: today's receipt", async () => {
     const asDig = stored({ askContract: { ...stored().askContract, dig_run: true } });
-    const dig = arrangeWaker({ stored: asDig, policy: POLICY_RESULT });
-    parent.lines = recipe;
-    await expect(dig.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
-    expect(isShapeReceiptV2(dig.started[0]!.envelopeBasis)).toBe(true);
-    expect(dig.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", shape: { plan: "free", paths: 2, paths_source: "MENU" } });
-    const digShape = (dig.started[0]!.envelopeBasis as { shape: Readonly<Record<string, unknown>> }).shape;
-    expect(digShape).not.toHaveProperty("result_testers");
-    expect(digShape).not.toHaveProperty("result_sites");
-    vi.restoreAllMocks();
-    const question = arrangeWaker({ policy: POLICY_RESULT });
-    parent.lines = recipe;
-    await expect(question.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
-    expect(question.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result",
-      shape: { plan: "free", paths: 2, paths_source: "MENU", result_testers: 0, result_sites: 2 } });
+    for (const [input, lines] of [[{ stored: asDig }, RECIPE], [{}, LINES]] as const) {
+      const { application, started } = arrangeWaker({ ...input, policy: POLICY_END_GAME, receipt: END_GAME_RECEIPT });
+      parent.lines = lines;
+      await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+      expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", shape: { plan: "free", paths: 2, paths_source: "MENU" } });
+      expect((started[0]!.envelopeBasis as { shape: Readonly<Record<string, unknown>> }).shape).not.toHaveProperty("end_game_attackers");
+      vi.restoreAllMocks();
+    }
   });
 
   it("v2 without a set (RUN_BUILT): nothing to copy, the lines are kept", async () => {
@@ -488,23 +493,21 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     expect(started[0]!.envelopeBasis).not.toHaveProperty("one_company");
   });
 
-  // The one-company door joined with intent first: a waiting one-company debate whose lines ask for a thing keeps both facts, with no
-  // tester while one company is left, and gets its plan's testers (here capped by the one other company) once several are back.
-  it("a run admitted on one company whose lines ask for a thing: one company, a result, no tester; several companies back: the testers", async () => {
-    const recipe = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A recipe I can cook tonight",
-      result: true as const, brief: "A full panettone recipe" })] });
-    const paid = { policy: POLICY_RESULT, receipt: { one_company: true }, planId: "PLUS" as const };
+  // A waiting one-company debate whose lines ask for a thing keeps both facts and its plan's attackers; once several companies are back,
+  // the attackers are capped by the other companies (here one).
+  it("a run admitted on one company with an end game: one company and its plan's attackers; several companies back: capped", async () => {
+    const paid = { policy: POLICY_END_GAME, receipt: { ...END_GAME_RECEIPT, one_company: true }, planId: "PLUS" as const };
     const alone = arrangeWaker({ ...paid, panel: ONE_MAKER });
-    parent.lines = recipe;
+    parent.lines = RECIPE;
     await expect(alone.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
-    expect(alone.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result", one_company: true, no_structure_repair: true,
-      shape: { plan: "plus", graders: 0, result_testers: 0, result_sites: 2 } });
-    expect(alone.recordedLines).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: recipe }]);
+    expect(alone.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-end-game", one_company: true, no_structure_repair: true,
+      serve_leg: { attack_sites: 2 }, shape: { plan: "plus", graders: 0, end_game_attackers: 2 } });
+    expect(alone.recordedLines).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: RECIPE }]);
     vi.restoreAllMocks();
     const back = arrangeWaker(paid);
-    parent.lines = recipe;
+    parent.lines = RECIPE;
     await expect(back.application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
-    expect(back.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result", shape: { plan: "plus", result_testers: 1 } });
+    expect(back.started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-end-game", shape: { plan: "plus", end_game_attackers: 1 } });
     expect(back.started[0]!.envelopeBasis).not.toHaveProperty("one_company");
   });
 

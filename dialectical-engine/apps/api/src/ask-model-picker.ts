@@ -14,7 +14,7 @@ import {
   BUNDLED_MODEL_SCORECARD_SOURCE_REF,
   DEBATE_SHAPE_FORMULA_VERSION,
   DEBATE_SHAPE_V2_FORMULA_VERSION,
-  DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION,
+  DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION,
   debateShapeSiteCounts,
   debateShapeSiteCountsV2,
   lengthGuidanceAllowanceTokens,
@@ -543,7 +543,7 @@ export function admittedShapeOf(basis: Readonly<Record<string, unknown>>): Reado
   counts: DebateShapeSiteCounts;
 }> | null {
   if (basis.shape === undefined && basis.formula_version !== DEBATE_SHAPE_FORMULA_VERSION
-    && basis.formula_version !== DEBATE_SHAPE_V2_FORMULA_VERSION && basis.formula_version !== DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION) return null;
+    && basis.formula_version !== DEBATE_SHAPE_V2_FORMULA_VERSION && basis.formula_version !== DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION) return null;
   const parsed = parsedShapedBasis(basis);
   if (parsed.shapeV2 !== undefined) return null;
   const shape = parsed.shape;
@@ -574,7 +574,7 @@ export function admittedShapeV2Of(basis: Readonly<Record<string, unknown>>): Rea
   const member = basis.shape;
   const versionTwo = typeof member === "object" && member !== null && (member as Readonly<Record<string, unknown>>).version === 2;
   if (!versionTwo && basis.formula_version !== DEBATE_SHAPE_V2_FORMULA_VERSION
-    && basis.formula_version !== DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION) return null;
+    && basis.formula_version !== DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION) return null;
   const parsed = parsedShapedBasis(basis);
   const shape = parsed.shapeV2;
   if (shape === undefined) throw malformedDebateShape("the receipt carries no path shape member");
@@ -649,9 +649,9 @@ const ROLE_LENGTH_STEPS = Object.freeze({
  * With a v2 receipt (V4 start step, Task 34; a path debate): POSITION = paths + map sites (the run's own list writers,
  * merge and choose on RUN_BUILT, and the gap rounds; engine 2's answer check is 0 there), CROSS_EXCHANGE = 0 (paths are
  * not rivals), SUPPORT_ATTACK = the author sites less POSITION and every path's answer so far (`path_outcome_sites`, author
- * sites on the receipt, Task 13, but priced on the fixed final seats, Task 40, never a debater's). Intent first, part 3a, Task 7: a
- * result debate's result sites (`result_sites`: its build and repairs, of the writer's kind, and its testers, of the checker's) are
- * author sites on the receipt too, and left out of SUPPORT_ATTACK the same way (the estimate prices them on their own seats).
+ * sites on the receipt, Task 13, but priced on the fixed final seats, Task 40, never a debater's). An end game's attackers
+ * (`serve_leg.attack_sites`) are in no role: ANSWER_WRITER and ANSWER_CHECKER stay the loop's sites, and the estimate prices the
+ * attackers on their own seats.
  */
 export function expectedCallsByRoleFromBasis(
   basis: Readonly<Record<string, unknown>>
@@ -669,8 +669,7 @@ export function expectedCallsByRoleFromBasis(
   const crossExchange = shapedV2 !== null ? 0
     : shaped !== null ? shaped.counts.crossNodes : panelSize >= 2 ? panelSize * (panelSize - 1) : 0;
   const pathOutcomes = shapedV2 === null ? 0 : shapedV2.counts.pathOutcomeSites;
-  const resultSites = shapedV2 === null ? 0 : shapedV2.counts.resultSites;
-  const supportAttack = sites.author - positions - crossExchange - pathOutcomes - resultSites;
+  const supportAttack = sites.author - positions - crossExchange - pathOutcomes;
   const perSynthesisRole = serveLeg.synthesis_loop_sites / SYNTHESIS_ROLES.length;
   if (supportAttack < 0 || !Number.isInteger(perSynthesisRole)) {
     throw new TypedDomainError(ASK_MODEL_ASSIGNMENT_INVALID, "The admitted structural basis does not split into roles");

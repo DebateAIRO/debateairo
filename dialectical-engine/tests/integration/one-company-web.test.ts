@@ -279,7 +279,7 @@ describe("a one-company debate that asked for a thing, with the web on", () => {
   it("(f) its web part asks the result's contracts of the company's model only, no reader 2 or 3; the result is built by it, never tested", async () => {
     const lines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
       result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
-    const run = await runPathsDebate(harness, database.pool, options("result", { oneCompany: true, panelRefs: [DS], resultTesters: 0,
+    const run = await runPathsDebate(harness, database.pool, options("result", { oneCompany: true, panelRefs: [DS], endGameAttackers: 0,
       purposeLines: lines }));
     // Every call of the debate, web part and result included, went to the company's one model.
     expect(run.gates.requests.filter((request) => request.kind !== "PROBE" && request.model !== DEEPSEEK)).toEqual([]);

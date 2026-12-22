@@ -14,7 +14,7 @@ import { evaluateAskAdmission, evaluationOrRefusal, type RunCreationSettings } f
 import type { AskRequest } from "@debateai/contract";
 import type { DiscoveredPanelMember } from "@debateai/db";
 import {
-  RESULT_TESTERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
+  END_GAME_ATTACKERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues, resolveDebateShape, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type DebateShapeV2Input
 } from "@debateai/register";
 import { admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picker.js";
@@ -40,7 +40,7 @@ const POLICY = debateShapePolicyStartValues();
 /** The switch on (Task 11): the same row with the start step's widths. */
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
 /** Final review B-I1: this release's version, the switch on and the result policy (only such a version builds results). */
-const POLICY_RESULT: DebateShapePolicy = { ...POLICY_ON, resultTesters: RESULT_TESTERS_START };
+const POLICY_RESULT: DebateShapePolicy = { ...POLICY_ON, endGameAttackers: END_GAME_ATTACKERS_START };
 const ENGINE = engineVersionPolicyStartValues();
 const LENGTH_POLICY = lengthGuidancePolicyStartValues();
 const SHAPED_DEPTH = Object.freeze({ depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" } as const);
@@ -240,17 +240,18 @@ describe("a result ask is admitted with the result's calls on its receipt", () =
     expect(startOf({ purpose_lines: RECIPE, public_parent: publicParent })!.shape).toEqual({ paths: 1, pathsSource: "RUN_BUILT" });
   });
 
-  it("Free, three chosen paths, a result asked: the result formula, no tester, two result sites, the role split unchanged", async () => {
+  it("Free, three chosen paths, a result asked: the end-game formula, no attacker, today's author sites and role split", async () => {
     const freeAsk = normaliseAskForDebateShape(ASK, POLICY_RESULT, "free", LENGTH_POLICY);
     const result = await evaluateAskAdmission(settings({ engine: true, policy: POLICY_RESULT }), freeAsk, null, undefined, "free", { ...MENU_3, result: true });
-    expect(result.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-result",
-      shape: { plan: "free", paths: 3, path_outcome_sites: 6, result_testers: 0, result_sites: 2 } });
+    expect(result.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2-end-game",
+      serve_leg: { attack_sites: 0 },
+      shape: { plan: "free", paths: 3, path_outcome_sites: 6, end_game_attackers: 0 } });
     const plain = await evaluateAskAdmission(settings({ engine: true, policy: POLICY_RESULT }), freeAsk, null, undefined, "free", MENU_3);
     expect(plain.envelopeBasis.formula_version).toBe("DR-185-shape-v2");
     expect(expectedCallsByRoleFromBasis(result.envelopeBasis)).toEqual(expectedCallsByRoleFromBasis(plain.envelopeBasis));
-    expect((result.envelopeBasis.call_sites as { author: number }).author).toBe((plain.envelopeBasis.call_sites as { author: number }).author + 2);
+    expect((result.envelopeBasis.call_sites as { author: number }).author).toBe((plain.envelopeBasis.call_sites as { author: number }).author);
     expect(askShapesForPanel(POLICY_RESULT, SHAPED_DEPTH, "plus", 4, { paths: 5, pathsSource: "MENU", result: true }).shapeV2)
-      .toMatchObject({ resultTesters: 2 });
+      .toMatchObject({ endGameAttackers: 2 });
   });
 
   it("the price shown before Start plans the result's calls for an ask that asked for one", () => {

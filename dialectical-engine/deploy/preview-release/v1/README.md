@@ -2094,17 +2094,17 @@ hosted kit must leave alone:
 
 ```sh
 jq -r '.delta[] | "\(.change) \(.rowKey) (\(.reason))\n  old: \(.oldValueJsonText)\n  new: \(.newValueJsonText)"' "$ART/register-proposal.json"
-jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | def resultonly: .rowKey == "debateShapePolicy" and .change == "changed" and ((.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($o | type) == "object" and ($n | type) == "object" and ((($n | keys) - ($o | keys)) as $add | (($add - ["mapStepBounds"]) == ["resultTesters"] and ($n.resultTesters | type) == "object" and ($n | del(.resultTesters) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == $o) or ($add == ["results"] and $n.results == false and ($n | del(.results)) == $o))); ([.delta[] | select(resultonly)] | if length == 0 then empty else "debateShapePolicy: only the result policy added (this release'"'"'s code, or the owner'"'"'s results switch): no stop; RESULTPOLICY reads it" end), ([.delta[] | select(.rowKey as $k | $w | index($k)) | select(resultonly | not) | .rowKey] | if length == 0 then "WATCH_LIST_ABSENT" else "STOP: " + join(" ") end)' "$ART/register-proposal.json"
+jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | def resultonly: .rowKey == "debateShapePolicy" and .change == "changed" and ((.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($o | type) == "object" and ($n | type) == "object" and ((($n | keys) - ($o | keys)) as $add | (($add - ["mapStepBounds"]) == ["endGameAttackers"] and ($n.endGameAttackers | type) == "object" and ($n | del(.endGameAttackers) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == $o) or ($add == ["endGame"] and $n.endGame == false and ($n | del(.endGame)) == $o))); ([.delta[] | select(resultonly)] | if length == 0 then empty else "debateShapePolicy: only the result policy added (this release'"'"'s code, or the owner'"'"'s results switch): no stop; ENDGAMEPOLICY reads it" end), ([.delta[] | select(.rowKey as $k | $w | index($k)) | select(resultonly | not) | .rowKey] | if length == 0 then "WATCH_LIST_ABSENT" else "STOP: " + join(" ") end)' "$ART/register-proposal.json"
 ```
 
 - Expect exactly the rows this release's code moves, as the release's own notes list them, plus
   `nodeRuntimeVersion` (its source reference only).
 - The second line must print `WATCH_LIST_ABSENT`. A row on that list is there only by an owner decision for this
   release (for example `lengthGuidancePolicy` with `--length-guidance`). Anything else: stop. One change of a watched
-  row is never a stop, and it is the only one: the debate shape row gaining exactly the result policy (`resultTesters`,
+  row is never a stop, and it is the only one: the debate shape row gaining exactly the result policy (`endGameAttackers`,
   written by the code of the release that builds results; `mapStepBounds` may come beside it when the active row was
-  written without it), or exactly the owner's `"results": false`. Then a line before it says `debateShapePolicy: only
-  the result policy added …`, the row is left off the watch line, and RESULTPOLICY (after SB3) reads it. The same row
+  written without it), or exactly the owner's `"endGame": false`. Then a line before it says `debateShapePolicy: only
+  the result policy added …`, the row is left off the watch line, and ENDGAMEPOLICY (after SB3) reads it. The same row
   with anything else changed (the start step too, for example) stays on the watch line.
 - R19's delta, on base 16:
   - added `engineContractHash`;
@@ -5089,33 +5089,33 @@ way back.
 ## The result policy in the upload's own settings version
 
 **In plain words.** From this release a debate can build the thing a person asked for (a recipe, a plan): the result.
-It is on only under a settings version whose debate shape row carries the result policy, the member `resultTesters`
+It is on only under a settings version whose debate shape row carries the result policy, the member `endGameAttackers`
 (how many AIs of other companies test the result, per plan). The release's code writes it into every settings
 version it publishes, with its own start values (Free 0, Plus 2, Pro 3, Max 3, Premium 3): nobody types it. So
-SB3's proposal shows `debateShapePolicy` among `changedKeys` with `resultTesters` added, on the first upload with
+SB3's proposal shows `debateShapePolicy` among `changedKeys` with `endGameAttackers` added, on the first upload with
 this release (and on every later one whose active version still lacks it); SB3's watched-row line and A9's watch
 line say so (see "The watched rows, in words" under SB3). A version sealed before this release is never changed:
 under it, results stay off, and every debate is as before. Results come on for new asks at the switch (SB13; on the
 drained path, DR6), when the upload's own version becomes the active one. The settings check (`check-version`) says
-`RESULTS_OFF_UNDER_THIS_VERSION` on a `DEBATEAI_SETTINGS_WARNING` line for a version with no result policy: a note,
+`END_GAME_OFF_UNDER_THIS_VERSION` on a `DEBATEAI_SETTINGS_WARNING` line for a version with no result policy: a note,
 never a failure.
 
 **The owner's own choices, kept by every publish.**
-- **Results off, and kept off:** the member `"results": false` in the debate shape row. Under it no debate builds a
+- **Results off, and kept off:** the member `"endGame": false` in the debate shape row. Under it no debate builds a
   result, whatever the testers say (they are kept for later); the price, the start, the receipt and the runner are as
   before this release. A publish never takes it out, and never adds the start values beside it. Set it with SV1's
   `SHAPE` ("Changing debate settings without an upload"): the whole row as the active version has it, plus
-  `"results": false`. Taking the member out again (the row without it) switches results back on. The settings check
-  then says `RESULTS_OFF_BY_OWNER_SETTING`: a note, never a failure. Only `false` is accepted.
-- **Other tester counts:** `resultTesters` with each plan's own number (0 to 3), set the same way. A publish keeps them.
+  `"endGame": false`. Taking the member out again (the row without it) switches results back on. The settings check
+  then says `END_GAME_OFF_BY_OWNER_SETTING`: a note, never a failure. Only `false` is accepted.
+- **Other tester counts:** `endGameAttackers` with each plan's own number (0 to 3), set the same way. A publish keeps them.
   Under 0 testers a result is still built and checked, only not tested by other companies: to switch results off, use
-  `"results": false`.
+  `"endGame": false`.
 
 | When | What | Its check |
 |---|---|---|
-| after SB3, before SB4 | RESULTPOLICY: what the upload's version does with results: on (this release's values or the owner's counts), off by the owner's setting, or no debate shape in force | `RESULTPOLICY_DONE` |
+| after SB3, before SB4 | ENDGAMEPOLICY: what the upload's version does with results: on (this release's values or the owner's counts), off by the owner's setting, or no debate shape in force | `ENDGAMEPOLICY_DONE` |
 
-### RESULTPOLICY. The result policy in the upload's version (after SB3)
+### ENDGAMEPOLICY. The result policy in the upload's version (after SB3)
 
 It only reads: SB3's proposal, the active version's row, and this release's own start values (printed by the
 release's code, never typed). The site does not change.
@@ -5123,31 +5123,31 @@ release's code, never typed). The site does not change.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# RESULTPOLICY: what the upload's own settings version does with results: on (this release's start values, printed by its code, or the owner's own counts), off by the owner's setting, or no debate shape in force. The site does not change.
+# ENDGAMEPOLICY: what the upload's own settings version does with results: on (this release's start values, printed by its code, or the owner's own counts), off by the owner's setting, or no debate shape in force. The site does not change.
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
 AV=$(cat "$S/active-before")
-[ -s "$ART/register-proposal.json" ] || { echo "RESULTPOLICY_NOT_DONE: no proposal $ART/register-proposal.json (SB3 first)"; exit 1; }
-RV=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { RESULT_TESTERS_START } from "./packages/register/src/debate-shape-policy.ts"; console.log(JSON.stringify(RESULT_TESTERS_START));' 2>/dev/null) || { echo "RESULTPOLICY_NOT_DONE: this release's code did not print the result policy: ask"; exit 1; }
-jq -e 'keys == ["free","max","plus","premium","pro"] and all(.[]; type == "number")' <<<"$RV" > /dev/null || { echo "RESULTPOLICY_NOT_DONE: the values the code printed are not the result policy's: ask"; exit 1; }
-NEW=$(jq -c '[.delta[] | select(.rowKey == "debateShapePolicy")][0].newValueJsonText // empty' "$ART/register-proposal.json") || { echo "RESULTPOLICY_NOT_DONE: the proposal $ART/register-proposal.json is unreadable: ask"; exit 1; }
-if [ -n "$NEW" ]; then ROW=$(jq -r . <<<"$NEW") || { echo "RESULTPOLICY_NOT_DONE: the proposal's debate shape row is unreadable: ask"; exit 1; }; FROMWHERE=proposal; else ROW=$(psqlq "SELECT value_json::text FROM register.register_row WHERE register_version = $AV AND row_key = 'debateShapePolicy'") || { echo "RESULTPOLICY_NOT_DONE: the active version $AV's debate shape row could not be read (the database did not answer): run this step again; if it fails again, ask"; exit 1; }; FROMWHERE="version $AV, carried"; fi
-if [ -z "$ROW" ] || ! jq -e '(has("enabled") | not) or .enabled == true' <<<"$ROW" > /dev/null 2>&1; then echo "results: off under the upload's version (no debate shape in force; from the $FROMWHERE)"; echo RESULTPOLICY_DONE; exit 0; fi
-if jq -e '.results == false' <<<"$ROW" > /dev/null 2>&1; then echo "results: off by the owner's setting under the upload's version (kept by every publish; from the $FROMWHERE)"; echo RESULTPOLICY_DONE; exit 0; fi
-RT=$(jq -cS '.resultTesters // empty' <<<"$ROW" 2>/dev/null) || { echo "RESULTPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) is unreadable: ask"; exit 1; }
-[ -n "$RT" ] || { echo "RESULTPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) carries no result policy, and no owner's setting switches results off: ask"; exit 1; }
-jq -e 'keys == ["free","max","plus","premium","pro"] and all(.[]; type == "number" and . >= 0 and . <= 3)' <<<"$RT" > /dev/null || { echo "RESULTPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) names testers that are not one count per plan from 0 to 3: ask"; exit 1; }
+[ -s "$ART/register-proposal.json" ] || { echo "ENDGAMEPOLICY_NOT_DONE: no proposal $ART/register-proposal.json (SB3 first)"; exit 1; }
+RV=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { END_GAME_ATTACKERS_START } from "./packages/register/src/debate-shape-policy.ts"; console.log(JSON.stringify(END_GAME_ATTACKERS_START));' 2>/dev/null) || { echo "ENDGAMEPOLICY_NOT_DONE: this release's code did not print the result policy: ask"; exit 1; }
+jq -e 'keys == ["free","max","plus","premium","pro"] and all(.[]; type == "number")' <<<"$RV" > /dev/null || { echo "ENDGAMEPOLICY_NOT_DONE: the values the code printed are not the result policy's: ask"; exit 1; }
+NEW=$(jq -c '[.delta[] | select(.rowKey == "debateShapePolicy")][0].newValueJsonText // empty' "$ART/register-proposal.json") || { echo "ENDGAMEPOLICY_NOT_DONE: the proposal $ART/register-proposal.json is unreadable: ask"; exit 1; }
+if [ -n "$NEW" ]; then ROW=$(jq -r . <<<"$NEW") || { echo "ENDGAMEPOLICY_NOT_DONE: the proposal's debate shape row is unreadable: ask"; exit 1; }; FROMWHERE=proposal; else ROW=$(psqlq "SELECT value_json::text FROM register.register_row WHERE register_version = $AV AND row_key = 'debateShapePolicy'") || { echo "ENDGAMEPOLICY_NOT_DONE: the active version $AV's debate shape row could not be read (the database did not answer): run this step again; if it fails again, ask"; exit 1; }; FROMWHERE="version $AV, carried"; fi
+if [ -z "$ROW" ] || ! jq -e '(has("enabled") | not) or .enabled == true' <<<"$ROW" > /dev/null 2>&1; then echo "results: off under the upload's version (no debate shape in force; from the $FROMWHERE)"; echo ENDGAMEPOLICY_DONE; exit 0; fi
+if jq -e '.endGame == false' <<<"$ROW" > /dev/null 2>&1; then echo "results: off by the owner's setting under the upload's version (kept by every publish; from the $FROMWHERE)"; echo ENDGAMEPOLICY_DONE; exit 0; fi
+RT=$(jq -cS '.endGameAttackers // empty' <<<"$ROW" 2>/dev/null) || { echo "ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) is unreadable: ask"; exit 1; }
+[ -n "$RT" ] || { echo "ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) carries no result policy, and no owner's setting switches results off: ask"; exit 1; }
+jq -e 'keys == ["free","max","plus","premium","pro"] and all(.[]; type == "number" and . >= 0 and . <= 3)' <<<"$RT" > /dev/null || { echo "ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) names testers that are not one count per plan from 0 to 3: ask"; exit 1; }
 if [ "$RT" = "$(jq -cS . <<<"$RV")" ]; then WHOSE="this release's start values"; else WHOSE="the owner's own counts"; fi
 echo "results: on under the upload's version from the switch (SB13 or DR6; testers per plan $(jq -r '[.free, .plus, .pro, .max, .premium] | "Free \(.[0]), Plus \(.[1]), Pro \(.[2]), Max \(.[3]), Premium \(.[4])"' <<<"$RT"), $WHOSE; from the $FROMWHERE)"
-echo RESULTPOLICY_DONE
+echo ENDGAMEPOLICY_DONE
 ```
 
-What to expect: `results: on under the upload's version from the switch …`, then `RESULTPOLICY_DONE`. `results: off …`
-(no debate shape in force, or off by the owner's setting) is no stop either. `RESULTPOLICY_NOT_DONE` changed nothing:
+What to expect: `results: on under the upload's version from the switch …`, then `ENDGAMEPOLICY_DONE`. `results: off …`
+(no debate shape in force, or off by the owner's setting) is no stop either. `ENDGAMEPOLICY_NOT_DONE` changed nothing:
 run again after a database line; otherwise ask.
 
-**Its way back.** Results go off again with the owner's setting (`"results": false`, above), in a settings change
+**Its way back.** Results go off again with the owner's setting (`"endGame": false`, above), in a settings change
 without an upload. A way back to the release before needs a step of its own while a result debate is unfinished:
-WBRESULTS, before WB2 ("Side-by-side release", the way back).
+WBCOUNT, before WB2 ("Side-by-side release", the way back).
 
 ## Transition release T (one last drained upload)
 
@@ -6740,7 +6740,7 @@ OUT=$(nat "$ART/register-proposal.json"); echo "nat: $OUT"
 # The proposal is made from the database's own rows. Member by member, the numbers it changes there must be exactly
 # the inputs NEWNUM names: no more (the plan's numbers were not the database's) and no fewer (a change did not take).
 jq -e --argjson n "$NAMED" 'def pair(k): ([.delta[] | select(.rowKey == k)][0]) as $d | if $d == null then null else [($d.oldValueJsonText // "null" | fromjson), ($d.newValueJsonText | fromjson)] end; def moved(k; f): pair(k) as $v | ($v != null and (($v[0] | f) != ($v[1] | f))); {perRunCeilingMicros: moved("costEnvelopePolicy"; .per_run_ceiling_micros?), dailyCeilingMicros: moved("costEnvelopePolicy"; .daily_ceiling_micros?), askRoomReads: moved("admissionPolicy"; .ask_room_reads?), billingPlans: moved("billingPlans"; .), abuseLimits: moved("abuseLimits"; .), teamFunding: ([.delta[] | select(.reason == "owner-team-funding-input" and (.rowKey | IN("productRolePolicy", "staffAccessPolicy", "internalAllowancePolicy")))] | length > 0)} | [to_entries[] | select(.value) | .key] | sort == ($n | sort)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the numbers the proposal changes are not exactly the inputs NEWNUM names ($NAMED): the live plan's numbers are not the database's, or a named change did not take: ask (SB3b sets this plan aside)"; exit 1; }
-if [ -n "$SHAPE" ]; then jq -e --argjson s "$(jq -c .startStep <<<"$SHAPE")" '[.delta[] | select(.rowKey == "debateShapePolicy")] | length == 1 and (.[0] | (.oldValueJsonText | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($n | del(.startStep) | del(.resultTesters) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == ($o | del(.resultTesters)) and $n.startStep == $s)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the debate shape row changes more than the start step: ask (SB3b sets this plan aside)"; exit 1; }; echo "debate shape: only the start step added"; fi
+if [ -n "$SHAPE" ]; then jq -e --argjson s "$(jq -c .startStep <<<"$SHAPE")" '[.delta[] | select(.rowKey == "debateShapePolicy")] | length == 1 and (.[0] | (.oldValueJsonText | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($n | del(.startStep) | del(.endGameAttackers) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == ($o | del(.endGameAttackers)) and $n.startStep == $s)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the debate shape row changes more than the start step: ask (SB3b sets this plan aside)"; exit 1; }; echo "debate shape: only the start step added"; fi
 # Every changed row of A9's watch list, in words: member names and counts only, never a value.
 jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | .delta[] | select(.rowKey as $k | $w | index($k)) | (.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText // "null" | fromjson) as $n | "watched row \(.rowKey) (\(.change)): " + (if ($o | type) == "object" and ($n | type) == "object" then "members added [" + ((($n | keys) - ($o | keys)) | join(",")) + "], removed [" + ((($o | keys) - ($n | keys)) | join(",")) + "], changed [" + ([$o | keys[] | select(. as $k | ($n | has($k)) and $n[$k] != $o[$k])] | map(. as $k | if ($o[$k] | type) == "array" and ($n[$k] | type) == "array" then "\($k): +\(($n[$k] - $o[$k]) | length) -\(($o[$k] - $n[$k]) | length)" else $k end) | join(", ")) + "]" else "the whole value" end)' "$ART/register-proposal.json" || { echo "SB3_NOT_DONE: the watched rows could not be read from the proposal: ask (SB3b sets this plan aside)"; exit 1; }
 sha256sum "$ART/native-plan-plan.json" "$ART/register-proposal.json" > "$S/plan-proposal.sha256"
@@ -6792,12 +6792,12 @@ row` line then comes only from such a change or from the owner's own choices (`N
 none of them, SB3 prints no such line and A9's watch line is `WATCH_LIST_ABSENT`.
 
 On the first upload with the release that builds results (the thing a person asked for), its own code moves one
-watched row: `watched row debateShapePolicy (changed): members added [resultTesters], removed [], changed []` (with
+watched row: `watched row debateShapePolicy (changed): members added [endGameAttackers], removed [], changed []` (with
 `mapStepBounds` among the added members when the active row was written without it, and `startStep` too when
 `STARTSTEP` is `yes`). That is the result policy ("The result policy in the upload's own settings version"). A9's watch
-line takes that change alone, or the owner's `"results": false` alone, as no stop: it prints `debateShapePolicy: only
+line takes that change alone, or the owner's `"endGame": false` alone, as no stop: it prints `debateShapePolicy: only
 the result policy added …` before it and leaves the row off. Any other change of that row stays a stop, as above.
-After SB3, run RESULTPOLICY from that section before SB4: it says whether results come on, stay off by the owner's
+After SB3, run ENDGAMEPOLICY from that section before SB4: it says whether results come on, stay off by the owner's
 setting, or stop the upload.
 
 **The expected changed rows.** The practice (SB2) prints the rows the next version changes and adds, in its line
@@ -7045,7 +7045,7 @@ version has it: with `KEEP='teamFunding'` and no team funding in the version, no
 
 ### SB4. The release check (read-only)
 
-Run RESULTPOLICY ("The result policy in the upload's own settings version") first, right after SB3, if it has not run.
+Run ENDGAMEPOLICY ("The result policy in the upload's own settings version") first, right after SB3, if it has not run.
 
 `release-check.mjs check` gives the verdict: `SIDE_BY_SIDE` (every check passes), `DRAINED_PATH` (a new migration lacks
 `-- n1: expand` or `-- n1: keeps-verifier`) or `NOT_READY` (anything else). It checks, by name: `N1_HEADERS`,
@@ -8336,7 +8336,7 @@ the upload stopped:
 |---|---|
 | before SB10's stage | nothing of the new release runs: stop here. Migrations already applied stay (each is expand-only, and the old release runs beside them with its database-ahead pin). |
 | SB10 (staged) to SB12, or SB13 refused before its write (`SWITCH_PRECONDITION_FAILED`, `RELEASE_SWITCH_CONFLICT`) | WB1: the new release goes away |
-| after SB13 (the new release is current) | WBRESULTS first (no debate that builds a result still running), then WB2: the old release serves again |
+| after SB13 (the new release is current) | WBCOUNT first (no debate that builds a result still running), then WB2: the old release serves again |
 | SB13 said `SWITCH_REVERTED` | read the new website's `/readyz` reasons (with reason `WEBSITE_NOT_READY` the line names them in `websiteReasons`), fix, then WB3 (retry) |
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
@@ -8395,7 +8395,7 @@ echo "outcome $(jq -r .outcome <<<"$RB")"
 echo WB1_DONE
 ```
 
-**WBRESULTS: before WB2, no debate that builds a result is still running.** From the release that builds results
+**WBCOUNT: before WB2, no debate that builds a result is still running.** From the release that builds results
 (the thing a person asked for: a recipe, a plan), a debate that builds one carries a receipt the release before cannot
 read. After WB2 the new runner keeps finishing the debates it already started, but the old API is the current one, and
 before every new question it reads every unfinished debate's receipt to hold its cost: while one such debate is
@@ -8409,16 +8409,16 @@ not go back while one is running.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# WBRESULTS: before WB2, no unfinished debate builds a result (the release before cannot read its receipt, so its API would refuse every new question until it ends). It only reads.
+# WBCOUNT: before WB2, no unfinished debate builds a result (the release before cannot read its receipt, so its API would refuse every new question until it ends). It only reads.
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
-F=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION } from "./packages/register/src/debate-shape-v2.ts"; console.log(DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION);' 2>/dev/null) || { echo "WBRESULTS_NOT_DONE: this release's code did not print the name of a result debate's receipt: ask"; exit 1; }
-[[ $F =~ ^[A-Za-z0-9.-]+$ ]] || { echo "WBRESULTS_NOT_DONE: the name this release's code printed is not a receipt name: ask"; exit 1; }
-HELD=$(cd "$OCAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_UNFINISHED_RUNS_SQL as q } from "./apps/api/src/preview-budget-estimate.ts"; const held = q.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, ""); if (held === q || !held.includes("$1::boolean") || !held.includes("$2::integer")) process.exit(3); console.log(held.replaceAll("$1::boolean", "true").replaceAll("$2::integer", "3600").replace(/\s+/gu, " "));' 2>/dev/null) || { echo "WBRESULTS_NOT_DONE: the release before's code did not print which debates its estimate holds: ask"; exit 1; }
-N=$(psqlq "SELECT count(*) FROM ($HELD) AS held WHERE held.envelope_basis->>'formula_version' = '$F'") || { echo "WBRESULTS_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
-[[ $N =~ ^[0-9]+$ ]] || { echo "WBRESULTS_NOT_DONE: the count is unreadable ($N): ask"; exit 1; }
+F=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION } from "./packages/register/src/debate-shape-v2.ts"; console.log(DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION);' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: this release's code did not print the name of a result debate's receipt: ask"; exit 1; }
+[[ $F =~ ^[A-Za-z0-9.-]+$ ]] || { echo "WBCOUNT_NOT_DONE: the name this release's code printed is not a receipt name: ask"; exit 1; }
+HELD=$(cd "$OCAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_UNFINISHED_RUNS_SQL as q } from "./apps/api/src/preview-budget-estimate.ts"; const held = q.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, ""); if (held === q || !held.includes("$1::boolean") || !held.includes("$2::integer")) process.exit(3); console.log(held.replaceAll("$1::boolean", "true").replaceAll("$2::integer", "3600").replace(/\s+/gu, " "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: the release before's code did not print which debates its estimate holds: ask"; exit 1; }
+N=$(psqlq "SELECT count(*) FROM ($HELD) AS held WHERE held.envelope_basis->>'formula_version' = '$F'") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
+[[ $N =~ ^[0-9]+$ ]] || { echo "WBCOUNT_NOT_DONE: the count is unreadable ($N): ask"; exit 1; }
 echo "debates that build a result and are still running: $N"
-[ "$N" = 0 ] || { echo "WBRESULTS_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again (each ends within the execution limit, 60 minutes); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
-echo WBRESULTS_DONE
+[ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again (each ends within the execution limit, 60 minutes); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
+echo WBCOUNT_DONE
 ```
 
 The `3600` is the release before's own story window (`PREVIEW_STORY_HOLD_WINDOW_SECONDS` in its
@@ -8429,7 +8429,7 @@ unfinished: nothing to undo; new questions start again by themselves once it end
 timers, stages it again, starts its runner first (in database-ahead mode, from its lock pin), then its API and its
 website (503 with only `NOT_CURRENT`), and switches with the roles reversed. The new runner keeps finishing the debates
 it already started (O1); it retires by itself like any old release. From the release that builds results, run
-WBRESULTS first: while a debate that builds a result is unfinished, the old API cannot read its receipt and refuses
+WBCOUNT first: while a debate that builds a result is unfinished, the old API cannot read its receipt and refuses
 every new question until it ends.
 
 ```sh

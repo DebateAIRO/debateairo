@@ -1,19 +1,18 @@
 /**
- * Integration step 3 (the one-company work joined with intent first): a debate whose person asked for a thing (a result debate) and
- * whose AIs all come from one company. The result's testers are AIs of companies OTHER than the builder's, so such a debate has none, on
- * every plan: one definition, in the shape (`resolveDebateShapeV2` caps the plan's testers by the makers other than the writer's, 0 for
- * one company), held by the shape's check and the whole receipt's parser, read by the estimate and the runner from the receipt. The
- * result is still built, and repaired after the answer's check, as on Free. Each receipt here is minted by the register as the door
- * mints it (`computeStructuralCeilingBasis` with `oneCompany`); the door itself, on a database, is walked by
- * tests/integration/one-company-result-door.test.ts. Every value is made up.
+ * The end game, stage 1 (Task 5): a debate whose person asked for a thing and whose AIs all come from one company. It keeps its plan's
+ * attackers, 0 to 3, whatever the number of that company's models: the attackers are then that company's own AIs. One rule, held in three
+ * places: the resolver (`resolveDebateShapeV2`), the shape's check (`assertDebateShapeV2Input`) and the whole receipt's parser. Several
+ * companies stay capped by the companies other than the writer's. The estimate reads the attackers from the receipt and prices them on the
+ * company's own models. Each receipt here is minted by the register as the door mints it (`computeStructuralCeilingBasis` with
+ * `oneCompany`); the door itself, on a database, is walked by tests/integration/one-company-result-door.test.ts. Every value is made up.
  */
 import { describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis, receiptIsOneCompany } from "@debateai/budget";
 import {
-  DEBATE_SHAPE_PLAN_KEYS, DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION, RESULT_TESTERS_START, assertDebateShapeV2Input,
-  computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeSiteCountsV2, debateShapeV2FormulaOf, engineSettingsOf,
+  DEBATE_SHAPE_PLAN_KEYS, DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, END_GAME_ATTACKERS_START, assertDebateShapeV2Input,
+  computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeV2FormulaOf, engineSettingsOf,
   engineVersionPolicyStartValues, isShapeReceiptV2, lengthGuidancePolicyStartValues, resolveDebateShapeV2, resolveLengthGuidance,
-  withResultPolicy, type DebateShapePlanKey, type DebateShapeV2Input
+  withEndGamePolicy, type DebateShapePlanKey, type DebateShapeV2Input
 } from "@debateai/register";
 import {
   estimatePreviewGateNeeds, previewCallShares, type PreviewCallOutputTokens, type PreviewPanelMember, type PreviewRoleModels
@@ -22,8 +21,8 @@ import {
 const TERMS = Object.freeze({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,
   maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5,
   reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3 });
-/** A settings version written by this release: its debate shape row carries the result policy (`resultTesters`). */
-const POLICY = withResultPolicy(debateShapePolicyStartValues());
+/** A settings version written by this release: its debate shape row carries the result policy (`endGameAttackers`). */
+const POLICY = withEndGamePolicy(debateShapePolicyStartValues());
 const SETTINGS = Object.freeze({ depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" } as const);
 const askedOn = (plan: DebateShapePlanKey, result: boolean) =>
   ({ ...SETTINGS, paths: plan === "free" ? 3 : 5, pathsSource: "MENU", ...(result ? { result: true } : {}) } as const);
@@ -52,90 +51,82 @@ function mintedBasis(shapeV2: DebateShapeV2Input, makers: number, plan: DebateSh
 }
 type Receipt = Readonly<Record<string, unknown>> & { shape: Record<string, unknown>; call_sites: Record<string, unknown> };
 /**
- * The one-company receipt of `plan` for a panel of `members` AIs of one company, as the door mints it. `testers` rewrites the result's
- * testers and its sites on it by hand (nothing mints that), to see what refuses.
+ * The one-company receipt of `plan` for a panel of `members` AIs of one company, as the door mints it. `attackers` rewrites the count on
+ * it by hand, in the shape, the serve leg and the numbers they make (nothing mints that), to see what refuses.
  */
-function oneCompanyResultBasis(plan: DebateShapePlanKey, members: number, options: Readonly<{ testers?: number; result?: boolean }> = {}): Receipt {
-  const one = resolveDebateShapeV2(POLICY, plan, askedOn(plan, options.result ?? true), 1, true);
-  const minted = mintedBasis(one, 1, plan, members);
-  if (options.testers === undefined) return minted;
-  const sites = debateShapeSiteCountsV2({ ...one, resultTesters: options.testers }, 1).resultSites;
-  return { ...minted, shape: { ...minted.shape, result_testers: options.testers, result_sites: sites },
-    call_sites: { ...minted.call_sites, author: (minted.call_sites.author as number) - (minted.shape.result_sites as number) + sites } };
+function oneCompanyBasis(plan: DebateShapePlanKey, members: number, options: Readonly<{ attackers?: number; result?: boolean }> = {}): Receipt {
+  const minted = mintedBasis(resolveDebateShapeV2(POLICY, plan, askedOn(plan, options.result ?? true), 1, true), 1, plan, members);
+  if (options.attackers === undefined) return minted;
+  const serve = 6 + options.attackers;
+  return { ...minted, shape: { ...minted.shape, end_game_attackers: options.attackers },
+    serve_leg: { ...(minted.serve_leg as object), attack_sites: options.attackers },
+    call_sites: { ...minted.call_sites, serve }, serve_reserve_attempts: serve * 3 };
 }
 
-describe("one definition: a one-company result debate has no tester, on every plan", () => {
-  it("the shape: the plan's testers capped by the makers other than the writer's, 0 for one company; the result is still asked for", () => {
+describe("one rule: a one-company debate keeps its plan's attackers", () => {
+  it("the resolver and the shape's check: the plan's attackers on one model or on several of the company", () => {
     for (const plan of DEBATE_SHAPE_PLAN_KEYS) {
       const one = resolveDebateShapeV2(POLICY, plan, askedOn(plan, true), 1, true);
       const several = resolveDebateShapeV2(POLICY, plan, askedOn(plan, true), 4);
-      // Several companies: the plan's own testers (Free 0, Plus 2, Pro, Max and Premium 3).
-      expect(several.resultTesters, plan).toBe(RESULT_TESTERS_START[plan]);
-      // One company: the same sizes with no grader and no tester; it is still a result debate (its own formula, its build and the check's
-      // repair: two result sites).
-      expect(one, plan).toEqual({ ...several, graders: 0, closeCallExtraGraders: 0, resultTesters: 0 });
-      expect(debateShapeV2FormulaOf(one), plan).toBe(DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION);
-      expect(debateShapeSiteCountsV2(one, 1).resultSites, plan).toBe(2);
-      // One model of the company, or two of it.
-      expect(shapeRefusalOf(one, 1, true), plan).toBeNull();
-      expect(shapeRefusalOf(one, 2, true), plan).toBeNull();
+      expect(several.endGameAttackers, plan).toBe(END_GAME_ATTACKERS_START[plan]);
+      // One company: the same sizes with no grader, and the same attackers.
+      expect(one, plan).toEqual({ ...several, graders: 0, closeCallExtraGraders: 0 });
+      expect(debateShapeV2FormulaOf(one), plan).toBe(DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION);
+      for (const panel of [1, 2, 4]) expect(shapeRefusalOf(one, panel, true), `${plan} on ${String(panel)}`).toBeNull();
     }
   });
 
-  it("the shape's check: one company with a tester is refused, however many AIs of that company sit on the panel", () => {
+  it("two companies: never the writer's own, so one attacker at most, on every plan", () => {
+    for (const plan of DEBATE_SHAPE_PLAN_KEYS) {
+      expect(resolveDebateShapeV2(POLICY, plan, askedOn(plan, true), 2).endGameAttackers, plan).toBe(Math.min(END_GAME_ATTACKERS_START[plan], 1));
+    }
+  });
+
+  it("the shape's check: one company with more than 3, or a count that is no whole number, is refused; several stay capped by the others", () => {
     const one = resolveDebateShapeV2(POLICY, "pro", askedOn("pro", true), 1, true);
-    for (const testers of [1, 2, 3]) {
-      for (const panel of [2, 3, 4]) {
-        expect(shapeRefusalOf({ ...one, resultTesters: testers }, panel, true), `${testers} on ${panel}`).toBe("STRUCTURAL_CEILING_SHAPE_INVALID");
+    for (const attackers of [4, -1, 1.5]) {
+      for (const panel of [1, 4]) {
+        expect(shapeRefusalOf({ ...one, endGameAttackers: attackers }, panel, true), `${attackers} on ${panel}`).toBe("STRUCTURAL_CEILING_SHAPE_INVALID");
       }
     }
-    expect(() => assertDebateShapeV2Input({ ...one, resultTesters: 1 }, 4, true)).toThrow("The debate shape's result testers does not fit");
-    // Several companies keep their testers, up to the panel's other makers (today's rule).
     const several = resolveDebateShapeV2(POLICY, "pro", askedOn("pro", true), 4);
     expect(shapeRefusalOf(several, 4, false)).toBeNull();
-    expect(shapeRefusalOf({ ...several, resultTesters: 3 }, 3, false)).toBe("STRUCTURAL_CEILING_SHAPE_INVALID");
+    expect(shapeRefusalOf({ ...several, endGameAttackers: 3 }, 3, false)).toBe("STRUCTURAL_CEILING_SHAPE_INVALID");
   });
 
-  it("the receipt: a one-company result receipt parses under both features' rules, and keeps every member of each", () => {
+  it("the receipt: the one-company member beside the plan's attackers, billed in the answer's leg, and it parses", () => {
     for (const plan of DEBATE_SHAPE_PLAN_KEYS) {
       for (const members of [1, 2]) {
-        const receipt = oneCompanyResultBasis(plan, members);
+        const attackers = END_GAME_ATTACKERS_START[plan];
+        const receipt = oneCompanyBasis(plan, members);
         expect(refusalOf(receipt), `${plan} ${members}`).toBe("accepted");
         const parsed = parseCostEnvelopeBasis(receipt);
-        // The result's formula and members (intent first) beside the one-company member and its zero graders (dev).
-        expect(receipt.formula_version).toBe(DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION);
+        expect(receipt.formula_version).toBe(DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION);
         expect(parsed.wire[ONE_COMPANY_RECEIPT_MEMBER]).toBe(true);
         expect(receiptIsOneCompany(parsed.wire)).toBe(true);
         expect(parsed.shapeV2).toEqual(resolveDebateShapeV2(POLICY, plan, askedOn(plan, true), 1, true));
-        expect(parsed.shapeV2?.resultTesters).toBe(0);
-        expect([receipt.shape.result_testers, receipt.shape.result_sites]).toEqual([0, 2]);
+        expect(parsed.shapeV2?.endGameAttackers).toBe(attackers);
+        expect(receipt.serve_leg).toMatchObject({ synthesis_loop_sites: 6, attack_sites: attackers });
+        expect(receipt.call_sites.serve).toBe(6 + attackers);
         // This release's own reader takes it as a path debate (the run read and the Answer read it so).
         expect(isShapeReceiptV2(receipt)).toBe(true);
       }
     }
   });
 
-  it("the receipt: one company with a tester is refused, as is a tester's site billed without the tester", () => {
-    // The register never mints one: its own check of the shape refuses the tester first.
+  it("the receipt: one company with more than 3 attackers is refused, by the mint and by the parser", () => {
     const one = resolveDebateShapeV2(POLICY, "max", askedOn("max", true), 1, true);
-    expect(() => mintedBasis({ ...one, resultTesters: 1 }, 1, "max", 2)).toThrow("The debate shape's result testers does not fit");
-    for (const testers of [1, 3]) {
-      expect(refusalOf(oneCompanyResultBasis("max", 2, { testers })), String(testers)).toContain("a one-company debate's result has no tester");
-    }
-    // The result's sites must still be the receipt's own testers' (the result's rule, unchanged by one company).
-    const billedTester = oneCompanyResultBasis("max", 2);
-    const wrong = { ...billedTester, shape: { ...billedTester.shape, result_sites: 4 },
-      call_sites: { ...billedTester.call_sites, author: (billedTester.call_sites.author as number) + 2 } };
-    expect(refusalOf(wrong)).toContain("disagree with its sizes");
-    // Control: the several-company result receipt, as minted, keeps its testers and parses; with the member it is refused for its graders.
+    expect(() => mintedBasis({ ...one, endGameAttackers: 4 }, 1, "max", 2)).toThrow(expect.objectContaining({ code: "STRUCTURAL_CEILING_SHAPE_INVALID" }));
+    for (const attackers of [0, 1, 2, 3]) expect(refusalOf(oneCompanyBasis("max", 2, { attackers })), String(attackers)).toBe("accepted");
+    expect(() => parseCostEnvelopeBasis(oneCompanyBasis("max", 2, { attackers: 4 }))).toThrow(expect.objectContaining({ code: "RUN_COST_ENVELOPE_UNRESOLVED" }));
+    // Control: the several-company receipt, as minted, parses; with the one-company member it is refused for its graders.
     const several = mintedBasis(resolveDebateShapeV2(POLICY, "max", askedOn("max", true), 4), 4, "max");
     expect(refusalOf(several)).toBe("accepted");
-    expect(several.shape.result_testers).toBe(RESULT_TESTERS_START.max);
     expect(refusalOf({ ...several, [ONE_COMPANY_RECEIPT_MEMBER]: true })).toContain("a one-company debate has no grader");
   });
 });
 
-describe("the estimate prices both: the one-company pricing and the result's calls", () => {
+describe("the estimate prices both: the one-company pricing and its attackers", () => {
   const GLM = "zai-org/GLM-5.3-Flash";
   const DS = "deepseek-ai/DeepSeek-V4.1-Flash";
   const DS17 = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
@@ -150,24 +141,25 @@ describe("the estimate prices both: the one-company pricing and the result's cal
   const sharesOf = (basis: Readonly<Record<string, unknown>>, panel: readonly PreviewPanelMember[]) => previewCallShares({
     ...settings, basis, panel, dearestFor: (models) => models[models.length - 1]! });
 
-  it("the result's build and its repair are priced on the company's own panel; no tester is priced; nothing else is added", () => {
+  it("the plan's attackers are priced as answer-checker calls on the company's own models, however few; nothing else is added", () => {
     for (const models of [[DS, DS17], [HAIKU]]) {
       const panel = panelOf(models);
-      const withResult = sharesOf(oneCompanyResultBasis("plus", models.length), panel);
-      const without = sharesOf(oneCompanyResultBasis("plus", models.length, { result: false }), panel);
-      const kinds = (shares: typeof withResult.shares) => [...new Set(shares.map((share) => `${share.model} ${share.type}`))].sort();
-      const resultShares = withResult.shares.filter((share) => share.type.startsWith("RESULT_"));
-      expect([...new Set(resultShares.map((share) => share.type))].sort(), models.join()).toEqual(["RESULT_BUILD", "RESULT_REPAIR"]);
-      // Every call, the result's included, on the panel's own models only: never a fixed final seat of another company, never the
-      // register's roles (dev's one-company pricing). (The health probes of the register's role refs are priced as dev prices them.)
-      for (const share of withResult.shares.filter((one) => one.type !== "PROBE")) expect(models, `${share.model} ${share.type}`).toContain(share.model);
-      // The build once and the check's repair once per call (no tester, so no repair after testers): the repair's share is the build's.
-      const sum = (type: string) => resultShares.filter((share) => share.type === type).reduce((total, share) => total + share.numerator, 0n);
-      expect(sum("RESULT_BUILD")).toBeGreaterThan(0n);
-      expect(sum("RESULT_REPAIR")).toBe(sum("RESULT_BUILD"));
-      // The same kinds of call on the same models as the debate without a result, plus the result's two (its retries ride as every
-      // call's do, UNBILLED_RETRY on the same models).
-      expect(kinds(withResult.shares)).toEqual([...kinds(without.shares), ...kinds(resultShares)].filter((one, at, all) => all.indexOf(one) === at).sort());
+      for (const plan of ["free", "plus", "max"] as const) {
+        const withAttackers = sharesOf(oneCompanyBasis(plan, models.length), panel);
+        const without = sharesOf(oneCompanyBasis(plan, models.length, { result: false }), panel);
+        // A share is `numerator / denominator` calls; the two debates' denominators differ, so both are read over their product.
+        const both = withAttackers.denominator * without.denominator;
+        const sum = (of: typeof withAttackers, type: string) => of.shares.filter((share) => share.type === type)
+          .reduce((total, share) => total + share.numerator * (both / of.denominator), 0n);
+        const attacks = BigInt(END_GAME_ATTACKERS_START[plan]) * both;
+        // One gate: each attacker is one checker call there, with its unbilled retry.
+        expect(sum(withAttackers, "ANSWER_CHECKER") - sum(without, "ANSWER_CHECKER"), `${models.join()} ${plan}`).toBe(attacks);
+        expect(sum(withAttackers, "UNBILLED_RETRY") - sum(without, "UNBILLED_RETRY"), `${models.join()} ${plan}`).toBe(attacks);
+        for (const type of new Set([...withAttackers.shares, ...without.shares].map((share) => share.type))) {
+          if (type !== "ANSWER_CHECKER" && type !== "UNBILLED_RETRY") expect(sum(withAttackers, type), type).toBe(sum(without, type));
+        }
+        for (const share of withAttackers.shares.filter((one) => one.type !== "PROBE")) expect(models, `${share.model} ${share.type}`).toContain(share.model);
+      }
     }
   });
 
@@ -176,8 +168,8 @@ describe("the estimate prices both: the one-company pricing and the result's cal
       const panel = panelOf(models);
       const needs = (basis: Readonly<Record<string, unknown>>) => estimatePreviewGateNeeds({ ...settings, basis, panel })
         .map((need) => [need.gate, need.modelIds] as const);
-      expect(needs(oneCompanyResultBasis("pro", models.length)), models.join()).toEqual(needs(oneCompanyResultBasis("pro", models.length, { result: false })));
-      expect(needs(oneCompanyResultBasis("pro", models.length)).map(([gate]) => gate)).toEqual([models[0] === HAIKU ? "anthropic" : "deepinfra"]);
+      expect(needs(oneCompanyBasis("pro", models.length)), models.join()).toEqual(needs(oneCompanyBasis("pro", models.length, { result: false })));
+      expect(needs(oneCompanyBasis("pro", models.length)).map(([gate]) => gate)).toEqual([models[0] === HAIKU ? "anthropic" : "deepinfra"]);
     }
   });
 });

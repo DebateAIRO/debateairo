@@ -1,6 +1,6 @@
 // tests/unit/result-testers.test.ts
 // Intent first, part 3a, Task 6 (plan decisions 3, 4 and 11): OTHER COMPANIES TEST THE RESULT. On a paid plan the debate's receipt names how
-// many testers there are (`result_testers`); each is an AI of a company other than the builder's and than every tester chosen before it
+// many testers there are (`end_game_attackers`); each is an AI of a company other than the builder's and than every tester chosen before it
 // (the checker's company may test). Fix round 1 of Task 6's review: a tester's call key is its SEAT, decided before any call: seat n keeps
 // the AI an earlier copy's record holds at RESULT:TEST:<n> while it is still a candidate of a free company; the empty seats are filled in
 // the order given (the runner orders them asked-first-then-cheapest); each tester is asked at its own seat's key, all at once, contract

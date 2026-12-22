@@ -1217,13 +1217,13 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     const purposeLines = Object.freeze({ answers: [{ ...RESULT_LINES.answers![0]!, brief }] }) as PurposeLines;
     const ARGUED = "Serves 6";
     const UNARGUED = "Flour: 7319 g";
-    const options: PathsDebateOptions = { label: "paths-result-built", owner: own(), resultTesters: 0, purposeLines,
+    const options: PathsDebateOptions = { label: "paths-result-built", owner: own(), endGameAttackers: 0, purposeLines,
       before: (request) => request.kind !== "RESULT_BUILD" ? null : { content: JSON.stringify({
         parts: [{ heading: null, lines: [ARGUED, UNARGUED] }], not_argued: [], still_argued: [], rests_on: [] }) } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const { gates, composed } = await composedPathsRunner(harness, debate, options);
     expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
-    // Task 6: a debate whose receipt holds no tester (result_testers 0) asks none: the build alone. (Final review B-I1: a receipt with no
+    // Task 6: a debate whose receipt holds no tester (end_game_attackers 0) asks none: the build alone. (Final review B-I1: a receipt with no
     // result members at all is no result debate: below.)
     expect(resultRequests(gates.requests).map((request) => [request.kind, request.answer])).toEqual([["RESULT_BUILD", "OK"]]);
     expect(await resultCalls(debate.runId)).toEqual([{ call_site_key: "RESULT:BUILD", outcome: "OK" }]);
@@ -1251,7 +1251,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
 
   it("Task 5: the answer's check names the part result: one repair at RESULT:REPAIR:2, no second writer call, the repaired result stored and told", async () => {
     const PROBLEM = "The recipe never says how hot the oven should be, so the person cannot bake it as it stands.";
-    const options: PathsDebateOptions = { label: "paths-result-repaired", owner: own(), resultTesters: 0, purposeLines: RESULT_LINES,
+    const options: PathsDebateOptions = { label: "paths-result-repaired", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES,
       before: (request) => request.kind === "RESULT_REPAIR" ? repairedReply() : request.kind !== "REPORT_ANSWER_CHECK" ? null
         : { content: JSON.stringify({ satisfied: false, problem: PROBLEM, part: "result" }) } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -1276,7 +1276,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
 
   it("Task 5 fix round 1: paid, the check objects to the segments, then to the result: two writer rounds, one repair, the repaired result stored", async () => {
     let checks = 0;
-    const options: PathsDebateOptions = { label: "paths-result-round-two", owner: own(), resultTesters: 0, purposeLines: RESULT_LINES,
+    const options: PathsDebateOptions = { label: "paths-result-round-two", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES,
       before: (request) => {
         if (request.kind === "RESULT_REPAIR") return repairedReply();
         if (request.kind !== "REPORT_ANSWER_CHECK") return null;
@@ -1295,7 +1295,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("Task 5 fix round 1: a copy lost after the repair answered and before the row: the next copy replays the repair, buys nothing twice, stores it", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-repair-second-copy", owner: own(), resultTesters: 0, purposeLines: RESULT_LINES,
+    const options: PathsDebateOptions = { label: "paths-result-repair-second-copy", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES,
       before: (request) => request.kind === "RESULT_REPAIR" ? repairedReply() : request.kind !== "REPORT_ANSWER_CHECK" ? null
         : { content: JSON.stringify({ satisfied: false, problem: "The recipe never says how hot the oven should be.", part: "result" }) } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -1335,7 +1335,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   const storedResult = (runId: string) => new PostgresPathResultsRepository(database.pool).readPathResult(runId);
 
   it("Task 6: Plus, two testers on the receipt: two of other companies test the result, one repair at RESULT:REPAIR:1 with both findings, its result stored and told", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-tested", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+    const options: PathsDebateOptions = { label: "paths-result-tested", owner: own(), purposeLines: RESULT_LINES, endGameAttackers: 2,
       before: (request) => request.kind === "RESULT_BUILD" ? builtReply() : request.kind === "RESULT_TEST" ? testerReply(request)
         : request.kind === "RESULT_REPAIR" ? repairedReply() : null };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -1374,7 +1374,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("Task 6: the receipt's count is the testers' count: one on the receipt of a Plus debate (whose plan starts at two) asks one", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-one-tester", owner: own(), purposeLines: RESULT_LINES, resultTesters: 1,
+    const options: PathsDebateOptions = { label: "paths-result-one-tester", owner: own(), purposeLines: RESULT_LINES, endGameAttackers: 1,
       before: (request) => request.kind === "RESULT_TEST" ? testerReply(request) : request.kind === "RESULT_REPAIR" ? repairedReply() : null };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const { gates, composed } = await composedPathsRunner(harness, debate, options);
@@ -1385,7 +1385,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
 
   it("Task 6: one tester refused after its repair gives no finding: the repair gets the other's one finding", async () => {
     let refusedModel: string | null = null;
-    const options: PathsDebateOptions = { label: "paths-result-one-refused", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+    const options: PathsDebateOptions = { label: "paths-result-one-refused", owner: own(), purposeLines: RESULT_LINES, endGameAttackers: 2,
       before: (request) => {
         if (request.kind === "RESULT_REPAIR") return repairedReply();
         if (request.kind !== "RESULT_TEST") return null;
@@ -1402,7 +1402,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("Task 6: every tester refused: no RESULT:REPAIR:1, the built result stored as built", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-all-refused", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+    const options: PathsDebateOptions = { label: "paths-result-all-refused", owner: own(), purposeLines: RESULT_LINES, endGameAttackers: 2,
       before: (request) => request.kind === "RESULT_BUILD" ? builtReply() : request.kind === "RESULT_TEST" ? { content: "not a finding" } : null };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const { gates, composed } = await composedPathsRunner(harness, debate, options);
@@ -1416,7 +1416,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("Task 6: the testers' repair refused: the built result stored, with no testing_changed", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-repair-refused", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+    const options: PathsDebateOptions = { label: "paths-result-repair-refused", owner: own(), purposeLines: RESULT_LINES, endGameAttackers: 2,
       before: (request) => request.kind === "RESULT_BUILD" ? builtReply() : request.kind === "RESULT_TEST" ? testerReply(request)
         : request.kind === "RESULT_REPAIR" ? { content: "not a result" } : null };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -1433,7 +1433,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     const FIRST = "The recipe now says how hot the oven is.";
     const SECOND = "The second rise now has its time.";
     let repairs = 0;
-    const options: PathsDebateOptions = { label: "paths-result-two-repairs", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+    const options: PathsDebateOptions = { label: "paths-result-two-repairs", owner: own(), purposeLines: RESULT_LINES, endGameAttackers: 2,
       before: (request) => {
         if (request.kind === "RESULT_TEST") return testerReply(request);
         if (request.kind === "RESULT_REPAIR") {
@@ -1451,7 +1451,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("Task 6: a copy lost after the testers and their repair answered, before the row: the next copy replays them all, buys nothing twice", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-tested-second-copy", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+    const options: PathsDebateOptions = { label: "paths-result-tested-second-copy", owner: own(), purposeLines: RESULT_LINES, endGameAttackers: 2,
       before: (request) => request.kind === "RESULT_TEST" ? testerReply(request) : request.kind === "RESULT_REPAIR" ? repairedReply() : null };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const losing: PathResultsStore = new (class extends PostgresPathResultsRepository {
@@ -1481,7 +1481,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     const seatOne = order[0]!;
     const seatOneModel = PREVIEW_PROVIDER_REF_MODELS[seatOne]!;
     let copy = 1;
-    const options: PathsDebateOptions = { label: "paths-result-tester-seats", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2, pin: HAIKU_TELLS,
+    const options: PathsDebateOptions = { label: "paths-result-tester-seats", owner: own(), purposeLines: RESULT_LINES, endGameAttackers: 2, pin: HAIKU_TELLS,
       before: (request) => {
         if (request.kind === "RESULT_REPAIR") return repairedReply();
         if (request.kind !== "RESULT_TEST") return null;
@@ -1526,7 +1526,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
     const STORED: DebateResult = Object.freeze({ parts: [{ heading: "Dough", lines: ["Flour and butter, folded in three stages."] }], still_argued: [],
       not_argued: [], testing_changed: null, unargued_amount_lines: [], builds_on: null, harm: false });
     // Task 6: with testers on the receipt too: a result read back from its row asks no tester and no repair.
-    const options: PathsDebateOptions = { label: "paths-result-stored-final", owner: own(), purposeLines: RESULT_LINES, resultTesters: 2,
+    const options: PathsDebateOptions = { label: "paths-result-stored-final", owner: own(), purposeLines: RESULT_LINES, endGameAttackers: 2,
       before: (request) => request.kind !== "REPORT_ANSWER_CHECK" ? null
         : { content: JSON.stringify({ satisfied: false, problem: "The recipe never says how hot the oven should be.", part: "result" }) } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -1543,7 +1543,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("Task 5: a build that is refused leaves no row, and the answer, its check and the story ask today's contracts with no result", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-refused", owner: own(), resultTesters: 0, purposeLines: RESULT_LINES,
+    const options: PathsDebateOptions = { label: "paths-result-refused", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES,
       before: (request) => request.kind === "RESULT_BUILD" ? { content: "not a result" } : null };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const { gates, composed } = await composedPathsRunner(harness, debate, options);
@@ -1556,8 +1556,8 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
 
   it("Task 5, decision 8: on Free a long result lowers the answer's words to the floor of 60", async () => {
     const line = Array.from({ length: 50 }, (_, at) => `fold${String(at)}`).join(" ");
-    // Task 6: Free's receipt holds no tester (`result_testers: 0`): none is asked, and no repair.
-    const options: PathsDebateOptions = { label: "paths-result-free-words", owner: own(), plan: "free", purposeLines: RESULT_LINES, resultTesters: 0,
+    // Task 6: Free's receipt holds no tester (`end_game_attackers: 0`): none is asked, and no repair.
+    const options: PathsDebateOptions = { label: "paths-result-free-words", owner: own(), plan: "free", purposeLines: RESULT_LINES, endGameAttackers: 0,
       before: (request) => request.kind !== "RESULT_BUILD" ? null : { content: JSON.stringify({
         parts: [{ heading: null, lines: Array.from({ length: 24 }, () => line) }], not_argued: [], still_argued: [], rests_on: [] }) } };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -1570,7 +1570,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("a second copy of the same run, after the first was lost past its build: the build is read back, never bought again, and stored once", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-second-copy", owner: own(), resultTesters: 0, purposeLines: RESULT_LINES };
+    const options: PathsDebateOptions = { label: "paths-result-second-copy", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     // The first copy is lost at its first call after the main answer's writer was asked (after the build answered, before its row).
     const abort = new AbortController();
@@ -1615,7 +1615,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("a stored row that does not read as a result is never built over: no RESULT: call, the row stays as it was", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-unparsed-row", owner: own(), resultTesters: 0, purposeLines: RESULT_LINES };
+    const options: PathsDebateOptions = { label: "paths-result-unparsed-row", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const repository = new PostgresPathResultsRepository(database.pool);
     expect(await repository.recordPathResult({ runId: debate.runId, result: { parts: [] } as unknown as DebateResult })).toBe("RECORDED");
@@ -1639,7 +1639,7 @@ describe("the result a debate hands over (intent first, part 3a, Task 2)", () =>
   }, 900_000);
 
   it("a copy whose arguing ended in a failure makes no RESULT: call and stores no result", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-arguing-failed", owner: own(), resultTesters: 0, purposeLines: RESULT_LINES,
+    const options: PathsDebateOptions = { label: "paths-result-arguing-failed", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES,
       // A failure that ends a debate, met by every reply of the arguing before the call reaches the vendor.
       reword: (request: ProviderCallRequest) => {
         if (/^JUDGE:(defender|critic|cross-root):/u.test(request.callSiteKey)) {
@@ -1682,7 +1682,7 @@ describe("the answer carries the result (intent first, part 3a, Task 3)", () => 
   const ownership = () => ({ ownerRef: own().ownerRef, legacyAskerId: null });
 
   it("a result debate: the answer serves the stored result last, the whole answer parses, a read inside a caller's lease carries it, and the export's answer read holds it", async () => {
-    const options: PathsDebateOptions = { label: "paths-result-served", owner: own(), resultTesters: 0, purposeLines: RESULT_LINES };
+    const options: PathsDebateOptions = { label: "paths-result-served", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const { gates, composed } = await composedPathsRunner(harness, debate, options);
     const run = await harness.completedRun(composed, debate, gates);

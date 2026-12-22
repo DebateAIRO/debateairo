@@ -2,8 +2,8 @@
 // person's ask through PostgresAskApplication.submit as the preview composes it (its roster, its money gates' reading, the register's own
 // receipt minting, the start step on, a settings version that builds results), then the admitted run argued by the real runner to its
 // answer. On the free line-up and on the paid one:
-//  1. one company reachable, the ask wants a thing: it starts with the person's sign; its receipt parses, with no grader and no tester
-//     whatever the plan's testers are; the money needed is read and only that company's gate is asked for room;
+//  1. one company reachable, the ask wants a thing: it starts with the person's sign; its receipt parses, with no grader and
+//     the plan's attackers (end game, stage 1, Task 5: that company's own AIs); the money needed is read and only that company's gate is asked for room;
 //  2. its result is built and repaired by that company's AI alone; no RESULT:TEST call is planned or made;
 //  3. one company, the ask wants a judgement: dev's own receipt and debate, with nothing of a result;
 //  4. several companies, the ask wants a thing: the plan's testers, never from the builder's company.
@@ -16,8 +16,8 @@ import type { AskRequest, PurposeLines, Session } from "@debateai/contract";
 import { PostgresPathResultsRepository, PostgresStartPathsStore, migrate, readRoleRotationCounts } from "@debateai/db";
 import type { PreviewGateRemaining } from "@debateai/providers";
 import {
-  DEBATE_SHAPE_V2_FORMULA_VERSION, DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION, RESULT_TESTERS_START, computeStructuralCeilingBasis,
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, withResultPolicy
+  DEBATE_SHAPE_V2_FORMULA_VERSION, DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, END_GAME_ATTACKERS_START, computeStructuralCeilingBasis,
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, withEndGamePolicy
 } from "@debateai/register";
 import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
@@ -55,8 +55,8 @@ const BUILT = Object.freeze([{ heading: "Dough", lines: ["Flour: 500 g", "Butter
 const REPAIRED = Object.freeze([...BUILT, { heading: "Bake", lines: ["Bake at 170 °C for 50 minutes."] }]);
 
 type Tier = "free" | "premium";
-/** Each line-up's testers when several companies take part (premium 3, Free none). */
-const TESTERS: Readonly<Record<Tier, number>> = Object.freeze({ free: RESULT_TESTERS_START.free, premium: RESULT_TESTERS_START.premium });
+/** Each line-up's attackers on the receipt, for several companies or for one (premium 3, Free none). */
+const TESTERS: Readonly<Record<Tier, number>> = Object.freeze({ free: END_GAME_ATTACKERS_START.free, premium: END_GAME_ATTACKERS_START.premium });
 const LINE_UP: Readonly<Record<Tier, readonly string[]>> = Object.freeze({ free: [SEALED_WRITER_REF, DS_REF], premium: FIVE_MAKER_REFS });
 const modelOf = (ref: string): string => harness.panelMember(ref, "2026-12-22T00:00:00.000Z").model_id;
 
@@ -91,7 +91,7 @@ async function askThroughTheDoor(tier: Tier, refs: readonly string[], lines: Pur
         engine, ...(web === null ? {} : { web }), ...(oneCompany === true ? { oneCompany } : {}) }),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef }),
-    debateShapePolicy: withResultPolicy({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }),
+    debateShapePolicy: withEndGamePolicy({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }),
     lengthGuidancePolicy: lengthGuidancePolicyStartValues(), engineVersionPolicy: engineVersionPolicyStartValues(),
     roleRotation: { readCounts: () => readRoleRotationCounts(database.pool) },
     startPaths: new PostgresStartPathsStore(database.pool), purposeLines: postgresPurposeLines(database.pool)
@@ -142,14 +142,15 @@ const resultKeys = (calls: Awaited<ReturnType<typeof runPathsDebate>>["calls"]) 
 const asked = (requests: readonly GateRecord[], kind: string) => requests.filter((request) => request.kind === kind).map((request) => request.model);
 
 describe.each(["free", "premium"] as const)("the door and a debate that hands over a thing, on the %s line-up", (tier) => {
-  it("one company, a thing: refused only without the sign; with it, it starts, its receipt has no tester, its result is built and repaired by that company alone", async () => {
+  it("one company, a thing: refused only without the sign; with it, it starts, its receipt has the plan's attackers, its result is built and repaired by that company alone", async () => {
     await expect(askThroughTheDoor(tier, [DS_REF], THING, false)).rejects.toMatchObject({ code: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
     const { debate, receipt, reads } = await askThroughTheDoor(tier, [DS_REF], THING, true);
     // The price was read before Start, from this company's gate; with every other model switched off, it needs none of them.
     expect(reads).toContain("deepinfra");
-    expect(receipt).toMatchObject({ formula_version: DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION, panel_size: 1, [ONE_COMPANY_RECEIPT_MEMBER]: true,
-      no_structure_repair: true, shape: { graders: 0, close_call_extra_graders: 0, result_testers: 0, result_sites: 2 } });
-    expect(parseCostEnvelopeBasis(receipt).shapeV2).toMatchObject({ graders: 0, resultTesters: 0 });
+    expect(receipt).toMatchObject({ formula_version: DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, panel_size: 1, [ONE_COMPANY_RECEIPT_MEMBER]: true,
+      no_structure_repair: true, shape: { graders: 0, close_call_extra_graders: 0, end_game_attackers: TESTERS[tier] },
+      serve_leg: { attack_sites: TESTERS[tier] } });
+    expect(parseCostEnvelopeBasis(receipt).shapeV2).toMatchObject({ graders: 0, endGameAttackers: TESTERS[tier] });
     const done = await run(tier, debate, resultScript());
     expect(new Set(done.calls.map((call) => call.actor_ref))).toEqual(new Set([DS_REF]));
     expect(resultKeys(done.calls)).toEqual(["RESULT:BUILD OK", "RESULT:REPAIR:2 OK"]);
@@ -162,7 +163,8 @@ describe.each(["free", "premium"] as const)("the door and a debate that hands ov
     const { debate, receipt } = await askThroughTheDoor(tier, [DS_REF], JUDGEMENT, true);
     expect(receipt).toMatchObject({ formula_version: DEBATE_SHAPE_V2_FORMULA_VERSION, panel_size: 1, [ONE_COMPANY_RECEIPT_MEMBER]: true,
       no_structure_repair: true, shape: { graders: 0, close_call_extra_graders: 0 } });
-    for (const member of ["result_testers", "result_sites"]) expect(receipt.shape).not.toHaveProperty(member);
+    expect(receipt.shape).not.toHaveProperty("end_game_attackers");
+    expect(receipt.serve_leg).not.toHaveProperty("attack_sites");
     const done = await run(tier, debate, resultScript());
     expect(new Set(done.calls.map((call) => call.actor_ref))).toEqual(new Set([DS_REF]));
     expect(resultKeys(done.calls)).toEqual([]);
@@ -172,8 +174,8 @@ describe.each(["free", "premium"] as const)("the door and a debate that hands ov
   it("several companies, a thing: the plan's testers, none of them the builder's company", async () => {
     // The person's sign changes nothing when several companies answered.
     const { debate, receipt } = await askThroughTheDoor(tier, LINE_UP[tier], THING, true);
-    expect(receipt).toMatchObject({ formula_version: DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION, panel_size: LINE_UP[tier].length,
-      shape: { result_testers: TESTERS[tier] } });
+    expect(receipt).toMatchObject({ formula_version: DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, panel_size: LINE_UP[tier].length,
+      shape: { end_game_attackers: TESTERS[tier] }, serve_leg: { attack_sites: TESTERS[tier] } });
     expect(receipt).not.toHaveProperty(ONE_COMPANY_RECEIPT_MEMBER);
     const done = await run(tier, debate, resultScript());
     const [builder, ...more] = asked(done.gates.requests, "RESULT_BUILD");

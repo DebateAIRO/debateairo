@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AnswerLengthSchema, DepthModeSchema, ScrutinySchema, START_PATHS_SOURCES, type StartPathsSource } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  DEBATE_SHAPE_PLAN_KEYS, notNormalised, policyBuildsResults, resultTestersOf, scrutinyBudgetOf, type DebateShapePlanKey, type DebateShapePolicy
+  DEBATE_SHAPE_PLAN_KEYS, notNormalised, policyWritesEndGame, endGameAttackersOf, scrutinyBudgetOf, type DebateShapePlanKey, type DebateShapePolicy
 } from "./debate-shape-policy.js";
 import { PATH_REWRITE_POLICY } from "./story-policy.js";
 import type { AnswerLength, DepthMode, Scrutiny } from "@debateai/contract";
@@ -18,14 +18,16 @@ import type { AnswerLength, DepthMode, Scrutiny } from "@debateai/contract";
  */
 export const DEBATE_SHAPE_V2_FORMULA_VERSION = "DR-185-shape-v2" as const;
 /**
- * Intent first, part 3a, Task 7 (plan decision 3, "Money"): a path debate where the person asked for a thing (a recipe) builds it,
- * one build call, then on a paid plan up to three testers of other companies and their repair, and a repair after the answer's
- * check. Its receipt is minted under this formula with two more members (`result_testers`, `result_sites`); every other debate
- * keeps DEBATE_SHAPE_V2_FORMULA_VERSION and its bytes.
+ * The end game (stage 1, Task 5; spec part 11): a path debate where the person asked for a thing (a recipe) has it written as THE
+ * answer, and on a paid plan up to three attackers try it before it is shown. Its receipt is minted under this formula: the shape names
+ * the attackers (`end_game_attackers`) and the answer's leg bills them (`serve_leg.attack_sites`), so they are paid from the reserve
+ * that protects the answer. Every other debate keeps DEBATE_SHAPE_V2_FORMULA_VERSION and its bytes.
  */
-export const DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION = "DR-185-shape-v2-result" as const;
-/** The most testers a result has, whatever a row says. */
-const RESULT_TESTERS_MAX = 3;
+export const DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION = "DR-185-shape-v2-end-game" as const;
+/** The receipt formulas this release mints that the release before it cannot read. */
+export const FORMULAS_NEW_TO_THIS_RELEASE: readonly string[] = Object.freeze([DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION]);
+/** The most attackers an end game has, whatever a row says. */
+const END_GAME_ATTACKERS_MAX = 3;
 
 export type DebateShapeV2Input = Readonly<{
   plan: DebateShapePlanKey;
@@ -50,11 +52,12 @@ export type DebateShapeV2Input = Readonly<{
   writerBound: number;
   mapMergeBound: number;
   /**
-   * Intent first, part 3a, Task 7: present only on a result debate (an ask whose person asked for a thing, never a dig): how many
-   * AIs of other companies test the result (0..3; 0 on Free). Absent on every other debate, whose receipt keeps today's bytes.
+   * Present only on a debate that writes an end game (its person asked for a thing; never a dig): how many AIs attack the answer before
+   * it is shown (0..3; 0 on Free). Of several companies, never more than the companies other than the writer's; of one company, the
+   * plan's own count, by that company's AIs. Absent on every other debate, whose receipt keeps today's bytes.
    * The runner reads the count from here (`debateShapeV2OfReceipt`), never from the plan again.
    */
-  readonly resultTesters?: number;
+  readonly endGameAttackers?: number;
 }>;
 
 export type DebateShapeV2SiteCounts = Readonly<{
@@ -65,14 +68,13 @@ export type DebateShapeV2SiteCounts = Readonly<{
   scrutinyNodes: number;
   nodes: number;
   pathOutcomeSites: number;
-  /** Intent first, part 3a, Task 7: the result's calls (0 without one): its build, each tester, their repair, the check's repair. */
-  resultSites: number;
 }>;
 
 /**
  * The call sites: map = (RUN_BUILT: its list writers, their merge and the choose) + each gap round; nodes = one root
  * per path, its points, per deeper round a reply and a defence under its top points (adaptive) or every point (fixed),
- * and the scrutiny budget's exchanges; each path's answer so far, a writer and a checker per round.
+ * and the scrutiny budget's exchanges; each path's answer so far, a writer and a checker per round. An end game's attackers are not
+ * here: they are the answer's own calls (the receipt's `serve_leg.attack_sites`).
  */
 export function debateShapeSiteCountsV2(shape: DebateShapeV2Input, depth: number): DebateShapeV2SiteCounts {
   if (!Number.isSafeInteger(depth) || depth < 1) throw new TypeError("DEBATE_SHAPE_ROUNDS_INVALID");
@@ -86,20 +88,14 @@ export function debateShapeSiteCountsV2(shape: DebateShapeV2Input, depth: number
   return Object.freeze({
     mapSites, positionNodes, pointNodes, deeperNodes, scrutinyNodes,
     nodes: positionNodes + pointNodes + deeperNodes + scrutinyNodes,
-    pathOutcomeSites: shape.paths * 2 * outcomeRounds,
-    resultSites: resultSitesOf(shape.resultTesters)
+    pathOutcomeSites: shape.paths * 2 * outcomeRounds
   });
 }
 
-/** A result's sites for `testers` (absent: no result): the build, each tester, their one repair when there are any, the check's repair. */
-function resultSitesOf(testers: number | undefined): number {
-  return testers === undefined ? 0 : 1 + testers + (testers > 0 ? 1 : 0) + 1;
-}
-
-/** The formula a v2 receipt of `shape` is minted under: the result formula for a result debate, today's otherwise. */
-export function debateShapeV2FormulaOf(shape: Pick<DebateShapeV2Input, "resultTesters">): typeof DEBATE_SHAPE_V2_FORMULA_VERSION
-  | typeof DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION {
-  return shape.resultTesters === undefined ? DEBATE_SHAPE_V2_FORMULA_VERSION : DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION;
+/** The formula a v2 receipt of `shape` is minted under: the end-game formula for a debate that writes one, today's otherwise. */
+export function debateShapeV2FormulaOf(shape: Pick<DebateShapeV2Input, "endGameAttackers">): typeof DEBATE_SHAPE_V2_FORMULA_VERSION
+  | typeof DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION {
+  return shape.endGameAttackers === undefined ? DEBATE_SHAPE_V2_FORMULA_VERSION : DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION;
 }
 
 /**
@@ -129,10 +125,10 @@ export function assertDebateShapeV2Input(shape: DebateShapeV2Input, panelSize: n
     || noScrutiny !== (shape.scrutinyPointsPerDebate === 0) || noScrutiny !== (shape.scrutiny === "standard")) refuse("scrutiny budget");
   if (!whole(shape.answerWords, 1) || !whole(shape.writerBound, 1)) refuse("answer length");
   if (!whole(shape.mapMergeBound, 1)) refuse("map step bounds");
-  // The result's testers are AIs of companies other than the builder's: a one-company debate has none (its result is still built, and
-  // repaired after the answer's check), so one company with a tester is refused, however many AIs of that company the panel holds.
-  if (shape.resultTesters !== undefined
-    && !whole(shape.resultTesters, 0, single ? 0 : Math.min(RESULT_TESTERS_MAX, panelSize - 1))) refuse("result testers");
+  // The end game's attackers: of several companies, AIs of companies other than the writer's, so at most the panel less one; of one
+  // company, that company's own AIs, whatever the number of its models, so only the most any plan has.
+  if (shape.endGameAttackers !== undefined
+    && !whole(shape.endGameAttackers, 0, single ? END_GAME_ATTACKERS_MAX : Math.min(END_GAME_ATTACKERS_MAX, panelSize - 1))) refuse("end-game attackers");
   if (!DepthModeSchema.safeParse(shape.depthMode).success || !ScrutinySchema.safeParse(shape.scrutiny).success
     || !AnswerLengthSchema.safeParse(shape.answerLength).success
     || !(DEBATE_SHAPE_PLAN_KEYS as readonly string[]).includes(shape.plan)) refuse("settings");
@@ -173,16 +169,10 @@ export const debateShapeReceiptV2Schema = z.object({
   path_outcome_sites: z.number().int().min(2),
   backup_sequences: z.literal(0),
   map_merge_bound: z.number().int().positive(),
-  // Intent first, part 3a, Task 7: a result debate's two members, LAST and only on its receipt (both or neither; the basis's
-  // formula names which: `isShapeReceiptV2`, `parseCostEnvelopeBasis`).
-  result_testers: z.number().int().min(0).max(RESULT_TESTERS_MAX).optional(),
-  result_sites: z.number().int().min(2).optional()
-}).strict().superRefine((receipt, ctx) => {
-  if ((receipt.result_testers === undefined) !== (receipt.result_sites === undefined)) {
-    ctx.addIssue({ code: "custom", path: [receipt.result_testers === undefined ? "result_testers" : "result_sites"],
-      message: "a result debate's receipt carries both result_testers and result_sites, any other neither" });
-  }
-});
+  // The end game's one member, LAST and only on the receipt of a debate that writes one (the basis's formula says which:
+  // `isShapeReceiptV2`, `parseCostEnvelopeBasis`).
+  end_game_attackers: z.number().int().min(0).max(END_GAME_ATTACKERS_MAX).optional()
+}).strict();
 export type DebateShapeReceiptV2 = z.infer<typeof debateShapeReceiptV2Schema>;
 
 /** The receipt member, parsed with its own schema before it is handed back: one the parser would refuse is never minted. */
@@ -212,7 +202,7 @@ export function debateShapeReceiptV2(shape: DebateShapeV2Input, counts: DebateSh
     path_outcome_sites: counts.pathOutcomeSites,
     backup_sequences: backupSequences,
     map_merge_bound: shape.mapMergeBound,
-    ...(shape.resultTesters === undefined ? {} : { result_testers: shape.resultTesters, result_sites: counts.resultSites })
+    ...(shape.endGameAttackers === undefined ? {} : { end_game_attackers: shape.endGameAttackers })
   });
   const parsed = debateShapeReceiptV2Schema.safeParse(receipt);
   if (!parsed.success) {
@@ -244,34 +234,35 @@ export function debateShapeV2OfReceipt(receipt: DebateShapeReceiptV2): DebateSha
     answerWords: receipt.answer_words,
     writerBound: receipt.writer_bound,
     mapMergeBound: receipt.map_merge_bound,
-    ...(receipt.result_testers === undefined ? {} : { resultTesters: receipt.result_testers })
+    ...(receipt.end_game_attackers === undefined ? {} : { endGameAttackers: receipt.end_game_attackers })
   });
 }
 
 /**
- * Whether a structural basis is a v2 shape receipt: a `shape` member its own schema accepts, under its formula (Task 7: the result
- * formula with the result's two members, today's formula without them).
+ * Whether a structural basis is a v2 shape receipt: a `shape` member its own schema accepts, under its formula (the end-game formula
+ * with `end_game_attackers`, today's formula without it).
  */
 export function isShapeReceiptV2(basis: Readonly<Record<string, unknown>>): boolean {
   const parsed = debateShapeReceiptV2Schema.safeParse(basis.shape);
   return parsed.success && basis.formula_version === debateShapeV2FormulaOf({
-    ...(parsed.data.result_testers === undefined ? {} : { resultTesters: parsed.data.result_testers }) });
+    ...(parsed.data.end_game_attackers === undefined ? {} : { endGameAttackers: parsed.data.end_game_attackers }) });
 }
 
 /**
  * The sizes of one path debate for `makers` distinct makers: graders <= makers - 1, the close-call extras only from
  * makers not already grading; the list writers (RUN_BUILT only) are the plan's, never capped by the makers; no gap
  * round on Free or for a dig. The settings must already be normalised for `plan`.
- * Intent first, part 3a, Task 7: `ask.result` true (the ask's final purpose lines ask for a thing, and it is no dig) adds the
- * result's testers, the plan's (`resultTestersOf`) capped by the makers other than the writer's; absent or false adds nothing, and so
- * does a settings version that builds no result (final review B-I1, `policyBuildsResults`): its receipt is today's, byte for byte.
+ * `ask.result` true (the ask's final purpose lines ask for a thing, and it is no dig) adds the end game's attackers, the plan's
+ * (`endGameAttackersOf`) capped by the makers other than the writer's; absent or false adds nothing, and so does a settings version that
+ * writes no end game (`policyWritesEndGame`): its receipt is today's, byte for byte. `ask.keepsEndGame`: a debate admitted again whose
+ * own receipt already held an end game keeps it, whatever the version now writes (`planReadmission`).
  * `oneCompany`: the debate runs on the AIs of one company, so `makers` is exactly 1 and the sizes have no grader and no
- * close-call extra. Without it, two makers at least, as always. A result debate of one company has no tester either (the plan's testers
- * capped by the makers other than the writer's: 0), so its result is built and repaired after the check, never tested.
+ * close-call extra; its end game keeps the plan's attackers whole, that company's own AIs, whatever the number of its models. Without
+ * it, two makers at least, as always.
  */
 export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShapePlanKey,
   ask: Readonly<{ depthMode: DepthMode; scrutiny: Scrutiny; answerLength: AnswerLength; paths: number; pathsSource: StartPathsSource;
-    result?: boolean }>,
+    result?: boolean; keepsEndGame?: boolean }>,
   makers: number, oneCompany = false): DebateShapeV2Input {
   if (!Number.isSafeInteger(makers) || (oneCompany === true ? makers !== 1 : makers < 2)) throw new TypeError("DEBATE_SHAPE_MAKERS_INVALID");
   if (!Number.isSafeInteger(ask.paths) || ask.paths < 1 || ask.paths > 8) throw new TypeError("DEBATE_SHAPE_PATHS_INVALID");
@@ -280,6 +271,8 @@ export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShap
   const budget = scrutinyBudgetOf(rules, ask.scrutiny) ?? notNormalised("scrutiny");
   const graders = Math.min(rules.graders, makers - 1);
   const length = policy.answerLength[ask.answerLength];
+  const writesEndGame = ask.result === true && (policyWritesEndGame(policy) || ask.keepsEndGame === true);
+  const planAttackers = endGameAttackersOf(policy, plan);
   return Object.freeze({
     plan,
     depthMode: ask.depthMode,
@@ -300,6 +293,6 @@ export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShap
     answerWords: length.words,
     writerBound: length.writerBound,
     mapMergeBound: policy.mapStepBounds.merge,
-    ...(ask.result === true && policyBuildsResults(policy) ? { resultTesters: Math.min(resultTestersOf(policy, plan), makers - 1) } : {})
+    ...(writesEndGame ? { endGameAttackers: oneCompany === true ? planAttackers : Math.min(planAttackers, makers - 1) } : {})
   });
 }

@@ -74,7 +74,7 @@ const code = (line: string) => !line.trimStart().startsWith('#');
 const STEPS = Object.freeze([
   'TA0', 'TA1', 'TA8', 'TA_UNITS', 'TA_CADDY', 'TA_ENV', 'TA_OP', 'TB0', 'TB1', 'TB2', 'TB3', 'TB4', 'TB5', 'TB6', 'TB7', 'TB8', 'TB9', 'RBA_T', 'RBB_T',
   'SB1', 'SB1B', 'SB3', 'SB3B', 'SB3C', 'SB4', 'SB5', 'SB5B', 'SB5C', 'SB5D', 'SB5E', 'SB7', 'SB8', 'SB9', 'SB10', 'SB11', 'SB12', 'SB13', 'SB13B', 'LOGOCHECK', 'SB14', 'SB14B', 'SB15', 'CLEARLOOK', 'CLEAR1',
-  'WB1', 'WBRESULTS', 'WB2', 'WB3', 'WB4', 'DR1', 'PRECHECK', 'DR2', 'DR3', 'DBBACK', 'DR4', 'DR4AGAIN', 'SWAP', 'DR5', 'DR5RESUME', 'DR6', 'DR6TAIL',
+  'WB1', 'WBCOUNT', 'WB2', 'WB3', 'WB4', 'DR1', 'PRECHECK', 'DR2', 'DR3', 'DBBACK', 'DR4', 'DR4AGAIN', 'SWAP', 'DR5', 'DR5RESUME', 'DR6', 'DR6TAIL',
   'AFTERDR6', 'LATELINES', 'DR6AGAIN', 'RBD_A', 'RBD_B', 'AGAINSAME', 'MT1', 'MT2', 'PM1', 'PM2'
 ]);
 /** The scripts that make the names file (they cannot read it yet). */
@@ -3698,8 +3698,8 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
   });
 });
 
-// Final review B-I1 (completion round): the result policy is written by the code into every version it publishes; RESULTPOLICY reads it back.
-describe('the result policy in the upload\'s own settings version: RESULTPOLICY', async () => {
+// Final review B-I1 (completion round): the result policy is written by the code into every version it publishes; ENDGAMEPOLICY reads it back.
+describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY', async () => {
   const START = '## The result policy in the upload\'s own settings version';
   const ROOT = resolve(import.meta.dirname, '../..');
   const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
@@ -3707,7 +3707,7 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
   const shape = await import('../../packages/register/src/debate-shape-policy.js');
   const BASE = shape.debateShapePolicyStartValues();
   const lines = (() => {
-    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith('# RESULTPOLICY: ')));
+    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith('# ENDGAMEPOLICY: ')));
     expect(found).toHaveLength(1);
     return [...found[0]!.lines];
   })();
@@ -3717,9 +3717,9 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
     expect(headings.indexOf(START)).toBe(headings.indexOf('## The step before Start, switched on in the upload') + 1);
     expect(headings.indexOf(TRANSITION)).toBe(headings.indexOf(START) + 1);
     expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
-    expect(lines.at(-1)).toBe('echo RESULTPOLICY_DONE');
+    expect(lines.at(-1)).toBe('echo ENDGAMEPOLICY_DONE');
     for (const line of lines) {
-      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('RESULTPOLICY');
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('ENDGAMEPOLICY');
       if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
     }
     expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status).toBe(0);
@@ -3743,60 +3743,60 @@ describe('the result policy in the upload\'s own settings version: RESULTPOLICY'
         return out.stdout.trim().split('\n');
       } finally { rmSync(dir, { recursive: true, force: true }); }
     };
-    const withResults = { ...BASE, resultTesters: shape.RESULT_TESTERS_START };
-    expect(run(withResults, null).at(-1)).toBe('RESULTPOLICY_DONE');
+    const withResults = { ...BASE, endGameAttackers: shape.END_GAME_ATTACKERS_START };
+    expect(run(withResults, null).at(-1)).toBe('ENDGAMEPOLICY_DONE');
     expect(run(withResults, null).at(-2)).toMatch(/^results: on under the upload's version from the switch \(SB13 or DR6; .*from the proposal\)$/);
     expect(run(null, withResults).at(-2)).toMatch(/^results: on under the upload's version from the switch \(SB13 or DR6; .*from the version 23, carried\)$/);
     expect(run(null, null).at(-2)).toMatch(/^results: off under the upload's version \(no debate shape in force/);
-    expect(run(null, { ...BASE, enabled: false }).at(-1)).toBe('RESULTPOLICY_DONE');
-    expect(run(BASE, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: the upload's debate shape row \(from the proposal\) carries no result policy, and no owner's setting switches results off/);
-    expect(run(null, BASE).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: /);
+    expect(run(null, { ...BASE, enabled: false }).at(-1)).toBe('ENDGAMEPOLICY_DONE');
+    expect(run(BASE, null).at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row \(from the proposal\) carries no result policy, and no owner's setting switches results off/);
+    expect(run(null, BASE).at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: /);
     // Release guide round (E2, E3): the owner's own counts are printed and pass; the owner's off switch passes as off; a count out of
     // range is a stop; a database that does not answer is a NOT_DONE line, never a bare exit.
-    const owned = run({ ...BASE, resultTesters: { ...shape.RESULT_TESTERS_START, plus: 3 } }, null);
-    expect(owned.at(-1)).toBe('RESULTPOLICY_DONE');
+    const owned = run({ ...BASE, endGameAttackers: { ...shape.END_GAME_ATTACKERS_START, plus: 3 } }, null);
+    expect(owned.at(-1)).toBe('ENDGAMEPOLICY_DONE');
     expect(owned.at(-2)).toMatch(/testers per plan Free 0, Plus 3, Pro 3, Max 3, Premium 3, the owner's own counts; from the proposal\)$/);
     expect(run(withResults, null).at(-2)).toContain("Free 0, Plus 2, Pro 3, Max 3, Premium 3, this release's start values;");
-    for (const off of [run({ ...BASE, results: false }, null), run(null, { ...withResults, results: false })]) {
+    for (const off of [run({ ...BASE, endGame: false }, null), run(null, { ...withResults, endGame: false })]) {
       expect(off.at(-2)).toMatch(/^results: off by the owner's setting under the upload's version/);
-      expect(off.at(-1)).toBe('RESULTPOLICY_DONE');
+      expect(off.at(-1)).toBe('ENDGAMEPOLICY_DONE');
     }
-    expect(run({ ...BASE, resultTesters: { ...shape.RESULT_TESTERS_START, plus: 4 } }, null).at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: .*one count per plan from 0 to 3/);
+    expect(run({ ...BASE, endGameAttackers: { ...shape.END_GAME_ATTACKERS_START, plus: 4 } }, null).at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: .*one count per plan from 0 to 3/);
     const down = run(null, withResults, false);
-    expect(down.at(-1)).toMatch(/^RESULTPOLICY_NOT_DONE: the active version 23's debate shape row could not be read \(the database did not answer\)/);
+    expect(down.at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: the active version 23's debate shape row could not be read \(the database did not answer\)/);
   }, 120_000);
 
   it('is named from SB3 and SB4, which point at it by name', () => {
-    expect(sectionOf(guide, '### SB3. The register plan and its proposal, in the new release\'s own native-plan file')).toContain('RESULTPOLICY');
-    expect(sectionOf(guide, '### SB4. The release check (read-only)')).toContain('Run RESULTPOLICY ("The result policy in the upload\'s own settings version") first, right after SB3');
+    expect(sectionOf(guide, '### SB3. The register plan and its proposal, in the new release\'s own native-plan file')).toContain('ENDGAMEPOLICY');
+    expect(sectionOf(guide, '### SB4. The release check (read-only)')).toContain('Run ENDGAMEPOLICY ("The result policy in the upload\'s own settings version") first, right after SB3');
   });
 });
 
 // Final review E1 (release guide round): before WB2, a printed, read-only count of the unfinished debates that build a result, since the
 // release before's estimate cannot read their receipts and would refuse every new question until they end.
-describe('the way back while a result debate is unfinished: WBRESULTS, before WB2', async () => {
+describe('the way back while a result debate is unfinished: WBCOUNT, before WB2', async () => {
   const ROOT = resolve(import.meta.dirname, '../..');
   const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
   const section = sectionOf(guide, '### The way back, side by side');
   const shapeV2 = await import('../../packages/register/src/debate-shape-v2.js');
   const estimate = await import('../../apps/api/src/preview-budget-estimate.js');
   const lines = (() => {
-    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith('# WBRESULTS: ')));
+    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith('# WBCOUNT: ')));
     expect(found).toHaveLength(1);
     return [...found[0]!.lines];
   })();
 
   it('stands before WB2, in the table and in the text; a script of the runbook\'s form with both end lines', () => {
-    expect(section.indexOf('# WBRESULTS: ')).toBeGreaterThan(-1);
-    expect(section.indexOf('# WBRESULTS: ')).toBeLessThan(section.indexOf('# WB2: '));
-    expect(section).toContain('| after SB13 (the new release is current) | WBRESULTS first');
+    expect(section.indexOf('# WBCOUNT: ')).toBeGreaterThan(-1);
+    expect(section.indexOf('# WBCOUNT: ')).toBeLessThan(section.indexOf('# WB2: '));
+    expect(section).toContain('| after SB13 (the new release is current) | WBCOUNT first');
     expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
-    expect(lines.at(-1)).toBe('echo WBRESULTS_DONE');
+    expect(lines.at(-1)).toBe('echo WBCOUNT_DONE');
     for (const line of lines) {
-      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('WBRESULTS');
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('WBCOUNT');
       if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
     }
-    expect(lines.some(line => line.includes('WBRESULTS_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again')
+    expect(lines.some(line => line.includes('WBCOUNT_NOT_DONE: $N debate(s) that build a result still running: wait and run this step again')
       && line.includes('do not go back while one is running') && line.includes('every new question is refused until they end; nothing is lost'))).toBe(true);
     expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status).toBe(0);
   });
@@ -3815,7 +3815,7 @@ describe('the way back while a result debate is unfinished: WBRESULTS, before WB
     expect(source).toContain('const PREVIEW_STORY_HOLD_WINDOW_SECONDS = 3600;');
     expect(source).toContain('PREVIEW_UNFINISHED_RUNS_SQL, [true, PREVIEW_STORY_HOLD_WINDOW_SECONDS]');
     const run = (count: string) => {
-      const dir = mkdtempSync(join(tmpdir(), 'guide-wbresults-'));
+      const dir = mkdtempSync(join(tmpdir(), 'guide-wbcount-'));
       try {
         for (const folder of ['capi', 'ocapi']) {
           mkdirSync(join(dir, folder));
@@ -3832,17 +3832,17 @@ describe('the way back while a result debate is unfinished: WBRESULTS, before WB
     };
     const none = run('0');
     expect(none.status).toBe(0);
-    expect(none.out).toEqual(['debates that build a result and are still running: 0', 'WBRESULTS_DONE']);
+    expect(none.out).toEqual(['debates that build a result and are still running: 0', 'WBCOUNT_DONE']);
     const held = estimate.PREVIEW_UNFINISHED_RUNS_SQL.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, '')
       .replaceAll('$1::boolean', 'true').replaceAll('$2::integer', '3600').replace(/\s+/gu, ' ');
-    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' = '${shapeV2.DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION}'`);
-    expect(none.query).toContain("'DR-185-shape-v2-result'");
+    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' = '${shapeV2.DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION}'`);
+    expect(none.query).toContain("'DR-185-shape-v2-end-game'");
     const two = run('2');
     expect(two.status).toBe(1);
-    expect(two.out.at(-1)).toMatch(/^WBRESULTS_NOT_DONE: 2 debate\(s\) that build a result still running: wait and run this step again/);
+    expect(two.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\) that build a result still running: wait and run this step again/);
     const down = run('down');
     expect(down.status).toBe(1);
-    expect(down.out.at(-1)).toMatch(/^WBRESULTS_NOT_DONE: the database did not answer/);
+    expect(down.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: the database did not answer/);
   }, 120_000);
 });
 
@@ -3974,8 +3974,8 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
         return bash(['set -euo pipefail', `ART='${dir}'; SHAPE='${JSON.stringify(shapeRow)}'`, sb3[check]!, 'echo SHAPE_CHECKED']).split('\n');
       };
       expect(delta(BASE, { ...BASE, startStep: START_VALUES })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
-      // Final review B-I1 (completion round): the code publishes the result policy with it (`resultTesters` added); that is no other change.
-      expect(delta(BASE, { ...BASE, startStep: START_VALUES, resultTesters: shape.RESULT_TESTERS_START })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
+      // Final review B-I1 (completion round): the code publishes the result policy with it (`endGameAttackers` added); that is no other change.
+      expect(delta(BASE, { ...BASE, startStep: START_VALUES, endGameAttackers: shape.END_GAME_ATTACKERS_START })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
       // A row written without mapStepBounds reads with the default one: that is no change.
       const { mapStepBounds: _bounds, ...withoutBounds } = BASE as Record<string, unknown>;
       expect(delta(withoutBounds, { ...BASE, startStep: START_VALUES })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
@@ -4036,21 +4036,21 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
         writeFileSync(join(dir, 'register-proposal.json'), JSON.stringify({ delta }));
         return bash(['set -euo pipefail', `ART='${dir}'`, a9]).split('\n');
       };
-      const NOTE = 'debateShapePolicy: only the result policy added (this release\'s code, or the owner\'s results switch): no stop; RESULTPOLICY reads it';
+      const NOTE = 'debateShapePolicy: only the result policy added (this release\'s code, or the owner\'s results switch): no stop; ENDGAMEPOLICY reads it';
       const TESTERS = { free: 0, plus: 2, pro: 3, max: 3, premium: 3 };
       const { mapStepBounds: _bounds, ...noBounds } = BASE as Record<string, unknown>;
       void _bounds;
-      expect(run([row('debateShapePolicy', BASE, { ...BASE, resultTesters: TESTERS })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
-      expect(run([row('debateShapePolicy', noBounds, { ...BASE, resultTesters: TESTERS })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
-      expect(run([row('debateShapePolicy', BASE, { ...BASE, results: false })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
+      expect(run([row('debateShapePolicy', BASE, { ...BASE, endGameAttackers: TESTERS })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
+      expect(run([row('debateShapePolicy', noBounds, { ...BASE, endGameAttackers: TESTERS })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
+      expect(run([row('debateShapePolicy', BASE, { ...BASE, endGame: false })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
       expect(run([row('nodeRuntimeVersion', {}, {})])).toEqual(['WATCH_LIST_ABSENT']);
       // Anything else stays a stop: the start step beside it, another member, a changed member, results true, testers not an object.
-      for (const next of [{ ...BASE, resultTesters: TESTERS, startStep: START_VALUES }, { ...BASE, resultTesters: TESTERS, enabled: false },
-        { ...BASE, results: true }, { ...BASE, resultTesters: 3 }, { ...BASE, resultTesters: TESTERS, answerLength: {} }]) {
+      for (const next of [{ ...BASE, endGameAttackers: TESTERS, startStep: START_VALUES }, { ...BASE, endGameAttackers: TESTERS, enabled: false },
+        { ...BASE, endGame: true }, { ...BASE, endGameAttackers: 3 }, { ...BASE, endGameAttackers: TESTERS, answerLength: {} }]) {
         expect(run([row('debateShapePolicy', BASE, next)]), JSON.stringify(Object.keys(next))).toEqual(['STOP: debateShapePolicy']);
       }
-      expect(run([row('debateShapePolicy', { ...BASE, resultTesters: TESTERS }, { ...BASE, resultTesters: { ...TESTERS, plus: 1 } })])).toEqual(['STOP: debateShapePolicy']);
-      expect(run([row('debateShapePolicy', BASE, { ...BASE, resultTesters: TESTERS }), row('billingPolicy', { a: 1 }, { a: 2 })]))
+      expect(run([row('debateShapePolicy', { ...BASE, endGameAttackers: TESTERS }, { ...BASE, endGameAttackers: { ...TESTERS, plus: 1 } })])).toEqual(['STOP: debateShapePolicy']);
+      expect(run([row('debateShapePolicy', BASE, { ...BASE, endGameAttackers: TESTERS }), row('billingPolicy', { a: 1 }, { a: 2 })]))
         .toEqual([NOTE, 'STOP: billingPolicy']);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });

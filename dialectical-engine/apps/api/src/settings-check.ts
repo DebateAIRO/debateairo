@@ -15,7 +15,7 @@ import {
   debateShapeStartStepOf,
   isSettingsCheckCode,
   normaliseDepthParamsForShape,
-  policyBuildsResults,
+  policyWritesEndGame,
   readAdmissionPolicy,
   readBillingPlans,
   readBillingPolicy,
@@ -326,16 +326,15 @@ export function admissionSettingsCheckSteps(input: Readonly<{
       }
     },
     {
-      // Final review B-I1 (completion round): a version that builds no result (its debate shape row, in force, names no result
-      // testers, or there is no shape in force) is said plainly: a note, never a report code, since such a version is lawful.
+      // A version that writes no end game (its debate shape row, in force, names no attackers, or there is no shape in force) is said plainly: a note, never a report code, since such a version is lawful.
       name: "result-policy",
       run: async () => {
         if (loaded === undefined) return [];
         const facts = loaded as Partial<AdmissionVersionSettings>;
-        // Final review E2: a version whose results the owner switched off (`results: false`) says so with its own note.
+        // A version whose end games the owner switched off (`endGame: false`) says so with its own note.
         const inForce = debateShapeInForce(facts.debateShapePolicy ?? null);
-        if (inForce?.results === false) input.onWarning?.(RESULTS_OFF_BY_OWNER_SETTING);
-        else if (!policyBuildsResults(inForce)) input.onWarning?.(RESULTS_OFF_UNDER_THIS_VERSION);
+        if (inForce?.endGame === false) input.onWarning?.(END_GAME_OFF_BY_OWNER_SETTING);
+        else if (!policyWritesEndGame(inForce)) input.onWarning?.(END_GAME_OFF_UNDER_THIS_VERSION);
         return [];
       }
     }
@@ -464,12 +463,12 @@ export function settingsWarningLine(half: "api", code: string): string {
 export const START_STEP_UNREACHABLE = "START_STEP_UNREACHABLE" as const;
 
 /**
- * Final review B-I1 (completion round): the note that results are off under the checked version: no debate admitted under it builds
- * the thing a person asked for (its debate shape row has no `resultTesters`, which every version this code publishes carries).
+ * The note that end games are off under the checked version: no debate admitted under it writes one, though its person asked for a
+ * thing (its debate shape row has no `endGameAttackers`, which every version this code publishes carries).
  */
-export const RESULTS_OFF_UNDER_THIS_VERSION = "RESULTS_OFF_UNDER_THIS_VERSION" as const;
-/** Final review E2: the note that results are off under the checked version by the owner's own setting (`results: false`). */
-export const RESULTS_OFF_BY_OWNER_SETTING = "RESULTS_OFF_BY_OWNER_SETTING" as const;
+export const END_GAME_OFF_UNDER_THIS_VERSION = "END_GAME_OFF_UNDER_THIS_VERSION" as const;
+/** The note that end games are off under the checked version by the owner's own setting (`endGame: false`). */
+export const END_GAME_OFF_BY_OWNER_SETTING = "END_GAME_OFF_BY_OWNER_SETTING" as const;
 
 /**
  * For every plan whose switch is on (`debateShapeStartStepOf`), the first reason Task 34's v2 rule would be off or not as planned:
@@ -531,7 +530,7 @@ export async function gatePotCaseNeeds(input: Readonly<{
   const panel: readonly PreviewPanelMember[] = lineUpRosterOf(lineUp, plan).map((model) => Object.freeze({
     provider_ref: site.declaredProviderTargets.find((target) => target.model === model)?.providerRef ?? model, model_id: model }));
   const makers = lineUpMakersOf(lineUp, plan);
-  // Intent first, part 3a, Task 7: the worst case of a question is a result debate (its build, testers and repairs); a dig is never one.
+  // The worst case of a question is one that writes an end game (its attackers beside today's calls); a dig never does.
   const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, depthParams, plan, makers, choice.kind === "QUESTION"
     ? { paths: choice.paths, pathsSource: "RUN_BUILT", result: true } : { paths: choice.paths, pathsSource: "DIG_PICKS" });
   const length = lengthGuidanceForAsk(settings.lengthGuidancePolicy ?? undefined, depthParams, plan);
