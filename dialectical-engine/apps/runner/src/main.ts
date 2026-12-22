@@ -18,6 +18,7 @@ import { MonthPause, monthPaused } from "./month-pause.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
 import { runSeatedModelsOf } from "./final-step-backups.js";
+import { composeReturningCompanies } from "./returning-companies.js";
 import { targetCountsTokens, targetTokenCounter } from "./token-line.js";
 import { closingRandomBytes, pokeInvestigationClosing, startInvestigationCloseSweep } from "./investigation-close.js";
 import { lateStoryHold, startLateStorySweep } from "./late-work.js";
@@ -494,6 +495,15 @@ const investigationCloseComposed = composeInvestigationClose({ pool, targets: pr
 // Task 57l: the sweep's and the poke's closings map their root first.
 const investigationClose = investigationCloseComposed === undefined ? undefined : Object.freeze({ ...investigationCloseComposed, ...mapRunOf });
 /**
+ * Whether a company that was missing at the Start of a one-company debate can be reached again (returning-companies.ts). The
+ * preview's alone: only there does a settings version name a plan's line-up, and nobody outside it is ever asked. A look is a model
+ * call through the gate too: counted until it settles, and none starts once this release stops its calls.
+ */
+const returningCompanies = previewGate === undefined ? undefined : composeReturningCompanies({
+  pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch,
+  modelCalls, mayAsk: () => !retirementSignal.callsStopped()
+});
+/**
  * The claim-time probe of one target (both claim probes below). Spec 2026-10-11 busy model §2: on the
  * preview, a gate-proven unbilled refusal gets the one 60-second resend, as at ask time, and the claim
  * keeps the LAST observation (the runner records it). Off the preview: one probe, exactly as before.
@@ -638,6 +648,8 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   // the rest of the run, and the answer and story roles moving on from it (ROLE_UNAVAILABLE). Off the preview the
   // setting is absent and the runner is today's.
   ...(previewGate === undefined ? {} : { runResilience: previewRunResilience(previewGate)! }),
+  // A one-company debate notices when a company that was missing at its Start can be reached again (above).
+  ...(returningCompanies === undefined ? {} : { returningCompanies }),
   // Parallel AI calls (spec 2026-10-12 §3.2, §3.6): every debate's calls through its lane of the one scheduler above,
   // each provider ref's model, vendor and (preview) gate, and the claim renewals on their own pool.
   callScheduler: runnerCallScheduler,
