@@ -3448,6 +3448,12 @@ describe("a public debate that cannot be read for the moment is a retryable 503,
     };
     expect(await answered(shown.publicationRef, { repository: over({ revalidatePublic: ended as never }) })).toMatchObject(busy);
     expect(String(failures[0])).toMatch(/terminat/iu);
+    // Only the statement is ended (a time limit); the connection lives, and its lease is given back.
+    const cancelled = async (_run: string, _ref: string, executor?: Pick<PoolClient, "query">): Promise<boolean> => {
+      await executor!.query("DO $$ BEGIN RAISE EXCEPTION 'cancelled' USING ERRCODE='57014'; END $$");
+      return true;
+    };
+    expect(await answered(shown.publicationRef, { repository: over({ revalidatePublic: cancelled as never }) })).toMatchObject(busy);
     // Down altogether, it cannot say what is public: every address gets the same.
     const down = over({ readPublic: async () => {
       await outsideRequestScope(() => database.pool.query("DO $$ BEGIN RAISE EXCEPTION 'down' USING ERRCODE='57P03'; END $$"));
