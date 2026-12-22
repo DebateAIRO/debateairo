@@ -253,8 +253,8 @@ export function AnswerHonestyDrawer({
           <section className="stack g8" aria-label={t(catalog, "misc.answerHonesty.verdict")}>
             <h3 className="b">{t(catalog, "misc.answerHonesty.verdict")}</h3>
             <div className="row g12">
-              {shownLabel !== null ? (
-                <span className="tag line" data-ai-generated="true" data-verdict-state={shownLabel}>
+              {answer.verdict_state !== null && shownLabel !== null ? (
+                <span className="tag line" data-ai-generated="true" data-verdict-state={answer.verdict_state}>
                   {storyLabelWords(shownLabel, publicCatalog)}
                 </span>
               ) : (
