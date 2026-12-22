@@ -4413,7 +4413,7 @@ async function delegate(): Promise<Actor> {
   }, 60_000);
 
   it("0277: the mark an open page is told by moves with the page's own read, and with nothing the page does not show", async () => {
-    const [ana, dan, eve, fay, gus] = [await account(), await account(), await account(), await account(), await account()];
+    const [ana, dan, eve, fay, gus, hal] = [await account(), await account(), await account(), await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
     const look = async () => (await liveMarks.look<PublicDebate>(debate.ref)).mark;
     // The watch itself throws when only one of the two moves; what is said here is which of the two each change is.
@@ -4440,15 +4440,20 @@ async function delegate(): Promise<Actor> {
     const world = vendors();
     let landed = "";
     await moves("a dig that lands", async () => { landed = await dig(dan, debate, world); await settleAll(world); });
-    await still("a report that is being written", async () => { expect(await pressPublicReport({ ownerRef: dan.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree,
+    await still("a report that is being written", async () => { expect(await pressPublicReport({ ownerRef: hal.ownerRef, publicationRef: debate.ref, reportId: randomUUID(), free: false, now: new Date(), pool: api, tree,
       readPublicDebate: (ref) => application().readPublicDebate(ref) })).toMatchObject({ kind: "WRITING" }); });
     await moves("a report", async () => { await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 }); await pageSweep(); });
+    await moves("the writer of a report who leaves", () => database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [hal.userId]));
     const shown = mark;
     await moves("hidden for review", () => act(owner, debate, "HIDE"));
     await still("the team at work on a hidden page", async () => {
       await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/paths/0/line", text: "Yes: another first line." }); });
     await moves("shown again, corrected", () => act(owner, debate, "REPUBLISH"));
     expect(mark).not.toBe(shown);
+    // The same place corrected once more: the page already says that it was changed, so the words alone are the difference.
+    await moves("hidden for review once more", () => act(owner, debate, "HIDE"));
+    await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/paths/0/line", text: "Yes: a third first line." });
+    await moves("shown again, corrected again", () => act(owner, debate, "REPUBLISH"));
     const corrected = mark;
     await moves("hidden for review again", () => act(owner, debate, "HIDE"));
     await still("a dig taken out while the page is hidden", () => act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: landed }));
@@ -4460,7 +4465,7 @@ async function delegate(): Promise<Actor> {
     // Last of the digs: the next one on the same path would wait for its check.
     await still("a dig that ran and is not checked yet", async () => { await dig(eve, debate, vendors({ failCheck: true })); });
     await moves("the author who leaves", () => authorLeaves(ana, debate.root));
-    expect(told).toHaveLength(9);
+    expect(told).toHaveLength(12);
   }, 240_000);
 
   it("the limits: an hour's count per person, from the rows; a person's second report goes to a person; a debate's checks run out into the queue; every refusal answers the same", async () => {

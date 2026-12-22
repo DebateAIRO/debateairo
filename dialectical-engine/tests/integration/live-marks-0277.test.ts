@@ -278,7 +278,16 @@ describe("the step", () => {
     expect(await catalog()).toEqual(withIt);
     for (const name of FUNCTIONS) await database.pool.query(`DROP FUNCTION ${name}`);
     const without = await catalog();
-    await database.pool.query(step);
+    // Every command of the step that touches the structure is noted, also one that finds its work done already (IF NOT EXISTS).
+    await database.pool.query(`CREATE SCHEMA step_watch; CREATE TABLE step_watch.command (at bigserial, tag text NOT NULL);
+      CREATE FUNCTION step_watch.note() RETURNS event_trigger LANGUAGE plpgsql AS $note$ BEGIN INSERT INTO step_watch.command(tag) VALUES (tg_tag); END $note$;
+      CREATE EVENT TRIGGER step_watch ON ddl_command_end EXECUTE FUNCTION step_watch.note()`);
+    try {
+      await database.pool.query(step);
+    } finally { await database.pool.query("DROP EVENT TRIGGER step_watch"); }
+    expect((await database.pool.query<{ tag: string }>("SELECT tag FROM step_watch.command ORDER BY at")).rows.map((row) => row.tag))
+      .toEqual([...FUNCTIONS.map(() => "CREATE FUNCTION"), "REVOKE", ...FUNCTIONS.map(() => "GRANT")]);
+    await database.pool.query("DROP SCHEMA step_watch CASCADE");
     expect(await catalog()).toEqual(withIt);
     expect([...without].filter((line) => !withIt.has(line))).toEqual([]);
     expect([...withIt].filter((line) => !without.has(line)).map((line) => line.split(" ")[1]).sort()).toEqual([...FUNCTIONS].sort());
