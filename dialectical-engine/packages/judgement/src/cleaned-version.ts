@@ -265,10 +265,7 @@ function stepOf(input: CleanInput, answers: ReadonlyMap<string, CleanAnswer>): C
     });
   };
 
-  // Nothing was refused: a debate that passes takes no call.
-  if (refusedKinds.size === 0) return done("NOTHING_TO_CHANGE");
-
-  // 1. The refused blocks, one after another.
+  // 1. The refused blocks, one after another. A debate that passed has none, and takes no call.
   const items: readonly Item[] = CLEAN_KINDS.filter((kind) => refusedKinds.has(kind)).flatMap((kind) => [
     ...page.texts.filter((text) => text.kind === kind).map((text) => ({ ref: text.ref, kind, block: kind, size: text.text.length })),
     ...page.sources.filter((source) => source.kind === kind).map((source) => ({ ref: source.ref, kind, block: kind, size: sourceText(source).length }))]);

@@ -170,7 +170,7 @@ describe("finding a detail however it is written", () => {
   });
   it("a phone number is one number in every spelling, and another number is not", () => {
     const phone = [detail(["0722 123 456"], "")];
-    for (const text of ["0722.123.456", "+40 722 123 456", "0722123456", "(0722) 123-456"]) expect(surely(text, phone, "ro"), text).toBe(true);
+    for (const text of ["0722.123.456", "+40 722 123 456", "0722123456", "(0722) 123-456", "٠٧٢٢ ١٢٣ ٤٥٦"]) expect(surely(text, phone, "ro"), text).toBe(true);
     expect(surely("0722 123 457", phone, "ro")).toBe(false);
     expect(surely("in 2024 there were 456", phone, "ro")).toBe(false);
   });

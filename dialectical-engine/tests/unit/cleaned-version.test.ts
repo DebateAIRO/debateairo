@@ -48,6 +48,8 @@ describe("every invented debate, on the stand-in", () => {
     expect(run.version.calls).toBeLessThanOrEqual(CLEAN_CALLS.most);
     // Two calls or more whenever there is a version to show: one proposes, another reads it.
     if (run.version.outcome === "READY") expect(run.version.calls).toBeGreaterThanOrEqual(2);
+    // Nothing to read again when there is none.
+    else expect(run.version.calls).toBe(1);
   });
 });
 
@@ -89,6 +91,13 @@ describe("what a bad answer comes to", () => {
     const blind = { ...MARIA.stand_in, edits: MARIA.stand_in.edits.slice(0, 1) };
     const { version } = await done(MARIA, [answering("one", (packet) => (materialOf(packet).refused as readonly unknown[] | undefined)?.length ? { outcome: "NOTHING_TO_CHANGE", details: [], replacements: [], take_out: [], drop_sources: [] } : by(blind)(packet)), answering("two", check)]);
     expect(at(version, "/answer/nodes/0/claim")).toMatchObject({ action: "OPEN", why: "DETAIL_LEFT", reason: "SAME_DETAIL" });
+  });
+  it("a web source that holds a detail goes, though the AI did not say so", async () => {
+    const debate = inventedDebate("news-report-source-en");
+    const silent = (packet: PromptPacket) => ({ outcome: "CLEANED", details: debate.stand_in.details, take_out: [], drop_sources: [], replacements: [{ ref: refsOfTexts(packet)[0]!, edits: [{ words: "x", put: "y" }] }] });
+    const { version } = await done(debate, [answering("one", silent), answering("two", () => ({ verdict: "ALLOWED", problems: [] }))]);
+    expect(version.droppedSources).toHaveLength(2);
+    expect(version.outcome).toBe("READY");
   });
   it("a detail a guard refused still keeps its text back", async () => {
     const judging = withEdits([], [{ reason: "PRIVATE_PERSON", forms: ["Ana Pop"], stand_in: "the judge" }]);
