@@ -302,7 +302,10 @@ describe("a mark an AI copied into a text", () => {
   it("never costs a line its words: where a bracket opened before the mark, or the mark's end is in doubt, the text stays whole and the mark is counted", () => {
     for (const [text, marks] of [["Bake [at 170 degrees [still open: the oven differs] for 50 minutes]", 1], ["Add sugar [optional [still open: It may collapse.]]", 1],
       ["Bake [at 170 degrees [still open: a [ b] for 50 minutes]", 1], ["Bake [at 170 degrees [not argued in this debate]", 1],
-      ["Butter [still open: a [ is open] 180 g [cold]", 1], ["Butter [still open: a [ is open] 180 g [not argued in this debate]", 2]] as const) {
+      ["Butter [still open: a [ is open] 180 g [cold]", 1], ["Butter [still open: a [ is open] 180 g [not argued in this debate]", 2],
+      // The fixed mark has no reason, so its end is never in doubt, whatever bracket ends the text.
+      ["Butter [not argued in this debate] 180 g]", 1], ["Bake [not argued in this debate] for 50 minutes :]", 1],
+      ["Keep it [not argued in this debate] within (0, 5]", 1]] as const) {
       expect(withoutEndMarks(text), text).toEqual({ text, removed: 0 });
       expect(marksIn(text), text).toBe(marks);
     }

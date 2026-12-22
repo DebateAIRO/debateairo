@@ -200,8 +200,11 @@ function markOf(line: MarkedLine): string {
   return ` ${OPEN_MARK.start}${line.why}${line.other === null ? "" : `${OPEN_MARK.other}${line.other}`}${OPEN_MARK.end}`;
 }
 
-/** A mark's opening in a text: `within`, a "[" before it is still open; `closesBefore`, how many "]" stand before it. */
-type MarkStart = Readonly<{ from: number; within: boolean; closesBefore: number }>;
+/**
+ * A mark's opening in a text: `fixed`, the mark that holds no reason; `within`, a "[" before it is still open; `closesBefore`, how many "]"
+ * stand before it.
+ */
+type MarkStart = Readonly<{ from: number; fixed: boolean; within: boolean; closesBefore: number }>;
 /** `closeOf`: where the "]" of each paired "[" ends; `closes`: the place of every "]"; `alone`: those without their pair. */
 type MarkedText = Readonly<{ starts: readonly MarkStart[]; closeOf: ReadonlyMap<number, number>; closes: readonly number[]; alone: ReadonlySet<number> }>;
 
@@ -214,9 +217,8 @@ function readMarks(text: string): MarkedText {
   const open: number[] = [];
   for (let at = 0; at < text.length; at += 1) {
     if (text[at] === "[") {
-      if (text.startsWith(OPEN_MARK.start, at) || text.startsWith(NOT_ARGUED_MARK, at)) {
-        starts.push({ from: at, within: open.length > 0, closesBefore: closes.length });
-      }
+      const fixed = text.startsWith(NOT_ARGUED_MARK, at);
+      if (fixed || text.startsWith(OPEN_MARK.start, at)) starts.push({ from: at, fixed, within: open.length > 0, closesBefore: closes.length });
       open.push(at);
     } else if (text[at] === "]") {
       const from = open.pop();
@@ -229,17 +231,20 @@ function readMarks(text: string): MarkedText {
 }
 
 /**
- * Whether a mark is the last thing in the text up to `end`. A line's own words are never taken for a mark's: in doubt, it is not.
+ * Whether a mark is the last thing in the text up to `end`.
  *  - Inside a "[" that is still open: never, since that bracket's "]" cannot be told from the mark's.
  *  - Its own "]" ends the text.
  *  - Its reason holds a "]" without its pair ("see ] here"), and so does the end of the text; or a "[" without its pair, and the one "]" after
  *    it ends the text. Not when another mark starts on the way there (`lastFrom`, the last one's place): what stands between is the line's.
+ *    Never for the fixed mark, which has no reason.
+ * The last rule is a guess, and takes a line's own words for the reason's in two forms: "Friday [still open: the date] at six :]", where the
+ * line itself ends in a "]" without its pair, and "Butter [still open: a, 180 g [cold]", where the copy lost its own "]".
  */
 function endsWithMark({ closeOf, closes, alone }: MarkedText, start: MarkStart, lastFrom: number, end: number): boolean {
   if (start.within) return false;
   const close = closeOf.get(start.from);
   if (close === undefined) return closes[start.closesBefore] === end - 1 && lastFrom === start.from;
-  return close === end || (alone.has(end - 1) && lastFrom < close);
+  return close === end || (!start.fixed && alone.has(end - 1) && lastFrom < close);
 }
 
 /** How many marks a text holds, wherever they stand; one inside another's reason is not a second. */
