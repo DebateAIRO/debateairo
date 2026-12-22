@@ -161,16 +161,15 @@ describe("R2", () => {
   // moved its six texts there from the summary), none excluded: 135 → 153, 77 → 95 checked paths.
   // The end game, on the page and on each report, adds 19 string leaves each, all judged with the arguments, none excluded (a line's state,
   // an open item's mark and a set-aside item's reason are fixed codes, not strings): 153 → 191, 95 → 133 checked paths.
-  // Task 13: an end game staff corrected, on the page and on each report: its two corrected texts, both judged with the arguments, and
-  // what was asked with the pages it builds on, read a second time by this walk since the page holds one shape or the other (the same
-  // four paths): 191 → 203, 133 → 137. A public path's settled lines, judged with its answer so far: 203 → 204, 137 → 138.
+  // Task 13: an end game staff corrected, on the page and on each report: its two corrected texts, both judged with the arguments, and no
+  // other text: 191 → 195, 133 → 137. A public path's settled lines, judged with its answer so far: 195 → 196, 137 → 138.
   it("covers the schema with 138 checked paths and 57 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
     // What a dig gave back added eleven: what moved, a contribution's three, what is open now (five, two of them places) and the cards
     // a dig took (two references).
-    expect(leaves).toHaveLength(204);
+    expect(leaves).toHaveLength(196);
     expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(57);
     expect(m.isExcludedTextPath("contributions[].dig_paths[].checked[].extract_id", "string")).toBe(true);
     for (const leaf of walk(PublicDebateSchema)) {

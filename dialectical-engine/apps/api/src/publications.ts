@@ -3,6 +3,7 @@ import {
   AnswerFloorSchema,
   PUBLIC_STORY_NOT_CHECKED_BADGE,
   PublicAdvicePieceSchema,
+  publicAdvicePieceOf,
   PublicDebateSchema,
   PublicEndGamePieceSchema,
   PublicStoryShortSchema,
@@ -53,7 +54,7 @@ import type { AuthenticatedSession } from "./sessions.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
 import { mergedPublicPage, publicDebateOfStoredCopy, storedPublicCopyOf, type AddedPageUpdate, type PublicReviewOverlay } from "./public-tree.js";
 import { questionWithPurposeLines } from "./purpose-lines.js";
-import type { PublicationContentCheck } from "./publication-check/check.js";
+import { ranOutOfTime, type PublicationCheckResult, type PublicationContentCheck } from "./publication-check/check.js";
 import type { SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import type { WaitingPublishOutcome } from "./publish-wait.js";
 type LabeledNumber = Node["base_score"];
@@ -555,6 +556,9 @@ export type PublicationContentLease = Readonly<{
 
 /** Migration 0276: what is written beside a page's first copy, each sealed under the publication's key. */
 type SealedPagePieces = Readonly<{ first: CryptoEnvelope | null; advice: CryptoEnvelope }>;
+/** 0276's own check of a row's content, its 2 MiB bound included; an envelope sealed here meets every other part of it. */
+const refusedBySize = (error: unknown): boolean => typeof error === "object" && error !== null
+  && (error as { readonly code?: unknown }).code === "23514" && (error as { readonly constraint?: unknown }).constraint === "public_debate_result_content_check";
 /**
  * The pieces of a debate that goes public: its end game with what its paths settled and the page's own notebook (`publicNotebookOf`), built
  * from the very copy the check read, and its advice flag. Null: the debate asked for nothing. An end game that does not make a piece is told
@@ -563,7 +567,7 @@ type SealedPagePieces = Readonly<{ first: CryptoEnvelope | null; advice: CryptoE
 function sealedPiecesOf(cipher: Readonly<{ encrypt(value: unknown): CryptoEnvelope }>, staged: StagedPublication): SealedPagePieces | null {
   if (staged.advice === null) return null;
   const { publicDebate: debate } = staged;
-  const advice = cipher.encrypt(PublicAdvicePieceSchema.parse({ v: 1, harm: staged.advice }));
+  const advice = cipher.encrypt(publicAdvicePieceOf(staged.advice));
   if (debate.end_game === undefined) return { first: null, advice };
   try {
     const settled = Object.fromEntries((debate.branches?.paths ?? []).flatMap((path) => path.settled === undefined ? [] : [[path.path_id, path.settled]]));
@@ -627,6 +631,16 @@ export type PublicPageAsOf = Readonly<{ seq: number; at: string }>;
 
 /** A snapshot built and not yet published: what it holds, its advice flag, its new reference, when it was made, and the pen name it was made under. */
 type StagedPublication = Readonly<{ publicDebate: PublicDebate; advice: boolean | null; publicationRef: string; occurredAt: Date; pseudonym: string }>;
+
+/**
+ * That snapshot as its plain text alone: without the end game and what each path settled for it. Its advice flag stays, so the page is
+ * published as an ordinary answer's is, with the advice line where it belongs.
+ */
+function plainTextOf(staged: StagedPublication): StagedPublication {
+  const { end_game: _endGame, ...debate } = staged.publicDebate;
+  return Object.freeze({ ...staged, publicDebate: { ...debate, ...(debate.branches === undefined ? {} : { branches: { ...debate.branches,
+    paths: debate.branches.paths.map(({ settled: _settled, ...path }) => path) } }) } });
+}
 
 /** Migration 0237: what a Publish that waited for its checks needs to go public without a session: the sweep's own two steps. */
 export type WaitingPublicationStore = Readonly<{
@@ -820,6 +834,23 @@ export class PostgresPublicationApplication implements PublicationApplication {
     private readonly endGames: PublicEndGameReader | null = null
   ) {}
 
+  /**
+   * The debates whose publishing check ran out of time on their text with its end game, by run id: each is asked next, and goes public, as
+   * its plain text (`plainTextOf`). In memory: after a restart the structure is tried once more. Forgotten once published or refused.
+   */
+  readonly #tooLongWithEndGame = new Set<string>();
+
+  /** What this try of a publish has checked and publishes: the snapshot as built, or its plain text once the check ran out of time on it. */
+  #copyToTry(runId: string, staged: StagedPublication): StagedPublication {
+    return this.#tooLongWithEndGame.has(runId.toLowerCase()) ? plainTextOf(staged) : staged;
+  }
+
+  /** What a check of that copy means for the next try. */
+  #afterCheck(runId: string, tried: StagedPublication, checked: PublicationCheckResult): void {
+    if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") this.#tooLongWithEndGame.delete(runId.toLowerCase());
+    else if (tried.publicDebate.end_game !== undefined && ranOutOfTime(checked)) this.#tooLongWithEndGame.add(runId.toLowerCase());
+  }
+
   /** The body every publish builds, with the application's own readers, and its advice flag (`buildPublicDebate`). */
   async #buildPublicDebateBody(input: Omit<PublicBodyInput, "readers">): ReturnType<typeof buildPublicDebate> {
     return buildPublicDebate({ ...input, readers: { stories: this.stories, repository: this.repository, mapViews: this.mapViews,
@@ -846,7 +877,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
     if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
     const ended = await this.#endCheckOf(input);
     if (ended !== null) return ended;
-    const staged = await input.lease.run(async () => {
+    const built = await input.lease.run(async () => {
       const pseudonym = await this.repository.readAuthorPseudonym(input.runId, owner.userId, owner.ownerRef);
       if (pseudonym === null) return null;
       const { body, advice } = await this.#buildPublicDebateBody({ runId: input.runId, answer: input.answer, owner, source: input.source });
@@ -855,7 +886,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       return Object.freeze({ publicationRef, occurredAt, pseudonym, advice, publicDebate: PublicDebateSchema.parse({ public_ref: publicationRef, author_pseudonym: pseudonym, published_at: occurredAt.toISOString(), ...body,
         question: questionWithPurposeLines(body.question, input.purposeLines ?? undefined) }) });
     });
-    if (staged === null) return "NOT_WAITING";
+    if (built === null) return "NOT_WAITING";
+    const staged = this.#copyToTry(input.runId, built);
     if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
     let checked: Awaited<ReturnType<PublicationContentCheck["check"]>>;
     try {
@@ -864,6 +896,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return "CHECK_UNAVAILABLE";
     }
+    this.#afterCheck(input.runId, staged, checked);
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       await input.store.refuse(input.runId);
       return "REFUSED";
@@ -891,7 +924,10 @@ export class PostgresPublicationApplication implements PublicationApplication {
         const pieces = sealedPiecesOf(cipher, staged);
         const published = await input.store.publish({ runId: input.runId, publicationRef: staged.publicationRef, grantTokenHash: prepared.grantTokenHash, content, presentedAt: staged.occurredAt });
         if (published !== "PUBLISHED") await this.cipher.destroy(staged.publicationRef).catch(() => undefined);
-        else await this.#recordPieces(staged.publicationRef, owner.ownerRef, pieces);
+        else {
+          this.#tooLongWithEndGame.delete(input.runId.toLowerCase());
+          await this.#recordPieces(staged.publicationRef, owner.ownerRef, pieces);
+        }
         return published === "PUBLISHED" ? "PUBLISHED" : "NOT_WAITING";
       } finally {
         cipher.close();
@@ -950,10 +986,12 @@ export class PostgresPublicationApplication implements PublicationApplication {
     if (answer === null || answer.terminal === "BLOCKED") return ended;
     if (!pressedOn(answer)) return changed;
     const pressed = answer;
-    const staged = await input.lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: pressed, owner: input.owner, source: input.source }));
-    if (staged === null) return ended;
+    const built = await input.lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: pressed, owner: input.owner, source: input.source }));
+    if (built === null) return ended;
     // What would go public now must be the copy the person pressed Publish on: anything changed since ends the wait, before any check.
-    if (publicCopyDigestOf(staged.publicDebate, staged.pseudonym) !== input.publicCopyDigest) return changed;
+    if (publicCopyDigestOf(built.publicDebate, built.pseudonym) !== input.publicCopyDigest) return changed;
+    // The same copy; without its end game once a check ran out of time on it whole.
+    const staged = this.#copyToTry(input.runId, built);
     if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
     const endChecked = await this.#endCheckOf({ runId: input.runId, answer, source: input.source, endCheck: input.endCheck, lease: input.lease });
     if (endChecked === "WAITING_FOR_APPROVAL") return Object.freeze({ kind: "APPROVAL_REQUIRED" as const });
@@ -967,6 +1005,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable;
     }
+    this.#afterCheck(input.runId, staged, checked);
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") return Object.freeze({ kind: "REFUSED" as const, statement: checked.statement });
     if (checked.outcome !== "ALLOW") return unavailable;
     return input.lease.run(async (): Promise<WaitingPublishOutcome> => {
@@ -988,7 +1027,10 @@ export class PostgresPublicationApplication implements PublicationApplication {
         const published = await input.store.publish({ runId: input.runId, publicationRef: staged.publicationRef, grantTokenHash: prepared.grantTokenHash,
           content, presentedAt: staged.occurredAt, expectedPseudonym: staged.pseudonym });
         if (published !== "PUBLISHED") await this.cipher.destroy(staged.publicationRef).catch(() => undefined);
-        else await this.#recordPieces(staged.publicationRef, input.owner.ownerRef, pieces);
+        else {
+          this.#tooLongWithEndGame.delete(input.runId.toLowerCase());
+          await this.#recordPieces(staged.publicationRef, input.owner.ownerRef, pieces);
+        }
         return published === "PUBLISHED" ? Object.freeze({ kind: "PUBLISHED" as const }) : published === "CHANGED" ? changed
           : published === "NOT_WAITING" ? ended : unavailable;
       } finally {
@@ -1059,13 +1101,15 @@ export class PostgresPublicationApplication implements PublicationApplication {
 
   /**
    * Migration 0276: the debate's own pieces, written beside the first copy right after the publish. It never fails the publish: a write that
-   * fails, or that the database does not record, is told with a code and no text. Where the end game's row was refused, the advice flag is
-   * tried once more alone, so the page keeps its line; the page then shows its plain text.
+   * fails, or that the database does not record, is told with a code and no text. A write that fails is asked once more, the same. The end
+   * game is left out only when the database refuses its size: the advice flag then goes alone, so the page keeps its line under its plain text.
    */
   async #recordPieces(publicationRef: string, ownerRef: string, sealed: SealedPagePieces | null): Promise<void> {
     const record = this.publicPage?.recordResult;
     if (sealed === null || record === undefined) return;
-    for (const first of sealed.first === null ? [null] : [sealed.first, null]) {
+    let first = sealed.first;
+    let again = true;
+    for (;;) {
       try {
         const outcome = await record.call(this.publicPage, publicationRef, ownerRef, first, sealed.advice);
         if (outcome !== "RECORDED" && outcome !== "ALREADY") {
@@ -1074,6 +1118,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
         return;
       } catch (error) {
         console.error(JSON.stringify({ event: "api.publication.result_not_recorded", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
+        if (first !== null && refusedBySize(error)) {
+          first = null;
+          again = true;
+        } else if (again) again = false;
+        else return;
       }
     }
   }
@@ -1126,9 +1175,10 @@ export class PostgresPublicationApplication implements PublicationApplication {
     if (overlay === null) return null;
     const reviewed = overlay.changed || overlay.corrections.length > 0;
     // Whether the page's first debate asked for a thing: its own row, in the frame of the run's other facts; only a debate with paths can.
+    // Where that cannot be read either, the line is shown (Ruling 37 leans to showing).
     const hadEndGame = async (): Promise<boolean> => {
       const read = this.publicPage?.runHasEndGame;
-      return withAdvice && read !== undefined && snapshot.branches !== undefined && await this.#runRead(() => read.call(this.publicPage, runId), false);
+      return withAdvice && read !== undefined && snapshot.branches !== undefined && await this.#runRead(() => read.call(this.publicPage, runId), true);
     };
     let prepared: Awaited<ReturnType<PublicationCipher["open"]>> | undefined;
     try {
@@ -1255,11 +1305,13 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }>): Promise<PublicationPublishResult | null> {
     const lease: PublicationContentLease = input.contentLease
       ?? { run: (use) => use(), readAnswer: async () => input.answer };
-    const staged = await lease.run(() => this.stagePublication(input));
-    if (staged === null) return null;
-    // Migration 0237: the copy built here, before the check, is the one a wait for the checks is bound to.
+    const built = await lease.run(() => this.stagePublication(input));
+    if (built === null) return null;
+    // Migration 0237: the copy built here, before the check, is the one a wait for the checks is bound to: the whole copy, also where this
+    // try goes without its end game.
     const unavailable = () => Object.freeze({ state: "CHECK_UNAVAILABLE" as const,
-      public_copy_digest: publicCopyDigestOf(staged.publicDebate, staged.pseudonym) });
+      public_copy_digest: publicCopyDigestOf(built.publicDebate, built.pseudonym) });
+    const staged = this.#copyToTry(input.runId, built);
     // hate-speech S02 (D-S02-14, amended by FIX-HS2-p1 sd-B1): the content check reads the exact snapshot that
     // would be encrypted, holding NO pooled client while the judge answers (ruling R-P), and a refusal returns
     // before any key provision, cipher, encryption or visibility transition exists for the attempt (SPEC-v2 R8).
@@ -1272,6 +1324,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable();
     }
+    this.#afterCheck(input.runId, staged, checked);
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       return Object.freeze({ state: "REFUSED" as const, statement: checked.statement });
     }
@@ -1405,6 +1458,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
         await this.reconcileKeyProvisionCleanup();
         return null;
       }
+      this.#tooLongWithEndGame.delete(input.runId.toLowerCase());
       await this.#recordPieces(publicationRef, input.authenticated.ownerRef, pieces);
       return Object.freeze({ state: "PUBLISHED" as const, public_ref: publicationRef });
     } catch (error) {

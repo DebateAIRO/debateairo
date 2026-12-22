@@ -21,9 +21,11 @@ export type PublicEndGamePiece = z.infer<typeof PublicEndGamePieceSchema>;
 /**
  * Ruling 37, the one thing a page keeps for good about its end game: whether the question could harm the person's health, legal position or
  * money. Written for every debate that asked for a thing; it outlives a correction and the six-month clean-up, and goes with the page's key.
+ * A digit, never a word: a sealed row is as long as what it holds, so yes and no must be equally long, or its length alone would tell them apart.
  */
-export const PublicAdvicePieceSchema = z.object({ v: z.literal(1), harm: z.boolean() }).strict();
+export const PublicAdvicePieceSchema = z.object({ v: z.literal(1), harm: z.union([z.literal(0), z.literal(1)]) }).strict();
 export type PublicAdvicePiece = z.infer<typeof PublicAdvicePieceSchema>;
+export const publicAdvicePieceOf = (harm: boolean): PublicAdvicePiece => ({ v: 1, harm: harm ? 1 : 0 });
 
 /**
  * THE PUBLIC NOTEBOOK (design 2026-12-22, part 4; Ruling 36): what a public page itself holds, in the notebook's shape (./notebook.ts), so a
@@ -35,8 +37,8 @@ export type PublicAdvicePiece = z.infer<typeof PublicAdvicePieceSchema>;
  * answer; then the end game's open list, each item the entry its mark came from. No point the page does not list, no page of its own, and
  * nothing of how the answer was written (`written` is null on every public copy). `settled` names what each path settled, by its path id.
  *
- * From an end game staff corrected only `asked_for` is taken, and no settled line: its lists are gone, and what the paths settled may
- * repeat what staff took out.
+ * From an end game staff corrected nothing is taken: the page's own question stands for what the person asked for, and there is no settled
+ * line and no open list. Staff's page does not show those texts, so they may repeat what staff took out.
  */
 export function publicNotebookOf(body: PublicDebate, endGame: EndGame | CorrectedEndGame, settled: Readonly<Partial<Record<PathId, string>>>): Notebook {
   const paths = body.branches?.paths ?? [];
@@ -52,7 +54,7 @@ export function publicNotebookOf(body: PublicDebate, endGame: EndGame | Correcte
   });
   return {
     v: 1,
-    entries: [entryOf({ kind: "BRIEF", status: "FOUND", text: endGame.asked_for }), ...settledLines, ...attacksOf(body), ...open]
+    entries: [entryOf({ kind: "BRIEF", status: "FOUND", text: corrected ? body.question : endGame.asked_for }), ...settledLines, ...attacksOf(body), ...open]
       .map((entry, at) => ({ ref: `N${String(at + 1)}`, ...entry })),
     rests_on: [],
     written: null

@@ -9,6 +9,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type CryptoEnvelope } from "../../packages/crypto/src/index.js";
 import { PostgresPublicFlagRepository, PostgresPublicPageRepository, createPool, migrate, type Pool, type PublicResultPieceRead } from "@debateai/db";
+import { publicAdvicePieceOf } from "@debateai/contract";
 import { inAccountRequest, provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
@@ -28,7 +29,7 @@ let stranger: Readonly<{ userId: string; ownerRef: string }>;
 const cipher = new PublicationCipher(new MemoryPublicationKeyStore(loadKek(generateDek())));
 
 const RESULT = { v: 1, end_game: publicEndGame(), settled: { b1: "Boats every two hours." }, notebook: { v: 1, entries: [], rests_on: [], written: null } };
-const ADVICE = { v: 1, harm: false };
+const ADVICE = publicAdvicePieceOf(false);
 
 type SqlError = { code?: string | undefined; message?: string | undefined };
 async function sqlError(run: () => Promise<unknown>): Promise<SqlError> {
@@ -214,7 +215,7 @@ describe("0276: the pieces beside a public page's copies", () => {
     expect((await sqlError(() => page(system).recordResult(ref, owner.ownerRef, { ...RESULT } as never, advice))).code).toBe("23514");
     expect((await sqlError(async () => page(system).recordResult(ref, owner.ownerRef, await sealed(another.ref, another.run), advice))).code).toBe("23514");
     expect((await sqlError(async () => page(system).recordResult(ref, owner.ownerRef, first, await sealed(another.ref, another.run, ADVICE)))).code).toBe("23514");
-    expect((await sqlError(async () => page(system).recordResult(ref, owner.ownerRef, await sealed(ref, run, "x".repeat(1_600_000)), advice))).code).toBe("23514");
+    expect((await sqlError(async () => page(system).recordResult(ref, owner.ownerRef, await sealed(ref, run, "x".repeat(1_600_000)), advice)))).toMatchObject({ code: "23514", constraint: "public_debate_result_content_check" });
     expect(await rowsOf(ref)).toEqual([]);
     expect(await page(system).recordResult(ref, owner.ownerRef, await sealed(ref, run, "x".repeat(1_500_000)), advice)).toBe("RECORDED");
     // A piece is 'first', 'advice' or an id: nothing else names a row.

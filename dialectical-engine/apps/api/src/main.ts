@@ -224,7 +224,7 @@ import { StaffAccessService } from "./staff/access.js";
 import { createStaffRuntime } from "./staff/runtime.js";
 import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck, type PublicEndGameReader } from "./publications.js";
 import { PUBLIC_REVIEW_PURGE_EVERY_MS, sweepPublicReviewPurge } from "./public-flag.js";
-import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
+import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
 import { closedCopyErasureOf, copyNoticeRepositoryOf, privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
 import { CopyNoticeReconciler } from "./copy-notices.js";
 import { createPublicationReviewStaffService } from "./publication-review/staff.js";
@@ -2905,6 +2905,8 @@ if (publications !== undefined) {
   };
   // Where the Free sweep's next pass reads from, so it walks the whole list of waiting debates across its passes.
   const freePublicationCursor = freeSweepCursor();
+  // What the page's sweep remembers of the versions still owed, so a failed write buys no check twice.
+  const endGameMemory = publicPageSweepMemory();
   // Migration 0237: the Publishes that wait for their checks, on the API's pool outside any request (its system login).
   const publishWaitRepository = new PostgresPublishWaitRepository(pool);
   const triggerPublicPage = createSingleFlightErasureReconciler(() => inTurn.pass(async () => {
@@ -2915,8 +2917,13 @@ if (publications !== undefined) {
         readEndGame: (runId, version) => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
         readNotebook: (runId, version) => new PostgresPathResultsRepository(pool).readNotebook(runId, version),
         recordPiece: (publicationRef, updateId, content) => publicPage.recordUpdateResult(publicationRef, updateId, content),
-        nodeIdsOf: async (publicationRef) => (await publications.readPublicDebate(publicationRef, { withOneCompany: false }))?.answer.nodes?.map((node) => node.node_id) ?? null
+        // Null: the page cannot be read now, and the version waits. A page that lists no point names none.
+        nodeIdsOf: async (publicationRef) => {
+          const page = await publications.readPublicDebate(publicationRef, { withOneCompany: false });
+          return page === null ? null : (page.answer.nodes ?? []).map((node) => node.node_id);
+        }
       },
+      memory: endGameMemory,
       withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use),
       // Each page copy keeps its dig's counts and the published debate's, read here outside any request (the system login).
       pageCounts: async ({ publicationRef, digRunId }) => {

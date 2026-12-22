@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readRunReceiptOneCompany } from "./web-researched.js";
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
@@ -18,7 +19,7 @@ import { locatorSourcesOf } from "@debateai/serve";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
 import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
-import type { PublicationCheckRecorder, PublicationCheckResult, PublicationContentCheck } from "./publication-check/check.js";
+import { ranOutOfTime, type PublicationCheckRecorder, type PublicationCheckResult, type PublicationContentCheck } from "./publication-check/check.js";
 import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCounts, type StoredPageCounts } from "./public-page-counts.js";
 
 /**
@@ -175,9 +176,9 @@ export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "au
   return stored.branches === undefined ? stored : { ...stored, branches: branchesSettledBy(stored.branches, () => undefined) };
 }
 /** The page's paths, each with what `settledOf` says it settled, last; none where it says nothing. */
-function branchesSettledBy(branches: PublicBranches, settledOf: (pathId: string, at: number) => string | undefined): PublicBranches {
-  return { ...branches, paths: branches.paths.map(({ settled: _settled, ...path }, at) => {
-    const settled = settledOf(path.path_id, at);
+function branchesSettledBy(branches: PublicBranches, settledOf: (pathId: string) => string | undefined): PublicBranches {
+  return { ...branches, paths: branches.paths.map(({ settled: _settled, ...path }) => {
+    const settled = settledOf(path.path_id);
     return settled === undefined ? path : { ...path, settled };
   }) };
 }
@@ -231,41 +232,28 @@ type ShownAnswer = Readonly<{ piece: string; written: readonly string[]; served:
 /** The first copy's answer texts, and an update's: the pointers a correction of the answer itself names. */
 const FIRST_ANSWER_TEXT = /^\/answer\/summary_segments\/[0-9]+\/text$/u;
 const UPDATE_ANSWER_TEXT = /^\/segments\/[0-9]+$/u;
-const PATH_TEXT = /^\/branches\/paths\/([0-9]+)\//u;
 const sameTexts = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((text, at) => text === b[at]);
 const stringsIn = (value: unknown): readonly string[] => typeof value === "string" ? [value]
   : typeof value === "object" && value !== null ? Object.values(value).flatMap(stringsIn) : [];
 
 /**
  * The structure of the answer the page shows, as the page may serve it. A version's structure is served only under its own text: its two
- * plain texts are the texts that were written, else it is none. Once staff corrected one of the two, what is served is the two texts as
- * corrected, cut into their lines, with what was asked, the pages it builds on and the harm mark: nothing else of the structure, which
- * would still hold what staff took out. `takenOut`: the lines staff took out anywhere on the page. A structure holds texts the page's plain
- * text does not (a line's reason, what was asked), which staff do not see: where one of them holds such a line, the structure is not served.
+ * plain texts are the texts that were written, else it is none.
+ *
+ * AFTER ANY CORRECTION BY STAFF (`corrected`: of the question, an answer, a path's text, a dig's or a report) a visitor reads on the page
+ * only texts staff can see and correct. A structure holds texts staff's page does not show (what was asked for, a line's reason, the pages it
+ * builds on), so none is served, whichever version's it is and whenever it was written. What decides is that a correction was made, never a
+ * comparison of words: the clean-up after six months puts the corrected words in the stored copy (0151), and each place's newest correction
+ * stays for good. Where the shown answer itself was corrected, its two texts as corrected are served, cut into their lines, with the harm mark.
  */
-function servedEndGameOf(piece: unknown, shown: ShownAnswer, takenOut: readonly string[]): EndGame | CorrectedEndGame | null {
+function servedEndGameOf(piece: unknown, shown: ShownAnswer, corrected: boolean): EndGame | CorrectedEndGame | null {
   const parsed = PublicEndGamePieceSchema.safeParse(piece);
   if (!parsed.success || !sameTexts(endGamePlainTexts(parsed.data.end_game), shown.written)) return null;
-  let served: EndGame | CorrectedEndGame = parsed.data.end_game;
-  if (shown.corrected) {
-    const [answer, details] = shown.served.map((text) => text.split(/\n{2,}/u).map((line) => line.trim()).filter((line) => line !== ""));
-    const corrected = CorrectedEndGameSchema.safeParse({ asked_for: served.asked_for, builds_on: served.builds_on, harm: served.harm, corrected: { answer, details } });
-    if (!corrected.success) return null;
-    served = corrected.data;
-  }
-  const seen = shown.served.join("\n\n");
-  return stringsIn(served).some((text) => !seen.includes(text) && takenOut.some((line) => text.includes(line))) ? null : served;
-}
-
-/** Each line a correction took out of the text it corrected: a line of the text as it was written that the corrected text no longer holds. */
-function linesTakenOut(pieceOf: (kind: "SNAPSHOT" | "UPDATE" | "REPORT", key: string) => unknown,
-  corrections: readonly Readonly<{ kind: "SNAPSHOT" | "UPDATE" | "REPORT"; key: string; pointer: string; text: string }>[]): readonly string[] {
-  return corrections.flatMap(({ kind, key, pointer, text }) => {
-    let at: unknown;
-    try { at = pieceOf(kind, key); } catch { return []; }
-    for (const step of pointer.split("/").slice(1)) at = isRecord(at) || Array.isArray(at) ? (at as Record<string, unknown>)[step] : undefined;
-    return typeof at !== "string" ? [] : at.split(/[\n\r]+/u).map((line) => line.trim()).filter((line) => line !== "" && !text.includes(line));
-  });
+  if (!corrected) return parsed.data.end_game;
+  if (!shown.corrected) return null;
+  const [answer, details] = shown.served.map((text) => text.split(/\n{2,}/u).map((line) => line.trim()).filter((line) => line !== ""));
+  const served = CorrectedEndGameSchema.safeParse({ harm: parsed.data.end_game.harm, corrected: { answer, details } });
+  return served.success ? served.data : null;
 }
 
 /**
@@ -356,24 +344,16 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const { totals: _published, ...publishedCalls } = snapshot.calls ?? { paths: [] };
   const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
   // The end game of the version shown, never another version's; where none is served, the advice line of a debate that had one (Ruling 37).
-  const takenOut = linesTakenOut((kind, key) => kind === "SNAPSHOT" ? firstSnapshot
-    : kind === "UPDATE" ? input.open(input.updates.find((update) => update.update_id === key)!.content)
-    : input.open(input.reports.find((report) => String(report.report_version) === key)!.content), opened);
-  const endGame = servedEndGameOf(input.pieces?.get(shownAnswer.piece), shownAnswer, takenOut);
+  const endGame = servedEndGameOf(input.pieces?.get(shownAnswer.piece), shownAnswer, opened.length > 0);
   const advice = PublicAdvicePieceSchema.safeParse(input.pieces?.get("advice"));
   const answerMembers = endGame !== null ? { end_game: endGame }
-    : (advice.success ? advice.data.harm : input.hadEndGame === true) ? { advice_line: true as const } : {};
-  // What each path settled goes once any version of the answer was corrected (it may repeat what staff took out), on a path staff corrected,
-  // and on a path a contribution under the main question rewrote.
+    : (advice.success ? advice.data.harm === 1 : input.hadEndGame === true) ? { advice_line: true as const } : {};
+  // What each path settled, which staff's page does not show either: none once staff corrected any text of the page, and none on a path a
+  // contribution under the main question rewrote.
   const firstPiece = PublicEndGamePieceSchema.safeParse(input.pieces?.get("first"));
-  const answerCorrected = opened.some((one) => (one.kind === "SNAPSHOT" && FIRST_ANSWER_TEXT.test(one.pointer)) || (one.kind === "UPDATE" && UPDATE_ANSWER_TEXT.test(one.pointer)));
-  const correctedPaths = new Set(opened.flatMap((one) => one.kind === "SNAPSHOT" ? [PATH_TEXT.exec(one.pointer)?.[1]] : []));
   const rewrittenPaths = new Set(contributions.filter((contribution) => (contribution.on_ref ?? null) === null).map((contribution) => contribution.position_ref));
-  const branches = snapshot.branches === undefined ? undefined : branchesSettledBy(snapshot.branches, (pathId, at) => {
-    const settled = !firstPiece.success || answerCorrected || correctedPaths.has(String(at)) || rewrittenPaths.has(pathId) ? undefined
-      : (firstPiece.data.settled as Readonly<Record<string, string>>)[pathId];
-    return settled === undefined || takenOut.some((line) => settled.includes(line)) ? undefined : settled;
-  });
+  const branches = snapshot.branches === undefined ? undefined : branchesSettledBy(snapshot.branches, (pathId) =>
+    !firstPiece.success || opened.length > 0 || rewrittenPaths.has(pathId) ? undefined : (firstPiece.data.settled as Readonly<Record<string, string>>)[pathId]);
   const reports: PublicReportVersion[] = [];
   let newestReport: PublicReportCopyRead | null = null;
   for (const report of input.reports) {
@@ -964,6 +944,8 @@ export type PublicPageSweepDeps = Readonly<{
   digChecks?: Pick<PostgresDigCheckRunnerRepository, "readNothingNew" | "recordPageUnchecked">;
   /** The end game of a later version of the answer (`PublicEndGameSweep`). Absent: a version goes on the page as its plain text alone. */
   endGames?: PublicEndGameSweep;
+  /** What the sweep remembers of a version's end game from pass to pass (`publicPageSweepMemory`); absent: nothing. */
+  memory?: PublicPageSweepMemory;
   now?: () => Date;
   log?: (event: string, detail: Record<string, unknown>) => void;
 }>;
@@ -971,7 +953,8 @@ export type PublicPageSweepDeps = Readonly<{
 /**
  * Stage 1, Task 13: what the sweep reads and writes for a later version's end game. `readEndGame` and `readNotebook`: the version's two parts,
  * by its own id, under the debate it is sealed under (0275); null when there is none, a throw when they cannot be read now. `recordPiece`: the
- * version's piece on the page (0276), before the version itself. `nodeIdsOf`: the points the page lists now; null when it is not public now.
+ * version's piece on the page (0276), before the version itself. `nodeIdsOf`: the points the page lists now; null when the page cannot be read
+ * now, and the version then waits for the next pass.
  */
 export type PublicEndGameSweep = Readonly<{
   readEndGame(runId: string, version: string): Promise<EndGame | null>;
@@ -980,6 +963,14 @@ export type PublicEndGameSweep = Readonly<{
   nodeIdsOf(publicationRef: string): Promise<readonly string[] | null>;
 }>;
 
+/**
+ * What the sweep remembers of the versions still owed to a page, by their ids, from one pass to the next; a restart starts anew. `allowed`: a
+ * version whose texts with its end game passed the check, by the digest of what was read, so a write that fails afterwards does not buy the
+ * same check again. `plain`: a version whose check ran out of time with its end game; it is asked next, and goes on the page, as its plain
+ * text. Ids and digests only; a version is forgotten once it is on the page, skipped or no longer owed.
+ */
+export type PublicPageSweepMemory = Readonly<{ allowed: Map<string, string>; plain: Set<string> }>;
+export const publicPageSweepMemory = (): PublicPageSweepMemory => Object.freeze({ allowed: new Map<string, string>(), plain: new Set<string>() });
 export const PUBLIC_PAGE_SWEEP_DEFAULTS = Object.freeze({ everyMs: 15_000, giveUpMs: 24 * 60 * 60_000, reportGiveUpMs: 24 * 60 * 60_000 });
 
 /**
@@ -990,6 +981,8 @@ export type BackedOffContentCheck = PublicationContentCheck & Readonly<{
   /** True while the wait runs: a check asked now calls no judge and reads "unavailable". */
   resting(): boolean;
 }>;
+/** What a sweep reads where no judge was called: the shared wait runs, or the item's turn has not come. */
+const NOT_ASKED: PublicationCheckResult = Object.freeze({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE", not_asked: true });
 export function backedOffContentCheck(check: PublicationContentCheck, input: Readonly<{ now?: () => number; firstWaitMs?: number; longestWaitMs?: number }> = {}): BackedOffContentCheck {
   const now = input.now ?? Date.now;
   const first = input.firstWaitMs ?? 60_000;
@@ -998,7 +991,7 @@ export function backedOffContentCheck(check: PublicationContentCheck, input: Rea
   let until = 0;
   const failed = (): void => { wait = wait === 0 ? first : Math.min(wait * 2, longest); until = now() + wait; };
   return { resting: () => now() < until, check: async (request) => {
-    if (now() < until) return { outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" };
+    if (now() < until) return NOT_ASKED;
     let result: PublicationCheckResult;
     try {
       result = await check.check(request);
@@ -1037,14 +1030,16 @@ function notebookTextsOf(piece: PublicEndGamePiece): readonly string[] {
 /**
  * A later version's piece: its own end game and the notebook it was written from (the page's own, or a visitor's dig on it: Ruling 36), without
  * how it was written and without a point the page does not list. Null: the version has no parts, or they are not of this very text. A read
- * that fails throws.
+ * that fails throws, and so does a page that cannot be read for its points: the row is written once, so never without them.
  */
 async function endGamePieceOf(ports: PublicEndGameSweep, owed: PublicPageOwed, segments: readonly string[]): Promise<PublicEndGamePiece | null> {
   const endGame = await ports.readEndGame(owed.sealed_run_id, owed.source_id);
   if (endGame === null || !sameTexts(endGamePlainTexts(endGame), segments)) return null;
   const notebook = await ports.readNotebook(owed.sealed_run_id, owed.source_id);
   if (notebook === null) return null;
-  const listed = new Set(await ports.nodeIdsOf(owed.publication_ref) ?? []);
+  const nodeIds = await ports.nodeIdsOf(owed.publication_ref);
+  if (nodeIds === null) throw new Error("PUBLIC_PAGE_UNREAD");
+  const listed = new Set(nodeIds);
   return PublicEndGamePieceSchema.parse({ v: 1, end_game: endGame, settled: {},
     notebook: { ...notebook, written: null, entries: notebook.entries.map((entry) => ({ ...entry, node_ids: entry.node_ids.filter((id) => listed.has(id)) })) } });
 }
@@ -1190,7 +1185,14 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
     }
   }
   // 2. What allowed contributions wrote goes on the page, oldest first, each under the publication's key.
-  const owedRows = await deps.page.readPageOwed().catch(() => [] as readonly PublicPageOwed[]);
+  const owedNow = await deps.page.readPageOwed().catch(() => null);
+  const owedRows: readonly PublicPageOwed[] = owedNow ?? [];
+  const memory = deps.memory ?? publicPageSweepMemory();
+  const forget = (id: string): void => { memory.allowed.delete(id); memory.plain.delete(id); };
+  if (owedNow !== null) {
+    const stillOwed = new Set(owedNow.map((owed) => owed.source_id));
+    for (const id of [...memory.allowed.keys(), ...memory.plain]) if (!stillOwed.has(id)) forget(id);
+  }
   // 0250: a dig with nothing new to check goes public with no check, and so does what it changed above itself. Unread: all are checked.
   const nothingNew = deps.digChecks === undefined || owedRows.length === 0 ? new Set<string>()
     : await deps.digChecks.readNothingNew(owedRows.map((owed) => owed.dig_run_id)).catch(() => new Set<string>());
@@ -1218,9 +1220,9 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
         continue;
       }
       // A version's end game goes on the page with it. Parts that cannot be read now wait for the next pass; past the give-up the version goes
-      // without them, as its plain text.
+      // without them, as its plain text; so does one whose check ran out of time with them.
       let piece: PublicEndGamePiece | null = null;
-      if (owed.kind === "MAIN_ANSWER" && deps.endGames !== undefined) {
+      if (owed.kind === "MAIN_ANSWER" && deps.endGames !== undefined && !memory.plain.has(owed.source_id)) {
         try {
           piece = await endGamePieceOf(deps.endGames, owed, (content as PublicAnswerCopy).segments);
         } catch (error) {
@@ -1235,22 +1237,29 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       const unchecked = piece === null && !(owed.kind === "PATH" && owed.step === 0) && nothingNew.has(owed.dig_run_id.toLowerCase())
         && await deps.digChecks!.recordPageUnchecked(owed.source_id, owed.dig_run_id, owed.kind) !== "NOT_NOTHING_NEW";
       if (!(owed.kind === "PATH" && owed.step === 0) && !unchecked) {
-        const result = await deps.contentCheck.check({ runId: owed.dig_run_id, turnKey: `${PAGE_UPDATE_TURN_PREFIX}${owed.source_id}`, snapshot: owed.kind === "PATH"
-          ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)
-          : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved, piece) });
+        const snapshot = owed.kind === "PATH" ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)
+          : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved, piece);
+        // The very texts an earlier pass had allowed, before a write failed: that answer stands, and no judge is paid again.
+        const digest = piece === null ? null : createHash("sha256").update(JSON.stringify(snapshot), "utf8").digest("hex");
+        const result: PublicationCheckResult = digest !== null && memory.allowed.get(owed.source_id) === digest ? { outcome: "ALLOW" }
+          : await deps.contentCheck.check({ runId: owed.dig_run_id, turnKey: `${PAGE_UPDATE_TURN_PREFIX}${owed.source_id}`, snapshot });
         if (refused(result)) {
           await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "REFUSED");
+          forget(owed.source_id);
           skipped += 1;
           continue;
         }
         if (result.outcome !== "ALLOW") {
+          if (piece !== null && ranOutOfTime(result)) memory.plain.add(owed.source_id);
           // A judge down this long: the page keeps its older text. What the person paid for stays in their own debate; the dig's page line says so beforehand.
           if (tooOld(owed.recorded_at, giveUp)) {
             await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "CHECK_UNAVAILABLE");
+            forget(owed.source_id);
             skipped += 1;
           }
           continue;
         }
+        if (digest !== null) memory.allowed.set(owed.source_id, digest);
       }
       // The totals line counts what the page shows: each copy keeps its dig's counts and those of the debate as published, read
       // now on this sweep's own login. A read that fails is tried on the next pass; past the give-up the copy goes without them
@@ -1281,7 +1290,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       const sealed = await deps.withPublicationKey(owed.publication_ref, (cipher) => cipher.encrypt(copy));
       if (sealed === null) continue;
       const stored = await deps.contributions.recordPageUpdate({ updateId: owed.source_id, publicationRef: owed.publication_ref, kind: owed.kind, positionRef: owed.position_ref, digRunId: owed.dig_run_id, content: sealed });
-      if (stored.outcome === "RECORDED") copied += 1;
+      if (stored.outcome === "RECORDED") { copied += 1; forget(owed.source_id); }
     } catch (error) {
       log("PUBLIC_PAGE_NOT_COPIED", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
     }
@@ -1441,7 +1450,7 @@ export function checksInTurn(shared: BackedOffContentCheck, input: Readonly<{ no
     },
     check: Object.freeze({ check: async (request: Parameters<PublicationContentCheck["check"]>[0]): Promise<PublicationCheckResult> =>
       await inTurn(request.turnKey ?? request.runId, () => shared.check(request), (result) => result.outcome === "UNAVAILABLE", true)
-        ?? { outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" } }),
+        ?? NOT_ASKED }),
     checkBefore: <T>(key: string, check: () => Promise<T>, failedAnswer: (answer: T) => boolean): Promise<T | null> =>
       inTurn(key, check, failedAnswer, false)
   });

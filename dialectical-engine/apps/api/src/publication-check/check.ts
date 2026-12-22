@@ -57,7 +57,11 @@ export interface PublicationJudgePort {
 export type PublicationRefusalGround = PublicationRefusalStatement["ground"];
 export type PublicationCheckResult = { outcome: "ALLOW" }
   | { outcome: "BLOCK" | "UNSURE"; statement: PublicationRefusalStatement }
-  | { outcome: "UNAVAILABLE"; cause: JudgeFailureCause };
+  /** `not_asked`: no judge was called at all (the sweeps' waits and turns, public-tree.ts); the cause then says nothing of this text. */
+  | { outcome: "UNAVAILABLE"; cause: JudgeFailureCause; not_asked?: true };
+/** Whether a check really ran out of time on the text it was given: it was asked, and its time was up before every part was read. */
+export const ranOutOfTime = (result: PublicationCheckResult): boolean =>
+  result.outcome === "UNAVAILABLE" && result.cause === "JUDGE_DEADLINE" && result.not_asked !== true;
 export interface PublicationCheckRecord {
   readonly run_id: string;
   readonly attempted_at: Date;

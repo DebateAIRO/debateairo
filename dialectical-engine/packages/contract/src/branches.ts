@@ -101,7 +101,7 @@ export const PublicBranchesSchema = z.object({
       trust: TrustWordSchema.nullable()
     }).strict().nullable(),
     // What the path settled for the thing the person asked for, one item to a line. Added by the API at each read from the piece beside the
-    // page's first copy (0276), never stored in that copy; absent once the path or the answer was corrected, or a contribution rewrote it.
+    // page's first copy (0276), never stored in that copy; absent once staff corrected any text of the page, or a contribution rewrote the path.
     settled: z.string().min(1).max(PATH_RESULT_LIMITS.settledMaxChars).optional()
   }).strict()).min(1).max(B.pathsMax),
   also_raised: z.array(words(B.alsoRaisedMaxChars)).max(B.alsoRaisedMax),
