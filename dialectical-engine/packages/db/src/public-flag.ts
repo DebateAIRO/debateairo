@@ -76,8 +76,9 @@ export class PostgresPublicFlagRepository {
       [input.publicationRef, input.pieceKind, input.pieceId, input.mode, input.upToRevision, JSON.stringify(input.content), input.originalSha256]) as "PURGED" | "ALREADY" | "NOT_DUE";
   }
   /**
-   * Migration 0276: decision 36 reaches the result beside the page's first copy. Deletes the result row of every page whose first copy 0151's
-   * purge took (at most `limit`, 1 to 100) and says how many went; 0 when none is left. The cross-account marker's alone, as the purge is.
+   * Migration 0276: decision 36 reaches the pieces beside the page's copies. Deletes the piece beside every copy 0151's purge took, the first
+   * one's and an update's (at most `limit`, 1 to 100), never a page's advice flag, and says how many went; 0 when none is left. The
+   * cross-account marker's alone, as the purge is.
    */
   async purgeResults(limit: number): Promise<number> {
     return await this.one("SELECT identity.purge_public_debate_results($1) AS value", [limit]) as number;

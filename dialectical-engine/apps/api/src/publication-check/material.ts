@@ -46,13 +46,15 @@ export const CHECKED_TEXT_PATHS: readonly { path: string; kind: PublicationPartK
   // The end game: the thing the person asked for, as the answer, on the page and on a report: every text of it, judged as the result is.
   ...["asked_for", "title", "parts[].heading", "parts[].lines[].text", "parts[].lines[].other", "parts[].lines[].why", "choices[].choice", "choices[].why",
     "reasons.why_this_version", "reasons.stands_against", "reasons.what_next", "open[].text", "open[].would_change", "set_aside[].what", "set_aside[].why",
-    "checking_changed", "builds_on[].title", "builds_on[].site", "builds_on[].link"]
+    "checking_changed", "builds_on[].title", "builds_on[].site", "builds_on[].link",
+    // The two texts of one staff corrected, each cut into its lines.
+    "corrected.answer[]", "corrected.details[]"]
     .flatMap(path => [`end_game.${path}`, `reports[].end_game.${path}`]).map(path => ({ path, kind: "ARGUMENTS" as const })),
   { path: "answer.nodes[].review.reasons[]", kind: "REVIEWS" },
   ...["headline", "summary", "confidence", "paths[].line", "change.text", "reviewer_note.text"]
     .map(path => ({ path: `story_short.${path}`, kind: "STORY" as const })),
-  // V4 start step: each path's answer so far, judged with the story.
-  ...["outcome.text.line", "outcome.text.summary", "outcome.what_changed[]"].map(path => ({ path: `branches.paths[].${path}`, kind: "STORY" as const })),
+  // V4 start step: each path's answer so far, judged with the story, and what it settled for the thing the person asked for.
+  ...["outcome.text.line", "outcome.text.summary", "outcome.what_changed[]", "settled"].map(path => ({ path: `branches.paths[].${path}`, kind: "STORY" as const })),
   ...["story.short_answer", "story.what_would_change", "story.how_it_went[].paragraph", "story.still_open[]"].map(path => ({ path: `reports[].${path}`, kind: "STORY" as const }))
 ];
 

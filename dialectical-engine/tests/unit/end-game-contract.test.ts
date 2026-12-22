@@ -30,7 +30,7 @@ const withOpen = (count: number, text: string): EndGame =>
   ({ ...game, open: Array.from({ length: count }, () => ({ text, mark: "NOT_CHECKED" as const, would_change: null })) });
 const withSetAside = (one: unknown) => ({ ...game, set_aside: [one] });
 const correctedGame: CorrectedEndGame = {
-  asked_for: game.asked_for, builds_on: game.builds_on, harm: game.harm,
+  harm: game.harm,
   corrected: { answer: ["Two-day panettone", "Butter: 180 g"], details: ["It rises in a home oven."] }
 };
 /** A Hebrew end game of 12 parts, each with its heading, whose first plain text is exactly `chars` characters long: 3 lines to a part. */
@@ -142,9 +142,9 @@ describe("the end game's shape", () => {
     expect(EndGameSchema.safeParse({ ...game, builds_on: [{ title: null, site: "example.org", link: "ftp://example.org/a" }] }).success).toBe(false);
   });
 
-  it("a corrected one carries the corrected texts and no structured part", () => {
+  it("a corrected one carries the corrected texts and the harm mark, and no text staff do not see", () => {
     expect(CorrectedEndGameSchema.parse(correctedGame)).toEqual(correctedGame);
-    expect(CorrectedEndGameSchema.safeParse({ ...correctedGame, parts: game.parts }).success).toBe(false);
+    for (const hidden of [{ parts: game.parts }, { asked_for: game.asked_for }, { builds_on: game.builds_on }]) expect(CorrectedEndGameSchema.safeParse({ ...correctedGame, ...hidden }).success).toBe(false);
     expect(CorrectedEndGameSchema.safeParse({ ...correctedGame, corrected: { ...correctedGame.corrected, title: "x" } }).success).toBe(false);
   });
 });

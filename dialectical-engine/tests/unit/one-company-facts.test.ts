@@ -209,7 +209,7 @@ describe("the ask's sign and the served fact", () => {
     }
     // Added at each read, before the read-time members that ride last (then the result the person asked for, sealed in the
     // snapshot, last of all: intent first, part 3a).
-    expect(Object.keys(PublicDebateSchema.shape).slice(-7)).toEqual(["one_company", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "result"]);
+    expect(Object.keys(PublicDebateSchema.shape).slice(-8)).toEqual(["one_company", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line", "result"]);
   });
 });
 

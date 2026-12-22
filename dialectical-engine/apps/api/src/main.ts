@@ -222,9 +222,9 @@ import { SessionService } from "./sessions.js";
 import { StaffWebAuthnService } from "./staff/webauthn.js";
 import { StaffAccessService } from "./staff/access.js";
 import { createStaffRuntime } from "./staff/runtime.js";
-import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck } from "./publications.js";
+import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck, type PublicEndGameReader } from "./publications.js";
 import { PUBLIC_REVIEW_PURGE_EVERY_MS, sweepPublicReviewPurge } from "./public-flag.js";
-import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
+import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
 import { closedCopyErasureOf, copyNoticeRepositoryOf, privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
 import { CopyNoticeReconciler } from "./copy-notices.js";
 import { createPublicationReviewStaffService } from "./publication-review/staff.js";
@@ -1552,6 +1552,11 @@ const mapViews = new RepositoryAnswerMapViewApplication(
   new MapChoiceRepository(pool),
   runOwnerCheckFrom((text, values) => pool.query<{ owned?: boolean; run_id?: string }>(text, values))
 );
+// Stage 1, Task 13: the end game a debate goes public with, its first version's (0275), and whether it asked for a thing at all.
+const publicEndGames: PublicEndGameReader = Object.freeze({
+  readEndGame: (runId: string, version: "first") => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
+  runHasEndGame: (runId: string) => new PostgresPublicPageRepository(pool).runHasEndGame(runId)
+});
 const publicationKeyCustody = publicationCipher === undefined || !publicationCustody.cleanup
   ? undefined
   : new PostgresPublicationApplication(
@@ -1571,12 +1576,14 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
         readReportOutcomes: (publicationRef) => new PostgresPublicPageRepository(pool).readReportOutcomes(publicationRef),
         readOverlay: (publicationRef) => new PostgresPublicReviewRepository(pool).readOverlay(publicationRef),
         isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef),
-        // Migration 0276: the result the debate had when it went public, beside its first copy (debateai_runtime's, as readReports).
+        // Migration 0276: the pieces beside the page's copies, its end game and its advice flag (debateai_runtime's, as readReports).
         readResult: (publicationRef) => new PostgresPublicPageRepository(pool).readResult(publicationRef),
-        recordResult: (publicationRef, ownerRef, content) => new PostgresPublicPageRepository(pool).recordResult(publicationRef, ownerRef, content)
+        recordResult: (publicationRef, ownerRef, first, advice) => new PostgresPublicPageRepository(pool).recordResult(publicationRef, ownerRef, first, advice),
+        runHasEndGame: publicEndGames.runHasEndGame
       },
       // NV-07: a detected restore holds public reads until the owner releases the hold.
-      () => restoreFence?.publicReadsHeld() ?? false
+      () => restoreFence?.publicReadsHeld() ?? false,
+      publicEndGames
     );
 // Public routes only when publication is served (NV-11); custody alone never serves a debate.
 const publications = environment.PUBLICATION_ENABLED === "true" ? publicationKeyCustody : undefined;
@@ -2135,7 +2142,7 @@ const publicationReviewStaff = createPublicationReviewStaffService({
           owner: { userId: opened.ownerUserId, ownerRef: opened.ownerRef },
           readers: {
             stories: new RepositoryPublicationStoryReader(storyRepository),
-            repository: new PostgresPublicationRepository(pool, auditContextHasher), mapViews
+            repository: new PostgresPublicationRepository(pool, auditContextHasher), mapViews, endGames: publicEndGames
           },
           source: { ip: "", userAgent: "", requestId: "staff-publication-review" }
         })
@@ -2672,7 +2679,7 @@ const api = buildApi({
   synthesisPublishGate,
   // Migration 0237: a Publish whose check could not run waits for its checks (./publish-wait.ts), on the request login inside the
   // owner's own request; only where publishing is served.
-  ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool)) }),
+  ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool), (runId) => publications.publishWaitOpened(runId)) }),
   // Migration 0250: the one check on a person's own dig of a public debate, on the request pool, with what one re-check takes of their month.
   ...(publications === undefined ? {} : { digCheck: { pool, ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
     : { recheckShare: digRecheckShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }) } }),
@@ -2898,11 +2905,25 @@ if (publications !== undefined) {
   };
   // Where the Free sweep's next pass reads from, so it walks the whole list of waiting debates across its passes.
   const freePublicationCursor = freeSweepCursor();
+  // What the page's sweep remembers of the versions still owed, so a failed write buys no check twice.
+  const endGameMemory = publicPageSweepMemory();
   // Migration 0237: the Publishes that wait for their checks, on the API's pool outside any request (its system login).
   const publishWaitRepository = new PostgresPublishWaitRepository(pool);
   const triggerPublicPage = createSingleFlightErasureReconciler(() => inTurn.pass(async () => {
     await sweepPublicPage({ pool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck: sweepContentCheck, reportContentCheck: sweepReportCheck,
       digChecks: new PostgresDigCheckRunnerRepository(pool),
+      // A later version's end game goes on the page with it (0275's parts, 0276's piece).
+      endGames: {
+        readEndGame: (runId, version) => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
+        readNotebook: (runId, version) => new PostgresPathResultsRepository(pool).readNotebook(runId, version),
+        recordPiece: (publicationRef, updateId, content) => publicPage.recordUpdateResult(publicationRef, updateId, content),
+        // Null: the page cannot be read now, and the version waits. A page that lists no point names none.
+        nodeIdsOf: async (publicationRef) => {
+          const page = await publications.readPublicDebate(publicationRef, { withOneCompany: false });
+          return page === null ? null : (page.answer.nodes ?? []).map((node) => node.node_id);
+        }
+      },
+      memory: endGameMemory,
       withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use),
       // Each page copy keeps its dig's counts and the published debate's, read here outside any request (the system login).
       pageCounts: async ({ publicationRef, digRunId }) => {

@@ -112,10 +112,10 @@ export const EndGameSchema = z.object({
 export type EndGame = z.infer<typeof EndGameSchema>;
 
 /**
- * An end game whose text staff corrected: its two plain texts as corrected, each cut into its lines, and none of its structured parts, so
- * nothing staff took out can still be read.
+ * An end game whose text staff corrected: its two plain texts as corrected, each cut into its lines, and the harm mark. No other text of it,
+ * not even what was asked for or the pages it builds on: staff's page does not show those, so they could still hold what staff took out.
  */
-export const CorrectedEndGameSchema = EndGameSchema.pick({ asked_for: true, builds_on: true, harm: true }).extend({
+export const CorrectedEndGameSchema = EndGameSchema.pick({ harm: true }).extend({
   corrected: z.object({ answer: z.array(z.string().trim().min(1)), details: z.array(z.string().trim().min(1)) }).strict()
 }).strict();
 export type CorrectedEndGame = z.infer<typeof CorrectedEndGameSchema>;

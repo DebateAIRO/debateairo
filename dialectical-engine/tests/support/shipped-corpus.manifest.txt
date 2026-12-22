@@ -1482,6 +1482,7 @@ packages/contract/src/notebook.ts
 packages/contract/src/password-reset.ts
 packages/contract/src/path-outcome.ts
 packages/contract/src/plan-tiers.ts
+packages/contract/src/public-notebook.ts
 packages/contract/src/publication-review-snapshot.ts
 packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
