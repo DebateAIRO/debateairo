@@ -1305,6 +1305,17 @@ describe("why a dig cannot start, what a stop keeps, and what is said before Sta
     for (const key of ["v4.nest.publicCardDigging", "v4.nest.publicCardDug", "v4.nest.publicQuestionNotYet", "v4.public.refusal.cardDigging",
       "v4.public.refusal.cardDug", "v4.public.refusal.notFound", "v4.public.refusal.needsAPath"]) expect(catalog[key], key).not.toMatch(/quota|reload|refresh/iu);
   });
+  it("the new ones are in all 35 languages, in English until they are translated", () => {
+    const added = ["v4.public.refusal.underReview", "v4.public.refusal.notPublic", "v4.public.refusal.digGone", "v4.public.refusal.placeGone",
+      "v4.public.refusal.placeGoneRedrawn", "v4.public.refusal.questionChanged", "v4.public.refusal.questionChangedRedrawn", "v4.failed.stoppedKept",
+      "v4.digFailed.stoppedKept"];
+    const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
+    expect(languages).toHaveLength(35);
+    for (const language of languages) {
+      const messages = JSON.parse(readFileSync(join(ui, "messages", language, "v4.json"), "utf8")) as Record<string, string>;
+      for (const key of added) expect(messages[key]?.trim(), `${language} ${key}`).toBeTruthy();
+    }
+  });
 });
 
 describe("the owner's sixth round (7 Nov, question 41 A): the grey line under \"Change the question\" says both ways", () => {
