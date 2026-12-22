@@ -4883,13 +4883,47 @@ async function delegate(): Promise<Actor> {
     expect((await new PostgresPublicPageRepository(api).readResult(after.ref)).map((entry) => entry.piece).sort()).toEqual(["advice", "first"]);
   }, 240_000);
 
+  it("0276: a later answer put back after staff took a dig out is its plain texts alone, also six months later: what it was written from held the dig's words, and staff's page never showed its hidden texts", async () => {
+    const NAME = "Ada Lovelace of Mill Lane";
+    const one = await endGamePage({ game: HEALTH });
+    const first = await newerVersion(one, publicEndGame({ harm: true, title: `The panettone of ${NAME}` }));
+    await pageSweep();
+    // The second dig starts from the page as the first left it: its answer's plain texts are clean, a line's reason is not.
+    const second = publicEndGame({ harm: true, title: "Overnight panettone", parts: [{ heading: null, lines: [{ text: "Butter: 180 g", state: "STILL_OPEN", other: null, why: `It is how ${NAME} makes hers.`, unargued_amount: false }] }] });
+    const later = await newerVersion(one, second);
+    await pageSweep();
+    await reportOn(one);
+    expect(await page(one.ref)).toMatchObject({ end_game: second });
+    await act(owner, one, "HIDE");
+    await act(owner, one, "REMOVE_DIG", { kind: "DIG", id: (await updatesOf(one.ref)).find((row) => row.update_id === first)!.dig_run_id });
+    // Both answers are off now. What staff read of the second before they put it back: no sign of the name.
+    const row = (await new PostgresPublicReviewRepository(api).read(owner.context as never, hash(owner.sessionId), one.ref))!.updates.find((update) => update.update_id === later)!;
+    expect(row.off).toBe(true);
+    const copy = (await q().query<{ content_ciphertext: CryptoEnvelope }>("SELECT content_ciphertext FROM identity.public_debate_update WHERE update_id=$1", [later])).rows[0]!.content_ciphertext;
+    const read = textPiecesOf(await application().withReviewKey(one.ref, one.root, (cipher) => cipher.decrypt(copy))).map((piece) => piece.text);
+    expect(read).toEqual(expect.arrayContaining([...endGamePlainTexts(second)]));
+    expect(read.join("\n")).not.toContain(NAME);
+    await act(owner, one, "PUT_BACK", { kind: "UPDATE", id: later });
+    await act(owner, one, "REPUBLISH");
+    for (const what of ["put back", "six months later"]) {
+      if (what !== "put back") await sixMonths(one);
+      expect((await storedPiecesOf(one.ref)).has(later), what).toBe(true);
+      const shown = await page(one.ref);
+      expect(JSON.stringify(shown), what).not.toContain(NAME);
+      expect(shown, what).not.toHaveProperty("end_game");
+      expect(shown.main_answer_update!.segments.map((segment) => segment.text), what).toEqual(endGamePlainTexts(second));
+      expect(shown, what).toMatchObject({ advice_line: true, changed_after_review: true });
+    }
+  }, 240_000);
+
   it("0276: the owner's own Unpublish: at once nothing is served, a later sweep writes nothing again, and once the key is gone no row opens", async () => {
     const one = await endGamePage();
     const versionId = await newerVersion(one, publicEndGame({ title: "Overnight panettone" }));
     await pageSweep();
     const waiting = await newerVersion(one, publicEndGame({ title: "Three-day panettone" }));
     expect([...(await storedPiecesOf(one.ref)).keys()].sort()).toEqual(["advice", "first", versionId].sort());
-    // Their one-time confirmation, then the unpublish the route calls, in their own request.
+    // Their one-time confirmation, then the repository's own unpublish over the database's transition. No route and no application method
+    // offers it today: this is the step itself, not a request of the page.
     const token = randomUUID();
     await q().query(`INSERT INTO identity.step_up_grant (step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,issued_at,expires_at,consumed_at)
       VALUES ($1,$2,$3,$4,'UNPUBLISH',$5,clock_timestamp()-interval '1 second',clock_timestamp()+interval '1 minute',NULL)`, [randomUUID(), hashToken("step-up-grant", token), one.ana.sessionId, one.ana.userId, one.root]);

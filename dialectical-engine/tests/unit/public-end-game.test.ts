@@ -1,8 +1,8 @@
 // Stage 1 "one answer", Task 13: a published debate's page shows its end game. The structure is that of the text the page shows, read by its
 // own name and never from the version in force (a private dig's); it goes through the publication check with the body, is never stored in the
 // page's first copy (the release before parses that copy strictly), goes in rows of its own beside it right after the publish (migration
-// 0276), and is merged into the page at each read. Once staff corrected any text of a page, the page serves only texts staff's page shows: no
-// structure, no settled line; the advice line outlives both a correction and the clean-up. Made-up data only.
+// 0276), and is merged into the page at each read. Once staff corrected any text of a page, the page serves none of the end game's texts that staff's
+// page does not show: no structure, no settled line; the advice line outlives both a correction and the clean-up. Made-up data only.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CorrectedEndGameSchema, DebateResultSchema, EndGameSchema, NotebookSchema, PublicAdvicePieceSchema, PublicBranchesSchema, PublicDebateSchema, PublicEndGamePieceSchema,
@@ -11,7 +11,7 @@ import {
 import type { CryptoEnvelope } from "@debateai/crypto";
 import type { PostgresPublicationRepository, PublicPageUpdateRead, PublicReportCopyRead, PublicResultPieceRead } from "@debateai/db";
 import { MemoryPublicationKeyStore, PublicationCipher, loadKek } from "../../packages/crypto/src/index.js";
-import { createPublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
+import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
 import { CHECKED_TEXT_PATHS, extractCheckedText, packJudgeCalls } from "../../apps/api/src/publication-check/material.js";
 import { correctedPiece, mergedPublicDebate, publicAnswerCopyOf, publicDebateOfStoredCopy, storedPublicCopyOf, textPiecesOf, type PublicReviewOverlay } from "../../apps/api/src/public-tree.js";
 import {
@@ -274,7 +274,9 @@ describe("mergedPublicDebate: the end game of the version whose text the page sh
   });
 });
 
-describe("after any correction by staff a visitor reads on that page only texts staff can see and correct", () => {
+// Texts from before the end game stay as they were: staff's page does not show each path's `outcome.text.line` and `.summary`, its
+// `outcome.what_changed[]`, `story_short.confidence`, or the short codes, and a visitor still reads them.
+describe("after any correction by staff a visitor reads no text of the end game that staff's page does not show", () => {
   const paragraphs = (text: string) => text.split("\n\n");
   /** The page's first copy with its short story, as a debate with paths has one. */
   const storied = async (game: EndGame = GAME): Promise<PublicDebate> => PublicDebateSchema.parse({ ...await firstCopy(game), story_short: { headline: "Bake it in two doughs", summary: "The slow dough wins.",
@@ -370,6 +372,21 @@ describe("after any correction by staff a visitor reads on that page only texts 
     expect(page.branches!.paths.map((path) => path.settled)).toEqual([PUBLIC_SETTLED.b1, PUBLIC_SETTLED.b2]);
     const reviewed = mergedPublicDebate(snapshot, { updates: [], reports: [reportRow(REPORT_COPY)], open: (envelope) => envelope, pieces: new Map(Object.entries(ALL)), overlay: { changed: true, corrections: [] } });
     expect(reviewed).toEqual({ ...page, changed_after_review: true });
+  });
+
+  it("(8) a later version, once staff changed the page in any way, is its plain texts alone, on the page and its report: it was written from a page that held what they took out", async () => {
+    const snapshot = await storied(HEALTH);
+    const later = publicEndGame({ harm: true, title: "Overnight panettone", parts: [{ heading: null, lines: [{ text: "Butter: 180 g", state: "STILL_OPEN", other: null, why: `It is how ${ADA} makes hers.`, unargued_amount: false }] }] });
+    const read = (changed: boolean) => mergedPublicDebate(snapshot, { updates: [updateRow(1, answerCopy(later))], reports: [reportRow(REPORT_COPY)], open: (envelope) => envelope,
+      pieces: new Map(Object.entries({ ...HEALTHY, [UPDATE_ID]: pieceOf(later, {}) })), overlay: { changed, corrections: [] } });
+    expect(JSON.stringify(read(false))).toContain(ADA);
+    const page = read(true);
+    expect(JSON.stringify(page)).not.toContain(ADA);
+    for (const holder of [page, page.reports![0]!]) {
+      expect(holder).not.toHaveProperty("end_game");
+      expect(holder.advice_line).toBe(true);
+    }
+    expect(page.main_answer_update!.segments.map((one) => one.text)).toEqual(endGamePlainTexts(later));
   });
 
   it("whatever text staff's page shows is the corrected one, nothing hidden is served and nothing decides on its words", async () => {
@@ -662,6 +679,63 @@ describe("the application writes the pieces beside the first copy right after ea
     await application.publishFreeDebate({ runId: other.run_ref, answer: other, owner: { ...OWNER }, purposeLines: null, source: SOURCE, contentCheck: check, endCheck, lease: leaseOf(other),
       store: { prepare: async () => ({ outcome: "PREPARED", grantTokenHash: "hash" }), refuse: async () => "RECORDED", publish: async () => "PUBLISHED" } });
     expect(seen.map(withStructure)).toEqual([true, true]);
+  });
+
+  it("a check of which one call ran out of time says so, whatever another call failed of first, and the next try is the plain text; its cause stays the first failure's", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // The first call fails at once, every other one never answers. `hang` false: they all fail at once, and nothing ran out of time.
+    const checkOf = (hang: boolean) => {
+      const seen: PublicDebate[] = [];
+      const records: { failure_cause: string | null }[] = [];
+      let sent = 0;
+      const judge = { providerRef: "stub:judge", modelId: "stub-judge", complete: async ({ signal }: { signal: AbortSignal }) => { sent += 1;
+        if (sent === 1 || !hang) throw new PublicationJudgeFailure("JUDGE_HTTP_STATUS");
+        return new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason as Error))); } };
+      const real = createPublicationContentCheck({ judge: () => judge as never, recorder: { record: async (row) => { records.push(row); } }, clock: () => new Date(AT), deadlineMs: hang ? 60 : 5_000 });
+      return { seen, records, check: { check: async (request: { runId: string; snapshot: PublicDebate }) => { seen.push(request.snapshot); return real.check(request); } } as never };
+    };
+    const late = checkOf(true);
+    const application = applicationOf(pageReader({ recorded: [] }));
+    for (let at = 0; at < 2; at += 1) expect(await freePublish(application, recipe(), { contentCheck: late.check })).toBe("CHECK_UNAVAILABLE");
+    expect(late.records[0]!.failure_cause).toBe("JUDGE_HTTP_STATUS");
+    expect(late.seen.map(withStructure)).toEqual([true, false]);
+    const failed = checkOf(false);
+    const other = applicationOf(pageReader({ recorded: [] }));
+    for (let at = 0; at < 2; at += 1) expect(await freePublish(other, recipe(), { contentCheck: failed.check })).toBe("CHECK_UNAVAILABLE");
+    expect(failed.seen.map(withStructure)).toEqual([true, true]);
+  });
+
+  it("a fresh press after a wait ended, however it ended, is checked whole again; a press that could not wait goes on to its plain text", async () => {
+    const press = (application: PostgresPublicationApplication, check: never) => application.publish({ runId: RUN, answer: recipe(), authenticated: AUTHENTICATED,
+      grantToken: "grant-token-of-thirty-two-characters-or-more", source: SOURCE, contentCheck: check });
+    const tryWaiting = async (application: PostgresPublicationApplication, check: never) => application.publishWaitingDebate({
+      runId: RUN, answerId: recipe().answer_id, answerVersion: recipe().answer_version, owner: { ...OWNER }, source: SOURCE,
+      publicCopyDigest: (await application.publicCopyDigest({ runId: RUN, answer: recipe(), authenticated: AUTHENTICATED, source: SOURCE }))!, contentCheck: check, endCheck, lease: leaseOf(recipe()),
+      store: { prepare: async () => ({ outcome: "PREPARED", grantTokenHash: "hash" }), publish: async () => "PUBLISHED" } });
+    // Stopped before any try, and after one.
+    for (const tries of [0, 1]) {
+      const application = applicationOf(pageReader({ recorded: [] }));
+      const { seen, check } = answering(...Array.from({ length: tries + 1 }, () => OUT_OF_TIME));
+      expect(await press(application, check)).toMatchObject({ state: "CHECK_UNAVAILABLE" });
+      application.publishWaitOpened(RUN);
+      for (let at = 0; at < tries; at += 1) expect(await tryWaiting(application, check)).toEqual({ kind: "CHECK_UNAVAILABLE" });
+      expect(await press(application, check)).toMatchObject({ state: "PUBLISHED" });
+      expect(seen.map(withStructure), String(tries)).toEqual([true, ...Array.from({ length: tries }, () => false), true]);
+    }
+    // The time ran out in a background try, not at the press: the same.
+    const late = applicationOf(pageReader({ recorded: [] }));
+    const background = answering({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED" }, OUT_OF_TIME);
+    await press(late, background.check);
+    late.publishWaitOpened(RUN);
+    await tryWaiting(late, background.check);
+    expect(await press(late, background.check)).toMatchObject({ state: "PUBLISHED" });
+    expect(background.seen.map(withStructure)).toEqual([true, true, true]);
+    // No wait could be kept: the person's next press is the next try.
+    const alone = applicationOf(pageReader({ recorded: [] }));
+    const { seen, check } = answering(OUT_OF_TIME);
+    await press(alone, check);
+    expect(await press(alone, check)).toMatchObject({ state: "PUBLISHED" });
+    expect(seen.map(withStructure)).toEqual([true, false]);
   });
 
   it("Important 5: an owner's Publish that ran out of time waits bound to the copy they pressed on, and its next try is the plain text", async () => {

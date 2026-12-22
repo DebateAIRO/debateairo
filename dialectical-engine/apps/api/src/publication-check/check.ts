@@ -57,11 +57,12 @@ export interface PublicationJudgePort {
 export type PublicationRefusalGround = PublicationRefusalStatement["ground"];
 export type PublicationCheckResult = { outcome: "ALLOW" }
   | { outcome: "BLOCK" | "UNSURE"; statement: PublicationRefusalStatement }
-  /** `not_asked`: no judge was called at all (the sweeps' waits and turns, public-tree.ts); the cause then says nothing of this text. */
-  | { outcome: "UNAVAILABLE"; cause: JudgeFailureCause; not_asked?: true };
-/** Whether a check really ran out of time on the text it was given: it was asked, and its time was up before every part was read. */
+  /** `not_asked`: no judge was called at all (the sweeps' waits and turns, public-tree.ts); the cause then says nothing of this text.
+   *  `out_of_time`: the check's time ran out on one of its calls, and `cause` names another call's earlier failure. */
+  | { outcome: "UNAVAILABLE"; cause: JudgeFailureCause; not_asked?: true; out_of_time?: true };
+/** Whether a check really ran out of time on the text it was given: it was asked, and its time was up on at least one of its calls. */
 export const ranOutOfTime = (result: PublicationCheckResult): boolean =>
-  result.outcome === "UNAVAILABLE" && result.cause === "JUDGE_DEADLINE" && result.not_asked !== true;
+  result.outcome === "UNAVAILABLE" && (result.cause === "JUDGE_DEADLINE" || result.out_of_time === true) && result.not_asked !== true;
 export interface PublicationCheckRecord {
   readonly run_id: string;
   readonly attempted_at: Date;
@@ -277,7 +278,9 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
     return { result: { outcome: "ALLOW" }, rules: [], partKinds: [], ground: null, judgeCallCount, usage, judges: judgesOf(calls.map((_call, index) => index)) };
   }
   if (combined.outcome === "UNAVAILABLE") {
-    return { result: { outcome: "UNAVAILABLE", cause: combined.cause! }, rules: [], partKinds: [], ground: null, judgeCallCount, usage, judges: asked };
+    // The record keeps the first failed call's cause; a call that ran out of time beside it is told apart (`ranOutOfTime`).
+    const outOfTime = combined.cause !== "JUDGE_DEADLINE" && results.some(result => !result.ok && result.cause === "JUDGE_DEADLINE");
+    return { result: { outcome: "UNAVAILABLE", cause: combined.cause!, ...(outOfTime ? { out_of_time: true as const } : {}) }, rules: [], partKinds: [], ground: null, judgeCallCount, usage, judges: asked };
   }
   // Every part any call refused or doubted is told, each with what it was refused or doubted for. A call that named no part
   // stands for its own fields (one part kind per call), never for the parts the other calls carried. The personal-details rule's

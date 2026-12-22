@@ -837,18 +837,25 @@ export class PostgresPublicationApplication implements PublicationApplication {
   /**
    * The debates whose publishing check ran out of time on their text with its end game, by run id: each is asked next, and goes public, as
    * its plain text (`plainTextOf`). In memory: after a restart the structure is tried once more. Forgotten once published or refused.
+   * "WAIT": it belongs to a Publish that waits for its checks (0237) and ends with that wait. While one waits the route takes no other
+   * press, so the next press an owner makes comes after it, however it ended, and is checked whole again.
    */
-  readonly #tooLongWithEndGame = new Set<string>();
+  readonly #tooLongWithEndGame = new Map<string, "TRY" | "WAIT">();
 
   /** What this try of a publish has checked and publishes: the snapshot as built, or its plain text once the check ran out of time on it. */
   #copyToTry(runId: string, staged: StagedPublication): StagedPublication {
     return this.#tooLongWithEndGame.has(runId.toLowerCase()) ? plainTextOf(staged) : staged;
   }
 
+  /** Migration 0237: this debate's press is kept as a wait now, and what its check found belongs to that wait. */
+  publishWaitOpened(runId: string): void {
+    if (this.#tooLongWithEndGame.has(runId.toLowerCase())) this.#tooLongWithEndGame.set(runId.toLowerCase(), "WAIT");
+  }
+
   /** What a check of that copy means for the next try. */
-  #afterCheck(runId: string, tried: StagedPublication, checked: PublicationCheckResult): void {
+  #afterCheck(runId: string, tried: StagedPublication, checked: PublicationCheckResult, by: "TRY" | "WAIT"): void {
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") this.#tooLongWithEndGame.delete(runId.toLowerCase());
-    else if (tried.publicDebate.end_game !== undefined && ranOutOfTime(checked)) this.#tooLongWithEndGame.add(runId.toLowerCase());
+    else if (tried.publicDebate.end_game !== undefined && ranOutOfTime(checked)) this.#tooLongWithEndGame.set(runId.toLowerCase(), by);
   }
 
   /** The body every publish builds, with the application's own readers, and its advice flag (`buildPublicDebate`). */
@@ -896,7 +903,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return "CHECK_UNAVAILABLE";
     }
-    this.#afterCheck(input.runId, staged, checked);
+    this.#afterCheck(input.runId, staged, checked, "TRY");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       await input.store.refuse(input.runId);
       return "REFUSED";
@@ -1005,7 +1012,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable;
     }
-    this.#afterCheck(input.runId, staged, checked);
+    this.#afterCheck(input.runId, staged, checked, "WAIT");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") return Object.freeze({ kind: "REFUSED" as const, statement: checked.statement });
     if (checked.outcome !== "ALLOW") return unavailable;
     return input.lease.run(async (): Promise<WaitingPublishOutcome> => {
@@ -1311,6 +1318,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
     // try goes without its end game.
     const unavailable = () => Object.freeze({ state: "CHECK_UNAVAILABLE" as const,
       public_copy_digest: publicCopyDigestOf(built.publicDebate, built.pseudonym) });
+    // A press made after a wait ended starts anew, with the whole copy.
+    if (this.#tooLongWithEndGame.get(input.runId.toLowerCase()) === "WAIT") this.#tooLongWithEndGame.delete(input.runId.toLowerCase());
     const staged = this.#copyToTry(input.runId, built);
     // hate-speech S02 (D-S02-14, amended by FIX-HS2-p1 sd-B1): the content check reads the exact snapshot that
     // would be encrypted, holding NO pooled client while the judge answers (ruling R-P), and a refusal returns
@@ -1324,7 +1333,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable();
     }
-    this.#afterCheck(input.runId, staged, checked);
+    this.#afterCheck(input.runId, staged, checked, "TRY");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       return Object.freeze({ state: "REFUSED" as const, statement: checked.statement });
     }

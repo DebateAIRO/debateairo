@@ -240,16 +240,22 @@ const stringsIn = (value: unknown): readonly string[] => typeof value === "strin
  * The structure of the answer the page shows, as the page may serve it. A version's structure is served only under its own text: its two
  * plain texts are the texts that were written, else it is none.
  *
- * AFTER ANY CORRECTION BY STAFF (`corrected`: of the question, an answer, a path's text, a dig's or a report) a visitor reads on the page
- * only texts staff can see and correct. A structure holds texts staff's page does not show (what was asked for, a line's reason, the pages it
- * builds on), so none is served, whichever version's it is and whenever it was written. What decides is that a correction was made, never a
- * comparison of words: the clean-up after six months puts the corrected words in the stored copy (0151), and each place's newest correction
- * stays for good. Where the shown answer itself was corrected, its two texts as corrected are served, cut into their lines, with the harm mark.
+ * ONCE STAFF CHANGED THE PAGE (`plainOnly`) no text of the end game that staff's page does not show is served. A structure holds such texts
+ * (what was asked for, a line's reason, the pages it builds on), so none is served:
+ *  - after any correction (of the question, an answer, a path's text, a dig's or a report), whichever version's it is and whenever it was
+ *    written;
+ *  - for a version after the first, after any change: it was written from a page that may have held what staff took out, also when they read
+ *    its plain texts and put it back. The first copy is older than every public dig, so a removal alone leaves its structure.
+ * What decides is that the change was made, never a comparison of words: the clean-up after six months puts the corrected words in the stored
+ * copy (0151), while each place's newest correction and the review's log stay for good. Where the shown answer itself was corrected, its two
+ * texts as corrected are served, cut into their lines, with the harm mark.
+ * Older than the end game, and as they were: staff's page does not show each path's `outcome.text.line` and `.summary`, its
+ * `outcome.what_changed[]`, `story_short.confidence`, or the short codes (`NOT_TEXT` above), and a visitor still reads them.
  */
-function servedEndGameOf(piece: unknown, shown: ShownAnswer, corrected: boolean): EndGame | CorrectedEndGame | null {
+function servedEndGameOf(piece: unknown, shown: ShownAnswer, plainOnly: boolean): EndGame | CorrectedEndGame | null {
   const parsed = PublicEndGamePieceSchema.safeParse(piece);
   if (!parsed.success || !sameTexts(endGamePlainTexts(parsed.data.end_game), shown.written)) return null;
-  if (!corrected) return parsed.data.end_game;
+  if (!plainOnly) return parsed.data.end_game;
   if (!shown.corrected) return null;
   const [answer, details] = shown.served.map((text) => text.split(/\n{2,}/u).map((line) => line.trim()).filter((line) => line !== ""));
   const served = CorrectedEndGameSchema.safeParse({ harm: parsed.data.end_game.harm, corrected: { answer, details } });
@@ -344,7 +350,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const { totals: _published, ...publishedCalls } = snapshot.calls ?? { paths: [] };
   const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
   // The end game of the version shown, never another version's; where none is served, the advice line of a debate that had one (Ruling 37).
-  const endGame = servedEndGameOf(input.pieces?.get(shownAnswer.piece), shownAnswer, opened.length > 0);
+  const endGame = servedEndGameOf(input.pieces?.get(shownAnswer.piece), shownAnswer,
+    opened.length > 0 || (input.overlay?.changed === true && shownAnswer.piece !== "first"));
   const advice = PublicAdvicePieceSchema.safeParse(input.pieces?.get("advice"));
   const answerMembers = endGame !== null ? { end_game: endGame }
     : (advice.success ? advice.data.harm === 1 : input.hadEndGame === true) ? { advice_line: true as const } : {};
