@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useState, type ReactNode, type Ref } from "react";
-import { followShift, headingCutOf, teaserOf, TEASER_MARKS_MAX, type Edges } from "@/lib/v4/answerTeasers";
+import { useId, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { followShift, headingCutOf, teaserOf, TEASER_MARKS_MAX, type Edges, type Teaser } from "@/lib/v4/answerTeasers";
 import { I } from "@/components/ui/kit";
 import { CitedText } from "./V4CitedText";
 
@@ -17,7 +17,33 @@ import { CitedText } from "./V4CitedText";
  * The whole paragraph is always in the page (a screen reader reads it through; the rest is only clipped for the eye), and the
  * pieces put together are the paragraph to the letter. An answer with no long paragraph is drawn as it always was.
  * The look is in app/design/screens/12-map.css (.m4Tz…); where a paragraph is cut is in lib/v4/answerTeasers.ts.
+ *
+ * V 2026-12-18 (draft A, "Index and page"): on a computer that list left half of the answer card empty and made the page long. With
+ * `index`, the same paragraphs are also an index: from INDEX_MEDIA up the stylesheet lays them out as rows on the left and one page on
+ * the right (.m4Ix…). A press shows a paragraph in place and nothing under it moves; a page is always shown, the first to begin with;
+ * the foot of the page goes to the next paragraph. Narrower windows and paper keep the list above, from the same markup: the layout is
+ * the stylesheet's alone, so the first HTML is right at any width. All the script needs of the width is what a press does and which
+ * button says it is open. Every page stays in the page for a screen reader; the first sentence drawn again on a page, and what the
+ * foot's button draws, are copies for the eye.
  */
+
+/** The window width from which the answer card draws its paragraphs as an index and a page: the width its two columns begin at (12-map.css). */
+export const INDEX_MEDIA = "(min-width:1180px)";
+/** An index needs something to choose between, and its rows must fit one screen. */
+const INDEX_MIN = 2;
+const INDEX_MAX = 8;
+/** A page with fewer letters than this is set larger, so it fills the page the longest one needs. */
+const PAGE_SHORT = 440;
+
+/** Follows the window's width; nothing to follow where there is no window (the server, a test without one). */
+function followWide(changed: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const query = window.matchMedia(INDEX_MEDIA);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+}
+const isWide = (): boolean => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(INDEX_MEDIA).matches;
+const notWide = (): boolean => false;
 
 /** The room kept between an opening paragraph and the window's edge, and how long the page follows it (the unfolding, and a little). */
 const FOLLOW_MARGIN = 24;
@@ -105,18 +131,113 @@ function Ring(props: Readonly<{ parts: number }>) {
   );
 }
 
+/** The paragraphs as an index and a page on a wide window, and as the list of teasers on a narrow one (see the note at the top). */
+function AnswerIndex(props: Readonly<{ paragraphs: readonly string[]; cuts: readonly (Teaser | null)[]; className: (index: number) => string }>) {
+  const id = useId();
+  const wide = useSyncExternalStore(followWide, isWide, notWide);
+  // As in the list: the paragraph pressed is kept with its words, so a new answer starts afresh.
+  const [opened, setOpened] = useState<Readonly<{ at: number; text: string }> | null>(null);
+  const { paragraphs, cuts } = props;
+  const pressed = opened !== null && paragraphs[opened.at] === opened.text ? opened.at : null;
+  // The list's open paragraph (a paragraph with nothing to hide has nothing to open), and the page the index shows.
+  const openAt = pressed !== null && cuts[pressed] !== null ? pressed : null;
+  const onAt = pressed ?? 0;
+  const nextAt = (onAt + 1) % paragraphs.length;
+  const firstOf = (at: number): string => cuts[at]?.first.trimEnd() ?? paragraphs[at] ?? "";
+  const press = (at: number, item: HTMLElement | null): void => {
+    if (wide) {
+      if (at !== onAt) setOpened({ at, text: paragraphs[at]! });
+      return;
+    }
+    if (openAt === at) {
+      setOpened(null);
+      return;
+    }
+    setOpened({ at, text: paragraphs[at]! });
+    if (item !== null) followOpening(item);
+  };
+  return (
+    <div
+      className={`m4TzList m4Ix${openAt === null ? "" : " m4TzHasOpen"}${pressed === null ? "" : " m4IxPressed"}`}
+      data-n={paragraphs.length}
+      data-at={onAt}
+      {...(onAt === paragraphs.length - 1 ? { "data-last": "" } : {})}
+    >
+      {paragraphs.map((paragraph, at) => {
+        const cut = cuts[at] ?? null;
+        const first = firstOf(at);
+        const on = onAt === at;
+        const open = openAt === at;
+        const firstId = `${id}-${String(at)}-first`;
+        const bodyId = `${id}-${String(at)}`;
+        const item = `${props.className(at)} m4Tz${cut === null ? " m4TzPlain" : ""}${open ? " m4TzOpen" : ""}${on ? " m4IxOn" : ""}`;
+        return (
+          <p key={at} className={item} dir="auto">
+            {cut === null ? (
+              <span className="m4TzHead">
+                <span className="m4TzNum" aria-hidden="true" />
+                <span className="m4TzFirst" id={firstId}>{paragraph}</span>
+                {/* Only the index draws it: there the row is cut to two lines, and this shows the paragraph's page. */}
+                <button type="button" className="m4IxPick" aria-labelledby={firstId} aria-expanded={on} aria-controls={bodyId} onClick={() => press(at, null)} />
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="m4TzHead"
+                aria-expanded={wide ? on : open}
+                aria-controls={bodyId}
+                onClick={(event) => press(at, event.currentTarget.closest<HTMLElement>(".m4Tz"))}
+              >
+                <span className="m4TzNum" aria-hidden="true"><span className="m4TzKnots">{cut.rest.map((_, part) => <i key={part} />)}</span></span>
+                <span className="m4TzFirst" id={firstId}>{first}</span>
+                <Ring parts={cut.rest.length} />
+              </button>
+            )}
+            {cut === null ? null : cut.first.slice(first.length)}
+            <span className={`m4TzBody${paragraph.length < PAGE_SHORT ? " m4IxShort" : ""}`} id={bodyId}>
+              <span className="m4TzClip">
+                <span className="m4IxFirst" aria-hidden="true">{first}</span>
+                {cut === null ? null : <span className="m4TzRest">{cut.rest.map((part, index) => <span key={index} className="m4TzS">{part}</span>)}</span>}
+              </span>
+            </span>
+          </p>
+        );
+      })}
+      {/* The foot of the page: the next paragraph, and from the last one the first. It is named by that paragraph's own first sentence. */}
+      <button
+        type="button"
+        className={`m4IxNext${nextAt < onAt ? " m4IxNextBack" : ""}`}
+        aria-labelledby={`${id}-${String(nextAt)}-first`}
+        onClick={() => press(nextAt, null)}
+      >
+        <span className="m4IxNextNum" aria-hidden="true">{String(nextAt + 1).padStart(2, "0")}</span>
+        <span className="m4IxNextWords" aria-hidden="true" dir="auto">{firstOf(nextAt)}</span>
+        <I.chev />
+      </button>
+    </div>
+  );
+}
+
 /**
  * The paragraphs of an answer, the long ones as teasers. `className` gives each paragraph the type classes it had before (the
- * caller's own rule for the first and the others).
+ * caller's own rule for the first and the others). `index`: on a wide window they are an index and a page (the answer card).
  */
-export function V4AnswerTeasers(props: Readonly<{ paragraphs: readonly string[]; className: (index: number) => string }>) {
-  const id = useId();
-  // The open paragraph is kept with its words: when the answer changes under it (a new version arrives), nothing is open.
-  const [opened, setOpened] = useState<Readonly<{ at: number; text: string }> | null>(null);
+export function V4AnswerTeasers(props: Readonly<{ paragraphs: readonly string[]; className: (index: number) => string; index?: boolean }>) {
   const cuts = props.paragraphs.map((paragraph) => teaserOf(paragraph));
   if (cuts.every((cut) => cut === null)) {
     return <>{props.paragraphs.map((paragraph, at) => <p key={at} className={props.className(at)} dir="auto">{paragraph}</p>)}</>;
   }
+  return props.index === true && props.paragraphs.length >= INDEX_MIN && props.paragraphs.length <= INDEX_MAX
+    ? <AnswerIndex paragraphs={props.paragraphs} cuts={cuts} className={props.className} />
+    : <AnswerList paragraphs={props.paragraphs} cuts={cuts} className={props.className} />;
+}
+
+/** The list of teasers: one open at a time, none to begin with. */
+function AnswerList(props: Readonly<{ paragraphs: readonly string[]; cuts: readonly (Teaser | null)[]; className: (index: number) => string }>) {
+  const id = useId();
+  // The open paragraph is kept with its words: when the answer changes under it (a new version arrives), nothing is open.
+  const [opened, setOpened] = useState<Readonly<{ at: number; text: string }> | null>(null);
+  const { cuts } = props;
   const openAt = opened !== null && props.paragraphs[opened.at] === opened.text ? opened.at : null;
   return (
     <div className={openAt === null ? "m4TzList" : "m4TzList m4TzHasOpen"}>
