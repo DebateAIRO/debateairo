@@ -28,7 +28,7 @@ export * from "./branches.js";
 import { ANSWER_BRANCH_LIMITS, AnswerBranchesSchema, PublicBranchesSchema } from "./branches.js";
 // V4 start step, Task 57a: the run read's progress of each path and the carry-on part.
 export * from "./run-paths.js";
-import { CARRY_ON_PARTS, RunPathProgressSchema } from "./run-paths.js";
+import { CARRY_ON_PARTS, RUN_ANSWER_STEPS, RunPathProgressSchema } from "./run-paths.js";
 // How many AI calls a debate's paths made, and what for: the owner's read and the shared debate's copy.
 export * from "./run-calls.js";
 import { PublicRunCallsSchema, RunCallsSchema, RunTotalsSchema } from "./run-calls.js";
@@ -1192,6 +1192,9 @@ export const RunProjectionSchema = z.object({
   // are still choosing the paths), and the part a carry-on debate is running. Both absent on every R22 run.
   path_progress: z.array(RunPathProgressSchema).max(ANSWER_BRANCH_LIMITS.pathsMax).optional(),
   carry_on_part: z.enum(CARRY_ON_PARTS).optional(),
+  // The end game (./run-paths.ts): a debate whose answer is a thing the person asked for, still running, every path done: whether that
+  // answer is being written or checked. Absent on every other run, so an older reader still parses.
+  answer_step: z.enum(RUN_ANSWER_STEPS).optional(),
   // True when only AIs from one company take part in this debate, so no AI from another company checks it. Read by the API from
   // the run's receipt at each read, never stored with the read. Absent: AIs from several companies, as on every debate so far, so
   // an older reader still parses.
@@ -1235,6 +1238,10 @@ export const RunProjectionSchema = z.object({
   // Measured, never guessed: absent before its first call, while too few of its kind finished, once it ended, and to anyone else.
   ready_by: z.iso.datetime().optional()
 }).strict().superRefine((run, context) => {
+  if (run.answer_step !== undefined && (run.state === "SETTLED" || run.state === "FAILED"
+    || run.branches === undefined || run.branches.paths.some((path) => path.state === "LOOKING"))) {
+    context.addIssue({ code: "custom", path: ["answer_step"], message: "only a debate that still runs, its paths done, says its answer is written or checked" });
+  }
   if (run.ready_by !== undefined && (run.state === "SETTLED" || run.state === "FAILED")) {
     context.addIssue({ code: "custom", path: ["ready_by"], message: "only a debate that still runs says when it is usually ready" });
   }
@@ -2508,8 +2515,12 @@ export const AnswerSchema = z.object({
   // V4 start step, Task 57a (./run-paths.ts), last: the part a carry-on debate is running once its answer is served (digs, then the
   // report); absent on every R22 answer.
   carry_on_part: z.enum(CARRY_ON_PARTS).optional(),
-  // The end game (./end-game.ts): the thing the person asked for, as the answer; absent on every answer that asked for no thing.
+  // The end game (./end-game.ts): the thing the person asked for, as the answer, of the very version whose text is served; absent on every
+  // answer that asked for no thing, and on a version that has none.
   end_game: EndGameSchema.optional(),
+  // Right after it: this version has no end game to say it (an earlier release wrote it, or it cannot be read), and the page still says
+  // that the answer is no professional advice. Never beside `end_game`, whose own `harm` says it.
+  advice_line: z.literal(true).optional(),
   // Intent first, part 3a (./result.ts), last: the result the person asked to be given, when the debate built one; absent on every answer
   // that asked for no thing, and on one whose build failed.
   result: DebateResultSchema.optional()

@@ -38,10 +38,11 @@ export interface DigAdmissionPorts {
   /** The parent's story paths; null when the parent has no story (yet). */
   readPathIndex?(ownerRef: string, parentRunId: string): Promise<DigPathIndex | null>;
   /**
-   * Intent first, part 3a (Task 8 review, fix 1): whether the debate the dig digs into has a result (its root's stored row), so the
-   * expected figure plans the result's rebuild (`ExpectedQuestion.rootResult`). Absent: never said (no rebuild planned).
+   * The end game, stage 1: whether the first debate the dig digs into has an end game (its parts' names), so the expected figure plans the
+   * answer written again (`ExpectedQuestion.rootResult`). `parentRunId`: the dig's own parent, or the first debate of a public page. Absent:
+   * never said (none planned).
    */
-  readDigRootHasResult?(parentRunId: string): Promise<boolean>;
+  readDigRootHasEndGame?(parentRunId: string): Promise<boolean>;
 }
 
 export type DigAdmission =

@@ -87,7 +87,7 @@ export type RoomQuestion = Readonly<{
    */
   dig?: Readonly<{ parentRunId: string; mode: DigLinkMode; picks: number | null; level?: number;
     paths?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null }>;
-    /** Intent first, part 3a (Task 8 review, fix 1): the debate dug into has a result (true only), so the dig rebuilds it. */
+    /** The end game, stage 1: the first debate the dig may change has an end game (true only), so the dig may write its answer again. */
     rootResult?: true }>;
   /**
    * V4 start step, Task 38 (spec 2026-11-03 §2.6): a room read for a new question whose start step runs (GET /v1/asks/room,

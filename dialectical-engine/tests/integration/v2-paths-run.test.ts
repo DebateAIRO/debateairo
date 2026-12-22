@@ -1603,12 +1603,13 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
 });
 
 /*
- * Intent first, part 3a, Task 3 (plan decision 2): THE ANSWER CARRIES THE RESULT. The stored first result is served as `Answer.result`,
- * last, read inside the answer's own lease (so a read inside a caller's lease, the publication's, carries it too), and the data export's
- * own answer read holds it. Without a row the answer is today's: the judgement debate's answer has the shape read before this task (every
- * member in its order, tests/fixtures/serve-answer-result), and a stored value that does not parse changes none of its bytes.
+ * The end game, stage 1, Task 10: THE ANSWER CARRIES THE RESULT, WHICH IS THE ANSWER. What the run stored for the version whose text is served is
+ * served as `Answer.end_game`, last, read inside the answer's own lease (so a read inside a caller's lease, the publication's, carries it too),
+ * and the data export's own answer read holds it. A judgement debate's answer is today's: it has the shape read before the answer carried anything
+ * (every member in its order, tests/fixtures/serve-answer-result). The versions, the advice line and the refusals run on stored rows in
+ * tests/integration/end-game-serve-database.test.ts.
  */
-describe("the answer carries the result (intent first, part 3a, Task 3)", () => {
+describe("the answer carries the result (the end game, stage 1, Task 10)", () => {
   const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
     result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
   /** A value's shape: every key in its order, each leaf its type word (no text, no number, no id). */
@@ -1625,29 +1626,32 @@ describe("the answer carries the result (intent first, part 3a, Task 3)", () => 
   const serve = () => new ServeRepository(database.pool);
   const ownership = () => ({ ownerRef: own().ownerRef, legacyAskerId: null });
 
-  it("a result debate: the answer serves the stored result last, the whole answer parses, a read inside a caller's lease carries it, and the export's answer read holds it", async () => {
+  it("a debate that asks for a thing: the answer serves the stored end game last, beside its own plain texts, the whole answer parses, a read inside a caller's lease carries it, and the export's answer read holds it", async () => {
     const options: PathsDebateOptions = { label: "paths-result-served", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const { gates, composed } = await composedPathsRunner(harness, debate, options);
     const run = await harness.completedRun(composed, debate, gates);
     expect(run.kind).toBe("COMPLETED");
-    const stored = await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId);
+    const stored = await new PostgresPathResultsRepository(database.pool).readEndGame(debate.runId, "first");
     expect(stored).not.toBeNull();
     const answer = await serve().readAnswerProjection(run.answerId, ownership());
-    expect(answer?.result).toEqual(stored);
-    expect(Object.keys(answer!).at(-1)).toBe("result");
+    expect(answer?.end_game).toEqual(stored);
+    expect(answer!.composed_text.map((segment) => segment.text)).toEqual([...endGamePlainTexts(stored!)]);
+    expect(Object.keys(answer!).at(-1)).toBe("end_game");
+    for (const key of ["advice_line", "result"]) expect(Object.hasOwn(answer!, key)).toBe(false);
     expect(AnswerSchema.safeParse(answer).success).toBe(true);
-    // The publication reads the answer inside its own lease over the run: no main-answer version is read there, the first row is.
+    // The publication reads the answer inside its own lease over the run: no main-answer version is read there, so the first's text and structure are.
     const leased = await withRunContentLease(database.pool, [debate.runId], () => serve().readAnswerProjection(run.answerId, ownership()));
-    expect(leased?.result).toEqual(stored);
+    expect(leased?.end_game).toEqual(stored);
     // The data export reads each answer through the owner's read (apps/api/src/data-export/owner-view-adapter.ts), parsed by AnswerSchema.
     const exported = await new OwnerViewAdapter({ application: { readAnswer: (answerId: string, _session: unknown, version: number | undefined,
       access: { ownerRef: string; legacyAskerId: null }) => serve().readAnswerProjection(answerId, access, version) } } as never,
     { exists: async () => true }, { readStates: async () => [] }).readAnswer(own().ownerRef, run.answerId, answer!.answer_version);
-    expect((exported as { result?: unknown }).result).toEqual(stored);
+    expect((exported as { end_game?: unknown }).end_game).toEqual(stored);
+    expect(JSON.stringify(exported)).not.toContain("notebook");
   }, 900_000);
 
-  it("a judgement debate: the answer is today's byte for byte; a stored value that does not parse serves no result and changes no byte", async () => {
+  it("a judgement debate: the answer is today's byte for byte, with no end game, no advice line and no result", async () => {
     const options: PathsDebateOptions = { label: "paths-result-judgement", owner: own(),
       purposeLines: { answers: [{ question: "What matters most?", answer: "Keeping bills low" }] } as PurposeLines };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
@@ -1656,14 +1660,10 @@ describe("the answer carries the result (intent first, part 3a, Task 3)", () => 
     expect(run.kind).toBe("COMPLETED");
     const before = await serve().readAnswerProjection(run.answerId, ownership());
     expect(before).not.toBeNull();
-    expect(Object.hasOwn(before!, "result")).toBe(false);
+    for (const key of ["end_game", "advice_line", "result"]) expect(Object.hasOwn(before!, key)).toBe(false);
     expect(answerShape(before!)).toBe(readFileSync(NO_RESULT_FIXTURE, "utf8"));
-    // A row whose value DebateResultSchema refuses (written straight to the store, which seals what it is given).
-    expect(await new PostgresPathResultsRepository(database.pool).recordPathResult({ runId: debate.runId,
-      result: { parts: "not a result" } as never })).toBe("RECORDED");
-    expect(await new PostgresPathResultsRepository(database.pool).readPathResult(debate.runId)).toBeNull();
-    const after = await serve().readAnswerProjection(run.answerId, ownership());
-    expect(JSON.stringify(after)).toBe(JSON.stringify(before));
+    // Its run read had no word on writing or checking either: nothing of an end game is stored or minted for it.
+    expect(await new ServeRepository(database.pool).readRunAnswerStep(debate.runId, ownership())).toBeNull();
   }, 900_000);
 });
 

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  AnswerSchema, CARRY_ON_PARTS, RUN_PATH_LIMITS, RUN_PATH_POINT_STATES, RUN_PATH_STEPS, RunPathFindingSchema, RunPathProgressSchema,
+  AnswerSchema, CARRY_ON_PARTS, RUN_ANSWER_STEPS, RUN_PATH_LIMITS, RUN_PATH_POINT_STATES, RUN_PATH_STEPS, RunPathFindingSchema, RunPathProgressSchema,
   RunProjectionSchema
 } from "@debateai/contract";
 import { branchFixture, branchesFixture } from "../support/branchesFixture.js";
@@ -38,6 +38,7 @@ describe("each path's progress", () => {
     expect(RUN_PATH_STEPS).toEqual(["FINDING_SOURCES", "ARGUING", "CHECKING"]);
     expect(RUN_PATH_POINT_STATES).toEqual(["PUT_FORWARD", "BEING_CHECKED", "CHECKED"]);
     expect(CARRY_ON_PARTS).toEqual(["ANSWER", "DIGS", "REPORT"]);
+    expect(RUN_ANSWER_STEPS).toEqual(["WRITING", "CHECKING"]);
   });
 
   it("is accepted beside three paths: two being looked into, one argued with its outcome", () => {
@@ -103,9 +104,9 @@ describe("the run read's progress and paths", () => {
     // "Email me when it has finished" tick (`finished_mail`) rides beside `keeps_failing`, so it follows it. 0261: `ended`, which replaces
     // both once the team ended the debate, follows them.
     // Finding 24: when a running one is usually ready (`ready_by`) is last. Whether only AIs from one company take part (`one_company`)
-    // follows the paths' members.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-14))
-      .toEqual(["branches", "path_progress", "carry_on_part", "one_company", "quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
+    // follows the paths' members, the end game's `answer_step` the last of them.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-15))
+      .toEqual(["branches", "path_progress", "carry_on_part", "answer_step", "one_company", "quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
         "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by"]);
   });
 });
@@ -127,8 +128,32 @@ describe("the carry-on part", () => {
     expect(messagesOf(AnswerSchema, { ...answer, carry_on_part: "DIGS" })).toEqual(["the carry-on part needs the box ticked"]);
     expect(messagesOf(AnswerSchema, { ...answer, branches: branchesFixture(3, { carry_on_to_report: true }), carry_on_part: "DIGS" }))
       .toEqual(["accepted"]);
-    // The end game, then the result (intent first, part 3a), come after them, last.
-    expect(Object.keys(AnswerSchema.shape).slice(-4)).toEqual(["branches", "carry_on_part", "end_game", "result"]);
+    // The end game, the advice line right after it, then the result (intent first, part 3a), come after them, last.
+    expect(Object.keys(AnswerSchema.shape).slice(-5)).toEqual(["branches", "carry_on_part", "end_game", "advice_line", "result"]);
+  });
+});
+
+describe("the end game's members (stage 1)", () => {
+  const DONE = branchesFixture(3);
+  const DONE_PROGRESS = PROGRESS.map((entry) => ({ ...entry, step: null, points: [], findings: [] }));
+
+  it("the answer's step rides only a debate that still runs and whose paths are all done", () => {
+    for (const step of RUN_ANSWER_STEPS) {
+      expect(messagesOf(RunProjectionSchema, { ...RUN, branches: DONE, path_progress: DONE_PROGRESS, answer_step: step })).toEqual(["accepted"]);
+    }
+    const refused = ["only a debate that still runs, its paths done, says its answer is written or checked"];
+    expect(messagesOf(RunProjectionSchema, { ...RUN, answer_step: "WRITING" })).toEqual(refused);
+    expect(messagesOf(RunProjectionSchema, { ...RUN, branches: BRANCHES, path_progress: PROGRESS, answer_step: "WRITING" })).toEqual(refused);
+    expect(messagesOf(RunProjectionSchema, { ...RUN, state: "SETTLED", branches: DONE, path_progress: DONE_PROGRESS, answer_step: "CHECKING" })).toEqual(refused);
+    expect(messagesOf(RunProjectionSchema, { ...RUN, state: "FAILED", terminal_reason: "X", branches: DONE, path_progress: DONE_PROGRESS, answer_step: "CHECKING" }))
+      .toEqual(refused);
+    expect(RunProjectionSchema.safeParse({ ...RUN, branches: DONE, path_progress: DONE_PROGRESS, answer_step: null }).success).toBe(false);
+  });
+
+  it("the advice line is said or absent, never false or null", () => {
+    const answer = buildFairShapedAnswer();
+    expect(messagesOf(AnswerSchema, { ...answer, advice_line: true })).toEqual(["accepted"]);
+    for (const wrong of [false, null]) expect(AnswerSchema.safeParse({ ...answer, advice_line: wrong }).success).toBe(false);
   });
 });
 

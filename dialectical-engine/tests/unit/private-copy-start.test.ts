@@ -11,6 +11,7 @@ import { AskAcceptedSchema, PrivateCopyStartRefusedSchema, PublicDebateSchema, t
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, parseApiEnvironment, type PlanId } from "@debateai/register";
 import { validApiEnvironmentFixture } from "../support/apiEnvironmentFixture.js";
 import { buildApi, type AskApplication } from "@debateai/api";
+import type { RoomQuestion } from "../../apps/api/src/ask-room.js";
 import type { AskBilling } from "../../apps/api/src/ask-billing.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
@@ -74,7 +75,7 @@ const copyOf = (extra: Partial<Copy> = {}): Copy => ({ copy_id: COPY_ID, publica
 type Setup = Readonly<{
   plan?: PlanId; offered?: boolean; wired?: false; hidden?: boolean; level?: number; copy?: Copy | null; now?: PublicDebate; then?: PublicDebate;
   join?: Readonly<{ outcome: string; digOrder?: number; holdsPrivateText?: boolean }>; digs?: Readonly<Record<string, PrivateCopyDig>>;
-  digOfRunFails?: boolean; digModel?: Readonly<{ level: number | null; throws?: true }>; parentInPublicTree?: true; copyUnread?: true;
+  digOfRunFails?: boolean; digModel?: Readonly<{ level: number | null; throws?: true; endGames?: readonly string[] }>; parentInPublicTree?: true; copyUnread?: true;
   /** The parent run sits in the public tree under this dig (its dig reference), not as the published debate itself. */
   parentUnderDig?: string;
   /** What 0262's reservation answers (RESERVED unless the copy is closed, or a place in `newer` is asked); "THROWS": its read fails. */
@@ -167,6 +168,7 @@ function apiOver(setup: Setup = {}) {
     readPublicDebateAsOf: async (ref, asOf, added) => { stored.push(["readPublicDebateAsOf", ref, asOf, added]); return ref === PUBLIC_REF ? setup.then ?? setup.now ?? pageWith() : null; },
     isUnderReview: async () => setup.hidden === true
   };
+  const roomAsked: RoomQuestion[] = [];
   const api = buildApi({
     application, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" as const },
     allowedOrigin: TEST_APP_ORIGIN, askBilling: billing, questionCheck,
@@ -185,12 +187,18 @@ function apiOver(setup: Setup = {}) {
     ...(setup.digModel === undefined ? {} : { digModel: { readDigLevel: async () => {
       if (setup.digModel!.throws === true) throw new Error("the run's level could not be read");
       return setup.digModel!.level;
-    } } }),
+    }, ...(setup.digModel.endGames === undefined ? {} : { readDigRootHasEndGame: async (runId: string) => { stored.push(["rootAsked", runId]);
+      return setup.digModel!.endGames!.includes(runId); } }) },
+    publicFlags: { repository: { readTarget: async (ref: string) => ref === PUBLIC_REF ? PUBLIC_ROOT : null } },
+    ...(setup.digModel.endGames === undefined ? {} : { askRoom: { readRoom: async (question: RoomQuestion) => { roomAsked.push(question);
+      return { room: "FITS", scope: null, resetsAt: null, waitingRunRef: null, planId: "PLUS" }; } } }) }),
     ...(setup.wired === false ? {} : { privateCopy: watched(ports) })
   } as never);
   const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
+  const roomRead = (parent: string) => api.inject({ method: "GET", headers: testSessionHeaders(IDENTITY),
+    url: `/v1/asks/room?plan_tier=premium&composition_budget_tier=low&depth=1&dig_parent=${parent}&dig_mode=quick&dig_picks=1` });
   const named = (name: string) => stored.filter(([kind]) => kind === name).map(([, ...rest]) => rest);
-  return { api, post, calls, submitted, stored, named, touched };
+  return { api, post, roomRead, roomAsked, calls, submitted, stored, named, touched };
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -234,6 +242,25 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
     expect(h.named("readOwnTextRevision")).toEqual([[RUN_ID]]);
     expect((h.named("recordMaterial")[0] as unknown[])[2]).toBe(4);
     await h.api.close();
+  });
+
+  it("priced by the page's first debate: a dig kept on the copy, and one under a dig already on it, in the ask and in the room read", async () => {
+    const digs = { [HELD_RUN]: { owner_ref: OWNER, publication_ref: PUBLIC_REF, state: "OPEN", deleted: false, dig_level: 2 } as unknown as PrivateCopyDig };
+    for (const payload of [keepPrivate(), askOf({ parent: { parent_run_id: HELD_RUN, places: ["path:pos-a"], mode: "quick" } })]) {
+      for (const [endGames, says] of [[[PUBLIC_ROOT], true], [[HELD_RUN], false]] as const) {
+        const h = apiOver({ digs, digModel: { level: 0, endGames } });
+        const response = await h.post(payload);
+        expect(response.statusCode, response.body).toBe(202);
+        expect("rootResult" in (h.submitted[0]![4] as object)).toBe(says);
+        expect(h.named("rootAsked")).toEqual([[PUBLIC_ROOT]]);
+        await h.api.close();
+      }
+    }
+    const read = apiOver({ digs, digModel: { level: 0, endGames: [PUBLIC_ROOT] } });
+    expect((await read.roomRead(HELD_RUN)).statusCode).toBe(200);
+    expect(read.roomAsked.at(-1)!.dig).toMatchObject({ parentRunId: HELD_RUN, rootResult: true });
+    expect(read.named("rootAsked")).toEqual([[PUBLIC_ROOT]]);
+    await read.api.close();
   });
 
   it("the 202 says only what the copy's read said: a copy that cannot be read gives no moment, state or count", async () => {

@@ -2235,7 +2235,7 @@ export interface ApiOptions {
    * (`PostgresDigModelRepository`). Absent: an ask's `parent` is not read (as before W3-2: the page's after-start dig
    * link is the only one) and no run read carries `month_pause`.
    */
-  readonly digModel?: Pick<DigAdmissionPorts, "readDigLevel" | "readDigRootHasResult"> & MonthPausePort;
+  readonly digModel?: Pick<DigAdmissionPorts, "readDigLevel" | "readDigRootHasEndGame"> & MonthPausePort;
   /** W3-2 (0133, 0134): at start, a dig joins its parent's investigation (`PostgresInvestigationRepository.join`). */
   readonly investigations?: DigJoinPort;
   /** W3-7 (0135): once a dig joined, what it was made of is kept for its path rewrite (`PostgresDigPicksRepository`). */
@@ -4082,16 +4082,36 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     return paths === undefined ? null : digPathIndexOf(paths);
   };
   /**
-   * Intent first, part 3a (Task 8 review, fix 1): whether the debate a dig digs into has a result, so its figure plans the result's rebuild.
-   * It only feeds the price estimate, so a read that fails never fails the dig: it reads as no result (today's figure, no rebuild planned),
-   * told once by its recorded code, no text and no id.
+   * The end game, stage 1: whether the first debate a dig may change has an end game, so its figure plans that answer written again. `page`: the
+   * public page the dig is on, or the page its private copy is of; asked then of the page's FIRST debate (the run the publication is of), never
+   * of the debate the dig hangs under. Without a page, of the root of the dig's own parent. It only feeds the price estimate, so a read that
+   * fails never fails the dig: it reads as none (today's figure), told once by its recorded code, no text and no id.
    */
-  const digRootHasResult = async (parentRunId: string): Promise<boolean> => {
+  type DigRootAsked = Readonly<{ page: string } | { parentRunId: string }>;
+  const digRootHasEndGame = async (of: DigRootAsked): Promise<boolean> => {
+    if (options.digModel?.readDigRootHasEndGame === undefined) return false;
     try {
-      return await options.digModel?.readDigRootHasResult?.(parentRunId) === true;
+      const runId = "page" in of ? await options.publicFlags?.repository.readTarget(of.page) ?? null : of.parentRunId;
+      return runId !== null && await options.digModel.readDigRootHasEndGame(runId);
     } catch (error) {
       console.error(JSON.stringify({ event: "api.dig.root_result_unread", diagnostic: apiOperationalErrorDiagnostic(error) }));
       return false;
+    }
+  };
+  /**
+   * Whose first debate the room read of a dig from the person's own map asks, as the ask of the same dig does: the page's when the parent is on a
+   * public page (`publicParentOf`) or is a dig on the person's private copy of one, else the parent's own. Where the parent stands could not
+   * be read: its own, as before.
+   */
+  const digRootAskedOf = async (ownerRef: string, parentRunId: string): Promise<DigRootAsked> => {
+    if (options.digModel?.readDigRootHasEndGame === undefined) return { parentRunId };
+    try {
+      const tree = await options.publicTree?.tree.readTreeOfRun(parentRunId) ?? null;
+      if (tree !== null) return { page: tree.publication_ref };
+      const held = options.privateCopy?.offered === true ? await privateCopyParentOf(options.privateCopy, ownerRef, parentRunId) : null;
+      return held?.kind === "MINE" ? { page: held.dig.publication_ref } : { parentRunId };
+    } catch {
+      return { parentRunId };
     }
   };
   // W3-2: a dig's admission (./dig-admission.ts) before anything is charged; the path its places share when the ask may go
@@ -5284,10 +5304,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if ("refused" in admitted) return refusedWith(admitted.refused);
       digPositionRef = admitted.positionRef;
       digLevel = admitted.level;
-      // Intent first, part 3a (Task 8 review, fix 1): an own dig of a debate that has a result rebuilds it, so its figure plans that call. A dig
-      // on a public page or a held copy rebuilds nothing (the runner passes no result there) and is never asked.
-      digRootResult = await digRootHasResult(digParent.parent_run_id);
     }
+    // The end game, stage 1: a dig of a debate whose answer is a thing the person asked for plans that answer written again: on a public page
+    // and on a private copy of one by the page's first debate, else by the root of the person's own debate.
+    const digPage = publicAdmission?.publicationRef ?? heldParent?.publication_ref;
+    if (digPage !== undefined) digRootResult = await digRootHasEndGame({ page: digPage });
+    else if (digParent !== undefined) digRootResult = await digRootHasEndGame({ parentRunId: digParent.parent_run_id });
     // V4 start step, Task 75c (owner answer Q15, 5 Nov): a dig, own or public, is written at its parent debate's reading level,
     // whatever this request names (another is ignored, never refused); a parent asked without one gives the dig none. Read from the
     // parent's stored ask once the dig is admitted; without the reader (or a parent that cannot be read) the ask stays as sent.
@@ -6192,8 +6214,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const parent = ask.parent;
     if (parent === undefined) throw new TypedDomainError("CARRY_ON_DIG_INVALID", "A carry-on dig names its debate");
     const level = options.digModel === undefined ? null : await options.digModel.readDigLevel(asker.ownerRef, parent.parent_run_id);
-    // Task 8 review, fix 1: a dig of a debate that has a result plans the result built again.
-    const rootResult = await digRootHasResult(parent.parent_run_id);
+    // As the ask prices it: a dig of a debate that has an end game plans its answer written again.
+    const rootResult = await digRootHasEndGame(await digRootAskedOf(asker.ownerRef, parent.parent_run_id));
     const view = await admissionView();
     const decided = await decideRoomSettingsAndPlan({ plan_tier: ask.plan_tier, composition_budget_tier: ask.composition_budget_tier,
       depth_params: ask.depth_params }, asker.ownerRef, options.askBilling);
@@ -6224,8 +6246,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(409).send(DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }));
       }
       digLevel = level + 1;
-      // Task 8 review, fix 1: an own dig of a debate that has a result plans the result built again (a public page's dig never does).
-      digRootResult = await digRootHasResult(digParent);
+      // As the ask prices it: a dig of a debate that has an end game plans its answer written again.
+      digRootResult = await digRootHasEndGame(await digRootAskedOf(access.ownerRef!, digParent));
     }
     // A dig on a public page names the page, not a run: the debate it digs and its level are read from the public tree, as its ask's
     // admission reads them (`admitPublicDig`), and its share is then a dig's like any other.
@@ -6238,7 +6260,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
       digParent = read.parent_run_id;
       digLevel = read.level;
-      digRootResult = false;
+      digRootResult = await digRootHasEndGame({ page: query.data.dig_public_ref });
     }
     const digMember = digParent === undefined ? {} : {
       dig: Object.freeze({ parentRunId: digParent, mode: query.data.dig_mode ?? "quick" as const, picks: query.data.dig_picks ?? null,
@@ -10142,7 +10164,7 @@ export class PostgresAskApplication implements AskApplication {
    * that failed carries nothing on. An R22 debate gets none of these members.
    */
   async #runPaths(runId: string, state: RunLoadingProjection["state"], ownership: RunOwnershipAccess):
-    Promise<Pick<RunProjection, "branches" | "path_progress" | "carry_on_part">> {
+    Promise<Pick<RunProjection, "branches" | "path_progress" | "carry_on_part" | "answer_step">> {
     const branches = await this.#serve.readRunBranches(runId, ownership);
     const progress = await this.#serve.readRunPathProgress(runId, ownership);
     if (progress === null) return {};
@@ -10153,7 +10175,10 @@ export class PostgresAskApplication implements AskApplication {
       return { path_progress: [], ...(part === "ANSWER" ? { carry_on_part: part } : {}) };
     }
     const part = state === "FAILED" || !branches.carry_on_to_report ? null : await this.#carryOnPartOf(runId, runSettled, ownership.ownerRef);
-    return { branches, path_progress: [...progress], ...(part === null ? {} : { carry_on_part: part }) };
+    // The end game, stage 1: every path done and the debate still running, its answer is being written, then checked.
+    const answering = state !== "FAILED" && !runSettled && branches.paths.every((path) => path.state !== "LOOKING");
+    const step = answering ? await this.#serve.readRunAnswerStep(runId, ownership) : null;
+    return { branches, path_progress: [...progress], ...(part === null ? {} : { carry_on_part: part }), ...(step === null ? {} : { answer_step: step }) };
   }
 
   /** Task 57b: whether the person ticked the carry-on box at Start, from the run's own stored ask contract (`startAskContractMember`). */

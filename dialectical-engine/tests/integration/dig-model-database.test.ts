@@ -277,23 +277,26 @@ describe("0275 whether the debate dug from has an end game (stage 1, Task 4)", (
       expect((await runner.query<{ outcome: string }>("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
         [runId, part, JSON.stringify(value.envelope), value.attestation])).rows[0]!.outcome).toBe("RECORDED");
     };
-    expect(await digs.readDigRootHasResult(dig)).toBe(false);
+    expect(await digs.readDigRootHasEndGame(dig)).toBe(false);
     await keep(root, "endgame:first");
     await keep(lone, "endgame:first");
     // Another kind of part is no end game; nor is one the dig itself keeps.
     await keep(judgementRoot, "settled:b1");
     await keep(judgementDig, "endgame:first");
     for (const [runId, has] of [[root, true], [dig, true], [lone, true], [judgementRoot, false], [judgementDig, false]] as const) {
-      expect(await digs.readDigRootHasResult(runId)).toBe(has);
+      expect(await digs.readDigRootHasEndGame(runId)).toBe(has);
     }
+    // A dig on a public page is a stranger's: asked under their own login, the page's first debate answers the same.
+    const stranger = new PostgresDigModelRepository(asking(await account()));
+    expect([await stranger.readDigRootHasEndGame(root), await stranger.readDigRootHasEndGame(judgementRoot)]).toEqual([true, false]);
     // The name stays when nothing opens any more.
     for (const erased of [root, judgementRoot]) {
       await seedTombstone(erased);
       expect((await runner.query<{ live: boolean }>("SELECT core.run_private_content_is_live($1) AS live", [erased])).rows[0]!.live).toBe(false);
     }
-    expect(await digs.readDigRootHasResult(root)).toBe(true);
-    expect(await digs.readDigRootHasResult(dig)).toBe(true);
-    expect(await digs.readDigRootHasResult(judgementDig)).toBe(false);
+    expect(await digs.readDigRootHasEndGame(root)).toBe(true);
+    expect(await digs.readDigRootHasEndGame(dig)).toBe(true);
+    expect(await digs.readDigRootHasEndGame(judgementDig)).toBe(false);
   });
 });
 

@@ -125,9 +125,10 @@ export class PostgresDigModelRepository {
   /**
    * Intent first, part 3a (Task 8 review, fix 1): whether the debate a dig of `runId` digs into has an end game (0275's
    * `core.run_has_end_game` of its investigation's root, else of `runId` itself, a first debate not yet in one). Only the parts' names are
-   * read; nothing is opened, and an erased root still answers. Asked after the dig's admission found the parent the person's own.
+   * read; nothing is opened, and an erased root still answers. Asked after the dig's admission: of the person's own parent, or, for a dig on a
+   * public page or on a private copy of one, of the page's first debate, whoever's it is.
    */
-  async readDigRootHasResult(runId: string): Promise<boolean> {
+  async readDigRootHasEndGame(runId: string): Promise<boolean> {
     return (await this.pool.query<{ has: boolean }>(
       "SELECT core.run_has_end_game(COALESCE((identity.read_investigation_of_run($1)->>'root_run_id')::uuid, $1)) AS has",
       [runId])).rows[0]?.has === true;

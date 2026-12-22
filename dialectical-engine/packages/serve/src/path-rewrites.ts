@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import {
-  AnswerDigSchema, AnswerMainAnswerSchema, AnswerPathRewritesSchema, DebateResultSchema, type DebateResult, DigResultFields, DigSuggestionSchema, MainAnswerVersionSchema, PathRewriteSchema, PathRewritesSchema,
+  AnswerDigSchema, AnswerMainAnswerSchema, AnswerPathRewritesSchema, DigResultFields, DigSuggestionSchema, MainAnswerVersionSchema, PathRewriteSchema, PathRewritesSchema,
   StoryBodySchema, WEB_CONTRACT_LIMITS, trustOfPoint, type AnswerDig, type AnswerMainAnswer, type AnswerPathRewrites, type DigSuggestion, type MainAnswerVersion,
   openNowOf, type DugCard, type OpenNow, type PathRewrite, type PathRewrites, type RewritePointTrust, type TrustRulePoint
 } from "@debateai/contract";
-import type { DigPickAuthor, DigPickKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry } from "@debateai/db";
+import type { AnswerVersionKey, DigPickAuthor, DigPickKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry } from "@debateai/db";
 
 /**
  * SERVE: THE PATH REWRITES TO THE ANSWER (dig-model revision 2026-10-30, task W4-5; owner answers Q-D2 to Q-D13). Plain
@@ -518,18 +518,13 @@ export function serveMainAnswer(rows: readonly MainAnswerRow[], writing: boolean
 }
 
 /**
- * Intent first, part 3a (plan decision 2): the result a version of the main answer carries, built again after a dig: the newest finished
- * version's member `result` that DebateResultSchema accepts, read member by member as `moved` and `dig_result` are; a version without one,
- * or whose value does not parse, is passed over. Null when none carries one (every version today; the answer then serves the first row).
- * Never a member of `main_answer` itself.
+ * Which version's text the answer serves (packages/db `AnswerVersionKey`), so that version's end game is read and no other's: the update
+ * `served.current` was read from, else "first", the answer's own first text. `served` is `serveMainAnswer`'s of the same `rows`: a version it
+ * passed over (failed, not opened, not readable) is not the one whose text is served.
  */
-export function mainAnswerResultOf(rows: readonly MainAnswerRow[]): DebateResult | null {
-  for (const { row, opened } of [...rows].reverse()) {
-    if (!isFinishedState(row.outcome) || !isRecord(opened) || opened.result === undefined) continue;
-    const parsed = DebateResultSchema.safeParse(opened.result);
-    if (parsed.success) return parsed.data;
-  }
-  return null;
+export function servedVersionKeyOf(rows: readonly MainAnswerRow[], served: AnswerMainAnswer | null): AnswerVersionKey {
+  const current = served?.current?.version;
+  return rows.find(({ row }) => row.answer_seq === current)?.row.update_id ?? "first";
 }
 
 /**

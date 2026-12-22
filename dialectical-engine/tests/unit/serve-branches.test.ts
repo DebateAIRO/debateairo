@@ -124,9 +124,7 @@ function portsOf(ids: readonly PathId[] | null, extra: Partial<Readonly<{ roots:
     readStartPaths: async (runId) => { calls.push(`paths ${runId}`); return SET; },
     readPathRoots: async (runId) => { calls.push(`roots ${runId}`); return extra.roots ?? []; },
     readPathOutcomes: async (runId) => { calls.push(`outcomes ${runId}`); return extra.outcomes ?? new Map(); },
-    readPathGapRound: async (runId) => { calls.push(`gap ${runId}`); return { roundCount: 1, round: { points: [{ text: "Loose 0.", path_id: null }] } }; },
-    // Intent first, part 3a, Task 3: the result's reader (0275), which the branches never read.
-    readPathResult: async (runId) => { calls.push(`result ${runId}`); return null; }
+    readPathGapRound: async (runId) => { calls.push(`gap ${runId}`); return { roundCount: 1, round: { points: [{ text: "Loose 0.", path_id: null }] } }; }
   };
   return { ports, calls };
 }

@@ -1,0 +1,319 @@
+// tests/integration/end-game-serve-database.test.ts
+// The end game, stage 1, Task 10: THE ANSWER AND ITS STRUCTURE COME FROM ONE VERSION, on real PostgreSQL, through the API's own application
+// and ServeRepository on the API's login. No runner runs: the parts, the versions, the lines and the calls are written directly, as the
+// runner's login and the ask write them. Pinned: the answer serves the end game of exactly the version whose text it serves (the first, or
+// the newest update), never an older one's under newer text; without one the advice line stays when the debate's own lines say harm, or when
+// they are missing or cannot be read, also inside a caller's lease, and never for a debate that had no end game, for a dig's own answer or
+// where the end game says it; a stranger reads none of it; the data export's own read carries the structure and never the notebook; an erased
+// debate gives nothing; and the run read says WRITING until the writer's reply is recorded, then CHECKING, only once every path is done and
+// only for a debate whose receipt holds an end game. Data is made up.
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";
+import {
+  AnswerSchema, EndGameSchema, NotebookSchema, RunProjectionSchema, type Answer, type EndGame, type PathId, type PurposeLines, type RunProjection,
+  type Session
+} from "@debateai/contract";
+import {
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRepository, PostgresTreeUpdateRunnerRepository,
+  RUN_PURPOSE_LINES_CARRIER, RunRepository, configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, endGamePartOf, migrate,
+  notebookPartOf,
+  withRunContentLease, type Pool, type StoredStartPath
+} from "@debateai/db";
+import { LedgerRepository } from "@debateai/ledger";
+import { debateShapePolicyStartValues, debateShapeReceiptV2, debateShapeSiteCountsV2, debateShapeV2FormulaOf, resolveDebateShapeV2 } from "@debateai/register";
+import { ServeRepository } from "@debateai/serve";
+import { OwnerViewAdapter } from "../../apps/api/src/data-export/owner-view-adapter.js";
+import { outcomeFixture } from "../support/branchesFixture.js";
+import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
+import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
+import { provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
+import { persistTerminalRun } from "../support/settledRun.js";
+import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+
+let database: TestDatabase;
+let logins: RlsLogins | undefined;
+let runner: Pool;
+let api: Pool;
+let owner: StoryEncryptedOwner;
+
+const PATHS: readonly StoredStartPath[] = ([[1, "Dough"], [2, "Rise"], [3, "Oven"]] as const).map(([no, title]) => ({ pathId: `b${no}` as PathId, pathNo: no,
+  author: "AI_SUGGESTION", title, question: `What about the ${title.toLowerCase()}?`, viewpoints: [{ viewpointId: null, pickNo: null, title, question: `What about the ${title.toLowerCase()}?`,
+    own: false }], ownWords: [] }));
+const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: "none",
+  buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
+const SESSION = { session_id: "33333333-3333-4333-8333-333333333333" } as Session;
+const LINEAGE = { maker: "maker-a", model_id: "model-a", transport: "openai-compatible-http", provider_ref: "provider:a" };
+const OWNER = () => ({ ownerRef: owner.ownerRef, legacyAskerId: null });
+
+/** Words only the notebook holds: nothing that serves or exports an answer may carry them. */
+const NOTEBOOK_WORDS = "only-the-notebook-says-this";
+const NOTEBOOK = NotebookSchema.parse({ v: 1, entries: [{ ref: "N1", kind: "SETTLED", status: "SETTLED", path_id: "b1", path: "Dough", text: NOTEBOOK_WORDS, attack: null,
+  page: null, reason: null, node_ids: [] }], rests_on: [{ part: 0, line: 0, refs: ["N1"] }], written: null });
+const endGameOf = (title: string, harm = false): EndGame => EndGameSchema.parse({ asked_for: "A recipe I can bake", title,
+  parts: [{ heading: null, lines: [{ text: "Flour: 500 g", state: "SETTLED", other: null, why: null, unargued_amount: false }] }], choices: [],
+  reasons: { why_this_version: "It keeps what the paths settled.", stands_against: "", what_next: "Bake it once." }, open: [], set_aside: [],
+  checking_changed: null, builds_on: null, harm });
+const linesOf = (harm: boolean): PurposeLines => ({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake", result: true,
+  brief: "A full recipe." }], ...(harm ? { harm: true } : {}) }) as PurposeLines;
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+  await migrate(database.pool);
+  owner = await provisionStoryEncryptedOwner(database.pool);
+  logins = await provisionRlsLogins(database);
+  runner = createPool(logins.url("RUNNER_DATABASE_URL"));
+  configureContentEncryption(runner, contentCipherFor(database.pool)!);
+  api = createPool(logins.url("API_SYSTEM_DATABASE_URL"));
+  configureContentEncryption(api, contentCipherFor(database.pool)!);
+}, 300_000);
+
+afterAll(async () => {
+  await Promise.all([runner?.end(), api?.end()]);
+  await logins?.end();
+  await database?.stop();
+  if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
+});
+
+/** The API's own application on the API's login (run-path-progress-database.test.ts's settings). */
+function application(): PostgresAskApplication {
+  const dispatcher: Dispatcher = { dispatch: async () => undefined };
+  const settings: RunCreationSettings = {
+    strangerSampleRate: 0, registerVersion: 1, releaseKey: TEST_RELEASE_KEY, batteryVersion: "s1t10:serve", settlementWatchHandle: "s1t10:serve",
+    resolveDiscoveredPanel: async () => fixtureDiscoveredPanel(2),
+    resolveEnvelopeBasis: async ({ panelSize }) => fixtureStructuralCeiling(12, panelSize, 1),
+    resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
+      effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef })
+  };
+  return new PostgresAskApplication(api, dispatcher, settings, undefined, database.pool, createTestAskAdmissionPoolFacades(database.pool));
+}
+
+const results = () => new PostgresPathResultsRepository(runner);
+const sealed = async (runId: string, carrier: typeof MAIN_ANSWER_UPDATE_CARRIER | typeof RUN_PURPOSE_LINES_CARRIER, id: string, value: unknown) =>
+  (await withRunContentLease(database.pool, [runId], () => encryptAttestedContentForRun(database.pool, runId, carrier, id, value)))!;
+
+type Debate = Readonly<{ endGame?: EndGame | "UNREADABLE" | undefined; lines?: PurposeLines | "UNREADABLE" | undefined; receipt?: boolean; source?: "RUN_BUILT" | "DIG_PICKS" }>;
+/** A path debate of the owner's with its three paths, its lines and its first version's parts, as given; still running. */
+async function debate({ endGame, lines, receipt = endGame !== undefined, source = "RUN_BUILT" }: Debate = {}): Promise<string> {
+  const resolved = resolveDebateShapeV2(debateShapePolicyStartValues(), "plus",
+    { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 3, pathsSource: source }, 4);
+  const shape = receipt ? { ...resolved, endGameAttackers: 2 } : resolved;
+  const runId = await new RunRepository(database.pool).startRun({
+    questionLine: "How do I bake a panettone at home?", askContract: { audience: "s1t10-serve" },
+    principal: { kind: "server", userId: owner.userId, ownerRef: owner.ownerRef }, sessionId: owner.sessionId, callerScope: "ASKER",
+    asOf: new Date("2026-12-22T00:00:00.000Z"), askerRiskTier: "casual", effectiveRiskTier: "casual", tierSource: "ASKER",
+    tierProvenanceRef: "s1t10:serve", compositionBudgetTier: "low", depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(1),
+    strangerSampleRate: 1, registerVersion: 1, releaseKey: TEST_RELEASE_KEY, batteryVersion: "s1t10:serve", batteryRows: [],
+    envelopeBasis: { ...fixtureStructuralCeiling(10), formula_version: debateShapeV2FormulaOf(shape),
+      shape: debateShapeReceiptV2(shape, debateShapeSiteCountsV2(shape, 1), 0) }
+  });
+  expect(await new PostgresStartPathsStore(runner).recordStartPaths({ runId, source, width: 3, chosenBy: source === "DIG_PICKS" ? "PERSON" : "AIS",
+    carryOnToReport: false, paths: PATHS, menu: null })).toBe("RECORDED");
+  if (lines !== undefined) {
+    const value = await sealed(runId, RUN_PURPOSE_LINES_CARRIER, runId, lines === "UNREADABLE" ? { answers: "not a list" } : lines);
+    expect(await new PostgresTreeUpdateRepository(api).recordPurposeLines(owner.ownerRef, runId, value)).toBe("RECORDED");
+  }
+  if (endGame !== undefined) {
+    expect(await results().recordEndGame({ runId, version: "first", endGame: endGame === "UNREADABLE" ? { parts: "not an end game" } as never : endGame,
+      notebook: NOTEBOOK })).toBe("RECORDED");
+  }
+  return runId;
+}
+const pathsDone = async (runId: string, ids: readonly PathId[] = ["b1", "b2", "b3"]): Promise<void> => {
+  for (const pathId of ids) expect(await results().recordPathOutcome({ runId, pathId, outcome: outcomeFixture(pathId === "b3" ? "FAILED" : "READY") })).toBe("RECORDED");
+};
+const settle = (runId: string) => persistTerminalRun({ pool: database.pool, runId, fixtureKey: `s1t10-${randomUUID()}`, factBundle: FACTS });
+/** Rows written past their triggers and references, as the database's own fixtures write them. */
+async function seeded(statements: ReadonlyArray<readonly [string, readonly unknown[]]>): Promise<void> {
+  const seed = await database.pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query("SET LOCAL session_replication_role = 'replica'");
+    for (const [sql, values] of statements) await seed.query(sql, [...values]);
+    await seed.query("COMMIT");
+  } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+}
+/** The debate's erasure, as its tombstone says it. */
+const tombstone = (runId: string) => seeded([[`INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count)
+  VALUES ($1,clock_timestamp(),1,0)`, [runId]]]);
+/** The next version of the debate's answer, with its own end game or, as the release before writes it, without one. */
+async function newerVersion(runId: string, basedOnUpdateId: string | null, endGame?: EndGame): Promise<string> {
+  const updateId = randomUUID();
+  const partOf = async (part: string, value: unknown) => (await withRunContentLease(database.pool, [runId], () =>
+    encryptAttestedContentForRun(database.pool, runId, PATH_RESULT_CARRIERS.part, part, value)))!;
+  expect(await new PostgresTreeUpdateRunnerRepository(runner).recordMainAnswer({ updateId, rootRunId: runId, basedOnUpdateId, triggerKind: "PATH_UPDATE", triggerId: randomUUID(),
+    triggerRunId: randomUUID(), paidByOwnerRef: owner.ownerRef, outcome: "READY", failureCode: null, writerLineage: LINEAGE, checkerLineage: LINEAGE, rounds: 1, artifactRefs: [],
+    spentMicros: 1, settingsVersion: 4,
+    content: await sealed(runId, MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments: [`Text of ${updateId}.`], position_ref: "b1", trigger: "PATH_REWRITE" }),
+    ...(endGame === undefined ? {} : { endGameParts: { endGame: await partOf(endGamePartOf(updateId), endGame), notebook: await partOf(notebookPartOf(updateId), NOTEBOOK) } }) }))
+    .toMatchObject({ outcome: "RECORDED" });
+  return updateId;
+}
+const readAnswer = (runId: string, ownership: Readonly<{ ownerRef: string; legacyAskerId: null }> = OWNER()): Promise<Answer | null> =>
+  new ServeRepository(api).readRunAnswerProjection(runId, ownership);
+async function answerOf(runId: string): Promise<Answer> {
+  const answer = await readAnswer(runId);
+  expect(answer).not.toBeNull();
+  AnswerSchema.parse(answer);
+  expect(JSON.stringify(answer)).not.toContain(NOTEBOOK_WORDS);
+  return answer!;
+}
+const settled = async (given: Debate): Promise<string> => { const runId = await debate(given); await pathsDone(runId); await settle(runId); return runId; };
+const FIRST = endGameOf("Panettone at home");
+
+describe("the answer serves the end game of the version whose text it serves", () => {
+  it("the first version's, last; then each newer version's own; never an older one's under a newer text", async () => {
+    const runId = await settled({ endGame: FIRST, lines: linesOf(false) });
+    const first = await answerOf(runId);
+    expect(first.end_game).toEqual(FIRST);
+    expect(first).not.toHaveProperty("main_answer");
+    expect(Object.keys(first).at(-1)).toBe("end_game");
+    for (const key of ["advice_line", "result"]) expect(first).not.toHaveProperty(key);
+
+    const second = endGameOf("Panettone, a longer rise");
+    const update = await newerVersion(runId, null, second);
+    const after = await answerOf(runId);
+    expect(after.main_answer!.current!.segments).toEqual([{ text: `Text of ${update}.` }]);
+    expect(after.end_game).toEqual(second);
+
+    // The release before writes a newer version with no structure: neither of the two older ones is served under its text.
+    const plain = await newerVersion(runId, update);
+    const last = await answerOf(runId);
+    expect(last.main_answer!.current!.segments).toEqual([{ text: `Text of ${plain}.` }]);
+    for (const key of ["end_game", "advice_line"]) expect(last).not.toHaveProperty(key);
+  });
+
+  it("the advice line stays on a version without a structure only when the lines say harm, or when there are none to ask", async () => {
+    const newerWithout = async (lines: Debate["lines"]): Promise<Answer> => {
+      const runId = await settled({ endGame: endGameOf("A dose", true), lines });
+      // Its end game says it itself.
+      const before = await answerOf(runId);
+      expect(before.end_game?.harm).toBe(true);
+      expect(before).not.toHaveProperty("advice_line");
+      await newerVersion(runId, null);
+      const after = await answerOf(runId);
+      expect(after).not.toHaveProperty("end_game");
+      return after;
+    };
+    const harmful = await newerWithout(linesOf(true));
+    expect(harmful.advice_line).toBe(true);
+    expect(Object.keys(harmful).at(-1)).toBe("advice_line");
+    expect((await newerWithout(undefined)).advice_line).toBe(true);
+    expect((await newerWithout("UNREADABLE")).advice_line).toBe(true);
+    expect(await newerWithout(linesOf(false))).not.toHaveProperty("advice_line");
+  });
+
+  it("a structure that does not read: none served, the line said, also inside a caller's lease (a publication's read)", async () => {
+    const runId = await settled({ endGame: "UNREADABLE", lines: linesOf(true) });
+    const plain = await answerOf(runId);
+    expect(plain).toMatchObject({ advice_line: true });
+    expect(plain).not.toHaveProperty("end_game");
+    const leased = await withRunContentLease(api, [runId], () => readAnswer(runId));
+    expect(leased).toMatchObject({ advice_line: true });
+    // The same lease carries a readable structure too: the first version's, whose text such a read serves.
+    const whole = await settled({ endGame: FIRST, lines: linesOf(false) });
+    expect((await withRunContentLease(api, [whole], () => readAnswer(whole)))!.end_game).toEqual(FIRST);
+  });
+
+  it("a judgement debate marked harm, and a dig's own answer, have neither, not even as null", async () => {
+    for (const given of [{ lines: linesOf(true) }, { lines: linesOf(true), endGame: FIRST, receipt: false, source: "DIG_PICKS" as const }]) {
+      const answer = await answerOf(await settled(given));
+      for (const key of ["end_game", "advice_line", "result"]) expect(Object.hasOwn(answer, key)).toBe(false);
+      expect(Object.keys(answer).at(-1)).toBe("branches");
+    }
+  });
+
+  it("where the first text is withheld (its number was evicted) its structure is too, and the line stays; a newer version's text keeps its own", async () => {
+    const runId = await settled({ endGame: endGameOf("A dose", true), lines: linesOf(true) });
+    const { answer_id: answerId, answer_version: answerVersion } = await answerOf(runId);
+    const numberId = randomUUID();
+    await seeded([[`INSERT INTO serve.served_number (served_number_id, run_id, answer_id, answer_version, number_ref, value, number_kind, source_ref, producer, replay_handle, provenance_ref)
+        VALUES ($1,$2,$3,$4,'n1',0.5,'confidence','source','producer','handle',$5)`, [numberId, runId, answerId, answerVersion, randomUUID()]],
+      ...(["PRESENT", "EVICTED"] as const).map((status) => [`INSERT INTO serve.served_number_event (served_number_id, status, reason, at_seq)
+        VALUES ($1,$2,$3,ledger.allocate_sequence())`, [numberId, status, status === "EVICTED" ? "MISSING-NUMBER" : null]] as const)]);
+    const withheld = await answerOf(runId);
+    expect(withheld).toMatchObject({ composed_text: [], advice_line: true });
+    expect(withheld).not.toHaveProperty("end_game");
+    const newer = endGameOf("A smaller dose", true);
+    await newerVersion(runId, null, newer);
+    expect((await answerOf(runId)).end_game).toEqual(newer);
+  });
+
+  it("nobody but the debate's owner reads it, and an erased debate gives nothing", async () => {
+    const runId = await settled({ endGame: FIRST, lines: linesOf(true) });
+    expect(await readAnswer(runId, { ownerRef: randomUUID(), legacyAskerId: null })).toBeNull();
+    expect((await answerOf(runId)).end_game).toEqual(FIRST);
+    await tombstone(runId);
+    await expect(readAnswer(runId)).rejects.toMatchObject({ code: "PRIVATE_CONTENT_ERASED" });
+  });
+
+  it("the data export's own reads carry the structure and never the notebook", async () => {
+    const runId = await settled({ endGame: FIRST, lines: linesOf(false) });
+    const answer = await answerOf(runId);
+    const view = new OwnerViewAdapter({ application: application() } as never, { exists: async () => true }, { readStates: async () => [] });
+    const exported = [await view.readRun(owner.ownerRef, runId), await view.readRunAnswer(owner.ownerRef, runId),
+      await view.readAnswer(owner.ownerRef, answer.answer_id, answer.answer_version)];
+    for (const one of exported.slice(1)) expect((one as Answer).end_game).toEqual(FIRST);
+    expect(JSON.stringify(exported)).not.toMatch(/notebook|rests_on":\[\{/u);
+    expect(JSON.stringify(exported)).not.toContain(NOTEBOOK_WORDS);
+  });
+});
+
+describe("the run read says whether the answer is being written or checked", () => {
+  async function runRead(runId: string): Promise<RunProjection> {
+    const run = await application().readRun(runId, SESSION, OWNER());
+    expect(run).not.toBeNull();
+    RunProjectionSchema.parse(run);
+    return run!;
+  }
+  /** One call at `callSiteKey` as the runner's ledger keeps it. */
+  const call = async (runId: string, callSiteKey: string, outcome: "OK" | "FAILED"): Promise<void> => {
+    const rawArtifactRef = randomUUID();
+    const attemptId = randomUUID();
+    const ledger = new LedgerRepository(database.pool);
+    await ledger.appendRawArtifact({ artifactId: rawArtifactRef, attemptId, runId, providerRef: "provider:house-a", provider: "test-layer", model: "model:house-a", maker: "house-a",
+      modelVersion: "model:house-a", rawText: "{}", metadata: {}, parseStatus: outcome === "OK" ? "PARSED" : "SCHEMA_FAILED", inputHash: "a".repeat(64), contractHash: "b".repeat(64),
+      contentHash: "c".repeat(64) });
+    await ledger.append({ runId, attemptId, actionKind: "MODEL_CALL", callSiteKey, subjectItemId: `${runId}:main-answer`, stanceAtAction: "UNASSIGNED", outcome, actorRef: "provider:house-a",
+      inputHash: "a".repeat(64), contractHash: "b".repeat(64), rawArtifactRef, startedAt: new Date(), finishedAt: new Date() });
+  };
+
+  it("nothing while a path is still argued; WRITING once all are done; CHECKING from the writer's reply; nothing once it is served", async () => {
+    const runId = await debate({ receipt: true, lines: linesOf(false) });
+    await pathsDone(runId, ["b1", "b2"]);
+    expect(await runRead(runId)).not.toHaveProperty("answer_step");
+    await pathsDone(runId, ["b3"]);
+    expect((await runRead(runId)).answer_step).toBe("WRITING");
+    // A try that gave no usable reply is not the writer's reply, nor is another step's call.
+    await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "FAILED");
+    await call(runId, "JUDGE:OTHER:1", "OK");
+    expect((await runRead(runId)).answer_step).toBe("WRITING");
+    // A backup writer's reply is one.
+    await call(runId, "COMPOSER:SYNTHESIZER:RETRY:3", "OK");
+    expect((await runRead(runId)).answer_step).toBe("CHECKING");
+    await settle(runId);
+    expect(await runRead(runId)).not.toHaveProperty("answer_step");
+  });
+
+  it("a reply its structure repair answered is the writer's reply", async () => {
+    const runId = await debate({ receipt: true });
+    await pathsDone(runId);
+    await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "FAILED");
+    await call(runId, "REPAIR:STRUCTURE:COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
+    expect((await runRead(runId)).answer_step).toBe("CHECKING");
+  });
+
+  it("a judgement debate's run read has no such member, its answer written or not, and a stranger reads none", async () => {
+    const runId = await debate({ receipt: false, lines: linesOf(true) });
+    await pathsDone(runId);
+    const before = await runRead(runId);
+    expect("answer_step" in before).toBe(false);
+    await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
+    expect(JSON.stringify(await runRead(runId))).toBe(JSON.stringify(before));
+    const theirs = await debate({ receipt: true });
+    await pathsDone(theirs);
+    expect(await new ServeRepository(api).readRunAnswerStep(theirs, OWNER())).toBe("WRITING");
+    expect(await new ServeRepository(api).readRunAnswerStep(theirs, { ownerRef: randomUUID(), legacyAskerId: null })).toBeNull();
+  });
+});
