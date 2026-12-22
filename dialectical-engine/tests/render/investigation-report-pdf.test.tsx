@@ -304,7 +304,7 @@ describe("what the report's PDF prints", () => {
     expect(texts.indexOf(NOT_CHECKED)).toBe(texts.indexOf(words.path) + 1);
     expect(texts.filter((text) => /checked by|second AI model checked/iu.test(text))).toEqual([]);
     expect(buildInvestigationReportPdfModel({ question: "Q?", catalogs: await catalogsOf("ro"),
-      version: versionWith(words, { story_not_checked: true }) }).pointsTo.storyNotChecked).toBe("Un al doilea model AI nu a putut verifica acest rezumat.");
+      version: versionWith(words, { story_not_checked: true }) }).pointsTo.storyNotChecked).toBe("Un al doilea model de IA nu a putut verifica acest rezumat.");
     const checked = buildInvestigationReportPdfModel({ question: "Q?", catalogs: english, version: versionWith(words) });
     expect(checked.pointsTo.storyNotChecked).toBeNull();
     expect(documentTexts(InvestigationReportDocument({ model: checked }))).not.toContain(NOT_CHECKED);
@@ -325,7 +325,7 @@ describe("what the report's PDF prints", () => {
       .toBe("Ein zweites KI-Modell konnte diese Antwort nicht überprüfen.");
     expect(buildInvestigationReportPdfModel({ question: "Q?", catalogs: await catalogsOf("ro"),
       version: versionWith(words, { state: "READY_WITH_RESERVATION", answer_not_checked: true }) }).pointsTo.reservation)
-      .toBe("Un al doilea model AI nu a putut verifica acest răspuns.");
+      .toBe("Un al doilea model de IA nu a putut verifica acest răspuns.");
     expect(buildInvestigationReportPdfModel({ question: "Q?", catalogs: english, version: versionWith(words, { state: "READY_WITH_RESERVATION" }) })
       .pointsTo.reservation).toBe("Parts of this summary could not be fully double-checked.");
   });

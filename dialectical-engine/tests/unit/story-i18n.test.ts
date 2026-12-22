@@ -191,7 +191,7 @@ describe("the report's list of points speaks to the person too (fix round 1)", (
         id: "n-marked", claim: "Un punct.", way: "REASONING", base: 0.5, final: 0.5, maker: "OpenAI", review: null, locator: null, marks
       })]
     });
-    expect((await entryFor(one(["PANEL-DEGRADED-SINGLE-VOICE"]), "ro")).notesLine).toBe("Un singur model AI a putut cântări acest punct.");
+    expect((await entryFor(one(["PANEL-DEGRADED-SINGLE-VOICE"]), "ro")).notesLine).toBe("Un singur model de IA a putut cântări acest punct.");
     expect((await entryFor(one(["PANEL-DEGRADED-SINGLE-VOICE"]), "en")).notesLine).toBe("Only one AI model could weigh this point.");
     expect((await entryFor(one(["PANEL-PARTIAL"]), "en")).notesLine).toBe("Fewer AI models than usual could weigh it.");
   });
