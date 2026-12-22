@@ -283,6 +283,60 @@ describe("Start refused because the page is out of date", () => {
     expect(note()!.textContent).toContain(V4["v4.public.refusal.underReview"]!);
   });
 
+  describe("a debate that is hidden leaves the page at once, whatever is open", () => {
+    const LINES = page().paths?.map((path) => path.line) ?? [];
+    const nothingOfIt = (): void => {
+      expect(host!.querySelector("[data-public-note='under-review']")!.textContent).toContain(V4["v4.public.underReview"]!);
+      expect(host!.querySelector("[data-row]")).toBeNull();
+      expect(text()).not.toContain(page().question);
+      for (const line of LINES) expect(text()).not.toContain(line);
+    };
+    const underReview = () => new ContractHttpError("SERVER_FAILURE", 410, "DEBATE_UNDER_REVIEW: x", "DEBATE_UNDER_REVIEW");
+    const report = (part: string): HTMLInputElement | HTMLTextAreaElement => document.querySelector(`[data-public-flag-scrim] ${part}`)!;
+    async function put(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field) as object, "value")!.set!.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    beforeEach(() => { refusedWith("v4.public.refusal.underReview", { cause: "PUBLIC_DIG_UNDER_REVIEW" }); });
+
+    it.each([
+      ["says so too", async () => { throw underReview(); }],
+      ["fails", async () => { throw new Error("offline"); }],
+      ["finds nothing", async () => { throw new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND: x", "RUN_NOT_FOUND"); }],
+      ["never answers", () => new Promise<PublicDebate>(() => undefined)]
+    ] as const)("the refusal is enough: the page's own read %s", async (_name, answer) => {
+      lane.readPublicDebate = vi.fn(answer);
+      await mount();
+      await openBox();
+      await start();
+      await undoRunsOut();
+      nothingOfIt();
+    });
+
+    it("someone else's field is half written: gone all the same, and the report's words are kept under one line, to copy", async () => {
+      await mount();
+      await openBox();
+      await write(typed);
+      await start();
+      await click([...host!.querySelectorAll<HTMLElement>("button")].find((button) => button.textContent?.trim() === V4["v4.public.report"])!);
+      await put(report("input"), "The second path");
+      await put(report("textarea"), "It names the wrong year.");
+      await undoRunsOut();
+      nothingOfIt();
+      expect(document.querySelector("[data-public-flag-scrim]")).toBeNull();
+      // The dig's view is in its note, the report's words in the page: nothing twice.
+      expect(note()!.querySelectorAll("[data-dig-typed-kept] textarea")).toHaveLength(1);
+      const onPage = host!.querySelector<HTMLElement>("[data-words-kept]")!;
+      expect([...onPage.querySelectorAll("textarea")].map((field) => field.value)).toEqual(["The second path", "It names the wrong year."]);
+      expect(onPage.textContent).toContain(V4["v4.wordsKept"]);
+      expect(kept()).toHaveLength(3);
+      await click([...onPage.querySelectorAll<HTMLElement>("button")].find((button) => button.textContent === V4["v4.dig.close"])!);
+      expect(host!.querySelector("[data-words-kept]")).toBeNull();
+    });
+  });
+
   it("a 404 of a debate not said to be gone leaves the page: an older server's plain 404 is no proof", async () => {
     refusedWith("v4.public.refusal.notFound", { cause: null });
     lane.readPublicDebate = vi.fn(async () => { throw new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND: Run not found", "RUN_NOT_FOUND"); });
@@ -340,5 +394,26 @@ describe("the brief refused because the page is out of date", () => {
     expect(readDigUndo()).toHaveLength(1);
     await undoRunsOut();
     expect(lane.submit).not.toHaveBeenCalled();
+  });
+  it("the brief is asked again at Start and its place is gone by then: the question the person changed is kept too", async () => {
+    lane.submit = vi.fn(async () => ({ kind: "REFUSED", message: V4["v4.dig.failed"], startPathsStale: true }));
+    lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "NONE" }));
+    lane.readPublicDebate = vi.fn(async () => withoutThePath());
+    await mount();
+    await openBox();
+    await write(typed);
+    if (host!.querySelector("[data-dig-brief-edit]") === null) await click(host!.querySelector<HTMLElement>("[data-dig-brief-edit-open]")!);
+    const question = host!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(question, "Do free fares last?");
+      question.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    lane.digBrief = vi.fn(async () => { throw refusal("PUBLIC_DIG_PLACE_GONE"); });
+    await start();
+    await undoRunsOut();
+    await arrive();
+    expect(box()).toBeNull();
+    expect(note()!.textContent).toContain(V4["v4.public.refusal.placeGoneRedrawn"]!);
+    expect(kept()).toEqual([typed, "Do free fares last?"]);
   });
 });

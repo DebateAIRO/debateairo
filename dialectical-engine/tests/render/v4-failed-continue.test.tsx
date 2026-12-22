@@ -464,7 +464,10 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
       dig={{ backHref: "/debates/7b000000-0000-4000-8000-000000000007" }} catalog={CATALOG} homeCatalog={HOME} />);
     expect(html).toContain(CATALOG["v4.digFailed.unavailableKeepsFailing"]);
     expect(html).not.toContain("You can try it again in a while.");
-    expect(html).toContain(CATALOG["v4.digFailed.keepsFailingContinues"]);
+    // Nothing was taken: that is said, and nothing is promised back.
+    expect(html).toContain(CATALOG["v4.digFailed.keepsFailingUntouched"]);
+    expect(html).toContain(CATALOG["v4.digFailed.nothingTaken"]);
+    expect(html).not.toMatch(/give back/iu);
   });
 
   /*
@@ -478,7 +481,10 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
     expect(html).toContain(CATALOG["v4.failed.keepsFailingReason.MODELS_UNAVAILABLE"]);
     expect(html).not.toContain(HOME["runFailure.MODELS_UNAVAILABLE"]);
     expect(html).not.toMatch(/try again/iu);
-    expect(html).toContain(KEEPS_FAILING_DEBATE);
+    // Nothing was taken: that is said, and nothing is promised back.
+    expect(html).toContain(CATALOG["v4.failed.keepsFailingUntouched"]);
+    expect(html).toContain(CATALOG["v4.debate.failedNothingTaken"]);
+    expect(html).not.toMatch(/give back/iu);
   });
 });
 

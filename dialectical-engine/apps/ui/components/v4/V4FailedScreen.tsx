@@ -8,7 +8,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
-import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, stoppedKeptKey } from "@/lib/v4/failedRun";
+import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, quotaUntouched, stoppedKeptKey } from "@/lib/v4/failedRun";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
 
 /*
@@ -112,7 +112,9 @@ export function V4FailedScreen({
   const mapOffersTry = !digKeepsFailing && !digEnded && (digRetry === undefined || digRetry === "OFFER");
   // Stopped partway and still to be continued (a dig: from its map): what was found is kept, in place of "used some of your quota".
   const canGoOn = dig === null ? continuing : run.continuable === true && dig.backHref !== null && mapOffersTry;
-  const quotaKey = questionKeepsFailing || digKeepsFailing ? null
+  // The team's line promises back what was taken; where the server says that nothing was, that is said instead of the promise.
+  const untouched = quotaUntouched(run);
+  const quotaKey = (questionKeepsFailing || digKeepsFailing) && !untouched ? null
     : stoppedKeptKey(run.terminal_reason, quotaSomeUsed(run), canGoOn, dig !== null) ?? failedQuotaKey(run, dig !== null);
   const foundId = useId();
   // A debate stopped at its first pickup because only one company's AIs could be reached: its own sentence, whatever else the read says.
@@ -158,8 +160,8 @@ export function V4FailedScreen({
         <div className="saysT">
           <h1 className="h-page m4DebStatusTitle">{t(catalog, dig === null ? "v4.debate.failedTitle" : "v4.debate.digFailedTitle")}</h1>
           {questionEnded || digEnded ? null : <p className="t2">{reason}</p>}
-          {questionKeepsFailing ? <p className="t2">{t(catalog, "v4.failed.keepsFailing")}</p> : null}
-          {digKeepsFailing ? <p className="t2">{t(catalog, "v4.digFailed.keepsFailingContinues")}</p> : null}
+          {questionKeepsFailing ? <p className="t2">{t(catalog, untouched ? "v4.failed.keepsFailingUntouched" : "v4.failed.keepsFailing")}</p> : null}
+          {digKeepsFailing ? <p className="t2">{t(catalog, untouched ? "v4.digFailed.keepsFailingUntouched" : "v4.digFailed.keepsFailingContinues")}</p> : null}
           {questionEnded ? <p className="t2" data-run-ended="">{t(catalog, "v4.failed.ended")}</p> : null}
           {digEnded ? <p className="t2" data-run-ended="">{t(catalog, "v4.digFailed.ended")}</p> : null}
           {(questionKeepsFailing || digKeepsFailing) && runId !== undefined

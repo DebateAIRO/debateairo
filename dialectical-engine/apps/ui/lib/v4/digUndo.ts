@@ -33,8 +33,11 @@ export const DIG_STARTED_SHOWN_MS = 6_000;
  */
 export const DIG_SEND_GIVE_UP_MS = 60_000;
 
-/** Words the person typed for a dig: a view of their own, the dig's question as they changed it, or an answer of their own to its brief. */
-export type DigTypedWords = Readonly<{ of: "VIEW" | "QUESTION" | "ANSWER"; text: string }>;
+/**
+ * Words the person typed: for a dig, a view of their own, its question as they changed it, or an answer of their own to its brief; in
+ * "Report a problem", where the problem is and what is wrong.
+ */
+export type DigTypedWords = Readonly<{ of: "VIEW" | "QUESTION" | "ANSWER" | "REPORT_WHERE" | "REPORT_CLAIM"; text: string }>;
 
 export type DigUndoResult =
   /** `privateCopyHref`: a dig kept private whose page did not take the person to their copy; the note offers the way there. */

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { I, Tile } from "@/components/ui/kit";
 import { digTargetQuestions } from "@/lib/v4/askText";
@@ -16,13 +16,13 @@ import {
   useDigNotesClaimed,
   useDigUndo,
   waitingDigsOf,
-  type DigTypedWords,
   type DigUndoEntry
 } from "@/lib/v4/digUndo";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import type { DigTarget } from "@/lib/v4/types";
 import { NOTE_GAP, unDot, V4MapUndoNote, V4MapUndoNotes } from "./V4MapUndoNote";
 import { V4OneCompanyNotice } from "./V4OneCompanyNotice";
+import { V4TypedWordsKept } from "./V4WordsKept";
 import { useRoomVariable, type V4UndoNoteState } from "./V4UndoNote";
 
 /*
@@ -138,27 +138,6 @@ export type V4DigNotesProps = Readonly<{
   returnFocus?: () => HTMLElement | null;
 }>;
 
-/** What each box of typed words is called: the names their fields had where they were typed. */
-const TYPED_LABELS: Readonly<Record<DigTypedWords["of"], string>> = Object.freeze({
-  VIEW: "v4.suggest.ownViewLabel", QUESTION: "v4.digBrief.noneLabel", ANSWER: "v4.digBrief.otherLabel"
-});
-
-/** What the person typed for a dig whose place went from the page, each in a box to copy from (focus selects it). Nothing is kept anywhere else. */
-function DigTypedWordsKept({ typed, catalog }: Readonly<{ typed: readonly DigTypedWords[]; catalog: MessageCatalog }>) {
-  const id = useId();
-  return (
-    <span className="stack g8 m4UndoTyped" data-dig-typed-kept="">
-      {typed.map((words, at) => (
-        <span className="stack g4" key={`${String(at)}:${words.of}`}>
-          <label className="sm b" htmlFor={`${id}-${String(at)}`}>{t(catalog, TYPED_LABELS[words.of])}</label>
-          <textarea id={`${id}-${String(at)}`} className="textarea" rows={2} dir="auto" readOnly value={words.text}
-            onFocus={(event) => event.currentTarget.select()} />
-        </span>
-      ))}
-    </span>
-  );
-}
-
 /** The site's dig notes, oldest first, in one note (V4UndoNotes). */
 export function V4DigNotes(props: V4DigNotesProps) {
   const { entries, catalog, locale } = props;
@@ -197,7 +176,7 @@ export function V4DigNotes(props: V4DigNotesProps) {
         ? <V4OneCompanyNotice kind="dig" onStart={() => { focusBack(); startDigWithOneCompany(entry.id); }}
           onLater={() => { focusBack(); dismissDig(entry.id); }} catalog={catalog} />
         : <>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}
-          {typed.length === 0 ? null : <DigTypedWordsKept typed={typed} catalog={catalog} />}</>;
+          {typed.length === 0 ? null : <V4TypedWordsKept typed={typed} catalog={catalog} />}</>;
       return (
         <V4MapUndoNote
           state={noteState(entry)}

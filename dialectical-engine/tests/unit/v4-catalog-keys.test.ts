@@ -70,6 +70,9 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // The report by email: the box where "Write it" is pressed, and the waiting card's line after a ticked press. English
   // drafts (Romanian carries them in English until the release's translation).
   "v4.reportStrip.emailMe", "v4.reportWait.emailed",
+  // Over the words a person typed in a box that went from the page; and the team's line on a failed debate or dig that took nothing (the
+  // approved line without its promise to give back).
+  "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched",
   // The line beside a public debate's "Update my report" on the report page, saying what the press does (English draft).
   "v4.report.updateWhat",
   // The wave-2 checks (4 Nov): a public dig's period line without the map's "you can still finish your report". The owner's
@@ -1305,10 +1308,18 @@ describe("why a dig cannot start, what a stop keeps, and what is said before Sta
     for (const key of ["v4.nest.publicCardDigging", "v4.nest.publicCardDug", "v4.nest.publicQuestionNotYet", "v4.public.refusal.cardDigging",
       "v4.public.refusal.cardDug", "v4.public.refusal.notFound", "v4.public.refusal.needsAPath"]) expect(catalog[key], key).not.toMatch(/quota|reload|refresh/iu);
   });
+  it("the team's line without its promise is the approved one up to there, in both languages", () => {
+    for (const locale of ["en", "ro"] as const) {
+      const messages = JSON.parse(readFileSync(join(ui, "messages", locale, "v4.json"), "utf8")) as Record<string, string>;
+      for (const [short, whole] of [["v4.failed.keepsFailingUntouched", "v4.failed.keepsFailing"], ["v4.digFailed.keepsFailingUntouched", "v4.digFailed.keepsFailingContinues"]] as const) {
+        expect(messages[whole]!.startsWith(`${messages[short]!} `)).toBe(true);
+      }
+    }
+  });
   it("the new ones are in all 35 languages, in English until they are translated", () => {
     const added = ["v4.public.refusal.underReview", "v4.public.refusal.notPublic", "v4.public.refusal.digGone", "v4.public.refusal.placeGone",
       "v4.public.refusal.placeGoneRedrawn", "v4.public.refusal.questionChanged", "v4.public.refusal.questionChangedRedrawn", "v4.failed.stoppedKept",
-      "v4.digFailed.stoppedKept"];
+      "v4.digFailed.stoppedKept", "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched"];
     const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
     expect(languages).toHaveLength(35);
     for (const language of languages) {

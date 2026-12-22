@@ -184,6 +184,44 @@ describe("a dig on the owner's map refused because the map is out of date", () =
     expect(kept()).toEqual(["Ferries get cheaper."]);
   });
 
+  describe("the debate is hidden or no longer public", () => {
+    const UNDER = CATALOG["v4.public.refusal.underReview"]!;
+    const hidden = () => vi.fn(async () => ({ kind: "REFUSED" as const, message: UNDER, pageChanged: { cause: "PUBLIC_DIG_UNDER_REVIEW" as const } }));
+    const written = (): string[] => [...page().querySelectorAll<HTMLTextAreaElement>("[data-words-kept] textarea")].map((field) => field.value);
+
+    it("the refusal alone takes what the page added off the map, though the reads fail and another field is half written", async () => {
+      harness.submit = hidden();
+      client.again = vi.fn(async () => { throw new Error("offline"); });
+      client.visibility = vi.fn(async () => { throw new Error("offline"); });
+      const elsewhere = document.createElement("textarea");
+      elsewhere.value = "Half a sentence";
+      document.body.append(elsewhere);
+      await digTheAddedPath();
+      await advance(DIG_UNDO_MS + 100);
+      await settle();
+      elsewhere.remove();
+      expect(pathCard()).toBeNull();
+      expect(page().textContent).not.toContain("Winter ridership decides it: a new path.");
+      expect(page().textContent).toContain(UNDER);
+    });
+
+    it("a view being written there is kept to be copied, and one sent with the dig is said once, in its note", async () => {
+      harness.submit = hidden();
+      await digTheAddedPath("Ferries get cheaper.");
+      await click(pathCard()!);
+      await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
+      await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Trams do not.");
+      await advance(DIG_UNDO_MS + 100);
+      await settle();
+      expect(pathCard()).toBeNull();
+      expect(written()).toEqual(["Trams do not."]);
+      expect(kept().filter((text) => text === "Ferries get cheaper.")).toHaveLength(1);
+      expect(page().querySelector("[data-words-kept]")!.textContent).toContain(CATALOG["v4.wordsKept"]);
+      await click(buttonNamed(CATALOG["v4.dig.close"]!, page().querySelector<HTMLElement>("[data-words-kept]")!));
+      expect(page().querySelector("[data-words-kept]")).toBeNull();
+    });
+  });
+
   it("the place is still on the map: the view stays where it was picked, and is not said twice", async () => {
     harness.submit = refused();
     client.again = vi.fn(async () => changes(false));

@@ -59,12 +59,14 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
   const reason = dig.terminalReason === undefined ? null : failed.reasonText(dig.terminalReason, retry.kind === "KEEPS_FAILING");
   const keptKey = stoppedKeptKey(dig.terminalReason, dig.quotaSomeUsed === true, retry.kind === "OFFER" && retry.continues === true, true);
   const withTeam = retry.kind === "KEEPS_FAILING" && retry.afterContinues === true;
+  // The team's line promises back what was taken; where the server says that nothing was, that is said instead of the promise.
+  const untouched = dig.quotaUntouched === true;
   return (
     <div className="stack g12 m4DigFailed">
       {reason === null || (retry.kind === "KEEPS_FAILING" && retry.ended === true) ? null : <p className="m4PanelText">{reason}</p>}
       {retry.kind !== "KEEPS_FAILING" || retry.ended !== true ? null : <p className="sm t2 m4PanelText m4DigFailedAgain">{t(catalog, "v4.digFailed.ended")}</p>}
       {keptKey === null ? null : <p className="sm t2 m4PanelText" data-dig-kept="">{t(catalog, keptKey)}</p>}
-      {!(retry.kind === "KEEPS_FAILING" && retry.ended === true) && !withTeam && sayNothingTaken(dig.terminalReason, dig.quotaUntouched === true)
+      {!(retry.kind === "KEEPS_FAILING" && retry.ended === true) && sayNothingTaken(dig.terminalReason, untouched)
         ? <p className="sm t2 m4PanelText">{t(catalog, "v4.digFailed.nothingTaken")}</p>
         : null}
       {retry.kind === "OFFER" ? (
@@ -87,7 +89,7 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
       ) : null}
       {retry.kind === "KEEPS_FAILING" && retry.ended !== true ? (
         <p className="sm t2 m4PanelText m4DigFailedAgain">
-          {t(catalog, retry.afterContinues === true ? "v4.digFailed.keepsFailingContinues" : "v4.digFailed.keepsFailing")}
+          {t(catalog, !withTeam ? "v4.digFailed.keepsFailing" : untouched ? "v4.digFailed.keepsFailingUntouched" : "v4.digFailed.keepsFailingContinues")}
         </p>
       ) : null}
       {withTeam

@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, PublicDebateSchema, type OwnerPublicChanges, type PublicDebate } from "@debateai/contract";
 import { useReadOwnMapAgain, useReadPublicPageAgain, writingOutside, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
+import type { DigTypedWords } from "../../apps/ui/lib/v4/digUndo.js";
+import { useWordsInBox } from "../../apps/ui/lib/v4/wordsInBoxes.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
 /*
  * The one function per page that reads it again and draws what came back: the read comes first, and nothing is drawn under an open dig box
- * or a field with words or focus. The new version waits, and is drawn once they are done, or when the person asks for it.
+ * or a field with words or focus. The new version waits, and is drawn once they are done, or when the person asks for it. A debate that is
+ * hidden or no longer public never waits: it goes at once, on the refusal alone, and no older read brings it back; the words typed in the
+ * boxes that go with it are handed over.
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -27,13 +31,23 @@ const readStage = vi.fn(async (_run: string): Promise<unknown> => undefined);
 let root: Root | null = null;
 let host: HTMLDivElement;
 let again: ReadPageAgain;
-let mapDrawn: OwnerPublicChanges[] = [];
-function PublicPage({ other }: Readonly<{ other: boolean }>) {
-  const page = useReadPublicPageAgain(OLD, { readPublicDebate });
+let mapDrawn: (OwnerPublicChanges | "GONE")[] = [];
+let lost: DigTypedWords[] = [];
+const wordsLost = (words: readonly DigTypedWords[]): void => { lost.push(...words); };
+/** A box whose words the page would lose with it. */
+function Box({ words }: Readonly<{ words: string }>) {
+  useWordsInBox([{ of: "VIEW", text: words }]);
+  return <textarea id="box" defaultValue={words} />;
+}
+const publicClient = { readPublicDebate };
+function PublicPage({ other, words, drawn = OLD }: Readonly<{ other: boolean; words?: string; drawn?: PublicDebate }>) {
+  const page = useReadPublicPageAgain(drawn, wordsLost, publicClient);
   again = page.readAgain;
+  if (page.gone !== null) return <h1>{page.gone}</h1>;
   return (
     <main>
-      <h1>{page.gone ?? page.debate.question}</h1>
+      <h1>{page.debate.question}</h1>
+      {words === undefined ? null : <Box words={words} />}
       <div data-public-dig="" id="own"><textarea id="own-words" /></div>
       {other ? <div data-public-dig="" id="other"><textarea id="other-words" /></div> : null}
       <textarea id="report" />
@@ -41,9 +55,12 @@ function PublicPage({ other }: Readonly<{ other: boolean }>) {
     </main>
   );
 }
-function OwnMap() {
-  again = useReadOwnMapAgain({ runId: "run-1", draw: (_run, changes) => { mapDrawn.push(changes); }, readDigs, readStage }, { readOwnerPublicChanges });
-  return <textarea id="report" />;
+const mapClient = { readOwnerPublicChanges };
+function OwnMap({ words }: Readonly<{ words?: string }>) {
+  const [added, setAdded] = useState(true);
+  again = useReadOwnMapAgain({ runId: "run-1", draw: (_run, changes) => { mapDrawn.push(changes); setAdded(changes.added_paths.length > 0); },
+    drawGone: () => { mapDrawn.push("GONE"); setAdded(false); }, wordsLost, readDigs, readStage }, mapClient);
+  return <><textarea id="report" />{added && words !== undefined ? <Box words={words} /> : null}</>;
 }
 const shown = (): string => host.querySelector("h1")!.textContent!;
 const at = (id: string): HTMLTextAreaElement => host.querySelector<HTMLTextAreaElement>(`#${id}`)!;
@@ -64,6 +81,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   mapDrawn = [];
+  lost = [];
   for (const mock of [readPublicDebate, readOwnerPublicChanges, readDigs, readStage]) mock.mockClear();
 });
 afterEach(async () => {
@@ -119,20 +137,64 @@ describe("the public page", () => {
     await act(async () => { if (second.kind === "HELD") second.showNow(); });
     expect(shown()).toBe("Newer still?");
   });
-  it("nothing found: gone only when the refusal says it is not public, or when it is news", async () => {
-    const nothing = new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND: x", "RUN_NOT_FOUND");
-    readPublicDebate.mockRejectedValue(nothing);
+  it("one failed read, a 404 too, removes nothing and claims nothing: the read says 404 while it is only busy", async () => {
     await render(<PublicPage other={false} />);
-    expect((await read(at("own"))).kind).toBe("NOT_DRAWN");
-    expect(shown()).toBe(OLD.question);
-    write("report", "Half a sentence");
-    const held = await read(null, { cause: null, news: true });
-    // Gone while someone writes: the words stay on the page until they are done.
-    expect(held.kind).toBe("HELD");
-    expect(at("report").value).toBe("Half a sentence");
+    for (const failure of [new ContractHttpError("NOT_FOUND", 404, "RUN_NOT_FOUND: x", "RUN_NOT_FOUND"), new Error("offline")]) {
+      readPublicDebate.mockRejectedValueOnce(failure);
+      expect((await read(null)).kind).toBe("NOT_DRAWN");
+      expect(shown()).toBe(OLD.question);
+    }
+  });
+  it.each([["PUBLIC_DIG_UNDER_REVIEW", "UNDER_REVIEW"], ["PUBLIC_DIG_NOT_PUBLIC", "NOT_PUBLIC"]] as const)(
+    "a refusal that says %s is enough: gone at once under every open box, with no read to wait for", async (cause, why) => {
+      await render(<PublicPage other words="Half a sentence" />);
+      write("other-words", "Something else.");
+      expect((await read(at("own"), { cause })).kind).toBe("GONE");
+      expect(readPublicDebate).not.toHaveBeenCalled();
+      expect(shown()).toBe(why);
+      expect(host.textContent).not.toContain(OLD.question);
+      expect(lost).toEqual([{ of: "VIEW", text: "Half a sentence" }]);
+    });
+  it("the read itself says under review: gone at once too, though someone writes", async () => {
+    readPublicDebate.mockRejectedValueOnce(new ContractHttpError("SERVER_FAILURE", 410, "DEBATE_UNDER_REVIEW: x", "DEBATE_UNDER_REVIEW"));
+    await render(<PublicPage other words="Half a sentence" />);
+    write("report", "This is wrong.");
+    expect((await read(null)).kind).toBe("GONE");
+    expect(shown()).toBe("UNDER_REVIEW");
+    expect(lost).toHaveLength(1);
+  });
+  it("a version held before the debate went is never drawn after it", async () => {
+    await render(<PublicPage other />);
+    const held = await read(at("own"));
+    await read(null, { cause: "PUBLIC_DIG_UNDER_REVIEW" });
     await act(async () => { if (held.kind === "HELD") held.showNow(); });
+    await settle();
+    expect(shown()).toBe("UNDER_REVIEW");
+  });
+  it("an older read that answers late is dropped: a gone debate stays gone, and a newer version stands", async () => {
+    let answer: (one: PublicDebate) => void = () => undefined;
+    const late = () => readPublicDebate.mockImplementationOnce(() => new Promise<PublicDebate>((done) => { answer = done; }));
+    await render(<PublicPage other={false} />);
+    late();
+    let older: Promise<PageRedraw> = again({ cause: null }, at("own"));
+    await read(at("own"));
+    await act(async () => { answer(debate("Older?")); });
+    expect((await older).kind).toBe("DRAWN");
+    expect(shown()).toBe(NEW);
+    late();
+    older = again({ cause: null }, null);
+    await read(null, { cause: "PUBLIC_DIG_UNDER_REVIEW" });
+    await act(async () => { answer(debate("Older?")); });
+    expect((await older).kind).toBe("GONE");
+    expect(shown()).toBe("UNDER_REVIEW");
+  });
+  it("a page the server drew before does not bring a gone debate back; a newer read that finds it does", async () => {
+    await render(<PublicPage other={false} />);
+    await read(null, { cause: "PUBLIC_DIG_NOT_PUBLIC" });
+    await render(<PublicPage other={false} drawn={debate("Drawn earlier?")} />);
     expect(shown()).toBe("NOT_PUBLIC");
-    readPublicDebate.mockImplementation(async () => debate(NEW));
+    expect((await read(null)).kind).toBe("DRAWN");
+    expect(shown()).toBe(NEW);
   });
 });
 
@@ -143,9 +205,28 @@ describe("the owner's own map", () => {
     expect(mapDrawn).toHaveLength(1);
     expect(readDigs).toHaveBeenCalledTimes(1);
     expect(readStage).not.toHaveBeenCalled();
-    readOwnerPublicChanges.mockResolvedValueOnce(changesOf([]));
-    expect(await read(null, { cause: "PUBLIC_DIG_UNDER_REVIEW" })).toEqual({ kind: "DRAWN", openPlaces: [] });
+  });
+  it.each(["PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC"] as const)("%s: what the page added goes at once, whoever writes and whatever fails", async (cause) => {
+    readOwnerPublicChanges.mockRejectedValue(new Error("offline"));
+    readDigs.mockRejectedValueOnce(new Error("offline"));
+    readStage.mockRejectedValueOnce(new Error("offline"));
+    await render(<OwnMap words="Half a sentence" />);
+    write("report", "Words");
+    expect((await read(null, { cause })).kind).toBe("GONE");
+    readOwnerPublicChanges.mockImplementation(async () => changesOf(["p-1"]));
+    expect(mapDrawn).toEqual(["GONE"]);
+    expect(lost).toEqual([{ of: "VIEW", text: "Half a sentence" }]);
     expect(readStage).toHaveBeenCalledWith("run-1");
+  });
+  it("an older read that answers late does not bring back what went", async () => {
+    let answer: (one: OwnerPublicChanges) => void = () => undefined;
+    readOwnerPublicChanges.mockImplementationOnce(() => new Promise<OwnerPublicChanges>((done) => { answer = done; }));
+    await render(<OwnMap />);
+    const older = again({ cause: null }, null);
+    await read(null, { cause: "PUBLIC_DIG_UNDER_REVIEW" });
+    await act(async () => { answer(changesOf(["p-1"])); });
+    expect((await older).kind).toBe("GONE");
+    expect(mapDrawn).toEqual(["GONE"]);
   });
   it("a read that fails draws nothing; someone writing holds it", async () => {
     await render(<OwnMap />);

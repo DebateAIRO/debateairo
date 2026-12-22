@@ -8,6 +8,8 @@ import { candidateStartPaths, useDigBrief, type DigBriefRefusal } from "@/lib/v4
 import { publicDigCauseKey, redrawnDigCauseKey, type DigPageChange } from "@/lib/v4/digPageChange";
 import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
+import type { DigTypedWords } from "@/lib/v4/digUndo";
+import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
 function isCause(code: DigBriefRefusal): code is PublicDigRefusalCause {
@@ -105,8 +107,8 @@ export function V4DigBrief(props: Readonly<{
    * that is done (or could not be, or waits for another box), so it stands beside what it speaks of. Absent: the reason is said at once.
    */
   onPageChanged?: ReadPageAgain;
-  /** The redrawn page no longer holds this box: the reason, for the host to say elsewhere. */
-  onLeftBehind?: (message: string) => void;
+  /** The redrawn page no longer holds this box: the reason, for the host to say elsewhere, with what the person had typed in it. */
+  onLeftBehind?: (message: string, typed: readonly DigTypedWords[]) => void;
   /** What the host adds before Start (a public card's box: the person's own views and the Quick look / Thorough choice). */
   between?: ReactNode;
   /**
@@ -182,6 +184,14 @@ export function V4DigBrief(props: Readonly<{
   }, []);
   const host = useRef(props);
   useEffect(() => { host.current = props; });
+  // Held while the brief is asked again too, when the box does not show them.
+  const typed: readonly DigTypedWords[] = [
+    ...(question !== null && question.trim() !== "" && question.trim() !== offered.trim() ? [{ of: "QUESTION" as const, text: question.trim() }] : []),
+    ...[...answers.values()].filter((one) => one.other && one.answer.trim() !== "").map((one) => ({ of: "ANSWER" as const, text: one.answer.trim() }))
+  ];
+  useWordsInBox(typed);
+  const typedNow = useRef(typed);
+  useLayoutEffect(() => { typedNow.current = typed; });
   useEffect(() => {
     if (state.kind !== "REFUSED" || change === null) return;
     const { onPageChanged, refusalWords, request: { place } } = host.current;
@@ -192,7 +202,7 @@ export function V4DigBrief(props: Readonly<{
     void onPageChanged(change, own).catch(() => NOT_DRAWN).then((read) => {
       const key = redrawnDigCauseKey(change, read, [place]) ?? plain;
       if (here.current) setTold({ state, key });
-      else host.current.onLeftBehind?.(t(catalog, key));
+      else host.current.onLeftBehind?.(t(catalog, key), typedNow.current);
     });
     // Once for each refusal read.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -210,8 +210,14 @@ describe("what a dig that stopped partway keeps", () => {
       await unmountMap();
     }
   });
-  it("with the team: its own line says what becomes of the quota, and no other quota line stands beside it", async () => {
+  it("with the team and nothing taken: that is said, and nothing is promised back", async () => {
     const said = await panelOf({ keepsFailing: true, quotaUntouched: true });
+    expect(said).toContain(CATALOG["v4.digFailed.keepsFailingUntouched"]);
+    expect(said).toContain(CATALOG["v4.digFailed.nothingTaken"]);
+    expect(said).not.toMatch(/give back/iu);
+  });
+  it("with the team: its own line says what becomes of the quota, and no other quota line stands beside it", async () => {
+    const said = await panelOf({ keepsFailing: true, quotaSomeUsed: true });
     expect(said).toContain(CATALOG["v4.digFailed.keepsFailingContinues"]);
     expect(said).not.toContain(CATALOG["v4.digFailed.nothingTaken"]);
     expect(said).not.toContain(KEPT);

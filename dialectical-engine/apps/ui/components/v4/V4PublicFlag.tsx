@@ -9,6 +9,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
+import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 
 /**
  * Decision 35: "Report a problem" on a public page (r2-14). Signed in: what is wrong and where, then one line back, never who else reported or why a
@@ -77,6 +78,8 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   const [open, setOpen] = useState(false);
   const [where, setWhere] = useState(() => (whereShown ?? "").slice(0, 300));
   const [claim, setClaim] = useState("");
+  // The question the page wrote in "where" is not the person's.
+  useWordsInBox([...(where === (whereShown ?? "").slice(0, 300) ? [] : [{ of: "REPORT_WHERE" as const, text: where }]), { of: "REPORT_CLAIM", text: claim }]);
   const [goodFaith, setGoodFaith] = useState(false);
   const [tooShort, setTooShort] = useState<Readonly<{ where: boolean; claim: boolean; goodFaith: boolean }>>({ where: false, claim: false, goodFaith: false });
   const [sending, setSending] = useState(false);

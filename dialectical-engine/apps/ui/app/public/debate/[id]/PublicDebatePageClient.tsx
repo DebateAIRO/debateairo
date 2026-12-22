@@ -22,6 +22,8 @@ import v4English from "@/messages/en/v4.json";
 import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useReadPublicPageAgain } from "@/lib/v4/pageRedraw";
+import { useWordsKept } from "@/lib/v4/wordsInBoxes";
+import { V4WordsKept } from "@/components/v4/V4WordsKept";
 import { takeRetried } from "./CouldNotLoad";
 import { PublicPageNote } from "./PublicPageNote";
 
@@ -104,7 +106,9 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
   homeCatalog: MessageCatalog; chromeCatalog: MessageCatalog; v4Catalog: MessageCatalog; lane: V4PublicLaneConfig; plansHref?: string; privateCopyOn: boolean;
 }>) {
   // What says that this page is out of date (a refused dig) reads the debate again and draws it in place.
-  const { debate, gone, readAgain } = useReadPublicPageAgain(drawn);
+  const wordsKept = useWordsKept();
+  const { debate, gone, readAgain } = useReadPublicPageAgain(drawn, wordsKept.keep);
+  const kept = <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={v4Catalog} />;
   useEffect(() => {
     if (gone !== null && focusIsLost()) document.getElementById("page-content")?.focus();
   }, [gone]);
@@ -136,7 +140,7 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
     return (
       <V4PublicLaneProvider debate={debate} lane={lane}>
         <PublicPageNote kind={gone === "UNDER_REVIEW" ? "under-review" : "no-longer-public"} v4Catalog={v4Catalog} signedIn={signedIn === true}
-          line={t(v4Catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")} />
+          line={t(v4Catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")} after={kept} />
       </V4PublicLaneProvider>
     );
   }
@@ -146,6 +150,7 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
       <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
         <div className="pd-wrap">
           <div className="stack g16">
+            {kept}
             {/* The debate's head, the same at the owner's own address (components/v4/V4DebateHead.tsx). */}
             <V4DebateHead
               question={debate.question}

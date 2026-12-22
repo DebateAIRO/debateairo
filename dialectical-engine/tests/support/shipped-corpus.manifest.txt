@@ -966,6 +966,7 @@ apps/ui/components/v4/V4TrustBar.tsx
 apps/ui/components/v4/V4TypedTextNote.tsx
 apps/ui/components/v4/V4UndoNote.tsx
 apps/ui/components/v4/V4WaitCard.tsx
+apps/ui/components/v4/V4WordsKept.tsx
 apps/ui/components/v4/digAbout.tsx
 apps/ui/components/v4/mapDigHelpers.ts
 apps/ui/components/v4/useMapReport.tsx
@@ -1345,6 +1346,7 @@ apps/ui/lib/v4/useV4Ask.tsx
 apps/ui/lib/v4/useVisitMemory.ts
 apps/ui/lib/v4/useWaitPolling.ts
 apps/ui/lib/v4/web.ts
+apps/ui/lib/v4/wordsInBoxes.ts
 apps/ui/middleware.ts
 apps/ui/next-env.d.ts
 apps/ui/next.config.mjs

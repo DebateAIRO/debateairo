@@ -163,10 +163,10 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
   // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
   const language = debate.language ?? null;
   const readAgain = useCallback<ReadPageAgain>(async (change, own) => await laneRef.current.readAgain?.(change, own) ?? NOT_DRAWN, []);
-  const sayLeftBehind = useCallback((path: PublicPathView, message: string, views: readonly string[]): void => {
+  const sayLeftBehind = useCallback((path: PublicPathView, message: string, typed: readonly DigTypedWords[]): void => {
     const named = publicDigAsk({ publicRef, question, path, views: [], chips: [], mode: "quick", catalog, locale, language, whole: true });
     if (named === null) return;
-    addRefusedDig({ parentRunId: publicDigParentKey(publicRef, path.digRef), runIds: [], publicRef, message, typed: typedViews(views),
+    addRefusedDig({ parentRunId: publicDigParentKey(publicRef, path.digRef), runIds: [], publicRef, message, typed,
       dig: { target: named.target, mode: "quick", sendsAt: Date.now() } });
   }, [publicRef, question, catalog, locale, language]);
   const startDig = useCallback(async (path: PublicPathView, press: DigPress): Promise<number | DigRefused | null> => {
