@@ -29,14 +29,24 @@ const LEADER = /^(.*?)[ \t]*(?:\.{3,}|…+|\t)(?:[ \t…]|\.(?!\p{Nd}))*(.*)$/u;
 const COLON = /^([^:]*?)[ \t]*:[ \t]+(.*)$/u;
 const AMOUNT_START = /^[~≈<>±]?(?:\.?\p{Nd}|[\u00BC-\u00BE\u2150-\u215E])/u;
 
-/** A line as a name and the amounts of its tail (none for "½ cup"), or null when it is one plain line. */
+/**
+ * A list marker at the very start of a text: a bullet, or a number and "." or ")", with the spaces after it. A dash, an asterisk or a number
+ * is one only before a space, so "1.5 l tin" and "2 eggs" start with none. It is left out where texts are compared, never where they are stored.
+ */
+const LIST_MARKER = /^\s*(?:[•‣◦▪●]\s*|(?:[-–—*]|\p{Nd}+[.)])\s+)(?=\S)/u;
+const withoutMarker = (text: string): string => text.replace(LIST_MARKER, "");
+
+/**
+ * A line as a name, without its list marker, and the amounts of its tail (none for "½ cup"), or null when it is one plain line. The marker
+ * has no say in whether the line is an item, which stays the page's rule.
+ */
 export function itemOf(line: string): Readonly<{ name: string; amounts: readonly string[] }> | null {
   for (const rule of [LEADER, COLON]) {
     const match = rule.exec(line);
     if (match === null) continue;
     const name = match[1]!.trim();
     const tail = match[2]!.trim();
-    if (name !== "" && AMOUNT_START.test(tail) && [...tail].length <= AMOUNT_SIDE_MAX) return { name, amounts: amountRunsOf(tail) };
+    if (name !== "" && AMOUNT_START.test(tail) && [...tail].length <= AMOUNT_SIDE_MAX) return { name: withoutMarker(name), amounts: amountRunsOf(tail) };
   }
   return null;
 }
@@ -48,7 +58,7 @@ const holdsName = (line: DraftLine, name: string): boolean => nameForm(line.text
 
 /** Whether a line that holds the item's name holds all its amounts too. The name's own numbers ("Weeks 1 and 2") are not amounts. */
 function holdsAmounts(line: DraftLine, item: Readonly<{ name: string; amounts: readonly string[] }>): boolean {
-  const runs = amountRunsOf(line.text);
+  const runs = amountRunsOf(withoutMarker(line.text));
   for (const run of amountRunsOf(item.name)) {
     const at = runs.indexOf(run);
     if (at !== -1) runs.splice(at, 1);
@@ -97,7 +107,7 @@ function numberedParts(draft: EndGameDraft): { heading: string | null; lines: Nu
 }
 
 type AmountSources = Readonly<{ textsOfRef: ReadonlyMap<string, readonly string[]>; alwaysArgued: readonly string[] }>;
-const amountsOfLine = (line: DraftLine): string[] => [line.text, line.other ?? ""].flatMap(amountRunsOf);
+const amountsOfLine = (line: DraftLine): string[] => [withoutMarker(line.text), line.other ?? ""].flatMap(amountRunsOf);
 
 /** Whether a line gives an amount that no text of what it rests on holds, nor any of `alwaysArgued`. */
 function amountNotFound(line: DraftLine, sources: AmountSources): boolean {

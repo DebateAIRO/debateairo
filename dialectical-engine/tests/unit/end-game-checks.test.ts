@@ -176,6 +176,34 @@ describe("endGameGaps: a settled item with an amount", () => {
     expect(endGameGaps(caseWith("Weeks 1 and 2: 2 hours", "Weeks 1 and 2: 2 hours"))).toEqual([]);
   });
 
+  it.each(["- ", "* ", "• ", "•", "– ", "1. ", "1) ", "12. "])("a list marker (%j) is not part of the item, in the notebook or in the answer", (marker) => {
+    expect(itemOf(`${marker}Butter: 180 g`)).toEqual({ name: "Butter", amounts: ["180"] });
+    expect(endGameGaps(caseWith(`${marker}Butter: 180 g`, "Butter: 180 g"))).toEqual([]);
+    expect(endGameGaps(caseWith("Butter: 180 g", `${marker}Butter: 180 g`))).toEqual([]);
+    expect(endGameGaps(caseWith("- Butter: 180 g", `${marker}Butter: 180 g`))).toEqual([]);
+    expect(endGameGaps(caseWith(`${marker}Butter: 180 g`, "Butter: 200 g")).map((gap) => gap.kind)).toContain("SETTLED_AMOUNT_DIFFERS");
+    expect(endGameGaps(caseWith(`${marker}Butter: 180 g`, "Fold in the peel"))).toEqual([{ kind: "SETTLED_MISSING", entry: "N2", line: null }]);
+  });
+
+  it("a marker's number is no amount, and a number that only starts the line is no marker", () => {
+    expect(itemOf("2. Eggs: 2")).toEqual({ name: "Eggs", amounts: ["2"] });
+    // The 2 of "2." does not stand in for the settled two eggs.
+    expect(endGameGaps(caseWith("2. Eggs: 2", "2. Eggs: 3")).map((gap) => gap.kind)).toEqual(["SETTLED_AMOUNT_DIFFERS", "AMOUNT_NOT_FOUND"]);
+    expect(finish({ lines: [line("3. Fold in the peel", { state: "NOT_ARGUED" })] }).endGame.parts[1]!.lines[0]!.unargued_amount).toBe(false);
+    expect(itemOf("2 eggs")).toBeNull();
+    expect(itemOf("2 eggs: 100 g")!.name).toBe("2 eggs");
+    expect(itemOf("1.5 l tin: 1")!.name).toBe("1.5 l tin");
+    expect(itemOf("Weeks 1 and 2: 2 hours")!.name).toBe("Weeks 1 and 2");
+    expect(gapsWith("2 eggs, beaten", { restsOn: [], setAside: ["N2", "not needed"] })).toEqual([{ kind: "AMOUNT_NOT_FOUND", entry: null, line: "L1" }]);
+  });
+
+  it("the marker is left out of the comparing only: every text is stored as written", () => {
+    const { endGame, notebook } = finish(caseWith("- Butter: 180 g", "1. Butter: 180 g"));
+    expect(endGame.parts[0]!.lines[0]).toMatchObject({ text: "1. Butter: 180 g", state: "SETTLED", unargued_amount: false });
+    expect(notebook.entries[1]!.text).toBe("- Butter: 180 g");
+    expect(finish(caseWith("- Butter: 180 g", "Fold in the peel")).endGame.open.map((item) => item.text)).toEqual(["- Butter: 180 g"]);
+  });
+
   it("is taken in by an open line, a choice or a set-aside with a reason; 'used' alone is not enough", () => {
     expect(gapsOf("Sugar: 90 g", { setAside: ["N2", "too rich for a home oven"] })).not.toContain("SETTLED_MISSING");
     expect(gapsOf("Sugar: 90 g", { setAside: ["N2", "  "] })).toContain("SETTLED_MISSING");
