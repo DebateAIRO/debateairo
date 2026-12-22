@@ -386,8 +386,8 @@ export type ChainStep=ForwardStepPlan&Readonly<{n1:N1Declaration}>;
  * without reserving it, so a dig's brief on a copy is never written for a dig Start would refuse; nothing earlier changes), then a gate
  * re-opened from the Team page, OpenAI's too (0273, drained: 0209's staff.record_gate_reopen restated with the OpenAI gate among the names
  * it takes, amending 0209's postcondition), then when a running debate is usually ready (0274, expand: the person's own read of their
- * debate's kind and its first AI call; nothing earlier changes), then the result a debate hands over (0275, expand: one sealed
- * insert-once table, its two guards, its writer and its reader; nothing earlier changes), then the result on a public page (0276, expand:
+ * debate's kind and its first AI call; nothing earlier changes), then what is kept beside a debate's answer (0275, expand: one sealed
+ * insert-once table, its two guards, its writer and its three reads; nothing earlier changes), then the result on a public page (0276, expand:
  * one sealed insert-once table beside the page's first copy, its writer and its reader; nothing earlier changes).
  * A new step appends its loader here (README).
  */

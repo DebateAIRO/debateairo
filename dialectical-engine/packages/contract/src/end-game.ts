@@ -18,6 +18,9 @@ import { WEB_CONTRACT_LIMITS } from "./web.js";
  *  - `checking_changed`: the repair's sentence on what checking changed; null when there was no repair;
  *  - `builds_on`: the pages the answer rests on; null = written from the AIs' own knowledge (no page was given); [] = it names none;
  *  - `harm`: the question was marked as able to harm the person's health, legal position or money.
+ *
+ * An open item's text and a set-aside item's name hold a whole notebook entry, and the two lists as many of them as there are, so neither
+ * has an upper limit: what is bounded is the size of the whole as it is stored (packages/db, 0275).
  */
 export const END_GAME_LIMITS = Object.freeze({
   titleMaxChars: 160,
@@ -33,11 +36,8 @@ export const END_GAME_LIMITS = Object.freeze({
   buildsOnMax: 12,
   /** Each of the two plain texts: the previous release reads no longer one. */
   plainTextMaxChars: 12_000,
-  // The three below hold whole notebook texts: guards against a runaway, never a cut.
-  /** A line's stored `why`, an open item's text, a set-aside item's name and why. */
-  entryTextMaxChars: 12_000,
-  openMax: 400,
-  setAsideMax: 400
+  /** A line's stored `why` and a set-aside item's; in the notebook, a path's title and a reason. A guard against a runaway, never a cut. */
+  entryTextMaxChars: 12_000
 });
 const L = END_GAME_LIMITS;
 
@@ -47,7 +47,9 @@ const L = END_GAME_LIMITS;
  */
 const ONE_LINE = /^[^\n\r\u000B\u000C\u0085\u2028\u2029]*$/u;
 export const oneLineText = (max: number) => z.string().trim().min(1).max(max).regex(ONE_LINE);
-const words = (max: number) => z.string().trim().min(1).max(max);
+/** A text that holds a whole notebook entry: never empty, never bounded. */
+export const wholeText = z.string().trim().min(1);
+const words = (max: number) => wholeText.max(max);
 
 /** One page the answer builds on, as the page names it: its title, its site and its address (each as the sources carry them). */
 export const EndGameSourceSchema = z.object({
@@ -74,7 +76,7 @@ const EndGameLineSchema = z.object({
 export type EndGameLine = z.infer<typeof EndGameLineSchema>;
 
 const EndGameSetAsideSchema = z.object({
-  what: words(L.entryTextMaxChars),
+  what: wholeText,
   why: words(L.entryTextMaxChars).nullable(),
   reason: z.literal("NOT_READ_IN_FULL").nullable()
 }).strict().superRefine((item, context) => {
@@ -98,11 +100,11 @@ export const EndGameSchema = z.object({
     what_next: words(L.reasonMaxChars)
   }).strict(),
   open: z.array(z.object({
-    text: words(L.entryTextMaxChars),
+    text: wholeText,
     mark: z.enum(["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT", "FOUND_LEFT_OUT"]),
     would_change: words(L.noteMaxChars).nullable()
-  }).strict()).max(L.openMax),
-  set_aside: z.array(EndGameSetAsideSchema).max(L.setAsideMax),
+  }).strict()),
+  set_aside: z.array(EndGameSetAsideSchema),
   checking_changed: words(L.checkingChangedMaxChars).nullable(),
   builds_on: z.array(EndGameSourceSchema).max(L.buildsOnMax).nullable(),
   harm: z.boolean()

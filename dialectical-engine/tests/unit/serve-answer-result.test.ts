@@ -8,7 +8,7 @@ import { AnswerMainAnswerSchema, DebateResultSchema, type AnswerBranches, type D
 import type { MainAnswerUpdateRead } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { mainAnswerResultOf, serveMainAnswer, type MainAnswerRow } from "../../packages/serve/src/path-rewrites.js";
-import { postgresBranchReadPorts, readAnswerResult } from "../../packages/serve/src/branches.js";
+import { readAnswerResult } from "../../packages/serve/src/branches.js";
 
 const AT = "2026-12-21T10:00:00.000Z";
 const DIG = "66666666-6666-4666-8666-666666666666";
@@ -97,14 +97,5 @@ describe("Answer.result as the answer reads it (readAnswerResult)", () => {
       expect(await readAnswerResult(stored.ports, input)).toBeNull();
       expect(stored.reads).toEqual([]);
     }
-  });
-});
-
-describe("the answer's reads", () => {
-  it("the branch reads on the runtime's pool include 0275's reader (core.read_path_result)", async () => {
-    const sent: unknown[][] = [];
-    const pool = { query: async (sql: string, values: unknown[]) => { sent.push([sql, values]); return { rows: [{ result: null }] }; } };
-    expect(await postgresBranchReadPorts(pool as never).readPathResult(RUN)).toBeNull();
-    expect(sent).toEqual([["SELECT core.read_path_result($1) AS result", [RUN]]]);
   });
 });

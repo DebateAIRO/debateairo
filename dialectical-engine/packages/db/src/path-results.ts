@@ -1,21 +1,28 @@
 import type { Pool } from "pg";
-import { DebateResultSchema, type DebateResult, type PathGapRound, type PathId, type PathOutcome } from "@debateai/contract";
-import type { CryptoEnvelope } from "@debateai/crypto";
+import {
+  DebateResultSchema, EndGameSchema, NotebookSchema, type DebateResult, type EndGame, type Notebook, type PathGapRound, type PathId, type PathOutcome
+} from "@debateai/contract";
+import { CryptoAuthenticationError, type CryptoEnvelope } from "@debateai/crypto";
 import { TypedDomainError } from "@debateai/kernel";
+import { endGamePartOf, notebookPartOf, withinPartSize, type AnswerVersionKey } from "./end-game-parts.js";
 import { decryptLeasedContentForRun, encryptAttestedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease } from "./index.js";
+
+export * from "./end-game-parts.js";
 
 /**
  * A path debate's results per path (migration 0160; V4 start step, spec 2026-11-03 §2.7, §4.3), through 0160's six definers only, on the
  * runner's pool (debateai_runtime): which root argued each chosen path (ids and codes only), each path's answer so far and the debate's gap
  * round, the last two sealed under the debate's own run key inside withRunContentLease and opened through prepareLeasedContentEncryptionForRun.
- * Intent first, part 3a (migration 0275, through its two definers): the result a debate whose person asked for a thing hands them, the first
- * one built, once per debate, sealed the same way.
+ * Stage 1 "one answer" (migration 0275, through its definers): each answer version's end game and the notebook it was written from, sealed the
+ * same way as two parts, both written in one statement (`recordEndGame` the first answer's; a later version's by that version's own writer,
+ * end-game-parts.ts), once per version.
  *
  * Carriers (packages/crypto CONTENT_CARRIERS), each checked by its table's attestation guard: `core.path_outcome` bound to the path id
- * ("b1", …), `core.path_gap_round` and `core.path_result` bound to the run id. A run without content encryption keeps no sealed row: the
- * writers refuse with PATH_RESULTS_NOT_SEALED and call nothing. An erased debate answers RUN_ERASED to every write and reads as nothing.
- * What 0160's readers read is not parsed here: callers parse it against the contract. The result is parsed here, against
- * DebateResultSchema: a stored value that does not parse reads as none (`readPathResult`) or as UNPARSED (`readPathResultRow`).
+ * ("b1", …), `core.path_gap_round` bound to the run id, `core.path_result_part` bound to the part's name. A run without content encryption
+ * keeps no sealed row: the writers refuse with PATH_RESULTS_NOT_SEALED and call nothing. An erased debate answers RUN_ERASED to every write
+ * and reads as nothing.
+ * What 0160's readers read is not parsed here: callers parse it against the contract. An end game and a notebook are parsed here: a stored
+ * one that does not open or does not parse reads as none.
  *
  * THE WAY BACK (0275's `core.path_result_part`, bound to its part): the release before reads 0160's answer so far and 0136's report
  * strictly, so nothing it does not know is ever written there. What a result debate's path settles (`PathOutcome.settled`) is kept in
@@ -24,7 +31,7 @@ import { decryptLeasedContentForRun, encryptAttestedContentForRun, prepareLeased
  * report's answer was told of is kept as the part "report:<report id>" (`recordReportResult`, `readReportResults`), never in the report.
  */
 export const PATH_RESULT_CARRIERS = Object.freeze({ outcome: "core.path_outcome", gapRound: "core.path_gap_round",
-  result: "core.path_result", part: "core.path_result_part" } as const);
+  part: "core.path_result_part" } as const);
 
 /** The part that keeps what path `pathId` settles for the result. */
 export const settledPartOf = (pathId: PathId): string => `settled:${pathId}`;
@@ -34,11 +41,7 @@ const SETTLED_PART = /^settled:(b[1-8])$/u;
 const REPORT_PART = /^report:([0-9a-f-]{36})$/u;
 
 export type PathResultWrite = "INSERTED" | "ALREADY_PRESENT" | "REPOINTED" | "RUN_ERASED";
-/**
- * The debate's result row, told apart three ways: NONE (it keeps none, or it is erased), UNPARSED (a row is there but its opened value
- * does not parse against DebateResultSchema) and RESULT. `readPathResult` reads the first two the same (null); a caller that must not
- * build again over a row it cannot read asks this.
- */
+// removed in Task 11
 export type PathResultRow = Readonly<{ kind: "NONE" } | { kind: "UNPARSED" } | { kind: "RESULT"; result: DebateResult }>;
 export type PathRootInForce = Readonly<{ pathId: PathId; rootIndex: number; rootNodeId: string; maker: string; stale: boolean }>;
 
@@ -50,22 +53,34 @@ export interface PathResultsStore {
   readPathOutcomes(runId: string): Promise<ReadonlyMap<PathId, PathOutcome>>;
   recordPathGapRound(input: Readonly<{ runId: string; roundCount: number; round: PathGapRound }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;
   readPathGapRound(runId: string): Promise<Readonly<{ roundCount: number; round: PathGapRound }> | null>;
-  /** The debate's first result, once: RECORDED, ALREADY (the first stays) or RUN_ERASED. */
+  /** An answer version's end game and its notebook, both or neither, once: RECORDED, ALREADY (the first stay) or RUN_ERASED. */
+  recordEndGame(input: Readonly<{ runId: string; version: AnswerVersionKey; endGame: EndGame; notebook: Notebook }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;
+  /** Null when the version has none, the debate is erased, or the stored value does not open or parse. */
+  readEndGame(runId: string, version: AnswerVersionKey): Promise<EndGame | null>;
+  /** As `readEndGame`, for the notebook. */
+  readNotebook(runId: string, version: AnswerVersionKey): Promise<Notebook | null>;
+  /** How often this copy of the debate began again: its newest task's retries and re-openings; 0 when it has no task. */
+  readEndGameTurn(runId: string): Promise<number>;
+  /** removed in Task 11: throws. */
   recordPathResult(input: Readonly<{ runId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED">;
-  /** The debate's first result, opened and parsed; null when it keeps none, is erased, or the stored value does not parse. */
+  /** removed in Task 11: null. */
   readPathResult(runId: string): Promise<DebateResult | null>;
-  /** The same row, told apart: none, a row that does not parse, or the result (`PathResultRow`). */
+  /** removed in Task 11: NONE. */
   readPathResultRow(runId: string): Promise<PathResultRow>;
 }
 
 type RootRow = Readonly<{ path_id: PathId; root_index: number; root_node_id: string; maker: string; stale: boolean }>;
 type OutcomeRow = Readonly<{ path_id: PathId; state: PathOutcome["state"]; content: CryptoEnvelope }>;
 type GapRoundRow = Readonly<{ round_count: number; content: CryptoEnvelope }>;
-type ResultRow = Readonly<{ content: CryptoEnvelope }>;
 type PartRow = Readonly<{ part: string; content: CryptoEnvelope }>;
 /** A path's 0160 row and its settled part, in one statement: the part is written only when the row is (RECORDED), so both or neither. */
 const OUTCOME_WITH_SETTLED_SQL = "WITH written AS MATERIALIZED (SELECT core.record_path_outcome($1,$2,$3,$4::jsonb,$5) AS outcome) "
   + "SELECT written.outcome, CASE WHEN written.outcome = 'RECORDED' THEN core.record_path_result_part($1,$6,$7::jsonb,$8) END AS part FROM written";
+/** A version's two parts in one statement: the notebook is written only when the end game is (RECORDED), so both or neither. */
+const END_GAME_SQL = "WITH end_game AS MATERIALIZED (SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome) SELECT end_game.outcome, "
+  + "CASE WHEN end_game.outcome = 'RECORDED' THEN core.record_path_result_part($1,$5,$6::jsonb,$7) END AS notebook FROM end_game";
+/** One part by its kind and its whole name, so no other version's is handed over; no row when it is not there or the debate is erased. */
+const PART_SQL = "SELECT part.value->'content' AS content FROM jsonb_array_elements(core.read_path_result_parts($1,$2)) AS part WHERE part.value->>'part' = $3";
 
 const notSealed = (): TypedDomainError =>
   new TypedDomainError("PATH_RESULTS_NOT_SEALED", "A debate without content encryption keeps no path outcome or gap round");
@@ -132,7 +147,7 @@ export class PostgresPathResultsRepository implements PathResultsStore {
    */
   async readPathOutcomes(runId: string): Promise<ReadonlyMap<PathId, PathOutcome>> {
     const read = (await this.pool.query<{ outcomes: OutcomeRow[] | null; parts?: PartRow[] | null }>(
-      "SELECT core.read_path_outcomes($1) AS outcomes, core.read_path_result_parts($1) AS parts", [runId])).rows[0];
+      "SELECT core.read_path_outcomes($1) AS outcomes, core.read_path_result_parts($1,'settled') AS parts", [runId])).rows[0];
     const rows = read?.outcomes ?? null;
     if (rows === null || rows.length === 0) return new Map();
     const settledRows = new Map((read?.parts ?? []).flatMap((part) => {
@@ -178,30 +193,70 @@ export class PostgresPathResultsRepository implements PathResultsStore {
     }
   }
 
-  async recordPathResult(input: Readonly<{ runId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
-    // 0275's guard binds the envelope to run_id::text, which Postgres renders lower-case (as the gap round's).
-    return this.#sealed(input.runId, PATH_RESULT_CARRIERS.result, input.runId.toLowerCase(), input.result, (content, attestation) =>
-      this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>("SELECT core.record_path_result($1,$2::jsonb,$3) AS outcome",
-        [input.runId, JSON.stringify(content), attestation]));
-  }
-
-  async readPathResult(runId: string): Promise<DebateResult | null> {
-    const row = await this.readPathResultRow(runId);
-    return row.kind === "RESULT" ? row.result : null;
-  }
-
-  async readPathResultRow(runId: string): Promise<PathResultRow> {
-    const row = (await this.pool.query<{ result: ResultRow | null }>("SELECT core.read_path_result($1) AS result", [runId])).rows[0]?.result ?? null;
-    if (row === null) return Object.freeze({ kind: "NONE" as const });
-    const leased = await prepareLeasedContentEncryptionForRun(this.pool, runId);
+  async recordEndGame(input: Readonly<{ runId: string; version: AnswerVersionKey; endGame: EndGame; notebook: Notebook }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
+    const { runId, version } = input;
+    const [endGamePart, notebookPart] = [endGamePartOf(version), notebookPartOf(version)];
     try {
-      const opened = decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.result, runId.toLowerCase(), row.content, null);
-      await leased.assertLive();
-      const parsed = DebateResultSchema.safeParse(opened);
-      return parsed.success ? Object.freeze({ kind: "RESULT" as const, result: parsed.data }) : Object.freeze({ kind: "UNPARSED" as const });
-    } finally {
-      await leased.close();
+      return await withRunContentLease(this.pool, [runId], async () => {
+        const endGame = await encryptAttestedContentForRun(this.pool, runId, PATH_RESULT_CARRIERS.part, endGamePart, input.endGame);
+        const notebook = await encryptAttestedContentForRun(this.pool, runId, PATH_RESULT_CARRIERS.part, notebookPart, input.notebook);
+        if (endGame === null || notebook === null) throw notSealed();
+        return withinPartSize(version, { endGame, notebook }, async () =>
+          (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>(END_GAME_SQL, [runId, endGamePart, JSON.stringify(endGame.envelope),
+            endGame.attestation, notebookPart, JSON.stringify(notebook.envelope), notebook.attestation])).rows[0]!.outcome);
+      });
+    } catch (error) {
+      if (isErased(error)) return "RUN_ERASED";
+      throw error;
     }
+  }
+
+  async readEndGame(runId: string, version: AnswerVersionKey): Promise<EndGame | null> {
+    const parsed = EndGameSchema.safeParse(await this.#openedPart(runId, "endgame", endGamePartOf(version)));
+    return parsed.success ? parsed.data : null;
+  }
+
+  async readNotebook(runId: string, version: AnswerVersionKey): Promise<Notebook | null> {
+    const parsed = NotebookSchema.safeParse(await this.#openedPart(runId, "notebook", notebookPartOf(version)));
+    return parsed.success ? parsed.data : null;
+  }
+
+  /** The part's value, opened under the debate's key; null when it is not there, the debate is erased, or it does not open. */
+  async #openedPart(runId: string, kind: "endgame" | "notebook", part: string): Promise<unknown> {
+    const content = (await this.pool.query<{ content: CryptoEnvelope }>(PART_SQL, [runId, kind, part])).rows[0]?.content ?? null;
+    if (content === null) return null;
+    try {
+      const leased = await prepareLeasedContentEncryptionForRun(this.pool, runId);
+      try {
+        const opened = decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.part, part, content, null);
+        await leased.assertLive();
+        return opened;
+      } finally {
+        await leased.close();
+      }
+    } catch (error) {
+      if (isErased(error) || error instanceof CryptoAuthenticationError) return null;
+      throw error;
+    }
+  }
+
+  async readEndGameTurn(runId: string): Promise<number> {
+    return (await this.pool.query<{ turn: number }>("SELECT core.read_end_game_turn($1) AS turn", [runId])).rows[0]!.turn;
+  }
+
+  // removed in Task 11
+  async recordPathResult(_input: Readonly<{ runId: string; result: DebateResult }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
+    throw new TypeError("PATH_RESULT_STORE_REMOVED");
+  }
+
+  // removed in Task 11
+  async readPathResult(_runId: string): Promise<DebateResult | null> {
+    return null;
+  }
+
+  // removed in Task 11
+  async readPathResultRow(_runId: string): Promise<PathResultRow> {
+    return Object.freeze({ kind: "NONE" as const });
   }
 
   /** The result report `reportId` was told of, once (its part): RECORDED, ALREADY (the first stays) or RUN_ERASED. */
@@ -217,7 +272,8 @@ export class PostgresPathResultsRepository implements PathResultsStore {
    * not parse is left out. Empty when there is none or the debate is erased.
    */
   async readReportResults(runId: string): Promise<ReadonlyMap<string, DebateResult>> {
-    const parts = ((await this.pool.query<{ parts: PartRow[] | null }>("SELECT core.read_path_result_parts($1) AS parts", [runId])).rows[0]?.parts ?? [])
+    const parts = ((await this.pool.query<{ parts: PartRow[] | null }>("SELECT core.read_path_result_parts($1,'report') AS parts", [runId]))
+      .rows[0]?.parts ?? [])
       .filter((part) => REPORT_PART.test(part.part));
     if (parts.length === 0) return new Map();
     const leased = await prepareLeasedContentEncryptionForRun(this.pool, runId);

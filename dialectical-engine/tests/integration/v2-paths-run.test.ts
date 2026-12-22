@@ -1200,7 +1200,7 @@ describe("each path's answer so far as soon as its own checks end, then the main
 describe("the result a debate hands over (intent first, part 3a, Task 2)", () => {
   const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
     result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
-  const resultRows = (runId: string) => q(database.pool, `SELECT run_id FROM core.path_result WHERE run_id=$1`, runId);
+  const resultRows = (runId: string) => q(database.pool, `SELECT run_id FROM core.path_result_part WHERE run_id=$1 AND part LIKE 'endgame:%'`, runId);
   const resultCalls = (runId: string) => q(database.pool, `SELECT call_site_key, outcome FROM ledger.ledger_entry WHERE run_id=$1
     AND action_kind='MODEL_CALL' AND call_site_key LIKE 'RESULT:%' ORDER BY sequence`, runId);
   const resultRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("RESULT_"));

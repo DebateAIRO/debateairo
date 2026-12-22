@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  createPool, migrate, PostgresInvestigationClosingRepository, PostgresPassageRetentionRepository, PostgresPublicDebateRepository,
+  createPool, endGamePartOf, migrate, notebookPartOf, PATH_RESULT_CARRIERS, PostgresInvestigationClosingRepository,
+  PostgresPassageRetentionRepository, PostgresPublicDebateRepository,
   PostgresPublicDebateRunnerRepository, PostgresPublicTreeRepository, PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRepository,
   PostgresTreeUpdateRunnerRepository, webReplyTextIdOf, webReplyTextRef,
   type MainAnswerUpdateRead, type PathLineEntry, type Pool, type WebSealed
@@ -430,6 +431,38 @@ describe("0138: the climb's turns, the one line and the main answer", () => {
     expect((await tree.readMainAnswers(root))!.map((row) => row.paid_by_owner_ref)).toEqual([null, null]);
     await tombstone(root);
     expect((await erasure.query<{ rows: number }>("SELECT identity.forget_erased_debate_tree_updates($1) AS rows", [root])).rows[0]!.rows).toBe(2);
+  });
+
+  it("the answer's version carries its end game and notebook: both parts with a version that is RECORDED, none with any other (stage 1, Task 4)", async () => {
+    const ana = await account();
+    const root = await run(ana);
+    const tree = new PostgresTreeUpdateRunnerRepository(runner);
+    const partsOf = async (): Promise<string[]> => (await database.pool.query<{ part: string }>(
+      "SELECT part FROM core.path_result_part WHERE run_id=$1 ORDER BY part", [root])).rows.map((row) => row.part);
+    const versionOf = async (updateId: string, basedOnUpdateId: string | null) => ({ updateId, rootRunId: root, basedOnUpdateId, triggerKind: "PATH_UPDATE" as const,
+      triggerId: randomUUID(), triggerRunId: randomUUID(), paidByOwnerRef: ana.ownerRef, outcome: "READY" as const, failureCode: null, writerLineage: LINEAGE,
+      checkerLineage: LINEAGE, rounds: 1, artifactRefs: [], spentMicros: 1, content: await sealed(root, "identity.main_answer_update", updateId), settingsVersion: 4 });
+    const partsFor = async (updateId: string) => ({ endGame: await sealed(root, PATH_RESULT_CARRIERS.part, endGamePartOf(updateId)),
+      notebook: await sealed(root, PATH_RESULT_CARRIERS.part, notebookPartOf(updateId)) });
+    const first = randomUUID();
+    const record = { ...await versionOf(first, null), endGameParts: await partsFor(first) };
+    expect(await tree.recordMainAnswer(record)).toEqual({ outcome: "RECORDED", answerSeq: 1 });
+    expect(await partsOf()).toEqual([endGamePartOf(first), notebookPartOf(first)]);
+    expect(await tree.recordMainAnswer(record)).toEqual({ outcome: "ALREADY", answerSeq: 1 });
+    // A version whose base moved keeps no part.
+    const late = randomUUID();
+    expect((await tree.recordMainAnswer({ ...await versionOf(late, null), endGameParts: await partsFor(late) })).outcome).toBe("BASE_MOVED");
+    expect(await partsOf()).toEqual([endGamePartOf(first), notebookPartOf(first)]);
+    // A part the table refuses takes the version with it: neither is written.
+    const refused = randomUUID();
+    const wrong = { ...await partsFor(refused), notebook: await sealed(root, PATH_RESULT_CARRIERS.part, notebookPartOf(first)) };
+    expect((await sqlError(async () => tree.recordMainAnswer({ ...await versionOf(refused, first), endGameParts: wrong }))).message).toBe("CONTENT_ATTESTATION_INVALID");
+    expect((await tree.readMainAnswers(root))!.map((row) => row.answer_seq)).toEqual([1]);
+    expect(await partsOf()).toEqual([endGamePartOf(first), notebookPartOf(first)]);
+    // A version without them is written as before.
+    const plain = randomUUID();
+    expect(await tree.recordMainAnswer(await versionOf(plain, first))).toEqual({ outcome: "RECORDED", answerSeq: 2 });
+    expect(await partsOf()).toEqual([endGamePartOf(first), notebookPartOf(first)]);
   });
 
   it("the purpose lines are written once at the ask, encrypted; an old debate has none, a plaintext run is refused", async () => {

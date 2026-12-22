@@ -284,6 +284,6 @@ describe("a one-company debate that asked for a thing: its result is built and r
       "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED"]);
     expect(refused.gates.requests).toEqual([]);
     expect(refused.calls).toEqual([]);
-    expect(await q(database.pool, "SELECT run_id FROM core.path_result WHERE run_id=$1", refused.runId)).toEqual([]);
+    expect(await q(database.pool, "SELECT run_id FROM core.path_result_part WHERE run_id=$1 AND part LIKE 'endgame:%'", refused.runId)).toEqual([]);
   }, 900_000);
 });

@@ -4661,10 +4661,10 @@
       "roleName": "debateai_runtime",
       "source": "migrations/0275_path_result.sql",
       "grants": [
-        "EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea)",
-        "EXECUTE ON FUNCTION core.read_path_result(uuid)",
         "EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)",
-        "EXECUTE ON FUNCTION core.read_path_result_parts(uuid)"
+        "EXECUTE ON FUNCTION core.read_path_result_parts(uuid,text)",
+        "EXECUTE ON FUNCTION core.read_end_game_turn(uuid)",
+        "EXECUTE ON FUNCTION core.run_has_end_game(uuid)"
       ]
     },
     {

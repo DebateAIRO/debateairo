@@ -2524,12 +2524,13 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0274_run_ready_by.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"]
 },
-// 0275: the result a debate hands over: its writer and its reader, the runner's alone, as 0160's gap round's.
+// 0275: what is kept beside a debate's answer: its parts' writer and reader, the copy's turn and whether there is an end game, the
+// runtime's alone, as 0160's gap round's.
 {
   "roleName": "debateai_runtime",
   "source": "migrations/0275_path_result.sql",
-  "grants": ["EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result(uuid)",
-    "EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result_parts(uuid)"]
+  "grants": ["EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)", "EXECUTE ON FUNCTION core.read_path_result_parts(uuid,text)",
+    "EXECUTE ON FUNCTION core.read_end_game_turn(uuid)", "EXECUTE ON FUNCTION core.run_has_end_game(uuid)"]
 },
 // 0276: the result on a public page: its writer and its reader, the API runtime's, as 0147's page copy and its reader.
 {
@@ -4439,7 +4440,7 @@ it("discloses exactly 0274's grants and takes none back: the person's own ready-
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0275's grants and takes none back: the result's and its parts' writers and readers to the runner's login alone", async () => {
+it("discloses exactly 0275's grants and takes none back: the parts' writer and reader and the two reads that open nothing, to the runtime alone", async () => {
   const SOURCE = "migrations/0275_path_result.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -4447,10 +4448,10 @@ it("discloses exactly 0275's grants and takes none back: the result's and its pa
   const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
-  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION core.read_path_result(uuid) TO debateai_runtime;",
-    "GRANT EXECUTE ON FUNCTION core.read_path_result_parts(uuid) TO debateai_runtime;",
-    "GRANT EXECUTE ON FUNCTION core.record_path_result(uuid,jsonb,bytea) TO debateai_runtime;",
-    "GRANT EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea) TO debateai_runtime;"]);
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION core.read_end_game_turn(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.read_path_result_parts(uuid,text) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.run_has_end_game(uuid) TO debateai_runtime;"]);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

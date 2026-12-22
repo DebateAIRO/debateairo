@@ -4,32 +4,29 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0275, the result a debate hands over (expand; migrations/lineage/README.md "The result a debate hands over (0275)"; intent first, part
- * 3a): one table (a debate's first result, sealed under the debate's key and bound to the run, insert-once) and four functions: its two
- * content guards, its writer and its reader, the last two keeping the migration's owner and granted to the runner's login only; and the
- * same again for the parts the release before must never meet in 0160's and 0136's rows (`core.path_result_part`, bound to its part:
- * what a path settles, the result a report was told of). No table,
- * trigger, function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql: its
- * check is its postcondition, compared on every later migrate().
+ * 0275, what is kept beside a debate's answer (expand; migrations/lineage/README.md "The result a debate hands over (0275)"; intent first,
+ * part 3a, and stage 1 "one answer"): one table of sealed parts (`core.path_result_part`: each answer version's end game and notebook, what
+ * a path settles, the result a report was told of; sealed under the debate's key, bound to the part's name, insert-once) and six functions:
+ * its two content guards, its writer, its reader and two reads that open nothing (the copy's turn, whether there is an end game), the last
+ * four keeping the migration's owner and granted to the runtime only. No table, trigger, function or grant of an earlier step changes, so
+ * it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
 const NAME = "0275_path_result.sql";
 const VERSION = "path-result-forward0275-v1";
 const MANIFEST_PATH = "lineage/path-result-forward0275.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0274_run_ready_by.sql";
-/** The eight functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "core.enforce_content_ciphertext_path_result()",
-  "core.enforce_content_attestation_v2_path_result()",
-  "core.record_path_result(uuid,jsonb,bytea)",
-  "core.read_path_result(uuid)",
   "core.enforce_content_ciphertext_path_result_part()",
   "core.enforce_content_attestation_v2_path_result_part()",
   "core.record_path_result_part(uuid,text,jsonb,bytea)",
-  "core.read_path_result_parts(uuid)"
+  "core.read_path_result_parts(uuid,text)",
+  "core.read_end_game_turn(uuid)",
+  "core.run_has_end_game(uuid)"
 ];
-/** The tables the step creates, each digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["core.path_result", "core.path_result_part"];
+/** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["core.path_result_part"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0275_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");

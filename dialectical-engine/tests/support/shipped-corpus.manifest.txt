@@ -1525,6 +1525,7 @@ packages/db/src/dig-picks.ts
 packages/db/src/email-change.ts
 packages/db/src/email-mfa-recovery.ts
 packages/db/src/email-sign-in-code.ts
+packages/db/src/end-game-parts.ts
 packages/db/src/erasure-page-memory.ts
 packages/db/src/failed-task-door.ts
 packages/db/src/failed-tasks.ts

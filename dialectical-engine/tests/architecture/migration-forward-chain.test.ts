@@ -5166,7 +5166,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     }
   });
 
-  it("chains the result a debate hands over 0275 after 0274 as an expand step that adds two sealed insert-once tables and their eight functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains the result a debate hands over 0275 after 0274 as an expand step that adds one sealed insert-once table and its six functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0275_path_result.sql");
@@ -5190,16 +5190,15 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // Two new tables (the result, and the way back's parts: final review C1) and eight new functions; the writers and the readers the
-    // runner's alone; nothing earlier replaced or taken back.
-    const DEFINERS = ["core.record_path_result(uuid,jsonb,bytea)", "core.read_path_result(uuid)",
-      "core.record_path_result_part(uuid,text,jsonb,bytea)", "core.read_path_result_parts(uuid)"];
+    // One new table (the parts kept beside an answer) and six new functions; the writer and the three reads the runtime's alone; nothing
+    // earlier replaced or taken back.
+    const DEFINERS = ["core.record_path_result_part(uuid,text,jsonb,bytea)", "core.read_path_result_parts(uuid,text)",
+      "core.read_end_game_turn(uuid)", "core.run_has_end_game(uuid)"];
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]);
-    expect(created).toEqual(["core.enforce_content_ciphertext_path_result", "core.enforce_content_attestation_v2_path_result",
-      "core.record_path_result", "core.read_path_result", "core.enforce_content_ciphertext_path_result_part",
-      "core.enforce_content_attestation_v2_path_result_part", "core.record_path_result_part", "core.read_path_result_parts"]);
-    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["core.path_result",
-      "core.path_result_part"]);
+    expect(created).toEqual(["core.enforce_content_ciphertext_path_result_part",
+      "core.enforce_content_attestation_v2_path_result_part", "core.record_path_result_part", "core.read_path_result_parts",
+      "core.read_end_game_turn", "core.run_has_end_game"]);
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(["core.path_result_part"]);
     expect(step.sql).not.toMatch(/\bCREATE (?:INDEX|POLICY|VIEW|SCHEMA)\b/u);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual(
       DEFINERS.map((signature) => `GRANT EXECUTE ON FUNCTION ${signature} TO debateai_runtime;`));
@@ -5209,7 +5208,7 @@ describe("F10: NETOPIA's migration is the forward step 0111 after dev's 0110 (PR
     expect(statements).not.toMatch(/\bbilling\.|\bALTER\b|\bUPDATE\b(?! OR DELETE ON)|\bEXECUTE format\b/u);
     const loader = await readFile(new URL("migration-forward0275.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0274_run_ready_by.sql";');
-    for (const name of ["core.path_result", "core.path_result_part", ...DEFINERS]) expect(loader, name).toContain(`"${name}"`);
+    for (const name of ["core.path_result_part", ...DEFINERS]) expect(loader, name).toContain(`"${name}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const section = readme.slice(readme.indexOf("## The result a debate hands over (0275)"));
     expect(section.startsWith("## The result a debate hands over (0275)")).toBe(true);

@@ -58,7 +58,7 @@ describe("the end game's shape", () => {
   it("has the plan's limits", () => {
     expect(END_GAME_LIMITS).toEqual({ titleMaxChars: 160, partsMax: 12, linesPerPartMax: 60, lineMaxChars: 400, headingMaxChars: 120,
       noteMaxChars: 600, reasonMaxChars: 4_000, choicesMax: 24, checkingChangedMaxChars: 1_200, buildsOnMax: 12, plainTextMaxChars: 12_000,
-      entryTextMaxChars: 12_000, openMax: 400, setAsideMax: 400 });
+      entryTextMaxChars: 12_000 });
     expect(Object.isFrozen(END_GAME_LIMITS)).toBe(true);
   });
 
@@ -109,6 +109,25 @@ describe("the end game's shape", () => {
     expect(EndGameSchema.safeParse(withOpen(1, "x".repeat(9_000))).success).toBe(true);
     expect(EndGameSchema.safeParse(withLine(line("Butter: 180 g", { state: "STILL_OPEN", why: "x".repeat(9_000) }))).success).toBe(true);
     expect(EndGameSchema.safeParse(withSetAside({ what: "x".repeat(9_000), why: "y".repeat(9_000), reason: null })).success).toBe(true);
+  });
+
+  it("never bounds what holds a whole notebook entry, nor how many there are: an open item's text, what is set aside, an entry's text", () => {
+    const long = "x".repeat(30_000);
+    expect(EndGameSchema.safeParse(withOpen(1, long)).success).toBe(true);
+    expect(EndGameSchema.safeParse(withSetAside({ what: long, why: "y", reason: null })).success).toBe(true);
+    expect(NotebookSchema.safeParse({ ...notebook, entries: [entry("N1", { text: long })] }).success).toBe(true);
+    const thousand: EndGame = { ...withOpen(1_000, "The butter"),
+      set_aside: Array.from({ length: 1_000 }, () => ({ what: "The contest formula", why: null, reason: "NOT_READ_IN_FULL" as const })) };
+    expect(EndGameSchema.parse(thousand)).toEqual(thousand);
+    expect(endGamePlainFits(thousand)).toBe(true);
+    expect(endGamePlainTexts(thousand)[1].length).toBeLessThanOrEqual(12_000);
+    // Empty is still refused, and every other text keeps its limit.
+    expect(EndGameSchema.safeParse(withOpen(1, " ")).success).toBe(false);
+    expect(EndGameSchema.safeParse(withSetAside({ what: "x", why: long, reason: null })).success).toBe(false);
+    expect(EndGameSchema.safeParse(withLine(line("Butter: 180 g", { state: "STILL_OPEN", why: long }))).success).toBe(false);
+    for (const more of [{ reason: long }, { path: long }]) {
+      expect(NotebookSchema.safeParse({ ...notebook, entries: [entry("N1", more)] }).success).toBe(false);
+    }
   });
 
   it("keeps the one-line rule to the title, headings, lines and other options: every notebook text and why may hold a line break", () => {

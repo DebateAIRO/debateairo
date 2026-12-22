@@ -5280,45 +5280,51 @@ this step's manifest). When another step reaches `origin/dev` before it, set thi
 
 ## The result a debate hands over (0275)
 
-The one hundred and sixty-third chain step, after when a running debate is usually ready (0274). Intent first, part 3a (plan decision 3):
-when the person asked for a thing (a recipe, a plan, a letter), the debate does not only judge. At its end one AI writes the thing itself
-from what every path settled, and the debate keeps the first one built, once per debate, sealed under the debate's own key as 0160's gap
-round is. A second copy of the same debate reads it back and never builds it again.
+The one hundred and sixty-third chain step, after when a running debate is usually ready (0274). Intent first, part 3a, and stage 1 "one
+answer": when the person asked for a thing (a recipe, a plan, a letter), the debate does not only judge. At its end one AI writes the thing
+itself, and that is the answer. The answer's plain text stays where answers always were; its structure (the end game) and the notebook it
+was written from are kept beside it, once per version of the answer, sealed under the debate's own key as 0160's gap round is, where the
+release before never looks.
 
 - `0275_path_result.sql`, `path-result-forward0275.json`, `packages/db/src/migration-forward0275.ts`
-  (`loadForward0275`, appended last to `STEPS`, `MIGRATION_FORWARD0275_` refusals): two tables and eight functions, copied from 0160's
-  `core.path_gap_round` trigger for trigger:
-  - `core.path_result`: one row per debate (`run_id` its key, referencing `core.run`), its sealed result (`content_ciphertext`, at most
-    262144 bytes, as the gap round's) and its 32-byte attestation, with `recorded_at`. Truncate guard, `reject_mutation` (append-only),
-    0040's erasure barrier, and its own two content guards: the plaintext guard (`core.enforce_content_ciphertext_path_result()`) and the
-    attestation guard (`core.enforce_content_attestation_v2_path_result()`, `SECURITY DEFINER`), bound to `run_id::text`.
-  - `core.record_path_result(uuid,jsonb,bytea)`: `RECORDED`, `ALREADY` (the first stays) or `RUN_ERASED`; `PATH_RESULTS_INVALID` before
-    any read.
-  - `core.read_path_result(uuid)`: `{content}`, or NULL when the debate keeps none or is erased.
-  - `core.path_result_part` (the way back, final review C1): the parts of a result debate the release before must never read where it
-    reads strictly, one sealed insert-once row per (`run_id`, `part`): `settled:b1`..`settled:b8`, what a path settles for the result
-    (0160's answer so far holds the rest; both are written in one statement, the part only when the row is), and `report:<report id>`,
-    the result a private report's answer was told of (never in 0136's content). Its `part` is checked by name; its content as the result's
-    (at most 262144 bytes); the same truncate guard, `reject_mutation`, erasure barrier and its own two content guards
-    (`core.enforce_content_ciphertext_path_result_part()`, `core.enforce_content_attestation_v2_path_result_part()`), bound to `part`.
-  - `core.record_path_result_part(uuid,text,jsonb,bytea)`: `RECORDED`, `ALREADY` (the first stays) or `RUN_ERASED`; `PATH_RESULTS_INVALID`
-    for a part name outside the two kinds, before any read. `core.read_path_result_parts(uuid)`: `[{part, content}]` in part order, `[]`
-    when none, NULL when the debate is erased.
-  - Grants as 0160's gap-round functions stand after 0171: the writer and the reader `SECURITY DEFINER`, kept by the migration's owner and
-    granted to `debateai_runtime` alone; the guards to no role; the table to no role.
-- The carriers `core.path_result` and `core.path_result_part` join `CONTENT_CARRIERS` (packages/crypto); the runner writes and reads them
-  through `PostgresPathResultsRepository.recordPathResult` and `readPathResult`, `recordPathOutcome` and `readPathOutcomes` (a path's
-  settled part), `recordReportResult` and `readReportResults` (`packages/db/src/path-results.ts`).
-- Its contract, read from the SQL: `tests/architecture/path-result-0275-contract.test.ts` (insert-once, refuses plaintext, refuses a
-  wrong attestation, refuses after erasure, the grants).
+  (`loadForward0275`, appended last to `STEPS`, `MIGRATION_FORWARD0275_` refusals): one table and six functions, copied from 0160's sealed
+  tables trigger for trigger:
+  - `core.path_result_part`: one sealed insert-once row per (`run_id`, `part`), `run_id` referencing `core.run`, with its envelope
+    (`content_ciphertext`), its 32-byte attestation and `recorded_at`. Its `part` is checked by name, one of four kinds:
+    - `endgame:first` or `endgame:<update id>`, the end game of the first answer or of the version that update wrote, and
+      `notebook:first` or `notebook:<update id>`, the notebook that version was written from; the two are written in one statement;
+    - `settled:b1`..`settled:b8`, what a path settles (0160's answer so far holds the rest; both are written in one statement, the part
+      only when the row is);
+    - `report:<report id>`, what a private report's answer was told of (never in 0136's content).
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: two new tables and eight new functions the release before never reads or
+    The size of an envelope as text is at most 262144 bytes for `settled:`, the gap round's bound, and 1048576 for the other three, which
+    hold whole texts that are never cut. Truncate guard, `reject_mutation` (append-only), 0040's erasure barrier, and its own two content
+    guards: the plaintext guard (`core.enforce_content_ciphertext_path_result_part()`) and the attestation guard
+    (`core.enforce_content_attestation_v2_path_result_part()`, `SECURITY DEFINER`), bound to `part`.
+  - `core.record_path_result_part(uuid,text,jsonb,bytea)`: `RECORDED`, `ALREADY` (the first stays) or `RUN_ERASED`; `PATH_RESULTS_INVALID`
+    for a part name outside the four kinds, before any read.
+  - `core.read_path_result_parts(uuid,text)`: the parts of one kind (`settled`, `report`, `endgame` or `notebook`), `[{part, content}]` in
+    part order, `[]` when none, NULL when the debate is erased; `PATH_RESULTS_INVALID` for another kind, before any read.
+  - `core.read_end_game_turn(uuid)`: how often this copy of the debate began again, the rows its newest task has in 0165's
+    `core.work_item_retry` and `core.work_item_reopen`; 0 when it has no task. A number only.
+  - `core.run_has_end_game(uuid)`: whether the debate has a part whose name starts with `endgame:`. It reads the names alone and, unlike the
+    parts' reader, answers for an erased debate too: an erased debate's names stay, and nothing opens.
+  - Grants as 0160's gap-round functions stand after 0171: the writer and the three reads `SECURITY DEFINER`, kept by the migration's owner
+    and granted to `debateai_runtime` alone; the guards to no role; the table to no role.
+- The carrier `core.path_result_part` joins `CONTENT_CARRIERS` (packages/crypto). `PostgresPathResultsRepository`
+  (`packages/db/src/path-results.ts`) writes and reads the parts: `recordEndGame`, `readEndGame` and `readNotebook`; `recordPathOutcome` and
+  `readPathOutcomes` (a path's settled part); `recordReportResult` and `readReportResults`. A later version's two parts are written by that
+  version's own writer, in its statement (`packages/db/src/end-game-parts.ts`), which also measures each part before it is sent.
+- Its contract, read from the SQL: `tests/architecture/path-result-0275-contract.test.ts` (insert-once, refuses plaintext, refuses a
+  wrong attestation, refuses after erasure, one kind to a read, the grants).
+
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: one new table and six new functions the release before never reads or
 calls; no earlier table, trigger, function or grant changes. No billing relation or function, so its manifest names 0130's verifier
 (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It amends no earlier step and has no
 `replayVerifierSql`: its check is its postcondition digest (the functions' owner, definer flag, settings, volatility, body and ACL, and
 the table's owner, ACL, columns, constraints, indexes, triggers and rules), which every later `migrate()` compares.
 
-The database step goes first: the release that stores a result calls functions only this step creates. The release before never calls
+The database step goes first: the release that keeps an end game calls functions only this step creates. The release before never calls
 them, so the step can stay applied if the site goes back.
 
 Its `previous` is 0274, so its `previous.manifestSha256` is the SHA-256 of `run-ready-by-forward0274.json`. Until the step is applied

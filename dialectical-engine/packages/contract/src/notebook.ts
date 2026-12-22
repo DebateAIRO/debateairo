@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { END_GAME_LIMITS, EndGameSourceSchema } from "./end-game.js";
+import { END_GAME_LIMITS, EndGameSourceSchema, wholeText } from "./end-game.js";
 
 /**
  * THE NOTEBOOK (design 2026-12-22, part 4): everything a debate found, as numbered entries with a status, built by code from what the run
- * stored, with no AI call. The end game (./end-game.ts) is written and checked from it. It is never cut and never shortened: the length
- * below is a guard against a runaway. It is stored with the answer version it produced and never shown.
+ * stored, with no AI call. The end game (./end-game.ts) is written and checked from it. It is never cut and never shortened: an entry's
+ * text has no upper limit (the size of the whole is checked where it is stored, packages/db, 0275), and the length below, on a path's title
+ * and a reason, is a guard against a runaway. It is stored with the answer version it produced and never shown.
  *
  *  - `entries`: `ref` is N1, N2, …, each used once; `path_id` and `path` name the path it comes from (its title), null when none; `attack`
  *    is how an attack ended; `page` is where an example was found; `reason` is why it was set aside; `node_ids` are the points behind it;
@@ -19,7 +20,7 @@ const NotebookStatusSchema = z.enum(["FOUND", "ARGUED", "SETTLED", "OPEN", "SET_
 export type NotebookStatus = z.infer<typeof NotebookStatusSchema>;
 
 const id = z.string().min(1);
-const words = z.string().trim().min(1).max(END_GAME_LIMITS.entryTextMaxChars);
+const words = wholeText.max(END_GAME_LIMITS.entryTextMaxChars);
 
 const NotebookEntrySchema = z.object({
   ref: z.string().regex(/^N[1-9][0-9]*$/u),
@@ -27,7 +28,7 @@ const NotebookEntrySchema = z.object({
   status: NotebookStatusSchema,
   path_id: id.nullable(),
   path: words.nullable(),
-  text: words,
+  text: wholeText,
   attack: z.enum(["ANSWERED", "DISPUTED", "UNANSWERED"]).nullable(),
   page: EndGameSourceSchema.nullable(),
   reason: words.nullable(),
