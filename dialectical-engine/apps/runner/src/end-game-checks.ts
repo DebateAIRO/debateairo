@@ -268,6 +268,8 @@ const setAsideOf = (draft: EndGameDraft, notebook: Notebook): EndGame["set_aside
  * The end game as stored, and the notebook with what each line rests on. It never throws and never drops an entry: one the draft does not
  * cover is listed in `open`.
  *  - A line with an amount nothing holds is marked, and is not argued when the writer called it settled.
+ *  - A line the writer called settled that rests on nothing is not argued either, also when its amounts are the person's own: a number the
+ *    person typed shows where the amount is from (so it is not marked), not that the debate argued the line.
  *  - A standing finding opens its line and is its reason; when the line has one already, or there is no such line, it is an item of `open`.
  *  - `open`: the open lines, then those findings, then the entries left out. A line's own reason is in neither plain text, so its item
  *    carries it for a person on the previous release.
@@ -297,7 +299,7 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
     const { ref, line } = one;
     const shownOpen = opened.has(ref) || line.state === "STILL_OPEN";
     const notFound = amountNotFound(one, shownOpen, input, items);
-    const kept = notFound && line.state === "SETTLED" ? "NOT_ARGUED" : line.state;
+    const kept = line.state === "SETTLED" && (notFound || line.rests_on.length === 0) ? "NOT_ARGUED" : line.state;
     const state = shownOpen ? "STILL_OPEN" : kept;
     return { text: line.text, state, other: shownOpen ? said(line.other) : null, why: shownOpen ? whyOf.get(ref) ?? null : null,
       unargued_amount: notFound || (line.state === "NOT_ARGUED" && amountsOfLine(one, shownOpen).length > 0) };

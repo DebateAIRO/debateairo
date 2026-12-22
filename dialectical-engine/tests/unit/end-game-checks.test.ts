@@ -294,7 +294,8 @@ describe("a number before a line: a list's own, or a date's, a week's", () => {
     const three = [["1. Butter: 180 g", "N2"], ["2. Knead"], ["3. Rest"]] as const;
     const runsOn = listCase(["Butter: 180 g"], three, ["4. Shape", "5. Bake", "6. Cool"]);
     expect(gapNames(runsOn)).toEqual([]);
-    expect(storedStates(runsOn)).toEqual(Array.from({ length: 6 }, () => "SETTLED"));
+    // No list number is marked as an amount; the five lines that rest on nothing are not argued.
+    expect(storedStates(runsOn)).toEqual(["SETTLED", ...Array.from({ length: 5 }, () => "NOT_ARGUED")]);
     // In any order, past a part without numbers, and again in a third part.
     expect(gapNames(listCase(["Butter: 180 g"], three, ["5. Bake", "4. Shape"], ["Dust with sugar"], ["6. Cool"]))).toEqual([]);
     // A part that starts anywhere else is no list, and does not move the count.
@@ -406,6 +407,28 @@ describe("finishEndGame: the lines", () => {
       line("Yeast: 7 g", { state: "STILL_OPEN", why: "Two paths differ." })] }).endGame.parts[1]!.lines;
     expect(lines.map((item) => [item.state, item.unargued_amount])).toEqual([["NOT_ARGUED", true], ["NOT_ARGUED", true], ["NOT_ARGUED", false], ["STILL_OPEN", true]]);
     expect(finish({}).endGame.parts[0]!.lines[0]).toEqual({ text: "Butter: 180 g", state: "SETTLED", other: null, why: null, unargued_amount: false });
+  });
+
+  it("a line called settled that rests on nothing is not argued, with no gap for it; it is kept, and so is what it says", () => {
+    const more: More = { lines: [line("Then put the two together"), line("Fold in the peel", { rests_on: ["N3"] }), line("Bake it slowly", { state: "STILL_OPEN" }),
+      line("Serve it cold", { state: "NOT_ARGUED" })] };
+    const sample = caseWith("Butter: 180 g", "Butter: 180 g", more);
+    expect(endGameGaps(sample)).toEqual([]);
+    const { endGame, notebook } = finishEndGame(sample);
+    expect(endGame.parts[1]!.lines.map((one) => [one.text, one.state, one.unargued_amount])).toEqual([["Then put the two together", "NOT_ARGUED", false],
+      ["Fold in the peel", "SETTLED", false], ["Bake it slowly", "STILL_OPEN", false], ["Serve it cold", "NOT_ARGUED", false]]);
+    expect(notebook.rests_on.filter((one) => one.part === 1).map((one) => one.refs)).toEqual([[], ["N3"], [], []]);
+    // Nothing is listed for it: only the open line is an item.
+    expect(endGame.open.map((one) => one.text)).toEqual(["Bake it slowly"]);
+    // A finding on such a line still opens it.
+    expect(finishEndGame({ ...sample, standing: [{ line: "L3", entry: null, text: "In which order?" }] }).endGame.parts[1]!.lines[0])
+      .toMatchObject({ state: "STILL_OPEN", why: "In which order?" });
+  });
+
+  it("an amount the person typed is argued on such a line too, but the line is not: a number alone does not show that it was", () => {
+    const more: More = { lines: [line("For 2 kg of dough")], alwaysArgued: ["A panettone from 2 kg of dough"] };
+    expect(gapsOf("Butter: 180 g", more)).toEqual([]);
+    expect(finish(more).endGame.parts[1]!.lines[0]).toMatchObject({ state: "NOT_ARGUED", unargued_amount: false });
   });
 
   it("another option counts only where it is shown: on a line that is open", () => {
