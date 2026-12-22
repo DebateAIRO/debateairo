@@ -899,6 +899,7 @@ apps/ui/components/v4/V4DigSeed.tsx
 apps/ui/components/v4/V4DigSuggest.tsx
 apps/ui/components/v4/V4DigTray.tsx
 apps/ui/components/v4/V4DigUndo.tsx
+apps/ui/components/v4/V4EndGame.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
 apps/ui/components/v4/V4FinishedMailTick.tsx
 apps/ui/components/v4/V4Header.tsx
@@ -1271,6 +1272,7 @@ apps/ui/lib/v4/digResult.ts
 apps/ui/lib/v4/digRetry.ts
 apps/ui/lib/v4/digUndo.ts
 apps/ui/lib/v4/digsBelow.ts
+apps/ui/lib/v4/endGameModel.ts
 apps/ui/lib/v4/failedRun.ts
 apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts

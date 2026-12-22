@@ -9,7 +9,10 @@ import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
 import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed } from "@/lib/v4/failedRun";
+import type { V4Path } from "@/lib/v4/types";
+import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
+import { branchIsTheirs, pathTitle, TitleText } from "./V4MapTree";
 
 /*
  * Owner review 3 Nov 2026 (wait-f11, map-f30): the page of a debate that did not finish. Its plain reason sentence (one of
@@ -60,8 +63,46 @@ import { V4FinishedMailTick } from "./V4FinishedMailTick";
  * delete the debate there.
  */
 
+/**
+ * The end game (design 2026-12-22): the answer could not be written, but the paths were argued. They stay readable under the way on:
+ * each with what it decides, what it settled, its answer and its trust word.
+ */
+function V4FailedPaths(props: Readonly<{ paths: readonly V4Path[]; catalog: MessageCatalog }>) {
+  const { catalog } = props;
+  const id = useId();
+  return (
+    <section className="stack g12 m4FailedPaths" data-failed-paths="" aria-labelledby={id}>
+      <h2 className="h-sec" id={id}>{t(catalog, "v4.paths.yourPaths")}</h2>
+      <ul className="stack g12">
+        {props.paths.map((path) => {
+          const branch = path.branch;
+          const settled = branch?.decides?.settled ?? [];
+          const line = path.line.trim();
+          return (
+            <li key={path.id} className="card tight stack g8">
+              <TitleText className="q" title={pathTitle(path, catalog)} catalog={catalog} />
+              {branch?.decides === undefined ? null
+                : <V4PathDecides question={branch.decides.question} theirs={branchIsTheirs(branch)} catalog={catalog} />}
+              {settled.length === 0 ? null : (
+                <div className="sm stack g4 m4PathSettled">
+                  <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
+                  <V4PathSettledList settled={settled} />
+                </div>
+              )}
+              {branch?.state === "FAILED" ? <p className="sm t2">{t(catalog, "v4.paths.failed")}</p>
+                : line.length > 0 && line !== branch?.title ? <p className="sm t2" data-ai-generated="true">{line}</p> : null}
+              {path.trust === undefined || path.trust === null ? null
+                : <p className="sm t2">{t(catalog, "v4.paths.trustWord", { word: t(catalog, `v4.trust.${path.trust}`) })}</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function V4FailedScreen({
-  run, runId, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, deleteDebate, catalog, homeCatalog
+  run, runId, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, deleteDebate, paths, catalog, homeCatalog
 }: Readonly<{
   run: RunProjection;
   /** This debate's or dig's own id: where it keeps failing, the page offers "Email me when it has finished" for it. Absent: no tick. */
@@ -97,6 +138,8 @@ export function V4FailedScreen({
   continueNote?: ReactNode;
   /** Migration 0261: "Delete this debate" (the page's V4DeletePrivate), drawn only on a question the team ended. Never for a dig. */
   deleteDebate?: ReactNode;
+  /** The debate's paths, when only the writing of its answer failed (lib/v4/mapModel.ts v4FailedWritingPaths). Absent or null: none. */
+  paths?: readonly V4Path[] | null;
   catalog: MessageCatalog;
   homeCatalog: MessageCatalog;
 }>) {
@@ -204,6 +247,7 @@ export function V4FailedScreen({
           </div>
         </div>
       </section>
+      {paths === undefined || paths === null || paths.length === 0 ? null : <V4FailedPaths paths={paths} catalog={catalog} />}
     </div>
   );
 }

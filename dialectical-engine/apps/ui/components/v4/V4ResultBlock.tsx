@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { resultLeadOf, type V4Result, type V4ResultLine } from "@/lib/v4/resultModel";
 import { I } from "@/components/ui/kit";
+import { BuildsOn, marksOf, type Marks } from "./V4EndGame";
 
 /*
  * Intent first, part 3b (spec 2026-12-21 §5 "The finished page, top"; plan decisions 1 to 8): the result a debate built, directly under
@@ -18,48 +19,6 @@ import { I } from "@/components/ui/kit";
  * (final review C-I2). Code, never the AI's dots, makes the amount column. On a phone away from the root the block
  * folds to its heading, a button that opens it in place. Nothing here fetches or stores anything; classes are in 12-map.css.
  */
-
-/** A sign no AI text holds, so "Builds on: {pages}" splits around the list of pages (as the answer card splits a path's name). */
-const SLOT = "\u2063\u2063";
-/** The right-to-left languages a debate may be in (their primary subtag). */
-const RTL = new Set(["ar", "he", "fa", "ur"]);
-
-type Dir = "rtl" | "ltr" | "auto";
-
-/** Plan decision 7: right to left for ar, he, fa and ur, left to right for any other known language, the words' own only when unknown. */
-function dirOf(lang: string | undefined): Dir {
-  const primary = lang?.trim().split(/[-_]/u)[0]?.toLowerCase() ?? "";
-  if (primary.length === 0) return "auto";
-  return RTL.has(primary) ? "rtl" : "ltr";
-}
-
-type Marks = Readonly<{ "data-ai-generated": "true"; lang?: string; dir: Dir }>;
-
-function marksOf(lang: string | undefined): Marks {
-  const known = lang?.trim() ?? "";
-  return known.length === 0 ? { "data-ai-generated": "true", dir: dirOf(undefined) } : { "data-ai-generated": "true", lang: known, dir: dirOf(known) };
-}
-
-/** "Builds on: A home panettone and bakers.example": each page a link when it has an address, joined as the page's language joins a list. */
-function BuildsOn(props: Readonly<{ pages: NonNullable<V4Result["buildsOn"]>; catalog: MessageCatalog; locale: string }>) {
-  const [before = "", after = ""] = t(props.catalog, "v4.result.buildsOn", { pages: SLOT }).split(SLOT);
-  const page = (index: number): ReactNode => {
-    const one = props.pages[index]!;
-    return one.link === null
-      ? <span key={index} className="m4ResultSource">{one.label}</span>
-      : <a key={index} className="link m4Link m4ResultSource" href={one.link} target="_blank" rel="noopener noreferrer nofollow">{one.label}</a>;
-  };
-  let list: ReactNode[];
-  try {
-    let next = 0;
-    list = new Intl.ListFormat(props.locale, { style: "long", type: "conjunction" })
-      .formatToParts(props.pages.map((one) => one.label))
-      .map((part, index) => (part.type === "element" ? page(next++) : <span key={`l${index}`}>{part.value}</span>));
-  } catch {
-    list = props.pages.flatMap((_, index) => (index === 0 ? [page(index)] : [<span key={`l${index}`}>, </span>, page(index)]));
-  }
-  return <p className="sm mut m4ResultBasis">{before}{list}{after}</p>;
-}
 
 function Line(props: Readonly<{ line: V4ResultLine; marks: Marks; noteId: string }>) {
   const { line } = props;

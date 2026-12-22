@@ -313,7 +313,7 @@ describe("the result block: the labels around it", () => {
   it("a line no path argued has a '*' after its amount, tied to the note; the note shows only then", () => {
     const host = draw(model({ unargued_amount_lines: ["Butter: 180 g"] }));
     const note = host.querySelector<HTMLElement>(".m4ResultNote")!;
-    expect(note.textContent).toBe("* Some amounts come from the AI that wrote the result and were not argued in the debate.");
+    expect(note.textContent).toBe("* Some amounts come from the AI that wrote the answer and were not argued in the debate.");
     expect(note.id.length).toBeGreaterThan(0);
     const [flour, butter] = lineEls(host);
     expect(butter!.getAttribute("aria-describedby")).toBe(note.id);

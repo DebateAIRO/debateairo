@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DebateResultSchema, InvestigationReportVersionSchema, InvestigationReportsSchema, type InvestigationReports, type InvestigationReportVersion
 } from "../../packages/contract/src/index.js";
-import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { END_GAME_SCENES, RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
 import {
   CATALOG, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap, type MapWidth
 } from "./v4-debate-harness.js";
@@ -438,30 +438,24 @@ describe("part 2, round 2", () => {
 });
 
 /*
- * Intent first × one company (integration step 4, third joining): a one-company debate that asked for a thing still shows its result
- * ("Your result", the same block as without the fact), and the block keeps every one-company rule above: no "Sure" anywhere on the page,
- * nothing checked said without "yet", no "Add to researched"; on the owner's map, the report page, the PDF and the public page.
+ * Intent first × one company (integration step 4, third joining): a one-company debate that asked for a thing still gives it. On the
+ * owner's page it is the answer (the end game's card, with the line that one company's AIs wrote it); on the report page, the PDF and the
+ * public page it is the result block. Every one-company rule above holds beside it: no "Sure" anywhere on the page, nothing checked said
+ * without "yet", no "Add to researched".
  */
 describe("a one-company debate that asked for a thing: its result is shown, and the page keeps the one-company rules", () => {
   const RECIPE = DebateResultSchema.parse(RESULT_SCENES[0].result);
-  const withResult = (answer: ReturnType<typeof seededAnswer>) => ({ ...answer, result: RECIPE }) as typeof answer;
+  const GAME = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+  const withEndGame = (answer: ReturnType<typeof seededAnswer>) => ({ ...answer, end_game: GAME }) as typeof answer;
+  /** The lines of the owner's page's card, and the card itself (one per page). */
+  const gameCard = (): Element | null => page().querySelector("section[data-end-game]");
+  const gameLines = (): string[] => [...page().querySelectorAll("[data-end-game-row]")].map((line) => line.textContent ?? "");
   /** The result block (V4ResultBlock), one per page. */
   const block = (node: ParentNode): Element | null => {
     const all = node.querySelectorAll("section.m4Result");
     expect(all.length).toBeLessThanOrEqual(1);
     return all[0] ?? null;
   };
-
-  it("the map keeps the result when it is capped: the same result with the fact as without it", () => {
-    const runId = crypto.randomUUID();
-    const answer = withResult(sureAnswer(runId));
-    const plain = buildV4Map({ runId, answer, story: null, language: "en" });
-    const capped = buildV4Map({ runId, answer, story: null, language: "en", oneCompany: true });
-    expect(plain.result).not.toBeNull();
-    expect(capped.result).toEqual(plain.result);
-    expect(capped.oneCompany).toBe(true);
-    expect(wordsHeld(capped)).not.toContain("SURE");
-  });
 
   describe("the owner's map page", () => {
     beforeEach(() => {
@@ -476,17 +470,20 @@ describe("a one-company debate that asked for a thing: its result is shown, and 
     });
 
     for (const width of [375, 1600] as const satisfies readonly MapWidth[]) {
-      it(`the result block is drawn as without the fact, and the page says no "Sure" (${width} px)`, async () => {
+      it(`the answer card holds the same lines as without the fact, says one company wrote it, and the page says no "Sure" (${width} px)`, async () => {
         const runId = crypto.randomUUID();
-        harness.answer = withResult(sureAnswer(runId));
+        harness.answer = withEndGame(sureAnswer(runId));
         await mountMap(width, runId, "n-nuclear");
-        // On a phone with a point selected the block folds to its heading (intent first, part 3b, Task 2); open otherwise.
-        const plainBlock = block(page())?.textContent;
-        expect(plainBlock).toContain(width === 375 ? CATALOG["v4.result.heading"] : RECIPE.parts[0]!.heading);
+        // On a phone with a point selected the card folds to its title; its lines show otherwise.
+        const plainLines = gameLines();
+        expect(gameCard()?.textContent).toContain(GAME.title);
+        expect(plainLines.length > 0).toBe(width === 1600);
+        expect(gameCard()?.querySelector("[data-one-company-trust]")).toBeNull();
         await unmountMap();
         one.company = true;
         await mountMap(width, runId, "n-nuclear");
-        expect(block(page())?.textContent).toBe(plainBlock);
+        expect(gameLines()).toEqual(plainLines);
+        if (width === 1600) expect(gameCard()?.querySelector("[data-one-company-trust]")?.textContent).toBe(CATALOG["v4.oneCompany.trust"]);
         expect(textsOf(page()).filter((text) => SURE_WORD.test(text))).toEqual([]);
         expect(page().textContent).not.toContain(FOR_CASE);
         for (const label of [...page().querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label") ?? "")) {
@@ -494,24 +491,24 @@ describe("a one-company debate that asked for a thing: its result is shown, and 
         }
       });
 
-      it(`nothing checked: said without "yet" beside the result (${width} px)`, async () => {
+      it(`nothing checked: said without "yet" beside the answer (${width} px)`, async () => {
         const runId = crypto.randomUUID();
-        harness.answer = withResult(uncheckedAnswer(runId));
+        harness.answer = withEndGame(uncheckedAnswer(runId));
         one.company = true;
         await mountMap(width, runId);
-        expect(block(page())).not.toBeNull();
+        expect(gameCard()).not.toBeNull();
         const spoken = [...page().querySelectorAll("[aria-label]")].map((node) => node.getAttribute("aria-label") ?? "").join(" | ");
         expect(`${page().textContent ?? ""} ${spoken}`).not.toContain(NONE_YET);
         expect(`${page().textContent ?? ""} ${spoken}`).toContain(NONE);
       });
     }
 
-    it("no \"Add to researched\" and no hint beside the result", async () => {
+    it("no \"Add to researched\" and no hint beside the answer", async () => {
       const runId = crypto.randomUUID();
-      harness.answer = withResult(sureAnswer(runId));
+      harness.answer = withEndGame(sureAnswer(runId));
       one.company = true;
       await mountMap(1600, runId, "n-nuclear");
-      expect(block(page())).not.toBeNull();
+      expect(gameCard()).not.toBeNull();
       expect(page().querySelector(".m4OtherPageAdd")).toBeNull();
       expect(page().textContent).not.toContain(CATALOG["v4.web.addResearchedHint"]);
       expect(page().textContent).not.toContain(CATALOG["v4.web.addResearched"]);
@@ -529,7 +526,7 @@ describe("a one-company debate that asked for a thing: its result is shown, and 
     vi.useFakeTimers();
     resetHarness();
     const runId = crypto.randomUUID();
-    harness.answer = withResult(sureAnswer(runId));
+    harness.answer = { ...sureAnswer(runId), result: RECIPE } as typeof harness.answer;
     one.reports = InvestigationReportsSchema.parse({ investigation_id: "55555555-5555-4555-8555-5555555555ab", root_run_id: runId, state: "CLOSED", digs: 0,
       versions: [version], current: 1 }) as InvestigationReports;
     one.company = true;

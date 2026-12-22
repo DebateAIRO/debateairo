@@ -1,0 +1,392 @@
+// @vitest-environment jsdom
+
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AnswerSchema, CorrectedEndGameSchema, EndGameSchema, RunProjectionSchema, type Answer, type EndGame, type RunProjection } from "../../packages/contract/src/index.js";
+import { V4EndGameCard, V4EndGameDetails } from "../../apps/ui/components/v4/V4EndGame.js";
+import { END_GAME_FOLD_LINES, v4EndGameOf, type V4EndGame } from "../../apps/ui/lib/v4/endGameModel.js";
+import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
+import { createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf } from "../../tools/v4-mock-api/seed.js";
+import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, resetHarness, seededAnswer, seededStory, settle, text, unmountMap } from "./v4-debate-harness.js";
+
+vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
+vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
+vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
+vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
+vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.js")).loadMock(await original()));
+vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
+vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
+vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
+
+/*
+ * The end game (design 2026-12-22, parts 5, 9 and 10): when a person asked for a thing, that thing is the answer. The debate page draws
+ * it as the answer (folded after fifteen lines, every open part marked), says under it what could still change it, why this version and
+ * what was set aside, and, while the person waits, where the writing stands. The debates are the mock API's (tools/v4-mock-api/seed.ts).
+ */
+type SceneKey = (typeof END_GAME_SCENES)[number]["key"];
+const seed = createSeed(storyFixtures);
+const scene = (key: SceneKey) => END_GAME_SCENES.find((one) => one.key === key)!;
+const answerOf = (key: SceneKey, runId: string, extra: Partial<Answer> = {}): Answer =>
+  AnswerSchema.parse({ ...endGameAnswerOf(seed, scene(key)), run_ref: runId, ...extra });
+/** The same debate with the answer an ordinary debate gives: no structure (state d, and an earlier release's). */
+const plainAnswerOf = (runId: string, extra: Partial<Answer> = {}): Answer => {
+  const { end_game: _structure, ...plain } = endGameAnswerOf(seed, scene("RECIPE"));
+  return AnswerSchema.parse({ ...plain, run_ref: runId, ...extra });
+};
+
+const flat = (node: Element | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
+const card = (within: ParentNode = page()): HTMLElement => within.querySelector<HTMLElement>("section[data-end-game]")!;
+const rows = (within: ParentNode = page()): HTMLElement[] => [...within.querySelectorAll<HTMLElement>("[data-end-game-row]")];
+const row = (name: string, within: ParentNode = page()): HTMLElement => rows(within).find((one) => flat(one).startsWith(name))!;
+const openItem = (words: string): HTMLElement => [...page().querySelectorAll<HTMLElement>("[data-end-game-open]")].find((one) => flat(one).startsWith(words))!;
+const pathCard = (id: string): HTMLElement => page().querySelector<HTMLElement>(`[data-path-card="${id}"]`)!;
+const follows = (first: Node, second: Node): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+const RECIPE = scene("RECIPE").endGame;
+const rowCount = (game: EndGame): number => game.parts.reduce((sum, part) => sum + part.lines.length + (part.heading === null ? 0 : 1), 0);
+
+beforeEach(() => { vi.useFakeTimers(); resetHarness(); });
+afterEach(async () => { await unmountMap(); vi.useRealTimers(); });
+
+describe("(a) a debate whose answer is the thing asked for", () => {
+  it("in order: the question, what was asked for, the thing, what could change it, why, what was set aside, the paths, the story", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    expect([...page().querySelectorAll("[data-end-game] h2, [data-end-game-details] h2")].map(flat))
+      .toEqual(["Two-day panettone", "What could still change it", "Why this version", "Set aside, and why"]);
+    const asked = page().querySelector("[data-end-game-asked]")!;
+    expect(flat(asked)).toBe("You asked for: a complete recipe you can bake");
+    const inOrder = [page().querySelector("h1")!, asked, card(), page().querySelector("[data-end-game-details]")!, pathCard("b1"), page().querySelector("[data-end-game-story]")!];
+    for (const [at, one] of inOrder.entries()) if (at > 0) expect(follows(inOrder[at - 1]!, one), String(at)).toBe(true);
+    // The thing is the answer: no other answer card, and none of the words it takes the place of.
+    expect(page().querySelector(".m4AnswerCard")).toBeNull();
+    expect(page().querySelector("section.m4Result")).toBeNull();
+    expect(text()).not.toMatch(/Your result|The answer so far|What testing changed/u);
+    const heads = [...page().querySelectorAll("h1, h2, h3")].map(flat);
+    expect(heads.filter((head) => /Still argued/u.test(head))).toEqual([]);
+    // How sure it is stands on the card, once.
+    expect(card().querySelectorAll(".m4AnswerSure")).toHaveLength(1);
+    // No button and no line on what a point would change (Ruling 32).
+    expect([...page().querySelectorAll("button")].filter((button) => flat(button) === "Dig into this")).toEqual([]);
+    for (const item of RECIPE.open) if (item.would_change !== null) expect(text()).not.toContain(item.would_change);
+  });
+
+  it("the first fifteen lines, then all of them: the button says its state, goes, and hands focus to the first line it showed", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    expect(rowCount(RECIPE)).toBe(31);
+    expect(rows()).toHaveLength(END_GAME_FOLD_LINES);
+    const button = buttonNamed("Show all", card());
+    expect(button.getAttribute("type")).toBe("button");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(card().querySelector(`[id="${button.getAttribute("aria-controls")!}"]`)!.contains(rows()[0]!)).toBe(true);
+    await click(button);
+    expect(rows()).toHaveLength(31);
+    expect(document.activeElement).toBe(rows()[END_GAME_FOLD_LINES]);
+    expect([...card().querySelectorAll("button")].filter((one) => flat(one) === "Show all")).toEqual([]);
+  });
+
+  it("each open part carries its mark, from the structure alone", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    await click(buttonNamed("Show all", card()));
+    expect(flat(row("Butter"))).toBe("Butter 180 g still open: or 200 g");
+    expect(flat(row("Yeast"))).toMatch(/still open$/u);
+    expect(flat(row("Salt"))).toMatch(/not argued in this debate$/u);
+    expect(flat(row("Strong flour"))).toBe("Strong flour 500 g");
+    // An amount no path argued has its "*", tied to the note under the card.
+    const note = card().querySelector<HTMLElement>("[data-end-game-note]")!;
+    expect(flat(note)).toBe("* Some amounts come from the AI that wrote the answer and were not argued in the debate.");
+    expect(row("Vanilla").getAttribute("aria-describedby")).toBe(note.id);
+    expect(rows().filter((one) => one.hasAttribute("aria-describedby"))).toHaveLength(1);
+    // The site's own words are never marked as the AI's.
+    for (const mark of card().querySelectorAll("[data-end-game-mark]")) expect(mark.closest("[data-ai-generated]")).toBeNull();
+  });
+
+  it("what could still change it: each point with its label", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    const label = { STILL_OPEN: "still open", NOT_CHECKED: "Not checked in this debate", SETTLED_LEFT_OUT: "Settled in the debate, not in the answer",
+      FOUND_LEFT_OUT: "Found in the debate, not used in the answer" } as const;
+    expect(new Set(RECIPE.open.map((item) => item.mark)).size).toBe(4);
+    for (const item of RECIPE.open) {
+      const shown = openItem(item.text.replace(/\s+/gu, " "));
+      expect(flat(shown.querySelector("[data-end-game-mark]")), item.text).toBe(label[item.mark]);
+    }
+    expect(flat(openItem("Butter: 180 g (200 g)"))).toMatch(/still open$/u);
+    const details = page().querySelector("[data-end-game-details]")!;
+    expect([...details.querySelectorAll("h3")].map(flat)).toEqual(["What checking changed"]);
+    expect(flat(details)).toContain(RECIPE.checking_changed!);
+    for (const item of RECIPE.set_aside) expect(flat(details)).toContain(item.what);
+    expect(flat(details)).toContain("not read in full");
+  });
+
+  it("a path's card and its panel open with what it decides and what it settled", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    const b1 = pathCard("b1");
+    expect(flat(b1)).toContain(`Decides: ${scene("RECIPE").paths[0]!.question}`);
+    expect(flat(b1)).toContain("What this part settled");
+    expect(flat(b1.querySelectorAll("li")[0])).toBe("Strong flour: 500 g");
+    // A list is not inside the card's one button.
+    expect(b1.querySelector("button ul, button li")).toBeNull();
+    await click(b1.querySelector<HTMLButtonElement>(".m4PathCardMain")!);
+    const heads = [...page().querySelectorAll(".m4Panel-path h3")].map(flat);
+    expect(heads.slice(0, 2)).toEqual(["Decides:", "What this part settled"]);
+    expect(flat(page().querySelector(".m4Panel-path"))).toContain("Strong flour: 500 g");
+  });
+
+  it("the pages it builds on, a link where there is one; a Free plan's warning first, then its own-knowledge line, whole with no fold", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    expect(flat(card())).toContain("Builds on: A home panettone, step by step and flourguild.example");
+    expect(card().querySelector<HTMLAnchorElement>("a[href='https://bakery.example/panettone']")!.rel).toContain("noopener");
+    expect(flat(card())).not.toContain(CATALOG["v4.result.notAdvice"]);
+    await unmountMap();
+    const free = crypto.randomUUID();
+    harness.answer = answerOf("FREE_HEALTH", free);
+    await mountMap(1600, free);
+    expect(flat(card()).startsWith(CATALOG["v4.result.notAdvice"]!)).toBe(true);
+    expect(flat(card())).toContain(CATALOG["v4.result.ownKnowledge"]);
+    expect(rows()).toHaveLength(rowCount(scene("FREE_HEALTH").endGame));
+    expect([...card().querySelectorAll("button")].map(flat)).not.toContain("Show all");
+  });
+
+  it("a Hebrew one reads right to left, folded and marked: each amount one left-to-right piece, the site's words in the site's direction", async () => {
+    const runId = crypto.randomUUID();
+    const answer = answerOf("HEBREW", runId);
+    harness.answer = answer;
+    await mountMap(1600, runId, null, "background", { kind: "SERVED", runId, answer, story: seededStory(), language: "he" });
+    expect(card().getAttribute("dir")).toBe("rtl");
+    expect(rows()).toHaveLength(END_GAME_FOLD_LINES);
+    const amounts = [...card().querySelectorAll<HTMLElement>(".m4ResultAmount")];
+    expect(amounts.length).toBeGreaterThan(3);
+    for (const amount of amounts) {
+      const piece = amount.matches("bdi") ? amount : amount.querySelector("bdi")!;
+      expect(piece.getAttribute("dir"), flat(amount)).toBe("ltr");
+      expect(flat(piece)).toMatch(/^\p{Nd}/u);
+    }
+    for (const ai of card().querySelectorAll("[data-end-game-row] [data-ai-generated]")) expect(ai.getAttribute("lang")).toBe("he");
+    const mark = card().querySelector<HTMLElement>("[data-end-game-mark]")!;
+    expect(mark.getAttribute("dir")).toBe("ltr");
+    expect(mark.closest("[data-ai-generated]")).toBeNull();
+    // The other option inside the mark is the debate's text, in its own language and direction.
+    expect(mark.querySelector("[data-ai-generated]")!.getAttribute("lang")).toBe("he");
+    expect(mark.querySelector("[data-ai-generated]")!.getAttribute("dir")).toBe("rtl");
+    expect(buttonNamed("Show all", card()).closest("[dir]")!.getAttribute("dir")).toBe("ltr");
+  });
+
+  it("after a dig: it says so, the dug path keeps its question and no longer says what it settled, the earlier answers stay readable", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("DUG", runId);
+    await mountMap(1600, runId);
+    expect(flat(card())).toContain("Updated after your dig");
+    const dug = scene("DUG").dug!.path_id;
+    expect(flat(pathCard(dug))).toContain("Decides:");
+    expect(flat(pathCard(dug))).not.toContain("What this part settled");
+    expect(flat(pathCard(dug === "b1" ? "b2" : "b1"))).toContain("What this part settled");
+    expect(flat(page().querySelector(".m4AnswerEarlier .foldH"))).toBe(CATALOG["v4.mainAnswer.earlier"]);
+    await click(pathCard(dug).querySelector<HTMLButtonElement>(".m4PathCardMain")!);
+    const heads = [...page().querySelectorAll(".m4Panel-path h3")].map(flat);
+    expect(heads).toContain("Decides:");
+    expect(heads).not.toContain("What this part settled");
+    await unmountMap();
+    const fresh = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", fresh);
+    await mountMap(1600, fresh);
+    expect(flat(card())).not.toContain("Updated after your dig");
+  });
+
+  it("on a phone it is whole on the question's own screen, and folds to its title, a button, with a path open", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(375, runId);
+    expect(card().querySelector("h2 button")).toBeNull();
+    expect(rows()).toHaveLength(END_GAME_FOLD_LINES);
+    await click(page().querySelector<HTMLButtonElement>(".m4PathListRow")!);
+    const fold = card().querySelector<HTMLButtonElement>("h2 button")!;
+    expect([flat(fold), fold.getAttribute("aria-expanded")]).toEqual(["Two-day panettone", "false"]);
+    expect(rows()).toEqual([]);
+    expect(page().querySelector("[data-end-game-details]")).toBeNull();
+    await click(fold);
+    expect(card().querySelector("h2 button")!.getAttribute("aria-expanded")).toBe("true");
+    expect(rows()).toHaveLength(END_GAME_FOLD_LINES);
+  });
+});
+
+describe("(b) while the person waits, and (d) the debate that then gives an ordinary answer", () => {
+  const running = (runId: string, step?: "WRITING" | "CHECKING"): RunProjection => RunProjectionSchema.parse({
+    run_ref: runId, question_line: "How do I bake a panettone?", state: "RUNNING", terminal_reason: null, hold_until: null,
+    branches: endGameAnswerOf(seed, scene("RECIPE")).branches,
+    path_progress: scene("RECIPE").paths.map((_, at) => ({ path_id: `b${String(at + 1)}`, step: null, points: [], findings: [] })),
+    ...(step === undefined ? {} : { answer_step: step })
+  });
+  const WRITING = "Writing what you asked for";
+  const CHECKING = "Other AIs are checking it";
+
+  for (const width of [375, 1600] as const) {
+    it(`says it is being written, then checked; an ordinary answer then keeps none of it (${String(width)} px)`, async () => {
+      const runId = crypto.randomUUID();
+      harness.answer = plainAnswerOf(runId, { advice_line: true });
+      harness.run = running(runId, "WRITING");
+      await mountMap(width, runId);
+      expect(flat(page().querySelector("[data-wait-word]"))).toBe(WRITING);
+      expect(page().querySelector("[data-wait-word]")!.getAttribute("role")).toBe("status");
+      if (width === 375) expect(flat(page().querySelector(".m4DebPhoneBar [data-bar-status]"))).toBe(WRITING);
+      expect(text()).not.toContain(CATALOG["v4.paths.writingAnswer"]);
+      harness.run = running(runId, "CHECKING");
+      await advance(5_100);
+      await settle(200);
+      expect(flat(page().querySelector("[data-wait-word]"))).toBe(CHECKING);
+      expect(text()).not.toContain(WRITING);
+      harness.run = null;
+      await advance(5_100);
+      await settle(200);
+      expect(page().querySelector(".m4AnswerCard")).not.toBeNull();
+      expect(page().querySelector("[data-end-game], [data-end-game-details], [data-end-game-asked], [data-end-game-story]")).toBeNull();
+      expect(text()).not.toMatch(/Writing what you asked for|Other AIs are checking it|You asked for|Decides:|What this part settled/u);
+    });
+  }
+
+  it("a run that names no step waits in today's words", async () => {
+    const runId = crypto.randomUUID();
+    harness.run = running(runId);
+    await mountMap(1600, runId);
+    expect(flat(page().querySelector("[data-wait-word]"))).toBe(CATALOG["v4.state.LOOKING"]);
+    expect(text()).not.toMatch(/Writing what you asked for|Other AIs are checking it/u);
+  });
+
+  const markupOf = (runId: string): string => page().innerHTML.replaceAll(runId, "RUN").replace(/«r[0-9a-z]+»|:r[0-9a-z]+:|_r_[0-9a-z]+_/gu, "ID");
+  const AT = new Date("2026-12-22T09:00:00.000Z");
+  const drawn = async (extra: Partial<Answer>): Promise<string> => {
+    await unmountMap();
+    resetHarness();
+    vi.setSystemTime(AT);
+    const runId = "aaaa3131-3131-4131-8131-313131313131";
+    harness.answer = plainAnswerOf(runId, extra);
+    await mountMap(1600, runId);
+    return runId;
+  };
+
+  it("the ordinary answer with the advice line is today's page plus that one line, above the answer's paragraphs", async () => {
+    const without = markupOf(await drawn({}));
+    expect(text()).not.toContain("This is not professional advice.");
+    const runId = await drawn({ advice_line: true });
+    const line = page().querySelector<HTMLElement>("[data-advice-line]")!;
+    expect(flat(line)).toBe("This is not professional advice. Check it with a qualified person before you act.");
+    expect(line.closest(".m4AnswerCard")).not.toBeNull();
+    expect(follows(line, page().querySelector(".m4AnswerHeadline")!)).toBe(true);
+    line.remove();
+    expect(markupOf(runId)).toBe(without);
+  });
+});
+
+describe("(c) the writing failed: nothing else is lost", () => {
+  it("the paths stand under the sentence and the way on, each with what it settled", async () => {
+    const runId = END_GAME_FAILED.runRef;
+    harness.run = RunProjectionSchema.parse(endGameFailedRunOf());
+    await mountMap(1600, runId);
+    const title = page().querySelector("h1")!;
+    expect(flat(title)).toBe(CATALOG["v4.debate.failedTitle"]);
+    const paths = page().querySelector<HTMLElement>("[data-failed-paths]")!;
+    expect(flat(paths.querySelector("h2"))).toBe(CATALOG["v4.paths.yourPaths"]);
+    expect(follows(buttonNamed("Continue where it stopped"), paths)).toBe(true);
+    for (const path of END_GAME_FAILED.paths) {
+      expect(flat(paths)).toContain(path.title);
+      expect(flat(paths)).toContain(`Decides: ${path.question}`);
+    }
+    expect(flat(paths)).toContain("What this part settled");
+    expect(flat(paths)).toContain(END_GAME_FAILED.paths[0]!.settled!.split("\n")[0]!);
+    expect(text()).not.toMatch(/END_GAME|RUNNER_|Writing what you asked for|You asked for/u);
+  });
+
+  it("another failure shows today's page, whatever paths its read carries", async () => {
+    const runId = END_GAME_FAILED.runRef;
+    harness.run = RunProjectionSchema.parse({ ...endGameFailedRunOf(), terminal_reason: "RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED" });
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-failed-paths]")).toBeNull();
+    expect(text()).not.toContain(END_GAME_FAILED.paths[0]!.title);
+  });
+});
+
+describe("(e) a version with no structure after a newer dig: its text alone", () => {
+  it("shows the newest text in the plain card, the advice line where the server sends it, and no mark of a structure", async () => {
+    const runId = crypto.randomUUID();
+    const dug = endGameAnswerOf(seed, scene("DUG")) as Answer;
+    const { end_game: _structure, ...plain } = dug;
+    harness.answer = AnswerSchema.parse({ ...plain, run_ref: runId, advice_line: true });
+    await mountMap(1600, runId);
+    expect(flat(page().querySelector(".m4AnswerCard"))).toContain(dug.main_answer!.current!.segments[0]!.text.split("\n")[0]!);
+    expect(page().querySelector("[data-advice-line]")).not.toBeNull();
+    expect(page().querySelector("[data-end-game], [data-end-game-details]")).toBeNull();
+    expect(text()).not.toMatch(/You asked for|Updated after your dig|Decides:|What this part settled/u);
+  });
+
+  it("an ordinary debate's page has none of it", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = AnswerSchema.parse(seededAnswer(runId));
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-end-game], [data-end-game-details], [data-advice-line], [data-end-game-story]")).toBeNull();
+    expect(text()).not.toMatch(/You asked for|Decides:|What this part settled/u);
+  });
+});
+
+describe("the card on its own", () => {
+  let root: Root | null = null;
+  let host: HTMLElement;
+  const draw = async (node: ReactNode): Promise<HTMLElement> => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(node));
+    return host;
+  };
+  afterEach(async () => { await act(async () => root?.unmount()); root = null; host?.remove(); });
+  const lines = (count: number): V4EndGame => v4EndGameOf(EndGameSchema.parse({ ...RECIPE, parts: [{ heading: null,
+    lines: Array.from({ length: count }, (_, at) => ({ text: `Step ${String(at + 1)}`, state: "SETTLED", other: null, why: null, unargued_amount: false })) }] }), "en", CATALOG)!;
+  const cardFor = (game: V4EndGame): ReactNode =>
+    <V4EndGameCard game={game} catalog={CATALOG} locale="en" howSure={<p>how sure</p>} folded={false} updatedAfterDig={false} />;
+
+  it("eighteen lines are never folded; nineteen are", async () => {
+    expect(rows(await draw(cardFor(lines(18))))).toHaveLength(18);
+    await act(async () => root!.unmount());
+    expect(rows(await draw(cardFor(lines(19))))).toHaveLength(END_GAME_FOLD_LINES);
+  });
+
+  it("a line whose words look like a mark is drawn as ordinary text", async () => {
+    const game = v4EndGameOf(EndGameSchema.parse({ ...RECIPE, parts: [{ heading: null,
+      lines: [{ text: "Butter [still open: or 200 g]", state: "SETTLED", other: null, why: null, unargued_amount: false }] }] }), "en", CATALOG)!;
+    const drawn = await draw(cardFor(game));
+    expect(flat(rows(drawn)[0])).toBe("Butter [still open: or 200 g]");
+    expect(drawn.querySelector("[data-end-game-mark]")).toBeNull();
+  });
+
+  it("one the team corrected: its plain lines and what it says about itself, no fold and no mark", () => {
+    const game = v4EndGameOf(CorrectedEndGameSchema.parse({ asked_for: "a plan", builds_on: null, harm: true,
+      corrected: { answer: Array.from({ length: 25 }, (_, at) => `Line ${String(at + 1)}`), details: ["Because it is safer."] } }), "en", CATALOG)!;
+    const template = document.createElement("div");
+    template.innerHTML = renderToStaticMarkup(<>{cardFor(game)}<V4EndGameDetails game={game} catalog={CATALOG} /></>);
+    expect(rows(template)).toHaveLength(25);
+    expect(flat(template)).toContain("Corrected by our team");
+    expect(flat(template)).toContain("Because it is safer.");
+    expect(flat(template)).toContain(CATALOG["v4.result.notAdvice"]);
+    expect(template.querySelector("button, h2, [data-end-game-mark], [data-end-game-note]")).toBeNull();
+    // With no title the card is named by what was asked for.
+    const named = card(template).getAttribute("aria-labelledby")!;
+    expect(flat(template.querySelector(`[id="${named}"]`))).toBe("You asked for: a plan");
+  });
+
+  it("nothing open, nothing set aside: only why this version", () => {
+    const game = v4EndGameOf(EndGameSchema.parse({ ...RECIPE, open: [], set_aside: [], checking_changed: null, choices: [] }), "en", CATALOG)!;
+    const template = document.createElement("div");
+    template.innerHTML = renderToStaticMarkup(<V4EndGameDetails game={game} catalog={CATALOG} />);
+    expect([...template.querySelectorAll("h2, h3")].map(flat)).toEqual(["Why this version"]);
+  });
+});

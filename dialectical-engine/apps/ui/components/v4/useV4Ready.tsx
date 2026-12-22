@@ -145,7 +145,7 @@ export function useV4Ready(input: V4ReadyInput): V4Ready {
   const [cardFocus, setCardFocus] = useState(0);
   useEffect(() => {
     if (cardFocus === 0) return;
-    document.querySelector<HTMLElement>(".m4AnswerCard .m4AnswerHead .m4Eyebrow")?.focus();
+    document.querySelector<HTMLElement>(".m4AnswerCard .m4AnswerHead .m4Eyebrow, [data-end-game] h2")?.focus();
   }, [cardFocus]);
 
   // The soft highlight on the place just opened: its card on the map, its heading, and the main answer for the question.
@@ -154,7 +154,7 @@ export function useV4Ready(input: V4ReadyInput): V4Ready {
     const targets: Element[] = [];
     const card = document.querySelector(".m4DebMapCol [aria-current='true']");
     const heading = document.querySelector(".m4PanelH2");
-    const main = flash.stop === "root" ? document.querySelector(".m4AnswerCard") : null;
+    const main = flash.stop === "root" ? document.querySelector(".m4AnswerCard, [data-end-game]") : null;
     for (const target of [main, card, heading]) {
       if (target === null) continue;
       targets.push(target);

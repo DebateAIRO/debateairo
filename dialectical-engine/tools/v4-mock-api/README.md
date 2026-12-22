@@ -18,7 +18,9 @@ On 4 Nov 2026 (V4 screen review, dig-f1) the first debate gained its main answer
 
 On 6 Nov 2026 (V4 start step, Task 80) it gained the step before Start: the AIs' lists as they come, the merge into the paths list, late ideas, combine and fit, a room read that says How wide and each path count's share, the Free notice lock and the paths read back at Start, usage that moves before Start, and the clarifying questions' new members. See "The step before Start" below.
 
-On 21 Dec 2026 (intent first, part 3b) it gained three finished debates with a result, so the debate page's "Your result" block can be seen: see "Debates with a result" below.
+On 21 Dec 2026 (intent first, part 3b) it gained three finished debates with a result, so the "Your result" block can be seen: see "Debates with a result" below.
+
+On 22 Dec 2026 (the end game, stage 1) it gained the debates whose answer is the very thing the person asked for: see "Debates whose answer is the thing asked for" below.
 
 ## Files
 
@@ -26,6 +28,7 @@ On 21 Dec 2026 (intent first, part 3b) it gained three finished debates with a r
 |---|---|
 | `server.ts` | The mock server (plain Node, no extra packages). |
 | `seed.ts` | The seeded English debate (nuclear vs renewables), built from the website's own story sample (`apps/ui/lib/v3/storyFixture.ts`), and the debates with a result (`RESULT_SCENES`, see "Debates with a result" below). |
+| `end-game-seed.ts` | The debates whose answer is the thing asked for (`END_GAME_SCENES`), the one whose answer could not be written (`END_GAME_FAILED`), and the made-up thing a new question gets. See "Debates whose answer is the thing asked for" below. |
 | `web-draft.ts` | The shapes of the web search, dig suggestions and investigations, imported from the contract (W1-6), and how they would be held back from a contract that does not know them. See "Draft fields" below. |
 | `web-seed.ts` | The made-up web pages of the seeded debates (all on `.example` sites; no real article is quoted). |
 | `rewrite-seed.ts` | The new dig model's seeded rewrites, digs and dig trail, and the money rule's paused debate and borrow notice (task W2-7). |
@@ -134,9 +137,23 @@ Open questions on the map: the two remaining objections, plus "what would change
 
 Once the new "Sure" rule is built (task W2-6), n-mix-cost will read *sure for the case named*: its citation is remembered, not one of this debate's pages (`looked_up_checked: false`).
 
+## Debates whose answer is the thing asked for (the end game)
+
+When the person asked to be given a thing (a recipe, a plan), that thing is the answer: the debate page draws it in the answer's place, with the open parts marked, and under it what could still change it, why this version and what was set aside. Four finished debates carry one (`end-game-seed.ts` `END_GAME_SCENES`; the answer's `end_game`, checked against the contract when the mock starts), and one stopped because its answer could not be written. Their points and their story are the English seed above.
+
+| Run id | What you see | Plan |
+|---|---|---|
+| `b5000000-0000-4000-8000-000000000011` | **A recipe** of 31 lines and headings: the first 15, then "Show all"; butter still open ("or 200 g"), yeast still open, salt not argued, vanilla with a `*`; every kind of open point; two things set aside, one not read in full; "Builds on:" two pages. | paid |
+| `b5000000-0000-4000-8000-000000000012` | **A health plan asked on Free**: the warning first, then "Written from the AIs' own knowledge…"; short, so nothing is folded. | Free |
+| `b5000000-0000-4000-8000-000000000013` | **A recipe in Hebrew**, right to left, folded, with its marks in the site's language. | paid |
+| `b5000000-0000-4000-8000-000000000014` | **A plan after a dig**: "Updated after your dig", the earlier answer under it, and a dug path that keeps "Decides:" and no longer says what it settled. | paid |
+| `b5000000-0000-4000-8000-000000000016` | **A debate whose answer could not be written**: the usual sentence, "Continue where it stopped", and its two paths under them. | paid |
+
+A new question whose answers at Start ask for a thing (the clarifying scene `#thing`) says "Writing what you asked for" once its paths are done, then "Other AIs are checking it", and gives a short made-up plan as its answer.
+
 ## Debates with a result (intent first, part 3b)
 
-When the person asked to be given a thing (a recipe, a plan), the debate builds it, and the debate page shows it as "Your result" directly under the question and above the answer (folded to its heading on a phone while a path is open; not shown while the debate runs). Three finished debates carry one (`seed.ts` `RESULT_SCENES`; the answer's `result`, checked against the contract when the mock starts). The rest of each map is the English seed above, as the Arabic debate's is; only the question, the plan, the language and the result change. All the pages they name are on `.example` sites.
+This is the older form, which the report page, its PDF and the public page still show as "Your result"; the debate page no longer draws it. Three finished debates carry one (`seed.ts` `RESULT_SCENES`; the answer's `result`, checked against the contract when the mock starts). The rest of each map is the English seed above, as the Arabic debate's is; only the question, the plan, the language and the result change. All the pages they name are on `.example` sites.
 
 | Run id | What you see | Plan |
 |---|---|---|
@@ -144,7 +161,7 @@ When the person asked to be given a thing (a recipe, a plan), the debate builds 
 | `b5000000-0000-4000-8000-000000000002` | **A plan on a health question, asked on Free**: the warning "This is not professional advice…" first, then "Written from the AIs' own knowledge. No sources were checked."; no "Builds on", no link. Answer id `aaaab500-…-000000000002`. | Free |
 | `b5000000-0000-4000-8000-000000000003` | **A recipe in Hebrew** (its run read says the question is in Hebrew): the result reads right to left, its first line `500 g קמח` keeps "500 g" in one piece, a Hebrew row keeps its amount whole, and a row with a Hebrew unit (`20 גרם`) keeps only its number apart, the unit read right to left; pages were given and the result names none, so neither label shows. Answer id `aaaab500-…-000000000003`. | paid |
 
-Open them at `http://127.0.0.1:3011/debates/<run id>`. The recipe and the Hebrew loaf have a finished report (Task 3, 21 Dec 2026; `seed.ts` `reportAt`): its version carries the same result, so the report page (`/debates/<run id>/report`) shows "Your result" under the cover and above the report's answer, and the PDF prints it first, under the notes (in Hebrew, right to left, `500 g` one piece). The Free plan's investigation is open (no report yet). `check.ts` reads each one through the website's client, draws it with the map builder in the debate's language, and checks that a report's version carries the result. On the public side, the page of a later school start has a result; "Write my report" there gives a report whose version carries that result as it stood when written (final review C-M5), so a page with both a result and a report can be seen.
+Open them at `http://127.0.0.1:3011/debates/<run id>`. The recipe and the Hebrew loaf have a finished report (Task 3, 21 Dec 2026; `seed.ts` `reportAt`): its version carries the result, so the report page (`/debates/<run id>/report`) shows "Your result" under the cover and above the report's answer, and the PDF prints it first, under the notes (in Hebrew, right to left, `500 g` one piece). The Free plan's investigation is open (no report yet). `check.ts` reads each one through the website's client, reads its result in the debate's language, and checks that a report's version carries the result. On the public side, the page of a later school start has a result; "Write my report" there gives a report whose version carries that result as it stood when written (final review C-M5), so a page with both a result and a report can be seen.
 
 ## Draft fields (web search, dig suggestions, investigations)
 

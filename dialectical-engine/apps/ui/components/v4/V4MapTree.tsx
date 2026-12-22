@@ -28,6 +28,7 @@ import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
 import { digViewResult } from "@/lib/v4/digResult";
+import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
 import { V4TrustBar } from "./V4TrustBar";
 import { PathLineFoldHost, usePathLineFold } from "./V4PathLineFold";
 import { CardGo, I, State, Tile, cx } from "@/components/ui/kit";
@@ -687,6 +688,8 @@ export function V4PathCard(props: Readonly<{
     props.reveal === true && "m4Reveal",
     dots !== null && "mp-runCard"
   );
+  // The end game: what the path decides and what it settled. A compact row keeps to its title and its word; its panel says both.
+  const decides = compact ? null : branch?.decides ?? null;
   const top = compact ? null : (
     <span className="mp-cTop">
       {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
@@ -709,6 +712,7 @@ export function V4PathCard(props: Readonly<{
       >
         {top}
         <TitleText className={compact ? "q m4OutTitle" : "q m4MapPathTitle"} title={title} catalog={catalog} />
+        {branch === null || decides === null ? null : <V4PathDecides question={decides.question} theirs={branchIsTheirs(branch)} catalog={catalog} />}
         {looking ? (
           <>
             <span className="row g12 nowrap mp-stateRow m4MapNote">
@@ -747,6 +751,13 @@ export function V4PathCard(props: Readonly<{
         {compact && props.changed && marks.tag === null ? <NewDot catalog={catalog} /> : null}
         <LevelWords level={2} catalog={catalog} />
       </button>
+      {/* A list cannot stand inside a button: what the path settled is the card's second part. */}
+      {decides === null || decides.settled.length === 0 ? null : (
+        <div className="sm m4PathSettled">
+          <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
+          <V4PathSettledList settled={decides.settled} />
+        </div>
+      )}
       {showLine ? fold.toggle : null}
       {dots}
     </div>

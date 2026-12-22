@@ -112,3 +112,23 @@ describe("R2 honesty panel: how the answers compared", () => {
     expect(html).not.toContain("cl-meter");
   });
 });
+
+describe("the drawer's basis line names no inner word of the answer that is the thing asked for", () => {
+  const withBasis = (basis: Record<string, unknown>): string => {
+    const base = answerWith(undefined);
+    return visible(drawer({ ...base, cost_envelope: { ...base.cost_envelope, basis } }));
+  };
+  const ordinary = { formula_version: "DR-185-shape-v2", panel_size: 2, serve_leg: { compose_sites: 1 }, call_sites: { panel: 0 } };
+
+  it("leaves out who attacked it and its sizes' own name, and keeps the rest", () => {
+    const text = withBasis({ ...ordinary, formula_version: "DR-185-shape-v2-end-game", end_game_attackers: ["a", "b"],
+      shape: { end_game_attackers: ["a"] }, serve_leg: { compose_sites: 1, attack_sites: 2 } });
+    expect(text).not.toMatch(/end[-_]game|attack_sites/iu);
+    expect(text).toContain('"panel_size":2');
+    expect(text).toContain('"serve_leg":{"compose_sites":1}');
+  });
+
+  it("prints every other debate's basis as before, byte for byte", () => {
+    expect(withBasis(ordinary)).toContain(JSON.stringify(ordinary));
+  });
+});

@@ -2,7 +2,6 @@ import { TRUST_WORDS, type OpenNow, type TrustWord } from "@debateai/contract";
 import type { V4CardResult, V4DigResultView } from "./digResult.js";
 import type { PublicAddedFrom } from "./publicPage.js";
 import type { OneCompanyAsk } from "./oneCompany.js";
-import type { V4Result } from "./resultModel.js";
 import type {
   AnswerBranchViewpoint,
   AnswerDig,
@@ -145,6 +144,11 @@ export type V4Branch = Readonly<{
   trust: TrustWord | null;
   /** LOOKING on the run read only; null otherwise. */
   progress: V4PathProgress | null;
+  /**
+   * Only in a debate whose answer is the thing the person asked for (the end game): what this path decides, its question, and what it
+   * settled, one item to a line (none on a path a dig has rewritten: what it settled was the first answer's). Absent on every other debate.
+   */
+  decides?: Readonly<{ question: string; settled: readonly string[] }>;
 }>;
 
 /** Task 60 (wait-d1): a "+ N more to explore" item: a menu path the person did not choose (its id `more-<path_ref>`). */
@@ -316,12 +320,6 @@ export type V4Map = Readonly<{
    * dig when the read names it. Absent: no such dig gave back a result.
    */
   cardResults?: readonly V4CardResult[];
-  /**
-   * Intent first, part 3b (lib/v4/resultModel.ts): the result the person asked to be given, as the page's "Your result" block draws it,
-   * its AI text marked with the debate's language; null when the debate built none (every debate that asked for no thing), and on the
-   * maps drawn while a debate runs.
-   */
-  result: V4Result | null;
   /**
    * Only AIs from one company took part (the run read's or the public read's `one_company`): no word on this map is "Sure" or "Sure, for
    * the case named" (lib/v4/trust.ts oneCompanyMap), and its lines that would say a second AI may still check it say it plainly. Absent:

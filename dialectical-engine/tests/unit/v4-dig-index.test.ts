@@ -43,7 +43,7 @@ const MAP: V4Map = {
   runId: "run-parent", answerId: "ans-1", answerVersion: 1, question: PARENT_LINE, headline: null, summary: null,
   confidence: null, why: [], sections: [], paths: [PATH, PATH_2], points: [], open: [OBJECTION, CHANGE], counts: ZERO,
   unchecked: 0, wouldChange: CHANGE.text, wouldChangeAlt: null, objections: [OBJECTION.text], storyState: "READY",
-  fallbackText: null, reservation: false, result: null
+  fallbackText: null, reservation: false
 };
 
 function entry(runId: string, questionLine: string, createdAtSequence: number, firstSequence = createdAtSequence): IndexEntry {

@@ -226,9 +226,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     dig: null,
     // A path debate's own trust word for its answer (the weakest-path rule), as the owner's map reads it; null on any other debate.
     mainTrust: debate.branches?.main_trust ?? null,
-    ...(debate.open_now === undefined ? {} : { openNow: debate.open_now }),
-    // Intent first, part 3b: the public page draws no result block yet (its result is read beside the sealed copy, a later task).
-    result: null
+    ...(debate.open_now === undefined ? {} : { openNow: debate.open_now })
   };
   // The star stays on a point under a path, as before cards under the question itself could be dug: they are left out of its choice.
   const map = restarMap(unstarred, new Set(root.map((question) => question.id)));

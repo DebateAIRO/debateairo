@@ -155,6 +155,21 @@ function comparisonGroups(answers: readonly ComparisonEntry[]): readonly (readon
   return groups;
 }
 
+/** The receipt's members that only say how a debate asked for a thing was priced: names from inside the engine. */
+const INNER_BASIS_MEMBERS: ReadonlySet<string> = new Set(["attack_sites", "end_game_attackers"]);
+
+/**
+ * The receipt as the drawer prints it: without the end game's inner members, at any depth, and without that formula's name. Every other
+ * debate's receipt has none of them and prints as it is.
+ */
+function pageBasis(basis: unknown): unknown {
+  if (Array.isArray(basis)) return basis.map(pageBasis);
+  if (basis === null || typeof basis !== "object") return basis;
+  return Object.fromEntries(Object.entries(basis)
+    .filter(([key, value]) => !INNER_BASIS_MEMBERS.has(key) && !(key === "formula_version" && typeof value === "string" && value.endsWith("-end-game")))
+    .map(([key, value]) => [key, pageBasis(value)]));
+}
+
 export function AnswerHonestyDrawer({
   answer,
   live,
@@ -577,7 +592,7 @@ export function AnswerHonestyDrawer({
                     <span>{t(catalog, "misc.answerHonesty.budgetTier", { tier: answer.composition_budget_tier })}</span>
                   </p>
                   <p className="sm t2">{t(catalog, "misc.answerHonesty.protectedCore", { core: answer.cost_envelope.protected_core })}</p>
-                  <p className="sm t2">{t(catalog, "misc.answerHonesty.basis", { basis: JSON.stringify(answer.cost_envelope.basis) })}</p>
+                  <p className="sm t2">{t(catalog, "misc.answerHonesty.basis", { basis: JSON.stringify(pageBasis(answer.cost_envelope.basis)) })}</p>
                 </div>
               </Fold>
             </section>

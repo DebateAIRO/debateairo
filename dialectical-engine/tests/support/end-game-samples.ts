@@ -1,6 +1,6 @@
 /**
  * Lines of an answer, and whether each reads as a name and an amount ("Butter: 180 g"). Two readers follow the one rule and cannot share
- * code: the page's `resultRowOf` (apps/ui/lib/v4/resultModel.ts) and the runner's `itemOf` (apps/runner/src/end-game-checks.ts). Each of
+ * code: the page's `resultRowOf` (apps/ui/lib/v4/endGameModel.ts) and the runner's `itemOf` (apps/runner/src/end-game-checks.ts). Each of
  * their tests runs over this list, so the two cannot drift. Made-up lines.
  */
 export const ROW_SAMPLES: readonly (readonly [text: string, isRow: boolean])[] = [
@@ -57,6 +57,16 @@ export const ROW_SAMPLES: readonly (readonly [text: string, isRow: boolean])[] =
   ["חלב: ~200 גרם", true],
   ["Sugar: .5 kg", true],
   ["Proof: <2 hours", true],
+  // The full-width colon of Chinese and Japanese, usually with no space after it; between two digits it is a time or a ratio.
+  ["黄油：180克", true],
+  ["高筋面粉： 500 g", true],
+  ["バター：約180g", false],
+  ["牛乳：½カップ", true],
+  ["烘烤时间：18：00", true],
+  ["盐：少许", false],
+  ["提示：静置2小时", false],
+  ["18：00 开始烘烤", false],
+  ["水和面粉按 1：2 混合", false],
   // A list marker before the line has no say in whether it is a row.
   ["- Butter: 180 g", true],
   ["• Butter ..... 180 g", true],

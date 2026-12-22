@@ -22,7 +22,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { askedResultOf, createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
+import {
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, RESULT_SCENES, resultSceneInvestigation,
+  SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
+} from "./seed.js";
 import {
   answerDraftProblems, answerIndexDraftProblems, contractOrDraft, DraftAskParentSchema, DraftDigSuggestionSchema, DraftInvestigationSchema, DraftMonthPauseSchema, DraftNodeWebSchema,
   DraftRunQuotaUsedSchema,
@@ -631,8 +634,8 @@ settledRun({
   runRef: ARABIC_RUN.runRef, answerId: ARABIC_RUN.answerId, seq: 40, web: "PAID", question: ARABIC_RUN.question,
   askedAt: Date.parse("2026-10-30T09:00:00.000Z"), settleAt: Date.parse("2026-10-30T09:20:00.000Z"), storyReadyAt: 0
 }).language = Object.freeze({ tag: "ar", name: "Arabic" });
-// Intent first, part 3b (seed.ts RESULT_SCENES): the debates that asked to be given a thing, each with the result it built, so the debate
-// page's "Your result" block can be seen: a paid recipe, a Free health plan (the warning, no pages) and a Hebrew recipe.
+// Intent first, part 3b (seed.ts RESULT_SCENES): the debates that asked to be given a thing and carry the older `result`, which the report
+// page, its PDF and the public page still draw: a paid recipe, a Free health plan (the warning, no pages) and a Hebrew recipe.
 for (const scene of RESULT_SCENES) {
   const run = settledRun({
     runRef: scene.runRef, answerId: scene.answerId, seq: scene.seq, web: scene.web, question: scene.question,
@@ -641,6 +644,25 @@ for (const scene of RESULT_SCENES) {
   run.answer.result = structuredClone(scene.result);
   if (scene.language !== null) run.language = Object.freeze({ ...scene.language });
 }
+// The end game (end-game-seed.ts): the debates whose answer is the thing the person asked for, and one whose answer could not be written.
+for (const scene of END_GAME_SCENES) {
+  const run = settledRun({
+    runRef: scene.runRef, answerId: scene.answerId, seq: scene.seq, web: scene.web, question: scene.question,
+    askedAt: Date.parse(scene.askedAt), settleAt: Date.parse(scene.settledAt), storyReadyAt: 0
+  });
+  Object.assign(run.answer, endGameAnswerPart(scene, run.answer.web));
+  if (scene.language !== null) run.language = Object.freeze({ ...scene.language });
+  if (scene.dug !== null) {
+    settledRun({
+      runRef: scene.dug.digRunId, answerId: scene.dug.digAnswerId, seq: scene.dug.seq, web: scene.web, question: scene.dug.question,
+      askedAt: Date.parse(scene.dug.askedAt), settleAt: Date.parse(scene.dug.settledAt), storyReadyAt: 0,
+      dig: { parent_run_id: scene.runRef, position_ref: scene.dug.path_id, places: [`path:${scene.dug.path_id}`], level: 1, picks: [],
+        rewrite: run.answer.path_rewrites.paths[0].history[0] }
+    });
+  }
+}
+addRun({ runRef: END_GAME_FAILED.runRef, seq: END_GAME_FAILED.seq, question: END_GAME_FAILED.question, failedReason: END_GAME_FAILED.reason,
+  quotaUsed: END_GAME_FAILED.quotaUsed, continuable: true });
 // The owner's answers of 5 Nov (questions 3 A and 20 A; failed-seed.ts): a debate with seven digs that did not finish, one
 // per reason group, and a failed question whose draft view says it used some of the quota.
 settledRun({
@@ -862,6 +884,12 @@ for (const scene of RESULT_SCENES) {
   const opened = resultSceneInvestigation(scene);
   openInvestigation(scene.runRef, opened.closings.map((closing) => ({ ...closing })), opened.state);
 }
+for (const scene of END_GAME_SCENES) {
+  openInvestigation(scene.runRef);
+  if (scene.dug !== null) {
+    linkDig(scene.runRef, { child_run_id: scene.dug.digRunId, places: [`path:${scene.dug.path_id}`], mode: "quick" }, Date.parse(scene.dug.askedAt));
+  }
+}
 // W2-7: the dig trail. Each dig joins the first debate's investigation (a dig of a dig too).
 for (const dig of SEEDED_NEW_DIGS) {
   const answer = DIG_ANSWERS[dig.runRef]!;
@@ -917,6 +945,17 @@ function digPartOf(parent: DraftAskParent, level: number) {
 // Response bodies
 // ---------------------------------------------------------------------------------------------------------------
 
+/** How long before its answer a thing the person asked for is being checked; until then, from its last path on, it is being written. */
+const END_GAME_CHECK_MS = 3_000;
+
+/** Where the writing of the thing the person asked for stands: only while the run works and every path is done, as on the API. */
+function answerStepOf(run: MockRun, state: RunState, now: number): Readonly<{ answer_step?: "WRITING" | "CHECKING" }> {
+  if (state !== "RUNNING" || run.paths === undefined || run.answer?.end_game === undefined || run.settleAt === undefined) return {};
+  const { branches } = mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state, elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: 0 });
+  if (branches === undefined || branches.paths.some((path) => path.state === "LOOKING")) return {};
+  return { answer_step: run.settleAt - now > END_GAME_CHECK_MS ? "WRITING" : "CHECKING" };
+}
+
 function runProjection(run: MockRun, now = Date.now()) {
   const state = stateOf(run, now);
   const level = askedLevels.get(run.runRef);
@@ -939,6 +978,9 @@ function runProjection(run: MockRun, now = Date.now()) {
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
       elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
       ...(runOneCompanyNow(run, now) ? { oneCompany: true } : {}) })),
+    // The end game: "Writing what you asked for", then "Other AIs are checking it"; and the paths of the debate whose writing failed.
+    ...answerStepOf(run, state, now),
+    ...(state === "FAILED" && run.runRef === END_GAME_FAILED.runRef ? endGameFailedRunPart() : {}),
     // Only AIs from one company take part (the API reads it from the run's receipt and the tree): a run started after the notice, every run
     // with `onecompany=ALL`, and the scenes of `mixed=`.
     ...(runOneCompanyNow(run, now) ? { one_company: true } : {}),
@@ -2172,12 +2214,12 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     ...(publicParent === undefined ? {} : { dig: digPartOf({ parent_run_id: RUN_SETTLED, places: publicParent.places, mode: publicParent.mode, picks: publicParent.picks } as DraftAskParent, 1) })
   });
   if (publicDig !== undefined) run.publicDig = publicDig;
-  // Final review A9: a new question whose answers ask for a thing builds the mock's made-up result (seed.ts askedResultOf). Sent with
+  // A new question whose answers ask for a thing gets the mock's made-up one as its answer (end-game-seed.ts askedEndGameOf). Sent with
   // no answers (step 1's "Just answer it"), a signed-in person's Start takes those the clarifying call assumes, as the API's does.
   const newQuestion = parent === null && publicParent === undefined;
   const startLines = newQuestion && !sessionOut ? mockStartPurposeLines(ask) : ask.purpose_lines;
-  const askedResult = newQuestion ? askedResultOf(startLines, web) : null;
-  if (askedResult !== null) run.answer.result = askedResult;
+  const askedEndGame = newQuestion ? askedEndGameOf(startLines, web) : null;
+  if (askedEndGame !== null) run.answer.end_game = askedEndGame;
   if (publicParent !== undefined && publicDigCheckMode === "NOTHING_NEW" && !/#refuse/iu.test(question)) run.publicNothingNew = { decidedAt: null };
   if (publicParent !== undefined) startPublicCheck(run, publicParent, question, settleAt);
   // Owner review 3 Nov (dig=PAUSE): a new dig reaches the month wall at once; Continue (once pause=CAN_CONTINUE) lets it finish.

@@ -875,7 +875,7 @@ describe("final review A9 (c): Start asks the clarifying call itself when the pa
   it("server.ts asks it for a signed-in person's new question only, and refuses a stranger's clarifying call (401)", () => {
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     expect(server).toContain("const startLines = newQuestion && !sessionOut ? mockStartPurposeLines(ask) : ask.purpose_lines;");
-    expect(server).toContain("const askedResult = newQuestion ? askedResultOf(startLines, web) : null;");
+    expect(server).toContain("const askedEndGame = newQuestion ? askedEndGameOf(startLines, web) : null;");
     expect(server).toContain("if (sessionOut && path === \"/v1/asks/clarify\" && method === \"POST\") return sendJson(req, res, 401, { error: \"SESSION_REQUIRED\" });");
     expect(server.indexOf("path === \"/v1/asks/clarify\" && method === \"POST\") return sendJson(req, res, 401"))
       .toBeLessThan(server.indexOf("if (await routeStartStep(req, res, path, method, { plan: planMode })) return;"));

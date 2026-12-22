@@ -1,0 +1,275 @@
+/*
+ * The end game (design 2026-12-22, stage 1): the debates whose answer IS the thing the person asked for, so the debate page can be seen
+ * drawing it. Four finished ones (a paid recipe of 31 lines with every mark, a Free health plan with the warning, a Hebrew loaf, a plan
+ * rewritten after a dig), one whose answer could not be written though its paths were argued, and the made-up thing a new question gets
+ * when Start's answers ask for one. Every text is made up; every page is on an `.example` site. server.ts serves them, check.ts reads
+ * them, README.md names each address. The older `result` scenes (seed.ts RESULT_SCENES) stay for the report, the PDF and the public page.
+ */
+import {
+  endGamePlainTexts, mainAnswerTrustWordOf, pathIdOf, type AnswerBranches, type AnswerWeb, type EndGame, type EndGameLineState, type RunProjection, type TrustWord
+} from "../../packages/contract/src/index.js";
+import { webOfPaths } from "./branches.js";
+import type { WebCase } from "./web-seed.js";
+
+type ScenePath = Readonly<{ title: string; question: string; line: string; summary: string; settled?: string }>;
+type SceneDug = Readonly<{ path_id: string; digRunId: string; digAnswerId: string; seq: number; question: string; askedAt: string; settledAt: string;
+  rewrittenAt: string; line: string; summary: string; what_changed: readonly string[]; moved: string;
+  /** The answer before the dig, as its plain text was stored. */
+  firstAnswer: readonly string[] }>;
+export type EndGameScene = Readonly<{
+  key: "RECIPE" | "FREE_HEALTH" | "HEBREW" | "DUG"; runRef: string; answerId: string; seq: number; web: WebCase;
+  language: Readonly<{ tag: string; name: string }> | null; question: string; askedAt: string; settledAt: string;
+  paths: readonly ScenePath[]; endGame: EndGame; dug: SceneDug | null;
+}>;
+
+const line = (text: string, state: EndGameLineState = "SETTLED", more: Readonly<{ other?: string; why?: string; unargued?: boolean }> = {}): EndGame["parts"][number]["lines"][number] =>
+  ({ text, state, other: more.other ?? null, why: more.why ?? null, unargued_amount: more.unargued === true });
+
+const RECIPE_PATHS: readonly ScenePath[] = [
+  { title: "Flour and dough", question: "Which flour, and how much of everything, makes a dough a home oven can bake?",
+    line: "Strong flour with a middle amount of butter rises well in a home oven.",
+    summary: "The richer doughs taste better and collapse more often. The middle one rose every time.",
+    settled: "Strong flour: 500 g\nWater: 230 g\nSugar: 120 g" },
+  { title: "Time and heat", question: "How long does each rise take, and how warm must it be?",
+    line: "One long rise in the evening and a shorter one in the morning.",
+    summary: "Two days are enough with yeast. A colder kitchen needs two more hours.",
+    settled: "First rise: 12 hours at 26 °C\nSecond rise: 5 hours\nBaking: 170 °C for 50 minutes" },
+  { title: "Fruit and flavour", question: "Which fruit goes in, and when?",
+    line: "Candied orange and raisins, folded in last.",
+    summary: "Fruit added early tears the dough." }
+];
+
+export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
+  {
+    key: "RECIPE", runRef: "b5000000-0000-4000-8000-000000000011", answerId: "aaaab500-0000-4000-8000-000000000011", seq: 60, web: "PAID", language: null,
+    question: "How do I bake a panettone for a home baking contest?", askedAt: "2026-12-21T18:00:00.000Z", settledAt: "2026-12-21T18:40:00.000Z",
+    paths: RECIPE_PATHS, dug: null,
+    endGame: {
+      asked_for: "a complete recipe you can bake",
+      title: "Two-day panettone",
+      parts: [
+        { heading: "First dough, in the evening", lines: [
+          line("Strong flour: 500 g"), line("Water: 230 g"), line("Sugar: 120 g"),
+          line("Butter: 180 g", "STILL_OPEN", { other: "200 g", why: "The richer dough tastes better and may collapse in a home oven." }),
+          line("Egg yolks: 6"), line("Yeast: 7 g", "STILL_OPEN", { why: "Less yeast needs a longer night." })
+        ] },
+        { heading: "Second dough, in the morning", lines: [
+          line("Salt: 10 g", "NOT_ARGUED"), line("Honey: 20 g"), line("Vanilla: 1 pod", "SETTLED", { unargued: true }), line("Candied orange: 150 g"),
+          line("Raisins: 200 g"), line("Orange zest: 1 orange"), line("Mix these into the first dough, the fruit last")
+        ] },
+        { heading: "Day one", lines: [
+          line("18:00 Mix the first dough until it is smooth"), line("Knead it for 20 minutes, until a thin sheet of it does not tear"),
+          line("Soak the raisins in warm water and dry them"), line("Cover the dough and leave it at 26 °C"), line("Let it rise for 12 hours, until it is three times as big")
+        ] },
+        { heading: "Day two", lines: [
+          line("Add everything for the second dough, in the order above"), line("Shape it into a ball and put it in a 1 kg mould"),
+          line("Let it rise for 5 hours, to two fingers under the rim"), line("Cut a cross in the top and put a little butter in it"),
+          line("Bake it at 170 °C for 50 minutes, to 94 °C inside")
+        ] },
+        { heading: "Cooling and keeping", lines: [line("Hang it upside down for 10 hours"), line("Wrap it once it is cold"), line("It keeps for two weeks")] }
+      ],
+      choices: [
+        { choice: "Yeast, not a sourdough starter", why: "A starter needs weeks of feeding before the first bake." },
+        { choice: "One mould of 1 kg", why: "It is the size a home oven bakes evenly." }
+      ],
+      reasons: {
+        why_this_version: "It is the version that rose every time in a home oven and still tastes of butter.",
+        stands_against: "A contest jury may prefer the richer dough.",
+        what_next: "Bake it once a week before the contest."
+      },
+      open: [
+        { text: "Butter: 180 g (200 g)", mark: "STILL_OPEN", would_change: "With a stronger flour the higher amount could hold." },
+        { text: "Yeast: 7 g", mark: "STILL_OPEN", would_change: null },
+        { text: "Whether a hand mixer can knead this dough", mark: "NOT_CHECKED", would_change: "Without a stand mixer the kneading time would double." },
+        { text: "A starter gives a longer shelf life", mark: "SETTLED_LEFT_OUT", would_change: null },
+        { text: "A glaze of almonds and sugar on top", mark: "FOUND_LEFT_OUT", would_change: null }
+      ],
+      set_aside: [
+        { what: "A three-day recipe with a sourdough starter", why: "It cannot be ready in two days.", reason: null },
+        { what: "A baker's manual of festive breads", why: null, reason: "NOT_READ_IN_FULL" }
+      ],
+      checking_changed: "The second rise was made longer, because four hours left the middle heavy.",
+      builds_on: [
+        { title: "A home panettone, step by step", site: "bakery.example", link: "https://bakery.example/panettone" },
+        { title: null, site: "flourguild.example", link: null }
+      ],
+      harm: false
+    }
+  },
+  {
+    key: "FREE_HEALTH", runRef: "b5000000-0000-4000-8000-000000000012", answerId: "aaaab500-0000-4000-8000-000000000012", seq: 61, web: "FREE", language: null,
+    question: "How should I start walking to lower my blood pressure?", askedAt: "2026-12-21T19:00:00.000Z", settledAt: "2026-12-21T19:20:00.000Z",
+    paths: [
+      { title: "How much", question: "How much walking is enough to begin with?", line: "Start short and add ten minutes every two weeks.",
+        summary: "Most plans that lasted began with less than people wanted.", settled: "Weeks 1 and 2: 15 minutes a day\nWeeks 3 and 4: 25 minutes a day" },
+      { title: "When to stop", question: "Which signs mean you should stop and ask someone?", line: "Dizziness and chest pain are the two to act on.",
+        summary: "Being a little out of breath is expected.", settled: "Stop when dizzy" }
+    ],
+    dug: null,
+    endGame: {
+      asked_for: "a plan I can follow", title: "A walking plan for eight weeks",
+      parts: [
+        { heading: "The weeks", lines: [line("Weeks 1 and 2: 15 minutes a day"), line("Weeks 3 and 4: 25 minutes a day"),
+          line("Weeks 5 to 8: 30 minutes on most days", "STILL_OPEN", { other: "40 minutes on three days" })] },
+        { heading: "Every time", lines: [line("Walk at a pace at which you can still talk"), line("Stop and rest if you feel dizzy"), line("Drink water after it", "NOT_ARGUED")] }
+      ],
+      choices: [],
+      reasons: { why_this_version: "It begins low enough to keep.", stands_against: "", what_next: "Write down your blood pressure once a week." },
+      open: [{ text: "Weeks 5 to 8: 30 minutes on most days (40 minutes on three days)", mark: "STILL_OPEN", would_change: null },
+        { text: "Whether hills help more than flat ground", mark: "NOT_CHECKED", would_change: null }],
+      set_aside: [], checking_changed: null, builds_on: null, harm: true
+    }
+  },
+  {
+    key: "HEBREW", runRef: "b5000000-0000-4000-8000-000000000013", answerId: "aaaab500-0000-4000-8000-000000000013", seq: 62, web: "PAID",
+    language: { tag: "he", name: "Hebrew" },
+    question: "איך אופים לחם מחמצת בבית?", askedAt: "2026-12-21T20:00:00.000Z", settledAt: "2026-12-21T20:25:00.000Z",
+    paths: [
+      { title: "הבצק", question: "כמה קמח, מים ומחמצת?", line: "בצק לא רטוב מדי קל יותר ללישה.", summary: "הכמות הנמוכה של המים הצליחה בכל פעם.", settled: "קמח: 500 גרם\nמים: 350 גרם" },
+      { title: "האפייה", question: "באיזה חום וכמה זמן?", line: "תנור חם מאוד בהתחלה, ואז פחות.", summary: "סיר סגור שומר על האדים.", settled: "אפייה: 45 דקות" }
+    ],
+    dug: null,
+    endGame: {
+      asked_for: "מתכון שלם שאפשר לאפות", title: "לחם מחמצת ביתי",
+      parts: [
+        { heading: "בצק", lines: [line("500 g קמח"), line("מים: 350 גרם", "STILL_OPEN", { other: "380 גרם" }), line("מחמצת: 100 g"), line("שמן זית: 20 גרם"),
+          line("מלח: 10 g", "NOT_ARGUED"), line("דבש: 15 גרם", "SETTLED", { unargued: true }), line("מערבבים קמח ומים ומחכים שעה")] },
+        { heading: "התפחה", lines: [line("התפחה ראשונה: 4 שעות"), line("מקפלים את הבצק כל 30 דקות"), line("מעצבים כיכר"), line("לילה במקרר: 12 שעות")] },
+        { heading: "אפייה", lines: [line("230 °C במשך 25 דקות בסיר סגור"), line("20–25 דקות בלי המכסה"), line("מקררים שעה לפני החיתוך"), line("שומרים בשקית בד")] },
+        { heading: "למחרת", lines: [line("קולים את הפרוסות"), line("מקפיאים את מה שנשאר")] }
+      ],
+      choices: [{ choice: "לילה במקרר", why: "הטעם עמוק יותר והבוקר קל יותר." }],
+      reasons: { why_this_version: "זו הגרסה שהצליחה גם במטבח קר.", stands_against: "היא לוקחת יומיים.", what_next: "להאכיל את המחמצת ערב קודם." },
+      open: [{ text: "מים: 350 גרם (380 גרם)", mark: "STILL_OPEN", would_change: null }, { text: "אם קמח מלא מתאים", mark: "NOT_CHECKED", would_change: null }],
+      set_aside: [{ what: "אפייה בלי סיר", why: "הקרום יצא רך.", reason: null }, { what: "ספר לחמים ארוך", why: null, reason: "NOT_READ_IN_FULL" }],
+      checking_changed: "זמן ההתפחה הוארך, כי הבצק לא תפח מספיק במטבח קר.", builds_on: [], harm: false
+    }
+  },
+  {
+    key: "DUG", runRef: "b5000000-0000-4000-8000-000000000014", answerId: "aaaab500-0000-4000-8000-000000000014", seq: 63, web: "PAID", language: null,
+    question: "How do we start a tool library in our street?", askedAt: "2026-12-21T08:00:00.000Z", settledAt: "2026-12-21T08:30:00.000Z",
+    paths: [
+      { title: "Where the tools stand", question: "Where can the tools be kept so everyone can reach them?", line: "A shared garage works better than a shed.",
+        summary: "A garage is dry and somebody is near it.", settled: "Place: a shared garage\nOpen: Saturday mornings" },
+      { title: "Who pays", question: "How is it paid for?", line: "A small yearly fee keeps it alive.", summary: "Free libraries ran out of money for repairs.",
+        settled: "Fee: 20 euros a year" }
+    ],
+    dug: {
+      path_id: "b1", digRunId: "b5000000-0000-4000-8000-000000000015", digAnswerId: "aaaab500-0000-4000-8000-000000000015", seq: 64,
+      question: "Would a shed on the square be used more than a garage?", askedAt: "2026-12-21T12:00:00.000Z", settledAt: "2026-12-21T12:20:00.000Z",
+      rewrittenAt: "2026-12-21T12:25:00.000Z",
+      line: "A shed on the square is used more, once it has a lock with a code.", summary: "People borrow what they walk past.",
+      what_changed: ["The place moved from the garage to the square."], moved: "The tools now stand in a shed on the square.",
+      firstAnswer: ["A tool library in three months", "Find a dry garage", "Ask every house for 20 euros a year", "Open on Saturday mornings"]
+    },
+    endGame: {
+      asked_for: "a plan we can follow", title: "A tool library in three months",
+      parts: [
+        { heading: "Month one", lines: [line("Ask the town for a place on the square"), line("Ask every house for 20 euros a year")] },
+        { heading: "Month two", lines: [line("Put up a shed with a code lock"), line("Collect the tools nobody uses", "STILL_OPEN", { other: "buy ten good ones" })] },
+        { heading: "Month three", lines: [line("Open on Saturday mornings"), line("Name two people who repair things", "NOT_ARGUED")] }
+      ],
+      choices: [{ choice: "A shed on the square", why: "It is seen every day." }],
+      reasons: { why_this_version: "A place people walk past is used.", stands_against: "The town may say no.", what_next: "Ask the town this week." },
+      open: [{ text: "Collect the tools nobody uses (buy ten good ones)", mark: "STILL_OPEN", would_change: null }],
+      set_aside: [], checking_changed: null, builds_on: [{ title: "Tool libraries that lasted", site: "streets.example", link: null }], harm: false
+    }
+  }
+] satisfies readonly EndGameScene[]);
+
+/** The debate whose answer could not be written: its paths were argued, and Continue would go on from there. */
+export const END_GAME_FAILED = Object.freeze({
+  runRef: "b5000000-0000-4000-8000-000000000016", seq: 65, reason: "RUNNER_EXECUTION_FAILED:END_GAME_WRITE_FAILED", quotaUsed: "SOME" as const,
+  question: "What should our choir sing at the winter concert?",
+  paths: [
+    { title: "The songs", question: "Which songs can this choir sing well in six weeks?", line: "Four known songs and two new ones.",
+      summary: "New songs take two weeks each.", settled: "Known songs: 4\nNew songs: 2" },
+    { title: "The order", question: "In which order do they hold a room?", line: "Begin and end with a song everybody knows.", summary: "The quiet ones sit in the middle." }
+  ] as readonly ScenePath[]
+});
+
+/** The seeded positions the paths stand on, in their order (seed.ts NODE_SPECS). */
+const POSITIONS = ["n-mix", "n-renew", "n-nuclear", "n-smr"] as const;
+const TRUST: readonly TrustWord[] = ["SURE_FOR_CASE", "STILL_ARGUED", "SURE_FOR_CASE", "STILL_ARGUED"];
+
+function branchesOf(paths: readonly ScenePath[]): AnswerBranches {
+  return {
+    source: "MENU", width: paths.length, more: [], also_raised: [], carry_on_to_report: false, main_trust: mainAnswerTrustWordOf(paths.map((_, at) => TRUST[at]!)),
+    paths: paths.map((path, at) => ({
+      path_id: pathIdOf(at + 1), order: at + 1, title: path.title, question: path.question, author: "AI_SUGGESTION" as const,
+      viewpoints: [{ title: path.title, question: path.question, own: false }], state: "ARGUED" as const, root_node_id: POSITIONS[at]!,
+      outcome: { state: "READY" as const, text: { line: path.line, summary: path.summary, fate: "PARTLY_HELD" as const }, what_changed: [], view: null,
+        trust: TRUST[at]!, rests_on: [], ...(path.settled === undefined ? {} : { settled: path.settled }) }
+    }))
+  };
+}
+
+const segmentsOf = (texts: readonly string[]) => texts.map((text, at) => ({ segment_id: `seg:${String(at + 1)}`, text, load_bearing: at === 0, served_number_refs: [] as string[] }));
+
+/** What an end-game scene's answer carries beside a seeded answer: its paths, the thing itself and, after a dig, what the dig changed. */
+export function endGameAnswerPart(scene: EndGameScene, web?: AnswerWeb) {
+  const branches = branchesOf(scene.paths);
+  const { dug } = scene;
+  const texts = endGamePlainTexts(scene.endGame);
+  const rewritten = dug === null ? null : { line: dug.line, summary: dug.summary, fate: "PARTLY_HELD" as const };
+  const version = dug === null ? null : { version: 1, updated_at: dug.rewrittenAt, trigger: "PATH_REWRITE" as const, position_ref: dug.path_id,
+    segments: texts.map((text) => ({ text })), moved: dug.moved };
+  return {
+    branches,
+    ...(web === undefined ? {} : { web: webOfPaths(branches, web) }),
+    composed_text: segmentsOf(dug === null ? texts : [dug.firstAnswer.join("\n\n")]),
+    end_game: structuredClone(scene.endGame),
+    ...(dug === null || rewritten === null || version === null ? {} : {
+      path_rewrites: {
+        paths: [{ position_ref: dug.path_id, current: rewritten, history: [{
+          rewrite_id: "b5000000-0000-4000-8000-0000000000d1", dig_run_id: dug.digRunId, dig_level: 1, dig_finished_at: dug.settledAt, state: "READY" as const,
+          rewritten_at: dug.rewrittenAt, changed: true, text: rewritten, what_changed: [...dug.what_changed], fate_before: "PARTLY_HELD" as const, view: null, dig_paths: []
+        }] }],
+        changed_since: { count: 1, since_report_version: null }
+      },
+      main_answer: { current: version, history: [version] }
+    })
+  };
+}
+
+/** A scene's whole answer, from a seed (seed.ts createSeed). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function endGameAnswerOf(seed: Readonly<{ answer(input: any): any }>, scene: EndGameScene): any {
+  const base = seed.answer({ answerId: scene.answerId, runRef: scene.runRef, question: scene.question, askedAt: scene.askedAt, servedAt: scene.settledAt, web: scene.web });
+  return { ...base, ...endGameAnswerPart(scene, base.web) };
+}
+
+/** What the failed debate's run read carries beside a failed run's: its paths, done, with what each settled. */
+export function endGameFailedRunPart(): Pick<RunProjection, "branches" | "path_progress"> {
+  const branches = branchesOf(END_GAME_FAILED.paths);
+  return { branches, path_progress: branches.paths.map((path) => ({ path_id: path.path_id, step: null, points: [], findings: [] })) };
+}
+
+/** Its run read, whole. */
+export function endGameFailedRunOf() {
+  return { run_ref: END_GAME_FAILED.runRef, question_line: END_GAME_FAILED.question, state: "FAILED" as const, terminal_reason: END_GAME_FAILED.reason, hold_until: null,
+    quota_used: END_GAME_FAILED.quotaUsed, continuable: true as const, ...endGameFailedRunPart() };
+}
+
+/**
+ * The made-up thing a NEW question's debate gives on the mock when Start's answers ask for one (an answer marked `result`, as the
+ * clarifying call's `#thing` scene assumes one), so "change nothing, get the thing" can be seen in the click test. The same plain plan for
+ * every question; Free's written from the AIs' own knowledge, a paid one's from one page (no link). Null when no answer asks for a thing.
+ */
+export function askedEndGameOf(lines: Readonly<{ answers?: readonly Readonly<{ answer: string; result?: boolean }>[]; harm?: boolean }> | undefined,
+  web: WebCase): EndGame | null {
+  const asked = (lines?.answers ?? []).find((answer) => answer.result === true);
+  if (asked === undefined) return null;
+  return {
+    asked_for: asked.answer, title: "Step by step",
+    parts: [{ heading: null, lines: [
+      line("First: say in one sentence what you want to change"), line("Then: ask the people it touches most what they think"),
+      line("Next: try the smallest version of it for two weeks", "STILL_OPEN", { other: "for a month" }), line("After that: keep what worked and drop what did not")
+    ] }],
+    choices: [], reasons: { why_this_version: "It is the smallest plan that shows whether the idea works.", stands_against: "", what_next: "Write the one sentence today." },
+    open: [{ text: "Next: try the smallest version of it for two weeks (for a month)", mark: "STILL_OPEN", would_change: null },
+      { text: "What it would cost", mark: "NOT_CHECKED", would_change: null }],
+    set_aside: [], checking_changed: null,
+    builds_on: web === "FREE" ? null : [{ title: "Small steps first", site: "plans.example", link: null }], harm: lines?.harm === true
+  };
+}

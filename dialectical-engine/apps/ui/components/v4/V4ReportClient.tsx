@@ -466,7 +466,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const gaveUp = storyGaveUp || (load.kind === "SERVED" && load.readFailures >= STORY_POLLING.readFailureLimit);
   const map: V4Map | null = useMemo(
     () => load.kind === "SERVED" ? buildV4Map({ runId: load.runId, answer: load.answer, story: load.story, storyGaveUp: gaveUp,
-      language: load.language, ...(load.oneCompany ? { oneCompany: true } : {}) }) : null,
+      ...(load.oneCompany ? { oneCompany: true } : {}) }) : null,
     [load, gaveUp]
   );
 

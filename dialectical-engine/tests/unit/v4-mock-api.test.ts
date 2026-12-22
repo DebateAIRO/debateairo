@@ -4,12 +4,15 @@ import { describe, expect, it } from "vitest";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import {
   AnswerDigSchema, AnswerPathRewritesSchema, AnswerSchema, AnswerWebSchema, AskParentSchema, AskRoomResponseSchema, AskRequestSchema,
-  AnswerIndexSchema, AskRoomQuerySchema, BillingUsageResponseSchema, cutQuoteAtWordEdge, DebateInvestigationSchema, DebateResultSchema, DIG_LEVEL_MAX, DigSuggestionSchema,
+  AnswerIndexSchema, AskRoomQuerySchema, BillingUsageResponseSchema, cutQuoteAtWordEdge, DebateInvestigationSchema, DebateResultSchema, DIG_LEVEL_MAX, EndGameSchema, DigSuggestionSchema,
   InvestigationReportsSchema, MonthPauseSchema, NodeSchema, PathRewriteSchema, RunProjectionSchema, UsageBorrowSchema, WebOtherPageSchema, WebPathSchema,
   WebSourceSchema
 } from "../../packages/contract/src/index.js";
-import { askedResultOf, createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS } from "../../tools/v4-mock-api/seed.js";
-import { resultRowOf } from "../../apps/ui/lib/v4/resultModel.js";
+import {
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS
+} from "../../tools/v4-mock-api/seed.js";
+import { resultRowOf, v4EndGameOf } from "../../apps/ui/lib/v4/endGameModel.js";
+import { v4ResultOf } from "../../apps/ui/lib/v4/resultModel.js";
 import {
   answerDraftProblems, contractOrDraft, cutQuote, DraftAnswerWebSchema, DraftAskParentSchema, DraftDigSuggestionSchema,
   DraftInvestigationSchema, DraftOtherPageSchema, DraftRoomPartSchema, DraftSourceSchema, DraftWebPathSchema,
@@ -1174,7 +1177,7 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
     result: structuredClone(one.result)
   });
 
-  it("every scene's result and answer pass the contract, whole, and the website's map builder draws its result", () => {
+  it("every scene's result and answer pass the contract, whole, and the website's result model reads its result", () => {
     expect(RESULT_SCENES.map((one) => one.key)).toEqual(["RECIPE", "FREE_HEALTH", "HEBREW"]);
     expect(new Set(RESULT_SCENES.map((one) => one.runRef)).size).toBe(RESULT_SCENES.length);
     expect(new Set(RESULT_SCENES.map((one) => one.answerId)).size).toBe(RESULT_SCENES.length);
@@ -1184,10 +1187,7 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
       const parsed = AnswerSchema.safeParse(answer);
       expect(parsed.success, `${one.key}: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
       expect(contractOrDraft(AnswerSchema, answer, stripAnswer), one.key).toEqual({ body: answer, draft: true });
-      const map = buildV4Map({ runId: one.runRef, answer: parsed.data!, story: seed.story(one.answerId, "READY", one.settledAt) as never,
-        language: one.language?.tag ?? null });
-      expect(map.result, one.key).not.toBeNull();
-      expect(map.result!.lang, one.key).toBe(one.language?.tag);
+      expect(v4ResultOf(parsed.data!.result, one.language?.tag)?.lang, one.key).toBe(one.language?.tag);
       // Every line no path argued is a line of the result, as the code check copies it.
       const lines = new Set(one.result.parts.flatMap((part) => part.lines));
       for (const line of one.result.unargued_amount_lines) expect(lines.has(line), line).toBe(true);
@@ -1230,14 +1230,13 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     const check = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/check.ts"), "utf8");
     const readme = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/README.md"), "utf8");
-    // Final review A9: the import also names askedResultOf (a new question's made-up result).
-    expect(server).toContain("import { askedResultOf, createSeed, RESULT_SCENES, resultSceneInvestigation, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from \"./seed.js\";");
+    expect(server).toMatch(/import \{[^}]*\bRESULT_SCENES, resultSceneInvestigation\b[^}]*\} from "\.\/seed\.js";/u);
     expect(server).toContain("run.answer.result = structuredClone(scene.result);");
     expect(server).toContain("if (scene.language !== null) run.language = Object.freeze({ ...scene.language });");
     expect(server).toContain("for (const scene of RESULT_SCENES) {\n  const opened = resultSceneInvestigation(scene);");
-    expect(check).toContain('import { RESULT_SCENES } from "./seed.js";');
+    expect(check).toContain('import { END_GAME_FAILED, END_GAME_SCENES, RESULT_SCENES } from "./seed.js";');
     expect(check).toContain('await step(`the debate with a result (${scene.key})`');
-    expect(check).toContain("mapModel.buildV4Map({ runId: scene.runRef, answer, story, language })");
+    expect(check).toContain("resultModel.v4ResultOf(answer.result, language)");
     for (const one of RESULT_SCENES) expect(readme, one.key).toContain(`\`${one.runRef}\``);
     expect(readme).toContain("## Debates with a result (intent first, part 3b)");
   });
@@ -1276,32 +1275,79 @@ describe("V4 mock API: the debates with a result (intent first, part 3b, Task 2)
   });
 });
 
-describe("final review A9: a new question whose answers ask for a thing builds the mock's made-up result", () => {
-  const RESULT_ANSWER = { question: "What should the answer give you?", answer: "A plan I can follow", assumed: true, result: true,
-    brief: "Every step in order, with who does it and by when." };
+describe("V4 mock API: the debates whose answer is the thing asked for (the end game)", () => {
+  const endGameOf = (key: string) => END_GAME_SCENES.find((one) => one.key === key)!;
 
-  it("the result passes the contract; Free's is written from the AIs' own knowledge; the harm mark rides it; none without a result answer", () => {
-    const paid = askedResultOf({ answers: [RESULT_ANSWER] }, "PAID")!;
-    expect(DebateResultSchema.safeParse(paid).success).toBe(true);
-    expect(paid.builds_on).toHaveLength(1);
-    expect(paid.harm).toBe(false);
-    const free = askedResultOf({ answers: [RESULT_ANSWER], harm: true }, "FREE")!;
-    expect(DebateResultSchema.safeParse(free).success).toBe(true);
-    expect(free.builds_on).toBeNull();
-    expect(free.harm).toBe(true);
-    const noThing = { answers: [{ question: "Which region?", answer: "The north." }] };
-    expect(askedResultOf(noThing, "PAID")).toBeNull();
-    expect(askedResultOf(undefined, "PAID")).toBeNull();
-    // An answer with the result is what the mock's AI assumes under #thing (start-step.ts), so changing nothing gives a result.
-    const answer = AnswerSchema.parse({ ...seed.answer({ answerId: "aaaab500-0000-4000-8000-0000000000ff", runRef: "b5000000-0000-4000-8000-0000000000ff",
-      question: "Q?", askedAt: "2026-12-21T10:00:00.000Z", servedAt: "2026-12-21T10:10:00.000Z", web: "PAID" }), result: paid });
-    expect(answer.result).toEqual(paid);
+  it("every scene is a whole answer the contract takes, its paths and all, and the page's model draws it", () => {
+    expect(END_GAME_SCENES.map((one) => one.key)).toEqual(["RECIPE", "FREE_HEALTH", "HEBREW", "DUG"]);
+    const refs = [...END_GAME_SCENES, ...RESULT_SCENES, END_GAME_FAILED].map((one) => one.runRef);
+    expect(new Set(refs).size).toBe(refs.length);
+    for (const one of END_GAME_SCENES) {
+      const parsed = AnswerSchema.safeParse(endGameAnswerOf(seed, one));
+      expect(parsed.success, `${one.key}: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+      expect(parsed.data!.end_game, one.key).toEqual(one.endGame);
+      expect(parsed.data!.result, one.key).toBeUndefined();
+      expect(parsed.data!.branches!.paths.map((path) => path.outcome?.settled), one.key).toEqual(one.paths.map((path) => path.settled));
+      expect(v4EndGameOf(parsed.data!.end_game, one.language?.tag, {})!.lang, one.key).toBe(one.language?.tag);
+      expect(buildV4Map({ runId: one.runRef, answer: parsed.data!, story: null }).paths, one.key).toHaveLength(one.paths.length);
+      expect(JSON.stringify(one)).not.toMatch(/https?:\/\/(?![a-z.-]+\.example\/)/u);
+    }
   });
 
-  it("server.ts gives it to a new question only (never a dig), from the answers sent at Start", () => {
+  it("the paid recipe has 31 rows, every mark and every kind of open point; the Free health plan the warning and no page", () => {
+    const recipe = endGameOf("RECIPE").endGame;
+    const lines = recipe.parts.flatMap((part) => part.lines);
+    expect(lines.length + recipe.parts.filter((part) => part.heading !== null).length).toBe(31);
+    expect(new Set(lines.map((line) => line.state))).toEqual(new Set(["SETTLED", "STILL_OPEN", "NOT_ARGUED"]));
+    expect(lines.filter((line) => line.unargued_amount)).toHaveLength(1);
+    expect(new Set(recipe.open.map((item) => item.mark)).size).toBe(4);
+    expect(new Set(recipe.set_aside.map((item) => item.reason))).toEqual(new Set([null, "NOT_READ_IN_FULL"]));
+    expect(endGameOf("FREE_HEALTH")).toMatchObject({ web: "FREE", endGame: { harm: true, builds_on: null } });
+    expect(endGameOf("HEBREW").language).toEqual({ tag: "he", name: "Hebrew" });
+    const dug = endGameAnswerOf(seed, endGameOf("DUG")) as Loose;
+    expect(dug.main_answer.current.version).toBe(1);
+    expect(dug.path_rewrites.paths[0].position_ref).toBe(endGameOf("DUG").dug!.path_id);
+  });
+
+  it("the debate whose writing failed keeps its paths and what they settled, as the API's run read does", () => {
+    const run = RunProjectionSchema.parse(endGameFailedRunOf());
+    expect([run.state, run.terminal_reason, run.continuable, run.answer_step]).toEqual(["FAILED", "RUNNER_EXECUTION_FAILED:END_GAME_WRITE_FAILED", true, undefined]);
+    expect(run.branches!.paths.map((path) => path.outcome?.settled)).toEqual(END_GAME_FAILED.paths.map((path) => path.settled));
+  });
+
+  it("server.ts serves them, check.ts reads them, and the README names each address", () => {
+    const read = (file: string) => readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api", file), "utf8");
+    expect(read("server.ts")).toContain("for (const scene of END_GAME_SCENES) {");
+    expect(read("server.ts")).toContain("run.runRef === END_GAME_FAILED.runRef ? endGameFailedRunPart() : {}");
+    expect(read("check.ts")).toContain("await step(`the debate whose answer is the thing asked for (${scene.key})`");
+    for (const one of [...END_GAME_SCENES, END_GAME_FAILED]) expect(read("README.md"), one.runRef).toContain(`\`${one.runRef}\``);
+  });
+});
+
+describe("a new question whose answers ask for a thing gets the mock's made-up end game", () => {
+  const THING = { question: "What should the answer give you?", answer: "A plan I can follow", assumed: true, result: true,
+    brief: "Every step in order, with who does it and by when." };
+
+  it("passes the contract and names what was asked for; Free's is written from the AIs' own knowledge; the harm mark rides it; none without such an answer", () => {
+    const paid = EndGameSchema.parse(askedEndGameOf({ answers: [THING] }, "PAID"));
+    expect(paid.asked_for).toBe("A plan I can follow");
+    expect(paid.builds_on).toHaveLength(1);
+    expect(paid.harm).toBe(false);
+    const free = EndGameSchema.parse(askedEndGameOf({ answers: [THING], harm: true }, "FREE"));
+    expect(free.builds_on).toBeNull();
+    expect(free.harm).toBe(true);
+    expect(askedEndGameOf({ answers: [{ answer: "The north." }] }, "PAID")).toBeNull();
+    expect(askedEndGameOf(undefined, "PAID")).toBeNull();
+    const answer = AnswerSchema.parse({ ...seed.answer({ answerId: "aaaab500-0000-4000-8000-0000000000ff", runRef: "b5000000-0000-4000-8000-0000000000ff",
+      question: "Q?", askedAt: "2026-12-21T10:00:00.000Z", servedAt: "2026-12-21T10:10:00.000Z", web: "PAID" }), end_game: paid });
+    expect(answer.end_game).toEqual(paid);
+  });
+
+  it("server.ts gives it to a new question only (never a dig), from the answers sent at Start, and says when it is written and checked", () => {
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     expect(server).toContain("const newQuestion = parent === null && publicParent === undefined;");
-    expect(server).toContain("const askedResult = newQuestion ? askedResultOf(startLines, web) : null;");
-    expect(server).toContain("if (askedResult !== null) run.answer.result = askedResult;");
+    expect(server).toContain("const askedEndGame = newQuestion ? askedEndGameOf(startLines, web) : null;");
+    expect(server).toContain("if (askedEndGame !== null) run.answer.end_game = askedEndGame;");
+    expect(server).toContain('answer_step: ');
   });
 });

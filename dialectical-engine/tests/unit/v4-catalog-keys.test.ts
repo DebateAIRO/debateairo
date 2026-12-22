@@ -820,8 +820,34 @@ const RESULT_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.result.testingChanged": "What testing changed",
   "v4.result.stillArgued": "Still argued",
   "v4.result.notArgued": "Not argued in this debate",
-  "v4.result.amountsNote": "Some amounts come from the AI that wrote the result and were not argued in the debate.",
+  "v4.result.amountsNote": "Some amounts come from the AI that wrote the answer and were not argued in the debate.",
   "v4.result.notAdvice": "This is not professional advice. Check it with a qualified person before you act."
+});
+
+/**
+ * The end game (design 2026-12-22, wording P', approved 22 Dec 2026): the words around the answer that is the thing asked for, on the
+ * debate page. English in every catalogue until the translation wave (Task 16), and approved, so not among the drafts above.
+ */
+const END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze({
+  "v4.endGame.askedFor": "You asked for: {what}",
+  "v4.endGame.showAll": "Show all",
+  "v4.endGame.stillOpen": "still open",
+  "v4.endGame.stillOpenOr": "still open: or {other}",
+  "v4.endGame.notArgued": "not argued in this debate",
+  "v4.endGame.couldChange": "What could still change it",
+  "v4.endGame.notChecked": "Not checked in this debate",
+  "v4.endGame.why": "Why this version",
+  "v4.endGame.setAside": "Set aside, and why",
+  "v4.endGame.notReadInFull": "not read in full",
+  "v4.endGame.checkingChanged": "What checking changed",
+  "v4.endGame.updatedAfterDig": "Updated after your dig",
+  "v4.endGame.settledLeftOut": "Settled in the debate, not in the answer",
+  "v4.endGame.foundLeftOut": "Found in the debate, not used in the answer",
+  "v4.endGame.corrected": "Corrected by our team",
+  "v4.paths.decides": "Decides:",
+  "v4.paths.partSettled": "What this part settled",
+  "v4.paths.writingEndGame": "Writing what you asked for",
+  "v4.paths.checkingEndGame": "Other AIs are checking it"
 });
 
 /** Every `{placeholder}` of a line, each as often as it is written, in a fixed order. */
@@ -834,6 +860,25 @@ const placeholdersOf = (line: string): string[] => [...line.matchAll(/\{[^{}]*\}
 const INTENT_FIRST_TRANSLATED: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
   public: Object.keys(RESULT_LINES).map((key) => key.replace(/^v4\.result\./u, "public.report.result.")),
   v4: [...Object.keys(RESULT_LINES), "v4.read.showPaths", "v4.read.pathsAgain", "v4.read.freePaths", "v4.ask.pathsKeptShow"]
+});
+
+describe("the end game's words", () => {
+  it("are the approved words, whole, in English in every catalogue, and no draft", () => {
+    expect(Object.fromEntries(Object.keys(catalog).filter((key) => key.startsWith("v4.endGame.") || key in END_GAME_LINES).map((key) => [key, catalog[key]])))
+      .toEqual(END_GAME_LINES);
+    const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+    expect(locales.length).toBe(35);
+    for (const locale of locales) {
+      const words = JSON.parse(readFileSync(join(ui, "messages", locale, "v4.json"), "utf8")) as Record<string, string>;
+      expect(Object.fromEntries(Object.keys(END_GAME_LINES).map((key) => [key, words[key]])), locale).toEqual(END_GAME_LINES);
+    }
+    expect(Object.keys(END_GAME_LINES).filter((key) => DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+  });
+
+  it("each has a note for the translators", () => {
+    const notes = JSON.parse(readFileSync(join(ui, "messages", "en", "_notes.json"), "utf8")) as Record<string, string>;
+    expect(Object.keys(END_GAME_LINES).filter((key) => (notes[key]?.trim() ?? "") === "")).toEqual([]);
+  });
 });
 
 describe("intent first, part 3b: the result block's words", () => {
@@ -1524,9 +1569,9 @@ describe("the owner's 3 Nov screen review", () => {
 describe("V4 start step, Task 61: the map's paths", () => {
   const paths = Object.keys(catalog).filter((key) => key.startsWith("v4.paths."));
 
-  it("every v4.paths.* key is drafted until the click-test", () => {
+  it("every v4.paths.* key is drafted until the click-test, but for the end game's approved four", () => {
     expect(paths.length).toBeGreaterThan(0);
-    expect(paths.filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+    expect(paths.filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key) && !(key in END_GAME_LINES))).toEqual([]);
     for (const key of ["v4.paths.lookedInto", "v4.paths.carryOn", "v4.paths.digDeeper"]) expect(key in catalog, key).toBe(false);
   });
 
@@ -1571,7 +1616,7 @@ const START_STEP_FAMILIES: readonly string[] = [
   "v4.start.", "v4.ask.", "v4.paths.", "v4.saved.", "v4.read.", "v4.report.", "v4.investigation.updatedByDig",
   "v4.digPaths.", "v4.failed.continue", "v4.failed.changeQuestion", "v4.money.startsWait.PERSON_MONTH_NO_REPORT",
   "v4.answerCard.updated.PATH_ADDED", "v4.mainAnswer.trigger.PATH_ADDED", "v4.ready.shortAnswer", "v4.public.pathOwnWords",
-  "v4.web.ownKnowledge", "v4.pointDig.", "v4.result."
+  "v4.web.ownKnowledge", "v4.pointDig.", "v4.result.", "v4.endGame."
 ];
 const START_STEP_ENGINE_WORDS = /\b(?:score|strength|threshold|Haiku|GLM|DeepSeek|checker|raised by|votes?)\b/iu;
 const START_STEP_NOT_PLAIN = /allowance|left after|let the ais choose|starting as soon as|usually/iu;

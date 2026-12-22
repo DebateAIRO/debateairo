@@ -18,6 +18,7 @@ import {
   type StoryFate
 } from "@debateai/contract";
 import { STORY_NOT_CHECKED_RESERVATION } from "@debateai/contract";
+import { runFailureCode } from "../v3/runFailure.js";
 import { digResultViewOf, digRunOfPathRef, dugCardPlaces, newestRewriteResult, stillOpenId, stillOpenItems, type V4CardResult } from "./digResult.js";
 import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
 import {
@@ -37,7 +38,6 @@ import type {
   V4Point
 } from "./types.js";
 import { pathWebOf, webNoteOf } from "./web.js";
-import { v4ResultOf } from "./resultModel.js";
 
 /*
  * V4 initial (2026-10-28): one served answer (+ its story, when written) as the map row D draws (R/42 §7). Paths are
@@ -595,7 +595,7 @@ function cardResultsOf(answer: Answer): V4CardResult[] | null {
 }
 
 /** DATA-2: V3's toStoryView fallback — today's composed answer, null when nothing was composed (e.g. COMPONENTS_ONLY). */
-function composedText(answer: Answer): string | null {
+export function composedText(answer: Answer): string | null {
   const composed = answer.composed_text
     .map((segment) => segment.text.trim())
     .filter((text) => text.length > 0)
@@ -611,8 +611,6 @@ export function buildV4Map(input: Readonly<{
   storyGaveUp?: boolean;
   /** On the owner's map of a public debate: what its page shows that the answer does not (absent or null: nothing, as on any other map). */
   publicChanges?: OwnerPublicChanges | null;
-  /** The language the debate was argued in (a BCP-47 tag), put on its result's AI text; absent or null: the page does not know it. */
-  language?: string | null;
   /** Only AIs from one company took part (its run read's `one_company`): the map is capped (lib/v4/trust.ts oneCompanyMap). */
   oneCompany?: boolean;
 }>): V4Map {
@@ -677,7 +675,7 @@ export function buildV4Map(input: Readonly<{
           .map((paragraph) => withoutPointNumbers(paragraph.text, tokens))
           .filter((text) => text.length > 0)
       })),
-    paths,
+    paths: answer.end_game === undefined || branches === undefined ? paths : withDecides(paths, branches),
     points: allPoints,
     open,
     counts,
@@ -700,13 +698,48 @@ export function buildV4Map(input: Readonly<{
     }),
     ...(input.publicChanges?.report_older === true ? { publicReportOlder: true as const } : {}),
     ...(answer.open_now === undefined ? {} : { openNow: answer.open_now }),
-    ...(cardResults === null ? {} : { cardResults }),
-    // Intent first, part 3b: the result the debate built, if any (null for every debate that asked for no thing).
-    result: v4ResultOf(answer.result, input.language ?? undefined)
+    ...(cardResults === null ? {} : { cardResults })
   };
   if (input.oneCompany === true) return oneCompanyMap(built);
   // A debate of several companies whose main answer as it stands one company's AIs rewrote: that answer is capped and says so.
   return mainAnswerOneCompany(answer.main_answer?.current) ? answerOneCompanyMap(built) : built;
+}
+
+/** What each path of a debate whose answer is the thing asked for decides, and what it settled, one item to a line. */
+function withDecides(paths: readonly V4Path[], branches: AnswerBranches): readonly V4Path[] {
+  const settledOf = new Map(branches.paths.map((branch) => [branch.path_id as string, branch.outcome?.settled ?? ""] as const));
+  return paths.map((path) => {
+    if (path.branch === undefined) return path;
+    const dug = path.rewrites?.history.some(isFinishedRewrite) === true;
+    const settled = dug ? [] : (settledOf.get(path.id) ?? "").split("\n").map((item) => item.trim()).filter((item) => item.length > 0);
+    return { ...path, branch: { ...path.branch, decides: { question: path.branch.question, settled } } };
+  });
+}
+
+/**
+ * The end game: the paths of a debate whose answer could not be written, though its paths were argued, so the page can show them under
+ * the sentence that says so. Null for every other run (any other failure draws no path).
+ */
+export function v4FailedWritingPaths(run: RunProjection): readonly V4Path[] | null {
+  if (run.state !== "FAILED" || run.branches === undefined || runFailureCode(run.terminal_reason ?? "") !== "END_GAME_WRITE_FAILED") return null;
+  const paths = withDecides(runPaths(run), run.branches);
+  // A one-company debate's words are capped here too, as on its map.
+  return run.one_company === true ? oneCompanyMap({ ...runShape(run.run_ref, run.question_line, false), paths }).paths : paths;
+}
+
+/** A run read's paths, in their order, each with its progress or its findings. */
+function runPaths(run: RunProjection): V4Path[] {
+  const byPath = new Map((run.path_progress ?? []).map((entry) => [entry.path_id, entry] as const));
+  return (run.branches?.paths ?? []).map((branch): V4Path => {
+    const entry = byPath.get(branch.path_id) ?? null;
+    const points = branch.state === "ARGUED" && entry !== null ? pointsOfFindings(entry.findings) : [];
+    const text = branch.outcome?.text ?? null;
+    const shown = v4BranchOf(branch, entry);
+    return {
+      id: branch.path_id, positionRef: branch.path_id, fate: text?.fate ?? null, line: text?.line ?? branch.title,
+      points, counts: countTrust(points).counts, unchecked: 0, open: [], trust: shown.trust, branch: shown
+    };
+  });
 }
 
 /**
@@ -718,7 +751,7 @@ function runShape(runId: string, question: string, pending: boolean): V4Map {
     runId, answerId: "", answerVersion: 0, question, headline: null, summary: null, confidence: null, why: [], sections: [],
     paths: [], points: [], open: [], counts: emptyCounts(), unchecked: 0, wouldChange: null, wouldChangeAlt: null, objections: [],
     storyState: "NONE", fallbackText: null, reservation: false,
-    phase: "RUN", pending, more: [], alsoRaised: [], mainTrust: null, carryOnToReport: false, result: null
+    phase: "RUN", pending, more: [], alsoRaised: [], mainTrust: null, carryOnToReport: false
   };
 }
 
@@ -734,17 +767,7 @@ export function buildV4RunMap(input: Readonly<{ runId: string; run: RunProjectio
   const { run } = input;
   const progress = run.path_progress;
   if (run.state === "FAILED" || progress === undefined) return null;
-  const byPath = new Map(progress.map((entry) => [entry.path_id, entry] as const));
-  const paths = (run.branches?.paths ?? []).map((branch): V4Path => {
-    const entry = byPath.get(branch.path_id) ?? null;
-    const points = branch.state === "ARGUED" && entry !== null ? pointsOfFindings(entry.findings) : [];
-    const text = branch.outcome?.text ?? null;
-    const shown = v4BranchOf(branch, entry);
-    return {
-      id: branch.path_id, positionRef: branch.path_id, fate: text?.fate ?? null, line: text?.line ?? branch.title,
-      points, counts: countTrust(points).counts, unchecked: 0, open: [], trust: shown.trust, branch: shown
-    };
-  });
+  const paths = runPaths(run);
   // Every point once (the question's own panel groups them all).
   const points: V4Point[] = [];
   const seen = new Set<string>();

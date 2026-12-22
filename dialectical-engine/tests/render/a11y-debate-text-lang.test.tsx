@@ -20,9 +20,10 @@ import debateChromeEnglish from "../../apps/ui/messages/en/debateChrome.json" wi
 import miscEnglish from "../../apps/ui/messages/en/misc.json" with { type: "json" };
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { mount, unmount } from "./task11-harness.js";
-import { AnswerSchema, DebateResultSchema } from "../../packages/contract/src/index.js";
-import { RESULT_SCENES } from "../../tools/v4-mock-api/seed.js";
-import { harness, mountMap, page, resetHarness, seededAnswer, seededStory, unmountMap } from "./v4-debate-harness.js";
+import { AnswerSchema } from "../../packages/contract/src/index.js";
+import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
+import { createSeed, END_GAME_SCENES, endGameAnswerOf } from "../../tools/v4-mock-api/seed.js";
+import { harness, mountMap, page, resetHarness, seededStory, unmountMap } from "./v4-debate-harness.js";
 
 // The V4 debate page's own reads, as its click tests stand them in (tests/render/v4-debate-harness.tsx).
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -181,41 +182,45 @@ describe("debate text the first pass missed", () => {
 });
 
 /*
- * Intent first, part 3b, Task 2: on the V4 debate page the result's AI text (its headings, lines and list items) is tagged with the language
- * the debate was argued in, and reads in that language's direction; its labels are the site's, in the interface's language, untagged.
+ * The end game (design 2026-12-22): on the V4 debate page the text of the answer that is the thing asked for (its title, headings, lines,
+ * what is open, why, what was set aside) is tagged with the language the debate was argued in and reads in that language's direction;
+ * its labels are the site's, in the interface's language and direction, untagged.
  */
-describe("the result block on the debate page", () => {
+describe("the end game on the debate page", () => {
   afterEach(async () => {
     await unmountMap();
     vi.useRealTimers();
   });
 
-  it("tags the result's AI text with the debate's language (Hebrew, right to left) and leaves the site's labels alone", async () => {
+  it("tags the AI's text with the debate's language (Hebrew, right to left) and leaves the site's labels alone", async () => {
     vi.useFakeTimers();
     resetHarness();
     const runId = crypto.randomUUID();
-    const answer = AnswerSchema.parse(seededAnswer(runId, { result: DebateResultSchema.parse(RESULT_SCENES[2].result) }));
+    const scene = END_GAME_SCENES.find((one) => one.key === "HEBREW")!;
+    const answer = AnswerSchema.parse({ ...endGameAnswerOf(createSeed(storyFixtures), scene), run_ref: runId });
     harness.answer = answer;
     // The run read says the question was argued in Hebrew; the interface is English.
     await mountMap(1600, runId, null, "background", { kind: "SERVED", runId, answer, story: seededStory(), language: "he" });
-    const block = page().querySelector<HTMLElement>("section.m4Result")!;
-    const ai = [...block.querySelectorAll<HTMLElement>(".m4ResultPartTitle, .m4ResultLine, .m4ResultItem")];
-    // Final review C-I2: the Hebrew scene gained a row with a Hebrew unit (2 headings, 7 lines, 3 items).
-    expect(ai.length).toBe(2 + 7 + 3);
+    const parts = [...page().querySelectorAll<HTMLElement>("[data-end-game], [data-end-game-details]")];
+    expect(parts).toHaveLength(2);
+    const ai = parts.flatMap((part) => [...part.querySelectorAll<HTMLElement>("[data-ai-generated]")]);
+    // The title, the folded lines and headings, their other options, and every text of the sections under them.
+    expect(ai.length).toBeGreaterThan(25);
     for (const element of ai) {
       expect(element.getAttribute("lang"), element.textContent!).toBe("he");
-      expect(element.getAttribute("dir"), element.textContent!).toBe("rtl");
-      expect(element.getAttribute("data-ai-generated"), element.textContent!).toBe("true");
+      expect(element.closest("[dir]")!.getAttribute("dir"), element.textContent!).toMatch(/^(?:rtl|ltr)$/u);
+      if (!element.matches("bdi")) expect(element.closest("[dir]")!.getAttribute("dir"), element.textContent!).toBe("rtl");
     }
-    const labels = [block.querySelector("h2")!, ...block.querySelectorAll<HTMLElement>(".m4ResultLabel, .m4ResultNote")];
-    expect(labels.map((label) => label.textContent)).toEqual([
-      "Your result", "Still argued", "Not argued in this debate", "What testing changed",
-      "* Some amounts come from the AI that wrote the result and were not argued in the debate."
-    ]);
+    // No Hebrew word stands outside the AI's text.
+    const site = parts.map((part) => part.cloneNode(true) as HTMLElement);
+    for (const part of site) for (const element of part.querySelectorAll("[data-ai-generated]")) element.remove();
+    expect(site.map((part) => part.textContent).join(" ")).not.toMatch(/\p{Script=Hebrew}/u);
+    const labels = parts.flatMap((part) => [...part.querySelectorAll<HTMLElement>("[data-end-game-mark], [data-end-game-note], h2, h3, button")])
+      .filter((label) => !label.matches("[data-ai-generated]") && label.querySelector("[data-ai-generated]") === null && label.closest("[data-end-game-row]") !== label);
+    expect(labels.map((label) => label.textContent)).toEqual(expect.arrayContaining(["What could still change it", "Why this version", "Set aside, and why", "Show all"]));
     for (const label of labels) {
-      expect(label.hasAttribute("lang"), label.textContent!).toBe(false);
       expect(label.closest("[lang]")?.getAttribute("lang") ?? null, label.textContent!).not.toBe("he");
-      expect(label.hasAttribute("data-ai-generated"), label.textContent!).toBe(false);
+      expect(label.closest("[dir]")?.getAttribute("dir") ?? "ltr", label.textContent!).toBe("ltr");
     }
   });
 });
