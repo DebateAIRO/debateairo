@@ -153,6 +153,8 @@ const KEPT_LINE = "Your paths are kept. Press Next to see them.";
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const LEFT_EARLY = "The AIs had not finished when you left. Start still works: the debate will choose its own paths.";
 const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
+/** The try a kept question is opened under, beside its words in this tab's entry. */
+const TRY = { id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string, at: expect.any(Number) as number };
 const RELOAD_LINE = "Reloading this page reads your question again.";
 const CRISIS = "I want to kill myself tonight.";
 
@@ -341,7 +343,7 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     noAiCall();
     expect(heldRowsSeen).toBe(0);
     expect(host!.querySelector(".a4AskHeldRow")).toBeNull();
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED } });
+    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED, tried: TRY } });
     expect(window.location.search).toBe("?step=2");
     expect(document.activeElement).toBe(host!.querySelector(".a4ReadAskedTitle"));
     // S1 A: while the account keeps the question, the card has no "Reloading this page reads your question again." line.
@@ -542,7 +544,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
     expect(textCount(KEPT_LINE)).toBe(1);
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
+    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q, tried: TRY } });
     noAiCall();
   });
 });
@@ -563,13 +565,13 @@ describe("Pick up from My questions: /debates?pickup=<id>", () => {
     noAiCall();
     expect(rows()).toHaveLength(5);
     expect(box().value.endsWith("Until when? Up to 2050.")).toBe(true);
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED } });
+    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED, tried: TRY } });
     expect(`${window.location.pathname}${window.location.search}`).toBe("/debates?step=2");
     await browserBack();
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
     expect(`${window.location.pathname}${window.location.search}`).toBe("/debates");
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
+    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q, tried: TRY } });
     // Once only: back on step 1 (the page's own Pick up is offered again) nothing is read by itself.
     await settle();
     expect(reads()).toBe(1);

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  START_STEP_LIMITS, StartCombineResponseSchema, StartMenuSchema, purposeAnswerSentence, type QuestionLanguageOffer,
+  START_STEP_LIMITS, StartCombineResponseSchema, StartMenuSchema, purposeAnswerSentence, type QuestionLanguageOffer, type SignedStartList,
   type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse, type StartListsEvent,
   type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse, type StartStepNoneReason
 } from "@debateai/contract";
@@ -73,9 +73,16 @@ export type StartStepSettings = Readonly<{
   debateShapePolicy: DebateShapePolicy | null; previewConfig: PreviewProviderTestConfig | undefined; questionLanguage: QuestionLanguagePort | undefined;
 }>;
 
+/**
+ * What a reading came to once every page that asked for it had gone: its check, the lists its AIs wrote, or why there is none. Never told
+ * for a reading that ended before its check passed, nor for one that asked no list writer because everyone had left.
+ */
+export type StartListsLeft = Readonly<{ checkRef: string; lists: readonly SignedStartList[]; noneReason: StartStepNoneReason | null }>;
+
 export interface StartStepPort {
   readonly route: "PREVIEW" | "NONE";
-  lists(input: StartListsInput, emit: (e: StartListsEvent) => void, signal: AbortSignal): Promise<void>;
+  /** `left`: told once, at the reading's end, when no page listens any more (the latest asker's), so what was paid for is not lost. */
+  lists(input: StartListsInput, emit: (e: StartListsEvent) => void, signal: AbortSignal, left?: (finished: StartListsLeft) => void): Promise<void>;
   merge(input: StartMergeInput, signal: AbortSignal): Promise<StartMergeResponse>;
   combine(input: StartCombineInput, signal: AbortSignal): Promise<StartCombineResponse>;
   fit(input: StartFitInput, signal: AbortSignal): Promise<StartFitResponse>;
@@ -123,7 +130,9 @@ type Prepared = { readonly at: number; readonly tryRef: string; readonly planned
   readonly checks: Map<string, Promise<QuestionCheckOutcome | null>>; decided: Promise<Decided> | null };
 /** Step 4b: one reading's events, in order, from its first to its end, and who is listening while it runs. */
 type Reading = { readonly key: string; readonly createdAt: number; firstAt: number | null; readonly events: StartListsEvent[]; bytes: number;
-  answeredNone: boolean; ended: boolean; inBook: boolean; readonly listeners: Set<(event: StartListsEvent) => void> };
+  answeredNone: boolean; ended: boolean; inBook: boolean; readonly listeners: Set<(event: StartListsEvent) => void>;
+  /** The latest asker's own way to keep what the reading came to when no page is left to tell. */
+  left: ((finished: StartListsLeft) => void) | null };
 
 /** The reading's own signal: a listener's abort never reaches the calls (Calls item 8). */
 const RUNS_ON: AbortSignal = new AbortController().signal;
@@ -331,6 +340,26 @@ export function createStartStep(deps: Readonly<{
     for (const [key, entry] of prepared) if (at - entry.at >= timing.serverCacheTtlMs) prepared.delete(key);
   };
 
+  /** The end of a reading nobody listens to any more: what it came to goes to its latest asker's `left`, once. */
+  const tellLeft = (reading: Reading): void => {
+    const left = reading.left;
+    if (left === null || reading.listeners.size > 0) return;
+    let checkRef: string | null = null;
+    let noneReason: StartStepNoneReason | null = null;
+    const lists: SignedStartList[] = [];
+    for (const event of reading.events) {
+      if (event.event === "check") checkRef = event.data.check_ref;
+      else if (event.event === "list" || event.event === "late_list") lists.push(event.data.list);
+      else if (event.event === "none") noneReason = event.data.reason;
+    }
+    if (checkRef === null || noneReason === "NOT_ASKED") return;
+    try {
+      left(Object.freeze({ checkRef, lists: Object.freeze(lists), noneReason }));
+    } catch {
+      // Keeping it is the route's; the reading has ended either way.
+    }
+  };
+
   /** One event of a reading: kept in order, sent to everyone listening; its end drops a reading that answered none. */
   const publish = (reading: Reading, event: StartListsEvent): void => {
     if (reading.ended) return;
@@ -344,10 +373,13 @@ export function createStartStep(deps: Readonly<{
       while (bookBytes > START_LISTS_REUSE.bytesMax && book.size > 0) oldestOut();
     }
     if (kept.event === "none") reading.answeredNone = true;
+    // Asked before the listeners are told the end, which each of them stops at.
+    const unheard = reading.listeners.size === 0;
     for (const listener of [...reading.listeners]) listener(kept);
     if (kept.event === "end") {
       reading.ended = true;
       if (reading.answeredNone) unbook(reading);
+      if (unheard) tellLeft(reading);
     }
   };
   /**
@@ -525,7 +557,7 @@ export function createStartStep(deps: Readonly<{
 
   const port: StartStepPort = {
     route: deps.route,
-    async lists(input, emit, signal) {
+    async lists(input, emit, signal, left) {
       if (signal.aborted) return;
       const answer = (events: readonly StartListsEvent[]): void => { for (const event of events) emit(event); };
       // Step 1: the step is off here, or for this plan.
@@ -556,12 +588,13 @@ export function createStartStep(deps: Readonly<{
       const kept = book.get(key);
       if (kept !== undefined) {
         timed("REUSED", now());
+        if (left !== undefined) kept.left = left;
         return listen(kept, emit, signal);
       }
       // Task 57c: every call of the reading is charged to its try. Task 57d: the try is the prepared words' random id (read picks it).
       const callerFor = (tryRef: string): MapCaller => callerOf(transport, config, input, tryRef);
       const reading: Reading = { key, createdAt: at, firstAt: null, events: [], bytes: 0, answeredNone: false, ended: false, inBook: true,
-        listeners: new Set() };
+        listeners: new Set(), left: left ?? null };
       book.set(key, reading);
       while (book.size > START_LISTS_REUSE.entries) oldestOut();
       const listening = listen(reading, emit, signal);

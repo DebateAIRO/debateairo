@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useGo, markNavigationPending } from "@/lib/navigationPending";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
-  askQuestionMaxBytes, purposeAnswerSentence, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeLines,
+  askQuestionMaxBytes, purposeAnswerSentence, SAVED_QUESTION_LIMITS, SavedQuestionDocSchema, savedQuestionOwnWords, WEB_CONTRACT_LIMITS, type AskClarifyEarlier, type AskClarifyResponse, type ClarifyQuestion, type PurposeLines,
   type QuestionLanguageOffer, type SavedQuestionDoc, type SavedQuestionRead, type SavedQuestionSummary, type TypicalShare
 } from "@debateai/contract";
 import { BetaNote } from "@/components/BetaNotice";
@@ -63,7 +63,9 @@ import { keptOfSaved, savedDocOf, withoutPickUp } from "@/lib/v4/savedQuestion";
 import { readyLineOf, shareMeterOf } from "@/lib/v4/shareMeter";
 import { reloadPage, useSiteVersion } from "@/lib/v4/siteVersion";
 import { handOffStart } from "@/lib/v4/startHandOff";
-import { keptLineOf, startKeptOf, type V4StartKept, type V4StartReading } from "@/lib/v4/startKept";
+import {
+  START_JOIN_WITHIN_MS, closedWords, keptLineOf, startGoOnOf, startJoinable, startKeptOf, type V4StartKept, type V4StartReading, type V4StartTry
+} from "@/lib/v4/startKept";
 import { pendingPathsOf, START_UNDO_MS, type PendingStart } from "@/lib/v4/startUndo";
 import {
   EMPTY_GOAL,
@@ -124,7 +126,7 @@ import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
  * questions spec 2026-11-04): once the check passes after Next, the account keeps step 2 by itself (useSavedQuestion; its id in
  * step 2's history entry, never in the address); Start names it and removes it; "Not started yet" on step 1 lists the newest 5
  * with Pick up and Delete (the shared Undo window); Pick up and a reload on step 2 reopen it through the restore with no AI
- * call; the page asks before leaving only while the latest change is not saved, and the card's reload line goes meanwhile.
+ * call; the page asks before leaving only while the latest change is not saved.
  * Design Document v2 (16b), "How we read your question": when the clarifying reply says the question back in one sentence
  * (`restatement`), step 2 shows the person's question as its heading (with "Edit my question" in Back's place) and that sentence
  * in the card, where the box was (V4ReadSentence, lib/v4/readRestatement.ts); its stretches lead to their questions, and the
@@ -253,6 +255,8 @@ function heldOfKept(box: QuestionBox, goal: V4Goal): ReadonlyMap<string, HeldSen
 }
 
 /** Task 76e: a kept step 2 whose questions had not come yet opens with none, and asks for none. */
+/** How long Next looks for the same question among the kept ones before it reads the words as new ones. */
+const KEPT_LOOK_MS = 5_000;
 const NO_CLARIFY: AskClarifyResponse = Object.freeze({ source: "NONE" });
 
 /** Task 76f (saved-questions spec §3.3): a reading that was never checked (not offered, switched off, quota used up) is never saved. */
@@ -658,6 +662,8 @@ function V4AskForm({
   // Task 76e (owner answer S1 A): the kept step 2 this page restored (its clarifying questions come back without a call while
   // its line is read); null once another line is read.
   const [restored, setRestored] = useState<V4StartKept | null>(null);
+  /** The restored step 2's clarifying questions had not come, and asking for them now asks no AI again (or the question is read anew). */
+  const [clarifyStillComes, setClarifyStillComes] = useState(false);
   // Task 76f (owner answers S1 A, S3 A): the question the account keeps for the step 2 this page holds (its first save's answer,
   // or the one picked up or reopened), as a ref too for the send; the revision it was read at; the check event's language and
   // seats a saved reading carried (a restored reading has neither of its own); a reload on step 2 still reopening from the
@@ -677,11 +683,30 @@ function V4AskForm({
     // The last kept question went with focus on it: the question box, never step 1 as a whole.
     whenEmpty: () => questionField.current
   });
+  /** The page's own half of the kept copy as it was read (null: a copy to be read anew), and how many questions this page has taken up. */
+  const [openedPage, setOpenedPage] = useState<string | null | undefined>(undefined);
+  const [savedTaken, setSavedTaken] = useState(0);
   const setSavedId = useCallback((id: string | null, revision: number | null = null) => {
     savedIdRef.current = id;
     setSavedIdState(id);
     setSavedRevision(revision);
   }, []);
+  /** Another question than the one this page held: a kept one (`copy`), or a new one the account does not keep yet (null). */
+  const takeQuestion = useCallback((copy: Readonly<{ id: string; revision: number; page: string | null }> | null): void => {
+    setSavedId(copy?.id ?? null, copy?.revision ?? null);
+    setOpenedPage(copy === null ? undefined : copy.page);
+    setSavedTaken((count) => count + 1);
+  }, [setSavedId]);
+  // The try of the question step 2 holds (V4StartTry): made at Next, kept with the question, and in this tab's entry until then.
+  const [tried, setTriedState] = useState<V4StartTry | null>(null);
+  const triedRef = useRef<V4StartTry | null>(null);
+  const setTried = useCallback((next: V4StartTry | null): void => {
+    triedRef.current = next;
+    setTriedState(next);
+  }, []);
+  /** Words this tab's entry already had a try for (a reload before the account kept the question), or a kept copy about to be read anew. */
+  const heldTry = useRef<Readonly<{ words: string; tried: V4StartTry }> | null>(null);
+  const copyToReadAnew = useRef<Readonly<{ id: string; revision: number }> | null>(null);
   // Task 70b (read-d2, read-f14): the question is read once, at Next. `readLine` is the line read then (the step-1 words, tidied
   // as R22 sends them); step 2's box starts as it (Task 70c), and nothing typed there is read again. Back keeps both.
   const [readLine, setReadLine] = useState<string | null>(null);
@@ -768,12 +793,14 @@ function V4AskForm({
       return;
     }
     setQuestion(held.words);
+    if (held.tried !== undefined) heldTry.current = { words: held.words, tried: held.tried };
     if (held.step === "read" && held.savedId !== undefined) {
       setReopening({ id: held.savedId, words: held.words });
       return;
     }
     if (held.step === "read") {
-      window.history.replaceState(withAskHistory(window.history.state, { step: "ask", words: held.words }), "",
+      window.history.replaceState(withAskHistory(window.history.state, { step: "ask", words: held.words,
+        ...(held.tried === undefined ? {} : { tried: held.tried }) }), "",
         stepOneAddress(window.location.pathname, window.location.search));
     }
   }, []);
@@ -812,7 +839,8 @@ function V4AskForm({
     return { questions: shown.earlier.slice(0, most), answers: answers.slice(0, most) };
   }, [shown, clarifyLine, sentGoal]);
   // Task 76e (read-f23): a restored step 2's questions as shown come back without a call while its line is the one read.
-  const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? NO_CLARIFY : undefined;
+  // None had come when the person left: they are waited for while the server still has them, and otherwise the page shows none.
+  const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? (clarifyStillComes ? undefined : NO_CLARIFY) : undefined;
   const clarify = useAskClarify({ active: step === "read" && clarifyLine !== null, question: clarifyLine ?? "", mayCall: consented, earlier,
     ...(clarifySeed === undefined ? {} : { seed: clarifySeed }) });
   // Task 76d (r2-5): the site's country, first among the answers of the question that asks where, never ticked. It is named in the
@@ -931,13 +959,15 @@ function V4AskForm({
       lateLists: reading.lateLists, end: reading.end, ...(reading.noneReason === undefined ? {} : { noneReason: reading.noneReason }),
       plan: plan ?? { ...pathPlanFromPicks([], freePlan), width: start.width }, width: start.width, mode, carryOn,
       // Task 76m (spec §3.2): the AI's combined words of the reading, also a combine undone before this save.
-      written: start.written
+      written: start.written,
+      ...(tried === null ? {} : { tried })
     };
     return savedDocOf({ kept, reading: signed });
-  }, [reading, savedExtras, box, sentGoal, clarifyReplyShown, plan, freePlan, start.width, mode, carryOn, start.written]);
-  // What goes at once (spec §3.3): the reading's end (the list landing) and a late merge (a new menu), and a path's AI words
-  // written or given up (COMBINE_WRITTEN, COMBINE_FAILED). Every other change waits SAVE_PAUSE_MS.
-  const savedMoment = `${reading?.end ?? ""} ${reading?.menu?.ref ?? ""}`;
+  }, [reading, tried, savedExtras, box, sentGoal, clarifyReplyShown, plan, freePlan, start.width, mode, carryOn, start.written]);
+  // What goes at once (spec §3.3): each part an AI has written as it lands (a list, the clarifying questions, the lists put together, a
+  // late merge), the reading's end, and a path's AI words written or given up (COMBINE_WRITTEN, COMBINE_FAILED), so a reload in the next
+  // moment loses none of them. Every other change waits SAVE_PAUSE_MS.
+  const savedMoment = `${reading?.end ?? ""} ${reading?.menu?.ref ?? ""} ${reading?.lateLists.length ?? 0} ${clarifyReplyShown?.source ?? ""}`;
   const writingKeys = useMemo(() => plan === null ? [] : [...plan.paths, ...plan.more].filter((path) => path.wording === "WRITING").map((path) => path.key),
     [plan]);
   const [saveAtOnce, setSaveAtOnce] = useState(0);
@@ -954,12 +984,14 @@ function V4AskForm({
     setSavedId(id);
     if (!alive.current) return;
     const entry = askHistoryOf(window.history.state);
-    if (entry?.step === "read") window.history.replaceState(withAskHistory(window.history.state, { step: "read", words: entry.words, savedId: id }), "");
+    if (entry?.step === "read") window.history.replaceState(withAskHistory(window.history.state, { step: "read", words: entry.words, savedId: id,
+      ...(entry.tried === undefined ? {} : { tried: entry.tried }) }), "");
   }, [setSavedId]);
-  const save = useSavedQuestion({ enabled: savingOn, savedId, revision: savedRevision, doc: savedDoc, immediate: saveAtOnce, client: contractClient,
+  const save = useSavedQuestion({ enabled: savingOn, savedId, revision: savedRevision, ...(openedPage === undefined ? {} : { openedPage }),
+    taken: savedTaken, doc: savedDoc, immediate: saveAtOnce, client: contractClient,
     onSavedId: keepSavedId });
   // Owner answers S1 A and S2 A: the account keeps this question (its first save landed and saving has not stopped); then only a
-  // change not saved yet is at risk when leaving, and the card's reload line goes (a reload reopens step 2 from the account).
+  // change not saved yet is at risk when leaving (a reload reopens step 2 from the account).
   const accountKeeps = savedId !== null && save.state !== "OFF" && save.state !== "STOPPED";
   const changeUnsaved = accountKeeps && (save.state === "PENDING" || save.state === "SAVING" || save.state === "FAILED");
   // Spec §3.10: a picked-up reading that no longer verifies (a plan change, a new signing key) opens as left, to be read again.
@@ -1552,9 +1584,63 @@ function V4AskForm({
       return;
     }
     setDeclinedAtNext(false);
+    // The words step 2 holds already, or those of a question the account keeps: that one comes back with its paths, its answers and its
+    // try, and no AI is asked again. The same question is the same words, however they are spaced and whatever their capitals.
+    const heldAlready = readLine !== null && closedWords(readLine) === closedWords(plain);
+    if (!heldAlready) {
+      const found = await keptQuestionOf(plain);
+      if (!alive.current) return;
+      if (found !== null) {
+        const opened = await openSaved(found, "NEXT");
+        if (!alive.current) return;
+        if (opened === "OPENED" || opened === "HELP") {
+          setNextPress("IDLE");
+          return;
+        }
+      }
+    }
+    if (heldAlready && plain !== readLine) setQuestion(readLine);
     setConsented(true);
-    pressedLine.current = plain;
+    pressedLine.current = heldAlready ? readLine : plain;
     setNextPress("READING");
+  }
+
+  /**
+   * The question the account keeps for these words, read; null: none, or it could not be told in time (they are then read as new words).
+   * The list names each question by the first line of its box, so those whose title is these words are read first; then the few newest
+   * others, whose box the person may have changed since.
+   */
+  async function keptQuestionOf(line: string): Promise<SavedQuestionRead | null> {
+    if (!listOffered) return null;
+    const words = closedWords(line);
+    const title = closedWords(line.split(/\r\n|[\n\r]/u)[0] ?? "").slice(0, SAVED_QUESTION_LIMITS.titleMaxChars);
+    const readIfSame = async (id: string): Promise<SavedQuestionRead | null> => {
+      const read = await contractClient.readSavedQuestion(id).catch(() => null);
+      if (read === null || !SavedQuestionDocSchema.safeParse(read.doc).success) return null;
+      const kept = keptOfSaved(read.doc as SavedQuestionDoc);
+      return kept !== null && closedWords(keptLineOf(kept)) === words ? read : null;
+    };
+    const look = async (): Promise<SavedQuestionRead | null> => {
+      // What this page holds of the question before goes to the account first, so nothing of it is left behind.
+      await save.flush();
+      const listed = (await contractClient.listSavedQuestions()).questions
+        .filter((one) => one.id !== savedIdRef.current && !waitingDeletes.some((waiting) => waiting.item.id === one.id));
+      const titled = listed.filter((one) => closedWords(one.question).slice(0, SAVED_QUESTION_LIMITS.titleMaxChars) === title);
+      for (const one of titled) {
+        const same = await readIfSame(one.id);
+        if (same !== null) return same;
+      }
+      const others = listed.filter((one) => !titled.includes(one)).slice(0, SAVED_QUESTION_LIMITS.shown);
+      return (await Promise.all(others.map((one) => readIfSame(one.id)))).find((one) => one !== null) ?? null;
+    };
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([look(), new Promise<null>((resolve) => { limit = setTimeout(() => { resolve(null); }, KEPT_LOOK_MS); })]);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(limit);
+    }
   }
 
   // (5)-(6), once "Reading…" is on the button: the same line as the one read before (Back, then Next with the same words) brings
@@ -1564,7 +1650,15 @@ function V4AskForm({
     if (nextPress !== "READING") return;
     const line = pressedLine.current;
     pressedLine.current = null;
+    const copy = copyToReadAnew.current;
+    copyToReadAnew.current = null;
     if (line !== null && line !== readLine) {
+      // Another question: the one before stays kept as it is, and this one gets a copy and a try of its own (or goes on under those it has).
+      takeQuestion(copy === null ? null : { ...copy, page: null });
+      const before = heldTry.current;
+      setTried(before === null || closedWords(before.words) !== closedWords(line) ? { id: crypto.randomUUID(), at: Date.now() }
+        : { id: before.tried.id, at: before.tried.at > Date.now() - START_JOIN_WITHIN_MS && before.tried.at <= Date.now() ? before.tried.at : Date.now() });
+      setClarifyStillComes(false);
       setReadLine(line);
       setBox(boxOf(line));
       // Task 76: a new reading has no rewrite in force, no card swap to undo and no folded answers. Task 76e: nor a kept step 2.
@@ -1573,18 +1667,26 @@ function V4AskForm({
       setAnswersFolded(false);
       setRestored(null);
       setOwnBox(false);
+    } else if (start.phase === "STALE" && triedRef.current !== null) {
+      // The same question read anew: the same try, its AIs asked now.
+      setTried({ id: triedRef.current.id, at: Date.now() });
     }
+    heldTry.current = null;
     setStep("read");
     setNextPress("IDLE");
     // Task 76c (read-f2, answer Q3): step 1's entry keeps the words read, and step 2 gets an entry of its own; the address
     // says only that it is step 2. A started question's line belongs to the question before.
     const words = line ?? readLine;
     if (words !== null) {
-      window.history.replaceState(withAskHistory(window.history.state, { step: "ask", words }), "");
+      window.history.replaceState(withAskHistory(window.history.state, { step: "ask", words, ...triedEntry() }), "");
       pushStepTwo(words);
     }
     setStartedRun(null);
   }, [nextPress, readLine, setNextPress]);
+  /** The try as this tab's entries hold it, beside the words it is of. */
+  function triedEntry(): Readonly<{ tried?: V4StartTry }> {
+    return triedRef.current === null ? {} : { tried: triedRef.current };
+  }
 
   /**
    * Task 76c: step 2 to step 1 by the page's own Back (and the screens that lead back with "Edit my question"): step 1 at once,
@@ -1792,6 +1894,8 @@ function V4AskForm({
     setHeld(NO_HELD);
     setReadLine(words);
     setBox((current) => boxOwnWords(current.placed.reduce((emptied, placed) => boxRemove(emptied, placed.key), current), words));
+    // The same question read anew: its try stays, and its AIs are asked now.
+    if (triedRef.current !== null) setTried({ id: triedRef.current.id, at: Date.now() });
   }
 
   /**
@@ -1843,31 +1947,48 @@ function V4AskForm({
    * in the person's own words open the help screen instead (HELP); else step 2 opens through the restore above, with the level it
    * was read at, the check's language and seats, the id and revision the account answered, and, when the reading no longer
    * verifies (NEEDS_READING), marked to be read again (Back, then Next). Pick up puts step 1's entry behind step 2's (`push`);
-   * a reload is already on step 2's entry.
+   * a reload is already on step 2's entry. A reading that had not finished goes on from where it was (startGoOnOf). `by`: how the person
+   * came to it. Next with its words ("NEXT") also reads again what had come to nothing, and keeps the level the person has just picked.
    */
-  async function openSaved(read: SavedQuestionRead, push: boolean): Promise<"OPENED" | "UNREADABLE" | "HELP"> {
+  async function openSaved(read: SavedQuestionRead, by: "PICK_UP" | "RELOAD" | "NEXT"): Promise<"OPENED" | "UNREADABLE" | "HELP"> {
     const checked = SavedQuestionDocSchema.safeParse(read.doc);
-    const kept = checked.success ? keptOfSaved(read.doc as SavedQuestionDoc) : null;
-    if (!checked.success || kept === null) return "UNREADABLE";
+    const held = checked.success ? keptOfSaved(read.doc as SavedQuestionDoc) : null;
+    if (!checked.success || held === null) return "UNREADABLE";
+    const now = Date.now();
+    const how = startGoOnOf(held, { pressed: by === "NEXT", readable: read.state === "READY", now });
+    // A copy kept before questions had a try gets one now; a reload before its next save finds that one in this tab's entry.
+    const keptTry = held.tried ?? (by === "RELOAD" ? askHistoryOf(window.history.state)?.tried : undefined) ?? { id: crypto.randomUUID(), at: 0 };
+    if (how === "AGAIN" && held.check.original_question_line !== undefined) {
+      // Read in a rewrite that has to be offered again: the person's own words are read as new ones, into this copy.
+      copyToReadAnew.current = { id: read.id, revision: read.revision };
+      heldTry.current = { words: keptLineOf(held), tried: keptTry };
+      return "UNREADABLE";
+    }
+    const readAt = READING_LEVELS.find((one) => one === checked.data.reading.reading_level) ?? "plain";
+    const kept: V4StartKept = how === null ? held : { ...held, goOn: { how, level: readAt } };
     const own = savedQuestionOwnWords(read.doc as SavedQuestionDoc);
     // The check's script may still be on its way (a reload opens a saved question as the page opens): it is waited for.
     const inCrisis = own.length > 0 && ask.offerCrisisHelp([...own]);
     if (inCrisis === true) return "HELP";
     if (inCrisis !== false && (await inCrisis || !alive.current)) return "HELP";
     const words = keptLineOf(kept);
-    if (push) {
-      window.history.replaceState(withAskHistory(window.history.state, { step: "ask", words }), "");
-      window.history.pushState(withAskHistory(window.history.state, { step: "read", words, savedId: read.id }), "",
+    const goesOnTry: V4StartTry = how === "AGAIN" ? { id: keptTry.id, at: now } : keptTry;
+    setTried(goesOnTry);
+    heldTry.current = null;
+    if (by !== "RELOAD") {
+      window.history.replaceState(withAskHistory(window.history.state, { step: "ask", words, tried: goesOnTry }), "");
+      window.history.pushState(withAskHistory(window.history.state, { step: "read", words, savedId: read.id, tried: goesOnTry }), "",
         stepTwoAddress(window.location.search));
     } else {
-      window.history.replaceState(withAskHistory(window.history.state, { step: "read", words, savedId: read.id }), "");
+      window.history.replaceState(withAskHistory(window.history.state, { step: "read", words, savedId: read.id, tried: goesOnTry }), "");
     }
     const signed = checked.data.reading;
-    const level = READING_LEVELS.find((one) => one === signed.reading_level);
-    if (level !== undefined) setLevel(level);
+    if (by !== "NEXT" || !levelPicked.current) setLevel(readAt);
     setSavedExtras({ ref: signed.check.ref, language: signed.language ?? null, seats: signed.seats ?? null });
-    setSavedId(read.id, read.revision);
-    staleOnOpen.current = read.state === "NEEDS_READING" ? kept.check.ref : null;
+    takeQuestion({ id: read.id, revision: read.revision,
+      page: how === "AGAIN" ? null : JSON.stringify((read.doc as SavedQuestionDoc).page) });
+    setClarifyStillComes(how === "AGAIN" || startJoinable(kept, now));
+    staleOnOpen.current = read.state === "NEEDS_READING" && how === null ? kept.check.ref : null;
     return restoreStepTwo(kept) ? "OPENED" : "UNREADABLE";
   }
 
@@ -1893,7 +2014,7 @@ function V4AskForm({
         return;
       }
       if (!alive.current) return;
-      if (await openSaved(read, true) === "UNREADABLE") {
+      if (await openSaved(read, "PICK_UP") === "UNREADABLE") {
         const title = savedList?.find((one) => one.id === id)?.question;
         if (title !== undefined) setQuestion(title);
       }
@@ -1933,7 +2054,7 @@ function V4AskForm({
       }
       if (!live) return;
       setReopening(null);
-      const opened = read === null ? null : await openSavedNow.current(read, false);
+      const opened = read === null ? null : await openSavedNow.current(read, "RELOAD");
       if (!live || opened === "OPENED") return;
       setQuestion(words);
       window.history.replaceState(withAskHistory(window.history.state, { step: "ask", words }), "",
@@ -2050,7 +2171,7 @@ function V4AskForm({
    */
   function pushStepTwo(words: string): void {
     const kept = savedIdRef.current;
-    window.history.pushState(withAskHistory(window.history.state, kept === null ? { step: "read", words } : { step: "read", words, savedId: kept }), "",
+    window.history.pushState(withAskHistory(window.history.state, { step: "read", words, ...(kept === null ? {} : { savedId: kept }), ...triedEntry() }), "",
       stepTwoAddress(window.location.search));
   }
 
@@ -2099,7 +2220,8 @@ function V4AskForm({
     setStep("ask");
     if (arrived.step === "read") {
       setQuestion(arrived.words);
-      window.history.replaceState(withAskHistory(state, { step: "ask", words: arrived.words }), "",
+      if (arrived.tried !== undefined) heldTry.current = { words: arrived.words, tried: arrived.tried };
+      window.history.replaceState(withAskHistory(state, { step: "ask", words: arrived.words, ...(arrived.tried === undefined ? {} : { tried: arrived.tried }) }), "",
         stepOneAddress(window.location.pathname, window.location.search));
     }
   }
@@ -2637,7 +2759,6 @@ function V4AskForm({
                 onPathsUsed={() => setAnswersFolded(true)}
                 // Task 76e (owner, 4 Nov, "Hide the old line"): while the update banner shows, only the banner speaks. Task 76f (owner
                 // answer S1 A): nor while the account keeps the question, since a reload then reopens step 2 from the account.
-                hideReloadLine={site.updated || accountKeeps}
                 planActions={cardActions}
               />
             )}

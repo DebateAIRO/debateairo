@@ -232,6 +232,8 @@ const noteText = (): string => host!.querySelector(".v4Undo .v4UndoText")?.textC
 // The shared top bar's wordmark (the redesign's TopBar, which V4Header draws).
 const brand = (): HTMLAnchorElement => host!.querySelector<HTMLAnchorElement>("header.topbar a.brand")!;
 const leaveDialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[role='alertdialog']");
+/** The try of the reading, kept beside the words. */
+const TRY = { id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string, at: expect.any(Number) as number };
 const entry = (): unknown => (window.history.state as { v4ask?: unknown } | null)?.v4ask;
 const brandClicks = (): Array<{ prevented: boolean }> => documentClicks.filter((one) => one.target === brand());
 
@@ -289,7 +291,7 @@ function phoneWidth(): void {
 describe("step 2's place in the history (read-f2, choose-f2)", () => {
   it("Next: the entry holds the words, step 1's entry too, and the address says only ?step=2", async () => {
     await toStepTwo();
-    expect(entry()).toEqual({ step: "read", words: Q });
+    expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
     expect(window.location.search).toBe("?step=2");
     for (const word of ["Romania", "nuclear", "plants"]) expect(window.location.href).not.toContain(word);
   });
@@ -302,7 +304,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     await browserMove("back");
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
-    expect(entry()).toEqual({ step: "ask", words: Q });
+    expect(entry()).toEqual({ step: "ask", words: Q, tried: TRY });
     expect(window.location.search).toBe("");
     expect(host!.textContent).toContain(KEPT);
     await click(nextButton());
@@ -310,7 +312,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(server.clarified).toHaveLength(clarified);
     expect(server.lists).toHaveLength(1);
     expect(rows()).toHaveLength(5);
-    expect(entry()).toEqual({ step: "read", words: Q });
+    expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
   });
 
   it("'Your paths are kept' only while the words are the ones read and a list is held", async () => {
@@ -333,7 +335,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(onStepTwo()).toBe(false);
     await act(async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((done) => realImmediate(done)); });
     await settle();
-    expect(entry()).toEqual({ step: "ask", words: Q });
+    expect(entry()).toEqual({ step: "ask", words: Q, tried: TRY });
     await browserMove("forward");
     expect(onStepTwo()).toBe(true);
     expect(rows()).toHaveLength(5);
@@ -352,7 +354,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(host!.querySelector('[role="menu"]')).toBeNull();
     expect(onStepTwo()).toBe(true);
     expect(rows()).toHaveLength(5);
-    expect(entry()).toEqual({ step: "read", words: Q });
+    expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
   });
 
   it("a reload on ?step=2 shows step 1 with the words from the entry, and calls no AI (answer Q3)", async () => {
@@ -450,7 +452,7 @@ describe("Back during Start's Undo window and a started question", () => {
     expect(onStepTwo()).toBe(true);
     expect(stepTwoBox().value).toBe(Q);
     expect(rows()).toHaveLength(5);
-    expect(entry()).toEqual({ step: "read", words: Q });
+    expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
     expect(window.location.search).toBe("?step=2");
     expect(host!.textContent).toContain(CANCELLED);
     expect(document.activeElement).toBe(startButton());
@@ -467,7 +469,7 @@ describe("Back during Start's Undo window and a started question", () => {
     await wait(START_UNDO_MS + 500);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     await browserMove("back");
-    expect(entry()).toEqual({ step: "read", words: Q });
+    expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
     expect(window.location.search).toBe("?step=2");
     expect(noteText()).toContain("Starting…");
     expect(onStepTwo()).toBe(false);

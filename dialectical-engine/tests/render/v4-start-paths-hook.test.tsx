@@ -837,7 +837,8 @@ describe("Task 71: late lists merge in as new ideas (choose-f4)", () => {
     await emit(CHECK, list(1), list(2), cut(2), lateList(3));
     expect(server.merges).toHaveLength(1);
     expect(server.merges[0]!.input.lists).toEqual([signedList(1), signedList(2)]);
-    expect(card!.lateLists).toEqual([signedList(3)]);
+    // Before there is a menu every list is on its own, so a reload now keeps all three.
+    expect(card!.lateLists).toEqual([signedList(1), signedList(2), signedList(3)]);
     await answerMerge();
     expect(server.merges).toHaveLength(2);
     expect(server.merges[1]!.input).toEqual({

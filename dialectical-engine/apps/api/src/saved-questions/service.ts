@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   CRISIS_SUPPORT_OFFERED, SAVED_QUESTION_LIMITS, SENSITIVE_DATA_CONSENT_REQUIRED, START_PATHS_STALE, SavedQuestionCreateSchema,
   SavedQuestionDocSchema, SavedQuestionSaveSchema, crisisCheckOverlong, detectCrisis, savedQuestionDocFits, savedQuestionOwnWords, savedQuestionTitleOf,
-  startListNosOfMenu, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead, type SavedQuestionRefusal,
-  type SavedQuestionWritten
+  START_STEP_LIMITS, startListNosOfMenu, type AskClarifyResponse, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
+  type SavedQuestionRefusal, type SavedQuestionWritten, type SignedStartList, type SignedStartMenu, type StartStepNoneReason
 } from "@debateai/contract";
 import {
   SavedQuestionKeyUnresolvedError, decrypt, encrypt, generateDek, savedQuestionKeyId, type AeadAad, type CryptoEnvelope,
@@ -13,7 +13,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { PREVIEW_TEAM_ONLY } from "@debateai/providers";
 import type { DebateShapePlanKey } from "@debateai/register";
 import {
-  startQuestionHashOf, startRefQuestionOf, startRefVersionOf, verifyStartCheck, verifyStartList, verifyStartMenu, type StartRefCheck,
+  startQuestionHashOf, startRefQuestionOf, startRefVersionOf, startTryRefOfCheck, verifyStartCheck, verifyStartList, verifyStartMenu, type StartRefCheck,
   type StartStepKey
 } from "../start-step/signing.js";
 import type { SavedQuestionStore } from "./store.js";
@@ -51,12 +51,27 @@ export class SavedQuestionRefused extends Error {
   }
 }
 
+/**
+ * What the AIs finished after the person's page had gone, for the question the account already keeps. The lists and the menu name the
+ * reading they are of by its check (which carries the reading's try); the clarifying questions, asked for the line alone, by the line.
+ */
+export type SavedQuestionFinished =
+  | Readonly<{ kind: "LISTS"; readLine: string; readingLevel: string; checkRef: string; lists: readonly SignedStartList[]; noneReason: StartStepNoneReason | null }>
+  | Readonly<{ kind: "MENU"; readLine: string; readingLevel: string; checkRef: string; menu: SignedStartMenu }>
+  | Readonly<{ kind: "CLARIFY"; readLine: string; clarify: AskClarifyResponse }>;
+
 export interface SavedQuestionService {
   list(caller: SavedQuestionCaller, gate: SavedQuestionGate): Promise<SavedQuestionList>;
   create(caller: SavedQuestionCaller, body: unknown, gate: SavedQuestionGate): Promise<SavedQuestionWritten>;
   save(caller: SavedQuestionCaller, id: string, body: unknown, gate: SavedQuestionGate): Promise<SavedQuestionWritten>;
   /** null: no such question of this person (missing, another person's, or its key already gone, which deletes the row). */
   read(caller: SavedQuestionCaller, id: string, gate: SavedQuestionGate): Promise<SavedQuestionRead | null>;
+  /**
+   * What the AIs finished once the page had gone, put into this person's kept copy of the same reading, so a reload finds it and nothing
+   * is asked twice. It only ever completes a copy that is there (one is made by the page's first save, after the check has passed): it
+   * makes none, changes nothing of the person's own, and leaves another person's alone. KEPT: a copy took it. Never throws.
+   */
+  finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished): Promise<"KEPT" | "NOTHING">;
   /** Delete and the removal at Start: the key destroyed and read back absent, then the row. Another person's id destroys nothing. */
   remove(caller: SavedQuestionCaller, id: string): Promise<void>;
 }
@@ -117,6 +132,40 @@ function readingOf(key: StartStepKey, binding: SavedQuestionBinding, reading: Pa
     if (reading.late_lists.some((signed) => held.has(signed.list.list_no))) refused("SAVED_QUESTION_INVALID");
   }
   return stale ? "STALE" : "READY";
+}
+
+/** A copy the page saves at the same moment moves its revision on; it is read again and completed as it then is, at most this often. */
+const FINISH_TRIES = 4;
+
+/**
+ * The reading of a kept copy with what the AIs finished, or null when this is not its reading or it already holds it. The lists wait
+ * beside the menu for the page to put together (at most what the wire carries); a menu is taken when there is none yet, or as a later
+ * revision of the one there. With lists and no menu yet the reading is unfinished (LEFT_EARLY), whatever the page last heard; a page
+ * from before opens such a copy as it always did.
+ */
+function finishedReading(key: StartStepKey, ownerScope: string, reading: SavedQuestionDoc["reading"], finished: SavedQuestionFinished):
+  SavedQuestionDoc["reading"] | null {
+  if (reading.read_line !== finished.readLine) return null;
+  if (finished.kind === "CLARIFY") return reading.clarify !== null ? null : { ...reading, clarify: finished.clarify };
+  const tried = startTryRefOfCheck(key, ownerScope, finished.checkRef);
+  if (tried === null || startTryRefOfCheck(key, ownerScope, reading.check.ref) !== tried || reading.reading_level !== finished.readingLevel) return null;
+  const { none_reason: _missing, ...rest } = reading;
+  if (finished.kind === "MENU") {
+    const { menu } = finished;
+    const before = reading.menu;
+    if (before !== null && (before.menu.menu_id !== menu.menu.menu_id || before.menu.revision >= menu.menu.revision)) return null;
+    const held = new Set(startListNosOfMenu(menu.menu));
+    return { ...rest, menu, late_lists: reading.late_lists.filter((one) => !held.has(one.list.list_no)), end: before === null ? "LEFT_EARLY" : reading.end };
+  }
+  if (finished.lists.length === 0) {
+    return finished.noneReason === null || reading.end !== "LEFT_EARLY" || reading.menu !== null || reading.late_lists.length > 0 ? null
+      : { ...reading, end: "NONE", none_reason: finished.noneReason };
+  }
+  const there = new Set([...(reading.menu === null ? [] : startListNosOfMenu(reading.menu.menu)), ...reading.late_lists.map((one) => one.list.list_no)]);
+  const fresh = finished.lists.filter((one) => !there.has(one.list.list_no)).slice(0, Math.max(0, START_STEP_LIMITS.lateListsMax - reading.late_lists.length));
+  if (fresh.length === 0) return null;
+  return reading.menu !== null ? { ...reading, late_lists: [...reading.late_lists, ...fresh] }
+    : { ...rest, late_lists: [...reading.late_lists, ...fresh], end: "LEFT_EARLY" };
 }
 
 export function createSavedQuestionService(deps: SavedQuestionServiceDeps): SavedQuestionService {
@@ -196,7 +245,56 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     return deps.key === undefined || binding === null ? refused("SAVED_QUESTIONS_OFF") : Object.freeze({ key: deps.key, binding });
   }
 
+  /** One kept copy completed with what the AIs finished: KEPT, not this copy's (OTHER), or saved by the page meanwhile (AGAIN). */
+  async function finishOne(key: StartStepKey, caller: SavedQuestionCaller, binding: SavedQuestionBinding, id: string,
+    finished: SavedQuestionFinished): Promise<"KEPT" | "OTHER" | "AGAIN"> {
+    const row = await store.read(caller.ownerRef, id);
+    if (row === null || row.content === null) return "OTHER";
+    const own = await keyOf(caller, id);
+    if (typeof own === "string") return "OTHER";
+    try {
+      const raw = JSON.parse(opened(own, row.content, "content", id, caller)) as SavedQuestionDoc;
+      if (!SavedQuestionDocSchema.safeParse(raw).success) return "OTHER";
+      const reading = finishedReading(key, binding.ownerScope, raw.reading, finished);
+      if (reading === null) return "OTHER";
+      const doc: SavedQuestionDoc = { ...raw, reading };
+      const parsed = SavedQuestionDocSchema.safeParse(doc);
+      if (!parsed.success || savedQuestionDocFits(doc) !== "FITS") return "OTHER";
+      // The same proof a save asks for: this person's one reading, signed by this server.
+      readingOf(key, binding, parsed.data.reading);
+      const parts = sealed(own, id, caller, doc, parsed.data);
+      const outcome = await store.save(caller.ownerRef, id, row.revision, parts.title, parts.content);
+      return outcome.outcome === "SAVED" ? "KEPT" : outcome.outcome === "REVISION" ? "AGAIN" : "OTHER";
+    } finally {
+      own.fill(0);
+    }
+  }
+
   return Object.freeze({
+    async finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished): Promise<"KEPT" | "NOTHING"> {
+      if (deps.key === undefined) return "NOTHING";
+      let rows: Awaited<ReturnType<SavedQuestionStore["list"]>>;
+      try {
+        rows = await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept);
+      } catch {
+        deps.report("api.saved_question.finish_failed");
+        return "NOTHING";
+      }
+      for (const row of rows) {
+        // One copy that cannot be read never keeps another from being completed.
+        try {
+          for (let tries = 0; tries < FINISH_TRIES; tries += 1) {
+            const outcome = await finishOne(deps.key, caller, binding, row.id, finished);
+            if (outcome === "KEPT") return "KEPT";
+            if (outcome === "OTHER") break;
+          }
+        } catch {
+          deps.report("api.saved_question.finish_failed", row.id);
+        }
+      }
+      return "NOTHING";
+    },
+
     async list(caller: SavedQuestionCaller, gate: SavedQuestionGate): Promise<SavedQuestionList> {
       await bindingFor(gate);
       const questions: SavedQuestionList["questions"] = [];

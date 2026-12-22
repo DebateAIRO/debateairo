@@ -418,12 +418,12 @@ import {
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
 import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
-import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
+import { startStepBindingOf, type StartCombineInput, type StartListsLeft, type StartStepContext, type StartStepPort } from "./start-step/step.js";
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
 import { registerImproveSettingRoutes, type ImproveSettingApplication } from "./improve-setting.js";
-import type { SavedQuestionService } from "./saved-questions/service.js";
+import type { SavedQuestionBinding, SavedQuestionFinished, SavedQuestionService } from "./saved-questions/service.js";
 import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
 import type { WebSites } from "@debateai/register";
 import { lengthAnswerWordsFor, lengthGuidanceForAsk } from "./length-guidance-ask.js";
@@ -5579,6 +5579,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!body.success || Buffer.byteLength(body.data.question_line, "utf8") > ASK_QUESTION_MAX_BYTES) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
+    const clientGone = startClientGoneOf(reply);
     const question = body.data.question_line;
     // V4 start step, Task 76d (read-f1): the questions shown for an earlier wording and the person's answers (a typed "Other…" answer is
     // their own words, so it is read for crisis words too); the reading frames them only once version 2 of the call is sealed.
@@ -5597,7 +5598,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier)));
+    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier));
+    // The page went while the AI was writing: its questions wait in the kept question, as the lists do.
+    if (clientGone.aborted && answer.source === "AI") void keepFinished(asker, null, { kind: "CLARIFY", readLine: question, clarify: answer });
+    return reply.send(answer);
   });
 
   /**
@@ -5917,6 +5921,23 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     heartbeatMs: options.startStepTiming?.heartbeatMs ?? START_STEP_TIMING.heartbeatMs,
     maxLifeMs: options.startStepTiming?.streamMaxLifeMs ?? START_STEP_TIMING.streamMaxLifeMs,
     draining: () => options.readiness?.draining() ?? false, onStop, clientGone });
+  /**
+   * What the AIs finished once the person's page had gone goes into the copy the account keeps of that question, if there is one, so it
+   * is there on their way back and is not asked, or counted, twice. `binding`: whose reading it is, as the call itself was bound; null
+   * for the clarifying call, which has none of its own. It never holds an answer up and never fails one.
+   */
+  const keepFinished = async (asker: AuthenticatedSession, binding: SavedQuestionBinding | null, finished: SavedQuestionFinished): Promise<void> => {
+    const kept = options.savedQuestions;
+    if (kept?.finish === undefined) return;
+    try {
+      const bound = binding ?? await startStepBindingOf({ ownerRef: asker.ownerRef, askBilling: options.askBilling,
+        registerVersion: (await admissionView()).registerVersion });
+      if (bound === null) return;
+      await kept.finish({ ownerRef: asker.ownerRef, userId: asker.userId }, { ownerScope: bound.ownerScope, planKey: bound.planKey }, finished);
+    } catch {
+      console.error(JSON.stringify(Object.freeze({ event: "api.saved_question.finish_failed" })));
+    }
+  };
   const streamNone = (stream: StartStream, reason: StartStepNoneReason): void => {
     stream.write("none", { reason });
     stream.end("end", { reason: "NONE" });
@@ -5950,7 +5971,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // decided; the page shows the Free notice to every Free person before Start, and Start refuses a Free question sent without it.
       const textGoesPublic = askTextGoesPublic({ newQuestion: true, publicPages: options.publicTree !== undefined,
         freePlan: front.context.planKey === "free", noticeShown: true, joinsPublicDebate: false, serverCarryOn: false });
-      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal);
+      // Told in this request's own context, so what is kept is written as this person.
+      const left = AsyncResource.bind((finished: StartListsLeft): void => {
+        void keepFinished(asker, front.context, { kind: "LISTS", readLine: asked.question_line, readingLevel: asked.reading_level, ...finished });
+      });
+      await front.port.lists({ ...asked, ...front.context, country: edgeCountry(request.headers), textGoesPublic }, send, stream.signal, left);
     } catch {
       startStepFailed("POST /v1/asks/paths/lists");
     }
@@ -5989,6 +6014,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     } catch {
       startStepFailed("POST /v1/asks/paths/merge");
       answer = { source: "NONE", reason: "TRANSPORT" };
+    }
+    if (clientGone.aborted && answer.source !== "NONE") {
+      void keepFinished(asker, front.context, { kind: "MENU", readLine: asked.question_line, readingLevel: asked.reading_level,
+        checkRef: asked.check_ref, menu: answer.menu });
     }
     // A stream already ended (drained, too old, the page gone) writes nothing more; a menu the contract refuses: none TRANSPORT.
     const read = StartMergeEventSchema.safeParse(answer.source === "NONE" ? { event: "none", data: { reason: answer.reason } }
