@@ -66,7 +66,10 @@ export type EndGameGapKind =
 const L = END_GAME_LIMITS;
 /** The rule every shape below breaks under: the follow-up then says the form was not kept (packages/providers content-follow-up.ts). */
 const FORM_BROKEN = "SCHEMA_FAILED" as const;
-/** A ref the AI was not given, in any member but `rests_on` (whose own rule names that member): the web step's rule, whose sentence says just that. */
+/**
+ * A ref the AI was not shown, in any member but `rests_on` (whose own rule names that member): the web step's rule, whose sentence says just
+ * that. A ref it was shown, but of the other kind (a line's where an entry is meant), is a value the form does not allow there.
+ */
 const UNKNOWN_ID = "WEB_REPLY_UNKNOWN_ID" as const satisfies keyof typeof CONTENT_FOLLOW_UP_SENTENCES;
 const words = (max: number) => wholeText.max(max);
 /** A text or null; a blank text says nothing, so it reads as null. */
@@ -283,18 +286,28 @@ function answerOf({ moved: _moved, settled: _settled, still_open: _stillOpen, ..
 }
 const draftOf = (reply: WriterReply): EndGameDraft => Object.freeze({ ...answerOf(reply), checking_changed: reply.checking_changed ?? null }) as EndGameDraft;
 
+/** A ref that has no place in the member at `path`; `ofTheOtherKind`: the refs the AI was shown that are not of the kind meant there. */
+const wrongRef = (name: string, ofTheOtherKind: ReadonlySet<string>, path: readonly (string | number)[]): Issue =>
+  issueAt(ofTheOtherKind.has(name) ? FORM_BROKEN : UNKNOWN_ID, path);
+
 /** The members of each of the two plain texts whose length the writer decides, and the draft without each. The title is short by its own limit. */
 const PLAIN_TEXT_MEMBERS: readonly (readonly (readonly [name: string, without: Partial<EndGameDraft>])[])[] = Object.freeze([
   [["parts", { parts: [] }]],
   [["why_this_version", { why_this_version: "" }], ["stands_against", { stands_against: "" }], ["what_next", { what_next: "" }], ["choices", { choices: [] }],
     ["checking_changed", { checking_changed: null }]]
 ]);
-/** What a member may add to its text beside its own words: the blank line before it. */
-const BETWEEN_CHARS = 2;
+/** How many characters of its own words a member has in its plain text. */
+function ownCharsOf(draft: EndGameDraft, name: string): number {
+  const texts = name === "parts" ? ["parts.*.heading", "parts.*.lines.*.text", "parts.*.lines.*.other"]
+    : name === "choices" ? ["choices.*.choice", "choices.*.why"] : [name];
+  return replyProseFieldsAt(draft, texts).reduce((sum, { text }) => sum + text.length, 0);
+}
 
 /**
  * An answer whose plain texts are too long, said where it is: of each text over the limit, the longest members, as few as can bring it down,
- * the longest first, and one limit for them. Kept by those, with the others as they are, it makes the text fit.
+ * the longest first, an equal share of the room for each. The limit stated is in the member's own words: what code puts between them (a blank
+ * line, a dash, brackets), which no AI knows of, is taken off for as many texts as the reply has. Kept by those named, with the others as they
+ * are, it makes the text fit.
  */
 function tooLongIssues(draft: EndGameDraft): readonly Issue[] {
   const lengthsOf = (one: EndGameDraft): readonly number[] => endGamePlainTexts({
@@ -315,8 +328,9 @@ function tooLongIssues(draft: EndGameDraft): readonly Issue[] {
       rest -= size;
       const most = Math.floor((L.plainTextMaxChars - rest) / (index + 1));
       if (index + 1 < sizes.length && most < sizes[index + 1]!.size) continue;
-      return sizes.slice(0, index + 1).map(({ name }): Issue => Object.freeze({
-        code: "too_big", origin: "string", maximum: most - BETWEEN_CHARS, inclusive: true, path: Object.freeze([name]), message: FORM_BROKEN
+      return sizes.slice(0, index + 1).map(({ name, size: own }): Issue => Object.freeze({
+        code: "too_big", origin: "string", maximum: most - (own - ownCharsOf(draft, name)), inclusive: true, path: Object.freeze([name]),
+        message: FORM_BROKEN
       }));
     }
     return [];
@@ -332,7 +346,7 @@ function writerIssues(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlyS
     ...reply.parts.flatMap((part, at) => part.lines.flatMap((line, on) =>
       (unknown(line.rests_on) ? [issueAt(REPORT_REPLY_ISSUES.unknownRef, ["parts", at, "lines", on, "rests_on"])] : []))),
     ...reply.choices.flatMap((choice, at) => (unknown(choice.rests_on) ? [issueAt(REPORT_REPLY_ISSUES.unknownRef, ["choices", at, "rests_on"])] : [])),
-    ...reply.entries.flatMap((entry, at) => (unknown([entry.entry]) ? [issueAt(UNKNOWN_ID, ["entries", at, "entry"])] : []))
+    ...reply.entries.flatMap((entry, at) => (unknown([entry.entry]) ? [wrongRef(entry.entry, lineRefs, ["entries", at, "entry"])] : []))
   ];
   if (wrongRefs.length > 0) return wrongRefs;
   const prose = proseIssues(answerOf(reply), call.material, lineRefs);
@@ -406,19 +420,17 @@ function backupWritersOf({ writerBackups, writer, checker }: EndGameCall): reado
 }
 
 /**
- * A finding on `before`, said of `after`: its line is the one with the same words there (in its old place, else the only such line), or none
- * when the repair changed or removed it, so a finding is never put on another line.
+ * A finding on `before`, said of `after`: its line is the one with the same words there, when those words stand on exactly one line of each,
+ * else none (the repair changed or removed it, or nobody can tell which of two it was), so a finding is never put on another line.
  */
 function onLinesOf(before: EndGameDraft, after: EndGameDraft): (finding: EndGameFinding) => EndGameFinding {
   const textsOf = (draft: EndGameDraft): readonly string[] => draft.parts.flatMap((part) => part.lines.map((line) => line.text));
   const [was, now] = [textsOf(before), textsOf(after)];
   return (finding) => {
     if (finding.line === null) return finding;
-    const place = Number(finding.line.slice(1)) - 1;
-    const text = was[place];
-    if (now[place] === text) return finding;
-    const at = text !== undefined && now.indexOf(text) === now.lastIndexOf(text) ? now.indexOf(text) : -1;
-    return Object.freeze({ ...finding, line: at < 0 ? null : `L${String(at + 1)}` });
+    const text = was[Number(finding.line.slice(1)) - 1];
+    const once = (texts: readonly string[]): boolean => texts.filter((one) => one === text).length === 1;
+    return Object.freeze({ ...finding, line: text !== undefined && once(was) && once(now) ? `L${String(now.indexOf(text) + 1)}` : null });
   };
 }
 
@@ -507,8 +519,8 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
         own: [field("candidate_answer", call.textOf(candidate.draft)), ...changed], bound: call.checkerBound,
         read: (content, reply) => readReply<CheckReply>(content, reply, EndGameCheckReplySchema, (said) => {
           const wrongRefs = said.gaps.flatMap((gap, at) => [
-            ...(gap.entry !== null && !call.material.refs.has(gap.entry) ? [issueAt(UNKNOWN_ID, ["gaps", at, "entry"])] : []),
-            ...(gap.line !== null && !lineRefs.has(gap.line) ? [issueAt(UNKNOWN_ID, ["gaps", at, "line"])] : [])]);
+            ...(gap.entry !== null && !call.material.refs.has(gap.entry) ? [wrongRef(gap.entry, lineRefs, ["gaps", at, "entry"])] : []),
+            ...(gap.line !== null && !lineRefs.has(gap.line) ? [wrongRef(gap.line, call.material.refs, ["gaps", at, "line"])] : [])]);
           return wrongRefs.length > 0 ? wrongRefs : proseIssues(said, call.material, lineRefs);
         }, call.languageCheck, (said) => said)
       });
@@ -566,7 +578,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
         maker: seat, callSiteKey: call.attackKeyOf(n), role: "EVALUATOR", contract: call.contracts.attack,
         own: [field("candidate_answer", call.textOf(first.draft))], bound: call.checkerBound,
         read: (content, reply) => readReply<AttackReply>(content, reply, EndGameAttackReplySchema, (said) =>
-          (said.line !== null && !lineRefs.has(said.line) ? [issueAt(UNKNOWN_ID, ["line"])] : proseIssues(said, call.material, lineRefs)),
+          (said.line !== null && !lineRefs.has(said.line) ? [wrongRef(said.line, call.material.refs, ["line"])] : proseIssues(said, call.material, lineRefs)),
         call.languageCheck, (said) => said)
       });
       return value.found === null ? [] : [Object.freeze({ by: "ATTACK", line: value.line, entry: null, found: value.found, why: value.why, change: value.fix })];

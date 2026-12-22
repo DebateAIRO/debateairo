@@ -440,6 +440,21 @@ describe("when an AI cannot be had", () => {
     expect(await lineAfter(lines("Sugar: 120 g", "Butter: 180 g", "Sugar: 120 g"))).toEqual([null]);
   });
 
+  it("nor when its words stood twice in the first answer: nobody can tell which of the two it was", async () => {
+    const parts = (texts: readonly string[]) => [{ heading: null, lines: texts.map((text) => line(text)) }];
+    const lineAfter = async (before: readonly string[], after: readonly string[]) => written(await run({ secondReading: true, replies: {
+      WRITE: { ...ANSWER, parts: parts(before) }, CHECK: { gaps: [{ ...GAP, line: "L3" }] }, REPAIR: { ...REPAIRED, parts: parts(after) },
+      CHECK_AGAIN: () => { throw down(); } } })).standing.map((finding) => finding.line);
+    const twice = ["Rest 30 minutes", "Knead", "Rest 30 minutes", "Bake"];
+    expect(await lineAfter(twice, ["Rest 30 minutes", "Knead", "Rest 2 hours", "Bake"])).toEqual([null]);
+    expect(await lineAfter(twice, ["Rest 30 minutes", "Knead", "Bake"])).toEqual([null]);
+    expect(await lineAfter(["Fold", "Rest", "Fold", "Bake"], ["Weigh", "Mix", "Fold", "Rest", "Fold", "Bake"])).toEqual([null]);
+    expect(await lineAfter(twice, twice)).toEqual([null]);
+    // Once in both: its new place, or its old one.
+    expect(await lineAfter(["Fold", "Rest", "Shape", "Bake"], ["Weigh", "Mix", "Fold", "Rest", "Shape", "Bake"])).toEqual(["L5"]);
+    expect(await lineAfter(["Fold", "Rest", "Shape", "Bake"], ["Fold", "Rest", "Shape", "Bake"])).toEqual(["L3"]);
+  });
+
   it("whether the second reading ran, was not due, or could not be had", async () => {
     expect(await run({ check: "gap", secondReading: true })).toMatchObject({ secondReading: "RAN" });
     expect(await run({ check: "gap" })).toMatchObject({ secondReading: "NOT_DUE", repaired: true });
@@ -515,13 +530,34 @@ describe("what a reply is refused for: always one of the sentences there are", (
     };
     const long = (size: number) => "word ".repeat(size / 5).trim();
     const limitOf = (stated: string | undefined) => Number(/at most (\d+) characters$/u.exec(stated ?? "")![1]);
+    /** The size of text `at` when `size` characters are shared over `count` texts. */
+    const sizeOf = (size: number, count: number, at: number) => Math.floor(size / count) + (at < size % count ? 1 : 0);
     const choices = (count: number) => Array.from({ length: count }, () => ({ choice: long(500), why: long(500), rests_on: [] }));
 
     it("the title and the parts: the parts", async () => {
       const [path, limit] = await refused({ parts: [{ heading: null, lines: Array.from({ length: 50 }, () => line(long(300))) }] });
       expect(path).toBe("parts");
-      expect(limitOf(limit)).toBeGreaterThan(11_900);
-      expect(limitOf(limit)).toBeLessThan(12_000);
+      // The title, and the blank line before each of the 50 lines, are not the parts' own words.
+      expect(limitOf(limit)).toBe(12_000 - ANSWER.title.length - 50 * 2);
+    });
+
+    it("what code puts between the texts is taken off, so a reply whose own words keep to the number passes", async () => {
+      const lines = (size: number) => ({ parts: [0, 1].map(() => ({ heading: "x".repeat(20), lines: Array.from({ length: 50 }, () => line("Mix it")) }))
+        .map((part, at) => ({ ...part, lines: part.lines.map((one, on) => ({ ...one, text: "y".repeat(sizeOf(size - 40, 100, at * 50 + on)) })) })) });
+      const some = (size: number) => ({ choices: Array.from({ length: 24 }, (_, at) => ({ choice: "y".repeat(sizeOf(size, 48, at * 2)), why: "y".repeat(sizeOf(size, 48, at * 2 + 1)), rests_on: [] })) });
+      for (const [name, reply] of [["parts", lines], ["choices", some]] as const) {
+        const [path, stated] = await refused(reply(11_990));
+        expect(path).toBe(name);
+        const most = limitOf(stated);
+        expect(await followUpAfter({ firstReply: { ...ANSWER, ...reply(most) } }, { over: { fits } }), name).toBeUndefined();
+        expect((await refused(reply(most + 1)))[0], name).toBe(name);
+      }
+      // Another option is shown in brackets: three more.
+      const open = (size: number) => ({ parts: [{ heading: null, lines: Array.from({ length: 40 }, (_, at) => line("y".repeat(sizeOf(size, 80, at * 2)),
+        { state: "still_open", why: "They differ.", other: "y".repeat(sizeOf(size, 80, at * 2 + 1)) })) }] });
+      const most = limitOf((await refused(open(11_990)))[1]);
+      expect(most).toBe(12_000 - ANSWER.title.length - 40 * 5);
+      expect(await followUpAfter({ firstReply: { ...ANSWER, ...open(most) } }, { over: { fits } })).toBeUndefined();
     });
 
     it("the reasons and the choices: the choices, when only they are long", async () => {
@@ -537,10 +573,15 @@ describe("what a reply is refused for: always one of the sentences there are", (
       expect(path).toBe("choices");
       const parsed = JSON.parse(refusal(callAt("WRITE").request, { ...ANSWER, ...over })) as { path: string[]; maximum: number }[];
       expect(parsed.map((issue) => issue.path)).toEqual([["choices"], ["why_this_version"], ["what_next"], ["stands_against"]]);
-      const max = limitOf(limit);
-      expect(parsed.map((issue) => issue.maximum)).toEqual([max, max, max, max]);
+      const [forChoices, ...forReasons] = parsed.map((issue) => issue.maximum);
+      const max = forReasons[0]!;
+      // One share for each, less what goes with it when it goes: nothing for the two reasons every answer has, a blank line for what stands
+      // against it, a blank line and a dash for each of the six choices.
+      expect(forReasons).toEqual([max, max, max - 2]);
+      expect(forChoices).toBe(limitOf(limit));
+      expect(max - forChoices!).toBe(6 * 5);
       expect(max).toBeGreaterThan(2_900);
-      const cut = { why_this_version: "y".repeat(max), stands_against: "y".repeat(max), what_next: "y".repeat(max), choices: choices(Math.floor(max / 1_000)) };
+      const cut = { why_this_version: "y".repeat(max), stands_against: "y".repeat(max - 2), what_next: "y".repeat(max), choices: choices(Math.floor(forChoices! / 1_000)) };
       expect(await followUpAfter({ firstReply: { ...ANSWER, ...cut } }, { over: { fits } })).toBeUndefined();
       // A short one beside them is never named.
       const short = JSON.parse(refusal(callAt("WRITE").request, { ...ANSWER, ...over, choices: choices(10), what_next: "Buy strong flour first." })) as { path: string[] }[];
@@ -600,12 +641,26 @@ describe("what a reply is refused for: always one of the sentences there are", (
     expect(await followUpAfter({ firstReply: withLine({ rests_on: ["N9"] }) })).toBe(UNKNOWN_REF);
     expect(await followUpAfter({ firstReply: { ...ANSWER, choices: [{ ...ANSWER.choices[0]!, rests_on: ["A7"] }] } })).toBe(UNKNOWN_REF);
     expect(await followUpAfter({ firstReply: { ...ANSWER, entries: [{ entry: "N9", used: true, why: null }] } })).toBe(UNKNOWN_ID);
-    for (const wrong of [{ entry: "N9" }, { line: "L4" }, { line: "N2" }]) {
+    for (const wrong of [{ entry: "N9" }, { line: "L4" }]) {
       await run({ replies: { CHECK: [{ gaps: [{ ...GAP, ...wrong }] }, NO_GAPS] } });
       expect(reasonAt("CHECK"), JSON.stringify(wrong)).toBe(UNKNOWN_ID);
     }
     await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, line: "L4" }, NOTHING] } });
     expect(reasonAt("ATTACK 1")).toBe(UNKNOWN_ID);
+  });
+
+  it("a ref the AI was shown, in a member of the other kind: a value the form does not allow there, never a ref it was not shown", async () => {
+    for (const [wrong, place] of [[{ line: "N2" }, "gaps.0.line"], [{ entry: "L1" }, "gaps.0.entry"]] as const) {
+      await run({ replies: { CHECK: [{ gaps: [{ ...GAP, ...wrong }] }, NO_GAPS] } });
+      expect([reasonAt("CHECK"), placeAt("CHECK")[0]]).toEqual([SCHEMA_FAILED, place]);
+    }
+    await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, line: "N2" }, NOTHING] } });
+    expect([reasonAt("ATTACK 1"), placeAt("ATTACK 1")[0]]).toEqual([SCHEMA_FAILED, "line"]);
+    // The repairing writer reads the numbered lines of its own answer; the first writing has none.
+    const entries = [{ entry: "L1", used: true, why: null }];
+    await run({ check: "gap", replies: { REPAIR: [{ ...REPAIRED, entries }, REPAIRED] } });
+    expect([reasonAt("REPAIR"), placeAt("REPAIR")[0]]).toEqual([SCHEMA_FAILED, "entries.0.entry"]);
+    expect(await followUpAfter({ firstReply: { ...ANSWER, entries } })).toBe(UNKNOWN_ID);
   });
 
   it("a ref in a text a person may read, the checker's and the attackers' included", async () => {

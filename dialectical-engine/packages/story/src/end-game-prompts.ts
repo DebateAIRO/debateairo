@@ -200,19 +200,29 @@ function markOf(line: MarkedLine): string {
   return ` ${OPEN_MARK.start}${line.why}${line.other === null ? "" : `${OPEN_MARK.other}${line.other}`}${OPEN_MARK.end}`;
 }
 
-/** Where the mark that starts at `from` ends, or null when none starts there. A reason may hold brackets of its own, closed or not. */
+/**
+ * Where the mark that starts at `from` ends, or null when none starts there. A reason may hold brackets of its own, also one without its
+ * pair, so a mark runs to the "]" that ends the text when that "]" closes nothing else, unless another mark starts on the way there: then the
+ * words between the two are the line's own.
+ */
 function markEnd(text: string, from: number): number | null {
   if (text.startsWith(NOT_ARGUED_MARK, from)) return from + NOT_ARGUED_MARK.length;
   if (!text.startsWith(OPEN_MARK.start, from)) return null;
-  let depth = 0;
-  for (let at = from; at < text.length; at += 1) {
-    if (text[at] === "[") depth += 1;
+  const textEnd = text.trimEnd().length;
+  const anotherAfter = (at: number): boolean => text.includes(OPEN_MARK.start, at) || text.includes(NOT_ARGUED_MARK, at);
+  /** Where the mark's own "]" stands by the count of brackets. */
+  let close: number | null = null;
+  let inner = 0;
+  for (let at = from + OPEN_MARK.start.length; at < textEnd; at += 1) {
+    if (text[at] === "[") inner += 1;
+    else if (text[at] === "]" && inner > 0) inner -= 1;
     else if (text[at] === "]") {
-      depth -= 1;
-      if (depth === 0) return at + 1;
+      if (at + 1 === textEnd) return close === null || !anotherAfter(close) ? textEnd : close;
+      close ??= at + 1;
     }
   }
-  return text.endsWith(OPEN_MARK.end) ? text.length : null;
+  if (close !== null) return close;
+  return text.endsWith(OPEN_MARK.end, textEnd) && !anotherAfter(from + OPEN_MARK.start.length) ? textEnd : null;
 }
 
 function marksOf(text: string): readonly Readonly<{ from: number; end: number }>[] {

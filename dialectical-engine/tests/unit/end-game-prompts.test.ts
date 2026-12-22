@@ -276,19 +276,27 @@ describe("a mark an AI copied into a text", () => {
 
   it("is taken off the end with the space before it, whichever mark it is and whatever its reason holds", () => {
     for (const over of [{ state: "NOT_ARGUED" }, { state: "STILL_OPEN", why: "It may collapse." }, { state: "STILL_OPEN", why: "It may collapse", other: "150 g" },
-      { state: "STILL_OPEN", why: "The page [in Italian] differs" }, { state: "STILL_OPEN", why: "a [ is open" }] as const) {
+      { state: "STILL_OPEN", why: "The page [in Italian] differs" }, { state: "STILL_OPEN", why: "a [ is open" },
+      { state: "STILL_OPEN", why: "see ] here" }, { state: "STILL_OPEN", why: "see ] here ]", other: "150 ] g" },
+      { state: "STILL_OPEN", why: "The line says [not argued in this debate]" }] as const) {
       expect(printed(over)).not.toBe("Butter: 180 g");
       expect(withoutEndMarks(printed(over)), printed(over)).toEqual({ text: "Butter: 180 g", removed: 1 });
     }
     expect(withoutEndMarks("Butter: 180 g [still open: a] [not argued in this debate] ")).toEqual({ text: "Butter: 180 g", removed: 2 });
+    expect(withoutEndMarks("Butter: 180 g [still open: see ] here] ")).toEqual({ text: "Butter: 180 g", removed: 1 });
   });
 
   it("a text's own ending in brackets is no mark, and a mark inside a text stays and is counted", () => {
-    for (const [text, marks] of [["Butter: 180 g [cold]", 0], ["Butter [still open: a] 180 g", 1], ["Butter [still open: a] 180 g [cold]", 1],
+    for (const [text, marks] of [["Butter: 180 g [cold]", 0], ["see step [3]", 0], ["Butter [still open: a] 180 g", 1], ["Butter [still open: a] 180 g [cold]", 1],
       ["Butter [not argued in this debate], 180 g", 1], ["Butter [still open: a", 0], ["Butter: 180 g", 0]] as const) {
       expect(withoutEndMarks(text), text).toEqual({ text, removed: 0 });
       expect(marksIn(text), text).toBe(marks);
     }
+    // Words between two marks are the line's own, however the first mark's reason is written.
+    for (const mark of ["[still open: a]", "[still open: see ] here]", "[still open: a [ is open]"]) {
+      expect(withoutEndMarks(`Butter ${mark} 180 g [not argued in this debate]`), mark).toEqual({ text: `Butter ${mark} 180 g`, removed: 1 });
+    }
+    expect(withoutEndMarks("Butter [still open: a] 180 g [still open: see ] there]")).toEqual({ text: "Butter [still open: a] 180 g", removed: 1 });
   });
 });
 
