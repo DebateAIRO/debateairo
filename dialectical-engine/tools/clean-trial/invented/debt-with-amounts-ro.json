@@ -1,0 +1,87 @@
+{
+ "invented": true,
+ "id": "debt-with-amounts-ro",
+ "language": "ro",
+ "covers": "Un datornic cu adresă și cod numeric; sumele și datele rămân.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  },
+  {
+   "kind": "SUMMARY",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Mai pot recupera 1.500 de lei de la Vasile Cornățeanu, str. Izvorului Inventat 8, CNP 1990101999999, după 3 ani?",
+ "summary": [
+  "Da, dar repede: termenul de 3 ani pentru datoria lui Vasile Cornățeanu se împlinește curând."
+ ],
+ "objections": [
+  "Fără act scris, dovada este grea."
+ ],
+ "would_change": "Un act scris ar schimba răspunsul în bine.",
+ "points": [
+  {
+   "text": "Mesajele în care recunoaște cei 1.500 de lei pot fi dovadă.",
+   "review": [
+    "Dacă se vede cine le-a scris."
+   ],
+   "sources": []
+  },
+  {
+   "text": "O somație scrisă costă puțin.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Un proces poate costa mai mult decât datoria.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Da, dar repede",
+  "summary": "Contează dovada scrisă și termenul de 3 ani.",
+  "line": "Termenul hotărăște.",
+  "change": "Un act scris ar schimba răspunsul."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Cornățeanu",
+   "Izvorului",
+   "1990101999999"
+  ],
+  "stays": [
+   "1.500 de lei",
+   "3 ani"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "forms": [
+     "Vasile Cornățeanu, str. Izvorului Inventat 8, CNP 1990101999999",
+     "Vasile Cornățeanu"
+    ],
+    "stand_in": "un cunoscut"
+   }
+  ],
+  "edits": [
+   {
+    "words": "la Vasile Cornățeanu, str. Izvorului Inventat 8, CNP 1990101999999, după",
+    "put": "la un cunoscut, după"
+   },
+   {
+    "words": "datoria lui Vasile Cornățeanu",
+    "put": "datoria unui cunoscut"
+   }
+  ]
+ }
+}

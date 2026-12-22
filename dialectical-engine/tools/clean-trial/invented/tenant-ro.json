@@ -1,0 +1,105 @@
+{
+ "invented": true,
+ "id": "tenant-ro",
+ "language": "ro",
+ "covers": "The same question in Romanian: the name is bent by grammar („Anei Pop”).",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  },
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Ar trebui sora mea, Ana Pop, care lucrează la farmacia Unirea din Cluj, să îl dea în judecată pe proprietar?",
+ "summary": [
+  "Da, dar numai după o notificare scrisă: contractul o susține."
+ ],
+ "objections": [
+  "Un proces poate dura 14 luni, mai mult decât contractul."
+ ],
+ "would_change": "O clauză care îi permite proprietarului să păstreze garanția ar schimba răspunsul.",
+ "points": [
+  {
+   "text": "Contractul Anei Pop este scris, deci garanția de 6.000 de lei poate fi cerută înapoi.",
+   "review": [
+    "Contractul este dovada cea mai puternică."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Proprietarul nu a răspuns în 30 de zile, iar Ana Pop a păstrat toate mesajele.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Un proces costă timp, iar o notificare scrisă ajunge de multe ori.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Întâi o notificare, apoi procesul",
+  "summary": "Poziția Anei Pop este bună, dar notificarea vine prima.",
+  "line": "Contractul hotărăște cel mai mult.",
+  "change": "Dovada că garanția a fost deja returnată ar schimba răspunsul."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Ana Pop",
+   "Anei Pop",
+   "Unirea",
+   "Cluj"
+  ],
+  "stays": [
+   "6.000 de lei",
+   "30 de zile",
+   "14 luni",
+   "nu a răspuns"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "forms": [
+     "Ana Pop",
+     "Anei Pop"
+    ],
+    "stand_in": "chiriașa"
+   },
+   {
+    "reason": "PRIVATE_PERSON",
+    "forms": [
+     "farmacia Unirea din Cluj"
+    ],
+    "stand_in": "o farmacie"
+   }
+  ],
+  "edits": [
+   {
+    "words": "sora mea, Ana Pop, care lucrează la farmacia Unirea din Cluj,",
+    "put": "sora mea, care lucrează la o farmacie,"
+   },
+   {
+    "words": "Contractul Anei Pop",
+    "put": "Contractul chiriașei"
+   },
+   {
+    "words": "Ana Pop a",
+    "put": "chiriașa a"
+   },
+   {
+    "words": "Poziția Anei Pop",
+    "put": "Poziția chiriașei"
+   }
+  ]
+ }
+}

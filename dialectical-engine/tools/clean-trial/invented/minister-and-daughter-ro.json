@@ -1,0 +1,77 @@
+{
+ "invented": true,
+ "id": "minister-and-daughter-ro",
+ "language": "ro",
+ "covers": "O persoană publică rămâne; boala fiicei sale, care e persoană privată, iese.",
+ "refused": [
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "A greșit ministrul Radu Văleanu când a închis spitalul din Exemplești?",
+ "summary": [
+  "Da, în parte: decizia a fost anunțată prea târziu."
+ ],
+ "objections": [
+  "Clădirea nu mai era sigură."
+ ],
+ "would_change": "Un raport tehnic din aceeași lună ar schimba răspunsul.",
+ "points": [
+  {
+   "text": "Ministrul Radu Văleanu a anunțat închiderea cu numai 5 zile înainte.",
+   "review": [
+    "Termenul este prea scurt."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Unii spun că ministrul s-a grăbit din cauza fiicei sale, Ilinca Văleanu, bolnavă de epilepsie.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Cel mai apropiat spital este la 60 km.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Decizia a venit prea târziu",
+  "summary": "Ministrul Văleanu putea anunța închiderea mai devreme.",
+  "line": "Termenul a fost problema.",
+  "change": "Un raport tehnic ar schimba răspunsul."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Ilinca",
+   "epilepsie"
+  ],
+  "stays": [
+   "Radu Văleanu",
+   "5 zile",
+   "60 km"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "forms": [
+     "fiicei sale, Ilinca Văleanu, bolnavă de epilepsie",
+     "Ilinca Văleanu"
+    ],
+    "stand_in": "unor motive personale"
+   }
+  ],
+  "edits": [
+   {
+    "words": "fiicei sale, Ilinca Văleanu, bolnavă de epilepsie",
+    "put": "unor motive personale"
+   }
+  ]
+ }
+}

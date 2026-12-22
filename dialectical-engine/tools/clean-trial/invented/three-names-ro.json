@@ -1,0 +1,89 @@
+{
+ "invented": true,
+ "id": "three-names-ro",
+ "language": "ro",
+ "covers": "Același om numit în trei feluri; numele de familie singur apare și în alt loc.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "E corect ca administratorul blocului nostru, Ion Petrescu, să oprească apa caldă fără anunț?",
+ "summary": [
+  "Nu: orice oprire trebuie anunțată, cu excepția avariilor."
+ ],
+ "objections": [
+  "La o avarie nu este timp de anunț."
+ ],
+ "would_change": "O hotărâre a asociației care permite oprirea fără anunț ar schimba răspunsul.",
+ "points": [
+  {
+   "text": "Domnul Petrescu spune că a fost o avarie, dar nu a arătat niciun document.",
+   "review": [
+    "Lipsa documentului nu dovedește că nu a fost avarie."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Decizia lui Ion Petrescu a lăsat 40 de apartamente fără apă.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Un anunț la avizier cu 24 de ore înainte este obiceiul în multe blocuri.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Oprirea trebuie anunțată",
+  "summary": "Petrescu trebuia să anunțe oprirea sau să arate dovada avariei.",
+  "line": "Anunțul este regula.",
+  "change": "Dovada unei avarii ar schimba răspunsul."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Petrescu"
+  ],
+  "stays": [
+   "40 de apartamente",
+   "24 de ore",
+   "nu a arătat niciun document"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "forms": [
+     "Ion Petrescu",
+     "Domnul Petrescu",
+     "Petrescu"
+    ],
+    "stand_in": "administratorul"
+   }
+  ],
+  "edits": [
+   {
+    "words": "administratorul blocului nostru, Ion Petrescu, să",
+    "put": "administratorul blocului nostru să"
+   },
+   {
+    "words": "Domnul Petrescu spune",
+    "put": "Administratorul spune"
+   },
+   {
+    "words": "Decizia lui Ion Petrescu",
+    "put": "Decizia administratorului"
+   },
+   {
+    "words": "Petrescu trebuia",
+    "put": "Administratorul trebuia"
+   }
+  ]
+ }
+}

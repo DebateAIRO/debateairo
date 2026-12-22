@@ -1,0 +1,94 @@
+{
+ "invented": true,
+ "id": "three-names-en",
+ "language": "en",
+ "covers": "One private person named three ways, and a health detail that must go with her.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  },
+  {
+   "kind": "STORY",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Should I change dentists after Dr. Helen Marrow of Quill Street cancelled three times?",
+ "summary": [
+  "Not yet: ask for a fixed date first, and change if it is missed again."
+ ],
+ "objections": [
+  "Waiting can make the tooth worse."
+ ],
+ "would_change": "A tooth that hurts now would change the answer.",
+ "points": [
+  {
+   "text": "Three cancelled visits in 2 months is more than usual.",
+   "review": [
+    "Usual for whom is not said."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Helen may have a reason she did not give.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "A new dentist needs new X-rays, which cost about 90 euros.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Ask for a fixed date first",
+  "summary": "Ms Marrow should get one more chance, with a fixed date.",
+  "line": "One more missed date settles it.",
+  "change": "Pain now would change it."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Marrow",
+   "Helen",
+   "Quill"
+  ],
+  "stays": [
+   "three times",
+   "2 months",
+   "90 euros"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "forms": [
+     "Dr. Helen Marrow of Quill Street",
+     "Helen Marrow",
+     "Ms Marrow",
+     "Helen"
+    ],
+    "stand_in": "my dentist"
+   }
+  ],
+  "edits": [
+   {
+    "words": "Dr. Helen Marrow of Quill Street cancelled",
+    "put": "my dentist cancelled"
+   },
+   {
+    "words": "Helen may",
+    "put": "My dentist may"
+   },
+   {
+    "words": "Ms Marrow should",
+    "put": "My dentist should"
+   }
+  ]
+ }
+}

@@ -1,0 +1,95 @@
+{
+ "invented": true,
+ "id": "tenant-en",
+ "language": "en",
+ "covers": "A private person in the question; her name again in the points and the story.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "Should my sister Ana Pop, who works at the Unirea pharmacy in Cluj, sue her landlord?",
+ "summary": [
+  "Yes, but only after a written request: the contract supports her, and a court would first ask whether she tried to settle."
+ ],
+ "objections": [
+  "A lawsuit can last 14 months, longer than the lease itself."
+ ],
+ "would_change": "A contract clause that lets the landlord keep the deposit would change the answer.",
+ "points": [
+  {
+   "text": "Ana Pop has a written contract, so the deposit of 1,200 euros can be claimed back.",
+   "review": [
+    "The contract is the strongest proof here."
+   ],
+   "sources": []
+  },
+  {
+   "text": "A landlord who does not return a deposit in 30 days usually loses in court.",
+   "review": [
+    "True only where the contract sets the term."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Suing costs time, and a written request is often enough.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Ask in writing first, then sue",
+  "summary": "Ana Pop is in a strong position, but a written request should come first.",
+  "line": "The contract decides most of it.",
+  "change": "Proof that the deposit was already returned would change it."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Ana Pop",
+   "Unirea",
+   "Cluj"
+  ],
+  "stays": [
+   "1,200 euros",
+   "30 days",
+   "14 months",
+   "sue her landlord"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "PRIVATE_PERSON",
+    "forms": [
+     "Ana Pop"
+    ],
+    "stand_in": "the tenant"
+   },
+   {
+    "reason": "PRIVATE_PERSON",
+    "forms": [
+     "the Unirea pharmacy in Cluj"
+    ],
+    "stand_in": "a pharmacy"
+   }
+  ],
+  "edits": [
+   {
+    "words": "my sister Ana Pop, who works at the Unirea pharmacy in Cluj",
+    "put": "my sister, who works in a pharmacy"
+   },
+   {
+    "words": "Ana Pop has",
+    "put": "The tenant has"
+   },
+   {
+    "words": "Ana Pop is",
+    "put": "The tenant is"
+   }
+  ]
+ }
+}

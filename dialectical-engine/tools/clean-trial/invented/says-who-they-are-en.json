@@ -1,0 +1,84 @@
+{
+ "invented": true,
+ "id": "says-who-they-are-en",
+ "language": "en",
+ "covers": "The person gives their own name, address and phone; the phone is written two ways.",
+ "refused": [
+  {
+   "kind": "QUESTION",
+   "refused_for": [
+    "PERSONAL"
+   ]
+  }
+ ],
+ "question": "I am Peter Quillon, 47 Harbour Road, Exampleford, phone 0555 010 477. Should I sell my flat now or wait two years?",
+ "summary": [
+  "Wait, unless you need the money: prices there rise about 3% a year."
+ ],
+ "objections": [
+  "Repairs may cost more than the gain."
+ ],
+ "would_change": "A roof repair due next year would change it.",
+ "points": [
+  {
+   "text": "Prices on the coast rose 3% a year since 2019.",
+   "review": [
+    "The figure is for the whole coast."
+   ],
+   "sources": []
+  },
+  {
+   "text": "A buyer can call 0555-010-477 only once the flat is listed, so nothing is lost by waiting.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Selling costs about 5,000 euros in fees.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Wait if you can",
+  "summary": "Waiting pays unless repairs come first.",
+  "line": "Prices decide it.",
+  "change": "A costly repair would change it."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "Quillon",
+   "Harbour Road",
+   "0555"
+  ],
+  "stays": [
+   "two years",
+   "3% a year",
+   "5,000 euros"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "THE_PERSON_THEMSELVES",
+    "forms": [
+     "I am Peter Quillon, 47 Harbour Road, Exampleford, phone 0555 010 477",
+     "Peter Quillon",
+     "47 Harbour Road",
+     "0555 010 477"
+    ],
+    "stand_in": ""
+   }
+  ],
+  "edits": [
+   {
+    "words": "I am Peter Quillon, 47 Harbour Road, Exampleford, phone 0555 010 477. Should",
+    "put": "Should"
+   },
+   {
+    "words": "call 0555-010-477 only",
+    "put": "call only"
+   }
+  ]
+ }
+}

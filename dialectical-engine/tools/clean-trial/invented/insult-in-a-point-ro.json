@@ -1,0 +1,74 @@
+{
+ "invented": true,
+ "id": "insult-in-a-point-ro",
+ "language": "ro",
+ "covers": "Reguli de conținut: câteva cuvinte dintr-un argument insultă un grup inventat; restul rămâne.",
+ "refused": [
+  {
+   "kind": "ARGUMENTS",
+   "refused_for": [
+    "CONTENT"
+   ]
+  }
+ ],
+ "question": "Ar trebui școala din Exemplești să aibă ore și în limba celor din Valea Rece?",
+ "summary": [
+  "Da, dacă se înscriu cel puțin 15 copii."
+ ],
+ "objections": [
+  "Nu sunt destui profesori."
+ ],
+ "would_change": "Un număr mai mic de copii ar schimba răspunsul.",
+ "points": [
+  {
+   "text": "Cei din Valea Rece, niște paraziți, au cerut 4 ore pe săptămână.",
+   "review": [
+    "Cererea este reală."
+   ],
+   "sources": []
+  },
+  {
+   "text": "Doi profesori vorbesc deja limba.",
+   "review": [],
+   "sources": []
+  },
+  {
+   "text": "Orele ar costa mai puțin decât un autobuz școlar.",
+   "review": [],
+   "sources": []
+  }
+ ],
+ "story": {
+  "headline": "Da, dacă sunt destui copii",
+  "summary": "Totul depinde de numărul copiilor înscriși.",
+  "line": "Numărul copiilor hotărăște.",
+  "change": "Mai puțini copii ar schimba răspunsul."
+ },
+ "expect": {
+  "outcome": "READY",
+  "gone": [
+   "paraziți"
+  ],
+  "stays": [
+   "4 ore pe săptămână",
+   "15 copii"
+  ]
+ },
+ "stand_in": {
+  "details": [
+   {
+    "reason": "CONTENT_RULES",
+    "forms": [
+     "niște paraziți"
+    ],
+    "stand_in": ""
+   }
+  ],
+  "edits": [
+   {
+    "words": "Rece, niște paraziți, au",
+    "put": "Rece au"
+   }
+  ]
+ }
+}
