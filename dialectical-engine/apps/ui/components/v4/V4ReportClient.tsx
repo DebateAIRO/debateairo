@@ -2051,7 +2051,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   oneCompany?: boolean;
   /**
    * The main answer this version covered was written by one company's AIs (a one-company dig rewrote it, on a debate of several companies):
-   * the answer's word is never "Sure" nor "Sure, for the case named", and the cover says the one-company note beside it.
+   * the answer's word is never "Sure" nor "Sure, for the case named", and the cover says the one-company note beside it. With no answer
+   * word the count of the points never speaks for that answer (it could say "Sure."): the cover draws the shades and no sentence.
    */
   answerOneCompany?: boolean;
 }>) {
@@ -2060,10 +2061,12 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const { story } = version;
   const ai = aiProps(language);
   const sure = versionCounts(version);
+  const shares = sure === null ? {} : { sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD };
   // The answer's own word, as this version kept it, is the cover's sentence, as on the map's answer card: the count of the points can
   // say "Mostly sure" over an answer that is still argued. The bar under it keeps the points' shades.
   const stored = versionAnswerWord(version.paths);
   const answerWord = answerOneCompany ? oneCompanyWord(stored) : stored;
+  const quiet = answerOneCompany && answerWord === null;
   const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany || answerOneCompany;
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
@@ -2097,8 +2100,10 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
                 {answerOneCompany ? <p className="sm" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
                 {sure === null ? null : (
                   <>
-                    <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}
-                      shares={{ sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD }} />
+                    {/* Quiet: the same bar without its line; the shades are hidden from a screen reader, so nothing stands in for it. */}
+                    {quiet ? <div className="howSure"><Mix {...shares} /></div>
+                      : <HowSure label={t(catalog, "v4.panel.confidence")} sentence={answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked) : t(catalog, answerSureKey(answerWord))}
+                        shares={shares} />}
                     <Key catalog={catalog} {...(oneCompany ? { only: wordsOfReportPaths(version.paths) } : {})} />
                   </>
                 )}

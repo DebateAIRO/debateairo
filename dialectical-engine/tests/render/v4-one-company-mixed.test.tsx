@@ -104,6 +104,13 @@ const source = (id: string, extra: Partial<WebSource> = {}): WebSource => ({
   read_depth: "WHOLE", explanation: { text: `Reader one says what page ${id} is about.`, language: "en" }, published_on: "2025-06-12", ...extra
 });
 
+/** A report version's paths on a debate without paths of its own (no path id, no word): the cover has only the points to count, all "Sure". */
+const noWordPaths = [{ level: 0, line: "The first side held up.", summary: "A made-up summary.", fate: "HELD_UP",
+  points: [{ text: "A made-up point.", trust: "SURE", side: "for", sources: [] }, { text: "Another made-up point.", trust: "SURE", side: "for", sources: [] }] }];
+/** The cover's "How sure" line as it is written, or null when it writes none. */
+const howSureSaid = (host: Element): string | null => host.querySelector(".rp-covFoot .howSure p")?.textContent ?? null;
+const coverShades = (host: Element): string[] => [...host.querySelectorAll(".rp-covFoot .mix > span")].map((shade) => shade.className);
+
 describe("the reverse case: one cap, in lib/v4/trust.ts", () => {
   /** A path debate whose answer, worked out from its paths, is "Sure"; its first path's own word too. */
   const answer = (runId: string, main?: NonNullable<Answer["main_answer"]>): Answer => seededAnswer(runId, {
@@ -184,6 +191,26 @@ describe("the report's cover", () => {
     expect(reverse.textContent).not.toContain(CATALOG[answerSureKey("SURE")]!);
     expect(reverse.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
     expect(reverse.querySelector("[data-report-one-company]")).toBeNull();
+  });
+
+  it("with no answer word (a debate without paths): the count of the points speaks for several companies' answer; for one company's, only the shades", () => {
+    const noWord = { ...finished, paths: noWordPaths } as unknown as typeof finished;
+    const several = cover({ version: noWord as never });
+    const reverse = cover({ version: noWord as never, answerOneCompany: true });
+    const oneCompany = cover({ version: noWord as never, oneCompany: true });
+    expect(howSureSaid(several)).toBe(`${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.SURE.all"]}`);
+    expect(coverShades(several)).toEqual(["sh-sure"]);
+    expect(reverse.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
+    expect(howSureSaid(reverse)).toBeNull();
+    expect(reverse.querySelector(".rp-covFoot")!.textContent).not.toContain(CATALOG["v4.panel.confidence"]);
+    // The shades stay, with their key, and nothing is read out in the sentence's place.
+    expect(coverShades(reverse)).toEqual(["sh-sure"]);
+    expect(reverse.querySelector(".rp-covFoot .key")?.outerHTML).toBe(several.querySelector(".rp-covFoot .key")!.outerHTML);
+    expect(reverse.querySelector(".rp-covFoot .mix")?.getAttribute("aria-hidden")).toBe("true");
+    expect(reverse.querySelector(".rp-covFoot [aria-label], .rp-covFoot .sr")).toBeNull();
+    // A debate of one company keeps its own line, from its capped counts.
+    expect(howSureSaid(oneCompany)).toBe(`${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.STILL_ARGUED.all"]}`);
+    expect(oneCompany.querySelector("[data-one-company-trust]")).toBeNull();
   });
 });
 
@@ -306,8 +333,8 @@ describe("the owner's pages", () => {
     const { V4ReportClient } = await import("../../apps/ui/components/v4/V4ReportClient.js");
     const { act } = await import("react");
     const { createRoot } = await import("react-dom/client");
-    const cover = async (writtenAt: string): Promise<Element> => {
-      one.reports = InvestigationReportsSchema.parse({ investigation_id: "5b0c0000-0000-4000-8000-0000000000a1", root_run_id: runId, state: "OPEN", digs: 0, versions: [finished(1, writtenAt)], current: 1 });
+    const cover = async (writtenAt: string, over: Readonly<Record<string, unknown>> = {}): Promise<Element> => {
+      one.reports = InvestigationReportsSchema.parse({ investigation_id: "5b0c0000-0000-4000-8000-0000000000a1", root_run_id: runId, state: "OPEN", digs: 0, versions: [{ ...finished(1, writtenAt), ...over }], current: 1 });
       const host = document.createElement("div");
       document.body.append(host);
       const root = createRoot(host);
@@ -325,6 +352,13 @@ describe("the owner's pages", () => {
     expect(before.textContent).toContain(CATALOG[answerSureKey("SURE")]!);
     expect(after.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
     expect(after.textContent).toContain(CATALOG[answerSureKey("STILL_ARGUED")]!);
+    // With no answer word: the points' count speaks for the earlier version, and never beside S7.
+    const beforeNoWord = await cover("2026-11-02T10:00:00.000Z", { paths: noWordPaths });
+    const afterNoWord = await cover("2026-11-04T10:00:00.000Z", { paths: noWordPaths });
+    expect(howSureSaid(beforeNoWord)).toContain(CATALOG["v4.sure.SURE.all"]);
+    expect(afterNoWord.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
+    expect(howSureSaid(afterNoWord)).toBeNull();
+    expect(coverShades(afterNoWord)).toEqual(["sh-sure"]);
   });
 
   it("the report's list of digs: a one-company dig's bar says nothing was checked without \"yet\"; a several-company one keeps it", async () => {
@@ -464,6 +498,13 @@ describe("the public page and its report", () => {
     const after: PublicDebate = { ...reverse, reports: [{ ...before, written_at: "2026-11-30T09:00:00.000Z" }] };
     expect(report(after).querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
     expect(report({ ...after, main_answer_update: update }).querySelector("[data-one-company-trust]")).toBeNull();
+    // With no answer word (a debate without paths): the points' count speaks for several companies' answer, and never beside S7.
+    const noWord = (debate: PublicDebate): PublicDebate => ({ ...debate, reports: [{ ...debate.reports![0]!, paths: noWordPaths }] }) as unknown as PublicDebate;
+    expect(howSureSaid(report(noWord({ ...after, main_answer_update: update })))).toContain(CATALOG["v4.sure.SURE.all"]);
+    const reverseNoWord = report(noWord(after));
+    expect(reverseNoWord.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
+    expect(howSureSaid(reverseNoWord)).toBeNull();
+    expect(coverShades(reverseNoWord)).toEqual(["sh-sure"]);
   });
 });
 
