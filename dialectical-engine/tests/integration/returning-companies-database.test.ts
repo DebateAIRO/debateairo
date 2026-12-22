@@ -5,12 +5,13 @@
 //     nothing on the person's quota, in the debate's calls or in its totals; its text is the one-word probe's, nothing of the debate;
 //  2. only the AIs of the plan's line-up are asked; another debate's look, or a restart, reads that record and asks nobody;
 //  3. a debate of several companies never looks;
-//  4. a probe that hangs ends by its own limit, recorded as not reachable, and the answer meanwhile, at once, is "nobody back".
+//  4. a gate near its halt, a halted one and a silent one are asked no probe, over their own sockets, and nothing is recorded;
+//  5. a probe that hangs ends by its own limit, recorded as not reachable, and the answer meanwhile, at once, is "nobody back".
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ProviderProbeRepository, migrate, type Pool } from "@debateai/db";
-import { PREVIEW_GLM_DEADLINE_MS, observeProviderTarget, previewProbeControls } from "@debateai/providers";
+import { PREVIEW_GLM_DEADLINE_MS, observeProviderTarget, parsePreviewGateState, previewProbeControls } from "@debateai/providers";
 import { ServeRepository } from "@debateai/serve";
 import { previewCallSubjects } from "../../apps/runner/src/call-lane-gateway.js";
 import { createCallScheduler } from "../../apps/runner/src/call-scheduler.js";
@@ -19,8 +20,9 @@ import {
 } from "../../apps/runner/src/returning-companies.js";
 import { createModelCallCounter } from "../../apps/runner/src/runner-retirement.js";
 import {
-  DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PREVIEW, QWEN, TARGETS, previewDebateHarness, type PreviewGates
+  DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PACK, PREVIEW, QWEN, TARGETS, previewDebateHarness, type PreviewGates
 } from "../support/preview-debate-harness.js";
+import { startPreviewGateStubs, stubGateState } from "../support/preview-gate-stubs.js";
 import { admittedPathsRun } from "../support/paths-run-harness.js";
 import { runnerTestPool } from "../support/rls-logins.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -56,7 +58,9 @@ const laterBy = (minutes: number): void => { clock += minutes * MINUTE; };
 function noticing(gates: PreviewGates, lineUp: readonly string[] = PREVIEW.premium_model_ids) {
   const modelCalls = createModelCallCounter();
   const scheduler = createCallScheduler({ policy: OWNER_CALL_CONCURRENCY });
-  return { modelCalls, scheduler, companies: composeReturningCompanies({ pool: runnerPool, targets: TARGETS, previewGate: PREVIEW,
+  return { modelCalls, scheduler, companies: composeReturningCompanies({ pool: runnerPool, targets: TARGETS,
+    // The gates of this test, whose `/state` a probe reads first.
+    previewGate: { ...PREVIEW, budget_socket: gates.sockets.deepinfra!, anthropic_budget_socket: gates.sockets.anthropic! },
     seatedModelsOf: (_runId, free) => free ? PREVIEW.free_model_ids : lineUp, scheduler, fetch: gates.guardedFetch, modelCalls, now: () => clock }) };
 }
 
@@ -151,6 +155,31 @@ describe("noticing a returned company, as the runner composes and calls it", () 
     expect([gates.requests, await probeRows()]).toEqual([[], before]);
   });
 
+  it("asks no probe through a gate near its halt, a halted one or a silent one, and records nothing", async () => {
+    laterBy(60);
+    const debate = await admitted("gate-state", true);
+    const before = await probeRows();
+    const near = stubGateState("anthropic") as { counts: object };
+    const cases = [
+      { gateStates: { anthropic: { ...near, counts: { ...near.counts, unsent_streak: 2 } } } },
+      { gateStates: { anthropic: stubGateState("anthropic", { state: "halted", reason: "provider_unreachable", halted_at: "2026-12-06T08:00:00.000000+00:00", window_open: false }) } },
+      { silentGates: ["anthropic" as const] }
+    ];
+    for (const gateCase of cases) {
+      laterBy(60);
+      const stubs = await startPreviewGateStubs({ storyDefaultShape: PACK.defaultShape, ...gateCase });
+      stubClosers.push(stubs.close);
+      const gates = { sockets: stubs.sockets, guardedFetch: (() => { throw new Error("test: no call may be made"); }) as unknown as typeof fetch } as unknown as PreviewGates;
+      const watch = await pickUp(noticing(gates, [DEEPSEEK, HAIKU]).companies, debate.runId);
+      await until("the gate asked its state", () => stubs.gateRequests.length === 1);
+      // A silent gate is given up after the port's own four seconds.
+      await sleep(gateCase.silentGates === undefined ? 200 : 4_500);
+      expect(stubs.gateRequests).toEqual([{ provider: "anthropic", path: "/state", body: { scope_id: PREVIEW.scope_id } }]);
+      expect([stubs.requests, watch.reachableNow()]).toEqual([[], []]);
+    }
+    expect(await probeRows()).toBe(before);
+  });
+
   it("a probe that hangs ends by its own limit and is recorded as not reachable; meanwhile, at once, nobody is back", async () => {
     laterBy(60);
     const debate = await admitted("hangs", true);
@@ -163,7 +192,8 @@ describe("noticing a returned company, as the runner composes and calls it", () 
     const companies = createReturningCompanies({ targets: TARGETS, seatedModelsOf: () => [DEEPSEEK, HAIKU], probes: new ProviderProbeRepository(runnerPool),
       // The runner's probe with a limit this test can wait for.
       observe: (target) => observeProviderTarget({ target, timeoutMs: 1_000, ...previewProbeControls(target), fetchImplementation: hanging, clock: () => new Date(clock) }),
-      scheduler: createCallScheduler({ policy: OWNER_CALL_CONCURRENCY }), subjects: previewCallSubjects(PREVIEW), now: () => clock });
+      scheduler: createCallScheduler({ policy: OWNER_CALL_CONCURRENCY }), subjects: previewCallSubjects(PREVIEW), now: () => clock,
+      gateState: async (gate) => parsePreviewGateState(stubGateState(gate))! });
     const before = await probeRows();
     const watch = await pickUp(companies, debate.runId);
     await until("the probe sent", () => sent === 1);

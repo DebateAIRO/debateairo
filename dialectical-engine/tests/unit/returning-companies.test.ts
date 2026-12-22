@@ -5,10 +5,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER } from "@debateai/budget";
-import { PROVIDER_PROBE_UNBILLED_REFUSAL, type ProviderProbeObservation } from "@debateai/providers";
+import { PROVIDER_PROBE_UNBILLED_REFUSAL, parsePreviewGateState, type PreviewGateState, type ProviderProbeObservation } from "@debateai/providers";
 import { computeStructuralCeilingBasis, debateShapePolicyStartValues, resolveDebateShapeV2 } from "@debateai/register";
 import { createCallScheduler } from "../../apps/runner/src/call-scheduler.js";
-import { RETURNING_COMPANY_WAITS_MS, createReturningCompanies, type ReturningCompanyPickup } from "../../apps/runner/src/returning-companies.js";
+import {
+  PROBE_HOLDS_RELEASE_MS, PROBE_NOT_FROM, RETURNING_COMPANY_WAITS_MS, countedBriefly, createReturningCompanies, type ReturningCompanyPickup
+} from "../../apps/runner/src/returning-companies.js";
+import { createModelCallCounter, createRunnerRetirementSignal, startRunnerRetirement } from "../../apps/runner/src/runner-retirement.js";
+import { stubGateState } from "../support/preview-gate-stubs.js";
 
 const MINUTE = 60_000;
 const START = Date.UTC(2026, 0, 5, 10, 0, 0);
@@ -36,8 +40,16 @@ const receipt = (oneCompany: boolean, plan: "plus" | "free" = "plus"): unknown =
   return basis;
 };
 
+/** A gate's state as the gate writes it: open, nothing counted, but for the changes. */
+const gateIs = (gate: string, changes: Readonly<Record<string, unknown>> = {}, counts: Readonly<Record<string, number>> = {}): PreviewGateState => {
+  const plain = stubGateState(gate) as { counts: Record<string, number> };
+  const state = parsePreviewGateState({ ...plain, ...changes, counts: { ...plain.counts, ...counts } });
+  if (state === undefined) throw new Error("test: not a gate's state");
+  return state;
+};
+
 type Answer = "UP" | "DOWN" | "UNSENT" | "HANGS";
-function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp?: readonly string[]; gates?: Readonly<Record<string, string>>; unhealthy?: string }> = {}) {
+function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp?: readonly string[]; gates?: Readonly<Record<string, string | null>> }> = {}) {
   let clock = START;
   const rows: ProviderProbeObservation[] = [];
   const asked: { ref: string; minute: number }[] = [];
@@ -47,7 +59,8 @@ function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp
   let mayAsk = true;
   let readFails = false;
   const scheduler = createCallScheduler({ policy: { perDebate: 12, perModelPerDebate: 3, perModelPerRunner: { default: 50 } } });
-  if (options.unhealthy !== undefined) scheduler.markGateUnhealthy(options.unhealthy);
+  const gateReads: string[] = [];
+  let gateState = async (gate: string): Promise<PreviewGateState> => gateIs(gate);
   const row = (ref: typeof ALPHA, state: "HEALTHY" | "ABSENT", failureCode: string | null = null, at = clock): ProviderProbeObservation =>
     Object.freeze({ probeEvidenceRef: `row-${String(rows.length)}-${ref.providerRef}-${String(at)}`, providerRef: ref.providerRef, maker: ref.maker, state,
       modelId: state === "HEALTHY" ? ref.model : null, failureCode: state === "HEALTHY" ? null : failureCode ?? "PROVIDER_PROBE_TIMED_OUT", probedAt: new Date(at) });
@@ -73,7 +86,10 @@ function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp
       return answer === "UP" ? row(one, "HEALTHY") : row(one, "ABSENT", answer === "UNSENT" ? PROVIDER_PROBE_UNBILLED_REFUSAL : null);
     },
     scheduler,
-    subjects: { subjectOf: (ref) => ({ model: TARGETS.find((one) => one.providerRef === ref)!.model, vendor: "made-up", gate: options.gates?.[ref] ?? null }) },
+    subjects: { subjectOf: (ref) => ({ model: TARGETS.find((one) => one.providerRef === ref)!.model, vendor: "made-up", gate: options.gates?.[ref] === undefined ? `gate-of-${ref}` : options.gates[ref]! }) },
+    gateState: (gate) => { gateReads.push(gate); return gateState(gate); },
+    // The time a probe's turn leaves for the gate's own second passes at once.
+    pause: async () => undefined,
     mayAsk: () => mayAsk,
     now: () => clock
   });
@@ -83,12 +99,14 @@ function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp
     companies, pickup, rows, asked, answers, plansRead, row,
     reads: () => reads,
     at: (minutes: number) => { clock = START + minutes * MINUTE; },
+    gateReads,
+    gate: (read: (gate: string) => Promise<PreviewGateState>) => { gateState = read; },
     stopAsking: () => { mayAsk = false; },
     failReads: (fails: boolean) => { readFails = fails; }
   };
 }
 /** Lets what a look started run to its end (nothing here waits for real time). */
-const settle = async (): Promise<void> => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+const settle = async (): Promise<void> => { for (let turn = 0; turn < 12; turn += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
 const refs = (list: readonly Readonly<{ providerRef: string }>[]): string[] => list.map((one) => one.providerRef);
 
 let lines: string[];
@@ -194,11 +212,13 @@ describe("when it looks", () => {
     const watch = w.pickup();
     await settle();
     expect([w.asked, watch.reachableNow()]).toEqual([[], []]);
-    const other = world({ lineUp: [OWN.model, ALPHA.model] });
-    other.rows.push({ ...other.row(ALPHA, "HEALTHY", null, START), modelId: "another-model" });
-    const otherWatch = other.pickup();
-    await settle();
-    expect(otherWatch.reachableNow()).toEqual([]);
+    for (const wrong of [{ modelId: "another-model" }, { maker: "Another company" }]) {
+      const other = world({ lineUp: [OWN.model, ALPHA.model] });
+      other.rows.push({ ...other.row(ALPHA, "HEALTHY", null, START), ...wrong });
+      const otherWatch = other.pickup();
+      await settle();
+      expect(otherWatch.reachableNow(), JSON.stringify(wrong)).toEqual([]);
+    }
   });
 
   it("a restart is a pickup: one look, which asks nothing while the look before it is fresh", async () => {
@@ -306,27 +326,116 @@ describe("the debate never waits and never fails for a look", () => {
   });
 });
 
-describe("a gate that cannot reach its vendor", () => {
-  const gates = { alpha: "shared", "alpha-small": "shared", beta: "shared" };
-  const lineUp = [OWN.model, ALPHA.model, ALPHA_SMALL.model, BETA.model];
-
-  it("gets one unsent probe a look when its probes can only go one after another", async () => {
-    const w = world({ lineUp, gates, unhealthy: "shared" });
-    for (const ref of Object.keys(gates)) w.answers.set(ref, "UNSENT");
+describe("a probe is never made through a gate that could stop for it", () => {
+  const lineUp = [OWN.model, ALPHA.model];
+  /** The AIs asked at the pickup, with the gate answering `read`. */
+  const askedWith = async (read: (gate: string) => Promise<PreviewGateState>): Promise<number> => {
+    const w = world({ lineUp });
+    w.answers.set("alpha", "UP");
+    w.gate(read);
     const watch = w.pickup();
     await settle();
-    expect(w.asked.map(({ ref }) => ref)).toEqual(["alpha"]);
+    expect(watch.reachableNow()).toHaveLength(w.asked.length);
+    // Not asked is not an answer: nothing is recorded, so nobody reads "away" from it.
+    expect(w.rows).toHaveLength(w.asked.length * 2);
+    return w.asked.length;
+  };
+
+  it("not from the figure of any count the gate halts or emails for, and up to one below it", async () => {
+    expect(PROBE_NOT_FROM).toEqual({ unsent_streak: 2, undelivered_streak: 2, vendor_cost_unreported_streak: 2, today_refused_or_lost: 2,
+      today_booked_max: 1, today_unbilled_releases: 50 });
+    for (const [count, from] of Object.entries(PROBE_NOT_FROM)) {
+      expect(await askedWith(async (gate) => gateIs(gate, {}, { [count]: from - 1 })), `${count} below`).toBe(1);
+      expect(await askedWith(async (gate) => gateIs(gate, {}, { [count]: from })), `${count} at`).toBe(0);
+      expect(await askedWith(async (gate) => gateIs(gate, {}, { [count]: from + 1 })), `${count} above`).toBe(0);
+    }
+  });
+
+  it("nor when the gate is not open, is another gate, or does not answer, nor for an AI with no gate", async () => {
+    const halted = { state: "halted", reason: "provider_unreachable", halted_at: "2026-01-05T09:00:00.000000+00:00", window_open: false };
+    expect(await askedWith(async (gate) => gateIs(gate, halted))).toBe(0);
+    expect(await askedWith(async (gate) => gateIs(gate, { state: "initialized" }))).toBe(0);
+    // Active, but past the days it was opened for: the next call would halt it.
+    expect(await askedWith(async (gate) => gateIs(gate, { window_open: false }))).toBe(0);
+    expect(await askedWith(async () => gateIs("another-gate"))).toBe(0);
+    expect(await askedWith(async () => { throw new Error("made-up: the gate did not answer"); })).toBe(0);
+    const w = world({ lineUp, gates: { alpha: null } });
+    w.pickup();
+    await settle();
+    expect([w.asked, w.gateReads]).toEqual([[], []]);
+  });
+
+  it("one probe at a time through one gate, each after a read of its own; a hanging one holds up that gate alone", async () => {
+    const w = world({ lineUp: [OWN.model, ALPHA.model, ALPHA_SMALL.model, BETA.model], gates: { alpha: "shared", "alpha-small": "shared", beta: "other" } });
+    // The shared gate stands at one; a probe through it that never reaches the vendor adds one.
+    w.gate(async (gate) => gateIs(gate, {}, { unsent_streak: gate === "shared" ? 1 + w.asked.filter(({ ref }) => ref !== "beta").length : 0 }));
+    w.answers.set("alpha", "UNSENT");
+    w.answers.set("beta", "UP");
+    const watch = w.pickup();
+    await settle();
+    expect(w.gateReads.filter((gate) => gate === "shared")).toHaveLength(2);
+    expect(w.asked.map(({ ref }) => ref).sort()).toEqual(["alpha", "beta"]);
+    expect(refs(watch.reachableNow())).toEqual(["beta"]);
+    const hangs = world({ lineUp: [OWN.model, ALPHA.model, ALPHA_SMALL.model, BETA.model], gates: { alpha: "shared", "alpha-small": "shared", beta: "other" } });
+    hangs.answers.set("alpha", "HANGS");
+    hangs.answers.set("beta", "UP");
+    hangs.pickup();
+    await settle();
+    expect(hangs.asked.map(({ ref }) => ref).sort()).toEqual(["alpha", "beta"]);
+  });
+
+  it("then somebody else's answer since the look before tells, however long ago in that time; an older one does not", async () => {
+    const w = world({ lineUp });
+    // An answer from before the pickup, no longer fresh, is no news.
+    w.rows.push(w.row(ALPHA, "HEALTHY", null, START - 6 * MINUTE));
+    w.gate(async (gate) => gateIs(gate, {}, { today_booked_max: 1 }));
+    const watch = w.pickup();
+    await settle();
+    expect(watch.reachableNow()).toEqual([]);
     w.at(5);
     watch.reachableNow();
     await settle();
-    expect(w.asked).toHaveLength(2);
-  });
-
-  it("is asked for all its AIs together when it has the slots", async () => {
-    const w = world({ lineUp, gates });
-    for (const ref of Object.keys(gates)) w.answers.set(ref, "UNSENT");
-    w.pickup();
+    expect(watch.reachableNow()).toEqual([]);
+    // Somebody's Start asks at minute 7 and is answered; the next look is at 15.
+    w.rows.push(w.row(ALPHA, "HEALTHY", null, START + 7 * MINUTE));
+    w.at(15);
+    watch.reachableNow();
     await settle();
-    expect(w.asked.map(({ ref }) => ref)).toEqual(["alpha", "alpha-small", "beta"]);
+    expect([refs(watch.reachableNow()), w.asked]).toEqual([["alpha"], []]);
+  });
+});
+
+describe("the end of an old release", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("waits for a probe while it is short, and for a hanging one two minutes at most", async () => {
+    expect(PROBE_HOLDS_RELEASE_MS).toBe(2 * MINUTE);
+    const calls = createModelCallCounter();
+    let answer!: (word: string) => void;
+    const short = countedBriefly(calls, () => new Promise<string>((resolve) => { answer = resolve; }));
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(calls.count()).toBe(1);
+    answer("OK");
+    expect(await short).toBe("OK");
+    expect(calls.count()).toBe(0);
+    await expect(countedBriefly(calls, async () => { throw new Error("made-up"); })).rejects.toThrow("made-up");
+    expect(calls.count()).toBe(0);
+
+    // A drained release under a probe that never answers: retired at its next read after the two minutes.
+    let retiredAfter: number | null = null;
+    const began = Date.now();
+    void countedBriefly(calls, () => new Promise(() => undefined));
+    const retirement = startRunnerRetirement({
+      releaseKey: "made-up", executions: { count: () => 0 }, calls, signal: createRunnerRetirementSignal(), stopWorker: async () => undefined,
+      store: { readFacts: async () => ({ state: "DRAINING", frontPairStopped: true, openWork: 0, retireRequested: false }), setAsideOpenWork: async () => 0 },
+      log: () => undefined, announce: () => undefined, emit: () => { retiredAfter = Date.now() - began; }
+    });
+    await vi.advanceTimersByTimeAsync(2 * MINUTE - 1);
+    expect(retiredAfter).toBeNull();
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    retirement.stop();
+    expect(retiredAfter).not.toBeNull();
+    expect(retiredAfter).toBeLessThanOrEqual(3 * MINUTE);
   });
 });

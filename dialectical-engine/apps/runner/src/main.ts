@@ -497,11 +497,11 @@ const investigationClose = investigationCloseComposed === undefined ? undefined 
 /**
  * Whether a company that was missing at the Start of a one-company debate can be reached again (returning-companies.ts). The
  * preview's alone: only there does a settings version name a plan's line-up, and nobody outside it is ever asked. A look is a model
- * call through the gate too: counted until it settles, and none starts once this release stops its calls.
+ * call through the gate too: counted among the calls, and none starts once this release stops claiming (it ends right after).
  */
 const returningCompanies = previewGate === undefined ? undefined : composeReturningCompanies({
   pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch,
-  modelCalls, mayAsk: () => !retirementSignal.callsStopped()
+  modelCalls, mayAsk: () => !retirementSignal.claimsStopped()
 });
 /**
  * The claim-time probe of one target (both claim probes below). Spec 2026-10-11 busy model §2: on the
