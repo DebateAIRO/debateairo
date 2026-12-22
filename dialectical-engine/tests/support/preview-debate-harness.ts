@@ -445,6 +445,8 @@ export function previewDebateHarness(input: Readonly<{
        * settled run gets its story).
        */
       pathRewrite?: boolean;
+      /** What the path rewrite and the tree's updates log; absent, nothing is kept. */
+      treeLog?: (event: string, detail: Record<string, unknown>) => void;
       /**
        * V4 start step, Task 54d: the story writer's charts and tables call (one call after every accepted story), switched on as
        * main.ts and the practice runner switch it on; absent, off, as this harness has always composed its story writer.
@@ -605,7 +607,7 @@ export function previewDebateHarness(input: Readonly<{
     const fixture = fixtureSettings();
     // V4 start step, Task 55, as main.ts: the path rewrite over the configured members, on the runner's own pool.
     const pathRewrite = options.pathRewrite !== true ? undefined : composePathRewrite({ pool: own, targets: TARGETS,
-      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: () => undefined });
+      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined) });
     if (options.pathRewrite === true && pathRewrite === undefined) throw new Error("test: the targets hold no Haiku or no GLM for the path rewrite");
     const runner = new WalkingSkeletonRunner(own, topology.primary.provider, {
       ...fixture,
@@ -660,7 +662,7 @@ export function previewDebateHarness(input: Readonly<{
         wait: async (cooldownMs) => { holdWaits.push(cooldownMs); }
       }
     });
-    return { runner, topology, probeSleeps, callSleeps, holdWaits, holdRecords, callScheduler, lanes, laneDebateIds, laneEvents };
+    return { runner, treeSweep: pathRewrite?.treeSweep ?? null, topology, probeSleeps, callSleeps, holdWaits, holdRecords, callScheduler, lanes, laneDebateIds, laneEvents };
   }
 
   const panelMember = (providerRef: string, asOf: string): DiscoveredPanelMember => Object.freeze({

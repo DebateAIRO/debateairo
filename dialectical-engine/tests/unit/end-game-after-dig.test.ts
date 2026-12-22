@@ -259,6 +259,60 @@ describe("the notebook a dig's version is written from", () => {
     expect(held({ input: treeInput([PATHS[0]!, same]) })!.entries.find((one) => one.ref === "N3")).toEqual(BOOK.entries[2]);
   });
 
+  /** A path a card dig added that has no answer so far: its text is its question. */
+  const failedPath = (ref: string, over: Partial<DossierPath> = {}): DossierPath => ({ ...secondPath!, ref, storyLine: `Would ${ref.slice(0, 2)} help?`, storyFate: "SET_ASIDE", sources: [], current: null,
+    stored: { pathId: null, trust: null, ownWords: [], view: null } as never, ...over });
+  const NEW = `b1@${DIG}`;
+  const onPath = (notebook: Notebook, ref: string) => notebook.entries.filter((one) => one.path_id === ref).map((one) => [one.ref, one.kind, one.status, one.text]);
+
+  it("a path the dig added that has no answer is said to have none, never settled: the named one", () => {
+    const path = failedPath(NEW);
+    const after = held({ input: treeInput([...PATHS, path]), positionRef: NEW, thisDig: { addsPath: true, dug: null } })!;
+    expect(onPath(after, NEW)).toEqual([["N8", "PATH_FAILED", "NOT_ARGUED", "Would b1 help?"]]);      // N6 and N7: what an earlier dig changed on b1
+    expect(after.entries.at(-1)).toMatchObject({ path: "Would b1 help?", node_ids: path.points.map((point) => point.id) });
+    expect(NotebookSchema.parse(after)).toEqual(after);
+  });
+
+  it("and any other path of the dig, once: a later dig does not say it a second time", () => {
+    const after = held({ input: treeInput([...PATHS, failedPath(NEW)]) })!;
+    expect(onPath(after, NEW)).toEqual([["N6", "PATH_FAILED", "NOT_ARGUED", "Would b1 help?"]]);
+    expect(onPath(after, "b1").map(([, kind]) => kind)).toEqual(["SETTLED", "SETTLED"]);
+    const later = held({ input: treeInput([...PATHS, failedPath(NEW)]), basis: basisOf({ notebook: after }) })!;
+    expect(onPath(later, NEW)).toEqual(onPath(after, NEW));
+  });
+
+  it("a later dig that gives that path an answer takes the entry away and settles under a new ref, so no ref names two things", () => {
+    const after = held({ input: treeInput([...PATHS, failedPath(NEW)]) })!;
+    const answered = failedPath(NEW, { current: { line: "A second pier helps.", summary: null, fate: "HELD_UP" } });
+    const later = held({ input: treeInput([...PATHS, answered]), basis: basisOf({ notebook: after }), positionRef: NEW })!;
+    const highest = Math.max(...after.entries.map((one) => Number(one.ref.slice(1))));
+    expect(onPath(later, NEW)).toEqual([[`N${String(highest + 1)}`, "SETTLED", "SETTLED", "A second pier helps."]]);
+    expect(new Set(later.entries.map((one) => one.ref)).size).toBe(later.entries.length);
+  });
+
+  it("a dig none of whose paths has an answer writes no version: nothing is asked, and the next dig's notebook says so", async () => {
+    const paths = [...PATHS, failedPath(NEW)];
+    const tree = treeOf({ paths, over: { addedPathOf: async () => ({ rootRunId: ROOT, positionRef: NEW, answeredRef: null, free: false }) } });
+    expect(await tree.run()).toBe("ANSWER_UPDATED");
+    expect([tree.sent, tree.parts]).toEqual([[], []]);
+    expect(tree.recorded).toMatchObject([{ outcome: "FAILED", failureCode: "MAIN_ANSWER_INPUT_EMPTY", rounds: 0, content: null }]);
+    const next = treeOf({ paths });
+    await next.run();
+    expect(onPath(next.parts[0]!.notebook, NEW)).toMatchObject([[expect.any(String), "PATH_FAILED", "NOT_ARGUED", "Would b1 help?"]]);
+  });
+
+  it("a dig whose first path has no answer is told by one that has; an ordinary update names its first path, as today", async () => {
+    const over = { addedPathOf: async () => ({ rootRunId: ROOT, positionRef: NEW, answeredRef: "b1", free: false, card: { place: "w", text: NOW.line } }) };
+    const tree = treeOf({ paths: [...PATHS, failedPath(NEW)], over });
+    await tree.run();
+    // The answered path held up, which settles its card; a question nobody answered would have settled nothing.
+    expect(tree.sealed[0]).toMatchObject({ position_ref: "b1", dig_result: { result: "SETTLED" } });
+    const ordinary = treeOf({ paths: [...PATHS, failedPath(NEW)], over, basis: null,
+      script: says((key) => (key.includes("CHECK") ? { satisfied: true, problem: null, part: null } : { segments: [{ text: "Five boats an hour.", rests_on: ["A1"] }], moved: "", ...NOTHING_OPEN })) });
+    await ordinary.run();
+    expect(ordinary.sealed[0]).toMatchObject({ position_ref: NEW });
+  });
+
   it("a path the material has no line for: nothing is asked, nothing is written, the update fails for good", async () => {
     const tree = treeOf({ paths: [PATHS[1]!] });
     expect(await tree.run()).toBe("ANSWER_UPDATED");
@@ -317,6 +371,48 @@ describe("the version a dig stores", () => {
     expect(tree.sealed[0]!.segments).toEqual(endGamePlainTexts(tree.parts[0]!.endGame));
   });
 
+  const OPEN = { text: "Whether five boats fit the quay in winter.", would_settle: "A measure of the quay." };
+  const opening = (over: Says = () => undefined): Says => says((key, ref) => over(key, ref) ?? (key.includes("CHECK") ? undefined
+    : { ...(/:[24]$/u.test(key) ? REPAIRED : written()), still_open: OPEN }));
+
+  it("keeps what the dig left open as an open entry of its path in the notebook, for the next dig to read", async () => {
+    const tree = treeOf({ script: opening() });
+    await tree.run();
+    const [stored] = tree.parts;
+    expect(tree.sealed[0]).toMatchObject({ dig_result: { still_open: OPEN } });
+    expect(stored!.notebook.entries.at(-1)).toMatchObject({ ref: "N8", kind: "GAP", status: "OPEN", text: OPEN.text, path_id: "b1", path: "The timetable" });
+    expect(stored!.notebook.written).toMatchObject({ artifact_ref: `raw:${WRITE}` });
+    expect(NotebookSchema.parse(stored!.notebook)).toEqual(stored!.notebook);
+    expect(tree.sealed[0]!.segments).toEqual(endGamePlainTexts(stored!.endGame));
+    // The next dig's writer reads it.
+    const next = treeOf({ basis: basisOf({ endGame: stored!.endGame, notebook: stored!.notebook, version: FIRST_VERSION }) });
+    await next.run();
+    expect(fieldsOf(next.callOf(WRITE)).get("notebook")).toContain(OPEN.text);
+    // Said twice in the same words, it is one entry.
+    const again = { ...written(), parts: [{ heading: null, lines: [{ text: "Boats: 5 an hour", state: "settled", other: null, why: null, rests_on: ["N9"] }] }],
+      entries: ["N1", "N3", "N4", "N5", "N8", "N9", "N10"].map((name) => ({ entry: name, used: true, why: null })), still_open: OPEN };
+    const same = treeOf({ script: opening((key) => (key === WRITE ? again : undefined)), basis: basisOf({ notebook: stored!.notebook }) });
+    await same.run();
+    expect(same.parts[0]!.notebook.entries.filter((one) => one.text === OPEN.text)).toHaveLength(1);
+  });
+
+  it("and not when a reading objected to it", async () => {
+    const onTheDig = { ...GAP, line: null, entry: null, gap: "The dig left nothing open." };
+    const tree = treeOf({ script: opening((key) => (key.includes("CHECK") ? { gaps: [onTheDig] } : undefined)) });
+    await tree.run();
+    expect(tree.parts[0]!.notebook.entries.some((one) => one.text === OPEN.text)).toBe(false);
+    expect(tree.sealed[0]!.dig_result).not.toHaveProperty("still_open");
+  });
+
+  it("a finding on a line the repair took away is still on the answer, not on what the dig changed", async () => {
+    const onALine = { ...GAP, entry: null, line: "L1" };
+    const gone = { ...REPAIRED, parts: [{ heading: null, lines: [{ text: "Buses: 6 an hour", state: "settled", other: null, why: null, rests_on: ["N3"] }] }] };
+    const tree = treeOf({ script: says((key) => { if (key === CHECK_AGAIN) throw new Error("down"); return key === CHECK ? { gaps: [onALine] } : key === REPAIR ? { ...gone, still_open: OPEN, settled: "Five boats." } : undefined; }) });
+    await tree.run();
+    expect(tree.recorded).toMatchObject([{ outcome: "READY_WITH_RESERVATION" }]);
+    expect(tree.sealed[0]).toMatchObject({ moved: "The dig raised the boats to five.", dig_result: { settled: "Five boats.", still_open: OPEN } });
+  });
+
   it("what the dig changed is kept only while no reading objects to it", async () => {
     const onTheDig = { ...GAP, line: null, entry: null, gap: "The dig settled more than that." };
     const tree = treeOf({ script: says((key) => (key.includes("CHECK") ? { gaps: [onTheDig] } : undefined)) });
@@ -338,6 +434,40 @@ describe("a second copy of a dig", () => {
       expect(again.keys()).toEqual(whole.keys().slice(answered));
       expect([again.sealed, again.parts]).toEqual([whole.sealed, whole.parts]);
     }
+  });
+
+  const down = () => { throw new ProviderCallFailedError(new Error("down"), 1, "FAILED", "ledger:failed"); };
+  const without = (...refs: readonly string[]): Says => says((key, ref) => (refs.includes(ref) ? down() : key === CHECK || key === `${CHECK}:BACKUP` ? { gaps: [GAP] } : undefined));
+  const BACKUP = [`${CHECK}:BACKUP`, `${CHECK_AGAIN}:BACKUP`] as const;
+  const MOVED = basisOf({ notebook: { ...BOOK, entries: BOOK.entries.map((one) => (one.ref === "N5" ? { ...one, text: "Another dig came in between." } : one)) } });
+
+  it("reads a backup checker's reading back, whichever of the two it is, though the planned checker is there again", async () => {
+    const whole = treeOf({ script: without("ref-glm") });
+    await whole.run();
+    expect(whole.keys()).toEqual([WRITE, BACKUP[0], REPAIR, BACKUP[1]]);
+    for (let answered = 2; answered <= 4; answered += 1) {
+      const again = treeOf({ script: without(), book: bookOf(whole.sent.slice(0, answered)) });
+      expect(await again.run()).toBe("ANSWER_UPDATED");
+      // The check that is left is asked of the AI that made the first one.
+      expect(again.keys()).toEqual(whole.keys().slice(answered));
+      expect(again.parts).toEqual(whole.parts);
+    }
+  });
+
+  it("the base moved between two tries: no call made on the older material is handed back, the backups may stand in, and nothing on the newer is bought twice", async () => {
+    const older = treeOf({ script: without("ref-glm") });
+    await older.run();
+    const planned = treeOf({ script: without(), basis: MOVED, book: bookOf(older.sent) });
+    expect(await planned.run()).toBe("ANSWER_UPDATED");
+    expect(planned.keys()).toEqual([WRITE, CHECK, REPAIR, CHECK_AGAIN]);
+    const byGlm = treeOf({ script: without() });
+    await byGlm.run();
+    const backup = treeOf({ script: without("ref-glm"), basis: MOVED, book: bookOf(byGlm.sent) });
+    expect(await backup.run()).toBe("ANSWER_UPDATED");
+    expect(backup.keys()).toEqual([WRITE, BACKUP[0], REPAIR, BACKUP[1]]);
+    const third = treeOf({ script: without(), basis: MOVED, book: bookOf([...byGlm.sent, ...backup.sent]) });
+    await third.run();
+    expect([third.keys(), third.parts]).toEqual([[], backup.parts]);
   });
 
   it("finishes an ordinary update an earlier copy got written, and buys no second writing", async () => {
@@ -381,6 +511,37 @@ describe("when a dig cannot write the version", () => {
     const later = treeOf({ book: bookOf(first.sent.filter((call) => call.request.callSiteKey === WRITE)) });
     expect(await later.run()).toBe("ANSWER_UPDATED");
     expect([later.keys(), later.recorded.map((record) => record.outcome)]).toEqual([[CHECK], ["READY"]]);
+  });
+
+  it("with no reader for its first check it buys no repair, though code found something; and for good it says what was written", async () => {
+    // Code finds an amount no entry holds.
+    const script = says((key) => { if (key.includes("CHECK")) throw new Error("down"); return key === WRITE ? lineSaying("Boats: 999 an hour") : undefined; });
+    const waiting = treeOf({ script });
+    expect([await waiting.run(), waiting.keys(), waiting.recorded]).toEqual(["LEFT", [WRITE], []]);
+    const ended = treeOf({ script, settings: { giveUpMs: 0 } });
+    expect([await ended.run(), ended.keys()]).toEqual(["ANSWER_UPDATED", [WRITE]]);
+    expect(ended.recorded).toMatchObject([{ outcome: "FAILED", failureCode: "MAIN_ANSWER_CHECK_UNAVAILABLE", rounds: 1, artifactRefs: [`raw:${WRITE}`], content: null }]);
+  });
+
+  it("with no writer to be had it ends as the ordinary update does, no round and no reply to name", async () => {
+    const ends = async (basis: EndGameBasis | null) => {
+      const tree = treeOf({ script: nobody, basis, settings: { giveUpMs: 0 } });
+      await tree.run();
+      const { outcome, failureCode, rounds, artifactRefs } = tree.recorded[0]!;
+      return { outcome, failureCode, rounds, artifactRefs };
+    };
+    expect(await ends(basisOf())).toMatchObject({ outcome: "FAILED", rounds: 0, artifactRefs: [] });
+    expect(await ends(basisOf())).toEqual(await ends(null));
+  });
+
+  it("a debate whose notebooks do not read: the dig waits, and for good the version before stays", async () => {
+    const over = { answerInputOf: async () => { throw new TypedDomainError("END_GAME_NOTEBOOK_UNREAD", "test"); } };
+    const waiting = treeOf({ over });
+    expect([await waiting.run(), waiting.sent, waiting.recorded]).toEqual(["LEFT", [], []]);
+    expect(waiting.logged.some((held) => held.includes("END_GAME_NOTEBOOK_UNREAD"))).toBe(true);
+    const ended = treeOf({ over, settings: { giveUpMs: 0 } });
+    expect([await ended.run(), ended.sent, ended.parts]).toEqual(["ANSWER_UPDATED", [], []]);
+    expect(ended.recorded).toMatchObject([{ outcome: "FAILED", content: null }]);
   });
 
   it("material too large for an end game: the ordinary update, with no part beside it", async () => {

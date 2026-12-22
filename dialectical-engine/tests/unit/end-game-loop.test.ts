@@ -415,6 +415,12 @@ describe("when an AI cannot be had", () => {
     expect(keysOf(await run({ checker: "down", attackers: 1 }))).toEqual(["WRITE", "CHECK", "ATTACK 1"]);
   });
 
+  it("no checker for an answer a dig wrote again: no repair is bought, since a version needs a reader first", async () => {
+    const result = await run({ gaps: [gap], checker: "down", checkerBackup: "down", secondReading: true, afterDig: true });
+    expect(keysOf(result)).toEqual(["WRITE", "CHECK", "CHECK BACKUP"]);
+    expect(result).toMatchObject({ outcome: "WRITTEN", checked: false, repaired: false, checkerLineage: null, standing: [gap] });
+  });
+
   it("a backup checker checks at its own key, and reads the repaired answer too", async () => {
     expect(await run({ checker: "down", checkerBackup: "ok", check: "gap", secondReading: true }))
       .toMatchObject({ checked: true, checkerLineage: { provider_ref: "second checker" }, checkerArtifactRefs: ["raw:CHECK BACKUP", "raw:CHECK_AGAIN BACKUP"] });

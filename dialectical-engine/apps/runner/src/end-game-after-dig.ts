@@ -5,7 +5,7 @@ import type { FramedMaterialField, ProviderCallRequest, ProviderCallResult, Toke
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
   END_GAME_PROSE, END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID, END_GAME_WRITE_AFTER_DIG_CONTRACT_ID, answerUpdateCallSiteKey, answerUpdateDraftOf, endGameContractsOf,
-  endGameText, writeEndGame, type AnswerUpdateFields, type EndGameCall, type EndGameDraft, type EndGameStep, type EndGameWritten, type ReportIndex,
+  endGameText, writeEndGame, type AnswerUpdateFields, type EndGameDraft, type EndGameStep, type EndGameWritten, type ReportIndex,
   type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
 import {
@@ -18,8 +18,8 @@ import {
   digsInTreeOrder, dossierRefsOf, investigationReportGuard, thisDigField, withThisDig, type Dossier, type DossierDig, type DossierInput, type DossierPath,
   type DossierText, type ThisDig
 } from "./investigation-dossier.js";
-import { examplePageIdsOf, notebookAfterDig, type PageLinks } from "./notebook.js";
-import type { ReplayBook } from "./run-replay.js";
+import { examplePageIdsOf, notebookAfterDig, notebookWithFailedPath, notebookWithLeftOpen, type PageLinks } from "./notebook.js";
+import { replayHolds, type ReplayBook } from "./run-replay.js";
 import type { DebateWebPacks } from "./web-packs.js";
 
 /**
@@ -55,7 +55,7 @@ export type EndGameAfterDigInput = Readonly<{
   /** The tree as the update reads it, the version in force as its earlier answer. */
   input: DossierInput;
   basis: EndGameBasis;
-  /** The first-level path the dig changed, by its id on the map. */
+  /** The first-level path the dig changed, by its id on the map; of the paths a card dig added, the first that has an answer. */
   positionRef: string;
   thisDig: Omit<ThisDig, "ref">;
   /** The first debate's pages; null: it kept none, or they are gone. */
@@ -66,7 +66,7 @@ export type EndGameAfterDigInput = Readonly<{
   writerBackups: StoryCheckerBackups;
   checkerBackups: StoryCheckerBackups;
   tokenCount: TokenCounter | undefined;
-  book: Pick<ReplayBook, "answeredBy"> | null;
+  book: Pick<ReplayBook, "answeredBy" | "holds"> | null;
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
@@ -100,21 +100,6 @@ function ordinaryUpdateOnRecord(book: EndGameAfterDigInput["book"]): boolean {
   return (book?.answeredBy((key, contractId) => WRITING_KEYS.has(key) && contractId !== null && !AFTER_DIG_CONTRACTS.has(contractId)) ?? []).length > 0;
 }
 
-/**
- * Once the repair is on record, and a first check with it: whose that check is, so it is only read back (`EndGameCall.checkOnRecord`). With
- * no check on record nobody has read the answer yet, and a version needs a reader: the check is then asked as if there were no repair.
- */
-function checkOnRecordOf(input: EndGameAfterDigInput): Pick<EndGameCall, "checkOnRecord"> {
-  const at = (step: EndGameStep, backup: boolean): readonly string[] => {
-    const key = endGameAfterDigCallSiteKey(step, backup);
-    return input.book?.answeredBy((candidate) => candidate === key) ?? [];
-  };
-  if ([...at("REPAIR", false), ...at("REPAIR", true)].length === 0) return {};
-  const planned = input.checker.providerRef;
-  const checkerRef = at("CHECK", false).includes(planned) ? planned : at("CHECK", true)[0] ?? null;
-  return checkerRef === null ? {} : { checkOnRecord: Object.freeze({ checkerRef }) };
-}
-
 /* ----------------------------------------------------------------- the notebook after the dig */
 
 const lower = (text: string): string => text.toLowerCase();
@@ -122,29 +107,39 @@ const lower = (text: string): string => text.toLowerCase();
 const newestDigOn = (input: DossierInput, positionRef: string): DossierDig | null => digsInTreeOrder(input)
   .filter((dig) => lower(dig.parentRunId) === lower(input.first.runId) && dig.positionRef === positionRef).at(-1) ?? null;
 
-/** What a first-level path says now, as the dossier says it; null when it says nothing. */
+/** What a first-level path says now, as the dossier says it; null when it has no answer (its `storyLine` is then its question). */
 function textNowOf(input: DossierInput, path: DossierPath): DossierText | null {
-  const text = path.current ?? newestDigOn(input, path.ref)?.rewrite?.after ?? { line: path.storyLine, summary: null, fate: path.storyFate };
-  return text.line.trim() === "" ? null : text;
+  const text = path.current ?? newestDigOn(input, path.ref)?.rewrite?.after
+    ?? (path.current === null ? null : { line: path.storyLine, summary: null, fate: path.storyFate });
+  return text === null || text.line.trim() === "" ? null : text;
 }
-/** Whether an earlier dig changed the path (or made it) and the notebook does not hold it: that dig's own version was never written so. */
-function isMissing(notebook: Notebook, path: DossierPath, text: DossierText): boolean {
+/**
+ * Whether the notebook lacks what a path says: an earlier dig changed the path (or made it) and that dig's own version was never written so;
+ * or the path has no answer, and no entry says that yet.
+ */
+function isMissing(notebook: Notebook, path: DossierPath, text: DossierText | null): boolean {
+  const own = notebook.entries.filter((entry) => entry.path_id === path.ref);
+  if (text === null) return path.current === null && path.storyLine.trim() !== "" && !own.some((entry) => entry.kind === "SETTLED" || entry.kind === "PATH_FAILED");
   const changed = path.current !== undefined && path.current !== null && (path.current.line !== path.storyLine || path.stored?.pathId === null);
-  return changed && !notebook.entries.some((entry) => entry.kind === "SETTLED" && entry.path_id === path.ref && entry.text === text.line.trim());
+  return changed && !own.some((entry) => entry.kind === "SETTLED" && entry.text === text.line.trim());
 }
 
 /**
  * The notebook the version is written from: the earlier one with what the dug path settles now and what the dig left open; first, any path
  * the notebook does not hold yet: one an earlier dig changed or added whose version could not be written, and the other paths this dig added,
- * so nothing a dig found is missing from it. Null when the material has no line
- * for the dug path.
+ * so nothing a dig found is missing from it. A path without an answer is said to have none, once, and never settles its question; the dig that
+ * gives it an answer takes that entry away. Null when the material has no line for the dug path.
  */
 export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input" | "basis" | "positionRef" | "thisDig">): Notebook | null {
   const { input: tree, basis, positionRef } = input;
   const dug = tree.first.paths.find((path) => path.ref === positionRef);
-  if (dug === undefined || textNowOf(tree, dug) === null) return null;
+  if (dug === undefined || (textNowOf(tree, dug) === null && dug.current !== null)) return null;
   const withPath = (notebook: Notebook, path: DossierPath, dig: DossierDig | null): Notebook => {
-    const text = textNowOf(tree, path)!;
+    const text = textNowOf(tree, path);
+    if (text === null) {
+      return !isMissing(notebook, path, null) ? notebook
+        : notebookWithFailedPath(notebook, { pathId: path.ref, question: path.storyLine, nodeIds: path.points.map((point) => point.id) });
+    }
     const named = notebook.entries.find((entry) => entry.path_id === path.ref && entry.path !== null)?.path;
     const points = dig?.ownMaterial?.paths.flatMap((own) => own.points) ?? path.points;
     // A dig always passes at least one settled text: the path's line is never empty here. So the refs keep growing, a removed ref is never
@@ -152,10 +147,7 @@ export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input
     return notebookAfterDig(notebook, { pathId: path.ref, path: named ?? (path === dug ? input.thisDig.dug?.text : undefined) ?? text.line,
       settled: said(text.line, text.summary), stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds: points.map((point) => point.id) });
   };
-  const missing = tree.first.paths.filter((path) => path !== dug).filter((path) => {
-    const text = textNowOf(tree, path);
-    return text !== null && isMissing(basis.notebook, path, text);
-  });
+  const missing = tree.first.paths.filter((path) => path !== dug && isMissing(basis.notebook, path, textNowOf(tree, path)));
   const whole = missing.reduce((notebook, path) => withPath(notebook, path, newestDigOn(tree, path.ref)), basis.notebook);
   return withPath(whole, dug, tree.digs.find((dig) => lower(dig.runId) === lower(input.runId)) ?? null);
 }
@@ -280,7 +272,8 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
     runId: input.runId, subjectItemId: input.subjectItemId, contractHash: input.contractHash, lane: "story", contracts: endGameContractsOf({ afterDig: true }),
     keyOf: endGameAfterDigCallSiteKey, attackKeyOf: () => { throw new TypedDomainError("END_GAME_ATTACK_CALL_SITE_INVALID", "Nobody attacks an answer after a dig"); },
     writer: input.writer, checker: input.checker, writerBackups: input.writerBackups, checkerBackups: input.checkerBackups, attackersFor: () => [],
-    ...checkOnRecordOf(input), secondReading: !input.free, afterDig: true, material: built.material,
+    ...(input.book === null ? {} : { checkHeld: (request: ProviderCallRequest) => replayHolds(input.book!, request) }),
+    secondReading: !input.free, afterDig: true, material: built.material,
     codeGaps: (draft) => codeFindingsOf(draft, notebook, { textsOfRef, alwaysArgued }),
     fits: (draft) => endGamePlainFits(finish(draft, [], null).endGame), textOf: endGameText,
     updateFields: (update) => updateFieldsOf(keptUpdateOf(update, index)),
@@ -295,16 +288,21 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
     ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)];
   const buildsOn = await buildsOnOf(named, { ...built, afterDig: { buildsOn: asked.builds_on } }, input.pageLinkOf);
   const finished = finish(draft, standingOf(written.standing), buildsOn);
-  // A finding on no line and no entry may be on what the reply says the dig changed, and nothing tells which part: none of them is kept.
-  const objected = written.standing.some((finding) => finding.by === "CHECK" && finding.line === null && finding.entry === null);
+  // A finding on no line and no entry may be on what the reply says the dig changed, and nothing tells which part: none of them is kept. One
+  // that was on a line the repair took away was on the answer.
+  const objected = written.standing.some((finding) => finding.by === "CHECK" && finding.line === null && finding.entry === null && finding.wasLine === undefined);
+  const update = objected || written.update === null ? NO_UPDATE : keptUpdateOf(written.update, index);
+  // What a dig that added a path left open is said by this writing alone: the next dig reads it from the notebook this version is kept with.
+  const kept = update.still_open === null ? finished.notebook : notebookWithLeftOpen(finished.notebook, { pathId: input.positionRef, text: update.still_open.text,
+    nodeIds: tree.first.paths.find((path) => path.ref === input.positionRef)!.points.map((point) => point.id) });
   const sourced = built.dossier.digSourcedRefs.get(lower(input.runId)) ?? new Set<string>();
   const pointRef = dossierRefsOf(tree, digsInTreeOrder(tree)).pointRef;
   const restsOnSource = (ref: string): boolean => sourced.has(ref) || (built.nodesOfRef.get(ref) ?? []).some((id) => sourced.has(pointRef.get(lower(id)) ?? ""));
   return Object.freeze({
     kind: "WRITTEN", endGame: endGameAsReadBack(finished.endGame),
-    notebook: { ...finished.notebook, written: { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs],
+    notebook: { ...kept, written: { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs],
       checked: written.checked } },
-    update: objected || written.update === null ? NO_UPDATE : keptUpdateOf(written.update, index),
+    update,
     basis: named.some(restsOnSource) ? "SOURCES" : "REASONING", reserved: written.standing.some((finding) => finding.by !== "CODE"), written
   });
 }

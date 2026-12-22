@@ -11,33 +11,27 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  AskRequestSchema, EndGameSchema, NotebookSchema, StoryBodySchema, endGamePlainTexts, type EndGame, type Notebook, type NotebookEntry, type PurposeLines, type StartPaths
+  AskRequestSchema, EndGameSchema, NotebookSchema, StoryBodySchema, endGamePlainTexts, type EndGame, type Notebook, type NotebookEntry, type StartPaths
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PostgresDigModelRunnerRepository, PostgresTreeUpdateRunnerRepository, PostgresDigPicksRepository, PostgresDigPicksRunnerRepository, PostgresInvestigationRepository,
-  PostgresPathResultsRepository, PostgresStartPathsStore, decryptContentForRun, encryptAttestedContentForRun, endGamePartOf, migrate, notebookPartOf, withRunContentLease, type CryptoEnvelope, type Pool,
-  type StoredPathViewpoint, type StoredStartPathSet
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PostgresDigModelRunnerRepository, PostgresTreeUpdateRunnerRepository,
+  PostgresDigPicksRunnerRepository, PostgresPathResultsRepository, PostgresStartPathsStore, decryptContentForRun, encryptAttestedContentForRun, endGamePartOf,
+  migrate, notebookPartOf, withRunContentLease, type CryptoEnvelope, type Pool
 } from "@debateai/db";
-import { mapPromptContractHash } from "@debateai/map";
 import { ServeRepository } from "@debateai/serve";
-import { engineSettingsOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveLengthGuidance } from "@debateai/register";
-import type { PerplexitySearchOutcome, PerplexitySearchRequest } from "@debateai/providers";
 import { endGameText } from "@debateai/story";
-import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { pointsOf, postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
 import { advanceTree } from "../../apps/runner/src/path-climb.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
+import { postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
 import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
-import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { signBriefCandidatePaths, storedSetOf, verifyStartPathsAtAsk } from "../../apps/api/src/start-paths-at-ask.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
-import { scriptedShapeAnswers } from "../support/debate-shape-harness.js";
+import { CANDIDATES, digRunHarness, digSet } from "../support/dig-run-harness.js";
 import { laterStepContent } from "../support/gate-later-steps.js";
 import { contractOf, team } from "../support/investigation-close-world.js";
-import { FIVE_MAKER_REFS, OWNER_CALL_CONCURRENCY, previewDebateHarness } from "../support/preview-debate-harness.js";
-import {
-  PATHS_SETTINGS, materialOf, pathsShapeOf, pathsWebSettings, plannedSearchFor, readEveryPage, storedPathsOf
-} from "../support/paths-run-harness.js";
+import { previewDebateHarness } from "../support/preview-debate-harness.js";
+import { materialOf, storedPathsOf } from "../support/paths-run-harness.js";
 import type { GateOverride, GateRecord, GateRequest } from "../support/preview-gate-stubs.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -66,11 +60,6 @@ const fieldOf = (request: GateRecord, name: string): string | undefined =>
 const STORY_PATH_LINE = "This path came out where its answer so far says.";
 /** The stand-in's answer so far on every path: what a path b<n> nothing rewrote yet reads as (Task 55b). */
 const OUTCOME_LINE = "This path holds up so far.";
-/** A brief's three candidates for the parent's card, made up: one path each. */
-const CANDIDATES = Object.freeze(["Queues peak only on winter mornings", "Queues come from the night ferries running empty", "Queues follow the tourist season"]);
-/** The dig's three picks, made up: the first two combined into its path b1, the third its path b2. */
-const PICKS = Object.freeze(["Do winter crossings fall by half?", "Do the night ferries run empty?", "Would a second pier cut the queues?"]);
-
 /**
  * The parent's story names every point under each of its paths (the stand-in names only the first point), so each path's points
  * hold that path's own root too, as a real storyteller's may.
@@ -84,80 +73,8 @@ const citeEveryPoint = (request: GateRequest, chat: string): GateOverride | null
   return { content: JSON.stringify(story) };
 };
 
-/** A dig's set as Start seals it for picks [[1, 2], [3]]: b1 the first two combined, b2 the third. */
-function digSet(runId: string): StoredStartPathSet {
-  const pick = (pickNo: number): StoredPathViewpoint => Object.freeze({ viewpointId: null, pickNo, title: null, question: PICKS[pickNo - 1]!, own: false });
-  return Object.freeze({ runId, source: "DIG_PICKS", width: 2, chosenBy: "PERSON", carryOnToReport: false, menu: null, paths: Object.freeze([
-    Object.freeze({ pathId: "b1", pathNo: 1, author: "AI_COMBINED", title: "T1", question: "Q1?", viewpoints: Object.freeze([pick(1), pick(2)]),
-      ownWords: Object.freeze([]) }),
-    Object.freeze({ pathId: "b2", pathNo: 2, author: "AI_SUGGESTION", title: "T2", question: PICKS[2]!, viewpoints: Object.freeze([pick(3)]),
-      ownWords: Object.freeze([]) })
-  ]) });
-}
-
-/**
- * One path debate on the five companies (GLM by its writer ref beside the four, so the rewrite's Haiku and GLM are the run's own),
- * its set sealed as Start seals it; a dig first joins its parent's investigation under `dig.positionRef` and keeps its picks, as the
- * asks route does at start. The runner is composed with the path rewrite switched on; the web step on `web`'s plan, every search's
- * mode kept.
- */
-async function runOnFive(label: string, options: Readonly<{ plan: "plus" | "free"; count: number; set: (runId: string) => StoredStartPathSet;
-  dig?: Readonly<{ parentRunId: string; positionRef: string }>;
-  /** A dig of a card under the main question ("w"), joined as the asks route joins one: no picks, no path under it. */
-  card?: Readonly<{ parentRunId: string; place: string }>;
-  web?: "PLUS" | "FREE"; before?: (request: GateRequest, chat: string) => GateOverride | null;
-  /** The run's question line as asked (absent: the harness's own). */
-  question?: string;
-  /** Intent first, part 3a, Task 8: the run's step-2 lines, recorded as submit records them (absent: none). */
-  purposeLines?: PurposeLines;
-  /** The end game's attackers on the receipt, as an ask that wants a thing mints them (absent: no end game). */
-  endGameAttackers?: number;
-  /** Each page found reads as `text` gives it from its own text (absent: as found). */
-  pageText?: (text: string) => string }>) {
-  const source = options.dig === undefined && options.card === undefined ? "MENU" : "DIG_PICKS";
-  const plain = pathsShapeOf(options.plan, options.count, source, FIVE_MAKER_REFS.length);
-  const shape = options.endGameAttackers === undefined ? plain : Object.freeze({ ...plain, endGameAttackers: options.endGameAttackers });
-  const length = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: options.plan, answerLength: PATHS_SETTINGS.answerLength });
-  const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers: FIVE_MAKER_REFS.length, mapOpening: false });
-  const debate = await harness.admittedRun(label, { panelRefs: FIVE_MAKER_REFS, depth: 1, shapeV2: shape, settings: PATHS_SETTINGS, length, engine,
-    owner: own(), ...(options.question === undefined ? {} : { question: options.question }) });
-  expect(await new PostgresStartPathsStore(database.pool).recordStartPaths(options.set(debate.runId))).toBe("RECORDED");
-  if (options.purposeLines !== undefined) {
-    expect(await postgresPurposeLines(database.pool).record(own().ownerRef, debate.runId, options.purposeLines)).toBe("RECORDED");
-  }
-  if (options.dig !== undefined) {
-    const place = `path:${options.dig.positionRef}`;
-    expect(await new PostgresInvestigationRepository(database.pool).join({ ownerRef: own().ownerRef, parentRunId: options.dig.parentRunId,
-      childRunId: debate.runId, places: [place], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: 1 });
-    expect(await new PostgresDigPicksRepository(database.pool).record({ ownerRef: own().ownerRef, runId: debate.runId,
-      parentRunId: options.dig.parentRunId, positionRef: options.dig.positionRef,
-      picks: PICKS.map((text, at) => ({ kind: "NEEDS_MORE_WEB" as const, suggestionId: `sg-${String(at + 1)}`, place, author: "AI_SUGGESTION" as const, text }))
-    })).toBe("RECORDED");
-  }
-  if (options.card !== undefined) {
-    expect(await new PostgresInvestigationRepository(database.pool).join({ ownerRef: own().ownerRef, parentRunId: options.card.parentRunId,
-      childRunId: debate.runId, places: [options.card.place], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: 1 });
-    expect(await new PostgresDigPicksRepository(database.pool).record({ ownerRef: own().ownerRef, runId: debate.runId,
-      parentRunId: options.card.parentRunId, positionRef: null, picks: [] })).toBe("RECORDED");
-  }
-  const scripted = scriptedShapeAnswers(debate.question);
-  const planSearch = options.web === "PLUS";
-  const web = options.web === undefined ? null : pathsWebSettings(options.web);
-  const searchModes: string[] = [];
-  const port = web?.settings.search ?? null;
-  const readAs = (outcome: PerplexitySearchOutcome): PerplexitySearchOutcome => options.pageText === undefined || outcome.outcome !== "FOUND" ? outcome
-    : { ...outcome, pages: outcome.pages.map((page) => ({ ...page, text: options.pageText!(page.text) })) };
-  const webSearch = web === null ? undefined : Object.freeze({ ...web.settings, search: port === null ? null : Object.freeze({
-    search: (request: PerplexitySearchRequest, signal?: AbortSignal) => { searchModes.push(request.mode); return port.search(request, signal).then(readAs); } }) });
-  // GLM answers (a debate script names no unbilled model), so the rewrite and the final steps sit in Haiku and GLM.
-  const gates = await harness.startGates({}, { unbilled: [] }, (request, chat) => options.before?.(request, chat)
-    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat));
-  const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY,
-    debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() },
-    ...(webSearch === undefined ? {} : { webSearch }), pathRewrite: true });
-  const result = await harness.completedRun(composed, debate, gates);
-  return { debate, gates, result, calls: await harness.modelCalls(debate.runId), queries: web?.queries ?? [], searchModes };
-}
+const runs = digRunHarness({ harness, pool: () => database.pool, owner: own });
+const { runOnFive } = runs;
 
 /** The Plus dig's planner requests, kept for the digest case below (Task 55d). */
 let plusDigPlanners: readonly GateRecord[] = [];
@@ -431,72 +348,13 @@ describe("a dig of a path debate argues its picks as paths (Task 55)", () => {
  * sealed parts, and is what the owner's answer then serves. No version before it is changed, and a dig that cannot write one takes nothing away.
  */
 describe("a dig writes the whole answer again (the end game, stage 1, Task 11)", () => {
-  const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A plan I can follow",
-    result: true, brief: "A plan for the quay with each step in order." }] }) as PurposeLines;
+  const { SETTLED, answerAs, cardDigOf, longPage, notebookOf, parentOf, servedAnswer, updateCalls, updates, versionOf, versionsOf } = runs;
   const results = () => new PostgresPathResultsRepository(database.pool);
-  const updates = () => new PostgresTreeUpdateRunnerRepository(database.pool);
-  const versionsOf = async (rootId: string) => await updates().readMainAnswers(rootId) ?? [];
-  const versionOf = async (rootId: string, digId: string) => (await versionsOf(rootId)).filter((row) => row.trigger_kind === "PATH_ADDED"
-    && row.trigger_run_id.toLowerCase() === digId.toLowerCase());
   const openedVersion = async (rootId: string, version: Readonly<{ update_id: string; content: CryptoEnvelope | null }>) =>
     await withRunContentLease(database.pool, [rootId], () => decryptContentForRun<unknown>(database.pool, rootId, MAIN_ANSWER_UPDATE_CARRIER,
       version.update_id, version.content!, null)) as Record<string, unknown>;
   const partsOf = async (rootId: string) => (await q(database.pool, `SELECT part FROM core.path_result_part WHERE run_id=$1
     AND (part LIKE 'endgame:%' OR part LIKE 'notebook:%') ORDER BY part`, rootId)).map((row) => String(row.part));
-  const updateCalls = async (digId: string) => (await harness.modelCalls(digId)).filter((call) => /^(?:ANSWER_UPDATE|ENDGAME|RESULT):/u.test(call.call_site_key));
-  /** What the owner reads of the debate now. */
-  const servedAnswer = async (rootId: string) => {
-    const answerId = (await q(database.pool, `SELECT answer_id FROM serve.answer WHERE run_id=$1 ORDER BY answer_version DESC LIMIT 1`, rootId))[0]!.answer_id as string;
-    return (await new ServeRepository(database.pool).readAnswerProjection(answerId, { ownerRef: own().ownerRef, legacyAskerId: null }))!;
-  };
-
-  type Told = Readonly<{ ref: string; kind: string; status: string; text: string }>;
-  const notebookOf = (request: GateRequest): Told[] => JSON.parse(materialOf(request).fields.find((field) => field.name === "notebook")!.content) as Told[];
-  /** An answer in which nothing is found: a line for each thing settled and each thing open, the lines given after them. */
-  const answerAs = (title: string, lines: readonly string[] = []) => (request: GateRequest): GateOverride | null => {
-    if (request.kind !== "END_GAME_WRITE" && request.kind !== "END_GAME_REPAIR") return null;
-    const { contractId } = materialOf(request);
-    const entries = notebookOf(request);
-    const settled = entries.filter((entry) => entry.status === "settled");
-    const line = (text: string, state: string, refs: readonly string[]) => ({ text, state, other: null, why: state === "still_open" ? "Nobody settled it." : null, rests_on: refs });
-    const examples = entries.filter((entry) => entry.kind.includes("example")).map((entry) => entry.ref);
-    return { content: JSON.stringify({ title, parts: [{ heading: null, lines: [
-      ...settled.map((entry, at) => line(entry.text, "settled", at === 0 ? [entry.ref, ...examples] : [entry.ref])),
-      ...entries.filter((entry) => entry.status === "still open").map((entry) => line(entry.text, "still_open", [entry.ref])),
-      ...lines.map((text) => line(text, "settled", [settled[0]!.ref]))] }], choices: [],
-    entries: entries.map((entry) => ({ entry: entry.ref, used: true, why: null })), why_this_version: "It keeps what the paths settled.", stands_against: "",
-    what_next: "Try it for one winter.", ...(request.kind === "END_GAME_REPAIR" ? { checking_changed: "It was put in order." } : {}),
-    ...(contractId.includes(".after-dig.") ? { moved: "The dig added a path.", settled: "The queues follow the season.", still_open: null } : {}) }) };
-  };
-  /** Every path of the debate settles two amounts. */
-  const SETTLED = Object.freeze(["Quay: 40 metres", "Lanes: 3"]);
-  const settling = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_OUTCOME_WRITER" ? null
-    : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object, settled: SETTLED.join("\n") }) };
-  /** Pages long enough, with amounts enough, to be an example of what was asked for; each its own. */
-  const longPage = (text: string): string => {
-    const opening = text.slice(0, text.indexOf("."));
-    return `${opening}, and the plan runs so: ${Array.from({ length: 12 }, (_, at) => `in step ${String(at + 1)} the crew marks ${String(at + 10)} metres of the quay`).join("; ")}.${text.slice(text.indexOf(".") + 1)}`;
-  };
-  const parentOf = (label: string, over: Partial<Parameters<typeof runOnFive>[1]> = {}) => runOnFive(label, { plan: "plus", count: 3,
-    set: (runId) => storedPathsOf(runId, 3), purposeLines: RESULT_LINES, endGameAttackers: 0,
-    before: (request, chat) => answerAs("The quay plan")(request) ?? settling(request, chat), ...over });
-
-  /** A card dig of `parentId` under the main question. */
-  async function cardDigOf(parentId: string, label: string, before: (request: GateRequest, chat: string) => GateOverride | null) {
-    const key = newStartStepKey();
-    const ownerScope = `owner:${own().ownerRef}`;
-    const goal = "Which kind of winter queue is the most likely, and what follows from it?";
-    const signed = signBriefCandidatePaths(key, { ownerScope, parentRunId: parentId, place: "w" }, CANDIDATES);
-    const startPaths: StartPaths = { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
-      paths: signed.map((path, at) => ({ title: path.title, question: path.question, members: [{ candidate_no: at + 1 }], combine_ref: path.ref })) };
-    const ask = AskRequestSchema.parse({ question_line: goal, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:brief",
-      composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "brief", as_of: "2026-12-03T00:00:00.000Z", steering_presets: [],
-      plan_tier: "premium", steering_annotations: [], parent: { parent_run_id: parentId, places: ["w"], mode: "quick" }, start_paths: startPaths });
-    const verified = verifyStartPathsAtAsk({ key, ownerScope, ask, planKey: "plus", settingsVersion: 1, widths: { options: [3, 5, 7], default: 5 },
-      dig: { parentRunId: parentId, picks: [], pickAuthors: [], place: "w" }, now: new Date() });
-    return runOnFive(label, { plan: "plus", count: 3, set: (runId) => storedSetOf(runId, verified), card: { parentRunId: parentId, place: "w" },
-      question: goal, before });
-  }
   const UPDATE_KEYS = ["ANSWER_UPDATE:ANSWER:1 OK", "ANSWER_UPDATE:ANSWER_CHECK:1 OK"];
   const keysOf = async (digId: string) => (await updateCalls(digId)).map((call) => `${call.call_site_key} ${call.outcome}`);
   const contractsOf = (dig: Awaited<ReturnType<typeof runOnFive>>) => dig.gates.requests
@@ -513,6 +371,8 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect((await servedAnswer(parentId)).end_game).toEqual(first);
     const dig = await cardDigOf(parentId, "v2-dig-again-card", answerAs("The quay plan, again"));
     const digId = dig.debate.runId;
+    // The switch was on when the debate started and is off for the dig (its receipt names no end game): the dig follows the debate.
+    expect([await receiptShapeOf(parentId), await receiptShapeOf(digId)].map((shape) => "end_game_attackers" in shape)).toEqual([true, false]);
     expect(await keysOf(digId)).toEqual(UPDATE_KEYS);
     const asked = dig.gates.requests.filter((request) => request.kind.startsWith("END_GAME_"));
     expect(asked.map((request) => materialOf(request).contractId)).toEqual(["end-game.write.after-dig.v1", "end-game.check.v1"]);
@@ -611,28 +471,153 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
   }
 
+  const lineage = { maker: "maker-a", model_id: "model-a", transport: "openai-compatible-http", provider_ref: "provider:a" };
+  /** A version stored as a dig of its owner or of a visitor stores one, its parts sealed beside its text. */
+  const store = async (parentId: string, digRunId: string, endGame: EndGame, notebook: Notebook, positionRef: string): Promise<void> => {
+    const updateId = randomUUID();
+    const sealed = (carrier: typeof MAIN_ANSWER_UPDATE_CARRIER | typeof PATH_RESULT_CARRIERS.part, id: string, value: unknown) =>
+      withRunContentLease(database.pool, [parentId], () => encryptAttestedContentForRun(database.pool, parentId, carrier, id, value)).then((kept) => kept!);
+    expect(await updates().recordMainAnswer({ updateId, rootRunId: parentId, basedOnUpdateId: (await versionsOf(parentId)).at(-1)?.update_id ?? null, triggerKind: "PATH_UPDATE",
+      triggerId: randomUUID(), triggerRunId: digRunId, paidByOwnerRef: own().ownerRef, outcome: "READY", failureCode: null, writerLineage: lineage, checkerLineage: lineage,
+      rounds: 1, artifactRefs: [], spentMicros: 1, settingsVersion: 1,
+      content: await sealed(MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments: endGamePlainTexts(endGame), position_ref: positionRef, trigger: "PATH_REWRITE" }),
+      endGameParts: { endGame: await sealed(PATH_RESULT_CARRIERS.part, endGamePartOf(updateId), endGame),
+        notebook: await sealed(PATH_RESULT_CARRIERS.part, notebookPartOf(updateId), NotebookSchema.parse(notebook)) } })).toMatchObject({ outcome: "RECORDED" });
+  };
+
+  const receiptShapeOf = async (runId: string) => (await q(database.pool, `SELECT envelope_basis->'shape' AS shape FROM core.run WHERE run_id=$1`, runId))[0]!.shape as Record<string, unknown>;
+  const OPEN = Object.freeze({ text: "Whether the night ferries run half empty.", would_settle: "A count on ten winter nights." });
+  /** Every path's writer, or the one of the path whose question holds `question`, answers nothing that reads, on every try and from every AI. */
+  const noAnswerSoFar = (question = "") => (request: GateRequest): GateOverride | null => request.kind === "PATH_OUTCOME_WRITER"
+    && materialOf(request).fields.find((field) => field.name === "path")!.content.includes(question) ? { content: "This is not an answer so far." } : null;
+
+  it("a dig none of whose paths has an answer writes no version; the next dig, its first path without one, says so of them all; what it left open reaches the dig after it", async () => {
+    const parentId = (await parentOf("v2-dig-again-failed-parent")).debate.runId;
+    const first = await servedAnswer(parentId);
+    const none = await cardDigOf(parentId, "v2-dig-again-none", (request) => noAnswerSoFar()(request) ?? answerAs("Never written")(request));
+    expect([await updateCalls(none.debate.runId), wroteOn(none)]).toEqual([[], []]);
+    expect((await versionOf(parentId, none.debate.runId)).map((row) => [row.outcome, row.failure_code])).toEqual([["FAILED", "MAIN_ANSWER_INPUT_EMPTY"]]);
+    expect((await servedAnswer(parentId)).end_game).toEqual(first.end_game);
+    expect(await partsOf(parentId)).toEqual(["endgame:first", "notebook:first"]);
+
+    const some = await cardDigOf(parentId, "v2-dig-again-some", (request) => noAnswerSoFar(CANDIDATES[0])(request) ?? answerAs("With what is open", [], { still_open: OPEN })(request));
+    const on = (dig: typeof some, ...paths: readonly string[]) => paths.map((path) => `${path}@${dig.debate.runId.toLowerCase()}`);
+    const [version] = await versionOf(parentId, some.debate.runId);
+    expect(version!.outcome).toBe("READY");
+    const [endGame, book] = [(await results().readEndGame(parentId, version!.update_id))!, (await results().readNotebook(parentId, version!.update_id))!];
+    const pathsOf = (kind: string) => book.entries.filter((entry) => entry.kind === kind).map((entry) => entry.path_id).sort();
+    expect(pathsOf("PATH_FAILED")).toEqual([...on(none, "b1", "b2", "b3"), ...on(some, "b1")].sort());
+    expect([...new Set(pathsOf("SETTLED"))]).toEqual([...["b1", "b2", "b3"], ...on(some, "b2", "b3")].sort());
+    const failed = book.entries.filter((entry) => entry.kind === "PATH_FAILED");
+    expect(failed.every((entry) => entry.status === "NOT_ARGUED" && entry.text === entry.path)).toBe(true);
+    const content = await openedVersion(parentId, version!);
+    expect(content).toMatchObject({ position_ref: on(some, "b2")[0], dig_result: { still_open: OPEN } });
+    expect(content.segments).toEqual([...endGamePlainTexts(endGame)]);
+    expect(book.entries.filter((entry) => entry.text === OPEN.text)).toMatchObject([{ kind: "GAP", status: "OPEN", path_id: on(some, "b2")[0] }]);
+    expect(new Set(book.entries.map((entry) => entry.ref)).size).toBe(book.entries.length);
+
+    const after = await cardDigOf(parentId, "v2-dig-again-after-open", answerAs("After what was open"));
+    expect(notebookOf(wroteOn(after)[0]!).filter((entry) => entry.text === OPEN.text).map((entry) => entry.status)).toEqual(["still open"]);
+    const [last] = await versionOf(parentId, after.debate.runId);
+    const lastBook = (await results().readNotebook(parentId, last!.update_id))!;
+    expect(lastBook.entries.slice(0, book.entries.length)).toEqual(book.entries);
+    expect((await servedAnswer(parentId)).end_game?.title).toBe("After what was open");
+  }, 3_600_000);
+
+  it("a private dig of a path: the path settles what its new words say, what that dig left open is in the notebook; notebooks that are gone give way to the owner's older one", async () => {
+    const parentId = (await parentOf("v2-dig-again-private-parent")).debate.runId;
+    const book = (await results().readNotebook(parentId, "first"))!;
+    const leavingOpen = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_REWRITE_WRITER" ? null
+      : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as object, still_open: OPEN }) };
+    const dig = await runOnFive("v2-dig-again-private", { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parentId, positionRef: "b2" },
+      before: (request, chat) => answerAs("After the private dig")(request) ?? leavingOpen(request, chat) });
+    expect(await keysOf(dig.debate.runId)).toEqual(UPDATE_KEYS);
+    expect(contractsOf(dig).filter((id) => /^(?:answer-update|end-game)\./u.test(id))).toEqual(["end-game.write.after-dig.v1", "end-game.check.v1"]);
+    const [version, ...others] = (await versionsOf(parentId)).filter((row) => row.trigger_run_id.toLowerCase() === dig.debate.runId.toLowerCase());
+    expect([version!.trigger_kind, version!.outcome, others]).toEqual(["PATH_REWRITE", "READY", []]);
+    const [endGame, bookAgain] = [(await results().readEndGame(parentId, version!.update_id))!, (await results().readNotebook(parentId, version!.update_id))!];
+    const content = await openedVersion(parentId, version!);
+    expect(content).toMatchObject({ position_ref: "b2", trigger: "PATH_REWRITE" });
+    expect(content).not.toHaveProperty("dig_result");
+    expect(content.segments).toEqual([...endGamePlainTexts(endGame)]);
+    // Only the dug path's settled lines gave way; every other entry is the first notebook's own.
+    const kept = book.entries.filter((entry) => !(entry.path_id === "b2" && entry.kind === "SETTLED"));
+    expect(bookAgain.entries.slice(0, kept.length)).toEqual(kept);
+    const added = bookAgain.entries.slice(kept.length);
+    expect(added.every((entry) => entry.path_id === "b2")).toBe(true);
+    expect(added.filter((entry) => entry.kind === "GAP")).toMatchObject([{ status: "OPEN", text: OPEN.text }]);
+    expect(added.filter((entry) => entry.kind === "SETTLED").length).toBeGreaterThan(0);
+    expect(added.map((entry) => entry.text)).not.toEqual(expect.arrayContaining([...SETTLED]));
+    const served = await servedAnswer(parentId);
+    expect(served.end_game).toEqual(endGame);
+    expect(served.main_answer?.current?.segments.map((segment) => segment.text)).toEqual([...endGamePlainTexts(endGame)]);
+
+    // The next dig's base, once that version's notebook is gone: the version in force, and the owner's notebook before it.
+    const logged: string[] = [];
+    const basis = async () => (await postgresInvestigationCloseSources(database.pool, (event, detail) => { logged.push(`${event} ${String(detail.version)}`); })
+      .investigationInputOf(parentId, null))!.endGame;
+    expect(await basis()).toEqual({ endGame, notebook: bookAgain, version: version!.update_id, ownersEndGame: endGame });
+    const gone = (part: string) => seeded([[`DELETE FROM core.path_result_part WHERE run_id=$1 AND part=$2`, [parentId, part]]]);
+    await gone(`notebook:${version!.update_id}`);
+    expect(await basis()).toEqual({ endGame, notebook: book, version: version!.update_id, ownersEndGame: await results().readEndGame(parentId, "first") });
+    expect(logged).toEqual([`END_GAME_NOTEBOOK_PASSED_OVER ${version!.update_id}`]);
+    await gone("notebook:first");
+    await expect(basis()).rejects.toMatchObject({ code: "END_GAME_NOTEBOOK_UNREAD" });
+  }, 2_400_000);
+
+  it("a notebook too large for one writing: the ordinary update, one writing and one check, and the person gets its text without a structure", async () => {
+    const parentId = (await parentOf("v2-dig-again-large-parent")).debate.runId;
+    const [first, book] = [(await results().readEndGame(parentId, "first"))!, (await results().readNotebook(parentId, "first"))!];
+    const wide: Notebook = { ...book, rests_on: [], entries: [...book.entries, ...Array.from({ length: 60 }, (_, at): NotebookEntry => ({ ref: `N${String(book.entries.length + at + 40)}`,
+      kind: "GAP", status: "OPEN", path_id: null, path: null, text: `Gap ${String(at)} ${"words ".repeat(1_600)}`.trim(), attack: null, page: null, reason: null, node_ids: [] }))] };
+    await store(parentId, randomUUID(), first, wide, "b1");
+    const logged: { event: string; detail: Record<string, unknown> }[] = [];
+    const dig = await cardDigOf(parentId, "v2-dig-again-large", answerAs("Never written"), { treeLog: (event, detail) => { logged.push({ event, detail }); } });
+    expect(logged.filter(({ event }) => event === "END_GAME_MATERIAL_TOO_LARGE")).toHaveLength(1);
+    expect(logged.filter(({ event }) => event === "END_GAME_AFTER_DIG_ORDINARY").map(({ detail }) => detail.reason)).toEqual(["MATERIAL_TOO_LARGE"]);
+    expect(JSON.stringify(logged)).not.toContain("words words");
+    expect(await keysOf(dig.debate.runId)).toEqual(UPDATE_KEYS);
+    expect(wroteOn(dig)).toEqual([]);
+    // The debate has a version before this one, so the update is the later one's.
+    expect(contractsOf(dig).slice(-2)).toEqual(["answer-update.later.v1", "answer-update-check.v1"]);
+    const [version] = await versionOf(parentId, dig.debate.runId);
+    expect([version!.outcome, await results().readEndGame(parentId, version!.update_id), await results().readNotebook(parentId, version!.update_id)]).toEqual(["READY", null, null]);
+    const served = await servedAnswer(parentId);
+    expect(served).not.toHaveProperty("end_game");
+    expect(served.main_answer?.current?.segments.map((segment) => segment.text)).toEqual((await openedVersion(parentId, version!)).segments);
+  }, 2_400_000);
+
+  it("a judgement debate: its dig writes the ordinary update, with today's calls, fields and stored members", async () => {
+    const parentId = (await runOnFive("v2-dig-again-judgement-parent", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3) })).debate.runId;
+    expect(await receiptShapeOf(parentId)).not.toHaveProperty("end_game_attackers");
+    const dig = await cardDigOf(parentId, "v2-dig-again-judgement", () => null);
+    expect(await keysOf(dig.debate.runId)).toEqual(UPDATE_KEYS);
+    expect(contractsOf(dig)).toEqual(["report.answer.v6", "report.answer-check.v5", "answer-update.v1", "answer-update-check.v1"]);
+    const asked = dig.gates.requests.filter((request) => /^REPORT_ANSWER/u.test(request.kind) && materialOf(request).contractId.startsWith("answer-update"));
+    for (const name of ["wanted", "notebook", "pages", "earlier_answer"]) expect(asked.map((request) => fieldOf(request, name))).toEqual([undefined, undefined]);
+    const [version, ...others] = await versionOf(parentId, dig.debate.runId);
+    expect([version!.outcome, others]).toEqual(["READY", []]);
+    const content = await openedVersion(parentId, version!);
+    expect([Object.keys(content).sort(), content.position_ref]).toEqual([["dig_result", "moved", "position_ref", "segments", "trigger", "v"], `b1@${dig.debate.runId.toLowerCase()}`]);
+    // Its dig none of whose paths has an answer writes its update too, told by its first path, as before there were end games.
+    const none = await cardDigOf(parentId, "v2-dig-again-judgement-none", noAnswerSoFar());
+    expect(await keysOf(none.debate.runId)).toEqual(UPDATE_KEYS);
+    const [told] = await versionOf(parentId, none.debate.runId);
+    expect([told!.outcome, (await openedVersion(parentId, told!)).position_ref]).toEqual(["READY", `b1@${none.debate.runId.toLowerCase()}`]);
+    expect(await partsOf(parentId)).toEqual([]);
+    expect(await servedAnswer(parentId)).not.toHaveProperty("end_game");
+  }, 2_400_000);
+
   // On stored rows: the versions are written as their digs write them; the whole run with a real visitor's dig is Task 18's.
   it("the owner digs again after a visitor: the notebook holds the owner's own entries and the allowed visitor's, never a refused one's or a closed one's", async () => {
     const parentId = (await withPages()).debate.runId;
     const [first, book] = [(await results().readEndGame(parentId, "first"))!, (await results().readNotebook(parentId, "first"))!];
     const example = book.entries.find((entry) => entry.kind === "EXAMPLE");
     expect(example, "the debate's pages gave an example").toBeDefined();
-    const lineage = { maker: "maker-a", model_id: "model-a", transport: "openai-compatible-http", provider_ref: "provider:a" };
     const settledOn = (pathId: string, text: string): NotebookEntry => ({ ref: `N${String(book.entries.length + 40)}`, kind: "SETTLED", status: "SETTLED", path_id: pathId,
       path: "A path", text, attack: null, page: null, reason: null, node_ids: [] });
     const endGameWith = (title: string, line: string): EndGame => EndGameSchema.parse({ ...first, title, asked_for: first.asked_for, open: [], set_aside: [],
       parts: [{ heading: null, lines: [{ text: line, state: "SETTLED", other: null, why: null, unargued_amount: false }] }] });
-    const store = async (digRunId: string, endGame: EndGame, notebook: Notebook, positionRef: string): Promise<void> => {
-      const updateId = randomUUID();
-      const sealed = (carrier: typeof MAIN_ANSWER_UPDATE_CARRIER | typeof PATH_RESULT_CARRIERS.part, id: string, value: unknown) =>
-        withRunContentLease(database.pool, [parentId], () => encryptAttestedContentForRun(database.pool, parentId, carrier, id, value)).then((kept) => kept!);
-      expect(await updates().recordMainAnswer({ updateId, rootRunId: parentId, basedOnUpdateId: (await versionsOf(parentId)).at(-1)?.update_id ?? null, triggerKind: "PATH_UPDATE",
-        triggerId: randomUUID(), triggerRunId: digRunId, paidByOwnerRef: own().ownerRef, outcome: "READY", failureCode: null, writerLineage: lineage, checkerLineage: lineage,
-        rounds: 1, artifactRefs: [], spentMicros: 1, settingsVersion: 1,
-        content: await sealed(MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments: endGamePlainTexts(endGame), position_ref: positionRef, trigger: "PATH_REWRITE" }),
-        endGameParts: { endGame: await sealed(PATH_RESULT_CARRIERS.part, endGamePartOf(updateId), endGame),
-          notebook: await sealed(PATH_RESULT_CARRIERS.part, notebookPartOf(updateId), NotebookSchema.parse(notebook)) } })).toMatchObject({ outcome: "RECORDED" });
-    };
     const [owners, allowed, refused, closed] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const [page, closedPage] = [randomUUID(), randomUUID()];
     const contribution = (digRunId: string, publicationRef: string, outcome: string) => [`INSERT INTO identity.public_contribution
@@ -641,12 +626,12 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     await seeded([contribution(allowed, page, "ALLOWED"), contribution(refused, page, "REFUSED"), contribution(closed, closedPage, "ALLOWED")]);
     const MINE = "Only the owner's own dig found this.";
     const THEIRS = "The visitor settled the first path.";
-    await store(owners, endGameWith("The owner's", "Malt: 77 g"), { ...book, entries: [...book.entries, settledOn("b2", MINE)], rests_on: [] }, "b2");
+    await store(parentId, owners, endGameWith("The owner's", "Malt: 77 g"), { ...book, entries: [...book.entries, settledOn("b2", MINE)], rests_on: [] }, "b2");
     const visitors = endGameWith("The visitor's", "Quay: 40 metres");
     const bookSaying = (text: string): Notebook => ({ v: 1, entries: [settledOn("b1", text)], rests_on: [], written: null });
-    await store(refused, endGameWith("The refused one's", "Barley: 1 g"), bookSaying("A refused dig said this."), "b1");
-    await store(closed, endGameWith("The closed one's", "Rye: 2 g"), bookSaying("A dig taken off the page said this."), "b1");
-    await store(allowed, visitors, bookSaying(THEIRS), "b1");
+    await store(parentId, refused, endGameWith("The refused one's", "Barley: 1 g"), bookSaying("A refused dig said this."), "b1");
+    await store(parentId, closed, endGameWith("The closed one's", "Rye: 2 g"), bookSaying("A dig taken off the page said this."), "b1");
+    await store(parentId, allowed, visitors, bookSaying(THEIRS), "b1");
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,1,'REMOVE_DIG','DIG',$2,$3,$4,$5)`, [closedPage, closed, randomUUID(), randomUUID(), createHash("sha256").update("made up").digest("hex")]]]);
 

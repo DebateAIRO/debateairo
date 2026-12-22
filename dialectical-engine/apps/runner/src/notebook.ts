@@ -198,6 +198,24 @@ export function notebookAfterDig(previous: Notebook, dig: Readonly<{ pathId: str
   ]);
 }
 
+/** A path a dig added that has no answer: what such a path of the first debate has (`pathEntriesOf`), its question, its points kept. */
+export function notebookWithFailedPath(previous: Notebook, path: Readonly<{ pathId: string; question: string; nodeIds: readonly string[] }>): Notebook {
+  return withPathEntries(previous, path.pathId, [entryOf({ kind: "PATH_FAILED", status: "NOT_ARGUED", path_id: path.pathId, path: path.question.trim(),
+    text: path.question, node_ids: [...path.nodeIds] })]);
+}
+
+/**
+ * The notebook of a version just written, with what its writing says the dig left open: an open gap of the dug path, once a text, under the
+ * next free ref. The answer's own lines and writing stay as they are: the next dig's writing reads this entry, this one named it itself.
+ */
+export function notebookWithLeftOpen(written: Notebook, open: Readonly<{ pathId: string; text: string; nodeIds: readonly string[] }>): Notebook {
+  const text = open.text.trim();
+  const ofPath = written.entries.filter((entry) => entry.path_id === open.pathId);
+  if (text === "" || ofPath.some((entry) => entry.kind === "GAP" && entry.text === text)) return written;
+  return { ...written, entries: [...written.entries, ...numberedAfter(highestRefOf(written), [entryOf({ kind: "GAP", status: "OPEN", path_id: open.pathId,
+    path: ofPath.find((entry) => entry.path !== null)?.path ?? null, text, node_ids: [...open.nodeIds] })])] };
+}
+
 /**
  * The owner's notebook with what an allowed dig on the debate's public page changed: `positionRef`, the path it dug, settles what the
  * visitor's notebook says it settles, and what it left open there is added, once a text. Nothing else of the visitor's is taken, and
