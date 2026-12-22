@@ -270,6 +270,11 @@ export const REVIEW_MATERIAL_FIELDS: readonly string[] =
   Object.freeze(["question_line", "statement", "edges_sourced_by_this_node", "length"]);
 export const REVIEW_SOURCES_MATERIAL_FIELDS: readonly string[] =
   Object.freeze(["question_line", "statement", "cited_extract", "edges_sourced_by_this_node", "length"]);
+/** The end game, stage 2 (wording S): the two tables with `wanted`, what the person asked for, right after the question. */
+export const REVIEW_ANSWER_MATERIAL_FIELDS: readonly string[] =
+  Object.freeze(["question_line", "wanted", "statement", "edges_sourced_by_this_node", "length"]);
+export const REVIEW_ANSWER_SOURCES_MATERIAL_FIELDS: readonly string[] =
+  Object.freeze(["question_line", "wanted", "statement", "cited_extract", "edges_sourced_by_this_node", "length"]);
 
 export function reviewPromptContract(edgeCount: number, lengthed = false): PromptContract {
   return Object.freeze({
