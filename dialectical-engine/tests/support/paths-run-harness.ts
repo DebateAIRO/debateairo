@@ -144,7 +144,7 @@ export type PathsDebateOptions = Readonly<{
   /** The panel's refs, in their order; absent, the first `makers` of the four-member panel. */
   panelRefs?: readonly string[];
   /**
-   * The receipt the door writes for a debate admitted on the AIs of one company (`oneCompanyReceipt`): no grader, the `one_company`
+   * The receipt the door writes for a debate admitted on the AIs of one company (`oneCompanyShape`, minted with `oneCompany`): no grader, the `one_company`
    * member. Absent: a debate of several companies.
    */
   oneCompany?: true;
@@ -183,7 +183,7 @@ export async function admittedPathsRun(harness: PathsHarness, pool: Pool, option
   const source = options.source ?? "MENU";
   const panelRefs = options.panelRefs ?? panelOf(options.makers ?? PANEL_REFS.length);
   const makers = options.oneCompany === true ? 1 : options.makers ?? panelRefs.length;
-  // One company: minted as two (the register mints no one-company shape yet) and cut to no grader by the admission (`oneCompanyReceipt`).
+  // One company: the sizes as two companies' less the grading (`oneCompanyShape`), as `resolveDebateShapeV2` gives for one company.
   const minted = pathsShapeOf(plan, count, source, options.oneCompany === true ? 2 : makers);
   const shape: DebateShapeV2Input = options.oneCompany === true ? Object.freeze({ ...minted, graders: 0, closeCallExtraGraders: 0 }) : minted;
   const { length, engine } = newGradingReceipt({ makers, mapOpening: false, plan, answerLength: PATHS_SETTINGS.answerLength });

@@ -45,7 +45,7 @@ import { NO_MAP_VIEWS, answerNodeIds, type MapViewReader } from "./map-views.js"
 import { TypedDomainError } from "@debateai/kernel";
 import type { AuthenticatedSession } from "./sessions.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
-import { mergedPublicDebate, publicDebateOfStoredCopy, storedPublicCopyOf, type AddedPageUpdate, type PublicReviewOverlay } from "./public-tree.js";
+import { mergedPublicPage, publicDebateOfStoredCopy, storedPublicCopyOf, type AddedPageUpdate, type PublicReviewOverlay } from "./public-tree.js";
 import { questionWithPurposeLines } from "./purpose-lines.js";
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import type { SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
@@ -697,6 +697,11 @@ export interface PublicationApplication {
 export type PublicSnapshotReleases = Readonly<{
   ownReleaseKey: string;
   readRunReleaseKey(runId: string): Promise<string | null>;
+  /**
+   * Whether the published debate's own run says only AIs from one company took part (its receipt's `one_company` member), read at
+   * each read and never stored with the page. Absent: never said.
+   */
+  readRunOneCompany?(runId: string): Promise<boolean>;
 }>;
 
 export class PostgresPublicationApplication implements PublicationApplication {
@@ -943,10 +948,15 @@ export class PostgresPublicationApplication implements PublicationApplication {
     return snapshot === null ? null : Object.freeze({ runId: snapshot.runId, publishedAt: snapshot.createdAt });
   }
 
-  /** The first snapshot with what contributions and reports added since. A failure to read them serves the snapshot alone. */
+  /**
+   * The first snapshot with what contributions and reports added since, and whether it shows a copy of a several-company dig
+   * (`mergedPublicPage`). A failure to read them serves the snapshot alone (which shows no dig).
+   */
   async #withPage(snapshot: PublicDebate, publicationRef: string, runId: string,
-    view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null = null): Promise<PublicDebate | null> {
-    if (this.publicPage === null) return view === null ? snapshot : null;
+    view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null = null)
+    : Promise<Readonly<{ debate: PublicDebate; severalCompanyDigShown: boolean }> | null> {
+    const alone = { debate: snapshot, severalCompanyDigShown: false };
+    if (this.publicPage === null) return view === null ? alone : null;
     // Decision 33, failing shut: a page whose review cannot be read is not served, because its first snapshot may hold what was corrected.
     let overlay: PublicReviewOverlay | null = { changed: false, corrections: [] };
     try {
@@ -971,15 +981,15 @@ export class PostgresPublicationApplication implements PublicationApplication {
       if (view !== null) {
         // The page as it was at the moment: its changes up to then and the reports recorded by then, with the rows given on top.
         const at = Date.parse(view.asOf.at);
-        return mergedPublicDebate(snapshot, { updates: updates.filter((update) => update.update_seq <= view.asOf.seq),
+        return mergedPublicPage(snapshot, { updates: updates.filter((update) => update.update_seq <= view.asOf.seq),
           reports: reports.filter((report) => Date.parse(report.recorded_at) <= at), overlay, reportOutcomes, added: view.added,
           open: (envelope) => opener.decrypt(envelope) });
       }
-      return mergedPublicDebate(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope) });
+      return mergedPublicPage(snapshot, { updates, reports, overlay, reportOutcomes, open: (envelope) => opener.decrypt(envelope) });
     } catch (error) {
       console.error(JSON.stringify({ event: "api.publication.page_copies_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
       if (reviewed || view !== null) return null;
-      return snapshot;
+      return alone;
     } finally {
       prepared?.close();
     }
@@ -1308,15 +1318,17 @@ export class PostgresPublicationApplication implements PublicationApplication {
     return this.publicPage?.isHeld?.(publicationRef) ?? false;
   }
 
-  async readPublicDebate(publicationRef: string): Promise<PublicDebate | null> {
-    return this.#readPublicDebate(publicationRef, null);
+  /** `withOneCompany: false`: a reader whose rows carry no one-company fact (the list) reads the page without the published run's receipt. */
+  async readPublicDebate(publicationRef: string, read?: Readonly<{ withOneCompany?: false }>): Promise<PublicDebate | null> {
+    return this.#readPublicDebate(publicationRef, null, read?.withOneCompany !== false);
   }
 
   async readPublicDebateAsOf(publicationRef: string, asOf: PublicPageAsOf, added: readonly AddedPageUpdate[]): Promise<PublicDebate | null> {
     return this.#readPublicDebate(publicationRef, { asOf, added });
   }
 
-  async #readPublicDebate(publicationRef: string, view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null): Promise<PublicDebate | null> {
+  async #readPublicDebate(publicationRef: string, view: Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }> | null,
+    withOneCompany = true): Promise<PublicDebate | null> {
     if (this.publicReadsHeld()) return null;
     return this.repository.withContentLease(publicationRef,async (client) => {
       const snapshot = await this.repository.readPublic(publicationRef, client);
@@ -1344,7 +1356,14 @@ export class PostgresPublicationApplication implements PublicationApplication {
         prepared?.close();
       }
       const publicDebate = publicDebateOfStoredCopy(decrypted, snapshot.authorPseudonym);
-      if (publicDebate.success) return this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view);
+      if (publicDebate.success) {
+        const page = await this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view);
+        if (page === null) return null;
+        // Only AIs from one company took part, as the page shows it (the owner's rule for later digs, "drop the notes"): the published
+        // run's own receipt, read at each read and never sealed in a copy, while the page shows no copy of a several-company dig.
+        return !withOneCompany || page.severalCompanyDigShown || !(await this.#runOneCompany(snapshot.runId)) ? page.debate
+          : PublicDebateSchema.parse({ ...page.debate, one_company: true });
+      }
       const releaseKey = await this.#runReleaseKey(snapshot.runId);
       if (releaseKey !== null && this.releases !== null && madeByNewerRelease(releaseKey, this.releases.ownReleaseKey)) {
         // The owner reads' line (index.ts withNewerReleaseFallback): content-free — the route, the public id, the key.
@@ -1386,10 +1405,20 @@ export class PostgresPublicationApplication implements PublicationApplication {
    * reader's, so the read runs in the X10 frame, on the runtime pool's cross-account target; there NV-31's router runs
    * it on the shared lease's own connection (taken on that target), so the read still holds one connection.
    */
+  /** The published run's one-company fact, in the same cross-account frame as its release key; a read that fails says nothing. */
+  async #runOneCompany(runId: string): Promise<boolean> {
+    const read = this.releases?.readRunOneCompany;
+    return read === undefined ? false : this.#runRead(() => read(runId), false);
+  }
+
   async #runReleaseKey(runId: string): Promise<string | null> {
     const releases = this.releases;
-    if (releases === null) return null;
-    return Promise.resolve().then(() => crossAccount("X10", () => releases.readRunReleaseKey(runId))).catch(() => null);
+    return releases === null ? null : this.#runRead(() => releases.readRunReleaseKey(runId), null);
+  }
+
+  /** One read of the published run's own row (its release key, its one-company fact), in the X10 frame; a read that fails gives `none`. */
+  async #runRead<T>(read: () => Promise<T>, none: T): Promise<T> {
+    return Promise.resolve().then(() => crossAccount("X10", read)).catch(() => none);
   }
 
   async list(limit: number, offset: number, languages?: readonly string[]): Promise<Readonly<{
@@ -1430,7 +1459,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
         const place = next;
         next += 1;
         // Side-by-side C14: a newer release's snapshot is skipped here like an unreadable one; `total` stays the count.
-        debates[place] = await this.readPublicDebate(page.refs[place]!).catch((error: unknown) => {
+        // The list's rows carry no one-company fact, so its receipt is not read for them (no query per row for it).
+        debates[place] = await this.readPublicDebate(page.refs[place]!, { withOneCompany: false }).catch((error: unknown) => {
           if (error instanceof MadeByNewerReleaseError) return null;
           failed = true;
           throw error;

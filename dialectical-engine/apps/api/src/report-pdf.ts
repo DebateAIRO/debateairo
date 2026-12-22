@@ -20,6 +20,8 @@ export type ReportPdfInput = Readonly<{
   now: Date;
   /** The debate's and its digs' totals as they stand when the file is made; null: the file has no totals line. */
   totals?: RunTotals | null;
+  /** Only AIs from one company took part in the first debate (its receipt's member): the file says so. Absent: it does not. */
+  oneCompany?: true;
 }>;
 export type ReportPdf =
   | Readonly<{ kind: "PDF"; filename: string; bytes: Buffer }>

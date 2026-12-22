@@ -36,6 +36,8 @@ import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
+import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
+import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
 import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
@@ -345,7 +347,9 @@ const versionsOf = async (sql: string, params: readonly unknown[]): Promise<numb
   (await database.pool.query<{ settings_version: string | null }>(sql, [...params])).rows.map((row) => Number(row.settings_version));
 function application(): PostgresPublicationApplication {
   const hasher = { hash: () => "sha256:0" } as never;
-  return new PostgresPublicationApplication(new PostgresPublicationRepository(api, hasher), publicationCipher, undefined, undefined, undefined, undefined, null, {
+  // The published run's one-company fact, read as main.ts wires it (the API's receipt read; this login stands for it here).
+  const releases = { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: (runId: string) => readRunReceiptOneCompany(api, runId) };
+  return new PostgresPublicationApplication(new PostgresPublicationRepository(api, hasher), publicationCipher, undefined, undefined, undefined, undefined, releases, {
     readUpdates: (ref) => new PostgresPublicDebateRunnerRepository(api).readPageUpdates(ref),
     readReports: (ref) => new PostgresPublicPageRepository(api).readReports(ref),
     readReportOutcomes: (ref) => new PostgresPublicPageRepository(api).readReportOutcomes(ref),
@@ -363,8 +367,32 @@ async function pageSweep(check: PublicationContentCheck = allowEverything, extra
     pageCounts, ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
 }
 const page = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
+/**
+ * A run's receipt saying only AIs from one company take part (its `one_company` member), as the ask writes it. Set on a dig only while
+ * nothing of the runner's reads it (these fixtures' AIs are of several companies, and a one-company dig's runner keeps to one): the marks
+ * under test are read from the receipt by the page's copies and by the owner's map, not by the runner.
+ */
+const oneCompanyReceipt = (runId: string): Promise<void> =>
+  seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [runId]]]);
+const severalCompaniesReceipt = (runId: string): Promise<void> =>
+  seeded([["UPDATE core.run SET envelope_basis = envelope_basis - 'one_company' WHERE run_id = $1", [runId]]]);
+/** `settleAll` for a one-company dig: the page copies it while its receipt says one company; the climb between runs as several companies. */
+async function settleOneCompanyDig(world: ReturnType<typeof vendors>, run: string): Promise<void> {
+  await oneCompanyReceipt(run);
+  await pageSweep();
+  await severalCompaniesReceipt(run);
+  await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+  await oneCompanyReceipt(run);
+  await pageSweep();
+}
+/** Each copy the page keeps, opened under the publication's key, by kind, oldest first. */
+async function storedCopies(ref: string): Promise<readonly Readonly<{ kind: string; value: Readonly<Record<string, unknown>> }>[]> {
+  const updates = await new PostgresPublicDebateRunnerRepository(api).readPageUpdates(ref);
+  return Promise.all(updates.map(async (update) => ({ kind: update.kind,
+    value: (await application().withPublicationKey(ref, (cipher) => cipher.decrypt(update.content))) as Readonly<Record<string, unknown>> })));
+}
 /** A debate's answer as its owner's own map reads it: on the API's request login, inside a request of the owner's own live session. */
-async function ownersMap(who: StoryEncryptedOwner, root: string): Promise<Answer> {
+async function ownersMap(who: StoryEncryptedOwner, root: string, companies = false): Promise<Answer> {
   const token = generateVerificationToken();
   await database.pool.query(`INSERT INTO identity.session(session_id,user_id,token_hash,csrf_token_hash,binding_context,created_at,last_seen_at,idle_expires_at,absolute_expires_at,last_mfa_at)
     VALUES ($1,$2,$3,$4,'{}'::jsonb,now(),now(),now()+interval '1 hour',now()+interval '2 hours',now())`,
@@ -372,7 +400,11 @@ async function ownersMap(who: StoryEncryptedOwner, root: string): Promise<Answer
   const runtime = logins!.apiPools().runtime;
   if (contentCipherFor(runtime) === undefined) configureContentEncryption(runtime, contentCipherFor(api)!);
   const answerId = (await database.pool.query<{ answer_id: string }>("SELECT answer_id FROM serve.answer WHERE run_id=$1 LIMIT 1", [root])).rows[0]!.answer_id;
-  return AnswerSchema.parse(await inAccountRequest(token, () => new ServeRepository(runtime).readAnswerProjection(answerId, { ownerRef: who.ownerRef, legacyAskerId: null })));
+  // With `companies`, as the API's own answer read gives it: each main-answer version a one-company dig wrote says so.
+  return AnswerSchema.parse(await inAccountRequest(token, async () => {
+    const answer = await new ServeRepository(runtime).readAnswerProjection(answerId, { ownerRef: who.ownerRef, legacyAskerId: null });
+    return companies ? withMainAnswerCompanies(runtime, root, { ownerRef: who.ownerRef, legacyAskerId: null }, answer) : answer;
+  }));
 }
 /** A dig's own calls as the page should show them: its total and its calls by kind, its paths' and its own together. */
 async function expectedDigCalls(run: string) {
@@ -601,6 +633,69 @@ describe("a stranger's dig on a public debate", () => {
     expect(levels.every((version) => version === PIECE_VERSION)).toBe(true);
     expect(await versionsOf("SELECT settings_version FROM identity.main_answer_update WHERE trigger_run_id=$1", [run])).toEqual([PIECE_VERSION]);
     expect(JSON.stringify(shown)).not.toContain("settings_version");
+  });
+
+  // The owner's rule for later digs ("drop the notes"), end to end on the page: a first debate whose own receipt says one company is shown as
+  // one company until a dig of several companies is on its page; then the fact drops, and the dig's contribution carries no fact of its own.
+  it("a one-company debate's page says so until a several-company dig lands on it; then it does not, and never says it of that dig", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    await seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [debate.root]]]);
+    expect(await page(debate.ref)).toMatchObject({ one_company: true });
+    const world = vendors();
+    await dig(dan, debate, world);
+    await settleAll(world);
+    const shown = await page(debate.ref);
+    expect(shown.contributions).toHaveLength(1);
+    expect(shown).not.toHaveProperty("one_company");
+    expect(shown.contributions![0]).not.toHaveProperty("one_company");
+    expect(shown.main_answer_update).not.toHaveProperty("one_company");
+  });
+
+  // The sweep's mark is what keeps a one-company page one company: a copy without it counts as a several-company dig.
+  it("a one-company dig on a one-company debate: each copy the page keeps carries the mark, the page still says one company, and so do the dig's contribution and the answer it changed", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    await oneCompanyReceipt(debate.root);
+    const world = vendors();
+    await settleOneCompanyDig(world, await dig(dan, debate, world));
+    const copies = await storedCopies(debate.ref);
+    expect(copies.map((copy) => copy.kind)).toEqual(expect.arrayContaining(["PATH", "MAIN_ANSWER"]));
+    for (const copy of copies) expect(copy.value, copy.kind).toMatchObject({ one_company: true });
+    const shown = await page(debate.ref);
+    expect(shown).toMatchObject({ one_company: true });
+    expect(shown.contributions).toHaveLength(1);
+    expect(shown.contributions![0]).toMatchObject({ one_company: true });
+    expect(shown.main_answer_update).toMatchObject({ one_company: true });
+  });
+
+  it("the reverse: a one-company dig on a several-company debate: its contribution and the answer it changed say one company, the page itself does not", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    await settleOneCompanyDig(world, await dig(dan, debate, world));
+    for (const copy of await storedCopies(debate.ref)) expect(copy.value, copy.kind).toMatchObject({ one_company: true });
+    const shown = await page(debate.ref);
+    expect(shown).not.toHaveProperty("one_company");
+    expect(shown.contributions![0]).toMatchObject({ one_company: true });
+    expect(shown.main_answer_update).toMatchObject({ one_company: true });
+  });
+
+  // The reverse case on the owner's own map (the API's answer read): each version of the main answer says whether a one-company dig wrote it.
+  it("the owner's map of a several-company debate: the version a one-company dig wrote says one company; the version before it does not", async () => {
+    const ana = await account();
+    const debate = await publishedDebate(ana);
+    await ownDig(ana, debate.root, debate.position, vendors());
+    const several = await ownersMap(ana, debate.root, true);
+    expect(several.main_answer?.history.length).toBeGreaterThan(0);
+    expect(several.main_answer!.history.some((version) => version.one_company === true)).toBe(false);
+    const before = several.main_answer!.history.length;
+    await oneCompanyReceipt(await ownDig(ana, debate.root, debate.position, vendors()));
+    const main = (await ownersMap(ana, debate.root, true)).main_answer!;
+    expect(main.history.length).toBeGreaterThan(before);
+    expect(main.history.slice(0, before).every((version) => version.one_company === undefined)).toBe(true);
+    expect(main.history.slice(before).every((version) => version.one_company === true)).toBe(true);
+    expect(main.current).toMatchObject({ one_company: true });
   });
 
   it("0260: a dig's own rewrite whose checker could never be asked is served marked; the one check still reads it, and the page shows it with the line", async () => {

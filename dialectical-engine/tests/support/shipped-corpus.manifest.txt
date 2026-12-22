@@ -161,6 +161,7 @@ apps/api/src/mfa.ts
 apps/api/src/moderation-statements.ts
 apps/api/src/month-pause.ts
 apps/api/src/onboarding-evidence.ts
+apps/api/src/one-company-tree.ts
 apps/api/src/outbound-mail-gate.ts
 apps/api/src/owner-read.ts
 apps/api/src/password-reset-mail.ts

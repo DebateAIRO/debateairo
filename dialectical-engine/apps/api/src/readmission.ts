@@ -136,9 +136,16 @@ export async function planReadmission(input: Readonly<{
   evaluate: (ask: AskRequest, shapePlan: DebateShapePlanKey, start?: AskStartShape) => Promise<PlannedAskAdmission | AskRefusal>;
   startPaths?: StoredStartPathSet | null;
   startWidths?: (shapePlan: DebateShapePlanKey) => DebateShapeWidths | null;
+  /**
+   * The waiting run was admitted on one company's AIs after its person was told so (its receipt's `one_company` member): its ask is
+   * evaluated again with that sign, so while only that company can be reached it is admitted as before. With several companies back,
+   * the sign is ignored and it is an ordinary debate, as at the ask. Absent: the stored ask alone, as before.
+   */
+  oneCompanySigned?: boolean;
 }>): Promise<ReadmissionPlan> {
-  const rebuilt = rebuiltAsk(input.stored);
-  if (rebuilt === null) return ASK_AGAIN;
+  const stored = rebuiltAsk(input.stored);
+  if (stored === null) return ASK_AGAIN;
+  const rebuilt = input.oneCompanySigned === true ? Object.freeze({ ...stored, one_company_notice: true as const }) : stored;
   const shapePlan = debateShapePlanKeyOf(input.planId, rebuilt.plan_tier);
   const ask = normaliseAskForDebateShape(
     rebuilt, input.settings.debateShapePolicy ?? null, shapePlan, input.settings.lengthGuidancePolicy ?? null

@@ -276,8 +276,9 @@ const member = (providerRef: string, maker: string, modelId: string): Discovered
 const PANEL = Object.freeze([member("development:codex-cli", "OpenAI", "gpt-5.6-luna"), member("development:claude-cli", "Anthropic", "claude-sonnet-5")]);
 const ONE_MAKER = Object.freeze(PANEL.map((seat) => Object.freeze({ ...seat, maker: "OpenAI" })));
 
-function stubPool(): Pool {
-  const query = vi.fn(async () => ({ rows: [{ locked: true, unlocked: true }], rowCount: 1 } as unknown as QueryResult));
+/** `basis`: what the waiting run's stored receipt reads as (the one-company sign's read); absent, no receipt member. */
+function stubPool(basis?: Readonly<Record<string, unknown>>): Pool {
+  const query = vi.fn(async () => ({ rows: [{ locked: true, unlocked: true, ...(basis === undefined ? {} : { basis }) }], rowCount: 1 } as unknown as QueryResult));
   const client = Object.assign(new EventEmitter(), { query, release: vi.fn() }) as unknown as PoolClient;
   return { connect: vi.fn(async () => client), query } as unknown as Pool;
 }
@@ -289,7 +290,7 @@ const waiting: WaitingRun = Object.freeze({
 });
 
 type Waker = Readonly<{ policy?: DebateShapePolicy; panel?: readonly DiscoveredPanelMember[]; set?: StoredStartPathSet | null;
-  copy?: "COPIED" | "NONE"; store?: boolean; stored?: StoredAsk; run?: WaitingRun }>;
+  copy?: "COPIED" | "NONE"; store?: boolean; stored?: StoredAsk; run?: WaitingRun; receipt?: Readonly<Record<string, unknown>> }>;
 
 function arrangeWaker(input: Waker = {}) {
   const order: string[] = [];
@@ -354,10 +355,10 @@ function arrangeWaker(input: Waker = {}) {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:readmission",
     settlementWatchHandle: "watch:readmission",
     resolveDiscoveredPanel: async () => input.panel ?? PANEL,
-    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web }) =>
+    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web, oneCompany }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }),
-        ...(engine === null ? {} : { engine }), ...(web === null ? {} : { web }) }),
+        ...(engine === null ? {} : { engine }), ...(web === null ? {} : { web }), ...(oneCompany === true ? { oneCompany } : {}) }),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     debateShapePolicy: input.policy ?? POLICY_ON,
     lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
@@ -368,7 +369,7 @@ function arrangeWaker(input: Waker = {}) {
   };
   vi.spyOn(console, "info").mockImplementation(() => undefined);
   const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
-  const application = new PostgresAskApplication(stubPool(), { dispatch: vi.fn(async ({ runId }) => { dispatched.push(runId); }) }, settings,
+  const application = new PostgresAskApplication(stubPool(input.receipt), { dispatch: vi.fn(async ({ runId }) => { dispatched.push(runId); }) }, settings,
     { read: async () => [] }, stubPool(), { server: stubPool(), legacy: stubPool() });
   const lines = () => errors.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith("{"))
     .map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -402,12 +403,33 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     expect(recordedLines).toEqual([{ ownerRef: OWNER_REF, runId: NEW_RUN, lines: LINES }]);
   });
 
-  it("a set on a one-maker panel: ASK_AGAIN, the waiting run closes CHOICE_UNAVAILABLE and nothing is written", async () => {
-    const { application, order, recorded, dispatched } = arrangeWaker({ panel: ONE_MAKER });
-    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 1 });
+  // Changed on purpose (the one-company door): a set on a one-company panel used to be ASK_AGAIN (the waiting run closed
+  // CHOICE_UNAVAILABLE), because admission dropped the paths for one company. Now admission refuses such an ask until its person was
+  // told (ASK_ONE_COMPANY_NOTICE_REQUIRED), and a waiting run's person never was, so it keeps its place in line (NOT_NOW), as for
+  // models that are busy, until several companies can be reached again.
+  it("a set on a one-company panel, the run admitted on several: NOT_NOW, the run keeps its place and nothing is written", async () => {
+    const { application, order, recorded, dispatched, started, lines } = arrangeWaker({ panel: ONE_MAKER });
+    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 0 });
     expect(order).toEqual([`readStartPaths:${OLD_RUN}`]);
-    expect(recorded).toEqual([expect.objectContaining({ runId: OLD_RUN, reason: "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE" })]);
+    expect(recorded).toEqual([]);
+    expect(started).toEqual([]);
     expect(dispatched).toEqual([]);
+    void lines;
+  });
+
+  it("a run admitted on one company (its receipt's member) is re-admitted on one company, with its paths", async () => {
+    const { application, order, started } = arrangeWaker({ panel: ONE_MAKER, receipt: { one_company: true } });
+    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(order).toEqual([`readStartPaths:${OLD_RUN}`, "startReadmittedRun", "copyStartPathsForReadmission", "recordPurposeLines",
+      "recordMemoryQuestion"]);
+    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2", one_company: true, shape: { graders: 0 } });
+  });
+
+  it("a run admitted on one company, re-admitted while several companies can be reached: an ordinary debate, no member", async () => {
+    const { application, started } = arrangeWaker({ receipt: { one_company: true } });
+    await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(started[0]!.envelopeBasis).toMatchObject({ formula_version: "DR-185-shape-v2" });
+    expect(started[0]!.envelopeBasis).not.toHaveProperty("one_company");
   });
 
   it("a set where the start step is off: ASK_AGAIN; no set there: today's re-admission, byte for byte", async () => {

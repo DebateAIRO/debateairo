@@ -67,13 +67,13 @@ const CONTRIBUTIONS: readonly PublicContributionRead[] = [
 const OWN_RUNS = new Set([QUESTION, OWN_PUBLIC, OWN_DIG, PUBLIC_DIG, PUBLIC_DIG_RUNNING, NO_PICK_DIG]);
 
 type Faults = Partial<Readonly<{ readOwn: string; readRun: string; pick: string }>>;
-type Seen = { readOwn: string[]; readRun: string[]; picks: string[] };
+type Seen = { readOwn: string[]; readRun: string[]; picks: string[]; readRunAsked: unknown[] };
 
 function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?: Readonly<Record<string, string | null>>;
   contributions?: readonly PublicContributionRead[]; facts?: ReadonlyMap<string, OwnRunListFacts> | "FAILS" | "NO_READ"; factReads?: (readonly string[])[];
   memory?: AccountMemoryStore }> = {}) {
   const contributions = input.contributions ?? CONTRIBUTIONS;
-  const seen: Seen = { readOwn: [], readRun: [], picks: [] };
+  const seen: Seen = { readOwn: [], readRun: [], picks: [], readRunAsked: [] };
   const faults = input.faults ?? {};
   const picks = input.picks ?? { [PUBLIC_DIG]: PICK, [PUBLIC_DIG_RUNNING]: RUNNING_PICK, [NO_PICK_DIG]: null };
   const application = {
@@ -85,8 +85,9 @@ function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?
       return input.facts ?? new Map(runIds.map((runId): [string, OwnRunListFacts] =>
         [runId, { dugFrom: undefined, pathFirst: null, digRoot: null, publicPageCurrent: true }]));
     } }),
-    readRun: async (runId: string) => {
+    readRun: async (runId: string, _session: unknown, _ownership: unknown, read?: unknown) => {
       seen.readRun.push(runId);
+      seen.readRunAsked.push(read);
       if (faults.readRun === runId) throw new Error("run read failed");
       return OWN_RUNS.has(runId) ? { run_ref: runId, question_line: "q", state: "SETTLED", terminal_reason: null, hold_until: null } : null;
     }
@@ -160,6 +161,8 @@ describe("GET /v1/answers marks a dig made on someone else's public page, with i
     expect(Object.keys(rowOf(index, QUESTION)).at(-1)).toBe("dug_on_public");
     // Each debate behind a contribution is asked about once; a pick is read only for a dig on someone else's page.
     expect([...seen.readRun].sort()).toEqual([OWN_PUBLIC, STRANGER_ROOT]);
+    // Whether each is the person's only: no one-company fact is read for a row.
+    expect(seen.readRunAsked).toEqual([{ withOneCompany: false }, { withOneCompany: false }]);
     expect([...seen.picks].sort()).toEqual([PUBLIC_DIG, PUBLIC_DIG_RUNNING, NO_PICK_DIG].sort());
     expect(AnswerIndexSchema.safeParse(index).success).toBe(true);
     await api.close();
