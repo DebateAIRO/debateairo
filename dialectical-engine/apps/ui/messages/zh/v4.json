@@ -204,6 +204,8 @@
   "v4.askError.alreadyWaiting": "已有一个问题在等待空位。等那场辩论开始后，您就可以提出这个问题。",
   "v4.askError.tooShort": "您的问题太短了。请再多写几个字。",
   "v4.askError.aisBusy": "我们需要的 AI 目前正忙。什么都没有开始，也没有消耗您的额度。请过几分钟再试。",
+  "v4.askError.aisBusyAtStart": "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.",
+  "v4.askError.aisBusyDig": "The AIs we need are busy right now. Your dig has not started. Please try again in a few minutes.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.",
   "v4.oneCompany.ask.bodyAtStart": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. The debate has not started yet.",

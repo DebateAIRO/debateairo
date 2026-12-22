@@ -204,6 +204,8 @@
   "v4.askError.alreadyWaiting": "Tá ceist amháin ag fanacht le háit shaor cheana. Is féidir leat an ceann seo a chur nuair a bheidh tús curtha leis an díospóireacht sin.",
   "v4.askError.tooShort": "Tá do cheist róghearr. Cuir cúpla focal eile léi, le do thoil.",
   "v4.askError.aisBusy": "Tá na samhlacha IS atá de dhíth orainn gnóthach faoi láthair. Níor tosaíodh aon rud agus níor úsáideadh aon chuid de do chuóta. Bain triail eile as i gceann cúpla nóiméad, le do thoil.",
+  "v4.askError.aisBusyAtStart": "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.",
+  "v4.askError.aisBusyDig": "The AIs we need are busy right now. Your dig has not started. Please try again in a few minutes.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.",
   "v4.oneCompany.ask.bodyAtStart": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. The debate has not started yet.",

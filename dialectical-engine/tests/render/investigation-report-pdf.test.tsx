@@ -304,7 +304,7 @@ describe("what the report's PDF prints", () => {
     expect(texts.indexOf(NOT_CHECKED)).toBe(texts.indexOf(words.path) + 1);
     expect(texts.filter((text) => /checked by|second AI model checked/iu.test(text))).toEqual([]);
     expect(buildInvestigationReportPdfModel({ question: "Q?", catalogs: await catalogsOf("ro"),
-      version: versionWith(words, { story_not_checked: true }) }).pointsTo.storyNotChecked).toBe("Un al doilea model AI nu a putut verifica acest rezumat.");
+      version: versionWith(words, { story_not_checked: true }) }).pointsTo.storyNotChecked).toBe("Un al doilea model de IA nu a putut verifica acest rezumat.");
     const checked = buildInvestigationReportPdfModel({ question: "Q?", catalogs: english, version: versionWith(words) });
     expect(checked.pointsTo.storyNotChecked).toBeNull();
     expect(documentTexts(InvestigationReportDocument({ model: checked }))).not.toContain(NOT_CHECKED);
@@ -325,7 +325,7 @@ describe("what the report's PDF prints", () => {
       .toBe("Ein zweites KI-Modell konnte diese Antwort nicht überprüfen.");
     expect(buildInvestigationReportPdfModel({ question: "Q?", catalogs: await catalogsOf("ro"),
       version: versionWith(words, { state: "READY_WITH_RESERVATION", answer_not_checked: true }) }).pointsTo.reservation)
-      .toBe("Un al doilea model AI nu a putut verifica acest răspuns.");
+      .toBe("Un al doilea model de IA nu a putut verifica acest răspuns.");
     expect(buildInvestigationReportPdfModel({ question: "Q?", catalogs: english, version: versionWith(words, { state: "READY_WITH_RESERVATION" }) })
       .pointsTo.reservation).toBe("Parts of this summary could not be fully double-checked.");
   });
@@ -354,7 +354,7 @@ describe("what the report's PDF prints", () => {
   it("says the totals in the report's language: Romanian and German in their own words, a language with no own words in English", async () => {
     const romanian = await withTotalsWords(await catalogsOf("ro"), loadNamespace);
     expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: romanian, totals: TOTALS }).totals)
-      .toBe("5 modele IA, fiecare de la altă companie · 198 de apeluri către modelele IA · 16 căutări pe web · 47 de pagini citite · inclusiv cele 3 aprofundări ale sale");
+      .toBe("5 modele de IA, fiecare de la altă companie · 198 de apeluri către modelele de IA · 16 căutări pe web · 47 de pagini citite · inclusiv cele 3 aprofundări ale sale");
     const german = await withTotalsWords(await catalogsOf("de"), loadNamespace);
     expect(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: german, totals: TOTALS }).totals)
       .toBe("5 KI-Modelle, jedes von einem anderen Unternehmen · 198 KI-Aufrufe · 16 Websuchen · 47 gelesene Seiten · einschließlich ihrer 3 Vertiefungen");

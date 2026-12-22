@@ -655,7 +655,9 @@ export function useV4Ask(input: Readonly<{
       // used, so V4 says that plainly, instead of /new's "coordinator" sentence, which also offers a plan choice V4 does not have.
       const failureKind = classifyRequestFailure("DEBATE_CREATE", exc).kind;
       if (failureKind === "MODEL_UNAVAILABLE" || failureKind === "PLAN_TIER_UNAVAILABLE") {
-        return refused(t(now.catalog, "v4.askError.aisBusy"));
+        // After the reading step that reading was counted, and so was a dig's brief: the line then says only that it has not started.
+        return refused(t(now.catalog, handOver?.countedBefore === true ? "v4.askError.aisBusyDig"
+          : handOver?.readingRan === true ? "v4.askError.aisBusyAtStart" : "v4.askError.aisBusy"));
       }
       // A plan the server does not know (also a 422, so nothing was started): V4 offers no plan to choose, so its plain
       // "nothing was started" line instead of /new's "Choose Free or Premium".

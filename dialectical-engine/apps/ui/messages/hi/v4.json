@@ -204,6 +204,8 @@
   "v4.askError.alreadyWaiting": "एक प्रश्न पहले से खाली जगह की प्रतीक्षा में है। वह वाद-विवाद शुरू हो जाने के बाद आप यह प्रश्न पूछ सकते हैं।",
   "v4.askError.tooShort": "आपका प्रश्न बहुत छोटा है। कृपया कुछ और शब्द जोड़ें।",
   "v4.askError.aisBusy": "जिन AI की हमें ज़रूरत है, वे अभी व्यस्त हैं। कुछ भी शुरू नहीं हुआ और आपके कोटे में से कुछ भी इस्तेमाल नहीं हुआ। कृपया कुछ मिनट बाद फिर से कोशिश करें।",
+  "v4.askError.aisBusyAtStart": "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.",
+  "v4.askError.aisBusyDig": "The AIs we need are busy right now. Your dig has not started. Please try again in a few minutes.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.",
   "v4.oneCompany.ask.bodyAtStart": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. The debate has not started yet.",

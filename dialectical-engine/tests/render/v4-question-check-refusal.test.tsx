@@ -54,6 +54,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import type { V4StartHandOver } from "../../apps/ui/lib/v4/types.js";
 import { useV4Ask, type V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { QuestionLanguageChoiceNeededError } from "../../apps/ui/lib/v3/requestFailure.js";
 
@@ -299,7 +300,7 @@ describe("a rewrite the person accepted survives the check's screen (ASK-5)", ()
 describe("a dig the question check refuses gets a plain sentence, no pop-up, unless it carries the person's own view", () => {
   const PARENT: AskParent = { parent_run_id: "11111111-1111-4111-8111-111111111111", places: [], mode: "quick" };
 
-  async function dig(error: unknown): Promise<V4AskOutcome> {
+  async function dig(error: unknown, handOver?: V4StartHandOver): Promise<V4AskOutcome> {
     server.createDebate.mockRejectedValue(error);
     let submit: ReturnType<typeof useV4Ask>["submit"] | null = null;
     function MapPage(): ReactNode {
@@ -310,7 +311,7 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up, unl
     }
     await render(<MapPage />);
     let outcome: V4AskOutcome | null = null;
-    await act(async () => { outcome = await submit!("What would the tram line cost each year to run?", "quick", "dig", PARENT); });
+    await act(async () => { outcome = await submit!("What would the tram line cost each year to run?", "quick", "dig", PARENT, undefined, undefined, handOver); });
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(host!.querySelector('[data-dialog="question-refusal"]')).toBeNull();
     return outcome!;
@@ -330,6 +331,14 @@ describe("a dig the question check refuses gets a plain sentence, no pop-up, unl
 
   it("the check cannot run now: nothing started, try again", async () => {
     expect(await dig(unavailable())).toEqual({ kind: "REFUSED", message: CATALOG["v4.ask.failed"] });
+  });
+
+  // Chosen paths alone say nothing of a call made before the dig: the page says that apart (`countedBefore`).
+  it("the AIs are busy, for a dig that carries its chosen paths and no counted call: today's line", async () => {
+    const code = "ASK_PLAN_TIER_MODEL_UNAVAILABLE";
+    expect(await dig(new ContractHttpError("UNPROCESSABLE", 422, `${code}: ${code}`, code), {
+      questionLine: "What would the tram line cost each year to run?", ownWords: [], startPaths: { paths: [], chosen_by: "PERSON" } as never }))
+      .toEqual({ kind: "REFUSED", message: CATALOG["v4.askError.aisBusy"] });
   });
 
   it("but a dig carrying the person's own view is their words (the owner, 1 Nov): the subject's screen opens, help numbers and all", async () => {

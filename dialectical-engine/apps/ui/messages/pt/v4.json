@@ -204,6 +204,8 @@
   "v4.askError.alreadyWaiting": "Uma pergunta já está à espera de um lugar livre. Pode fazer esta quando o debate dessa tiver começado.",
   "v4.askError.tooShort": "A sua pergunta é demasiado curta. Acrescente mais algumas palavras, por favor.",
   "v4.askError.aisBusy": "As IA de que precisamos estão ocupadas neste momento. Nada foi iniciado e nada foi usado da sua quota. Tente novamente dentro de alguns minutos.",
+  "v4.askError.aisBusyAtStart": "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.",
+  "v4.askError.aisBusyDig": "The AIs we need are busy right now. Your dig has not started. Please try again in a few minutes.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.",
   "v4.oneCompany.ask.bodyAtStart": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. The debate has not started yet.",

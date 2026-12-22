@@ -204,6 +204,8 @@
   "v4.askError.alreadyWaiting": "Üks küsimus ootab juba vaba kohta. Selle küsimuse saate esitada, kui see väitlus on alanud.",
   "v4.askError.tooShort": "Teie küsimus on liiga lühike. Palun lisage veel paar sõna.",
   "v4.askError.aisBusy": "Vajalikud tehisintellektid on praegu hõivatud. Midagi ei alustatud ja teie kvoodist ei kulunud midagi. Palun proovige mõne minuti pärast uuesti.",
+  "v4.askError.aisBusyAtStart": "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes.",
+  "v4.askError.aisBusyDig": "The AIs we need are busy right now. Your dig has not started. Please try again in a few minutes.",
   "v4.oneCompany.ask.title": "Only one company's AIs can be reached right now",
   "v4.oneCompany.ask.body": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.",
   "v4.oneCompany.ask.bodyAtStart": "If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. The debate has not started yet.",
