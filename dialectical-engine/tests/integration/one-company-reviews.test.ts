@@ -14,7 +14,7 @@ import { CostEnvelopeGuard, MonthWallReachedError, PostgresModelSpendStore } fro
 import { publicTrustCounts, trustOfPoint } from "@debateai/contract";
 import {
   PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository,
-  PostgresStartPathsStore, createPool, migrate, type Pool, type StoredStartPathSet
+  PostgresPathResultsRepository, PostgresStartPathsStore, createPool, migrate, type Pool, type StoredStartPathSet
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
@@ -27,7 +27,8 @@ import { admittedPathsRun, composedPathsRunner, runPathsDebate, type PathsDebate
 import {
   DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, PANEL_REFS, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
-import { stubChatBody, type GateOverride, type GateRequest } from "../support/preview-gate-stubs.js";
+import { laterStepContent } from "../support/gate-later-steps.js";
+import { stubChatBody, stubReplyLanguage, type GateOverride, type GateRequest } from "../support/preview-gate-stubs.js";
 import { reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
 import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { GONE, dispatchedUntilEnded, lapse, lostAfterSomeCalls, markOf, pressedContinue, savedWork } from "../support/stopped-debate-harness.js";
@@ -129,6 +130,13 @@ async function wordsOf(runId: string) {
   return { answer, page, report, counts };
 }
 
+/** Each path's answer so far as stored: its fate and its word, in path order. */
+const pathWordsOf = async (runId: string) => [...(await new PostgresPathResultsRepository(database.pool).readPathOutcomes(runId))]
+  .sort(([left], [right]) => String(left).localeCompare(String(right))).map(([, outcome]) => ({ fate: outcome.text?.fate ?? null, trust: outcome.trust }));
+/** The points marked as found, with the word each was stored with. */
+const foundOf = async (runId: string) => (await rows(
+  "SELECT node_id::text AS node_id, trust FROM core.path_point_mark WHERE run_id=$1 AND mark='FOUND' ORDER BY node_id", runId)) as { node_id: string; trust: string }[];
+
 const reviewSaying = (outcome: "agree" | "dispute" | "cannot-assess", chat: string): GateOverride =>
   ({ content: withRequestDerivedBearings(reviewArtifact(outcome, ["It was read once more."]), chat) });
 /** Every reviewer agrees. */
@@ -177,6 +185,11 @@ describe("every point of a one-company debate is checked once", () => {
     expect(report).toEqual(page);
     expect(counts).toEqual({ sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0, same_company_agreed: points.length });
     expect(answer.verdict_state).not.toBe("SUPPORTED");
+    // Stored too: no such point is marked found with a word, and every path stands with its word withheld.
+    expect(await foundOf(run.debate.runId)).toEqual([]);
+    const paths = await pathWordsOf(run.debate.runId);
+    expect(paths.length).toBeGreaterThan(1);
+    expect(paths).toEqual(paths.map(() => ({ fate: "HELD_UP", trust: null })));
   }, 900_000);
 
   it("two models: by the other model; a dispute and a check that could not tell read \"Still argued\", the rest the grey mark", async () => {
@@ -197,6 +210,26 @@ describe("every point of a one-company debate is checked once", () => {
       expect(page.get(point.node_id), String(point.outcome)).toBe(point.outcome === "agree" ? "SAME_COMPANY_AGREED" : "STILL_ARGUED");
     }
   }, 900_000);
+
+  for (const [name, checked, label] of [["whose points were agreed with", true, "CONTESTED"], ["whose points nobody could check", false, "UNSUPPORTED"]] as const) {
+    it(`one path fell beside paths ${name}: the answer's label is ${label}`, async () => {
+      let fallen: string | null = null;
+      const run = await runPathsDebate(harness, database.pool, options(`fell-${checked ? "agreed" : "unchecked"}`, { ...ONE, before: (request, chat) => {
+        if (request.kind === "REVIEW") return checked ? reviewSaying("agree", chat) : { content: "not a review" };
+        if (request.kind !== "PATH_OUTCOME_WRITER") return null;
+        fallen ??= chat;
+        return chat !== fallen ? null
+          : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, stubReplyLanguage(chat))) as object, fate: "FELL" }) };
+      } }));
+      const paths = await pathWordsOf(run.debate.runId);
+      expect(paths.filter((path) => path.fate === "FELL")).toEqual([{ fate: "FELL", trust: "DIDNT_HOLD" }]);
+      const standing = paths.filter((path) => path.fate !== "FELL");
+      expect(standing.length).toBeGreaterThan(0);
+      expect(standing).toEqual(standing.map(() => ({ fate: "HELD_UP", trust: null })));
+      // Checked points: a standing path's word is only withheld, so the answer stands with it. None checked: the fallen path's word decides.
+      expect((await wordsOf(run.debate.runId)).answer.verdict_state).toBe(label);
+    }, 900_000);
+  }
 });
 
 describe("an AI that cannot check is followed by the next on the list", () => {
@@ -287,16 +320,16 @@ describe("a debate taken up again in the middle of its reviews", () => {
   }, 900_000);
 
   for (const [name, failure, everyone] of [
-    ["one AI's tries spent on vendor failures", { vendorStatus: 500 }, false],
-    ["one AI's tries spent on refused replies", { content: "not a review" }, false],
-    ["every AI's tries spent on vendor failures", { vendorStatus: 500 }, true]
+    ["one AI's vendor failing", { vendorStatus: 500 }, false],
+    ["one AI's replies refused", { content: "not a review" }, false],
+    ["every AI's vendor failing", { vendorStatus: 500 }, true]
   ] as const) {
     it(`a lost copy resumed, ${name} there: the list goes on where it was, and the debate finishes`, async () => {
-      const label = `spent-${name.replaceAll(/[^a-z]+/gu, "-")}`;
+      const label = `lost-${name.replaceAll(/[^a-z]+/gu, "-")}`;
       const opts = options(label, { ...TWO, before: (request) => request.kind === "REVIEW" && (everyone || request.model === DS_OLDER_MODEL)
         ? failure as GateOverride : null });
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
-      // Lost at the first call after the points' own: every review was tried, none of it spent again below.
+      // Lost at the first call after the points' own: every review was tried.
       await lostAfterSomeCalls(world, debate, opts, "PATH_OUTCOME_WRITER");
       const tried = reviewCalls(await callsOf(debate.runId));
       expect(tried.some((call) => call.actor === DS_OLDER && !call.ok)).toBe(true);
@@ -308,6 +341,22 @@ describe("a debate taken up again in the middle of its reviews", () => {
       expect(new Set(answered.map((call) => call.site)).size).toBe(answered.length);
     }, 900_000);
   }
+
+  it("copies lost again and again, every AI's tries at every point spent: nobody is asked again though they answer now, and the debate finishes", async () => {
+    const failing = options("spent", { ...TWO, before: (request) => request.kind === "REVIEW" ? { vendorStatus: 500 } : null });
+    const { debate } = await admittedPathsRun(harness, database.pool, failing);
+    // Each copy spends one try and its one later retry of each AI at each point; the second passes the three tries a step has.
+    await lostAfterSomeCalls(world, debate, failing, "PATH_OUTCOME_WRITER");
+    await lostAfterSomeCalls(world, debate, failing, "PATH_OUTCOME_WRITER");
+    const spent = reviewCalls(await callsOf(debate.runId)).length;
+    const gates = await finished(debate, options("spent", TWO));
+    expect(gates.requests.filter((request) => request.kind === "REVIEW")).toEqual([]);
+    expect(reviewCalls(await callsOf(debate.runId))).toHaveLength(spent);
+    const points = await pointsOf(debate.runId);
+    expect(points.length).toBeGreaterThan(3);
+    expect(points.map((point) => point.reviews)).toEqual(points.map(() => 0));
+    expect(new Set((await wordsOf(debate.runId)).page.values())).toEqual(new Set(["UNCHECKED"]));
+  }, 900_000);
 
   it("a debate that failed there, and Continue: the same", async () => {
     const opts = options("continued", { ...TWO, money: hostedMoney() });
@@ -427,6 +476,16 @@ describe("another company's AI at the head of the list", () => {
     const run = await runPathsDebate(harness, database.pool, options("other-fails", { ...TWO, otherCheckers: () => [MIMO_AI],
       before: (request) => request.kind === "REVIEW" && request.model === MIMO ? { vendorStatus: 500 } : null }));
     expectEachReviewedOnce(await pointsOf(run.debate.runId), otherOf);
+  }, 900_000);
+
+  it("that is busy: it sits out after its first call, the company checks every point, and the debate goes on arguing", async () => {
+    const run = await runPathsDebate(harness, database.pool, options("other-busy", { ...TWO, otherCheckers: () => [MIMO_AI], resilience: true, callConcurrency: null,
+      before: (request) => request.kind === "REVIEW" && request.model === MIMO ? { unbilled: true } : null }));
+    expect(run.result.kind).toBe("COMPLETED");
+    expectEachReviewedOnce(await pointsOf(run.debate.runId), otherOf);
+    expect(new Set(reviewCalls(await callsOf(run.debate.runId)).filter((call) => call.actor === MIMO_REF).map((call) => call.key)).size).toBe(1);
+    // Not one of those who argue: its absence never reads as too few left to argue.
+    expect((await pathWordsOf(run.debate.runId)).every((path) => path.fate === "HELD_UP")).toBe(true);
   }, 900_000);
 
   it("named for a debate of several companies: never read", async () => {

@@ -6394,8 +6394,7 @@ export class WalkingSkeletonRunner {
       else if (skip === null || outcome.record.haltedBy !== "OWN_ERROR") ownErrorSkips.ended(input.failureScope, "OTHER");
       else {
         ownErrorSkips.note(input.failureScope, skip.rank, skip.error, skip.seat);
-        // A missing check never ends a one-company debate.
-        if (input.failureScope !== "MAKER_POSITION" && !(oneCompany && input.failureScope === "REVIEW")) {
+        if (input.failureScope !== "MAKER_POSITION") {
           const cover = ownErrorCover?.(input.failureScope) ?? null;
           const stop = cover === null ? null : ownErrorSkips.stopEarly(input.failureScope, cover);
           if (stop !== null) throw stop.error;
@@ -6488,7 +6487,7 @@ export class WalkingSkeletonRunner {
         ownErrorSkips.unanswered(input.step);
         ownErrorSkips.note(input.step, skip.rank, skip.error, skip.seat);
         const cover = input.step === "MAKER_POSITION" ? null : ownErrorCover?.(input.step) ?? null;
-        const stop = cover === null || input.step === "MAKER_POSITION" || (oneCompany && input.step === "REVIEW") ? null : ownErrorSkips.stopEarly(input.step, cover);
+        const stop = cover === null || input.step === "MAKER_POSITION" ? null : ownErrorSkips.stopEarly(input.step, cover);
         if (stop !== null) throw stop.error;
       }
       return record;
