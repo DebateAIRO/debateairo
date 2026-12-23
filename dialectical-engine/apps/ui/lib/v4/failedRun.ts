@@ -18,6 +18,8 @@ import { isOneCompanyAtPickup } from "./oneCompany.js";
  *    used (NONE), and "The part that ran used some of your quota." when it says some was (SOME). A failed DIG keeps only
  *    "Nothing was taken from your quota for this." when the server confirms it (wait-f18), and says nothing when some was
  *    used (dig-f12). No field: nothing is said, as before.
+ *    A run that stopped partway, with some of the quota used, and that can still be continued says instead what happens to that part:
+ *    it is kept, and given back if it cannot be used again (`stoppedKeptKey`), for a question and for a dig alike.
  *  - question 3 A: a dig that did not finish says its reason ABOUT THE DIG, one line for each of the seven reason groups of
  *    lib/v3/runFailure.ts ("This dig stopped partway because of a problem on our side."), never the question's sentence.
  */
@@ -85,6 +87,16 @@ const DIG_PLACE_GONE: ReadonlySet<string> = new Set([
   "RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW", "RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC", "RUN_SETUP_FAILED:PUBLIC_DIG_PARENT_GONE"
 ]);
 const digPlaceGone = (reason: string | null | undefined): boolean => DIG_PLACE_GONE.has(reason?.trim() ?? "");
+
+/**
+ * The line of a run that stopped partway and can be continued: what the AIs already found is kept, and what the run took is given back if
+ * it cannot be used again. Only for the stop in the middle of the work (STOPPED): a run that never started found nothing, and the other
+ * kinds' own sentences say what became of the quota. `some`: the server said that some of the quota was used.
+ */
+export function stoppedKeptKey(reason: string | null | undefined, some: boolean, continuable: boolean, isDig: boolean): string | null {
+  if (!continuable || !some || runFailureKind(reason) !== "STOPPED") return null;
+  return isDig ? "v4.digFailed.stoppedKept" : "v4.failed.stoppedKept";
+}
 
 /**
  * Question 20 A: the one quota line under a failed run's reason, as its catalogue key, or null when nothing is said. A
