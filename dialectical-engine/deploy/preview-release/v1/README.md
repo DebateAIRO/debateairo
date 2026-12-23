@@ -3430,7 +3430,7 @@ In the order the upload meets them:
 | after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every installed gate on this release's gate code (on the upload that brings the OpenAI gate, before SB2: "The OpenAI gate: the upload that brings it") | GATESBEFORE first, then GATES4 |
 | SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate) |
-| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section) |
+| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section, and LINELOOK, at the end) |
 | once the old release is retired (right after DR6 on the drained path; SB14's receipt side by side), on the owner's yes, once | the Amazon gate taken off the server ("Taking the Amazon gate off the server") | AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS |
 
 From the upload that removes the retired steps' settings on, two more steps sit among these: RETIRED_ENV right after
