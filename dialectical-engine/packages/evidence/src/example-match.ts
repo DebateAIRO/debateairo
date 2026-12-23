@@ -1,0 +1,205 @@
+import { findVerbatim } from "./verbatim.js";
+
+/**
+ * A COMPLETE EXAMPLE, FOUND ON ITS PAGE (the end game, stage 2, Task 27).
+ *
+ * Plain words: the AIs that read web pages copy each complete example of what the person asked for, whole. A recipe often stands in a
+ * table or a list, and the copy comes back without its bars and dashes, so the word-for-word check (verbatim.ts) does not find it. This
+ * second check cuts both texts into tokens and asks that the example's tokens are ONE unbroken run of the page's.
+ *
+ * - Ignored between tokens: white space, `|`, the rules of a table (`---`, `:--:`), the signs that open a line (`#`, `-`, `*`, `•`, `>`
+ *   and a checkbox, each followed by a space), and the emphasis signs `*` and `_`. A soft hyphen or zero-width sign is not there at all,
+ *   so the halves it stands between are one word. Everything else counts, digits and marks included, in the one normal form (NFC).
+ * - An amount is never changed: tokens parted on the page are never read as one (`1 | 80 g` is not `180 g`), and one is never read as two.
+ *   Only between two characters of a script written without spaces is a missing space no difference. An emphasis sign between two
+ *   letters or digits (`1*80`) may be the text's own, so there it counts.
+ * - What is handed back is always the page's own words at that place, never the AI's copy.
+ */
+
+export const EXAMPLE_LIMITS = Object.freeze({
+  /** The longest example kept, in bytes of the page's own words (UTF-8). */
+  maxBytes: 40_000,
+  /** How many examples one path keeps. */
+  perPath: 3,
+  /** The most characters between two tokens of one run, a table's rules not counted: more is a break. */
+  gapMaxChars: 200
+});
+
+export type ExampleFound = Readonly<{ kind: "FOUND"; text: string }> | Readonly<{ kind: "NOT_READ"; why: "NOT_ON_PAGE" | "TOO_LONG" }>;
+
+const NOT_ON_PAGE: ExampleFound = Object.freeze({ kind: "NOT_READ", why: "NOT_ON_PAGE" });
+const TOO_LONG: ExampleFound = Object.freeze({ kind: "NOT_READ", why: "TOO_LONG" });
+
+/* ----------------------------------------------------------------- the characters */
+
+const LINE_END = /\r\n|[\n\r\u0085\u2028\u2029]/gu;
+/** Unicode's white space, which does not hold U+FEFF (JavaScript's `\s` does). */
+const SPACE = /\p{White_Space}/u;
+/** The soft hyphen and the zero-width signs. */
+const UNSEEN = /[\u00AD\u200B\u2060\uFEFF]/u;
+const EMPHASIS = /[*_]/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}\p{M}]/u;
+const MARK = /\p{M}/u;
+/** Han, kana (with its long-vowel sign), Thai, Lao, Khmer and Myanmar: written without spaces between words. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u30FC\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+/** The Unicode tag characters and the two direction overrides: a passage that holds one can read otherwise than it is written. */
+const UNSAFE = /[\u{E0000}-\u{E007F}\u202D\u202E]/u;
+
+/** What opens a line: quote signs, then one heading or list sign, then one checkbox, each followed by a space. */
+const LINE_OPENING = new RegExp([
+  "^[\\p{White_Space}\\u00AD\\u200B\\u2060\\uFEFF]*",
+  "(?:>(?=\\p{White_Space}|$)\\p{White_Space}*)*",
+  "(?:(?:#{1,6}|[-*•])(?=\\p{White_Space}|$)\\p{White_Space}*)?",
+  "(?:(?:\\[[ xX]\\]|[☐☑☒▢])(?=\\p{White_Space}|$))?"
+].join(""), "u");
+/** A cell of a table's rule; in a line that also holds other cells, only the forms no row would write as its content. */
+const RULE_CELL = /^\p{White_Space}*:?-+:?\p{White_Space}*$/u;
+const PLAIN_RULE_CELL = /^\p{White_Space}*(?::-+:?|-+:|-{3,})\p{White_Space}*$/u;
+
+/* ----------------------------------------------------------------- the tokens */
+
+/** Per character of a text: read as it is, passed over, or passed over and not counted in a gap (a table's rules). */
+const READ = 0;
+const PASSED = 1;
+const RULE = 2;
+
+/** The parts of a text that are a line's opening signs or a table's rules. */
+function passedOver(text: string): Uint8Array {
+  const passed = new Uint8Array(text.length);
+  const line = (start: number, end: number): void => {
+    const words = text.slice(start, end);
+    const cells = words.split("|");
+    const onlyRules = cells.every((cell) => cell.trim() === "" || RULE_CELL.test(cell));
+    if (onlyRules && cells.some((cell) => (cells.length > 1 ? RULE_CELL : PLAIN_RULE_CELL).test(cell))) {
+      passed.fill(RULE, start, end);
+      return;
+    }
+    passed.fill(PASSED, start, start + LINE_OPENING.exec(words)![0].length);
+    // A page that lost its line breaks: a rule's cell stands between two bars.
+    let at = start;
+    cells.forEach((cell, index) => {
+      if (index > 0 && index < cells.length - 1 && PLAIN_RULE_CELL.test(cell)) passed.fill(RULE, at, at + cell.length);
+      at += cell.length + 1;
+    });
+  };
+  let start = 0;
+  for (const end of text.matchAll(LINE_END)) {
+    line(start, end.index);
+    start = end.index + end[0].length;
+  }
+  line(start, text.length);
+  return passed;
+}
+
+/** A token, and its place in the text; `far` when more than `gapMaxChars` stand between it and the token before. */
+type Token = Readonly<{ text: string; start: number; end: number; far: boolean }>;
+
+/** The token being read: its characters so far, its place, and its last letter, digit or sign. */
+type OpenToken = Readonly<{ words: string; start: number; end: number; last: string }>;
+
+function tokensOf(text: string): readonly Token[] {
+  const passed = passedOver(text);
+  const tokens: Token[] = [];
+  let open = null as OpenToken | null;
+  /** The emphasis signs met since the open token's last character: kept only between two letters or digits. */
+  let held = "";
+  /** How many characters of a table's rules were passed, in all and up to the token before. */
+  let rules = 0;
+  let before = null as Readonly<{ end: number; rules: number }> | null;
+  const close = (): void => {
+    if (open !== null) {
+      const far = before !== null && open.start - before.end - (rules - before.rules) > EXAMPLE_LIMITS.gapMaxChars;
+      tokens.push(Object.freeze({ text: open.words.normalize("NFC"), start: open.start, end: open.end, far }));
+      before = { end: open.end, rules };
+    }
+    open = null;
+    held = "";
+  };
+  for (let at = 0; at < text.length;) {
+    const character = String.fromCodePoint(text.codePointAt(at)!);
+    const end = at + character.length;
+    if (passed[at] !== READ || character === "|" || SPACE.test(character)) {
+      close();
+      if (passed[at] === RULE) rules += character.length;
+    } else if (EMPHASIS.test(character)) {
+      held += character;
+    } else if (!UNSEEN.test(character)) {
+      const was = open;
+      const bothUnspaced = was !== null && UNSPACED.test(was.last) && UNSPACED.test(character);
+      const signs = was !== null && !bothUnspaced && LETTER_OR_DIGIT.test(was.last) && LETTER_OR_DIGIT.test(character) ? held : "";
+      // Two characters of a script without spaces are two tokens, so a space between them makes no difference. A mark stays with its letter.
+      if (was === null || at - was.end > EXAMPLE_LIMITS.gapMaxChars || (bothUnspaced && !MARK.test(character))) {
+        close();
+        open = { words: character, start: at, end, last: character };
+      } else {
+        open = { words: was.words + signs + character, start: was.start, end, last: MARK.test(character) ? was.last : character };
+      }
+      held = "";
+    }
+    at = end;
+  }
+  close();
+  return Object.freeze(tokens);
+}
+
+/** Where `sought` stands in `page` as one unbroken run: the index of its first token, or -1. One pass (Knuth, Morris, Pratt). */
+function runOf(page: readonly Token[], sought: readonly Token[]): number {
+  const back: number[] = [0];
+  for (let at = 1, matched = 0; at < sought.length; at += 1) {
+    while (matched > 0 && sought[at]!.text !== sought[matched]!.text) matched = back[matched - 1]!;
+    if (sought[at]!.text === sought[matched]!.text) matched += 1;
+    back.push(matched);
+  }
+  for (let at = 0, matched = 0; at < page.length; at += 1) {
+    if (page[at]!.far) matched = 0;
+    while (matched > 0 && page[at]!.text !== sought[matched]!.text) matched = back[matched - 1]!;
+    if (page[at]!.text === sought[matched]!.text) matched += 1;
+    if (matched === sought.length) return at - matched + 1;
+  }
+  return -1;
+}
+
+/* ----------------------------------------------------------------- the check */
+
+const NUMBER = "[\\p{Nd}¼-¾⅐-⅞]";
+const STARTS_WITH_NUMBER = new RegExp(`^${NUMBER}`, "u");
+const ENDS_WITH_NUMBER = new RegExp(`${NUMBER}$`, "u");
+/** A number still going on before a place: a digit, one sign of a number after a digit, or a minus that does not open its line. */
+const NUMBER_BEFORE = new RegExp(`(?:${NUMBER}[.,/⁄٫٬−–-]?|[^\\p{White_Space}][ \\t]*[−-])$`, "u");
+const NUMBER_AFTER = new RegExp(`^[.,/⁄٫٬−–-]?${NUMBER}`, "u");
+
+/** Whether the exact check's place begins or ends inside a number of the page: `80 g` in `180 g` is another amount. */
+function cutsANumber(pageText: string, start: number, end: number): boolean {
+  const found = pageText.slice(start, end);
+  return STARTS_WITH_NUMBER.test(found) && NUMBER_BEFORE.test(pageText.slice(Math.max(0, start - 8), start))
+    || ENDS_WITH_NUMBER.test(found.slice(-2)) && NUMBER_AFTER.test(pageText.slice(end, end + 4));
+}
+
+/** The page's words at a place, if they may be used. */
+function used(text: string): ExampleFound {
+  if (UNSAFE.test(text)) return NOT_ON_PAGE;
+  return Buffer.byteLength(text, "utf8") > EXAMPLE_LIMITS.maxBytes ? TOO_LONG : Object.freeze({ kind: "FOUND", text });
+}
+
+/** A page read once for many examples. */
+export type ExamplePage = Readonly<{ find: (example: string) => ExampleFound }>;
+
+export function examplePage(pageText: string): ExamplePage {
+  let page: readonly Token[] | null = null;
+  return Object.freeze({
+    find(example: string): ExampleFound {
+      const sought = tokensOf(example);
+      if (sought.length === 0) return NOT_ON_PAGE;
+      const exact = findVerbatim(pageText, example);
+      if (exact !== null && !cutsANumber(pageText, exact.start, exact.end)) return used(exact.text);
+      page ??= tokensOf(pageText);
+      const first = runOf(page, sought);
+      return first < 0 ? NOT_ON_PAGE : used(pageText.slice(page[first]!.start, page[first + sought.length - 1]!.end));
+    }
+  });
+}
+
+/** An example an AI copied from a page: `text` is always the page's own words there. NOT_ON_PAGE also when the words may not be used. */
+export function findExample(pageText: string, example: string): ExampleFound {
+  return examplePage(pageText).find(example);
+}

@@ -23,6 +23,7 @@ export * from "./window.js";
 export * from "./web-query-set.js";
 export * from "./web-dig-query-set.js";
 export * from "./verbatim.js";
+export * from "./example-match.js";
 
 const nonBlank = (value: string, code: string): string => {
   const trimmed = value.trim();

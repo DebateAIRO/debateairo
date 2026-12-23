@@ -1792,6 +1792,7 @@ packages/evaluator/src/dispatch-binding.ts
 packages/evaluator/src/harvest-constants.ts
 packages/evaluator/src/index.ts
 packages/evaluator/src/public-aggregate-provider.ts
+packages/evidence/src/example-match.ts
 packages/evidence/src/host-filter.ts
 packages/evidence/src/index.ts
 packages/evidence/src/query-guard.ts

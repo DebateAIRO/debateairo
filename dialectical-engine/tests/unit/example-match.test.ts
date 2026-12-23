@@ -1,0 +1,172 @@
+// tests/unit/example-match.test.ts
+// The end game, stage 2, Task 27: a complete example an AI copied from a page is looked for on that page as it is stored, through
+// tables, lists and emphasis signs, and handed back in the page's own words. One changed amount means not found. Made-up pages only.
+import { describe, expect, it } from "vitest";
+import { EXAMPLE_LIMITS, examplePage, findExample } from "../../packages/evidence/src/index.js";
+
+const TABLE = "| Strong flour | 500 g |\n|---|---|\n| Butter | 180 g |";
+const BULLETS = "* **Strong flour** 500 g\n* Butter 180 g";
+const NOT_ON_PAGE = { kind: "NOT_READ", why: "NOT_ON_PAGE" };
+const TOO_LONG = { kind: "NOT_READ", why: "TOO_LONG" };
+const kindOf = (page: string, example: string) => findExample(page, example).kind;
+
+describe("an example is found through a table and a list, in the page's own words", () => {
+  it("a table and a bulleted list both hold the plain copy", () => {
+    for (const page of [TABLE, BULLETS]) {
+      expect(findExample(`Intro.\n${page}\nMore.`, "Strong flour 500 g\nButter 180 g")).toMatchObject({ kind: "FOUND" });
+    }
+  });
+
+  it("what comes back is the page's slice, from the first token to the last", () => {
+    expect(findExample(`Intro.\n${TABLE}\nMore.`, "Strong flour 500 g Butter 180 g"))
+      .toEqual({ kind: "FOUND", text: "Strong flour | 500 g |\n|---|---|\n| Butter | 180 g" });
+  });
+
+  it("a passage the page holds word for word is found by the exact check, quote marks evened out", () => {
+    expect(findExample("He said: “Butter: 180 g”, twice.", "\"Butter: 180 g\"")).toEqual({ kind: "FOUND", text: "“Butter: 180 g”" });
+  });
+
+  it("the signs of a list, a heading, a quote and a checkbox go at the start of a line only", () => {
+    const page = "## Dough\r\n> - [ ] Flour 500 g\r\n>   - [x] Butter 180 g\r\n• Salt 9 g\n▢ Yeast 4 g";
+    expect(kindOf(page, "Dough\nFlour 500 g\nButter 180 g\nSalt 9 g\nYeast 4 g")).toBe("FOUND");
+    expect(kindOf("Flour 500 g\nButter 180 g", "- Flour 500 g\n- Butter 180 g")).toBe("FOUND");
+    expect(kindOf("Rest at - 5 °C\nthen bake", "Rest at 5 °C then bake")).toBe("NOT_READ");
+    expect(kindOf("- > 90 °C inside\nthen cool", "90 °C inside then cool")).toBe("FOUND");
+    expect(kindOf("Core\n- > 90 °C inside", "Core 90 °C inside")).toBe("NOT_READ");
+    expect(kindOf("Rest at\n-5 °C", "Rest at 5 °C")).toBe("NOT_READ");
+  });
+
+  it("emphasis signs around a word are no part of it; between two letters or digits they are the text's own", () => {
+    expect(kindOf("**Butter**: _180 g_\nSalt", "Butter: 180 g Salt")).toBe("FOUND");
+    expect(kindOf("Butter:  180 g\nSalt", "**Butter:** *180 g*\n**Salt**")).toBe("FOUND");
+    for (const sign of ["*", "_", "**"]) {
+      expect(kindOf(`Butter |1${sign}80 g`, "Butter 180 g")).toBe("NOT_READ");
+      expect(kindOf(`Butter |1${sign}80 g`, "Butter 1 80 g")).toBe("NOT_READ");
+      expect(kindOf(`Butter |1${sign}\u200B80 g`, "Butter 180 g")).toBe("NOT_READ");
+    }
+  });
+
+  it("the rules of a table are skipped in every form, and also where the page lost its line breaks", () => {
+    for (const rule of ["|---|---|", "| :--: | ---: |", ":-- | --", "|-|-|"]) {
+      expect(kindOf(`| Flour | 500 g |\n${rule}\n| Butter | 180 g |`, "Flour 500 g Butter 180 g"), rule).toBe("FOUND");
+    }
+    expect(kindOf("| Flour | 500 g | |---|---| | Butter | 180 g |", "Flour 500 g Butter 180 g")).toBe("FOUND");
+    expect(kindOf("| Flour | 500 g |\n\n---\n\n| Butter | 180 g |", "Flour 500 g Butter 180 g")).toBe("FOUND");
+    // A single dash in a row of the table is what the row says.
+    expect(kindOf("| Salt | - |\n| Butter | 180 g |", "Salt Butter 180 g")).toBe("NOT_READ");
+  });
+});
+
+describe("one changed amount means not found", () => {
+  it("two tokens parted on the page are never read as one, nor one as two", () => {
+    expect(findExample("| Butter | 1 | 80 g |", "Butter 180 g")).toEqual(NOT_ON_PAGE);
+    expect(kindOf("Butter 180 g", "Butter 1 80 g")).toBe("NOT_READ");
+    expect(kindOf("Use\n1. 5 kg", "Use 1.5 kg")).toBe("NOT_READ");
+    expect(kindOf("Butter | 180g", "Butter 180 g")).toBe("NOT_READ");
+  });
+
+  it("another amount, another item, another order, a line left out", () => {
+    for (const wrong of ["Strong flour 500 g Butter 190 g", "Strong flour 500 g Sugar 180 g", "Butter 180 g Strong flour 500 g"]) {
+      expect(kindOf(TABLE, wrong), wrong).toBe("NOT_READ");
+    }
+    expect(kindOf("Flour 500 g\nSalt 9 g\nButter 180 g", "Flour 500 g\nButter 180 g")).toBe("NOT_READ");
+  });
+
+  it("a minus inside a line counts", () => {
+    expect(kindOf("Butter 180\u00A0g -5 °C", "Butter 180 g 5 °C")).toBe("NOT_READ");
+  });
+
+  it("an example that begins or ends inside a number of the page is not the page's: 80 g is not found in 180 g", () => {
+    expect(findExample("Butter: use 180 g of it", "80 g of it")).toEqual(NOT_ON_PAGE);
+    expect(findExample("Use 1.5 kg of flour", "5 kg of flour")).toEqual(NOT_ON_PAGE);
+    expect(findExample("Flour, 1,500 g", "Flour, 1")).toEqual(NOT_ON_PAGE);
+    expect(findExample("Water 1800", "Water 180")).toEqual(NOT_ON_PAGE);
+    for (const [page, copy] of [["Use 1/2 cup of milk", "2 cup of milk"], ["Use 1½ cups of milk", "½ cups of milk"], ["Bake 10-15 minutes", "15 minutes"],
+      ["Bake for 10-15 minutes", "Bake for 10"], ["Keep it at -5 °C", "5 °C"]] as const) expect(findExample(page, copy), copy).toEqual(NOT_ON_PAGE);
+    // A list written with a bare dash is no minus, and the whole amount further down is still found.
+    expect(kindOf("Dough\n-180 g butter\n-9 g salt", "180 g butter\n-9 g salt")).toBe("FOUND");
+    expect(kindOf("In all 180 g of it. Then 80 g of it.", "80 g of it.")).toBe("FOUND");
+    expect(kindOf("Bake for 45. Then cool.", "Bake for 45")).toBe("FOUND");
+  });
+});
+
+describe("spaces that carry no meaning in some scripts, and signs nobody sees", () => {
+  it("a missing space is no difference only between two characters of Han, kana, Thai, Lao, Khmer or Myanmar", () => {
+    expect(kindOf("黄油 180 克", "黄油180克")).toBe("NOT_READ");
+    expect(kindOf("黄 油 180 克", "黄油 180 克")).toBe("FOUND");
+    expect(kindOf("| 黄油 | 180 克 |", "黄 油 180 克")).toBe("FOUND");
+    expect(kindOf("バ ター 180 g", "バター 180 g")).toBe("FOUND");
+    expect(kindOf("เนย สด 180 g", "เนยสด 180 g")).toBe("FOUND");
+    expect(kindOf("버 터 180 g", "버터 180 g")).toBe("NOT_READ");
+    expect(kindOf("But ter 180 g", "Butter 180 g")).toBe("NOT_READ");
+  });
+
+  it("a soft hyphen or a zero-width sign inside a word joins its halves", () => {
+    for (const sign of ["\u00AD", "\u200B", "\u2060", "\uFEFF"]) {
+      expect(kindOf(`But${sign}ter | 180 g`, "Butter 180 g"), sign.codePointAt(0)!.toString(16)).toBe("FOUND");
+    }
+    expect(kindOf("But\u00ADter 180 g", "Butter 180 g")).toBe("FOUND");
+  });
+
+  it("the same letter written in two ways is one letter", () => {
+    expect(findExample("| Cre\u0300me | 200 g |", "Cr\u00E8me 200 g")).toEqual({ kind: "FOUND", text: "Cre\u0300me | 200 g" });
+    expect(kindOf("| か\u3099 | 200 g |", "が 200 g")).toBe("FOUND");
+  });
+
+  it("a passage with a Unicode tag character or a direction override is not used, whichever check finds it", () => {
+    expect(kindOf("Butter \u{E0041}180 g", "Butter \u{E0041}180 g")).toBe("NOT_READ");
+    for (const sign of ["\u202D", "\u202E"]) {
+      expect(findExample(`Butter ${sign}180 g`, `Butter ${sign}180 g`)).toEqual(NOT_ON_PAGE);
+      expect(findExample(`| Butter | ${sign}180 g |`, `Butter ${sign}180 g`)).toEqual(NOT_ON_PAGE);
+    }
+  });
+});
+
+describe("the limits", () => {
+  it("are the plan's, frozen", () => {
+    expect(EXAMPLE_LIMITS).toEqual({ maxBytes: 40_000, perPath: 3, gapMaxChars: 200 });
+    expect(Object.isFrozen(EXAMPLE_LIMITS)).toBe(true);
+  });
+
+  it("an example on the page over 40,000 bytes is too long, by the exact check and by the token check", () => {
+    const line = "Fold the dough and rest it. ";
+    const pageOf = (chars: number) => line.repeat(Math.ceil(chars / line.length)).slice(0, chars);
+    expect(findExample(pageOf(41_000), pageOf(40_001))).toEqual(TOO_LONG);
+    expect(findExample(`${pageOf(40_000)}!`, pageOf(39_999)).kind).toBe("FOUND");
+    const rows = Array.from({ length: 2_000 }, (_, index) => `| Step ${String(index)} | fold it |`);
+    expect(findExample(rows.join("\n"), rows.map((row) => row.replaceAll("|", " ")).join("\n"))).toEqual(TOO_LONG);
+    // Bytes, not letters: 20,001 letters of two bytes each.
+    expect(findExample("ș".repeat(20_001), "ș".repeat(20_001))).toEqual(TOO_LONG);
+    // A long text the page does not hold is not on the page.
+    expect(findExample("Butter 180 g", pageOf(41_000))).toEqual(NOT_ON_PAGE);
+  });
+
+  it("a gap over 200 characters breaks the run; the rules of a table do not count towards it", () => {
+    const gapOf = (chars: number) => `Butter${" ".repeat(chars - 1)}|180 g`;
+    expect(kindOf(gapOf(200), "Butter 180 g")).toBe("FOUND");
+    expect(kindOf(gapOf(201), "Butter 180 g")).toBe("NOT_READ");
+    expect(kindOf(`| Flour | 500 g |\n|${"-".repeat(300)}|${"-".repeat(300)}|\n| Butter | 180 g |`, "Flour 500 g Butter 180 g")).toBe("FOUND");
+    expect(kindOf(`But${"\u200B".repeat(201)}ter | 180 g`, "Butter 180 g")).toBe("NOT_READ");
+    // A run broken at one place is still found whole further down.
+    expect(kindOf(`${gapOf(400)}\n| Butter | 180 g |`, "Butter 180 g")).toBe("FOUND");
+  });
+
+  it("nothing to look for is not on the page", () => {
+    for (const empty of ["", "  \n", "|---|---|", "**", "\u200B"]) expect(findExample(`${TABLE} ** \u200B`, empty), JSON.stringify(empty)).toEqual(NOT_ON_PAGE);
+    expect(findExample("", "Butter 180 g")).toEqual(NOT_ON_PAGE);
+  });
+
+  it("a page made to be slow is read in one pass", () => {
+    const started = performance.now();
+    expect(kindOf(`${"a ".repeat(200_000)}|b`, `${"a ".repeat(15_000)}c`)).toBe("NOT_READ");
+    expect(kindOf(`${"*_".repeat(200_000)}|${" ".repeat(200_000)}|${"|-".repeat(100_000)}x`, "Butter 180 g")).toBe("NOT_READ");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});
+
+it("a page read once answers for many examples as findExample does", () => {
+  const page = examplePage(`Intro.\n${TABLE}\nMore.`);
+  for (const example of ["Strong flour 500 g Butter 180 g", "Butter 190 g", "Intro."]) {
+    expect(page.find(example)).toEqual(findExample(`Intro.\n${TABLE}\nMore.`, example));
+  }
+});
