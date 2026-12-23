@@ -129,3 +129,10 @@ export function savedQuestionStoreFrom(query: AccountMemoryQuery): SavedQuestion
     }
   });
 }
+
+/** The active account behind an owner_ref; null: closed, frozen or gone. Its kept questions are opened with nobody there only for the first. */
+export async function readActiveAccountOf(database: Readonly<{ query(text: string, values: unknown[]): Promise<Readonly<{ rows: readonly unknown[] }>> }>,
+  ownerRef: string): Promise<string | null> {
+  const { rows } = await database.query(`SELECT user_id FROM identity."user" WHERE owner_ref=$1 AND state='active'`, [ownerRef]);
+  return (rows[0] as Readonly<{ user_id: string }> | undefined)?.user_id ?? null;
+}

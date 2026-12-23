@@ -8,7 +8,7 @@ import {
 import type { Answer, PublicDebate } from "@debateai/contract";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import type { PublicationApplication } from "../../apps/api/src/publications.js";
-import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
+import { PostgresPublicationApplication, PublicDebateUnavailableError } from "../../apps/api/src/publications.js";
 import type { PublicationCipher } from "../../packages/crypto/src/index.js";
 import { PostgresPublicationRepository } from "../../packages/db/src/publication.js";
 import type {
@@ -190,6 +190,38 @@ describe("S8 publication HTTP boundary", () => {
       expect(absent.json()).toEqual({ error: "DEBATE_NOT_FOUND" });
     }
     await api.close();
+  });
+
+  it("a debate that cannot be read for the moment: the API's own retryable 503 on both routes that show it, and the review is still asked", async () => {
+    const unavailable = { readPublicDebate: async () => { throw new PublicDebateUnavailableError(); }, readOwnedVisibility: async () => ({ state: "PUBLISHED" as const, public_ref: PUBLIC_REF }) };
+    const api = buildApi({ application: application(), sessions: sessions(), allowedOrigin: ORIGIN, publications: publications(unavailable) });
+    for (const [url, headers] of [[`/v1/public/debates/${PUBLIC_REF}`, {}], [`/v1/runs/${RUN_ID}/public-changes`, { cookie, "user-agent": "s8-test-browser" }]] as const) {
+      const reply = await api.inject({ method: "GET", url, headers });
+      expect([reply.statusCode, reply.json(), reply.headers["retry-after"], reply.headers["cache-control"]], url)
+        .toEqual([503, { error: "SERVICE_BUSY", message: "SERVICE_BUSY" }, "2", "no-store"]);
+    }
+    await api.close();
+    const hidden = buildApi({ application: application(), publications: publications({ ...unavailable, isUnderReview: async () => true }) });
+    expect((await hidden.inject({ method: "GET", url: `/v1/public/debates/${PUBLIC_REF}` })).json()).toEqual({ error: "DEBATE_UNDER_REVIEW" });
+    await hidden.close();
+  });
+
+  it("whether a debate is hidden cannot be asked: the same 503 for every address that shows none, never 'not found'; one that is read needs no such question", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let asked = 0;
+    for (const isUnderReview of [async () => { asked += 1; throw new Error("unread"); }, () => { asked += 1; throw new TypeError("thrown before a promise"); }]) {
+      const api = buildApi({ application: application(), publications: publications({ isUnderReview }) });
+      const [one, other] = await Promise.all([MISSING_REF, "44444444-4444-4444-8444-444444444444"].map((ref) => api.inject({ method: "GET", url: `/v1/public/debates/${ref}` })));
+      expect([one!.statusCode, one!.json(), one!.headers["retry-after"], one!.headers["cache-control"]]).toEqual([503, { error: "SERVICE_BUSY", message: "SERVICE_BUSY" }, "2", "no-store"]);
+      expect(other!.body).toBe(one!.body);
+      expect(asked).toBe(2);
+      expect((await api.inject({ method: "GET", url: `/v1/public/debates/${PUBLIC_REF}` })).statusCode).toBe(200);
+      expect(asked).toBe(2);
+      asked = 0;
+      await api.close();
+    }
+    expect(logged.mock.calls.map(([line]) => JSON.parse(String(line)) as { event: string }).filter((line) => line.event === "api.publication.review_unasked")).toHaveLength(4);
+    logged.mockRestore();
   });
 
   it("serves the page's totals as the public read counted them, as counts only; a stray digest of the page's counts never reaches a reader", async () => {

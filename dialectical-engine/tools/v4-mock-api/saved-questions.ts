@@ -20,11 +20,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   CRISIS_SUPPORT_OFFERED, SAVED_QUESTION_LIMITS, SavedQuestionCreateSchema, SavedQuestionDocSchema, SavedQuestionIdSchema, SavedQuestionListSchema,
   SavedQuestionReadSchema, SavedQuestionSaveSchema, SavedQuestionWrittenSchema, detectCrisis, savedQuestionDocFits, savedQuestionOwnWords,
-  savedQuestionTitleOf, type AskClarifyResponse, type ClarifyQuestion, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
+  savedQuestionTitleOf, START_STEP_LIMITS, startListNosOfMenu, type AskClarifyResponse, type ClarifyQuestion, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
   type SavedQuestionWritten, type SignedStartMenu
 } from "../../packages/contract/src/index.js";
 import { pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
-import { mockClarifyRestatement, mockStartCombine, mockStartListsScript, mockStartMenu, mockStartRefOf, type StartMockPlan } from "./start-step.js";
+import {
+  mockClarifyRestatement, mockStartCombine, mockStartListsScript, mockStartMenu, mockStartRefOf, onMockFinished, type MockFinished, type StartMockPlan
+} from "./start-step.js";
 
 /** The scenes of the questions not started yet, as the click-test names them. */
 export const MOCK_SAVED_SCENES = Object.freeze(["#pickup"] as const);
@@ -95,6 +97,30 @@ export function savedQuestionsKept(): number {
 export function removeSavedQuestionAtStart(id: string): void {
   kept.delete(id);
 }
+
+/**
+ * What the AIs finished once the page had gone, put into the kept copy of the same reading (its line, and its check for the lists and the
+ * menu), as the API does: the lists beside the menu, a menu where there is none, the clarifying questions where there are none.
+ */
+function finish(finished: MockFinished): void {
+  for (const row of kept.values()) {
+    const doc = JSON.parse(row.text) as SavedQuestionDoc;
+    const { reading } = doc;
+    if (reading.read_line !== finished.line || (finished.checkRef !== undefined && reading.check.ref !== finished.checkRef)) continue;
+    const { none_reason: _missing, ...rest } = reading;
+    const inMenu = reading.menu === null ? [] : startListNosOfMenu(reading.menu.menu);
+    const fresh = (finished.lists ?? []).filter((one) => !inMenu.includes(one.list.list_no) && !reading.late_lists.some((had) => had.list.list_no === one.list.list_no));
+    const next = finished.clarify !== undefined && reading.clarify === null ? { ...reading, clarify: finished.clarify }
+      : finished.menu !== undefined && reading.menu === null ? { ...rest, menu: finished.menu, end: "LEFT_EARLY" as const,
+          late_lists: reading.late_lists.filter((one) => !startListNosOfMenu(finished.menu!.menu).includes(one.list.list_no)) }
+        : fresh.length > 0 ? { ...rest, late_lists: [...reading.late_lists, ...fresh].slice(0, START_STEP_LIMITS.lateListsMax), end: reading.menu === null ? "LEFT_EARLY" as const : reading.end }
+          : null;
+    if (next === null) continue;
+    keep(kept, row.id, row.revision + 1, row.savedAt, row.title, { ...doc, reading: next });
+    return;
+  }
+}
+onMockFinished(finish);
 
 // ---------------------------------------------------------------------------------------------------------------
 // The #pickup scene
