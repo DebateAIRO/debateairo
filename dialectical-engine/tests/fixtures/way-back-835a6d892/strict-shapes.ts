@@ -2,7 +2,7 @@
 // THE WAY BACK for the intent-first release (final review C1, C-I1, B-I1): the strict shapes of the release it replaces, dev at
 // 835a6d892, for every row a result debate writes that this release must leave readable to it. Each shape is copied with
 // `git show 835a6d892:./<path>` from the file named above it, its body unchanged; only its imports point at the packages, for the shapes
-// it shares with this release unchanged, each of which tests/unit/way-back-result-debate.test.ts pins to its digest. Made-up data only.
+// it shares with this release unchanged, each of which tests/unit/way-back-end-game.test.ts pins to its digest. Made-up data only.
 // Update this file, and the pins, when the release that must stay a way back changes. Completion round: the release being replaced is
 // dev at 18864f597 (origin/dev), not fca75cd4f; every file copied here is the same at both (`git diff fca75cd4f 18864f597` touches none
 // of them, and none of the pinned shapes), so only the name changed. Integration step 3 (the one-company work joined): the release being
@@ -14,7 +14,8 @@
 import { z } from "zod";
 import {
   AnswerLengthSchema, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportSourceSchema,
-  InvestigationReportStorySchema, PathIdSchema, PathTextSchema, PointOfViewVerdictSchema, ScrutinySchema, StoryFateSchema, TrustWordSchema
+  InvestigationReportStorySchema, PathIdSchema, PathTextSchema, PointOfViewVerdictSchema, ScrutinySchema, StoryFateSchema, TrustWordSchema,
+  type Answer, type AnswerStory, type StoryBody
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS, pathIdOf } from "@debateai/kernel";
 import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
@@ -224,3 +225,65 @@ export const PurposeLinesSchema = z.object({
 }).strict().refine((lines) => lines.place !== undefined || lines.time !== undefined || lines.purpose !== undefined
   || lines.answers !== undefined || lines.matters !== undefined || lines.angles !== undefined,
 { message: "at least one line" });
+
+/* ---------------------------------------------------------------- the answer's own text (the end game's way back, stage 1) */
+// An end game reaches that release as text alone: the first answer's as `composed_text` (packages/contract/src/index.ts), one written again
+// after a dig as a main-answer version's segments (packages/contract/src/web.ts).
+
+export const ComposedSegmentSchema = z.object({
+  segment_id: z.string().trim().min(1),
+  text: z.string().trim().min(1),
+  load_bearing: z.boolean(),
+  served_number_refs: z.array(z.string().trim().min(1))
+}).strict();
+
+export const MainAnswerSegmentSchema = z.object({ text: z.string().trim().min(1).max(12_000) }).strict();
+/** `segments` of its MainAnswerVersionSchema. */
+export const MainAnswerSegmentsSchema = z.array(MainAnswerSegmentSchema).min(1).max(2);
+
+/* ---------------------------------------------------------------- what its pages show of a first answer (Fix 1) */
+// The story's shape (packages/contract/src/story.ts) is byte for byte this release's own.
+
+/** apps/ui/lib/v4/mapModel.ts `readyBody`. */
+function readyBody(story: AnswerStory | null): StoryBody | null {
+  if (story === null || story.story === null) return null;
+  return story.status === "READY" || story.status === "READY_WITH_RESERVATION" ? story.story : null;
+}
+
+/** apps/ui/lib/v4/mapModel.ts `composedText`. */
+function composedText(answer: Pick<Answer, "composed_text">): string | null {
+  const composed = answer.composed_text
+    .map((segment) => segment.text.trim())
+    .filter((text) => text.length > 0)
+    .join("\n\n");
+  return composed.length > 0 ? composed : null;
+}
+
+/**
+ * The private page: the members of apps/ui/lib/v4/mapModel.ts `buildV4Map` that hold a first answer's words, and the lines of its paths
+ * (`storySpecs`: a debate whose receipt it does not know has no `branches`). There the story's point numbers are also taken out of `sections`. */
+export function privatePageWords(answer: Pick<Answer, "composed_text">, story: AnswerStory | null) {
+  const body = readyBody(story);
+  return {
+    headline: body?.short.headline ?? null,
+    summary: body?.short.summary ?? null,
+    sections: body === null ? [] : body.long.sections.map((section) => section.paragraphs.map((paragraph) => paragraph.text)),
+    paths: body === null ? [] : body.short.paths.map((storyPath) => storyPath.line),
+    fallbackText: body === null ? composedText(answer) : null
+  };
+}
+
+/** The public page: `composed`, `sections` ("Read the whole answer") and `fallbackText` of apps/ui/lib/v4/publicMap.ts. */
+export function publicPageWords(debate: Readonly<{ answer: Readonly<{ summary_segments: readonly Readonly<{ text: string }>[] }> }>,
+  story: Readonly<{ summary: string | null }> | undefined) {
+  const composed = debate.answer.summary_segments.map((segment) => segment.text.trim()).filter((text) => text.length > 0).join("\n\n");
+  return {
+    sections: story === undefined || composed.length === 0 || composed === (story.summary ?? "").trim() ? []
+      : [{ title: "", paragraphs: composed.split("\n\n") }],
+    fallbackText: story === undefined && composed.length > 0 ? composed : null
+  };
+}
+
+/** Its card's paragraphs of an answer written again after a dig: `Segments` in apps/ui/components/v4/V4AnswerCard.tsx. */
+export const pageParagraphs = (segments: readonly string[]): readonly string[] =>
+  segments.flatMap((segment) => segment.split(/\n\s*\n/u).map((one) => one.trim()).filter((one) => one.length > 0));
