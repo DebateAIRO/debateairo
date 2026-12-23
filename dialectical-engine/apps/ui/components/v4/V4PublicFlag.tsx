@@ -6,7 +6,9 @@ import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
 import { contractClient, validateSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { SignInAndSend, SignInEndedLine, useSignInToSend } from "@/components/auth/SignInToSend";
 import { throughSignIn } from "@/lib/signInAgain";
+import { signInEnded } from "@/lib/signInEnd";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
@@ -101,6 +103,7 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   const [sent, setSent] = useState<"WAIT" | PublicFlagAnswer["state"] | null>(null);
   /** The last send failed while the dialog was open: the form says so, with the words kept. */
   const [failed, setFailed] = useState(false);
+  const over = useSignInToSend(open && signedIn === true);
   const openRef = useRef(false);
   openRef.current = open;
   const sentBox = useRef<HTMLDivElement>(null);
@@ -141,12 +144,17 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
       (short.where ? whereField.current : short.claim ? claimField.current : goodFaithField.current)?.focus();
       return;
     }
+    const first = over.first();
     setFailed(false);
     setLine(null);
-    setSent("WAIT");
+    // Nothing is sent before the sign-in this press makes, so the form stays until the report goes.
+    if (first === undefined) setSent("WAIT");
     setSending(true);
     try {
-      const answer = await throughSignIn(() => send(publicRef, body.data));
+      const answer = await throughSignIn(() => {
+        setSent("WAIT");
+        return send(publicRef, body.data);
+      }, first === undefined ? {} : { first, returnFocus: sendButton });
       // Before the words are cleared: the page keeps them, to copy, when it takes the dialog away.
       if (answer.state === "HIDDEN") hidIt?.();
       setWhere((whereShown ?? "").slice(0, 300));
@@ -161,7 +169,8 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
     } catch {
       // The words stay in the form, so trying again needs no retyping.
       setSent(null);
-      if (openRef.current) setFailed(true);
+      // Not signed in: the line above the button says it, and the button is the way on.
+      if (openRef.current) setFailed(signInEnded() === null);
       else setLine(t(catalog, "v4.public.flag.failed"));
     } finally {
       setSending(false);
@@ -247,8 +256,10 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
               </div>
               {tooShort.goodFaith ? more(goodFaithHint, "v4.public.flag.goodFaithMore") : null}
               {failed ? <div className="note bad" role="alert" data-public-flag-failed=""><I.warn /><div><p className="t2">{t(catalog, "v4.public.flag.failed")}</p></div></div> : null}
+              <SignInEndedLine ended={over.ended} catalog={catalog} />
               <div className="row g8">
-                <button ref={sendButton} className="btn" type="submit" disabled={sending}>{t(catalog, "v4.public.flag.send")}</button>
+                <button ref={sendButton} className="btn" type="submit" disabled={sending}>
+                  {over.ended === null ? t(catalog, "v4.public.flag.send") : <SignInAndSend catalog={catalog} busy={sending} />}</button>
                 <button className="btn out" type="button" onClick={close}>{t(catalog, "v4.public.flag.cancel")}</button>
               </div>
             </form>

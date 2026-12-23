@@ -1685,5 +1685,13 @@
   "v4.signInAgain.after.DIG": "După ce vă autentificați, aprofundarea dumneavoastră pornește de la sine.",
   "v4.signInAgain.after.CONFIRM": "După ce vă autentificați, confirmați încă o dată.",
   "v4.signInAgain.after.REQUEST": "După ce vă autentificați, ce ați cerut continuă de la sine.",
-  "v4.signInAgain.pressAgain": "V-ați autentificat. Nu s-a trimis nimic de la sine. Apăsați din nou butonul când sunteți gata."
+  "v4.signInAgain.pressAgain": "V-ați autentificat. Nu s-a trimis nimic de la sine. Apăsați din nou butonul când sunteți gata.",
+  "v4.signInAgain.ends.today": "Autentificarea dumneavoastră se încheie astăzi, la {time}.",
+  "v4.signInAgain.ends.tomorrow": "Autentificarea dumneavoastră se încheie mâine, la {time}.",
+  "v4.signInAgain.ends.day": "Autentificarea dumneavoastră se încheie {day}, la {time}.",
+  "v4.signInAgain.ends.why": "O autentificare durează 30 de zile, pentru siguranța dumneavoastră.",
+  "v4.signInAgain.ends.keep": "Păstrați-mă în cont",
+  "v4.signInAgain.ends.later": "Mai târziu",
+  "v4.signInAgain.ended.thirtyDays": "Autentificarea de 30 de zile s-a încheiat. Cuvintele dumneavoastră sunt tot aici.",
+  "v4.signInAgain.ended.send": "Autentificați-vă și trimiteți"
 }
