@@ -385,6 +385,30 @@ describe("the passes", () => {
   }, 120_000);
 });
 
+describe("what an open page is told", () => {
+  it("the list and the debate change at the press, when nobody can read it any more, and when it is gone; nothing for an account that asked for nothing", async () => {
+    const mara = await world.person("mara");
+    const run = await world.debate("Should the library open on Sundays?", mara);
+    const marks = async (who: Person) => [
+      (await world.database.pool.query("SELECT mark FROM debate_deletion.live_list_marks(ARRAY[$1]::uuid[])", [who.ownerRef])).rows[0]?.mark,
+      (await world.database.pool.query("SELECT mark FROM debate_deletion.live_debate_marks(ARRAY[$1]::uuid[],ARRAY[$2]::uuid[])", [who.ownerRef, run])).rows[0]?.mark];
+    expect(await marks(mara)).toEqual([undefined, undefined]);
+    const free = await world.holdContent(run);
+    world.stuckKeys.add(run);
+    expect(await world.press(mara, run)).toBe("KEPT");
+    const seen = [await marks(mara)];
+    await free();
+    expect(await world.coordinator().pass(run, SOURCE)).toBe("MARKED");
+    seen.push(await marks(mara));
+    world.stuckKeys.delete(run);
+    expect(await world.coordinator().pass(run, SOURCE)).toBe("DONE");
+    seen.push(await marks(mara));
+    expect(seen.map(([, debate]) => debate)).toEqual(["MARKING", "MARKED", "DONE"]);
+    expect(new Set(seen.map(([list]) => list)).size).toBe(3);
+    expect((await marks(await world.person("nobody-deleting")))).toEqual([undefined, undefined]);
+  }, 120_000);
+});
+
 describe("a question kept for later", () => {
   const keep = async (who: Person): Promise<string> => {
     const id = randomUUID();
