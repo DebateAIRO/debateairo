@@ -15,7 +15,7 @@ import { askParentOf, ownViewPick, suggestionPick } from "../../apps/ui/lib/v4/s
 import type { DigBriefChoice, V4Path } from "../../apps/ui/lib/v4/types.js";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import {
-  QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, QuestionNotStartedSchema, StartMenuSchema, purposeAnswerSentence, type Answer, type AskRequest, type DigBrief, type DigPick, type DigSuggestion, type PathId, type PurposeAnswer,
+  QUESTION_CHECK_ALTERNATIVE_MAX_CHARS, QuestionNotStartedSchema, StartMenuSchema, openQuestionPickOf, purposeAnswerSentence, type Answer, type AskRequest, type DigBrief, type DigPick, type DigSuggestion, type PathId, type PurposeAnswer,
   type StartMenu, type StartPathChoice, type StartPaths
 } from "@debateai/contract";
 import type { CarryOnDue, StoredAsk, StoredStartPathSet } from "@debateai/db";
@@ -331,6 +331,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
       tree: {
         readDigParent: async (ref: string) => ref === PUBLIC_REF ? { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: 1, writing: false } : null,
         readTreeOfRun: async (runId: string) => runId === OWN_PUBLIC_RUN ? { publication_ref: PUBLIC_REF, dig_update_id: null } : null,
+        readCardState: async () => "FREE" as const,
         join: async () => { stored.push("publicJoin"); return { outcome: "JOINED" as const, digLevel: 2 }; }
       } as never,
       contributions: { recordFreeNotice, recordPicks: async () => { stored.push("recordPicks"); return "RECORDED"; } } as never,
@@ -708,6 +709,13 @@ describe("which picks the person typed: decided on the server, from the suggesti
     await h.api.close();
   });
 
+  it("on the person's own map once a review changed the page, a suggestion the page no longer serves is judged as theirs", async () => {
+    const h = apiOver({ plan: "PLUS", ownSuggestion: STORED, page: { changed_after_review: true } });
+    await expectStarted(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(STORED)]) }));
+    expect(typedOf(h)?.typed).toEqual([{ id: "pick:0", text: STORED }, { id: "question", text: LINE }]);
+    await h.api.close();
+  });
+
   it("a suggestion the person changed by one character is typed", async () => {
     const h = apiOver({ plan: "PLUS", ownSuggestion: STORED });
     await expectStarted(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(`${STORED.slice(0, -1)}!`)]) }));
@@ -930,6 +938,22 @@ describe("at the route: Start's decision on what was typed, as the dig keeps it"
     expect(kept).toEqual({ picks: [{ author: "AI_SUGGESTION", text: CHIP.text, suggestionId: "pub-1" }], nothingTyped: true });
     // The whole path from its brief, no chip, the question exactly as the server builds it: nothing typed too.
     expect((await decided(pageAsk([], choice([])))).kept.nothingTyped).toBe(true);
+  });
+
+  it("an open question the page shows, sent as a pick: nothing typed and no check; one character off, the pick is the person's and is judged before Start", async () => {
+    const OBJECTION = "Storms close the harbour for weeks.";
+    const page = { ...PAGE, answer: { residual_objections: ["The counts are old.", OBJECTION], nodes: [] } };
+    const dug = (text: string) => {
+      const wordsRef = signDigBriefWords(KEY, { ...BINDING, place: "o:1" }, digBriefLinesOf(BRIEF), new Date(), digBriefSlotLinesOf(BRIEF, false));
+      return decided(pageAsk([], choice([]), { dig_brief_ref: wordsRef, public_parent: { public_ref: PUBLIC_REF, places: ["o:1"], mode: "quick",
+        picks: [{ ...openQuestionPickOf({ place: "o:1", text: OBJECTION })!, text }] } }), page);
+    };
+    const asShown = await dug(OBJECTION);
+    expect(asShown.calls).toEqual([]);
+    expect(asShown.kept).toEqual({ picks: [{ author: "AI_SUGGESTION", text: OBJECTION, suggestionId: "o-1" }], nothingTyped: true });
+    const changed = await dug("Storms close the harbour for weeks!");
+    expect((changed.calls[0]?.[1] as { typed?: TypedTextsForCheck } | undefined)?.typed?.typed.map((one) => one.id)).toEqual(["pick:0"]);
+    expect(changed.kept).toMatchObject({ picks: [{ author: "PERSON_EDITED" }], nothingTyped: false });
   });
 
   it("a chip sent with a line break between every word, and a question made of those words: the pick is the person's, judged, and the dig typed", async () => {

@@ -48,6 +48,9 @@ export type StartRefCheck = Readonly<{ ownerScope: string; questionLine: string 
  * value only this site can work out (`run`, briefRunOf).
  */
 export type StartCombineContext = Readonly<{ kind: "MENU"; menuId: string } | { kind: "DIG"; parentRunId: string }
+  // A dig on somebody else's public debate: the debate as a value only this site can work out (startPublicDigContextOf). A reference's
+  // payload can be read by whoever holds it, and the run behind a public page is never told.
+  | { kind: "PUBLIC_DIG"; dig: string }
   | { kind: "BRIEF"; run: string; place: string }
   // A brief written from the person's private copy of a public debate: the copy, its version, the page change it rests on and the page's
   // text revision beside the debate and point, so its candidates never verify for a public dig, a public brief's never for a dig on the
@@ -307,6 +310,11 @@ export function startDigTryRefOf(key: StartStepKey, input: Readonly<{ ownerScope
   return tryOf(key, `${ownerOf(input.ownerScope)}\0dig:${input.parentRunId}`);
 }
 
+/** What a combined question of a dig on somebody else's public debate is bound to: this person's dig of that debate. */
+export function startPublicDigContextOf(key: StartStepKey, input: Readonly<{ ownerScope: string; parentRunId: string }>): StartCombineContext {
+  return Object.freeze({ kind: "PUBLIC_DIG", dig: createHmac("sha256", key.bytes)
+    .update(`debateai:start-step-public-dig:v1\0${ownerOf(input.ownerScope)}\0${input.parentRunId}`, "utf8").digest("hex") });
+}
 /**
  * The debate a dig brief was written for, as its references carry it: the same for one person and one debate, different for any other, and
  * telling nobody the run (a keyed hash, never the id or a plain hash of it).

@@ -70,6 +70,7 @@ export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
+export * from "./open-question-pick.js";
 import { InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, PublicReportVersionSchema } from "./investigation-report.js";
 export * from "./investigation-report.js";

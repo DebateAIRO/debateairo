@@ -22,7 +22,7 @@ import type { StartCharges } from "./charge.js";
 import type { StartPassGates } from "./gates.js";
 import { createStartBusyBook, startModelOfSeat, startSeatsFor, type StartBusyBook } from "./seats.js";
 import {
-  newStartTryRef, startCheckJudgedAsPublicText, startRefVersionOf, signStartCheck, signStartCombine, signStartList, signStartMenu, startCanonicalJson, startDigTryRefOf, startMembersHash,
+  newStartTryRef, startCheckJudgedAsPublicText, startRefVersionOf, signStartCheck, signStartCombine, signStartList, signStartMenu, startCanonicalJson, startDigTryRefOf, startMembersHash, startPublicDigContextOf,
   startTryRefOfCheck, verifyStartCheck, verifyStartMergeRequest, type StartCombineContext, type StartStepKey
 } from "./signing.js";
 import { preStartKindOfCallSite, type StartCallEnd, type StartTransport } from "./transport.js";
@@ -76,6 +76,8 @@ export type StartListsInput = StartListsRequest & StartStepContext & Readonly<{ 
 export type StartMergeInput = StartMergeRequest & StartStepContext;
 export type StartCombineInput = StartCombineRequest & StartStepContext & Readonly<{
   digParent: Readonly<{ questionLine: string; language: NamedLanguage }> | null;
+  /** On somebody else's public debate: the run behind its page, as the route's admission read it, and the gates its one call goes through. */
+  publicDig?: Readonly<{ parentRunId: string; gates: StartPassGates }>;
 }>;
 export type StartFitInput = StartFitRequest & StartStepContext;
 /** What a settings version gives the step: the shape row (its switch and list writers), the preview line-up and the language port. */
@@ -275,8 +277,8 @@ const clarifyLinesOf = (clarify: StartMergeRequest["clarify"]): readonly string[
 type MergeVerified = ReturnType<typeof verifyStartMergeRequest>;
 /** A merge the step asks for itself: how its call ended, whether an AI that cannot be reached is waited for (nobody listens), and its gates. */
 type OwnMerge = Readonly<{ calls: Calls; waits(): boolean; gates: StartPassGates | null }>;
-/** How a call the server makes by itself goes through its gate. */
-type Through = Readonly<{ gates: StartPassGates; queue: boolean; wanted(): boolean }>;
+/** How a call goes through its gate when the gate's own count is asked first: one the server makes by itself, or a stranger's press on a public debate. */
+type Through = Readonly<{ gates: StartPassGates; queue: boolean; keepsOthersMs?: number; wanted(): boolean }>;
 const HELD_CALL = Object.freeze({ kind: "STOPPED" as const, code: "START_STEP_CALL_HELD" });
 /** A merge or a combine kept or running under its key: `settledAt` null while it runs (it is joined), else since its answer. */
 type Kept<T> = { settledAt: number | null; readonly answer: Promise<T> };
@@ -346,9 +348,9 @@ export function createStartStep(deps: Readonly<{
     };
     return Object.freeze({ async call<T>(request: MapCallRequest<T>): Promise<MapCallOutcome<T>> {
       if (through === undefined) return (await counted(request)).value;
-      const { gates, queue, wanted } = through;
+      const { gates, ...how } = through;
       calls.set(request.callSiteKey, { how: "HELD", outcome: null });
-      const asked = await gates.call(startModelOfSeat(request.seat.aiRef), { queue, wanted, send: () => counted(request) });
+      const asked = await gates.call(startModelOfSeat(request.seat.aiRef), { ...how, send: () => counted(request) });
       return asked === "HELD" ? HELD_CALL : asked.value;
     } });
   };
@@ -481,6 +483,28 @@ export function createStartStep(deps: Readonly<{
     const { title, question } = words.data;
     return deepFrozen({ source: "AI" as const, title, question,
       combine_ref: signStartCombine(deps.key, { ownerScope: input.ownerScope, context, membersHash, title, question }) });
+  };
+
+  /**
+   * The same for a dig on somebody else's public debate: one call, sent only when its gate, asked first, lets it through, and never sent
+   * again by itself. Waiting for its turn at the gate counts in the deadline, and once that has passed nothing is sent any more. A call the
+   * gate held back answers none TRANSPORT.
+   */
+  const combineThroughGate = async (input: StartCombineInput, main: Readonly<{ questionLine: string; language: NamedLanguage }>, context: StartCombineContext,
+    membersHash: string, transport: StartTransport, config: PreviewProviderTestConfig, tryRef: string | null): Promise<StartCombineResponse> => {
+    if (input.publicDig === undefined) return noneOf("NOT_ASKED");
+    const calls: Calls = new Map();
+    let over = false;
+    const caller = callerOf(transport, config, input, tryRef, calls, { gates: input.publicDig.gates, queue: true, keepsOthersMs: timing.combineDeadlineMs,
+      wanted: () => !over });
+    try {
+      const answer = await combineOnce(input, main, context, membersHash, caller, haikuOf(transport));
+      return answer.source === "NONE" && answer.reason === "UNREADABLE" && anyCall(calls, "HELD", "UNREACHED") ? noneOf("TRANSPORT") : answer;
+    } catch {
+      return noneOf("TRANSPORT");
+    } finally {
+      over = true;
+    }
   };
 
   const prepared = new Map<string, Prepared>();
@@ -1039,15 +1063,17 @@ export function createStartStep(deps: Readonly<{
       const asked = input.context;
       let main: Readonly<{ questionLine: string; language: NamedLanguage }>;
       let context: StartCombineContext;
+      const digRunId = asked.kind === "DIG" ? asked.parent_run_id : input.publicDig?.parentRunId;
       if (asked.kind === "MENU") {
         const lock = verifyStartCheck(deps.key, { ownerScope: input.ownerScope, questionLine: asked.question_line, planKey: input.planKey,
           settingsVersion: null, ref: asked.check_ref, originalQuestionLine: undefined });
         main = { questionLine: asked.question_line, language: lock.language };
         context = { kind: "MENU", menuId: asked.menu_id };
       } else {
-        if (input.digParent === null) return noneOf("NOT_ASKED");
+        if (input.digParent === null || digRunId === undefined) return noneOf("NOT_ASKED");
         main = input.digParent;
-        context = { kind: "DIG", parentRunId: asked.parent_run_id };
+        context = asked.kind === "DIG" ? { kind: "DIG", parentRunId: digRunId }
+          : startPublicDigContextOf(deps.key, { ownerScope: input.ownerScope, parentRunId: digRunId });
       }
       const ready = await readyFor(input);
       if (typeof ready === "string") return noneOf(ready);
@@ -1059,7 +1085,8 @@ export function createStartStep(deps: Readonly<{
       if (signal.aborted) return noneOf("NOT_ASKED");
       // Task 57c: on the menu, the reading's try (its check carries it, Task 57d); over a dig's picks, the dig's of its parent.
       const tryRef = asked.kind === "MENU" ? startTryRefOfCheck(deps.key, input.ownerScope, asked.check_ref)
-        : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: asked.parent_run_id });
+        : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: digRunId! });
+      if (asked.kind === "PUBLIC_DIG") return keep(combines, key, combineThroughGate(input, main, context, membersHash, transport, ready.config, tryRef));
       return keep(combines, key, combineOnce(input, main, context, membersHash, callerOf(transport, ready.config, input, tryRef), haikuOf(transport))
         .catch(() => noneOf("TRANSPORT")));
     },
