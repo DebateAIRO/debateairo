@@ -80,6 +80,16 @@ describe("what a tab keeps comes back after a reload", () => {
     old({ asker_id: "maria" });
     expect(wordsKeptInTab(key)).toBeNull();
     expect(item()).toBeNull();
+    // Also where the tab held nothing: what the next person writes is never kept under the name of the one before.
+    window.sessionStorage.clear();
+    resetTabKept();
+    const before = tabIsOfRead();
+    session.who = "ion";
+    announceSessionChange();
+    before({ asker_id: "maria" });
+    keepWordsInTab(WORDS);
+    await settle();
+    expect(item()).toContain('"owner":"ion"');
   });
 
   it("nothing of it is there to show before the server has said who is signed in", async () => {
