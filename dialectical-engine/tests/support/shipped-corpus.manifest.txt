@@ -729,6 +729,7 @@ apps/ui/components/SessionControls.tsx
 apps/ui/components/SettingsPageClient.tsx
 apps/ui/components/SignInAgainDialog.tsx
 apps/ui/components/SignInAgainHost.tsx
+apps/ui/components/SignInAgainWays.tsx
 apps/ui/components/SignUpFlow.tsx
 apps/ui/components/SiteFooter.tsx
 apps/ui/components/SkipLink.tsx
@@ -1173,7 +1174,6 @@ apps/ui/lib/observability/suspiciousScoring.ts
 apps/ui/lib/otherAccountSign.ts
 apps/ui/lib/passkeyFirstSignIn.ts
 apps/ui/lib/passkeyNames.ts
-apps/ui/lib/passkeySignIn.ts
 apps/ui/lib/phoneCompletionDraft.ts
 apps/ui/lib/phoneCompletionDraftClear.ts
 apps/ui/lib/previewAskProxyCeiling.ts

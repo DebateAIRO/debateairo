@@ -32,12 +32,16 @@ export type SignInAgainView = Readonly<{
   purpose: SignInPurpose;
   /** Whether the page's account has a passkey: false only when the account itself said it has none. */
   mayHavePasskey: boolean;
+  /** Whether it has a password, by its own word; null when it could not say. */
+  password: boolean | null;
+  /** The address it signs in with, read while it was signed in; null when not known. */
+  email: string | null;
   /** The control focus goes back to when the pressed one cannot take it. */
   returnFocus: Readonly<{ current: HTMLElement | null }> | undefined;
 }>;
 
 export type WhoIsSignedIn = "SAME" | "OTHER" | "NOBODY" | "SOMEBODY" | "UNKNOWN";
-export type SignInAgainClient = Pick<ContractClient, "readSession"> & Partial<Pick<ContractClient, "authMethods">>;
+export type SignInAgainClient = Pick<ContractClient, "readSession"> & Partial<Pick<ContractClient, "authMethods" | "readAccountEmail">>;
 /** What the part of the page that draws the dialog hands in (components/SignInAgainHost.tsx). */
 export type SignInAgainHosting = Readonly<{
   client: SignInAgainClient;
@@ -73,8 +77,8 @@ type PageOpen = { account: string | null };
 
 let hosting: SignInAgainHosting | null = null;
 let page: PageOpen = { account: null };
-/** The last account read, and whether it has a passkey (null: not known). */
-let passkeys: { account: string; some: boolean | null } | null = null;
+/** The last account read, and what it said of how it signs in (null: not known). */
+let ways: { account: string; passkey: boolean | null; password: boolean | null; email: string | null } | null = null;
 let asked: Asked | null = null;
 let view: SignInAgainView | null = null;
 /** When the person last closed the dialog, or was told to press again: presses made before that are over too. */
@@ -101,6 +105,12 @@ export function signInWasDeclinedSince(pressedAtMs: number): boolean {
   return pressedAtMs <= endedAtMs;
 }
 
+/** Emailed codes are on or off only for an account with a password; without either sign of one, an API that says nothing of them leaves it open. */
+function hasPassword({ available_step_up_methods: confirms, email_codes: codes }: AuthMethodsResponse): boolean | null {
+  if (confirms.includes("password_totp") || codes === "on" || codes === "off") return true;
+  return codes === undefined ? null : false;
+}
+
 function readPage(): void {
   const here = page;
   if (holdsNoSession()) return;
@@ -109,12 +119,16 @@ function readPage(): void {
   void Promise.resolve().then(() => from.readSession()).then((session) => {
     if (page !== here || here.account !== null || typeof session?.asker_id !== "string") return;
     here.account = session.asker_id;
-    if (passkeys?.account === here.account || from.authMethods === undefined) return;
-    const known = { account: here.account, some: null as boolean | null };
-    passkeys = known;
+    if (ways?.account === here.account || from.authMethods === undefined) return;
+    const known: NonNullable<typeof ways> = { account: here.account, passkey: null, password: null, email: null };
+    ways = known;
     // Asked while the person is signed in: once the sign-in has ended the account can no longer be asked.
-    void from.authMethods().then((methods: AuthMethodsResponse) => { known.some = methods.methods.some((method) => method.type === "passkey"); },
-      () => { if (passkeys === known) passkeys = null; });
+    void from.authMethods().then((methods) => {
+      known.passkey = methods.methods.some((method) => method.type === "passkey");
+      known.password = hasPassword(methods);
+      if (known.password === false || from.readAccountEmail === undefined) return undefined;
+      return from.readAccountEmail().then(({ email }) => { known.email = email; }, () => undefined);
+    }, () => { if (ways === known) ways = null; });
   }).catch(() => undefined);
 }
 
@@ -136,7 +150,7 @@ export function hostSignInAgain(using: SignInAgainHosting): () => void {
     finish("CLOSED");
     hosting = null;
     page = { account: null };
-    passkeys = null;
+    ways = null;
     endedAtMs = Number.NEGATIVE_INFINITY;
   };
 }
@@ -160,7 +174,8 @@ function finish(how: SignInAnswer): void {
 
 function showStep(step: SignInAgainStep): void {
   if (asked === null || view?.step === step) return;
-  show({ step, purpose: asked.purpose, returnFocus: asked.returnFocus, mayHavePasskey: passkeys === null || passkeys.account !== page.account || passkeys.some !== false });
+  const known = ways !== null && ways.account === page.account ? ways : null;
+  show({ step, purpose: asked.purpose, returnFocus: asked.returnFocus, mayHavePasskey: known?.passkey !== false, password: known?.password ?? null, email: known?.email ?? null });
 }
 
 /** Acts on who is signed in; false when that could not be read. */

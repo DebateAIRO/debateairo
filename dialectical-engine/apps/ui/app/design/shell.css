@@ -179,5 +179,12 @@
    dialog that says so. The page keeps its place, so nothing on it has moved when its own person is back. */
 body[data-other-account] > :not([data-sign-in-again-scrim]),
 body[data-other-account] > :not([data-sign-in-again-scrim]) *{visibility:hidden !important}
-/* That dialog's one wide button takes a second line where a phone is too narrow for its words. */
+/* The place for a refusal is in that dialog before it says anything, and takes no room until it does. */
+[data-sign-in-again] > [data-sign-in-again-failed]:empty{margin-bottom:-16px}
+/* Whose account the page is, above the password in that dialog: its address shortened, with its first letter. */
+.v4SignInWho{position:relative;display:flex;align-items:center;gap:10px;align-self:flex-start;max-width:100%;min-height:44px;padding:8px 16px 8px 8px;border-radius:999px;background:var(--raised);color:var(--ink);font-size:.9375rem}
+[dir="rtl"] .v4SignInWho{padding:8px 8px 8px 16px}
+.v4SignInWhoMark{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:.8125rem;font-weight:600}
+.v4SignInWhoText{min-width:0;overflow-wrap:anywhere}
+/* Its wide buttons take a second line where a phone is too narrow for its words. */
 [data-sign-in-again] .btn.wide{height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}

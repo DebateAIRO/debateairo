@@ -35,8 +35,8 @@ export type FinishSignIn = (result: AuthenticationResponse, proof: SignInProof) 
 
 /** Why a step ended without signing in, for the screen to say in its own words or in the sign-in page's (signInRefusalText). */
 export type SignInRefusal = 'passkey-closed' | 'passkey-not-here' | 'passkey-not-here-email-offered'
-    /** `credentials`: the email and password were refused; `sign-in-failed`: the site did not answer as it should. */
-    | 'credentials' | 'sign-in-failed' | 'bot-check-rejected' | 'bot-check-unavailable' | 'country'
+    /** `credentials`: the email and password were refused; `password-tries`: too many tries, whatever was typed; `sign-in-failed`: the site did not answer as it should. */
+    | 'credentials' | 'password-tries' | 'sign-in-failed' | 'bot-check-rejected' | 'bot-check-unavailable' | 'country'
     | 'app-code' | 'recovery-code' | 'code-tries' | 'code-not-checked'
     | 'email-code' | 'email-code-tries' | 'email-code-not-checked' | 'email-code-limit' | 'email-code-not-sent';
 const REFUSAL_KEYS: Readonly<Record<SignInRefusal, string>> = Object.freeze({
@@ -44,6 +44,7 @@ const REFUSAL_KEYS: Readonly<Record<SignInRefusal, string>> = Object.freeze({
     'passkey-not-here': "auth.passkey.notOnThisDevice",
     'passkey-not-here-email-offered': "auth.passkey.notOnThisDeviceEmail",
     'credentials': "auth.login.signInFailed",
+    'password-tries': "auth.login.signInFailed",
     'sign-in-failed': "auth.login.signInFailed",
     'bot-check-rejected': "auth.botCheck.rejected",
     'bot-check-unavailable': "auth.botCheck.unavailable",
@@ -339,7 +340,7 @@ export function usePasswordStep(run: SignInRun, { client, catalog, locale, turns
                 const country = failure instanceof ContractHttpError && failure.serverCode === 'COUNTRY_SERVICE_UNAVAILABLE';
                 const credentialsRefused = refusal === null && !country && failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500;
                 run.setRefusal(refusal === 'rejected' ? 'bot-check-rejected' : refusal === 'unavailable' ? 'bot-check-unavailable'
-                    : country ? 'country' : credentialsRefused ? 'credentials' : 'sign-in-failed');
+                    : country ? 'country' : !credentialsRefused ? 'sign-in-failed' : (failure as ContractHttpError).status === 429 ? 'password-tries' : 'credentials');
                 feedback.shake(credentialsRefused ? ['[name=email]', '[name=password]'] : []);
             }
         }

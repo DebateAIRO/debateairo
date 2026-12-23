@@ -1,21 +1,19 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ContractHttpError, type ContractClient } from "@debateai/contract";
+import type { ContractClient } from "@debateai/contract";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
-import { clearStoredSupportConversation } from "@/components/support/conversation";
-import { I, Note, Spinner, Tile } from "@/components/ui/kit";
-import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from "@/lib/consumerWebAuthn";
+import { DialogHead, SignInAgainWays, type SignInAgainWaysClient } from "@/components/SignInAgainWays";
+import { Note } from "@/components/ui/kit";
+import type { ConsumerWebAuthnBrowser } from "@/lib/consumerWebAuthn";
 import { contractClient } from "@/lib/contractClient";
 import { endSession } from "@/lib/endSession";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { signInWithPasskey, type PasskeySignInClient } from "@/lib/passkeySignIn";
-import { closeSignInAgain, leaveToOtherAccount, lookWhoIsSignedIn, signInMadeHere, type SignInAgainStep, type SignInAgainView } from "@/lib/signInAgain";
-import { signInHrefHere } from "@/lib/signInWayBack";
+import { closeSignInAgain, leaveToOtherAccount, type SignInAgainStep, type SignInAgainView } from "@/lib/signInAgain";
 
-export type SignInAgainDialogClient = PasskeySignInClient & Pick<ContractClient, "logout">;
+export type SignInAgainDialogClient = SignInAgainWaysClient & Pick<ContractClient, "logout">;
 
 /** Loads this page again for whoever is signed in now, without the "Leave site?" that would speak of the other person's words. */
 function loadAnew(): void {
@@ -26,35 +24,50 @@ function loadAnew(): void {
 const passkeysHere = (): boolean => typeof PublicKeyCredential !== "undefined";
 
 /**
- * The dialog of lib/signInAgain.ts, over the page and at the end of its body (a card that moves would hold it inside itself). The passkey is
- * one press and the device's own check, right here; the browser's window never opens by itself. Beside it, and alone for an account with no
- * passkey or a browser that has none, is the sign-in page in a new tab: this page waits, and goes on when the sign-in is made there.
+ * While the dialog is up, the page under it is inert: no key, press, autofill or password manager reaches a field of it. It is set after the
+ * dialog has noted where the focus was (a control in an inert part loses it), and taken off before the focus goes back there.
+ */
+function useInertPage(scrim: RefObject<HTMLElement | null>): void {
+  const made = useRef<HTMLElement[]>([]);
+  useEffect(() => {
+    for (const part of Array.from(document.body.children)) {
+      if (part === scrim.current || !(part instanceof HTMLElement) || part.hasAttribute("inert") || part.tagName === "SCRIPT") continue;
+      part.setAttribute("inert", "");
+      made.current.push(part);
+    }
+  }, [scrim]);
+  useLayoutEffect(() => () => {
+    for (const part of made.current) part.removeAttribute("inert");
+    made.current = [];
+  }, []);
+}
+
+/**
+ * The dialog of lib/signInAgain.ts, over the page and at the end of its body (a card that moves would hold it inside itself). The person
+ * signs in right here (SignInAgainWays.tsx); the browser's passkey window never opens by itself.
  *
  * With another account signed in nothing of the page is drawn. "Sign out" signs that account out and asks again; closing leaves the page to
  * it, loaded anew.
  */
-export function SignInAgainDialog({ view, catalog, client = contractClient, browser: provided, canUsePasskeys = passkeysHere, load = loadAnew }: Readonly<{
+export function SignInAgainDialog({ view, catalog, client = contractClient, browser, canUsePasskeys = passkeysHere, load = loadAnew, botCheckSiteKey = "" }: Readonly<{
   view: SignInAgainView; catalog: MessageCatalog; client?: SignInAgainDialogClient; browser?: ConsumerWebAuthnBrowser;
-  canUsePasskeys?: () => boolean; load?: () => void;
+  canUsePasskeys?: () => boolean; load?: () => void; botCheckSiteKey?: string;
 }>) {
   const { step } = view;
   const titleId = useId();
   const textId = useId();
+  const scrim = useRef<HTMLDivElement | null>(null);
   const dialog = useRef<HTMLDivElement | null>(null);
   const title = useRef<HTMLHeadingElement | null>(null);
-  const [browser] = useState(() => provided ?? createConsumerWebAuthnBrowser());
-  const [checking, setChecking] = useState(false);
-  const [failed, setFailed] = useState<"PASSKEY" | "SIGN_OUT" | null>(null);
-  const flight = useRef(false);
+  const start = useRef<HTMLElement | null>(null);
+  const [first] = useState<RefObject<HTMLElement | null>>(() => ({ get current() { return start.current ?? title.current; } }));
+  const [notSignedOut, setNotSignedOut] = useState(false);
   const leaving = useRef(false);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
-    return () => {
-      live.current = false;
-      browser.cancel();
-    };
-  }, [browser]);
+    return () => { live.current = false; };
+  }, []);
 
   const close = (): void => {
     if (leaving.current) return;
@@ -67,79 +80,48 @@ export function SignInAgainDialog({ view, catalog, client = contractClient, brow
     load();
   };
   useHideOutside(dialog);
-  useModalSurface(true, { containerRef: dialog, initialFocusRef: title, onClose: close, ...(view.returnFocus === undefined ? {} : { returnFocusRef: view.returnFocus }) });
-  // The button pressed is replaced with the step it led to: focus starts again at the dialog's title.
+  useModalSurface(true, { containerRef: dialog, initialFocusRef: first, onClose: close, ...(view.returnFocus === undefined ? {} : { returnFocusRef: view.returnFocus }) });
+  useInertPage(scrim);
+  // The button pressed is replaced with the step it led to: focus starts again at that step's first place.
   const before = useRef<SignInAgainStep>(step);
   useEffect(() => {
     if (before.current === step) return;
     before.current = step;
-    setFailed(null);
-    title.current?.focus();
+    setNotSignedOut(false);
+    first.current?.focus();
   }, [step]);
 
-  const signIn = async (): Promise<void> => {
-    if (flight.current) return;
-    flight.current = true;
-    setChecking(true);
-    setFailed(null);
-    let sent = false;
-    try {
-      await signInWithPasskey({ client, browser, sent: () => { sent = true; }, made: signInMadeHere });
-    } catch (failure) {
-      if (sent && !(failure instanceof ContractHttpError && failure.status >= 400 && failure.status < 500)) {
-        // The answer was lost, not refused: the sign-in may have been made, for this account or another, and the server says which.
-        clearStoredSupportConversation();
-        lookWhoIsSignedIn();
-      }
-      if (live.current) setFailed("PASSKEY");
-    } finally {
-      flight.current = false;
-      if (live.current) setChecking(false);
-    }
-  };
   /** Signs the other account out, and nothing else: the look its announcement brings then shows the ways to sign in. */
   const signOut = (): void => {
-    setFailed(null);
-    void endSession(client, { redirectTo: null }).catch(() => { if (live.current) setFailed("SIGN_OUT"); });
+    setNotSignedOut(false);
+    void endSession(client, { redirectTo: null }).catch(() => { if (live.current) setNotSignedOut(true); });
   };
 
-  const withPasskey = step === "SIGNED_OUT" && view.mayHavePasskey && canUsePasskeys();
   return createPortal((
-    <div className="scrim pd-scrim" data-sign-in-again-scrim="">
+    <div ref={scrim} className="scrim pd-scrim" data-sign-in-again-scrim="">
       <div ref={dialog} tabIndex={-1} className="dlg stack g16" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={textId}
         data-sign-in-again={step}>
-        <div className="row g12 v4MakePublicHead">
-          <Tile icon="user" kind="ask" />
-          <h2 ref={title} tabIndex={-1} className="h-sec grow v4MakePublicTitle" id={titleId}>{t(catalog, "v4.signInAgain.title")}</h2>
-        </div>
-        <div id={textId}>
-          {step === "SIGNED_OUT" ? <p className="sm t2">{t(catalog, "v4.signInAgain.text")} {t(catalog, `v4.signInAgain.after.${view.purpose}`)}</p>
-            : step === "OTHER_ACCOUNT" ? <Note kind="ask" role="alert">{t(catalog, "v4.signInAgain.otherAccount")}</Note>
-              : <Note kind="tell" role="status">{t(catalog, "v4.signInAgain.pressAgain")}</Note>}
-        </div>
-        {/* In the page before it says anything, so a screen reader hears it. */}
-        <div role="alert" data-sign-in-again-failed="">
-          {failed === null ? null : <Note kind="bad">{t(catalog, failed === "SIGN_OUT" ? "v4.signInAgain.signOutFailed" : "auth.passkey.cancelled")}</Note>}
-        </div>
         {step === "SIGNED_OUT" ? (
-          <div className="stack g12">
-            {withPasskey ? (
-              // Never switched off while the device checks, so it keeps the focus; a second press does nothing.
-              <button type="button" className="btn wide" aria-disabled={checking || undefined} aria-busy={checking || undefined}
-                onClick={() => { void signIn(); }} data-sign-in-again-passkey="">
-                {checking ? <Spinner /> : <I.key />}<span>{t(catalog, checking ? "auth.login.checking" : "auth.passkey.signIn")}</span>
-              </button>
-            ) : null}
-            <a className={withPasskey ? "link sm" : "btn wide"} href={signInHrefHere()} target="_blank" rel="noopener" data-sign-in-again-page="">
-              {t(catalog, "v4.digCheck.signIn")}</a>
-          </div>
-        ) : null}
-        <div className="row end g8">
-          <button type="button" className={step === "PRESS_AGAIN" ? "btn" : "btn out"} onClick={close} data-sign-in-again-close="">
-            {t(catalog, step === "SIGNED_OUT" ? "v4.makePublic.cancel" : "v4.dig.close")}</button>
-          {step === "OTHER_ACCOUNT"
-            ? <button type="button" className="btn" onClick={signOut} data-sign-in-again-sign-out="">{t(catalog, "v4.header.menu.signOut")}</button> : null}
-        </div>
+          <SignInAgainWays view={view} catalog={catalog} client={client} {...(browser === undefined ? {} : { browser })} passkeysHere={canUsePasskeys()}
+            botCheckSiteKey={botCheckSiteKey} titleId={titleId} textId={textId} title={title} start={start} onClose={close} />
+        ) : (
+          <>
+            <DialogHead icon="user" kind="ask" id={titleId} title={title}>{t(catalog, "v4.signInAgain.title")}</DialogHead>
+            <div id={textId}>
+              {step === "OTHER_ACCOUNT" ? <Note kind="ask" role="alert">{t(catalog, "v4.signInAgain.otherAccount")}</Note>
+                : <Note kind="tell" role="status">{t(catalog, "v4.signInAgain.pressAgain")}</Note>}
+            </div>
+            {/* In the page before it says anything, so a screen reader hears it. */}
+            <div role="alert" data-sign-in-again-failed="">
+              {notSignedOut ? <Note kind="bad">{t(catalog, "v4.signInAgain.signOutFailed")}</Note> : null}
+            </div>
+            <div className="row end g8">
+              <button type="button" className={step === "PRESS_AGAIN" ? "btn" : "btn out"} onClick={close} data-sign-in-again-close="">{t(catalog, "v4.dig.close")}</button>
+              {step === "OTHER_ACCOUNT"
+                ? <button type="button" className="btn" onClick={signOut} data-sign-in-again-sign-out="">{t(catalog, "v4.header.menu.signOut")}</button> : null}
+            </div>
+          </>
+        )}
       </div>
     </div>
   ), document.body);
