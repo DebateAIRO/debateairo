@@ -460,3 +460,42 @@ describe("size and title", () => {
     expect(SavedQuestionKeyUnresolvedError).toBeTypeOf("function");
   });
 });
+
+describe("the questions of debates that wait (0283)", () => {
+  const RUN = "11111111-1111-4111-8111-111111111111";
+  async function waitingWorld() {
+    const w = await world();
+    const away = new Set<string>();
+    let due: Array<Readonly<{ ownerRef: string; savedQuestionId: string }>> = [];
+    const service = createSavedQuestionService({ store: w.store, keys: w.keys, key: KEY,
+      waiting: { holdQuestion: async (_owner, id) => { away.add(id); return "HELD"; }, questionsAway: async () => away, startedQuestions: async (limit) => due.slice(0, limit) },
+      report: (code: string, id?: string) => { w.reported.push(id === undefined ? code : `${code} ${id}`); } });
+    return { ...w, service, away, started: (rows: typeof due) => { due = rows; } };
+  }
+
+  it("held: away from the list with its words and its key, and nothing more is asked for it", async () => {
+    const w = await waitingWorld();
+    const { id } = await w.service.create(ANA, createBody(savedDocOf(ANA_SIGNS)), gateFor(ANA));
+    const before = await w.opened(id);
+    await w.service.hold!(ANA, id, RUN);
+    expect((await w.service.list(ANA, gateFor(ANA))).questions).toEqual([]);
+    expect(await w.opened(id)).toBe(before);
+    expect(await w.keys.unfinished(id)).toBeNull();
+  });
+
+  it("started since: removed with their keys, each on its own; one that cannot go now is said and tried again, one of a closed account is left to the closing", async () => {
+    const w = await waitingWorld();
+    const [first, second, third] = [await w.service.create(ANA, createBody(savedDocOf(ANA_SIGNS)), gateFor(ANA)),
+      await w.service.create(ANA, createBody(savedDocOf(ANA_SIGNS)), gateFor(ANA)), await w.service.create(BEN, createBody(savedDocOf(BEN_SIGNS)), gateFor(BEN))];
+    w.started([{ ownerRef: ANA.ownerRef, savedQuestionId: first.id }, { ownerRef: BEN.ownerRef, savedQuestionId: third.id }, { ownerRef: ANA.ownerRef, savedQuestionId: second.id }]);
+    vi.spyOn(w.keys, "destroy").mockRejectedValueOnce(new Error("DISK"));
+    const userOf = async (ownerRef: string) => ownerRef === ANA.ownerRef ? ANA.userId : null;
+    expect(await w.service.removeStarted!(userOf)).toBe(1);
+    expect([...w.store.rows.keys()].sort()).toEqual([first.id, third.id].sort());
+    expect(await w.keys.exists(second.id)).toBe(false);
+    expect(w.reported).toEqual([`api.saved_question.remove_failed ${first.id}`]);
+    w.started([{ ownerRef: ANA.ownerRef, savedQuestionId: first.id }]);
+    expect(await w.service.removeStarted!(userOf)).toBe(1);
+    expect([...w.store.rows.keys()]).toEqual([third.id]);
+  });
+});

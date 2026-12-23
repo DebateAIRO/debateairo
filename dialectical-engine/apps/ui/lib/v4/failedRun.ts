@@ -82,6 +82,19 @@ export function keepsFailingReason(reason: string | null | undefined, catalog: M
   return continuingReason(reason, catalog);
 }
 
+/** The reason of a debate or a dig its person took back while it waited for its turn (lib/v4/cancelWaiting.ts): their own act, no failure. */
+const TAKEN_BACK = "RUN_SETUP_FAILED:CANCELLED_BY_PERSON";
+
+export function takenBack(reason: string | null | undefined): boolean {
+  return reason?.trim() === TAKEN_BACK;
+}
+
+/** What is said of it. `questionKept` only right after the press, from the server's own answer; read later it is not known. */
+export function takenBackKey(isDig: boolean, questionKept = false): string {
+  if (isDig) return "v4.undo.cancelled";
+  return questionKept ? "v4.wait.cancelledKept" : "v4.start.undo.done";
+}
+
 /**
  * The set-up codes a waiting dig is closed with when its place on a public debate went while it waited (the API's waker), each with the
  * sentence a dig pressed there now is refused with (lib/v4/digPageChange.ts).
@@ -96,7 +109,7 @@ const NOT_PUBLIC_ANY_MORE = "RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC";
 
 /** Every sentence `digFailureMessage` says outside a map: a list that shows a failed dig's card hands these words to it. */
 export const DIG_FAILURE_KEYS: readonly string[] = Object.freeze([
-  ...RUN_FAILURE_KINDS.map((kind) => `v4.digFailed.reason.${kind}`), "v4.digFailed.reason.oneCompanyAtPickup", ...DIG_PLACE_GONE.values()
+  ...RUN_FAILURE_KINDS.map((kind) => `v4.digFailed.reason.${kind}`), "v4.digFailed.reason.oneCompanyAtPickup", ...DIG_PLACE_GONE.values(), takenBackKey(true)
 ]);
 
 /**
@@ -132,6 +145,7 @@ export function failedQuotaKey(run: RunProjection, isDig: boolean): string | nul
 export function digFailureMessage(reason: string | null | undefined, catalog: MessageCatalog, keepsFailing = false, fromOwnMap = false): string {
   // A dig stopped just before it started because only one company's AIs could be reached: its own sentence, never the update's.
   if (isOneCompanyAtPickup(reason)) return t(catalog, "v4.digFailed.reason.oneCompanyAtPickup");
+  if (takenBack(reason)) return t(catalog, takenBackKey(true));
   // The public debate it was pressed on was hidden or taken back while it waited: what the page answers a dig pressed there now, never
   // "something went wrong on our side".
   if (fromOwnMap && reason?.trim() === NOT_PUBLIC_ANY_MORE) return t(catalog, "v4.dig.failed");
@@ -148,9 +162,10 @@ export const ONE_COMPANY_AT_PICKUP_SENTENCE = "v4.failure.oneCompanyAtPickup";
 /**
  * A failed question's own sentence where its cause needs one the shared sentences do not have: a debate stopped at its first pickup
  * because only one company's AIs could be reached says so, never the update's set-aside sentence ("because of an update on our side"),
- * from the V4 catalogue (`catalog`). Null for every other cause: the shared sentence stands.
+ * from the V4 catalogue (`catalog`); and one its person took back says that. Null for every other cause: the shared sentence stands.
  */
 export function ownFailureSentence(reason: string | null | undefined, catalog: MessageCatalog): string | null {
+  if (takenBack(reason) && Object.hasOwn(catalog, takenBackKey(false))) return t(catalog, takenBackKey(false));
   return isOneCompanyAtPickup(reason) && Object.hasOwn(catalog, ONE_COMPANY_AT_PICKUP_SENTENCE) ? t(catalog, ONE_COMPANY_AT_PICKUP_SENTENCE) : null;
 }
 

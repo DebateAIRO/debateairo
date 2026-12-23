@@ -100,6 +100,16 @@ export interface SavedQuestionService {
    * person's own Next. Opens nothing.
    */
   takenUp(reading: StoppedReading, how: "AGAIN" | "HELD" | "OVER", now: Date): Promise<void>;
+  /**
+   * 0283: a debate started from this question waits for its turn. The question stays kept with its key, away from `list`, and comes back when
+   * the person takes the debate back; an unfinished reading of it is not taken up meanwhile. Absent: no question is ever put away.
+   */
+  hold?(caller: SavedQuestionCaller, id: string, runId: string): Promise<void>;
+  /**
+   * 0283: the questions put away whose debate has started since, whoever started it, removed as Start removes one. `userOf`: the active
+   * account behind an owner. One that cannot be removed now is tried again at the next pass. How many went.
+   */
+  removeStarted?(userOf: (ownerRef: string) => Promise<string | null>): Promise<number>;
   /** Delete and the removal at Start: the key destroyed and read back absent, then the row. Another person's id destroys nothing. */
   remove(caller: SavedQuestionCaller, id: string): Promise<void>;
 }
@@ -128,8 +138,19 @@ export const STOPPED_READING = Object.freeze({ quietMs: 180_000, againMs: 900_00
 /** How often the copy says again that its reading runs, with nothing new to keep. */
 const HEARD_AGAIN_MS = 60_000;
 
+/** 0283's rows (packages/db RunWaitRepository): which kept question a waiting run was started from. */
+export type WaitingQuestionPort = Readonly<{
+  holdQuestion(ownerRef: string, savedQuestionId: string, runId: string): Promise<"HELD" | "GONE">;
+  questionsAway(ownerRef: string): Promise<ReadonlySet<string>>;
+  startedQuestions(limit: number): Promise<ReadonlyArray<Readonly<{ ownerRef: string; savedQuestionId: string }>>>;
+}>;
+/** The most questions one pass removes; the rest wait for the next minute's. */
+const STARTED_REMOVED_AT_ONCE = 100;
+
 export type SavedQuestionServiceDeps = Readonly<{
   store: SavedQuestionStore;
+  /** Absent: a question is removed as soon as its debate is accepted, waiting or not. */
+  waiting?: WaitingQuestionPort;
   keys: SavedQuestionKeyStore;
   /** Task 31's start-step key (what signs the references), never a question's key. Absent: SAVED_QUESTIONS_OFF. */
   key: StartStepKey | undefined;
@@ -464,7 +485,61 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     return only !== undefined ? [only] : (await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept)).map((row) => row.id);
   }
 
+  /** Delete, the removal at Start and the pass over the questions whose debate started later: one way to remove a question. */
+  async function removeOne(caller: SavedQuestionCaller, id: string): Promise<void> {
+    // 1. The row as the caller's: a missing id, or another person's, destroys nothing.
+    if (await store.read(caller.ownerRef, id) === null) return;
+    // 2. The key file must name the same owner; a key already gone skips to the row.
+    let owner: string | null;
+    try {
+      owner = await keys.ownerRef(id);
+    } catch (error) {
+      if (!(error instanceof SavedQuestionKeyUnresolvedError)) return refused("SAVED_QUESTIONS_UNAVAILABLE");
+      if (await keys.exists(id).catch(() => true)) return refused("SAVED_QUESTIONS_UNAVAILABLE");
+      owner = null;
+    }
+    if (owner !== null) {
+      if (owner !== caller.ownerRef) {
+        deps.report("api.saved_question.key_owner_mismatch", id);
+        return refused("SAVED_QUESTIONS_UNAVAILABLE");
+      }
+      // 3. Destroy the key and read back that it is gone; otherwise the row stays.
+      try {
+        await keys.destroy(id);
+      } catch {
+        return refused("SAVED_QUESTIONS_UNAVAILABLE");
+      }
+      if (await keys.exists(id).catch(() => true)) return refused("SAVED_QUESTIONS_UNAVAILABLE");
+    }
+    // 4. Only then the row. A failure here leaves a row without a key, which the next list or read removes.
+    await store.remove(caller.ownerRef, id);
+  }
+
+  const { waiting } = deps;
   return Object.freeze({
+    ...(waiting === undefined ? {} : {
+      async hold(caller: SavedQuestionCaller, id: string, runId: string): Promise<void> {
+        await waiting.holdQuestion(caller.ownerRef, id, runId);
+        // Its reading is the debate's now: nothing is asked for it with nobody there.
+        await oneAtATime(id, async () => {
+          if (await keys.unfinished(id) !== null) await mark(id, null);
+        }).catch(() => { markFailed(id); });
+      },
+      async removeStarted(userOf: (ownerRef: string) => Promise<string | null>): Promise<number> {
+        let removed = 0;
+        for (const { ownerRef, savedQuestionId } of await waiting.startedQuestions(STARTED_REMOVED_AT_ONCE)) {
+          try {
+            const userId = await userOf(ownerRef);
+            if (userId === null) continue;
+            await removeOne(Object.freeze({ ownerRef, userId }), savedQuestionId);
+            removed += 1;
+          } catch {
+            deps.report("api.saved_question.remove_failed", savedQuestionId);
+          }
+        }
+        return removed;
+      }
+    }),
     async keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>, only?: string):
       Promise<StartListsKept | null> {
       const { key } = deps;
@@ -529,6 +604,8 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         };
         const row = await store.read(caller.ownerRef, id);
         if (row === null || row.content === null) return nothing();
+        // Its debate waits or has started, and a late answer marked it again: nothing more is asked for it.
+        if (waiting !== undefined && (await waiting.questionsAway(caller.ownerRef)).has(id)) return nothing();
         // Written once as they are, sealed, so that a copy is only ever opened when what comes of it can be kept.
         let claimed: SavedQuestionWrite;
         try {
@@ -617,7 +694,11 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     async list(caller: SavedQuestionCaller, gate: SavedQuestionGate): Promise<SavedQuestionList> {
       await bindingFor(gate);
       const questions: SavedQuestionList["questions"] = [];
-      for (const row of await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept)) {
+      const rows = await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept);
+      const away = rows.length === 0 || waiting === undefined ? new Set<string>() : await waiting.questionsAway(caller.ownerRef);
+      for (const row of rows) {
+        // Its debate waits, or has just started: it is not one of the questions not started.
+        if (away.has(row.id)) continue;
         const key = await keyOf(caller, row.id);
         if (key === "GONE") {
           await removeKeyless(caller, row.id);
@@ -719,32 +800,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     },
 
     async remove(caller: SavedQuestionCaller, id: string): Promise<void> {
-      // 1. The row as the caller's: a missing id, or another person's, destroys nothing.
-      if (await store.read(caller.ownerRef, id) === null) return;
-      // 2. The key file must name the same owner; a key already gone skips to the row.
-      let owner: string | null;
-      try {
-        owner = await keys.ownerRef(id);
-      } catch (error) {
-        if (!(error instanceof SavedQuestionKeyUnresolvedError)) return refused("SAVED_QUESTIONS_UNAVAILABLE");
-        if (await keys.exists(id).catch(() => true)) return refused("SAVED_QUESTIONS_UNAVAILABLE");
-        owner = null;
-      }
-      if (owner !== null) {
-        if (owner !== caller.ownerRef) {
-          deps.report("api.saved_question.key_owner_mismatch", id);
-          return refused("SAVED_QUESTIONS_UNAVAILABLE");
-        }
-        // 3. Destroy the key and read back that it is gone; otherwise the row stays.
-        try {
-          await keys.destroy(id);
-        } catch {
-          return refused("SAVED_QUESTIONS_UNAVAILABLE");
-        }
-        if (await keys.exists(id).catch(() => true)) return refused("SAVED_QUESTIONS_UNAVAILABLE");
-      }
-      // 4. Only then the row. A failure here leaves a row without a key, which the next list or read removes.
-      await store.remove(caller.ownerRef, id);
+      await removeOne(caller, id);
     }
   });
 }

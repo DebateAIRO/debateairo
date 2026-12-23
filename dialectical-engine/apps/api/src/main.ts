@@ -1877,7 +1877,12 @@ const unfinishedSignupExpiryTimer=gatedInterval(releaseWatcher,triggerUnfinished
  * tick asks the waker only while it is current.
  */
 const triggerAskWake = createSingleFlightErasureReconciler(
-  async () => { await application.wakeWaitingRuns(); },
+  async () => {
+    await application.wakeWaitingRuns();
+    // 0283: the kept questions of the debates that have started, by this release or the one before. A pass that fails never stops the waker.
+    await savedQuestions.removeStarted?.((ownerRef) => readActiveAccountOf(pool, ownerRef))
+      .catch(() => { console.error(JSON.stringify({ event: "api.saved_question.started_unread" })); });
+  },
   () => console.error("[ASK_WAITING_LINE_WAKE_PENDING]")
 );
 let askWaker: Readonly<{ stop(): void }> | undefined;
@@ -2387,8 +2392,11 @@ const accountMemory = accountMemoryStoreFrom((text, values) => pool.query(text, 
 // five functions on the same runtime pool (EXECUTE for debateai_billing_runtime only), each sealed and opened with its own key from the
 // one question-key store, and kept only for a reading the start step's key signed (Task 31's, the same the step signs with).
 const savedQuestionStore = savedQuestionStoreFrom((text, values) => pool.query(text, values));
+// 0283: the question of a debate that waits stays kept until the debate starts, on the line's own rows.
+const waitingRuns = new RunWaitRepository(pool);
 const savedQuestions = createSavedQuestionService({
   store: savedQuestionStore,
+  waiting: waitingRuns,
   keys: savedQuestionKeys,
   key: startStepKey,
   report: (code, id) => { console.error(JSON.stringify({ event: code, ...(id === undefined ? {} : { saved_question_id: id }) })); }
@@ -2573,6 +2581,8 @@ const api = buildApi({
   // 0257: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
     wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
+  // 0283: Cancel on a debate or a dig that waits, inside the person's own request.
+  waitingRunCancel: waitingRuns,
   failedRunContinue: {
     // Every read inside the person's own request (./run-continue.ts `failedRunContinueStoreOf`, which says what an unseen run reads as).
     store: failedRunContinueStoreOf(new PostgresDigModelRepository(pool)),

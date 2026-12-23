@@ -26,7 +26,7 @@
     },
     {
       "name": "tests/integration/identity-database.test.ts > S2 identity schema on real PostgreSQL > creates the exact identity table inventory with the required contact, audit, and erasure column types",
-      "reason": "pins the exact list of identity tables; migration 0277 adds identity.ask_clarify_try and identity.before_start_link, tables the released commit never reads or writes, so the list is longer there and nothing the released code uses has changed"
+      "reason": "pins the exact list of identity tables; migration 0277 adds identity.ask_clarify_try and identity.before_start_link, and 0283 adds identity.waiting_question, tables the released commit never reads or writes, so the list is longer there and nothing the released code uses has changed"
     }
   ],
   "knownRed": []

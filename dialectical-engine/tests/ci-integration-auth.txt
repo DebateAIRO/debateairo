@@ -421,3 +421,7 @@ tests/integration/unsaved-answer-run.test.ts
 # logins, the upload undone before and after the start, two processes at once, and a public debate hidden or taken back meanwhile.
 # No AI is asked anything (no network, no keys). About one minute alone on the Mac.
 tests/integration/waiting-run-handover-0279.test.ts
+# A person takes back a debate or a dig that waits: against a start at the same moment from two connections, twice, by another account,
+# beside another release, and what becomes of the kept question, the card of a public dig, the marks and the calls made before Start.
+# No AI is asked anything (no network, no keys). About one minute alone on the Mac.
+tests/integration/waiting-run-cancel-0283.test.ts

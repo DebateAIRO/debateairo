@@ -4715,6 +4715,22 @@
         "EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)",
         "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0283_waiting_run_cancel.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.hold_waiting_question(uuid,uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.read_waiting_questions(uuid)",
+        "EXECUTE ON FUNCTION identity.cancel_waiting_run(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0283_waiting_run_cancel.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_started_questions(integer)"
+      ]
     }
   ],
   "privilegeRevocations": [

@@ -194,6 +194,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "social_enrollment", "social_flow", "social_identity", "staff_webauthn_metadata", "step_up_grant", "synthesis_check_erasure_binding",
       "totp_login_lockout", "unfinished_signup_key_cleanup", "user",
       "verification_delivery_reservation", "verification_token_credential",
+      // 0283: which kept question a waiting debate was started from, until it starts or its person takes it back.
+      "waiting_question",
       // 0132 web evidence store: a debate's searches, pages, transient page texts, readings, extracts, packs, picks, choices.
       "web_extract", "web_pack", "web_page", "web_page_text",
       // 0139 passage retention: each deletion of a debate's passages, with its codes and counts.

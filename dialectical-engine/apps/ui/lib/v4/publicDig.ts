@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
+import { takenBack } from "./failedRun.js";
 import {
   ContractHttpError, DigSuggestionSchema, WEB_CONTRACT_LIMITS,
   type Answer, type ContractClient, type DigSuggestion, type PublicDebate, type RunProjection, type PublicRefusalReason
@@ -142,6 +143,8 @@ export type PublicDigProgress =
   | Readonly<{ kind: "DELAYED" }>
   /** The dig is done, and it could finally not be finished because of a problem on our side: the page is unchanged. */
   | Readonly<{ kind: "NOT_FINISHED" }>
+  /** Its person took it back while it waited: the page is unchanged and its place can be dug again. */
+  | Readonly<{ kind: "TAKEN_BACK" }>
   | Readonly<{ kind: "FAILED" }>;
 
 /** Whether the card is settled (nothing more to read). */
@@ -235,7 +238,7 @@ export async function readPublicDigProgress(childRunId: string, before: string, 
     if (isNotFound(failure)) return { kind: "FAILED" };
     throw failure;
   }
-  if (run.state === "FAILED") return { kind: "FAILED" };
+  if (run.state === "FAILED") return { kind: takenBack(run.terminal_reason) ? "TAKEN_BACK" : "FAILED" };
   if (run.state !== "SETTLED") return { kind: "RUNNING", wait: waitStateOfRun(run) };
   try {
     return progressOfAnswer(await client.readRunAnswer(childRunId), before);

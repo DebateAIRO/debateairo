@@ -84,7 +84,7 @@ export const RUN_SETUP_FAILED_PREFIX = "RUN_SETUP_FAILED:";
  * whether the support mailbox is told of it. FAULT: our own bookkeeping failed (a write refused, an outage, a time-out, a queue or a
  * runner that did not take the job, a process that died between two writes). NOT_A_FAULT: the debate did not start for a reason that
  * is no fault (the plan ended while it waited, an upload removed a choice or retired the release that held it, its team funding ended,
- * the private preview is the team's only, the public debate a waiting dig was pressed on was hidden or taken back). UNCLEAR: the recorded
+ * the private preview is the team's only, the public debate a waiting dig was pressed on was hidden or taken back, its person took it back while it waited). UNCLEAR: the recorded
  * code cannot tell a fault from a deliberate refusal (MEMORY_QUESTION is also how the person's full private history is refused), so it
  * sends no email. STAND_IN: READMISSION names a stand-in run made to restart a waiting debate, which the person never sees; the waiting
  * debate keeps its place, so no email, the team's list only. A code missing here reads as UNCLEAR.
@@ -96,9 +96,12 @@ export const RUN_SETUP_CODES = Object.freeze({
   MEMORY_QUESTION: "UNCLEAR",
   PLAN_CHANGED: "NOT_A_FAULT", CHOICE_UNAVAILABLE: "NOT_A_FAULT", FUNDING_ENDED: "NOT_A_FAULT", RELEASE_NOT_SERVED: "NOT_A_FAULT",
   PREVIEW_TEAM_ONLY: "NOT_A_FAULT", PUBLIC_DIG_UNDER_REVIEW: "NOT_A_FAULT", PUBLIC_DIG_NOT_PUBLIC: "NOT_A_FAULT",
-  PUBLIC_DIG_PARENT_GONE: "NOT_A_FAULT"
+  PUBLIC_DIG_PARENT_GONE: "NOT_A_FAULT", CANCELLED_BY_PERSON: "NOT_A_FAULT"
 } as const satisfies Readonly<Record<string, RunSetupKind>>);
 export type RunSetupCode = keyof typeof RUN_SETUP_CODES;
+
+/** The whole reason 0283 records on a run its person took back while it waited. */
+export const RUN_CANCELLED_BY_PERSON = `${RUN_SETUP_FAILED_PREFIX}CANCELLED_BY_PERSON` as const satisfies `RUN_SETUP_FAILED:${RunSetupCode}`;
 
 /** The set-up codes the support mailbox is told of, in the order above: what the database's rule (0267) is handed. */
 export const RUN_SETUP_FAULTS: readonly string[] = Object.freeze(Object.entries(RUN_SETUP_CODES)

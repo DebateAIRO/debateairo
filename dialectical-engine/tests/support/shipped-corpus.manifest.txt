@@ -885,6 +885,7 @@ apps/ui/components/v4/V4AskGate.tsx
 apps/ui/components/v4/V4AskQuestions.tsx
 apps/ui/components/v4/V4BottomStack.tsx
 apps/ui/components/v4/V4Calls.tsx
+apps/ui/components/v4/V4CancelWaiting.tsx
 apps/ui/components/v4/V4ChangesBar.tsx
 apps/ui/components/v4/V4ChoiceChips.tsx
 apps/ui/components/v4/V4CitedText.tsx
@@ -1258,6 +1259,7 @@ apps/ui/lib/v4/askConfig.ts
 apps/ui/lib/v4/askHistory.ts
 apps/ui/lib/v4/askText.ts
 apps/ui/lib/v4/callCounts.ts
+apps/ui/lib/v4/cancelWaiting.ts
 apps/ui/lib/v4/carryOn.ts
 apps/ui/lib/v4/changes.ts
 apps/ui/lib/v4/clarifyPlace.ts
@@ -1702,6 +1704,7 @@ packages/db/src/migration-forward0275.ts
 packages/db/src/migration-forward0277.ts
 packages/db/src/migration-forward0278.ts
 packages/db/src/migration-forward0279.ts
+packages/db/src/migration-forward0283.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
