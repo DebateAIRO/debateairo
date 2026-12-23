@@ -189,10 +189,10 @@ describe("the preview's call policy and a check marked for one send", () => {
   const MODEL = "zai-org/GLM-5.3-Flash";
   const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", free_model_ids: [MODEL], requested_thinking_level: "high",
     budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "preview-single-send" }))!;
-  const REVIEW = { ...REQUEST, role: "JUDGE", lane: "body", bound: { maxAttempts: 3, tokenCeiling: 2_048, deadlineMs: 5_000 }, contractHash: "c",
-    providerRef: MIMO, packet: { messages: [] } } as unknown as ProviderCallRequest;
   const framed = buildFramedPrompt({ contract: { contractId: STORY_CHECKER_V4_CONTRACT_ID, instruction: "Check the story.", answerForm: "One JSON object." },
     material: [{ name: "story_material", content: "One position." }] });
+  const REVIEW = { ...REQUEST, role: "JUDGE", lane: "body", bound: { maxAttempts: 3, tokenCeiling: 2_048, deadlineMs: 5_000 }, contractHash: "c",
+    providerRef: MIMO, packet: framed.packet } as unknown as ProviderCallRequest;
   const STORY_CHECK = { ...REVIEW, callSiteKey: "STORY:CHECKER:1", role: "EVALUATOR", lane: "story", preferredResponseFormat: "json_object", packet: framed.packet,
     classifyContent: () => ({ parseStatus: "OK" }), buildRepairPacket: () => framed.packet } as unknown as ProviderCallRequest;
   const sends = async (request: ProviderCallRequest, cause: Error) => {
