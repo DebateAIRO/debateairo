@@ -436,7 +436,7 @@ import { registerStaffRoutes, staffAuthorizationPolicyInventory, type StaffHttpA
 import { previewBuyerVerdict, type PreviewApprovedBuyers } from "./preview-approved-buyers.js";
 import { exactStaffCookie, exactStaffCsrfPair, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER, streamAuthorizedEvents, type StaffAccessApplication, type StaffAuthentication } from "./staff/access.js";
 export { staffRoutePolicy, staffCookies, clearStaffCookies, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER } from "./staff/access.js";
-import { PublicDebateUnavailableError, type PublicationApplication } from "./publications.js";
+import { PublicDebateUnavailableError, storyReadDiagnostic, type PublicationApplication } from "./publications.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import { UNCONFIGURED_SYNTHESIS_PUBLISH_GATE, type SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
@@ -4553,11 +4553,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
         return reply.send(PublicDebateSchema.parse(shown ? { ...debate, vote_count: counted } : debate));
       }
-      // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line.
-      if (await options.publications.isUnderReview?.(publicationRef.data).catch(() => false)) {
-        return reply.status(410).header("Cache-Control", "no-store").send({ error: "DEBATE_UNDER_REVIEW" });
-      }
-      if (read === "UNAVAILABLE") return publicDebateUnavailable(reply);
+      // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line. Whether it is may not be
+      // readable for the moment: then nothing is said of the debate, the same for every address that shows none.
+      const underReview = await Promise.resolve().then(() => options.publications?.isUnderReview?.(publicationRef.data) ?? false)
+        .catch((error: unknown) => {
+          console.error(JSON.stringify({ event: "api.publication.review_unasked", id: publicationRef.data, diagnostic: storyReadDiagnostic(error) }));
+          return "UNREAD" as const;
+        });
+      if (underReview === true) return reply.status(410).header("Cache-Control", "no-store").send({ error: "DEBATE_UNDER_REVIEW" });
+      if (read === "UNAVAILABLE" || underReview === "UNREAD") return publicDebateUnavailable(reply);
       return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
     }
   );

@@ -4,7 +4,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, createContractClient, PublicDebateSchema, type OwnerPublicChanges, type PublicDebate } from "@debateai/contract";
-import { useReadOwnMapAgain, useReadPublicPageAgain, writingOutside, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
+import { goneChangeOf, useReadOwnMapAgain, useReadPublicPageAgain, writingOutside, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
 import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
 import { DIG_REDRAW_WAIT_MS } from "../../apps/ui/lib/v4/digPageChange.js";
 import type { DigTypedWords } from "../../apps/ui/lib/v4/digUndo.js";
@@ -188,6 +188,9 @@ describe("the public page", () => {
       ["the debate route's own 'under review'", route("DEBATE_UNDER_REVIEW"), "UNDER_REVIEW"]
     ] as const)("%s: gone at once, though someone writes", async (_name, answer, why) => {
       answers(answer);
+      // The same failure, heard by a read beside this one, is handed over as this change.
+      expect(goneChangeOf(await readPublicDebate(PUBLIC_REF).catch((failure: unknown) => failure))).toEqual({ cause: `PUBLIC_DIG_${why}` });
+      answers(answer);
       await render(<PublicPage other words="Half a sentence" />);
       expect((await read(null)).kind).toBe("GONE");
       expect(shown()).toBe(why);
@@ -202,6 +205,8 @@ describe("the public page", () => {
       ["a 503 that names the debate", () => Response.json({ error: "DEBATE_NOT_FOUND" }, { status: 503 })],
       ["no connection", () => Promise.reject(new TypeError("fetch failed"))]
     ] as const)("%s: nothing is removed and nothing is claimed", async (_name, answer) => {
+      answers(answer);
+      expect(goneChangeOf(await readPublicDebate(PUBLIC_REF).catch((failure: unknown) => failure))).toBeNull();
       answers(answer);
       await render(<PublicPage other={false} />);
       expect(await read(null)).toEqual({ kind: "NOT_DRAWN" });
