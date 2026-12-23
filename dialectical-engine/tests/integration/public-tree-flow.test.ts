@@ -3905,6 +3905,8 @@ async function delegate(): Promise<Actor> {
       const answer = await ask(eve, { public_parent: { public_ref: debate.ref, places: [over.place ?? `path:${debate.position}`], mode: "quick" } });
       logged.mockRestore();
       await route.close();
+      // A landing that failed would read as a mark that cannot be asked, and so as a dig that did not join.
+      await landed;
       expect(answer.statusCode, answer.body).toBe(202);
       return { debate, eve, run: answer.json().run_ref as string, notJoined: answer.json().public_dig_not_joined as unknown, admitted };
     }
@@ -3985,6 +3987,63 @@ async function delegate(): Promise<Actor> {
         expect((await page(dug.debate.ref)).reports ?? []).toEqual([]);
         expect(dug.notJoined).toBe(true);
         expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(dug.run)).toBeNull();
+      });
+
+      /** Another person's dig whose own text fails to reach the page while its main answer lands on it; its run. */
+      const answerLands = async (debate: Awaited<ReturnType<typeof publishedDebate>>): Promise<string> => {
+        const world = vendors();
+        const kept = new PostgresPublicDebateRunnerRepository(api);
+        const contributions = { settleCheck: kept.settleCheck.bind(kept), recordPageUpdate: async (copy: Parameters<typeof kept.recordPageUpdate>[0]) => {
+          if (copy.kind === "PATH") throw Object.assign(new Error("terminating connection"), { code: "57P01" });
+          return kept.recordPageUpdate(copy);
+        } };
+        const run = await dig(await account(), debate, world);
+        await pageSweep(allowEverything, { contributions });
+        await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+        await pageSweep(allowEverything, { contributions });
+        expect((await updatesOf(debate.ref)).filter((row) => row.dig_run_id === run).map((row) => row.kind)).toEqual(["MAIN_ANSWER"]);
+        return run;
+      };
+      const answerOf = (shown: PublicDebate): string => shown.main_answer_update!.segments[0]!.text;
+
+      it("a main answer whose dig's own text did not reach the page, and a review then takes that dig out, and the page cannot be read: the earlier read does not stand in, and no AI call holds that answer", async () => {
+        let landed = "";
+        const dug = await digAcross((debate) => removed(debate, landed), { reviewed: true, landing: async (debate) => { landed = await answerLands(debate); } });
+        const gone = answerOf(JSON.parse(dug.admitted) as PublicDebate);
+        expect(answerOf(await page(dug.debate.ref))).not.toBe(gone);
+        expect(await callsOf(dug.run)).not.toContain(gone);
+        expect(dug.notJoined).toBe(true);
+        expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(dug.run)).toBeNull();
+        expect(await contributionOf(dug.run)).toMatchObject({ outcome: "UNAVAILABLE" });
+      });
+
+      it("the same main answer, which nobody takes out: the earlier read stands in, and the new dig's AI calls hold it", async () => {
+        const dug = await digAcross(async () => undefined, { reviewed: true, landing: answerLands });
+        const shown = answerOf(JSON.parse(dug.admitted) as PublicDebate);
+        expect(answerOf(await page(dug.debate.ref))).toBe(shown);
+        expect(dug.notJoined).toBeUndefined();
+        expect(await callsOf(dug.run)).toContain(shown);
+      });
+
+      it("two main answers that reach the page in the other order than they were written, which nobody takes out: the page shows the one that came first, and the earlier read stands in", async () => {
+        const dug = await digAcross(async () => undefined, { reviewed: true, landing: async (debate) => {
+          // The first answer's check cannot run until the second answer is on the page.
+          let waits: string | undefined;
+          const check: PublicationContentCheck = { check: async (asked) => asked.snapshot.main_answer_update !== undefined && (waits ??= asked.turnKey) === asked.turnKey
+            ? { outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" } : { outcome: "ALLOW" } };
+          for (const _dig of [1, 2]) {
+            const world = vendors();
+            await dig(await account(), debate, world);
+            await settleAll(world, check);
+          }
+          const read = async () => (await application().readPublicDebate(debate.ref))!;
+          const first = answerOf(await read());
+          const before = (await updatesOf(debate.ref)).length;
+          await pageSweep();
+          expect((await updatesOf(debate.ref)).slice(before).map((row) => row.kind)).toEqual(["MAIN_ANSWER"]);
+          expect(answerOf(await read())).toBe(first);
+        } });
+        expect(dug.notJoined).toBeUndefined();
       });
 
       it("a dig and a report, which nobody takes out, and the page cannot be read: the earlier read stands in, and the new dig's AI calls read the page as it is", async () => {
@@ -4081,15 +4140,15 @@ async function delegate(): Promise<Actor> {
       expect([asked, codes]).toEqual([reads, ["PUBLIC_DIG_PAGE_AS_ADMITTED"]]);
     });
 
-    it.each([["still in it: joins", ["UPDATE:answer"], "JOINED"], ["gone from it: does not join", [], "PUBLIC_DIG_NOT_JOINED"]])(
-      "a text the page shows with no reference of its own (a main answer), in the mark read first; in the mark read after the join, %s", async (_name, after, outcome) => {
+    it.each([["still in it: joins", ["UPDATE:one"], "JOINED"], ["gone from it: does not join", [], "PUBLIC_DIG_NOT_JOINED"]])(
+      "a text that only the mark read first names, not the page as read; in the mark read after the join, %s", async (_name, after, outcome) => {
       const [ana, eve] = [await account(), await account()];
       const debate = await publishedDebate(ana);
       const run = await createEncryptedStoryRun(database.pool, eve, "Would winter ridership fill it?");
       const shown = await page(debate.ref);
       expect(await joinPublicDigAtStart({ ownerRef: eve.ownerRef, childRunId: run, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
         admission: { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref, places: [`path:${debate.position}`], mode: "quick", picks: [] },
-        readPublicDebate: async () => { throw new Error("not read"); }, pageAtAdmission: { page: shown, mark: { corrections: "same", pieces: ["UPDATE:answer"] } },
+        readPublicDebate: async () => { throw new Error("not read"); }, pageAtAdmission: { page: shown, mark: { corrections: "same", pieces: ["UPDATE:one"] } },
         readPageMark: async () => ({ corrections: "same", pieces: after }), pause: async () => undefined, log: () => undefined })).toBe(outcome);
     });
   });

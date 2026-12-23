@@ -682,9 +682,10 @@ const JOIN_PAGE_READ_UNTIL_MS = 5_000;
 /** The page as the admission of a dig read it, and its mark, read before it. */
 export type PageAtAdmission = Readonly<{ page: PublicDebate; mark: PublicPageMark }>;
 
-/** The digs' texts and the reports a page as read shows, by the references its mark names them by (`PublicPageMark.pieces`). A text with no reference is in no mark. */
+/** The digs' texts, the reports and the main answer a page as read shows, by the names its mark has for them (`PublicPageMark.pieces`). A text with no reference is in no mark. */
 const piecesOn = (page: PublicDebate): readonly string[] => [...(page.contributions ?? []).map((text) => `UPDATE:${text.update_ref ?? ""}`),
-  ...(page.reports ?? []).map((report) => `REPORT:${String(report.report_version)}`)];
+  ...(page.reports ?? []).map((report) => `REPORT:${String(report.report_version)}`),
+  ...(page.main_answer_update === undefined ? [] : [`ANSWER:${page.main_answer_update.updated_at}`])];
 
 /**
  * Whether the page still shows all that it showed at the admission, word for word: nothing corrected and nothing taken off since. More may
