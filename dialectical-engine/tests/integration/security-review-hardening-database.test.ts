@@ -2316,6 +2316,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.authenticate_session_t9_v2(text,timestamp with time zone,timestamp with time zone)",
     // 0231's beside them, gated as they are by the session token's hash it is handed; what it cannot answer from the stored row it hands to v2.
     "identity.authenticate_session_t9_v3(text,timestamp with time zone,timestamp with time zone)",
+    // 0276's read of the same row, gated as they are by the session tokens' hashes it is handed: which of them are good, with no write.
+    "identity.read_live_sessions(text[])",
     "identity.begin_consumer_passkey_enrollment(jsonb,jsonb,jsonb)", "identity.begin_consumer_passkey_login(jsonb)",
     "identity.begin_consumer_security_step_up(jsonb)", "identity.begin_recovery_enrollment(jsonb,jsonb)",
     "identity.begin_secure_totp_enrollment(jsonb,jsonb)", "identity.begin_social_flow(jsonb)", "identity.begin_social_step_up_passkey(jsonb)",
@@ -2420,6 +2422,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0268: the AI turns skipped because our own code failed on them, for the Owner or a member given "may read AI work"; gated as 0257's
     // list is, through staff.ai_work_access_internal.
     "staff.read_skipped_turns(jsonb,text,integer,boolean)",
+    // 0277: the counts behind the team's page of what is going on now, for any current member of the team; gated by the staff context and
+    // session token it is handed through 0087's staff.read_current_context, before and after its read. It returns counts, shares, closed
+    // codes, moments and the names of companies and AIs: no person, no question, no debate's id and no amount.
+    "staff.read_right_now(jsonb,text,timestamp with time zone)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",

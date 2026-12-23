@@ -383,6 +383,12 @@ tests/integration/run-ready-by-0274.test.ts
 # Who may review a point (0275): the same company only inside a debate whose own receipt says one company, with another text of that debate;
 # every other review answered as 0019's own function answers it; the receipt never changes afterwards and no login writes a run row itself.
 tests/integration/same-company-review-0275.test.ts
+# What an open page is told by (0276): which change moves an account's list, its open debate or neither, and never another account's;
+# somebody else's debate is the same nothing as one that never was; a sign-in read without using it; the step only adds four functions.
+tests/integration/live-marks-0276.test.ts
+# The line an open page keeps, over the API's own routes on a real socket: what each change says and to whom, the gap between a page's
+# read and its line, sleep, two API processes, the end of a sign-in, the limits, what a look costs, and the way through a proxy.
+tests/integration/live-line-http.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts
@@ -406,7 +412,7 @@ tests/integration/v2-carry-on.test.ts
 # one reply's point, a review, or every reply: a cause that repeats leaves out that one turn (its calls the site's, its row on the team's
 # list), a passing one stops the debate naming the turn, and the next copy after the fix files the answer buying nothing again.
 tests/integration/unsaved-answer-run.test.ts
-# 0276: the counts of each minute behind the team's "right now" page: a scripted afternoon through the real writer (a company at its
+# 0277: the counts of each minute behind the team's "right now" page: a scripted afternoon through the real writer (a company at its
 # limit, a second too slow, a line that grows), the page's read and the team's emails number for number, two writers at once, a pause,
 # the early email once a company a day, who may read, no column for a person or a debate, the thirty days' removal. Under a minute alone.
-tests/integration/right-now-counts-0276.test.ts
+tests/integration/right-now-counts-0277.test.ts

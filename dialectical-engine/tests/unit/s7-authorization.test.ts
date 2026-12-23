@@ -128,6 +128,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "DELETE /v1/debates/{id}", auth: "user", resource: "run-owner", action: "erase-private" },
   { route: "GET /v1/public/debates", auth: "public", resource: "public-debate", action: "list" },
   { route: "GET /v1/public/debates/{id}", auth: "public", resource: "public-debate", action: "read" },
+  { route: "GET /v1/public/debates/{id}/live", auth: "public", resource: "public-debate", action: "watch" },
+  { route: "GET /v1/live", auth: "user", session: "unextended", resource: "session-self", action: "watch" },
   // Side-by-side §13 addition D24 (owner 2026-10-22): the companies the declared provider targets reach, public.
   { route: "GET /v1/public/ai-providers", auth: "public", resource: "deployment", action: "read-ai-providers" },
   { route: "POST /v1/public/debates/{id}/report", auth: "user", resource: "public-debate", action: "write-report" },
@@ -305,7 +307,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "GET /v1/admin/failed-task-content/{run}", auth: "staff", resource: "staff-team", action: "failed-task-content-read" },
   { route: "POST /v1/admin/failed-task-content/{run}/{kind}/{item}/open", auth: "staff", resource: "staff-team", action: "failed-task-content-open" },
   { route: "GET /v1/admin/team-alarms", auth: "staff", resource: "staff-team", action: "team-alarms-read" },
-  // What is going on right now (0276): counts, shares and company names, for any current member of the team.
+  // What is going on right now (0277): counts, shares and company names, for any current member of the team.
   { route: "GET /v1/admin/right-now", auth: "staff", resource: "staff-team", action: "right-now-read" },
   // R22 decision 32 (0146): the Owner's allowance for a member.
   { route: "GET /v1/admin/team-allowances", auth: "staff", staffCapability: "ALLOWANCE_WRITE", resource: "staff-team", action: "allowance-read" },
@@ -469,7 +471,7 @@ describe("S7 deny-by-default authorization", () => {
     // threat-report routes went with the threat reports) + the two internal-allowance routes + decision 32's three (the Owner's
     // allowance for a member), 0257's three (the debates and digs that did not finish, Reopen, and "Reopen all with this code"), and 0258's
     // three (what a failed task holds, one opening, and the team alarms), and 0261's one ("End: cannot be continued"),
-    // and 0276's one (what is going on right now).
+    // and 0277's one (what is going on right now).
     expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(75);
     expect(staffContractInventory.routes).toHaveLength(70);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
@@ -532,8 +534,9 @@ describe("S7 deny-by-default authorization", () => {
     // GET /v1/account/private-copy-offer, DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry): 278.
     // The list of a person's private copies (0264), for "My questions" (GET /v1/account/private-copies): 279.
     // Apple's form-post return (POST /v1/auth/social/apple/callback) left with Apple sign-in; Google is the one company: 278.
-    // What is going on right now (0276): the counts of each minute, for the team (GET /v1/admin/right-now): 279.
-    expect(contractInventory.routes).toHaveLength(279);
+    // The line an open page keeps (GET /v1/public/debates/{id}/live, GET /v1/live): 280.
+    // What is going on right now (0277): the counts of each minute, for the team (GET /v1/admin/right-now): 281.
+    expect(contractInventory.routes).toHaveLength(281);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

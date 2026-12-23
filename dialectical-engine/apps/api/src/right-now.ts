@@ -6,7 +6,7 @@ import type { RightNowFacts, RightNowReadGate } from "@debateai/db";
 import { exhaustive } from "@debateai/kernel";
 
 /**
- * "What is going on right now", made from the counts of each minute (migration 0276): the page the team reads and the facts the alarm
+ * "What is going on right now", made from the counts of each minute (migration 0277): the page the team reads and the facts the alarm
  * emails print come from the same functions here, so they can never tell two stories. Nothing here asks a gate, a company or a clock: the
  * counts and the moment are handed in.
  */

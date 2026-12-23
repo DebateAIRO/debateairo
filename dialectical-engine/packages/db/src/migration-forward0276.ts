@@ -4,29 +4,27 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0276, the counts of each minute (expand; migrations/lineage/README.md "The counts of each minute (0276)"): five tables (the minute, what
- * waited, each gate's state, each gate's calls, the alarm emails that went out), the writer's four functions and the 30 days' removal on
- * the cross-account marker, the read, and the team's one door to it on the API's billing role. No CHECK, function, table or grant of an
- * earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition,
- * compared on every later migrate().
+ * 0276, what an open page is told the moment it changes (expand; migrations/lineage/README.md "What an open page is told the moment it
+ * changes (0276)"): the marks of public debates, of accounts and of one account's own debates, each a digest of rows the product writes
+ * anyway, and one read of sign-ins that never counts as a use. The marks are the API's system login's alone, the sign-ins the authorization
+ * login's. No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
+ * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0276_right_now_counts.sql";
-const VERSION = "right-now-counts-forward0276-v1";
-const MANIFEST_PATH = "lineage/right-now-counts-forward0276.json";
+const NAME = "0276_live_marks.sql";
+const VERSION = "live-marks-forward0276-v1";
+const MANIFEST_PATH = "lineage/live-marks-forward0276.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0275_same_company_review.sql";
-/** The seven functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The functions the step creates, the four reads and the three helpers no login runs, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "core.right_now_measure(timestamptz,jsonb,text,timestamptz,integer)",
-  "core.right_now_usual(timestamptz,jsonb,integer)",
-  "core.right_now_record(timestamptz,jsonb)",
-  "core.right_now_mail_step(text,text,text,date,timestamptz)",
-  "core.right_now_retire(timestamptz)",
-  "core.right_now_read_internal(timestamptz,timestamptz)",
-  "staff.read_right_now(jsonb,text,timestamptz)"
+  "identity.read_live_public_marks(uuid[])",
+  "identity.read_live_own_marks(uuid[])",
+  "identity.read_live_debate_marks(uuid[],uuid[])",
+  "identity.read_live_sessions(text[])",
+  "identity.live_page_mark(uuid,boolean,integer,timestamptz)",
+  "identity.live_private_things(uuid)",
+  "identity.live_private_page(uuid,uuid)"
 ];
-/** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
-const TABLES: readonly string[] = ["core.right_now_minute", "core.right_now_waiting", "core.right_now_gate", "core.right_now_calls", "core.right_now_mail"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0276_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -35,7 +33,7 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
+/** The functions, whole: a changed body, owner, setting or grant moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
@@ -43,17 +41,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  const tables = (await client.query(`
-    SELECT relation,pg_get_userbyid(c.relowner) owner,c.relkind,c.relpersistence,c.relrowsecurity rls,c.relforcerowsecurity force_rls,
-      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT pg_get_userbyid(a.grantee)||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) g) acl,
-      (SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'required',a.attnotnull,'acl',a.attacl::text,'default',pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) columns,
-      (SELECT jsonb_agg(k.conname||':'||pg_get_constraintdef(k.oid) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) constraints,
-      (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid=c.oid) indexes,
-      (SELECT jsonb_agg(t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid) ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) triggers,
-      (SELECT jsonb_agg(pg_get_ruledef(r.oid) ORDER BY r.rulename) FROM pg_rewrite r WHERE r.ev_class=c.oid) rules
-    FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='r' ORDER BY relation`, [TABLES])).rows;
-  if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ functions, tables }));
+  return sha(JSON.stringify({ functions }));
 }
 
 export async function loadForward0276(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

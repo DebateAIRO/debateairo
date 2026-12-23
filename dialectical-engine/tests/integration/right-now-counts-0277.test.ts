@@ -1,5 +1,5 @@
-// tests/integration/right-now-counts-0276.test.ts
-// Migration 0276 on real PostgreSQL. A scripted afternoon (tests/support/rightNowAfternoon.ts) runs through the real writer, one pass a
+// tests/integration/right-now-counts-0277.test.ts
+// Migration 0277 on real PostgreSQL. A scripted afternoon (tests/support/rightNowAfternoon.ts) runs through the real writer, one pass a
 // minute from 09:05 to 15:10 on a driven clock: calls in the call record, checks of the AIs, a line that grows, gates that say what a real
 // gate says. The team's read at 14:10 and the emails of 12:55, 14:08 and 14:58 are then what the owner accepted, number for number. Then:
 // two writers at once, a pause, the early email once a company a day, who may call what, what no column can hold, the thirty days' removal,
@@ -12,7 +12,7 @@ import { PostgresRightNowRepository, PostgresRightNowStaffRepository, createPool
 import { apiOperationalErrorDiagnostic as diagnosticOf } from "../../apps/api/src/index.js";
 import { MailDeliveryError, type TemplatedMail } from "../../apps/api/src/mail-channel.js";
 import { alarmFactsOf, alarmReadFrom, allClearMail, earlyLimitMail, oneHourMail, sendAlarmMail, tenMinutesMail, type RightNowMail } from "../../apps/api/src/right-now-mail.js";
-import { RightNowWriter, gateOfEveryRef, rightNowLineUpOf, type RightNowWriterOptions } from "../../apps/api/src/right-now-writer.js";
+import { RightNowWriter, gateOfEveryRef, rightNowLineUpOf, type RightNowGateReads, type RightNowWriterOptions } from "../../apps/api/src/right-now-writer.js";
 import { registerRightNowRoutes, RightNowHttpError } from "../../apps/api/src/staff/right-now.js";
 import { startContentRunFixture, type ContentRunFixture } from "../support/contentRunFixture.js";
 import {
@@ -139,7 +139,7 @@ beforeAll(async () => {
 }, 900_000);
 afterAll(async () => { await api?.end(); await system?.end(); await fixture?.stop(); });
 
-describe("0276: the scripted afternoon, read at 14:10", () => {
+describe("0277: the scripted afternoon, read at 14:10", () => {
   let now: RightNowPage;
   beforeAll(async () => { now = await page("14:10"); });
 
@@ -201,7 +201,7 @@ describe("0276: the scripted afternoon, read at 14:10", () => {
   });
 });
 
-describe("0276: the emails of the afternoon", () => {
+describe("0277: the emails of the afternoon", () => {
   const params = (mail: RightNowMail) => ({ subject: mail.subject, headline: mail.headline, body: JSON.stringify(mail.blocks) });
   // The same emails composed from the script itself, without a database (tests/unit/right-now-mail.test.ts holds them word for word).
   const scripted = (now: string) => alarmFactsOf(afternoonFacts(now), lineUp, at(now), NEXT_MIDNIGHT);
@@ -230,7 +230,7 @@ describe("0276: the emails of the afternoon", () => {
   });
 });
 
-describe("0276: one writer a minute, and a pause", () => {
+describe("0277: one writer a minute, and a pause", () => {
   it("of two writers at the same minute one writes, the other learns that it did not, and one early email goes out", async () => {
     // Another company passes 80% in the very minute both count.
     clock = at("15:11");
@@ -279,7 +279,7 @@ describe("0276: one writer a minute, and a pause", () => {
   });
 });
 
-describe("0276: the early email, at most once a company a day", () => {
+describe("0277: the early email, at most once a company a day", () => {
   const claim = (day: string, now: string, gate: string = WELL) => repository().claimEarlyMail(gate, day, at(now));
   it("is claimed once; a failed try may be made again after 1, 5, 15 and 45 minutes, five in all; a sent one never", async () => {
     expect([await claim("2026-12-17", "16:20"), await claim("2026-12-17", "16:21")]).toEqual([true, false]);
@@ -309,7 +309,7 @@ describe("0276: the early email, at most once a company a day", () => {
   });
 });
 
-describe("0276: a gate with little room left", () => {
+describe("0277: a gate with little room left", () => {
   /** A call of the third company that ended half a minute before `clock`. */
   const call = (minute: string, outcome: string, seconds: number, artifact: string | null): Promise<void> => {
     const ended = at(minute).getTime() - 30_000;
@@ -317,19 +317,26 @@ describe("0276: a gate with little room left", () => {
       VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL','JUDGE:x','report-1','UNASSIGNED',$3,$4,'input','contract',$5,$6,$7)`,
       [randomUUID(), randomUUID(), outcome, REF_OF[WELL], artifact, new Date(ended - seconds * 1000), new Date(ended)]]]);
   };
+  let gatesNow: RightNowGateReads, writer: RightNowWriter;
+  /** The site's own program, which keeps what it knows between its minutes; started anew, it knows only what the database holds. */
+  const started = () => {
+    const { mail: _none, ...bare } = options({ gates: Object.fromEntries(AFTERNOON_GATES.map((gate) => [gate, { state: () => gatesNow[gate]!.state(), remaining: () => gatesNow[gate]!.remaining() }])) });
+    writer = new RightNowWriter(bare);
+  };
   /** The third company's gate with room for less than its largest call, and what the newest check of its AI kept. */
-  const stands = async (minute: string, counts: Record<string, number> = {}, left = 50n) => {
+  const stands = async (minute: string, counts: Record<string, number> = {}, left = 50n, largest = 100n) => {
     clock = at(minute);
     const gates = afternoonGates(() => clock), said = async () => gates[WELL]!.state();
-    const tight = { ...gates, [WELL]: { state: async () => { const state = await said(); return { ...state, counts: { ...state.counts, ...counts } }; }, remaining: async () => ({ ...(await gates[WELL]!.remaining()), remainingNanoUsd: left }) } };
-    const { mail: _none, ...bare } = options({ gates: tight });
-    expect(await new RightNowWriter(bare).pass()).toBe("WRITTEN");
+    const tight = { ...gates, [WELL]: { state: async () => { const state = await said(); return { ...state, counts: { ...state.counts, ...counts } }; }, remaining: async () => ({ ...(await gates[WELL]!.remaining()), remainingNanoUsd: left, largestReservationNanoUsd: largest }) } };
+    gatesNow = tight;
+    expect(await writer.pass()).toBe("WRITTEN");
     const { status, limit } = (await page(minute)).companies.find((company) => company.company === WELL)!;
     return [status === "AT_LIMIT", limit.used_percent, limit.with_running_percent, limit.at_limit, limit.nearly];
   };
   const checked = (minute: string, code: string | null) => seeded([[`INSERT INTO core.provider_probe (provider_ref, maker, state, model_id, failure_code, probed_at) VALUES ($1,'A maker',$2,$3,$4,$5)`,
     [REF_OF[WELL], code === null ? "HEALTHY" : "ABSENT", code === null ? "a-model" : null, code, at(minute)]]]);
-  it("is nearly at its limit whatever calls fail, and at it once the gate refused a check for it, until it takes calls again", async () => {
+  it("is nearly at its limit whatever calls fail, and at it once the gate refused a check for it, until it takes a call again", async () => {
+    started();
     // Calls that failed at once and with nothing: a company's quick error and a gate's refusal are kept alike, so they tell nothing.
     for (let count = 0; count < 6; count += 1) await call("16:34", "FAILED", 0.2, null);
     expect(await stands("16:34")).toEqual([false, 99, 99, false, true]);
@@ -338,14 +345,32 @@ describe("0276: a gate with little room left", () => {
     // One more in the last minute before the limit is told as what it was, not as the limit.
     await call("16:35", "FAILED", 0.2, null);
     await checked("16:35", "PROVIDER_PROBE_GATE_REFUSED");
-    expect(await stands("16:35")).toEqual([true, 100, 100, true, false]);
-    // From the next minute on, what fails while the gate is at its limit is told as the limit.
-    await call("16:36", "FAILED", 0.2, null);
+    expect(await stands("16:35")).toEqual([false, 99, 99, false, true]);
+    expect(await stands("16:36")).toEqual([false, 99, 99, false, true]);
     expect(await stands("16:37")).toEqual([true, 100, 100, true, false]);
-    expect((await page("16:37")).companies.find((company) => company.company === WELL)!.last_hour.why).toEqual([{ why: "FAILED", calls: 7 }, { why: "AT_LIMIT", calls: 1 }]);
-    // The gate took a call since the minute before.
-    expect(await stands("16:38", { today_posts: 41 })).toEqual([false, 99, 99, false, true]);
-    expect((await page("16:38")).changes.slice(-2).map((change) => [change.kind, change.company])).toEqual([["LIMIT_REACHED", WELL], ["LIMIT_ROOM_AGAIN", WELL]]);
+    // From the next minute on, what fails while the gate is at its limit is told as the limit. A new upload changes nothing.
+    await call("16:38", "FAILED", 0.2, null);
+    started();
+    expect(await stands("16:38")).toEqual([true, 100, 100, true, false]);
+    expect((await page("16:38")).companies.find((company) => company.company === WELL)!.last_hour.why).toEqual([{ why: "FAILED", calls: 7 }, { why: "AT_LIMIT", calls: 1 }]);
+    // The gate took a call, and then none: the old refusal does not count again.
+    expect(await stands("16:39", { today_posts: 41 })).toEqual([false, 99, 99, false, true]);
+    expect(await stands("16:40", { today_posts: 41 })).toEqual([false, 99, 99, false, true]);
+    expect((await page("16:40")).changes.slice(-2).map((change) => [change.kind, change.company])).toEqual([["LIMIT_REACHED", WELL], ["LIMIT_ROOM_AGAIN", WELL]]);
+  });
+  it("a gate that refused a check and then takes a call every other minute is nearly at its limit for twenty minutes, and the day's changes gain no line", async () => {
+    started();
+    const shown: unknown[] = [], lines: number[] = [];
+    // The gate refuses a check at the start and again after ten minutes, each time with one large call too many for what the ended calls leave.
+    for (let index = 0; index < 20; index += 1) {
+      const minute = `15:${20 + index}`;
+      if (index % 10 === 0) await checked(minute, "PROVIDER_PROBE_GATE_REFUSED");
+      shown.push(await stands(minute, { today_posts: 41 + Math.floor(index / 2) }, 80_000n, 100_000n));
+      lines.push((await page(minute)).changes.length);
+    }
+    expect(shown).toEqual(Array(20).fill([false, 92, 92, false, true]));
+    expect(new Set(lines).size).toBe(1);
+    expect((await page("15:39")).changes.filter((change) => change.company === WELL && (change.kind === "LIMIT_REACHED" || change.kind === "LIMIT_ROOM_AGAIN"))).toEqual([]);
   });
   /** When the second company used 80% of its day, as the page tells it. */
   const eighty = async (minute: string): Promise<string[]> => (await page(minute)).changes.filter((change) => change.kind === "LIMIT_80" && change.company === SLOW).map((change) => change.at);
@@ -384,7 +409,7 @@ describe("0276: a gate with little room left", () => {
   });
 });
 
-describe("0276: who may read and write", () => {
+describe("0277: who may read and write", () => {
   it("the team reads, the Owner or not; a signed-in person outside it, an ended session and a member taken off it get nothing", async () => {
     expect((await page("14:10", owner)).as_of).toBe(iso("14:10"));
     expect((await page("14:10", member)).as_of).toBe(iso("14:10"));
@@ -429,7 +454,7 @@ describe("0276: who may read and write", () => {
   });
 });
 
-describe("0276: the real waiting line, and the writer's cost", () => {
+describe("0277: the real waiting line, and the writer's cost", () => {
   it("counts what the line's own view says, by reason, and never lets an id out", async () => {
     const runs = [await fixture.createLegacyRun("A made-up question"), await fixture.createLegacyRun("Another made-up question"), await fixture.createLegacyRun("A third made-up question")];
     await seeded(runs.flatMap((runId, index) => [
@@ -456,7 +481,7 @@ describe("0276: the real waiting line, and the writer's cost", () => {
   });
 });
 
-describe("0276: thirty days, and the step itself", () => {
+describe("0277: thirty days, and the step itself", () => {
   it("what is older than thirty days goes with the hour's pass of the site itself, and nothing younger", async () => {
     const left = async () => (await db().query(`SELECT (SELECT count(*)::int FROM core.right_now_minute) AS minutes, (SELECT count(*)::int FROM core.right_now_gate) AS gates,
       (SELECT count(*)::int FROM core.right_now_calls) AS calls, (SELECT count(*)::int FROM core.right_now_mail) AS mails`)).rows[0];
@@ -483,7 +508,7 @@ describe("0276: thirty days, and the step itself", () => {
   it("applies a second time and changes nothing", async () => {
     const state = async () => (await db().query("SELECT count(*)::int AS n, max(minute) AS last FROM core.right_now_minute")).rows[0];
     const before = await state();
-    await db().query(await readFile(new URL("../../migrations/0276_right_now_counts.sql", import.meta.url), "utf8"));
+    await db().query(await readFile(new URL("../../migrations/0277_right_now_counts.sql", import.meta.url), "utf8"));
     expect(await state()).toEqual(before);
   });
   it("stays quick with thirty days of counts and a long call record", async () => {

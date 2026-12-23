@@ -53,6 +53,10 @@ import { DIG_BRIEF_ROUTE_POLICY, createDigBrief, digBriefTransportFor } from "./
 // V4 start step, Task 31: the step before Start (Tasks 26–30), composed below on the preview route.
 import { createStartCharges } from "./start-step/charge.js";
 import { startStepKeyFrom } from "./start-step/signing.js";
+import { LiveLineEngine } from "./live/engine.js";
+import { LiveLineSlots, liveLineLimitsFrom } from "./live/limits.js";
+import { PostgresLiveMarksRepository, PostgresLiveSessionReader } from "./live/marks.js";
+import { liveTokenKeyFrom } from "./live/token.js";
 import { createStartStep, startStepRouteOf } from "./start-step/step.js";
 // V4 start step, Task 36: the one chosen paths store, for the AskApplication and the API.
 import { PostgresStartPathsStore } from "@debateai/db";
@@ -1416,7 +1420,7 @@ const failedTaskReopen: Omit<FailedTaskReopenPorts, "repository"> = {
   handover: { destinationOf: (runId) => failedTaskAcross(() => failedTaskHandover.destinationOf(runId)), resumeInRelease: failedTaskHandover.resumeInRelease },
   wake: { wake: (runId) => failedTaskAcross(() => failedTaskWake.wake(runId)) }
 };
-// "What is going on right now" (0276): each gate's two reads, and the AIs of each plan by this release's settings. Off the preview: none.
+// "What is going on right now" (0277): each gate's two reads, and the AIs of each plan by this release's settings. Off the preview: none.
 const rightNowGates = previewGate === undefined ? undefined : rightNowGateReadsOf(previewGate);
 const rightNowLineUp = rightNowGates === undefined ? undefined
   : rightNowLineUpOf(rightNowGates, previewPlanTierRosters(siteAdmission.previewConfig, PLAN_TIER_ROSTERS));
@@ -1458,7 +1462,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // openFailedTaskItem. The team alarms' list (0258), under the late-work list's rule.
   failedTaskDoor: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresFailedTaskDoorRepository(pool), openSealed: openFailedTaskItem },
   teamAlarms: { repository: new PostgresTeamAlarmsStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
-  // The counts of each minute (0276), for any current member of the team, on the API's billing role; no gate is asked.
+  // The counts of each minute (0277), for any current member of the team, on the API's billing role; no gate is asked.
   ...(rightNowLineUp === undefined ? {} : { rightNow: { repository: new PostgresRightNowStaffRepository(pool), lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic } }),
   helpChats: { repository: new PostgresHelpChatReadRepository(pool),
     openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
@@ -2424,6 +2428,19 @@ const startStep = createStartStep({
   }),
   report: (line) => console.error(JSON.stringify(line))
 });
+// What an open page is told the moment it changes: the marks on the system login, which reads across accounts, and the sign-ins on the one
+// that looks them up. Both hold a connection only for a look. The key is the same in every process and release that has this secret.
+const liveMarks = new PostgresLiveMarksRepository(systemPool);
+const liveSessions = new PostgresLiveSessionReader(authorizationSystemPool);
+const liveLine = boot.runSync("live-line", () => ({
+  engine: new LiveLineEngine({
+    source: { publicMarks: (refs) => liveMarks.publicMarks(refs), ownMarks: (refs) => liveMarks.ownMarks(refs),
+      debateMarks: (pairs) => liveMarks.debateMarks(pairs), sessions: (hashes) => liveSessions.read(hashes) },
+    key: liveTokenKeyFrom(blindIndexKey), draining: () => releaseWatcher.draining(), publicReadsHeld: () => restoreFence?.publicReadsHeld() ?? false
+  }),
+  slots: new LiveLineSlots(liveLineLimitsFrom(environment.LIVE_LINE_LIMITS)),
+  readSession: async (tokenHash: string) => (await liveSessions.read([tokenHash])).get(tokenHash) ?? null
+}));
 const api = buildApi({
   questionCheck,
   // Addition D16 / ruling R25: keyed on the env's gate part; the configuration is the site version's composed one (its
@@ -2617,6 +2634,7 @@ const api = buildApi({
   // Side-by-side spec §6 (plan C5): the release header on every answer, and /readyz from the watcher's last read.
   releaseKey: environment.RELEASE_KEY,
   readiness: releaseWatcher,
+  liveLine,
   // B10: the sealed admission budgets are always composed in production (the one limiter above; NV-47 shares it).
   admission: admissionLimiter,
   // B7a: the room read and, while billing is on, the usage read. Absent, the
@@ -2734,7 +2752,7 @@ const failedTaskSweepTimer = startFailedTaskSweeps({
   retire: new PostgresRunFailureMailRepository(pool)
 }, releaseWatcher);
 api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
-// The counts of each minute (0276) and the early email about a company's daily limit: one pass at a time, every whole minute while this
+// The counts of each minute (0277) and the early email about a company's daily limit: one pass at a time, every whole minute while this
 // release is current, on the pool outside any request (the system login). It reads the gates' own state and the database, and calls no AI.
 const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefined ? undefined : new RightNowWriter({
   repository: new PostgresRightNowRepository(pool), gates: rightNowGates, gateOfRef: gateOfEveryRef(), releaseKey: environment.RELEASE_KEY,
