@@ -218,7 +218,7 @@
   "v4.oneCompany.ask.start": "Start with one company",
   "v4.oneCompany.ask.later": "Try again later",
   "v4.oneCompany.dig.body": "Dacă aprofundați acum, modele de IA de la o singură companie vor scrie această aprofundare și un model de IA al aceleiași companii o va verifica, dacă între timp nu poate fi contactat din nou unul de la altă companie.",
-  "v4.oneCompany.digs.body": "Dacă aprofundați acum, modele de IA de la o singură companie vor scrie aceste aprofundări și niciun model de IA de la altă companie nu le va verifica.",
+  "v4.oneCompany.digs.body": "Dacă aprofundați acum, modele de IA de la o singură companie vor scrie aceste aprofundări și un model de IA al aceleiași companii le va verifica, dacă între timp nu poate fi contactat din nou unul de la altă companie.",
   "v4.oneCompany.head.running": "La această dezbatere participă doar modele de IA de la o singură companie. O verifică un model de IA al aceleiași companii, nu unul de la altă companie.",
   "v4.oneCompany.head.done": "La această dezbatere au participat doar modele de IA de la o singură companie. A verificat-o un model de IA al aceleiași companii, nu unul de la altă companie.",
   "v4.oneCompany.trust": "One company's AIs wrote and checked this answer, so read it with more care than usual.",

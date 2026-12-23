@@ -218,7 +218,7 @@
   "v4.oneCompany.ask.start": "Start with one company",
   "v4.oneCompany.ask.later": "Try again later",
   "v4.oneCompany.dig.body": "If you dig now, AIs from one company will write this dig, and an AI from the same company will check it, unless one from another company can be reached again.",
-  "v4.oneCompany.digs.body": "If you dig now, AIs from one company will write these digs, and no AI from another company will check them.",
+  "v4.oneCompany.digs.body": "If you dig now, AIs from one company will write these digs, and an AI from the same company will check them, unless one from another company can be reached again.",
   "v4.oneCompany.head.running": "Only AIs from one company are taking part in this debate. An AI from the same company checks it, not one from another company.",
   "v4.oneCompany.head.done": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
   "v4.oneCompany.trust": "One company's AIs wrote and checked this answer, so read it with more care than usual.",
