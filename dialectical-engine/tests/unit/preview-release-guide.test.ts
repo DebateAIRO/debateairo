@@ -3789,7 +3789,12 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
   it('stands before WB2, in the table and in the text; a script of the runbook\'s form with both end lines', () => {
     expect(section.indexOf('# WBCOUNT: ')).toBeGreaterThan(-1);
     expect(section.indexOf('# WBCOUNT: ')).toBeLessThan(section.indexOf('# WB2: '));
-    expect(section).toContain('| after SB13 (the new release is current) | WBCOUNT first');
+    // No new question first: before the count, a question asked meanwhile would only start the wait again.
+    const row = section.split('\n').find(line => line.startsWith('| after SB13 (the new release is current) |'))!;
+    const order = [row.indexOf('PWON'), row.indexOf('ASKS_CLOSE'), row.indexOf('WBCOUNT'), row.indexOf('WB2')];
+    expect(order.every(at => at > 0), row).toBe(true);
+    expect([...order].sort((one, other) => one - other)).toEqual(order);
+    expect(section.indexOf('ASKS_CLOSE')).toBeLessThan(section.indexOf('WBCOUNT'));
     expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
     expect(lines.at(-1)).toBe('echo WBCOUNT_DONE');
     for (const line of lines) {
@@ -3814,12 +3819,18 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
     const source = readFileSync(join(ROOT, 'apps/api/src/preview-budget-estimate.ts'), 'utf8');
     expect(source).toContain('const PREVIEW_STORY_HOLD_WINDOW_SECONDS = 3600;');
     expect(source).toContain('PREVIEW_UNFINISHED_RUNS_SQL, [true, PREVIEW_STORY_HOLD_WINDOW_SECONDS]');
-    const run = (count: string) => {
+    // `names`: the list a release's own code prints, in place of this release's.
+    const run = (count: string, names?: string) => {
       const dir = mkdtempSync(join(tmpdir(), 'guide-wbcount-'));
       try {
-        for (const folder of ['capi', 'ocapi']) {
-          mkdirSync(join(dir, folder));
-          symlinkSync(ROOT, join(dir, folder, 'dialectical-engine'));
+        for (const folder of ['capi', 'ocapi']) mkdirSync(join(dir, folder));
+        symlinkSync(ROOT, join(dir, 'ocapi', 'dialectical-engine'));
+        if (names === undefined) symlinkSync(ROOT, join(dir, 'capi', 'dialectical-engine'));
+        else {
+          const registerSource = join(dir, 'capi', 'dialectical-engine', 'packages', 'register', 'src');
+          mkdirSync(registerSource, { recursive: true });
+          symlinkSync(join(ROOT, 'node_modules'), join(dir, 'capi', 'dialectical-engine', 'node_modules'));
+          writeFileSync(join(registerSource, 'debate-shape-v2.ts'), `export const FORMULAS_NEW_TO_THIS_RELEASE: readonly string[] = ${names};\n`);
         }
         // The scratch folder, this Node and the count reach the shell as variables, never as text written into the script.
         const body = lines.slice(2).map(line => line.replaceAll(NODE, '"$NODE_BIN"'));
@@ -3835,8 +3846,16 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
     expect(none.out).toEqual(['debates that build a result and are still running: 0', 'WBCOUNT_DONE']);
     const held = estimate.PREVIEW_UNFINISHED_RUNS_SQL.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, '')
       .replaceAll('$1::boolean', 'true').replaceAll('$2::integer', '3600').replace(/\s+/gu, ' ');
-    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' = '${shapeV2.DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION}'`);
-    expect(none.query).toContain("'DR-185-shape-v2-end-game'");
+    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' IN (${shapeV2.FORMULAS_NEW_TO_THIS_RELEASE.map(name => `'${name}'`).join(', ')})`);
+    expect(none.query).toContain("IN ('DR-185-shape-v2-end-game')");
+    // Every name in the release's list is counted, not the first alone; a list that is empty or holds anything but receipt names is a stop
+    // before the database is asked.
+    expect(run('0', '["DR-1-one", "DR-2-two"]').query).toMatch(/ IN \('DR-1-one', 'DR-2-two'\)$/u);
+    for (const names of ['[]', '["DR-1-one", "x\') OR (\'1\'=\'1"]', '["DR-1 one"]']) {
+      const refused = run('0', names);
+      expect([refused.status, refused.query]).toEqual([1, '']);
+      expect(refused.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: this release's code did not print/);
+    }
     const two = run('2');
     expect(two.status).toBe(1);
     expect(two.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\) that build a result still running: wait and run this step again/);
@@ -3844,6 +3863,76 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
     expect(down.status).toBe(1);
     expect(down.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: the database did not answer/);
   }, 120_000);
+});
+
+// The end game, stage 1 (Task 17): what the guide says of a way back and of the upload, held to the code and to MAIN-SITE.md.
+describe('the end game in the guide: the way back, what people and the team see', async () => {
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const wayBackSection = sectionOf(guide, '### The way back, side by side');
+  const policy = sectionOf(guide, '## The result policy in the upload\'s own settings version');
+  const flat = (text: string) => text.replace(/\s+/gu, ' ');
+  const mainSite = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+  const shapeV2 = await import('../../packages/register/src/debate-shape-v2.js');
+
+  it('new questions stop before the count: PWON, ASKS_CLOSE, WBCOUNT, WB2, then open again, each a real step', () => {
+    const steps = sectionOf(guide, '### The way back, side by side').slice(wayBackSection.indexOf('**After SB13, in this order.**'));
+    const at = ['1. **PWON', '2. **ASKS_CLOSE', '3. **WBCOUNT', '4. **WB2', '5. **Open again'].map(step => steps.indexOf(step));
+    expect(at.every(place => place > 0), JSON.stringify(at)).toBe(true);
+    expect([...at].sort((one, other) => one - other)).toEqual(at);
+    expect(steps.indexOf('5. **Open again')).toBeLessThan(steps.indexOf('# WB1: '));
+    for (const step of ['PWON', 'ASKS_CLOSE', 'ASKS_OPEN', 'PWOFF1', 'PWOFF2']) expect(mainSite, step).toContain(`\n# ${step}: `);
+    // ASKS_CLOSE reads the main site's names file, which refuses while a release drains: the guide says so and what holds then.
+    expect(mainSite).toContain('NAMES_NOT_DONE: a release is staged or draining');
+    expect(steps).toContain('NAMES_NOT_DONE: a release is staged or draining');
+    expect(flat(steps)).toContain('the team asks nothing');
+  });
+
+  it('WBCOUNT reads the code\'s list, and the guide names no receipt by hand', () => {
+    expect(scriptOf('WBCOUNT').lines.join('\n')).toContain('FORMULAS_NEW_TO_THIS_RELEASE');
+    expect(guide).not.toContain('DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION');
+    for (const name of shapeV2.FORMULAS_NEW_TO_THIS_RELEASE) expect(guide).not.toContain(name);
+  });
+
+  it('says what a person sees while the release before is live', () => {
+    const told = flat(wayBackSection);
+    expect(told).toContain('**What people see while the release before is live.**');
+    for (const words of ['shows its answer, as plain paragraphs', 'no paths', 'no "carry on"', 'health, law or money', 'without the advice line']) expect(told, words).toContain(words);
+  });
+
+  it('says what the switch does, what one company\'s debate says, and that the translations come first', () => {
+    const told = flat(policy);
+    for (const words of ['stops only new ones', 'writes the whole answer again', 'AIs of one company', 'until the page is loaded again',
+      'in English in the 34 other languages', 'the owner has read the Romanian lines']) expect(told, words).toContain(words);
+    const languages = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name));
+    expect(languages).toHaveLength(35);
+  });
+
+  it('every code of the team\'s table is written by the code it names', () => {
+    const rows = [...policy.matchAll(/^\| `([A-Z_]+)`(?: with `([A-Z_]+)`)? \|/gmu)].flatMap(match => [match[1]!, ...(match[2] === undefined ? [] : [match[2]])]);
+    const written: Record<string, string> = {
+      MAIN_ANSWER_PAGE_REVIEWED: 'apps/runner/src/dig-retry.ts', MAIN_ANSWER_COPY_OUTDATED: 'apps/runner/src/dig-retry.ts',
+      MAIN_ANSWER_INPUT_EMPTY: 'apps/runner/src/end-game-after-dig.ts', PUBLIC_DIG_PAGE_REVIEWED: 'apps/runner/src/public-contribution.ts',
+      END_GAME_PART_UNREAD: 'packages/db/src/path-results.ts', DIG_MATERIAL_TOO_LARGE: 'apps/api/src/public-tree.ts',
+      DIG_MATERIAL_STILL_TOO_LARGE: 'apps/api/src/public-tree.ts', INVESTIGATION_REPORT_INPUT_UNREAD: 'apps/runner/src/investigation-close.ts',
+      INVESTIGATION_REPORT_END_GAME_UNREAD: 'apps/runner/src/investigation-close-sources.ts', NUMBER_EVICTED: 'apps/runner/src/investigation-close-sources.ts'
+    };
+    expect([...rows].sort()).toEqual(Object.keys(written).sort());
+    for (const [code, file] of Object.entries(written)) expect(read(file), code).toContain(`"${code}"`);
+  });
+
+  it('the times it gives are the code\'s own', async () => {
+    const { DIG_RESULT_RETRY } = await import('../../apps/runner/src/dig-retry.js');
+    expect(DIG_RESULT_RETRY).toEqual({ firstWaitMs: 5 * 60_000, longestWaitMs: 2 * 60 * 60_000, giveUpMs: 24 * 60 * 60_000 });
+    expect(flat(policy)).toContain('after 5 minutes, then after longer and longer waits of up to 2 hours, for 24 hours');
+  });
+
+  it('the seven sentences\' table names the second cause of a choice that is gone', () => {
+    const row = read('deploy/vps/README.md').split('\n').find(line => line.includes('| `CHOICE_GONE` |'))!;
+    expect(row).toContain('READMISSION_END_GAME_NOT_KEPT');
+    expect(row).toContain('api.wait.readmission_ask_again');
+    expect(read('apps/api/src/readmission.ts')).toContain('READMISSION_END_GAME_NOT_KEPT = "READMISSION_END_GAME_NOT_KEPT"');
+    expect(read('apps/api/src/index.ts')).toContain('api.wait.readmission_ask_again');
+  });
 });
 
 describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPCHECK, STEPPROOF, and SB2 and SB3 with the row', async () => {
