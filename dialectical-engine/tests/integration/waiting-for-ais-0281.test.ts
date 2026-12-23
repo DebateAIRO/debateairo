@@ -382,8 +382,12 @@ describe("0281: what changed while it waited", () => {
     expect(await tick(OLD)).toEqual([]);
     await switchTo(NEW, OLD);
     expect(await tick(NEW)).toEqual([]);
+    // The new release looks at each whole and writes its reason again; that is no new beginning.
     later(6);
-    expect(await sinceTheyWait()).toBeGreaterThanOrEqual(660);
+    expect(await tick(NEW)).toEqual([]);
+    expect(await one<number>("SELECT count(*)::int AS value FROM core.run_wait_reason WHERE run_id = $1", [debate])).toBeGreaterThan(1);
+    later(1);
+    expect(await sinceTheyWait()).toBeGreaterThanOrEqual(720);
     await othersAreAnswered();
     // One at a look: the second waits for what the first one's checks say, so no gate is asked more than it can lose.
     // They began to wait at one moment here, so either may be first.
