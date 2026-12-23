@@ -7,6 +7,7 @@ import { InvestigationReportsSchema, type CorrectedEndGame, type EndGame, type I
 import { reportVersionBody } from "../../tools/v4-mock-api/rewrite-seed.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
+import { skipsALevel } from "../support/heading-order.js";
 import { CATALOG, harness, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 
 const reports = vi.hoisted(() => ({
@@ -98,16 +99,6 @@ function sectionOrder(body: HTMLElement): string[] {
 }
 const openItem = (body: HTMLElement, words: string): string =>
   flat([...body.querySelectorAll("[data-end-game-open]")].find((one) => flat(one).startsWith(words)));
-/** Every heading's level, in order: none may skip one on the way down. */
-function skipsALevel(within: ParentNode): boolean {
-  let before = 0;
-  for (const heading of within.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
-    const level = Number(heading.tagName.slice(1));
-    if (level > before + 1) return true;
-    before = level;
-  }
-  return false;
-}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -203,6 +194,11 @@ describe("a report of a public debate whose page the team corrected", () => {
       expect([...body.querySelectorAll("[data-end-game], .rp-endGame")].map(flat).join(" ")).not.toContain("still open");
       expect(flat(body)).not.toContain(CATALOG["v4.result.ownKnowledge"]);
       expect(card.querySelector("button")).toBeNull();
+      // The team's words stand among the AI's: the card keeps its one badge, and every line of both texts is marked.
+      expect(card.querySelectorAll(".aiBadge")).toHaveLength(1);
+      const lines = [...rows(card), ...body.querySelectorAll("[data-end-game-details] > *")];
+      expect(lines).toHaveLength(4);
+      for (const line of lines) expect(line.getAttribute("data-ai-generated"), flat(line)).toBe("true");
       // The report's own text keeps its heading, then the paths and the story; no heading level is skipped.
       expect(flat(body.querySelector("[data-report-answer-text] h3"))).toBe(CATALOG["v4.report.answerHeading"]);
       expect(sectionOrder(body)).toEqual(["end game", "paths", "story", "sources"]);

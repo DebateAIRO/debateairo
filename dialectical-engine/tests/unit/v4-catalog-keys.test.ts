@@ -877,7 +877,6 @@ describe("the end game's words", () => {
     for (const [key, words] of Object.entries(RESULT_LINES)) expect(english[key.replace(/^v4\./u, "public.report.")], key).toBe(words);
   });
 
-
   it("are the approved words, whole, in English in every catalogue, and no draft", () => {
     expect(Object.fromEntries(Object.keys(catalog).filter((key) => key.startsWith("v4.endGame.") || key in END_GAME_LINES).map((key) => [key, catalog[key]])))
       .toEqual(END_GAME_LINES);

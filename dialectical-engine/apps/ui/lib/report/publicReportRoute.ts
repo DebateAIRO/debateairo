@@ -30,7 +30,7 @@ import { reportInitiatorAllowed, type InvestigationReportRenderer } from "./repo
  *    many addresses in one /64 holds one place, not all of them;
  *  - a request another site started is refused before any read, so another site cannot make this process draw PDFs for it; a link followed
  *    from another site (a navigation) is sent to the report's page instead, where the PDF is one press away.
- * The drawing still runs on this process's own loop. That is safe enough for now: a report is drawn once per language and totals line while
+ * The drawing still runs on this process's own loop. That is safe enough for now: a report is drawn once per printed words while
  * it is kept, the gate lets only a couple draw at once and turns the rest away quickly, and the public read before it is rate-limited by the
  * API. Moving it into the report worker thread, as the debate's own report is, is a later step.
  */

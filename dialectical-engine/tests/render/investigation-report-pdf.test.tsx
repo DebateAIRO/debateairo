@@ -817,6 +817,24 @@ describe("GET and HEAD /debates/{id}/report/pdf", () => {
     expect(rendered!.version.answer.segments).toEqual(["Newest answer."]);
   });
 
+  it("the current version's own: the thing the person asked for, whole; with the advice line alone, the warning and no such thing", async () => {
+    const recipe = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+    const text = { answer: "Newest answer.", path: "New path.", note: "New." };
+    const madeOf = async (holds: Partial<FinishedInvestigationReport>): Promise<InvestigationReportPdfModel> => {
+      let model: InvestigationReportPdfModel | null = null;
+      const client = () => reader({ readInvestigation: async () => reports({ versions: [versionWith(text, { report_version: 1 }), versionWith(text, holds)] }) });
+      const response = await handleInvestigationReportRequest(input({ client, render: async (made) => { model = buildInvestigationReportPdfModel(made); return renderInvestigationReportPdf(made); } }));
+      expect(response.status).toBe(200);
+      expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      return model!;
+    };
+    const thing = await madeOf({ end_game: recipe });
+    expect(thing.endGame).toMatchObject({ title: recipe.title });
+    expect(thing.endGame!.rows).toHaveLength(31);
+    expect(thing.adviceLine).toBeNull();
+    expect(await madeOf({ advice_line: true })).toMatchObject({ endGame: null, adviceLine: ADVICE });
+  }, 120_000);
+
   it("r2-13: tells the PDF whether the first debate ran on Free", async () => {
     const madeWith: boolean[] = [];
     const render = async (made: { free: boolean }) => { madeWith.push(made.free); return Buffer.from("%PDF-"); };

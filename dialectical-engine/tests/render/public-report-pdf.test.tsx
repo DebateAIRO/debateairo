@@ -248,7 +248,7 @@ describe("only AIs from one company took part (the public read's one_company)", 
   });
 });
 
-describe("the kept documents (one drawing per report, language and totals line)", () => {
+describe("the kept documents (one drawing per printed words)", () => {
   it("a second visitor gets the kept document without a new drawing, but only after the public read answered with the report", async () => {
     const cache = new PublicReportPdfCache();
     const render = vi.fn(async () => Buffer.from("%PDF-one"));

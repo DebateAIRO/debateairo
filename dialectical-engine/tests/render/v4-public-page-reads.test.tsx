@@ -15,6 +15,7 @@ import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
+import { skipsALevel } from "../support/heading-order.js";
 import {
   publicReadsDebate, READS_ARGUED_FIRST, READS_ARGUED_POINT, READS_CONFIDENCE, READS_DIG_LINE, READS_RAW_POINT, READS_SHORT_ANSWER,
   READS_UPDATE_PARAGRAPHS, READS_UPDATE_SECOND, READS_WHOLE_SECOND
@@ -232,6 +233,7 @@ describe("the thing the person asked for, on a public page", () => {
     const page = await mount(debateWith({ end_game: RECIPE }));
     const answer = page.querySelector<HTMLElement>("[data-public-answer]")!;
     expect(page.querySelectorAll("[data-public-answer]")).toHaveLength(1);
+    expect(skipsALevel(page, 1)).toBe(false);
     expect(answer.querySelector(".m4AnswerCard")).toBeNull();
     const card = answer.querySelector("section[data-end-game]")!;
     expect(flat(answer.querySelector("[data-end-game-asked]"))).toBe("You asked for: a complete recipe you can bake");
@@ -260,24 +262,58 @@ describe("the thing the person asked for, on a public page", () => {
     expect(flat(page)).not.toContain(READS_UPDATE_SECOND);
   });
 
+  /** The page's debate with what its first path settled for the thing, in words that stand nowhere else on it. */
+  const SETTLED = ["Zanzibar cloves at dusk", "Quince paste rests nine days"];
+  const settledDebate = (): PublicDebate => {
+    const base = publicReadsDebate();
+    return { ...base, branches: { ...base.branches!, paths: base.branches!.paths.map((path, at) => (at === 0 ? { ...path, settled: SETTLED.join("\n") } : path)) } } as PublicDebate;
+  };
+
+  // KNOWN FAULT, not wanted behaviour: a corrected card has no title, so no h2 stands before the h3 of an earlier answer in the fold under it, and
+  // the page goes from its h1 to an h3. This turns red once that is put right: make it a plain `it` then, and drop the exception below.
+  it.fails("one the team corrected skips no heading level, its earlier answers included", async () => {
+    expect(skipsALevel(await mount(debateWith({ end_game: correctedGame(false) })), 1)).toBe(false);
+  });
+
   for (const harm of [true, false]) {
     it(`one the team corrected: their plain lines, "Corrected by our team", never folded, nothing of the structure (harm ${String(harm)})`, async () => {
-      const page = await mount(debateWith({ end_game: correctedGame(harm) }));
+      const debate = debateWith({ end_game: correctedGame(harm) }, settledDebate());
+      const page = await mount(debate);
       expect(rows(page).map(flat)).toEqual(["Panettone for a home oven", "Butter: 160 g", "Bake it at 165 °C"]);
       expect(flat(page)).toContain("Corrected by our team");
       expect(flat(page)).toContain("The lower heat is safer for the middle.");
       expect(flat(page).includes(ADVICE)).toBe(harm);
       const answer = page.querySelector("[data-public-answer]")!;
-      // The page's own help on the four trust words says "still open" of a word, on every public page; nothing else here may.
-      const beside = answer.cloneNode(true) as Element;
-      beside.querySelector(".pd-words")!.remove();
-      expect(flat(beside)).not.toContain("still open");
       expect(flat(answer)).not.toContain(V4["v4.result.ownKnowledge"]);
       expect(answer.querySelector("[data-end-game-asked], [data-end-game-mark], [data-end-game-open], .m4EndGameAll, .m4ResultFold")).toBeNull();
-      // No path says what it decides either: what the paths settled belongs to the thing as it was written.
-      expect(page.querySelector("[data-path-decides]")).toBeNull();
-      // The section still has a heading a screen reader finds, and none is skipped.
+      // The team's words stand among the AI's: the card keeps its one badge, and every line of both texts is marked.
+      expect(answer.querySelectorAll("section[data-end-game] .aiBadge")).toHaveLength(1);
+      const lines = [...rows(page), ...answer.querySelectorAll("[data-end-game-details] > *")];
+      expect(lines).toHaveLength(4);
+      for (const line of lines) expect(line.getAttribute("data-ai-generated"), flat(line)).toBe("true");
+      // The section still has a heading a screen reader finds, and no level is skipped under the page's own h1 (the debate's head, outside this).
+      // The earlier answers' fold is looked at apart, in the known fault below.
       expect(page.querySelector("[data-public-answer-first] h2")).not.toBeNull();
+      const besideHistory = page.cloneNode(true) as Element;
+      besideHistory.querySelector("[data-end-game-history]")!.remove();
+      expect(skipsALevel(besideHistory, 1)).toBe(false);
+      // What the paths decide and settled belongs to the thing as it was written, which staff's page does not show: nowhere on the whole page,
+      // not on the path's card on the map, and not once that path is opened.
+      const first = debate.branches!.paths[0]!.path_id;
+      const nothingHeld = (part: Element, where: string) => {
+        // The page's own help on the four trust words says "still open" of a word, on every public page; nothing else may.
+        const beside = part.cloneNode(true) as Element;
+        for (const help of beside.querySelectorAll(".pd-words")) help.remove();
+        const text = flat(beside);
+        for (const words of ["still open", V4["v4.paths.decides"]!, V4["v4.paths.partSettled"]!, ...SETTLED]) expect(text, `${where}: ${words}`).not.toContain(words);
+        expect(beside.querySelector("[data-path-decides], .m4PathSettled, .m4PathSettledList"), where).toBeNull();
+      };
+      nothingHeld(page, "the page");
+      nothingHeld(mapCard(page, first).closest("li")!, "the path's card");
+      const panel = await pathPanel(page, first);
+      expect(flat(panel.querySelector("h2, h3"))).not.toBe("");
+      nothingHeld(panel, "the path's panel");
+      nothingHeld(page, "the page with the path open");
     });
   }
 
@@ -325,17 +361,15 @@ describe("the thing the person asked for, on a public page", () => {
   });
 
   it("each path says what it decides and what it settled, on its card and in its panel, with no way to dig from a page anyone can read", async () => {
-    const base = publicReadsDebate();
-    const branches = { ...base.branches!, paths: base.branches!.paths.map((path, at) => ({ ...path, ...(at === 0 ? { settled: "Butter at 180 g\nTwo rises" } : {}) })) };
-    const debate = debateWith({ end_game: RECIPE }, { ...base, branches } as PublicDebate);
+    const debate = debateWith({ end_game: RECIPE }, settledDebate());
     const first = debate.branches!.paths[0]!;
     const page = await mount(debate);
     const card = page.querySelector(`[data-path-card="${first.path_id}"]`)!;
     expect(flat(card.querySelector("[data-path-decides]"))).toBe(`Decides: ${first.question}`);
-    expect([...card.querySelectorAll(".m4PathSettledList li")].map(flat)).toEqual(["Butter at 180 g", "Two rises"]);
+    expect([...card.querySelectorAll(".m4PathSettledList li")].map(flat)).toEqual(SETTLED);
     const panel = await pathPanel(page, first.path_id);
     expect([...panel.querySelectorAll("h3")].map(flat)).toEqual(expect.arrayContaining(["Decides:", "What this part settled"]));
     // An ordinary debate's paths say neither.
-    expect(markupOf(debateWith({}, { ...base, branches } as PublicDebate))).not.toContain("data-path-decides");
+    expect(markupOf(debateWith({}, settledDebate()))).not.toContain("data-path-decides");
   });
 });
