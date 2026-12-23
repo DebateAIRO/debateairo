@@ -233,7 +233,7 @@ export async function planReadmission(input: Readonly<{
  * question-language lock only when the new evaluation minted a shape receipt. The language is never decided again.
  * V4 start step, Task 39: the carry-on box (`carry_on_to_report`, Task 35's member) only when the waiting run asked and
  * the new evaluation minted receipt v2, as submit writes it (`startAskContractMember`). Intent first, part 2: a dig's mark (`dig_run`)
- * whenever the waiting run had it.
+ * whenever the waiting run had it, and its mark for an answer (`dig_end_game`) unchanged.
  */
 export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "READMIT" }>): Readonly<Record<string, unknown>> {
   const language = plan.stored.askContract.question_language;
@@ -247,7 +247,9 @@ export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "RE
     ...(shaped && language !== undefined ? { question_language: language } : {}),
     ...(carryOn ? { carry_on_to_report: true } : {}),
     // Intent first, part 2: a re-admitted dig stays marked a dig (start-paths-at-ask.ts `digAskContractMember`).
-    ...(plan.stored.askContract.dig_run === true ? { dig_run: true } : {})
+    ...(plan.stored.askContract.dig_run === true ? { dig_run: true } : {}),
+    // The end game, stage 2, Task 20: and what it works for, as it was stored, whatever the version it wakes under writes.
+    ...(plan.stored.askContract.dig_end_game === undefined ? {} : { dig_end_game: plan.stored.askContract.dig_end_game })
   });
 }
 

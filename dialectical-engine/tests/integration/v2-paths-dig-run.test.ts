@@ -11,14 +11,39 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  AskRequestSchema, EndGameSchema, NotebookSchema, StoryBodySchema, endGamePlainTexts, type EndGame, type Notebook, type NotebookEntry, type StartPaths
+  AskRequestSchema, EndGameSchema, NotebookSchema, PublicMaterialSchema, StoryBodySchema, endGamePlainTexts, type EndGame, type Notebook, type NotebookEntry, type StartPaths
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PostgresDigModelRunnerRepository, PostgresTreeUpdateRunnerRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PUBLIC_MATERIAL_CARRIER, PostgresDigModelRunnerRepository, PostgresTreeUpdateRunnerRepository,
   PostgresDigPicksRunnerRepository, PostgresPathResultsRepository, PostgresStartPathsStore, decryptContentForRun, encryptAttestedContentForRun, endGamePartOf,
   migrate, notebookPartOf, withRunContentLease, type CryptoEnvelope, type Pool
 } from "@debateai/db";
 import { ServeRepository } from "@debateai/serve";
+
+/** What the runner handed the paths' web step and each path's answer so far, and each look a dig took for its public page; all pass through. */
+const seen = vi.hoisted(() => ({ modes: new Map<string, Record<string, unknown>>(), others: new Map<string, unknown[]>(), looks: new Map<string, unknown[]>() }));
+vi.mock("../../apps/runner/src/web-step.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../apps/runner/src/web-step.js")>();
+  return { ...real, runRunnerWebStep: (input: Parameters<typeof real.runRunnerWebStep>[0]) => {
+    if (input.pathsMode !== undefined && input.pathsMode !== null) seen.modes.set(input.runId, input.pathsMode as unknown as Record<string, unknown>);
+    return real.runRunnerWebStep(input);
+  } };
+});
+vi.mock("../../apps/runner/src/path-outcomes.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../apps/runner/src/path-outcomes.js")>();
+  return { ...real, runPathOutcomeFor: (job: Parameters<typeof real.runPathOutcomeFor>[0], ...rest: never[]) => {
+    seen.others.set(job.runId, [...(seen.others.get(job.runId) ?? []), job.otherPaths]);
+    return (real.runPathOutcomeFor as (...all: unknown[]) => ReturnType<typeof real.runPathOutcomeFor>)(job, ...rest);
+  } };
+});
+vi.mock("../../apps/runner/src/public-dig-wish.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../apps/runner/src/public-dig-wish.js")>();
+  return { ...real, publicDigWish: async (...input: Parameters<typeof real.publicDigWish>) => {
+    const answer = await real.publicDigWish(...input);
+    seen.looks.set(input[1], [...(seen.looks.get(input[1]) ?? []), answer]);
+    return answer;
+  } };
+});
 import { endGameText } from "@debateai/story";
 import { pointsOf, postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
 import { advanceTree } from "../../apps/runner/src/path-climb.js";
@@ -686,6 +711,66 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect([told!.outcome, (await openedVersion(parentId, told!)).position_ref]).toEqual(["READY", `b1@${none.debate.runId.toLowerCase()}`]);
     expect(await partsOf(parentId)).toEqual([]);
     expect(await servedAnswer(parentId)).not.toHaveProperty("end_game");
+  }, 2_400_000);
+
+  /**
+   * The end game, stage 2, Task 20: the run knows whose answer it argues for. The role and the wish reach the paths' web step; no wording is
+   * chosen by them yet, so a marked dig still asks what a dig asks today.
+   */
+  const MARKED = Object.freeze({ dig_run: true, dig_end_game: { version: null, ref: null } });
+  const TODAYS_MODE = ["alreadyInvestigated", "cap", "origin", "paths", "purposeLines", "result", "reuse"];
+  const WANTED = "A plan for the quay with each step in order.";
+
+  it("a first debate argues for its own answer, a marked dig for its debate's, and a judgement debate for none; each path's writer is handed every path", async () => {
+    // The debate's stored ask says it is no dig, as submit writes it.
+    const first = await parentOf("v2-role-first", { web: "PLUS", askContract: { decision_scope: "personal" } });
+    const parentId = first.debate.runId;
+    expect(seen.modes.get(parentId)).toMatchObject({ role: "FIRST", wanted: WANTED, result: true });
+    const titles = (await new PostgresStartPathsStore(database.pool).readStartPaths(parentId))!.paths.map(({ pathId, title, question }) => ({ pathId, title, question }));
+    expect(titles).toHaveLength(3);
+    expect(seen.others.get(parentId)).toEqual([titles, titles, titles]);
+
+    const dig = await cardDigOf(parentId, "v2-role-dig", answerAs("The quay plan, again"), { web: "PLUS", purposeLines: runs.RESULT_LINES, askContract: MARKED });
+    expect(seen.modes.get(dig.debate.runId)).toMatchObject({ role: "DIG", wanted: WANTED, result: false });
+    expect(seen.looks.get(dig.debate.runId)).toBeUndefined();
+    // The same dig without the mark is as it was, and both ask the same instructions.
+    const plain = await cardDigOf(parentId, "v2-role-plain-dig", answerAs("The quay plan, once more"), { web: "PLUS", purposeLines: runs.RESULT_LINES, askContract: { dig_run: true } });
+    expect(Object.keys(seen.modes.get(plain.debate.runId)!).sort()).toEqual(TODAYS_MODE);
+    const arguing = (of: typeof dig) => [...new Set(of.gates.requests.filter((request) => /^(?:JUDGE|WEB_|PATH_OUTCOME)/u.test(request.kind) && request.answer === "OK")
+      .map((request) => materialOf(request).contractId))].sort();
+    expect(arguing(dig)).toEqual(arguing(plain));
+
+    const judgement = await runOnFive("v2-role-judgement", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), web: "PLUS",
+      purposeLines: { place: "Harbour Town" }, askContract: { decision_scope: "personal" } });
+    const mode = seen.modes.get(judgement.debate.runId)!;
+    expect([Object.keys(mode).sort(), mode.result]).toEqual([TODAYS_MODE, false]);
+  }, 2_400_000);
+
+  it("a dig whose public page joins a moment after it started waits for it in place: it works for what the page was asked for, at its first try", async () => {
+    const page = (await results().readEndGame((await withPages()).debate.runId, "first"))!;
+    const book = (await results().readNotebook((await withPages()).debate.runId, "first"))!;
+    const joins = async (runId: string): Promise<void> => {
+      const until = Date.now() + 90_000;
+      while (seen.looks.get(runId) === undefined) {
+        if (Date.now() > until) throw new Error("test: the dig never looked for its page");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const material = PublicMaterialSchema.parse({ v: 1, publication_ref: randomUUID(), as_of: "2026-12-24T00:00:00.000Z", question: "How should the quay be run?", language: "en",
+        answer: null, main_answer: null, paths: [], digs: [], earlier_report: null, end_game_base: { end_game: page, notebook: book } });
+      // As the API seals it for the dig, in a session of its own.
+      const sealed = (await withRunContentLease(database.pool, [runId], () => encryptAttestedContentForRun(database.pool, runId, PUBLIC_MATERIAL_CARRIER, runId, material)))!;
+      await seeded([[`INSERT INTO identity.public_material (material_id,run_id,owner_ref,publication_ref,kind,content_ciphertext,content_attestation)
+        VALUES ($1,$1,$2,$3,'DIG',$4::jsonb,$5)`, [runId, own().ownerRef, material.publication_ref, JSON.stringify(sealed.envelope), sealed.attestation]]]);
+    };
+    const dig = await runOnFive("v2-role-public-dig", { plan: "plus", count: 2, set: digSet, web: "PLUS", onPublicPage: true, askContract: MARKED, meanwhile: joins });
+    const digId = dig.debate.runId;
+    const looks = seen.looks.get(digId)!;
+    expect(looks[0]).toBe("NOT_JOINED_YET");
+    expect(looks.at(-1)).toEqual({ wish: page.asked_for });
+    expect(seen.modes.get(digId)).toMatchObject({ role: "DIG", wanted: page.asked_for, result: false });
+    // One work item, settled at its first try: the wait used up no retry.
+    expect(await q(database.pool, "SELECT state, terminal_reason FROM core.work_item WHERE run_id=$1", digId)).toEqual([{ state: "DONE", terminal_reason: null }]);
+    expect(await q(database.pool, "SELECT 1 FROM core.work_item_retry WHERE run_id=$1", digId)).toEqual([]);
   }, 2_400_000);
 
   // On stored rows: the versions are written as their digs write them; the whole run with a real visitor's dig is Task 18's.

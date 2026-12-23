@@ -84,6 +84,7 @@ import { askedFirstThenCheapest, cheapestFirst } from "./cheapest-first.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
 import { isMonthPausedStop } from "./month-pause.js";
+import type { AnswerRole } from "./result-debate.js";
 import { callWaiverAlarm, waiveRedoneCalls } from "./run-replay.js";
 import { runWebPageTextDigest, storedWebPageTextsSentForm, type WebPageTextDigestKey } from "./web-page-text-gateway.js";
 import {
@@ -377,9 +378,12 @@ export type WebStepInput = Readonly<{
  * thing, so every path's planner asks web.plan-dig.result.v1 (wording F) and its readers web.read-all.result.v1 and web.read-top.result.v1
  * (wording G), at START only (a DIG step keeps today's); absent or false, today's contracts, byte for byte. A resumed run passes the
  * same flag, so it never mixes wordings.
+ * `role` and `wanted` (the end game, stage 2, Task 20): the run's role in the person's answer and what they want of it, for a first debate that
+ * writes one and for a dig in a debate that has one. Absent: no role. No wording is chosen by them yet; `result` stays the first debate's alone.
  */
 export type WebStepPathsMode = Readonly<{ origin: "START" | "DIG"; cap: number; paths: readonly WebPathsPlannerPath[]; alreadyInvestigated: string;
-  reuse: WebReuseSource | null; purposeLines: PurposeLines | null; result?: boolean }>;
+  reuse: WebReuseSource | null; purposeLines: PurposeLines | null; result?: boolean;
+  role?: AnswerRole; wanted?: string }>;
 
 /**
  * A dig's web input (W4-2, R22 decision 9): its picks in order (0135: a suggestion, the person's edit of one, or their own

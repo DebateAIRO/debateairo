@@ -557,6 +557,25 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     }
   });
 
+  it("a dig that works for its debate's answer keeps its mark as it was stored, whatever the version it wakes under writes; without one it gets none", async () => {
+    const wokenAskOf = async (askContract: Readonly<Record<string, unknown>>, policy: DebateShapePolicy) => {
+      const { application, started } = arrangeWaker({ stored: stored({ askContract }), policy, receipt: TODAYS_RECEIPT });
+      parent.lines = RECIPE;
+      await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+      vi.restoreAllMocks();
+      return started[0]!.askContract as Readonly<Record<string, unknown>>;
+    };
+    const dig = { ...stored().askContract, dig_run: true };
+    for (const mark of [{ version: null, ref: null }, { version: "first", ref: "N5" }]) {
+      for (const policy of [POLICY_END_GAME, POLICY_OFF]) {
+        const woken = await wokenAskOf({ ...dig, dig_end_game: mark }, policy);
+        expect(woken.dig_run).toBe(true);
+        expect(woken.dig_end_game).toEqual(mark);
+      }
+    }
+    expect(await wokenAskOf(dig, POLICY_END_GAME)).not.toHaveProperty("dig_end_game");
+  });
+
   it("v2 without a set (RUN_BUILT): nothing to copy, the lines are kept", async () => {
     const { application, order, recordedLines, started } = arrangeWaker({ set: null, copy: "NONE" });
     await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });

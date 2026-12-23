@@ -73,15 +73,21 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
     pageText?: (text: string) => string;
     /** Each call as the harness's seam changes it, or refuses it, as a copy that is lost there. */
     reword?: (request: ProviderCallRequest) => ProviderCallRequest;
+    /** The run's stored ask, as submit writes one (a dig's marks); absent, none is stored. */
+    askContract?: Readonly<Record<string, unknown>>;
+    /** A dig on a public page: its picks as its paths, and no place in an investigation of the owner's. */
+    onPublicPage?: true;
+    /** What another process does while the run works. */
+    meanwhile?: (runId: string) => Promise<void>;
     /** What the tree's updates log. */
     treeLog?: (event: string, detail: Record<string, unknown>) => void }>) {
-    const source = options.dig === undefined && options.card === undefined ? "MENU" : "DIG_PICKS";
+    const source = options.dig === undefined && options.card === undefined && options.onPublicPage === undefined ? "MENU" : "DIG_PICKS";
     const plain = pathsShapeOf(options.plan, options.count, source, FIVE_MAKER_REFS.length);
     const shape = options.endGameAttackers === undefined ? plain : Object.freeze({ ...plain, endGameAttackers: options.endGameAttackers });
     const length = resolveLengthGuidance({ policy: lengthGuidancePolicyStartValues(), plan: options.plan, answerLength: PATHS_SETTINGS.answerLength });
     const engine = engineSettingsOf(engineVersionPolicyStartValues(), { makers: FIVE_MAKER_REFS.length, mapOpening: false });
     const debate = await harness.admittedRun(label, { panelRefs: FIVE_MAKER_REFS, depth: 1, shapeV2: shape, settings: PATHS_SETTINGS, length, engine,
-      owner: own(), ...(options.question === undefined ? {} : { question: options.question }) });
+      owner: own(), ...(options.askContract === undefined ? {} : { askContract: options.askContract }), ...(options.question === undefined ? {} : { question: options.question }) });
     expect(await new PostgresStartPathsStore(database.pool).recordStartPaths(options.set(debate.runId))).toBe("RECORDED");
     if (options.purposeLines !== undefined) {
       expect(await postgresPurposeLines(database.pool).record(own().ownerRef, debate.runId, options.purposeLines)).toBe("RECORDED");
@@ -119,7 +125,7 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
       debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() },
       ...(webSearch === undefined ? {} : { webSearch }), pathRewrite: true,
       ...(options.reword === undefined ? {} : { reword: options.reword }), ...(options.treeLog === undefined ? {} : { treeLog: options.treeLog }) });
-    const result = await harness.completedRun(composed, debate, gates);
+    const [result] = await Promise.all([harness.completedRun(composed, debate, gates), options.meanwhile?.(debate.runId)]);
     return { debate, gates, result, calls: await harness.modelCalls(debate.runId), queries: web?.queries ?? [], searchModes };
   }
 

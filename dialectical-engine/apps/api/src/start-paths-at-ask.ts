@@ -8,7 +8,7 @@ import {
 import type { StartPathsStore, StoredPathViewpoint, StoredStartMenu, StoredStartPath, StoredStartPathSet } from "@debateai/db";
 import { TypedDomainError, cutOnWholeCharacters, cutPathText, joinedPathWords } from "@debateai/kernel";
 import {
-  askWritesEndGame, isShapeReceiptV2, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type PlanId
+  askWritesEndGame, isShapeReceiptV2, policyWritesEndGame, type DebateShapePlanKey, type DebateShapePolicy, type DebateShapeWidths, type PlanId
 } from "@debateai/register";
 import type { Pool } from "pg";
 import { askStartShapeOf, carriedPicksOf, startStepWidthsFor, type AskStartShape } from "./debate-shape-ask.js";
@@ -689,9 +689,16 @@ export async function sealStartPathsAtSetup(input: Readonly<{ runId: string; own
  * parent or a public parent (as `digParentOfAsk` names a dig), else nothing. The runner reads it from the run's own stored ask
  * (apps/runner/src/result-debate.ts `digRunOfAskContract`): a dig's start shape does not say it is one (a dig that names no pick
  * builds its own list, RUN_BUILT), and its lines may be its first debate's copy, so only this keeps a dig on today's wording.
+ *
+ * The end game, stage 2, Task 20: beside it `dig_end_game` (`digEndGameOfAskContract`), when the dig's first debate has an end game
+ * (`rootHasEndGame`, the route's read; a read that failed is no) and the settings version the dig is asked under writes end games: the owner's
+ * switch wins (Ruling 81). `version` and `ref`, the open point it was started from, are null: no page sends one yet.
  */
-export function digAskContractMember(ask: Pick<AskRequest, "parent" | "public_parent">): Readonly<Record<string, unknown>> {
-  return ask.parent !== undefined || ask.public_parent !== undefined ? Object.freeze({ dig_run: true }) : Object.freeze({});
+export function digAskContractMember(ask: Pick<AskRequest, "parent" | "public_parent">,
+  answer?: Readonly<{ rootHasEndGame: boolean; policy: DebateShapePolicy | null }>): Readonly<Record<string, unknown>> {
+  if (ask.parent === undefined && ask.public_parent === undefined) return Object.freeze({});
+  return Object.freeze({ dig_run: true,
+    ...(answer?.rootHasEndGame === true && policyWritesEndGame(answer.policy) ? { dig_end_game: Object.freeze({ version: null, ref: null }) } : {}) });
 }
 
 /** The run's ask-contract member for the carry-on box: `{ carry_on_to_report: true }` only on receipt v2, only when asked. */
