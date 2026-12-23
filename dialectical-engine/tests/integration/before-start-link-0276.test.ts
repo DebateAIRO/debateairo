@@ -421,6 +421,50 @@ describe("0276 the person's Delete", () => {
     expect(minus(all, before)).toEqual({ person: 3 * (SMALL + LISTS), member: 3 * (TEAM_SMALL + TEAM_LISTS), memberTotal: 3 * (TEAM_SMALL + TEAM_LISTS), team: 3 * (TEAM_SMALL + TEAM_LISTS) });
   }, 120_000);
 
+  it.each(["RUN_SETUP_FAILED:CANCELLED_BY_PERSON", "RUN_SETUP_FAILED:DELETED_BY_PERSON", "DELETED_BY_PERSON", "RUNNER_EXECUTION_FAILED:DELETED_BY_PERSON"])(
+    "a stop that is their own act gives nothing back when a waiver is written with it, and none after it: %s", async (code) => {
+      const before = await counted();
+      const [withIt, after] = [await debate(), await debate()];
+      for (const run of [withIt, after]) await link(await question(), run);
+      await setAside(withIt, "BACKSTOP", code);
+      await stopped(after, code);
+      await recordSpendWaiver(database.pool, after, "OWNER_STOPPED");
+      await seeded(["INSERT INTO ledger.run_end_waiver (run_id) VALUES ($1)", [after]]);
+      const both = { person: 2 * (SMALL + LISTS), member: 2 * (TEAM_SMALL + TEAM_LISTS), memberTotal: 2 * (TEAM_SMALL + TEAM_LISTS), team: 2 * (TEAM_SMALL + TEAM_LISTS) };
+      expect(minus(await counted(), before)).toEqual(both);
+      expect([await quota(withIt), await quota(after)]).toEqual(["SOME", "SOME"]);
+      for (const run of [withIt, after]) await deletes(run);
+      expect(minus(await counted(), before)).toEqual(both);
+    }, 120_000);
+
+  it("set aside, continued and then stopped by their own Delete: the first give-back stays, and what came after it counts", async () => {
+    const before = await counted();
+    const tryRef = await question();
+    const run = await debate();
+    await link(tryRef, run);
+    const id = await setAside(run, "BACKSTOP", "RUN_SET_ASIDE:BACKSTOP");
+    await continuesSetAside(run, id);
+    await small(tryRef, 55);
+    await link(tryRef, run);
+    await fails(run, id, "RUNNER_EXECUTION_FAILED:DELETED_BY_PERSON");
+    const after = { person: 55, member: 0, memberTotal: 0, team: 0 };
+    expect(minus(await counted(), before)).toEqual(after);
+    await deletes(run);
+    expect(minus(await counted(), before)).toEqual(after);
+  }, 120_000);
+
+  it.each([true, false])("a waiver written after their Delete gives nothing back, though we had stopped the debate before it (chosen paths kept: %s)", async (menu) => {
+    const before = await counted();
+    const run = await debate();
+    if (menu) await keepsPaths(run);
+    await link(await question(), run);
+    await stopped(run, OURS);
+    await deletes(run);
+    await recordSpendWaiver(database.pool, run, "BACKSTOP");
+    expect(minus(await counted(), before)).toEqual(adds(true, true));
+    expect(await quota(run)).toBe("SOME");
+  }, 120_000);
+
   it("their Delete of a finished debate gives nothing back", async () => {
     const before = await counted();
     const run = await debate();
@@ -803,10 +847,10 @@ describe("0276 a month that has ended may be lowered by a give-back of ours, nev
         return run;
       };
       const linked = (story: Story) => link(tryRef, story.run, runner, who.ownerRef);
-      const fail = async (story: Story, reason: string): Promise<void> => {
+      const fail = async (story: Story, reason: string, waived = reason.includes("RUN_SET_ASIDE:")): Promise<void> => {
         story.item ??= await claimed(story.run);
         await seeded(["UPDATE core.work_item SET state='FAILED', claimed_by=NULL, claim_deadline=NULL, terminal_reason=$2, failed_at=clock_timestamp() WHERE work_item_id=$1", [story.item, reason]],
-          ...(reason.includes("RUN_SET_ASIDE:") ? [["INSERT INTO ledger.model_spend_waiver (run_id,reason) VALUES ($1,'BACKSTOP') ON CONFLICT (run_id) DO NOTHING", [story.run]] as const] : []));
+          ...(waived ? [["INSERT INTO ledger.model_spend_waiver (run_id,reason) VALUES ($1,'BACKSTOP') ON CONFLICT (run_id) DO NOTHING", [story.run]] as const] : []));
         [story.state, story.reason] = ["FAILED", reason];
       };
       const totals = async (): Promise<readonly number[]> => {
@@ -850,7 +894,7 @@ describe("0276 a month that has ended may be lowered by a give-back of ours, nev
           } else if (move === "cancel" && live && open) await fail(story, CANCELLED);
           else if (move === "stop" && open) { await fail(story, pick(CONTINUABLE)); log.push(story.reason); }
           else if (move === "final" && open) { await fail(story, pick(FINAL)); log.push(story.reason); }
-          else if (move === "their stop" && open) await fail(story, "DELETED_BY_PERSON");
+          else if (move === "their stop" && open) await fail(story, "DELETED_BY_PERSON", random() < 0.5);
           else if (move === "finish" && open) { await finishes(story.item ??= await claimed(story.run)); story.state = "OVER"; }
           else if (move === "continue" && live && story.state === "FAILED" && CONTINUABLE.includes(story.reason)) {
             story.reopened += 1;

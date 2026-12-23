@@ -5282,7 +5282,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(touched.length).toBeGreaterThan(30);
     for (const name of touched) expect([...tables, ...functions], name).toContain(name);
     // A stop that is the person's own act is left out of the give-back by its exact codes, and the refusals of a stored path set are the runner's own list.
-    expect(statements).toContain("AND NOT core.run_stop_is_the_persons(item.terminal_reason)");
+    expect(statements).toContain("item.state = 'FAILED' AND core.run_stop_is_the_persons(item.terminal_reason)");
     expect(statements).toContain("IN ('RUN_SETUP_FAILED:CANCELLED_BY_PERSON', 'RUN_SETUP_FAILED:DELETED_BY_PERSON', 'DELETED_BY_PERSON',\n    'RUNNER_EXECUTION_FAILED:DELETED_BY_PERSON')");
     expect(statements).toContain("item.terminal_reason IN ('PATHS_SET_MISSING', 'START_MENU_INVALID', 'PATHS_OVER_RECEIPT')");
     const loader = await readFile(new URL("migration-forward0276.ts", DB_SOURCE), "utf8");

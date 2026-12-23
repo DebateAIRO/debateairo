@@ -141,7 +141,8 @@ AS $$
 $$;
 
 -- The stops that are the person's own act, by their exact codes: they took a waiting debate back, or their Delete stopped it. No code writes
--- any of them yet; whatever stops a debate for its person must record one of these, or this rule would read the stop as ours.
+-- any of them yet; whatever stops a debate for its person must record one of these, or this rule would read the stop as ours. It must record
+-- it only for work that still waits or runs: written over a set-aside of ours, it would take that give-back away.
 CREATE OR REPLACE FUNCTION core.run_stop_is_the_persons(p_terminal_reason text) RETURNS boolean
 LANGUAGE sql
 IMMUTABLE
@@ -167,10 +168,11 @@ $$;
 -- All are when the debate was never set up or its stored paths can never run (both final, never continued), else 0168's bound, which 0261
 -- makes 'infinity' once the debate is ended. A debate that failed and can still continue so keeps them counted, whoever stopped it. p_lists
 -- says which kind is asked about, the path list's calls (true) or the small ones (false): the answer is the same for both.
--- A stop that is the person's own act gives nothing back, of either kind. After the person's Delete only what we stopped before it counts as
--- our stop: what was given back stays given back, and nothing that happens to the run afterwards gives anything back. The last lines are
--- 0261's ledger.spend_waived_until as it stood at the Delete. A failure with no time on record is read as before it, so that a Delete
--- never makes a person's total rise.
+-- A stop that is the person's own act gives nothing back, of either kind, also when a give-back is recorded with it or after it
+-- (ledger.model_spend_waiver, ledger.run_end_waiver): only what a set-aside gave back before a Continue stays given back. After the person's
+-- Delete only what we stopped before it counts as our stop: what was given back stays given back, and nothing that happens to the run
+-- afterwards gives anything back. The last lines are 0261's ledger.spend_waived_until as it stood at the Delete. A failure with no time on
+-- record is read as before it, so that a Delete never makes a person's total rise.
 CREATE OR REPLACE FUNCTION core.before_start_given_back_until(p_run_id uuid, p_lists boolean) RETURNS timestamptz
 LANGUAGE sql
 STABLE
@@ -178,8 +180,10 @@ SECURITY DEFINER
 SET search_path=pg_catalog
 AS $$
   SELECT CASE
+    WHEN (SELECT item.state = 'FAILED' AND core.run_stop_is_the_persons(item.terminal_reason) FROM core.work_item AS item
+        WHERE item.run_id = p_run_id ORDER BY item.created_at_seq DESC LIMIT 1)
+      THEN COALESCE((SELECT max(continued.continued_at) FROM ledger.set_aside_continue AS continued WHERE continued.run_id = p_run_id), '-infinity')
     WHEN EXISTS (SELECT 1 FROM core.work_item AS item WHERE item.run_id = p_run_id AND item.state = 'FAILED'
-      AND NOT core.run_stop_is_the_persons(item.terminal_reason)
       AND COALESCE(item.failed_at < deleted.at, true)
       AND (item.terminal_reason LIKE 'RUN_SETUP_FAILED:%'
         OR item.terminal_reason IN ('PATHS_SET_MISSING', 'START_MENU_INVALID', 'PATHS_OVER_RECEIPT'))) THEN 'infinity'::timestamptz
