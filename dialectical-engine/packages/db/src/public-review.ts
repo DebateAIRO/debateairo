@@ -27,7 +27,10 @@ export type PublicReviewNoticeClaim = Readonly<{ notice_id: string; kind: "PUBLI
 export type PublicReviewOverlayRead = Readonly<{ changed: boolean; corrections: readonly Readonly<{ piece_kind: "SNAPSHOT" | "UPDATE" | "REPORT"; piece_key: string; pointer: string; content: CryptoEnvelope }>[] }>;
 /**
  * What a public page shows, by reference and never by word: `corrections`, a digest of what reviews corrected; `pieces`, the digs' texts and
- * the reports on it. A review step that corrects changes the first; one that takes a dig or a report out takes its pieces from the second.
+ * the reports on it, by the page's own names for them (`UPDATE:<update_ref>`, `REPORT:<report_version>`), and every main answer that is on
+ * it by the time it reached it (`ANSWER:<updated_at>`): the page gives a main answer no reference, and shows the one written last, which is
+ * not always the one that came last. A review step that corrects changes the first; one that takes a dig or a report out takes its pieces
+ * from the second.
  */
 export type PublicPageMark = Readonly<{ corrections: string; pieces: readonly string[] }>;
 
@@ -76,12 +79,15 @@ export class PostgresPublicReviewRepository {
   }
   /** One statement, so one moment, on the page's own readers; null when the debate is not on show (hidden, or taken back). */
   async readPageMark(publicationRef: string): Promise<PublicPageMark | null> {
-    const row = (await this.pool.query<{ corrections: string | null; pieces: string[] }>(`
+    const row = (await this.pool.query<{ corrections: string | null; pieces: string[]; answers: string[] }>(`
       SELECT encode(sha256(convert_to(identity.read_public_review_overlay($1::uuid)::text, 'UTF8')), 'hex') AS corrections,
         ARRAY(SELECT 'UPDATE:' || (shown.value->>'update_id') FROM jsonb_array_elements(identity.read_public_debate_updates($1::uuid)) AS shown)
-          || ARRAY(SELECT 'REPORT:' || (shown.value->>'report_version') FROM jsonb_array_elements(identity.read_public_debate_reports($1::uuid)) AS shown) AS pieces
+          || ARRAY(SELECT 'REPORT:' || (shown.value->>'report_version') FROM jsonb_array_elements(identity.read_public_debate_reports($1::uuid)) AS shown) AS pieces,
+        ARRAY(SELECT shown.value->>'recorded_at' FROM jsonb_array_elements(identity.read_public_debate_updates($1::uuid)) AS shown WHERE shown.value->>'kind' = 'MAIN_ANSWER') AS answers
     `, [publicationRef])).rows[0]!;
-    return row.corrections === null ? null : Object.freeze({ corrections: row.corrections, pieces: Object.freeze(row.pieces) });
+    // The time written as the page writes it (`main_answer_update.updated_at`), so the two compare equal.
+    const answers = row.answers.map((at) => `ANSWER:${new Date(at).toISOString()}`);
+    return row.corrections === null ? null : Object.freeze({ corrections: row.corrections, pieces: Object.freeze([...row.pieces, ...answers]) });
   }
   async isHeld(publicationRef: string): Promise<boolean> {
     return await this.one("SELECT identity.public_review_held($1::uuid) AS value", [publicationRef]) === true;
