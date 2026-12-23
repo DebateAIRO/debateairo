@@ -715,7 +715,7 @@ export type PublicSnapshotReleases = Readonly<{
   readRunReleaseKey(runId: string): Promise<string | null>;
   /**
    * Whether the published debate's own run says only AIs from one company took part (its receipt's `one_company` member), read at
-   * each read and never stored with the page. Absent: never said.
+   * each read of a debate it can be true of (`mayBeOneCompanys`) and never stored with the page. Absent: never said.
    */
   readRunOneCompany?(runId: string): Promise<boolean>;
 }>;
@@ -1363,9 +1363,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * `listRow: true`: read for a row of the list. The published run's receipt is then asked only for a debate it can be true of
-   * (`mayBeOneCompanys`), which changes nothing in what is served; and what cannot be read for the moment leaves the row with what could
-   * be (the snapshot alone, no one-company fact), where a page that would show less is not served.
+   * `listRow: true`: read for a row of the list. What cannot be read for the moment then leaves the row with what could be (the snapshot
+   * alone, no one-company fact), where a page that would show less is not served.
    */
   async readPublicDebate(publicationRef: string, read?: Readonly<{ listRow?: true; sayUnavailable?: true }>): Promise<PublicDebate | null> {
     if (read?.sayUnavailable !== true) return this.#readPublicDebateOrNull(publicationRef, null, read?.listRow === true);
@@ -1447,8 +1446,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
         if (page === null) return null;
         // Only AIs from one company took part, as the page shows it (the owner's rule for later digs, "drop the notes"): the published
         // run's own receipt, read at each read and never sealed in a copy, while the page shows no copy of a several-company dig.
-        // When it cannot be read for the moment, the page cannot either: without it an open page would lose what it says.
-        const oneCompany = !(listRow && !mayBeOneCompanys(publicDebate.data)) && !page.severalCompanyDigShown
+        // It is asked only for a debate it can be true of. When it cannot be read for the moment, that page cannot either: without it
+        // an open page would lose what it says.
+        const oneCompany = mayBeOneCompanys(publicDebate.data) && !page.severalCompanyDigShown
           && await this.#runOneCompany(snapshot.runId).catch((error: unknown) => {
             if (listRow) return false;
             throw new PublicDebateUnavailableError({ cause: error });
