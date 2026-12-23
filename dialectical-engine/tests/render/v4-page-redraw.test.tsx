@@ -8,7 +8,7 @@ import { goneChangeOf, useReadOwnMapAgain, useReadPublicPageAgain, writingOutsid
 import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
 import { DIG_REDRAW_WAIT_MS } from "../../apps/ui/lib/v4/digPageChange.js";
 import type { DigTypedWords } from "../../apps/ui/lib/v4/digUndo.js";
-import { useWordsInBox } from "../../apps/ui/lib/v4/wordsInBoxes.js";
+import { useWordsInBox, useWordsKept } from "../../apps/ui/lib/v4/wordsInBoxes.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
 /*
@@ -57,6 +57,13 @@ function PublicPage({ other, words, drawn = OLD }: Readonly<{ other: boolean; wo
       <textarea id="kept" readOnly value="Kept words." />
     </main>
   );
+}
+/** A page that shows the words it kept. */
+function KeepingPage() {
+  const kept = useWordsKept();
+  const page = useReadPublicPageAgain(OLD, kept.keep, publicClient);
+  again = page.readAgain;
+  return <><h1>{page.debate.question}</h1>{page.debate === OLD ? <Box words="Mine." /> : null}<p id="told">{kept.words.map((one) => one.text)}</p></>;
 }
 const mapClient = { readOwnerPublicChanges };
 function OwnMap({ words }: Readonly<{ words?: string }>) {
@@ -154,6 +161,27 @@ describe("the public page", () => {
     document.body.append(dialog);
     expect(writingOutside(null)).toBe(false);
     dialog.remove();
+  });
+  it("text selected inside the refused box does not hold it, as its words do not", async () => {
+    await render(<PublicPage other={false} />);
+    const reason = document.createElement("p");
+    reason.textContent = "The reason.";
+    host.querySelector("#own")!.append(reason);
+    document.getSelection()!.selectAllChildren(reason);
+    expect(document.getSelection()!.toString()).toBe("The reason.");
+    expect(writingOutside(null)).toBe(true);
+    expect((await read(at("own"))).kind).toBe("DRAWN");
+    expect(shown()).toBe(NEW);
+    document.getSelection()!.removeAllRanges();
+  });
+  it("words that went with their box are on the page by the time it answers", async () => {
+    await render(<KeepingPage />);
+    let told: string | null = null;
+    await act(async () => {
+      await again({ cause: null }, at("box"));
+      told = host.querySelector("#told")!.textContent;
+    });
+    expect(told).toBe("Mine.");
   });
   it("showNow draws the newest version held, once, whichever read gave it", async () => {
     await render(<PublicPage other />);

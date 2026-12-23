@@ -20,8 +20,6 @@ const lane = vi.hoisted(() => ({
   readSession: vi.fn(),
   readOwnPublicDebate: vi.fn(),
   submit: vi.fn(),
-  /** Whether a debate comes back by itself after its review. */
-  comesBack: false,
   /** Every read made with the person's session, by name. */
   own: [] as string[]
 }));
@@ -43,7 +41,6 @@ const client = vi.hoisted(() => {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
 vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client, validateSession: () => client.readSession() }));
-vi.mock("@/lib/v4/afterReview", () => ({ get COMES_BACK_BY_ITSELF() { return lane.comesBack; } }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
   useV4Ask: () => ({ planTier: "premium", room: null, submit: (...args: unknown[]) => lane.submit(...args), submitting: false, dialogs: "A dialog about the path.",
     flagsCrisis: () => false, ensureConsent: async () => true, offerCrisisHelp: () => false })
@@ -155,7 +152,6 @@ beforeEach(() => {
   lane.readPublicDebate.mockReset().mockImplementation(async () => structuredClone(serverHolds));
   lane.readOwnPublicDebate.mockReset().mockImplementation(async () => ({ run_id: null }));
   lane.submit.mockReset();
-  lane.comesBack = false;
   signOutElsewhere();
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
@@ -537,7 +533,6 @@ describe("nothing of a debate that is gone stays on the page", () => {
     await click(card());
     const sentIn = publicDigRound();
     await act(async () => rememberPublicDig(ownDig("Ana's own")));
-    lane.comesBack = true;
     await leaves();
     await act(async () => rememberPublicDig({ ...ownDig("Ana's late one"), childRunId: "r-2" }, sentIn));
     lane.readPublicDebate.mockImplementation(async () => page(NEW));
@@ -552,18 +547,16 @@ describe("nothing of a debate that is gone stays on the page", () => {
 });
 
 describe("a debate that comes back after its review", () => {
-  it.each([[true, NEW], [false, null]] as const)("by itself: %s", async (comesBack, shown) => {
-    lane.comesBack = comesBack;
+  it("is on the open page by itself, and followed as before", async () => {
     await mount();
     await leaves();
     expect(host.textContent).toContain(V4["v4.public.underReview"]);
     lane.readPublicDebate.mockImplementation(async () => structuredClone(serverHolds));
     await changed();
     await pass(TELL_GAP_MS);
-    expect(host.querySelector("h1")?.textContent === NEW).toBe(shown !== null);
-    expect(host.textContent!.includes(V4["v4.public.underReview"]!)).toBe(shown === null);
-    if (!comesBack) return;
-    // It is followed as before, and a dig there is offered and named again.
+    expect(title()).toBe(NEW);
+    expect(host.textContent).not.toContain(V4["v4.public.underReview"]);
+    // A dig there is offered and named again.
     await changed(page(NEWER));
     await pass(TELL_GAP_MS);
     expect(title()).toBe(NEWER);
@@ -575,8 +568,50 @@ describe("a debate that comes back after its review", () => {
     expect(onScreen()).toContain("Digging into");
   });
 
-  it("one that was made private is not listened to, whatever the answer", async () => {
-    lane.comesBack = true;
+  it("does not wait for words the person writes elsewhere on the site's page, such as to the Help", async () => {
+    await mount();
+    await leaves();
+    const help = document.body.appendChild(document.createElement("textarea"));
+    help.value = "Why is it gone?";
+    help.focus();
+    lane.readPublicDebate.mockImplementation(async () => structuredClone(serverHolds));
+    await changed();
+    expect(title()).toBe(NEW);
+    expect(document.activeElement).toBe(help);
+    expect(help.value).toBe("Why is it gone?");
+    help.remove();
+  });
+
+  it("one that stays under review stays away: a change costs one read and shows nothing of it, and it comes once the review is over", async () => {
+    await mount();
+    await leaves();
+    const reads = lane.readPublicDebate.mock.calls.length;
+    for (let change = 1; change <= 2; change += 1) {
+      server.change("PAGE", PUBLIC_REF);
+      await flush();
+      await pass(TELL_GAP_MS);
+      expect(lane.readPublicDebate).toHaveBeenCalledTimes(reads + change);
+      expect(host.textContent).toContain(V4["v4.public.underReview"]);
+      expect(onScreen()).not.toContain(page().question);
+    }
+    await pass(5 * LOOK_EVERY_MS);
+    expect(lane.readPublicDebate).toHaveBeenCalledTimes(reads + 2);
+    expect(server.openLines).toBe(1);
+    lane.readPublicDebate.mockImplementation(async () => structuredClone(serverHolds));
+    await changed();
+    expect(title()).toBe(NEW);
+  });
+
+  it("one made private after its review goes for good, and is not listened to", async () => {
+    await mount();
+    await leaves();
+    await leaves("NOT_PUBLIC");
+    expect(host.textContent).toContain(V4["v4.public.refusal.notPublic"]);
+    await pass(LINGER_MS + SETTLE_MS);
+    expect(server.openLines).toBe(0);
+  });
+
+  it("one that was made private is not listened to", async () => {
     await mount();
     await leaves("NOT_PUBLIC");
     await pass(LINGER_MS + SETTLE_MS);
@@ -588,7 +623,7 @@ describe("the debate leaves the site", () => {
   it.each([
     ["hidden for a review", 410, "DEBATE_UNDER_REVIEW", V4["v4.public.underReview"]!],
     ["made private", 404, "DEBATE_NOT_FOUND", V4["v4.public.refusal.notPublic"]!]
-  ])("%s: it goes at once, whatever is open; the words typed are there to copy, and the page stops listening", async (_what, status, code, says) => {
+  ])("%s: it goes at once, whatever is open; the words typed are there to copy, and nothing more is read until something is said of it", async (_what, status, code, says) => {
     signIn("a", "ana");
     await mount();
     await openBox();
@@ -601,7 +636,8 @@ describe("the debate leaves the site", () => {
     expect(line()).toBeNull();
     expect(kept()).toEqual([TYPED]);
     await pass(LINGER_MS + SETTLE_MS);
-    expect(server.openLines).toBe(0);
+    // Only one under review may come back.
+    expect(server.openLines).toBe(code === "DEBATE_UNDER_REVIEW" ? 1 : 0);
     const reads = lane.readPublicDebate.mock.calls.length;
     await pass(5 * LOOK_EVERY_MS);
     expect(lane.readPublicDebate).toHaveBeenCalledTimes(reads);

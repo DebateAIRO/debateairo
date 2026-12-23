@@ -240,13 +240,15 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
       letGo();
       return order.stand(turn, { kind: "SAME", openPlaces });
     }
-    return order.stand(turn, drawOrHold(() => {
+    const draw = (): PageRedraw => {
       keepReadingPlace(() => show(() => {
         setGoneNow(null);
         setReadSince({ drawn: at, debate: next });
       }));
       return { kind: "DRAWN", openPlaces };
-    }, own));
+    };
+    // A debate that comes back takes the place of a note: nothing on the page is being written in, and no line there would say that it waits.
+    return order.stand(turn, shown === null ? draw() : drawOrHold(draw, own));
   }, [client, drawOrHold, letGo, order]);
   return { debate, gone, readAgain };
 }
