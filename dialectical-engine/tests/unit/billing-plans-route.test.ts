@@ -13,7 +13,7 @@ import { parsePreviewProviderTestConfig } from "@debateai/providers";
 import type { AdmissionLimiter } from "../../apps/api/src/admission.js";
 import type { BillingAudit } from "../../apps/api/src/billing/audit.js";
 import { loadNetopiaConnectors, type TrustedKeyFileOwners } from "../../apps/api/src/billing/connectors.js";
-import { DisplayedTaxReader } from "../../apps/api/src/billing/displayed-tax.js";
+import { DisplayedTaxReader, visitorKind } from "../../apps/api/src/billing/displayed-tax.js";
 import { BILLING_ROUTE_PATHS, installBillingRoutes, type BillingRouteDeps, type BillingRouteOptions } from "../../apps/api/src/billing/index.js";
 import { createBillingRuntime, type BillingRuntimeDeps } from "../../apps/api/src/billing/runtime.js";
 import type { GeoLookup } from "@debateai/geo";
@@ -171,9 +171,12 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     plans: ReadonlyArray<{ plan_id: string; total_price: string | null; net_prices: Record<string, string> }>;
   };
 
-  function taxed(tax = new FakeTaxEngine(), clock = () => NOW, reader: Partial<{ maxPlaces: number }> = {}) {
+  function taxed(tax = new FakeTaxEngine(), clock = () => NOW, reader: Partial<{ maxPlaces: number; questionsADay: number }> = {}) {
     const audit: Array<Readonly<Record<string, unknown>>> = [];
-    const record: BillingAudit = (event, fields) => { audit.push({ event, ...fields }); };
+    const asked: Array<Readonly<Record<string, unknown>>> = [];
+    const record: BillingAudit = (event, fields) => {
+      if (event === "billing.plans.tax_asked") asked.push(fields); else audit.push({ event, ...fields });
+    };
     const displayedTax = new DisplayedTaxReader({
       tax, plans: testRegionalPlans, policy: testBillingPolicy, audit: record, clock, ...reader
     });
@@ -187,7 +190,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
       return response.json<Answer>();
     };
     const totals = (answer: Answer) => Object.fromEntries(answer.plans.map((plan) => [plan.plan_id, plan.total_price]));
-    return { api, tax, audit, read, totals };
+    return { api, tax, audit, asked, read, totals };
   }
   const unpriced = (answer: Answer) => {
     expect(answer.tax).toBeNull();
@@ -309,7 +312,7 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
   }
 
   it("prices every country the pricing page offers with that country's own tax, and leaves no plan without its total", async () => {
-    const { api, read } = taxed();
+    const { api, read } = taxed(new FakeTaxEngine(), () => NOW, { questionsADay: 1_000 });
     await expectEveryCountryPriced(read);
     await api.close();
   });
@@ -319,7 +322,8 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     const quaderno = await startFakeQuaderno();
     const tax = new QuadernoTaxEngine({ baseUrl: quaderno.baseUrl, apiKey: quaderno.apiKey, timeoutMs: 2_000 });
     const displayedTax = new DisplayedTaxReader({
-      tax, plans: testRegionalPlans, policy: testBillingPolicy, audit: () => undefined, clock: () => NOW
+      tax, plans: testRegionalPlans, policy: testBillingPolicy, audit: () => undefined, clock: () => NOW,
+      questionsADay: 1_000
     });
     const api = buildApi({
       application: unusedAskApplication(),
@@ -437,6 +441,96 @@ describe("Terms §12 GET /v1/billing/plans prices each place with its own tax", 
     expect((await read("198.51.100.20")).tax).toMatchObject({ country: "DE", tax_rate_bp: 1_900 });
     expect(quote).toHaveBeenCalledTimes(1);
     await api.close();
+  });
+
+  it("waits longer after each failure in a row, up to an hour, and starts over once the tax service answers", async () => {
+    let now = NOW.getTime();
+    const { api, tax, read } = taxed(new FakeTaxEngine(), () => new Date(now));
+    const honest = tax.quote.bind(tax);
+    const quote = vi.spyOn(tax, "quote").mockRejectedValue(new Error("DOWN"));
+    await read("198.51.100.20");
+    for (const [index, minutes] of [1, 2, 4, 8, 16, 32, 60, 60].entries()) {
+      now += minutes * 60_000 - 1;
+      await read("198.51.100.20");
+      expect(quote, String(minutes)).toHaveBeenCalledTimes(index + 1);
+      now += 1;
+      await read("198.51.100.20");
+      expect(quote, String(minutes)).toHaveBeenCalledTimes(index + 2);
+    }
+    quote.mockImplementation(honest);
+    now += 60 * 60_000;
+    expect((await read("198.51.100.20")).place.status).toBe("PRICED");
+    await api.close();
+  });
+
+  it("never asks more than the day's questions, whoever visits; they come back over the day, and known prices stay", async () => {
+    let now = NOW.getTime();
+    const { api, tax, audit, read, totals } = taxed(new FakeTaxEngine(), () => new Date(now), { questionsADay: 4 });
+    const quote = vi.spyOn(tax, "quote");
+    for (const country of ["DE", "FR", "IT", "ES"]) {
+      expect((await read("198.51.100.99", `?country=${country}`)).place.status, country).toBe("PRICED");
+    }
+    for (const country of ["PT", "NL", "BE", "AT"]) {
+      expect(unpriced(await read("198.51.100.99", `?country=${country}`)).status, country).toBe("TAX_UNAVAILABLE");
+    }
+    expect(quote).toHaveBeenCalledTimes(4);
+    expect(audit[0]).toEqual({ event: "billing.plans.tax_unavailable", country: "PT", code: "TAX_QUESTIONS_SPENT" });
+    // A quarter of the day brings one back: Portugal is priced, the next country is not.
+    now += 6 * 60 * 60 * 1_000;
+    expect((await read("198.51.100.99", "?country=PT")).place.status).toBe("PRICED");
+    expect((await read("198.51.100.99", "?country=NL")).place.status).toBe("TAX_UNAVAILABLE");
+    // A day after Germany was priced its answer is old, and with the questions spent the last price stays.
+    now += 18 * 60 * 60 * 1_000;
+    for (const country of ["NL", "BE", "AT"]) await read("198.51.100.99", `?country=${country}`);
+    expect(quote).toHaveBeenCalledTimes(8);
+    expect(totals(await read("198.51.100.99", "?country=DE")).PLUS).toBe("23.80");
+    expect(quote).toHaveBeenCalledTimes(8);
+    await api.close();
+  });
+
+  it("asks nothing for a country closed for payment, whatever two letters the address names", async () => {
+    const tax = new FakeTaxEngine();
+    const quote = vi.spyOn(tax, "quote");
+    const policy = countryPolicyFromValue(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value, COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef);
+    const displayedTax = new DisplayedTaxReader({
+      tax, plans: testRegionalPlans, policy: testBillingPolicy, audit: () => undefined, clock: () => NOW
+    });
+    const api = buildApi({
+      application: unusedAskApplication(),
+      billing: { ...billing(), plans: testRegionalPlans, geo, displayedTax, clock: () => NOW, countryPolicy: policy }
+    });
+    const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+    const priced: string[] = [];
+    for (const country of letters.flatMap((first) => letters.map((second) => first + second))) {
+      const answer = (await api.inject({ method: "GET", url: `/v1/billing/plans?country=${country}` })).json<Answer & { purchase: string }>();
+      if (answer.place.status === "PRICED") { priced.push(country); continue; }
+      if (answer.place.status === "TAX_AT_PAYMENT") continue;
+      expect([answer.purchase, answer.tax], country).toEqual(["COUNTRY_CLOSED", null]);
+    }
+    // The 27 of the EU, Norway, Iceland, Australia, New Zealand, Singapore and Japan: one question each.
+    expect(priced).toHaveLength(33);
+    expect(quote).toHaveBeenCalledTimes(33);
+    await api.close();
+  });
+
+  it("writes one line per question: the country, what named it and the kind of visitor, never who", async () => {
+    const { api, asked, read } = taxed();
+    await read("198.51.100.20");
+    await read("198.51.100.20");
+    await read("198.51.100.99", "?country=IT");
+    expect(asked).toEqual([
+      { country: "DE", source: "CONNECTION", visitor: "SCRIPT" }, { country: "IT", source: "CHOSEN", visitor: "SCRIPT" }
+    ]);
+    await api.close();
+  });
+
+  it("tells a browser's line from a bot's, a script's and none", () => {
+    const chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+    expect([
+      chrome, "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", chrome.replace("Chrome", "HeadlessChrome"),
+      "curl/8.7.1", "Mozilla/5.0", "", undefined
+    ].map(visitorKind)).toEqual(["BROWSER", "BROWSER", "BOT", "BOT", "SCRIPT", "SCRIPT", "UNNAMED", "UNNAMED"]);
   });
 
   it("keeps the last answer when a refresh fails, so an outage never takes a place's price off the cards", async () => {
@@ -1004,7 +1098,8 @@ describe("GET /v1/billing/plans starts from the signed-in account's sign-up coun
  * The plans list says whether the paid plans can be bought from the place it prices, by the account asking, so the
  * cards say it before the checkout refuses: the country's own payment switch in the country policy the quote uses
  * (here the code's own defaults), then, for a signed-in account only, the buyer rule (a closed US state or Canadian
- * province is refused by the checkout alone, from the billing address). Pricing is unchanged by it, and the checkout keeps its own refusals.
+ * province is refused by the checkout alone, from the billing address). A country closed for payment is
+ * not priced, and the checkout keeps its own refusals.
  */
 describe("GET /v1/billing/plans says whether the paid plans can be bought there", () => {
   const POLICY = countryPolicyFromValue(COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.value, COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef);
@@ -1114,19 +1209,21 @@ describe("GET /v1/billing/plans says whether the paid plans can be bought there"
     expect((await plain("?country=KR", true)).purchase).toBe("OPEN");
   });
 
-  it("prices a closed place exactly as before: the same currency, place, tax and totals", async () => {
+  it("gives a closed place its currency and no price, and prices an open one the same whoever may buy", async () => {
     const displayedTax = new DisplayedTaxReader({
       tax: new FakeTaxEngine(), plans: testRegionalPlans, policy: testBillingPolicy, audit: () => undefined, clock: () => NOW
     });
     const told = routes({ deps: { plans: testRegionalPlans, displayedTax } });
     const untold = routes({ deps: { plans: testRegionalPlans, displayedTax }, countryPolicy: false, buyerRule: false });
-    for (const query of ["?country=KR", "?country=DE", "?country=US"]) {
+    for (const query of ["?country=DE", "?country=US"]) {
       const { purchase, ...priced } = await told.read(query, true);
       const { purchase: _open, ...before } = await untold.read(query, true);
       expect(purchase, query).not.toBe("OPEN");
       expect(priced, query).toEqual(before);
     }
-    expect((await told.read("?country=KR")).place.status).toBe("PRICED");
+    expect(await told.read("?country=KR")).toMatchObject({
+      currency: "USD", purchase: "COUNTRY_CLOSED", place: { country: "KR", status: "TAX_UNAVAILABLE" }, tax: null
+    });
   });
 
   it("is still kept only by the browser that asked, for a minute, and varies by cookie", async () => {
