@@ -420,7 +420,7 @@ import {
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
-import { briefCandidatesHash, briefLineHash, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type BriefRunWriting, type StartStepKey } from "./start-step/signing.js";
+import { briefCandidatesHash, briefLineHash, briefPageMarkOf, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartMergeRequest, type BriefRunWriting, type StartStepKey } from "./start-step/signing.js";
 import { createStartKeeping } from "./start-step/keeping.js";
 import type { StartGates } from "./start-step/gates.js";
 import { createStartResume, type StartResumeDeps } from "./start-step/resume.js";
@@ -5556,7 +5556,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : { ownSuggestionText: (suggestionId) =>
           ownSuggestionAsServed(suggestionId, debate, () => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId)) });
       const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);
-      const paths = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
+      const chosen = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
       // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,
       // debate, point and page, kept word for word; the page's readable texts and the picks taken as stored, alone or in the page's own
       // framing sentences); a line that carries a typed pick or path is left to that pick's or path's own judging, never sent as context; the
@@ -5573,8 +5573,22 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : places.map((place) => digBriefSlotsOf(options.startStepKey!, { ownerScope, parentRunId: briefParentOf(publicAdmission.parentRunId), place,
           publicationRef: briefPageOf(publicAdmission.publicationRef), ...copyBinding }, extras.digBriefRef, now)).find((found) => found !== null) ?? null;
       // Once a review has changed the page, a brief written before it, or from the person's own debate (which still holds the words the review
-      // took out), proves nothing: its lines are judged. Only a brief of the page as changed says so of itself (`reviewed`).
-      const briefLines = held === null && debate.changedAfterReview && signedSlots?.reviewed !== true ? null : signedLines;
+      // took out), proves nothing: its lines are judged, and so are its candidates. Only a brief of the page as it is since the newest
+      // review does: it says so of itself, by the page's mark. The mark is asked for after the page was read, so a review step in between
+      // makes the brief too old, never too new. A page that could not be read may have been changed.
+      const briefOfPageNow = debate.read && signedSlots !== null && signedSlots.reviewed === debate.changedAfterReview && (!debate.changedAfterReview
+        || (signedSlots.pageMark !== null && signedSlots.pageMark === briefPageMarkOf(await options.publicTree?.readPageMark?.(publicAdmission.publicationRef).catch(() => null) ?? null)));
+      const mayHoldRemovedWords = held === null && (debate.changedAfterReview || !debate.read);
+      const briefLines = mayHoldRemovedWords && !briefOfPageNow ? null : signedLines;
+      // A brief signed for a copy carries no slots, and none is read for a dig on a live copy whatever it carries.
+      const slots = briefOfPageNow ? signedSlots : null;
+      // One path per candidate goes untyped only when the paths are exactly the candidates of this same brief, which the server verified.
+      const chosenPaths = ask.start_paths?.paths ?? null;
+      const startPathsOfBrief = slots !== null && chosenPaths !== null && chosen !== null
+        && chosenPaths.every((path) => path.members.length === 1 && "candidate_no" in path.members[0]!)
+        && briefCandidatesHash(chosenPaths.map((path) => path.question)) === slots.candidates;
+      const paths = !mayHoldRemovedWords || startPathsOfBrief ? chosen : chosen?.map((path, at) =>
+        chosenPaths?.[at]?.members.some((member) => "candidate_no" in member) === true ? { ...path, ownWords: [path.title, path.question] } : path) ?? null;
       // Only the texts a person reads on the page prove anything: never its ids, dates, numbers or links. The dug card and the picks taken as
       // stored are the page's own words whatever their shape (a one-word suggestion is still one).
       const proven = eitherProven(provenTextsOf(debate.texts, true),
@@ -5594,14 +5608,6 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // Start's decision for the one check after the dig, kept with it at the join: made apart from what the check before Start reads, and
       // stricter. The question counts as not typed only when it is exactly the one the server builds itself from a brief written from the
       // public page; a pick, only when it is a suggestion the public page offers now, by its id and in its words (publicDigStartDecision).
-      // A brief written before the page was changed after a review no longer vouches once it was (the page names no later review apart).
-      // A brief signed for a copy carries no slots, and none is read for a dig on a live copy whatever it carries.
-      const slots = signedSlots !== null && signedSlots.reviewed === debate.changedAfterReview ? signedSlots : null;
-      // One path per candidate goes untyped only when the paths are exactly the candidates of this same brief, which the server verified.
-      const chosenPaths = ask.start_paths?.paths ?? null;
-      const startPathsOfBrief = slots !== null && chosenPaths !== null && start?.verified !== null && start?.verified !== undefined
-        && chosenPaths.every((path) => path.members.length === 1 && "candidate_no" in path.members[0]!)
-        && briefCandidatesHash(chosenPaths.map((path) => path.question)) === slots.candidates;
       const decision = publicDigStartDecision({
         picks: publicAdmission.picks, pageSuggestions: debate.suggestionsById,
         questionIsServers: isServersDigQuestion({ questionLine: ask.question_line, pageQuestion: debate.question[0] ?? "", slots, hashOf: briefLineHash }),
@@ -5939,6 +5945,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     let fromPublicPage = !("parent_run_id" in asked) && !("keep_private" in asked);
     // Whether that public page had been changed after a review when the brief was written from it.
     let publicChangedAfterReview = false;
+    // Which page it was then (`briefPageMarkOf`), read before the page is, so a review step in between makes the brief too old, never too new.
+    let pageMark: string | null = null;
     // The person's private copy the brief is written from, which it is signed for (null: none, or a dig that would make the copy).
     let copyScope: PrivateCopyBriefScope | null = null;
     // A dig on the person's private copy: named so by the page, or (as Start decides it) a dig of their own dig of a copy.
@@ -5991,6 +5999,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if ("refused" in refused) return reply.status(refused.refused.status).send(refused.refused.body);
       digsRunId = refused.admission.parentRunId;
       publicationRef = refused.admission.publicationRef;
+      pageMark = briefPageMarkOf(await options.publicTree!.readPageMark?.(asked.public_ref).catch(() => null) ?? null);
       const debate = await options.publicTree!.readPublicDebate(asked.public_ref);
       if (debate === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       publicChangedAfterReview = debate.changed_after_review === true;
@@ -6033,7 +6042,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         parentRunId: digsRunId, place, publicationRef, ...copyOf }, digBriefLinesOf(read.brief), new Date(),
         // Its lines by their place in a dig's question, only for a brief written from the public page itself: a brief written from the owner's
         // own debate, or from or for a private copy, may hold what the public page does not show, so it never vouches that nothing was typed.
-        fromPublicPage ? digBriefSlotLinesOf(read.brief, publicChangedAfterReview) : undefined, options.briefRunWriting) };
+        fromPublicPage ? digBriefSlotLinesOf(read.brief, publicChangedAfterReview, publicChangedAfterReview ? pageMark : null) : undefined, options.briefRunWriting) };
     return reply.send(DigBriefResponseSchema.parse({ ...read, ...signed, ...words }));
   });
 

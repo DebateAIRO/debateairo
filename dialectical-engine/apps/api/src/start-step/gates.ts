@@ -8,16 +8,20 @@ import { previewModelRow, type PreviewGateName, type PreviewGateState, type Prev
  *  1. Before each call its gate is asked for its own count: a gate that is stopped, whose window is shut, that has counted, or that does not
  *     answer gets no call. The count is the gate's, so it holds across questions, passes, restarts and servers. One exception, as only an
  *     answered call sets a count back and at night there may be nobody else's: GATE_TRIES.
- *  2. One call at a time through one gate: two beside each other could both fail, and count twice. The passes of all the site's servers are
- *     made one at a time (resume.ts), and a pass whose turn is over sends nothing more.
+ *  2. One call at a time through one gate: each holds one of the gate's few places, and one that takes its place just after another's failure
+ *     was counted counts beside it. The passes of all the site's servers are made one at a time (resume.ts), and a pass whose turn is over
+ *     sends nothing more.
  *  3. The first call of a pass that is not answered ends the pass: nothing more is sent to any vendor.
  *
  * So between two answered calls of a gate this adds two to its count at the most, and nothing to a count of two or more.
  *
  * Rule 2 holds within one `createStartGates` of one server process. Each process has one for the server's own calls, whose passes are made
  * one at a time over all processes, and one for people's presses on public debates, which are not. Each asks the gate's count, but calls of
- * two in the same moment read the same count and may both go: with nobody else's calls, two processes can bring a count of none to three
- * (one press each and one call of a pass), and a count of one, an hour later, to four. A fifth takes three processes in the same moment.
+ * two in the same moment read the same count and may both go. Failures of calls that were open together count once at the gate, whatever
+ * their number, for a call that took its place before the last counted failure is not counted again. So the count grows by more than one
+ * only when a call that had already read the count takes its place just after another's failure was counted. Were every such call counted,
+ * the upper limit with nobody else's calls would be: two processes bring a count of none to three (one press each and one call of a pass),
+ * and a count of one, an hour later, to four; a fifth would take three processes in the same moment.
  */
 export interface StartGates {
   /** The rules for one pass; `mine`: whether it is still this pass's turn. */
@@ -28,7 +32,9 @@ export type StartGateCall<T> = Readonly<{
   queue: boolean;
   /**
    * How long it may keep others waiting at the gate. It is not cut then, for it is paid: whoever waits, or comes later, is told HELD at once
-   * instead, until it has ended. No second call goes beside it, for nobody knows yet whether it reached its vendor, and both could count.
+   * instead, until it has ended. No second call goes beside it: each call that hangs keeps one of the gate's few places, which debates need
+   * too. (For the gate's count a second would be harmless: calls open together count once, and one that was sent and ran out
+   * of time counts not at all.)
    * Absent: they wait for its end.
    */
   keepsOthersMs?: number;

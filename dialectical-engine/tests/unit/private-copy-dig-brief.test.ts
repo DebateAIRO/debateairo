@@ -369,7 +369,7 @@ describe.each(["IN_CLEAR", "KEYED"] as const)("the copy's brief is signed for th
     // No lines by their place ride it, and none would be read for a dig on a copy.
     expect(payloadOf(answer.words_ref)).not.toHaveProperty("s");
     expect(digBriefSlotsOf(KEY, binding, answer.words_ref, now)).toBeNull();
-    expect(() => signDigBriefWords(KEY, binding, ["a line"], now, { goal: LINE, notes: [], answers: [], candidates: [], reviewed: false })).toThrow("BRIEF_COPY_SLOTS");
+    expect(() => signDigBriefWords(KEY, binding, ["a line"], now, { goal: LINE, notes: [], answers: [], candidates: [], reviewed: false, pageMark: null })).toThrow("BRIEF_COPY_SLOTS");
   });
 
   it("the public page's brief vouches for no dig on the copy", async () => {

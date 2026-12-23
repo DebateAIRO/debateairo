@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, openQuestionPickOf, publicAddedPathRefOf, type Answer, type DigBrief, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
+import { AnswerSchema, DigBriefResponseSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, openQuestionPickOf, publicAddedPathRefOf, type Answer, type DigBrief, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
   ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type RunContentKeyStore
 } from "../../packages/crypto/src/index.js";
@@ -45,6 +45,8 @@ import { RepositoryAnswerStoryApplication } from "../../apps/api/src/stories.js"
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { newStartStepKey, signDigBriefWords, type BriefRunWriting } from "../../apps/api/src/start-step/signing.js";
 import { accountMemoryStoreFrom } from "../../apps/api/src/account-memory.js";
+import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
+import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
 import { digBriefLinesOf, digBriefSlotLinesOf, pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
@@ -1411,7 +1413,8 @@ function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ roo
  * The asks route for one signed-in person, over this file's database: their own answer read as the site reads it, their story, and both
  * kinds of dig joined and kept by the product's own code. Only the run a press starts is the fixture's, and the check before Start is `check`.
  */
-function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[]) => Promise<unknown> = async () => ({ outcome: "PASS" })) {
+/** `brief`: the site also writes briefs, always this one, and takes one path per candidate at Start. */
+function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[]) => Promise<unknown> = async () => ({ outcome: "PASS" }), brief?: DigBrief) {
   const base = testHttpIdentity(randomUUID());
   const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
     session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
@@ -1422,11 +1425,20 @@ function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[])
     readRunAnswer: (runId: string, _session: unknown, ownership: Readonly<{ ownerRef: string | null }>) =>
       ownership.ownerRef === who.ownerRef ? outsideRequestScope(() => ownersAnswer(who, runId)) : Promise.resolve(null)
   } as unknown as ApiOptions["application"],
-    sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, startStepKey: key,
+    sessions: { ...testSessionApplication([identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, startStepKey: key,
+    ...(brief === undefined ? {} : { digBrief: { read: async () => ({ source: "AI" as const, brief }) }, admissionView: async () => ({ registerVersion: 31, modelScorecardInForce: false,
+      debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } }) as never }),
     questionCheck: { check } as never, stories: new RepositoryAnswerStoryApplication(new StoryRepository(api)),
     digModel: { readDigLevel: (ownerRef: string, runId: string) => new PostgresDigModelRepository(api).readDigLevel(ownerRef, runId), readPause: async () => null, resume: async () => "NOT_OWNED" } as never,
     investigations: new PostgresInvestigationRepository(api), digPicks: new PostgresDigPicksRepository(api),
-    publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
+    publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+      readPageMark: (ref) => new PostgresPublicReviewRepository(api).readPageMark(ref) } });
+  const briefOf = async (asked: Readonly<Record<string, unknown>>) => {
+    const answered = DigBriefResponseSchema.parse((await http.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: testSessionHeaders(identity, true), payload: { ...asked, reads_words_ref: true } })).json());
+    if (answered.source !== "AI" || answered.words_ref === undefined || answered.candidate_paths === undefined) throw new Error("a signed brief was expected");
+    return { ref: answered.words_ref, paths: { source: "DIG_PICKS", width: answered.candidate_paths.length, chosen_by: "PERSON",
+      paths: answered.candidate_paths.map((one, at) => ({ title: one.title, question: one.question, combine_ref: one.ref, members: [{ candidate_no: at + 1 }] })) } };
+  };
   const press = (parent: Parameters<typeof askWith>[0], more: Readonly<Record<string, unknown>> = {}) =>
     http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload: { ...askWith(parent), ...more } });
   const ask = async (...sent: Parameters<typeof press>): Promise<string> => {
@@ -1435,7 +1447,7 @@ function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[])
     expect(answered.json().public_dig_not_joined).toBeUndefined();
     return answered.json().run_ref as string;
   };
-  return { press, ask, key, close: () => http.close() };
+  return { press, ask, briefOf, key, close: () => http.close() };
 }
 /** The copy of the page sealed for a dig, as the runner opens it. */
 async function copyOf(run: string): Promise<Readonly<{ card?: Readonly<{ place: string; text: string }> }>> {
@@ -3959,6 +3971,73 @@ async function delegate(): Promise<Actor> {
     expect([asked.statusCode, asked.json().error, judged.length], asked.body).toEqual([422, "QUESTION_NOT_STARTED", 1]);
     await own.close();
   }, 60_000);
+
+  it("a brief vouches only for the page as it is since the newest review: written before one, or between two, its question and its candidates are judged", async () => {
+    const SECRET = "Ileana Popescu of 5 Quay Street";
+    const words = { goal_question: `Is ${SECRET} right that storms close it?`, candidates: [`${SECRET} is right`, `${SECRET} is wrong`, "Nobody can say"], done_when: "When it is clear.",
+      already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh the candidates.", note_per_candidate: "Argue for your path's candidate." } satisfies DigBrief;
+    let judged: Readonly<{ id: string; text: string }>[] = [];
+    const check = async (_line: unknown, asked?: unknown) => {
+      judged = [...(asked as Readonly<{ typed: Readonly<{ typed: readonly Readonly<{ id: string; text: string }>[] }> }>).typed.typed];
+      const found = judged.filter((one) => one.text.includes(SECRET)).map((one) => ({ id: one.id }));
+      return found.length === 0 ? { outcome: "PASS" } : { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, found };
+    };
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: ["One.", `${SECRET} says storms close it.`], ownObjections: ["One.", `${SECRET} says storms close it.`] });
+    const place = `path:${debate.position}`;
+    const [own, page_] = [askSite(ana, check, words), askSite(dan, check, words)];
+    const parents = { own: { parent: { parent_run_id: debate.root, places: [place], mode: "quick" } }, page: { public_parent: { public_ref: debate.ref, places: [place], mode: "quick" } } } as const;
+    type Brief = Awaited<ReturnType<typeof own.briefOf>>;
+    const line = `${words.goal_question}\n\n“${QUESTION}”\n${words.note_for_debaters}`;
+    /** What Start judged as typed, by whether it is the question or a candidate, and whether the dig started and is kept as holding nothing typed. */
+    const started = async (site: typeof own, parent: Parameters<typeof own.press>[0], question: Brief, paths?: Brief) => {
+      judged = [];
+      const answered = await site.press(parent, { plan_tier: "premium", decision_scope: "personal", tier_provenance_ref: "machine:plan-tier-free", question_line: line, dig_brief_ref: question.ref,
+        ...(paths === undefined ? {} : { start_paths: paths.paths }) });
+      expect([202, 422], answered.body).toContain(answered.statusCode);
+      const kept = answered.statusCode !== 202 ? null
+        : (await database.pool.query<{ nothing_typed: boolean }>("SELECT nothing_typed FROM identity.dig_pick_set WHERE run_id=$1", [answered.json().run_ref])).rows[0]?.nothing_typed ?? null;
+      return { status: answered.statusCode, question: judged.some((one) => one.id === "question"), candidates: new Set(judged.filter((one) => one.id !== "question").map((one) => one.text)).size, kept };
+    };
+    const corrected = async (at: number, text: string): Promise<void> => {
+      await act(owner, debate, "HIDE");
+      await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: `/answer/residual_objections/${String(at)}`, text });
+      await act(owner, debate, "REPUBLISH");
+    };
+    const pageBrief = () => page_.briefOf({ public_ref: debate.ref, place });
+    const NOTHING = { status: 202, question: false, candidates: 0, kept: true };
+    const ALL = { status: 422, question: true, candidates: 3, kept: null };
+
+    const [ownBefore, before] = [await own.briefOf({ parent_run_id: debate.root, place }), await pageBrief()];
+    expect(await started(page_, parents.page, before, before)).toEqual(NOTHING);
+    await corrected(0, "Uno.");
+    expect(await started(page_, parents.page, before, before)).toEqual(ALL);
+    expect(await started(own, parents.own, ownBefore, ownBefore)).toEqual(ALL);
+    const between = await pageBrief();
+    expect(await started(page_, parents.page, between, between)).toEqual(NOTHING);
+    // A question that vouches never lends itself to the candidates of another brief.
+    const others = signBriefCandidatePaths(page_.key, { ownerScope: `owner:${dan.ownerRef}`, parentRunId: debate.root, place }, [`${SECRET} knew`, `${SECRET} did not know`, "Nobody knew"]);
+    const elsewhere = { ...before, paths: { ...before.paths, paths: before.paths.paths.map((path, at) => ({ ...path, title: others[at]!.title, question: others[at]!.question, combine_ref: others[at]!.ref })) } };
+    expect(await started(page_, parents.page, between, elsewhere)).toEqual({ status: 422, question: false, candidates: 3, kept: null });
+
+    await corrected(1, "A person says storms close it.");
+    expect(await started(page_, parents.page, between, between)).toEqual(ALL);
+    expect(await started(page_, parents.page, between)).toEqual({ ...ALL, candidates: 0 });
+    // Taking a dig out is a review of its own, which corrects nothing.
+    const world = vendors();
+    const landed = await dig(eve, debate, world);
+    await settleAll(world);
+    const withDig = await pageBrief();
+    expect(await started(page_, parents.page, withDig, withDig)).toEqual(NOTHING);
+    await act(owner, debate, "HIDE");
+    await act(owner, debate, "REMOVE_DIG", { kind: "DIG", id: landed });
+    await act(owner, debate, "REPUBLISH");
+    expect(await started(page_, parents.page, withDig, withDig)).toEqual(ALL);
+    const now = await pageBrief();
+    expect(await started(page_, parents.page, now, now)).toEqual(NOTHING);
+    await own.close();
+    await page_.close();
+  }, 120_000);
 
   describe("a review in the moments between a dig's admission and its join", () => {
     const SECRET = "Ileana Popescu of 5 Quay Street";

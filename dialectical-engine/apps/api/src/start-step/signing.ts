@@ -87,7 +87,7 @@ type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: st
  * public page itself; absent on any other.
  */
 type BriefWordsPayload = Readonly<{ v: 1; t: "BRIEF_WORDS"; o: string; c: string; h: string; w: readonly string[]; a: number;
-  s?: Readonly<{ g: string; n: readonly string[]; q: readonly (readonly string[])[]; c: string; r: boolean }> }>;
+  s?: Readonly<{ g: string; n: readonly string[]; q: readonly (readonly string[])[]; c: string; r: boolean; p?: string }> }>;
 type Payload = BoundPayload | CheckPayload | CombinePayload | BriefWordsPayload;
 
 type RefusalCode = typeof START_PATHS_INVALID | typeof START_PATHS_STALE;
@@ -426,7 +426,8 @@ export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines
   const context = writing === "KEYED" ? briefWordsContext(key, b) : briefWordsContextInClear(b);
   const payload: BriefWordsPayload = { v: 1, t: "BRIEF_WORDS", o: ownerOf(b.ownerScope), c: context, h: sha(hashes.join(",")), w: hashes,
     a: now.getTime(), ...(slots === undefined ? {} : { s: { g: briefLineHash(slots.goal), n: slots.notes.map(briefLineHash),
-      q: slots.answers.map((offered) => offered.map(briefLineHash)), c: briefCandidatesHash(slots.candidates), r: slots.reviewed } }) };
+      q: slots.answers.map((offered) => offered.map(briefLineHash)), c: briefCandidatesHash(slots.candidates), r: slots.reviewed,
+      ...(slots.pageMark === null ? {} : { p: slots.pageMark }) } }) };
   return seal(key, payload);
 }
 
@@ -434,12 +435,21 @@ export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines
  * A brief's lines by the place a dig's question holds each in, as the page writes them (apps/ui/lib/v4/askText.ts briefParts): its goal
  * question first; then at most one offered answer of each of its questions, in their order; then one of its notes for the debaters. Beside
  * them, the brief's candidates (the only paths of one path per candidate that this brief vouches for) and whether the public page it was
- * written from had been changed after a review (`changed_after_review`), so a brief written before a review never vouches after one.
+ * written from had been changed after a review (`changed_after_review`), so a brief written before a review never vouches after one. Of a
+ * page so changed, `pageMark` says which page it was (`briefPageMarkOf`), so a brief written between two reviews never vouches after the
+ * second; null: the page was not changed, or its mark could not be read, and then the brief vouches for no changed page.
  */
 export type DigBriefSlotLines = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[]; candidates: readonly string[];
-  reviewed: boolean }>;
+  reviewed: boolean; pageMark: string | null }>;
 /** The same as a reference carries them: each line as its hash (`briefLineHash`), the candidates as one hash (`briefCandidatesHash`). */
-export type DigBriefSlots = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[]; candidates: string; reviewed: boolean }>;
+export type DigBriefSlots = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[]; candidates: string; reviewed: boolean;
+  pageMark: string | null }>;
+/**
+ * What a public page shows by reference (its corrections, and the digs, reports and main answer on it) as one short hash; null when it could
+ * not be read. A review step that corrects or takes something out changes it; so does a dig that lands, and the brief is then only judged.
+ */
+export const briefPageMarkOf = (mark: Readonly<{ corrections: string; pieces: readonly string[] }> | null): string | null =>
+  mark === null ? null : sha(`brief-page:${JSON.stringify([mark.corrections, [...mark.pieces].sort()])}`).slice(0, 32);
 /** A brief's whole list of candidates as one hash: each trimmed, in order. */
 export const briefCandidatesHash = (candidates: readonly string[]): string => briefLineHash(JSON.stringify(candidates.map((candidate) => candidate.trim())));
 
@@ -453,7 +463,7 @@ export function digBriefSlotsOf(key: StartStepKey, b: BriefWordsBinding, ref: un
   if (!isRecord(slots) || !isText(slots.g) || !Array.isArray(slots.n) || !slots.n.every(isText) || !Array.isArray(slots.q)
     || !slots.q.every((offered) => Array.isArray(offered) && offered.every(isText)) || !isText(slots.c) || typeof slots.r !== "boolean") return null;
   return Object.freeze({ goal: slots.g, notes: Object.freeze([...slots.n]), answers: Object.freeze(slots.q.map((offered) => Object.freeze([...offered]))),
-    candidates: slots.c, reviewed: slots.r });
+    candidates: slots.c, reviewed: slots.r, pageMark: isText(slots.p) ? slots.p : null });
 }
 
 /**
