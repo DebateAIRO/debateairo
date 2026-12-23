@@ -102,7 +102,8 @@ function goneBy(change: DigPageChange): DebateGone | null {
   return change.cause === "PUBLIC_DIG_UNDER_REVIEW" ? "UNDER_REVIEW" : change.cause === "PUBLIC_DIG_NOT_PUBLIC" ? "NOT_PUBLIC" : null;
 }
 
-const BOXES = "[data-public-dig], [data-dig-brief]";
+/** What a person has open to dig: a dig box, its brief, or a list with cards ticked in it. */
+const BOXES = "[data-public-dig], [data-dig-brief], [data-several-ticked]";
 const FIELDS = "textarea, input:not([type]), input[type=text], input[type=search], input[type=email]";
 
 /** Whether the person has a dig box open, or a field with words or focus, anywhere outside `own`. */
