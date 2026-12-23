@@ -568,6 +568,7 @@ apps/runner/src/web-researched-read.ts
 apps/runner/src/web-researched.ts
 apps/runner/src/web-reuse.ts
 apps/runner/src/web-step.ts
+apps/runner/src/writer-trust.ts
 apps/scheduler/src/cli.ts
 apps/scheduler/src/index.ts
 apps/ui/app/about/page.tsx

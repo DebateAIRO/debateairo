@@ -256,7 +256,7 @@ describe("Accounts S8 publication architecture", () => {
     const trustSchema = web.slice(trustStart, trustEnd);
     expect(trustSchema).toContain(".strict()");
     expect([...trustSchema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["sure", "sure_for_case", "still_argued", "didnt_hold", "unchecked"]);
+      .toEqual(["sure", "sure_for_case", "still_argued", "didnt_hold", "unchecked", "same_company_agreed"]);
     for (const forbidden of [...ownerOnly, "node", "score", "strength", "model", "maker", "claim"]) {
       expect(trustSchema, forbidden).not.toContain(forbidden);
     }

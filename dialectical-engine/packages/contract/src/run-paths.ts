@@ -31,17 +31,26 @@ export const RunPathFindingSchema = z.object({
 }).strict();
 export type RunPathFinding = z.infer<typeof RunPathFindingSchema>;
 
-/** One path's progress: its step (null once its own checks are done), its dots while it works, then its findings. */
+/** One point only an AI of its writer's own company checked, and agreed with (the grey mark SAME_COMPANY_AGREED): no trust word. */
+export const RunPathSameCompanyPointSchema = RunPathFindingSchema.omit({ trust: true }).strict();
+export type RunPathSameCompanyPoint = z.infer<typeof RunPathSameCompanyPointSchema>;
+
+/**
+ * One path's progress: its step (null once its own checks are done), its dots while it works, then its findings. Last,
+ * `same_company_agreed`: beside the findings, the path's points that carry the grey mark; absent when there is none.
+ */
 export const RunPathProgressSchema = z.object({
   path_id: PathIdSchema,
   step: z.enum(RUN_PATH_STEPS).nullable(),
   points: z.array(z.enum(RUN_PATH_POINT_STATES)).max(R.pointsShownMax),
-  findings: z.array(RunPathFindingSchema).max(R.findingsMax)
+  findings: z.array(RunPathFindingSchema).max(R.findingsMax),
+  same_company_agreed: z.array(RunPathSameCompanyPointSchema).min(1).max(R.findingsMax).optional()
 }).strict().superRefine((progress, context) => {
-  if (progress.step !== null && progress.findings.length > 0) {
+  const shown = progress.findings.length + (progress.same_company_agreed?.length ?? 0);
+  if (progress.step !== null && shown > 0) {
     context.addIssue({ code: "custom", path: ["findings"], message: "a path still at work shows no findings" });
   }
-  if (progress.points.length > 0 && progress.findings.length > 0) {
+  if (progress.points.length > 0 && shown > 0) {
     context.addIssue({ code: "custom", path: ["points"], message: "a path shows its findings or its points, never both" });
   }
 });
