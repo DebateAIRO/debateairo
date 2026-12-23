@@ -190,7 +190,21 @@ describe("(a) a debate whose answer is the thing asked for", () => {
 
   it("after a dig: it says so, the dug path keeps its question and no longer says what it settled, the earlier answers stay readable", async () => {
     const runId = crypto.randomUUID();
-    harness.answer = answerOf("DUG", runId);
+    // The page says whose dig it was only where the version does (`dug_by`): the owner's own.
+    const dugBy = (who: "OWNER" | "VISITOR" | undefined, id: string) => {
+      const answer = answerOf("DUG", id);
+      const current = { ...answer.main_answer!.current!, ...(who === undefined ? {} : { dug_by: who }) };
+      return { ...answer, main_answer: { ...answer.main_answer!, current } } as typeof answer;
+    };
+    for (const who of ["VISITOR", undefined] as const) {
+      const other = crypto.randomUUID();
+      harness.answer = dugBy(who, other);
+      await mountMap(1600, other);
+      expect(card()).not.toBeNull();
+      expect(flat(card()), String(who)).not.toContain("Updated after your dig");
+      await unmountMap();
+    }
+    harness.answer = dugBy("OWNER", runId);
     await mountMap(1600, runId);
     expect(flat(card())).toContain("Updated after your dig");
     const dug = scene("DUG").dug!.path_id;

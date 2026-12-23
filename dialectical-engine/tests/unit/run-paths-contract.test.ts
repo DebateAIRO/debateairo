@@ -139,8 +139,8 @@ describe("the carry-on part", () => {
     expect(messagesOf(AnswerSchema, { ...answer, carry_on_part: "DIGS" })).toEqual(["the carry-on part needs the box ticked"]);
     expect(messagesOf(AnswerSchema, { ...answer, branches: branchesFixture(3, { carry_on_to_report: true }), carry_on_part: "DIGS" }))
       .toEqual(["accepted"]);
-    // The end game, the advice line right after it, then the result (intent first, part 3a), come after them, last.
-    expect(Object.keys(AnswerSchema.shape).slice(-5)).toEqual(["branches", "carry_on_part", "end_game", "advice_line", "result"]);
+    // The end game, and the advice line right after it, come after them, last.
+    expect(Object.keys(AnswerSchema.shape).slice(-4)).toEqual(["branches", "carry_on_part", "end_game", "advice_line"]);
   });
 });
 

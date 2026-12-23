@@ -4,7 +4,7 @@
 // made up.
 import { describe, expect, it } from "vitest";
 import {
-  AnswerSchema, CorrectedEndGameSchema, DebateResultSourceSchema, END_GAME_LIMITS, EndGameSchema, EndGameSourceSchema,
+  AnswerSchema, CorrectedEndGameSchema, END_GAME_LIMITS, EndGameSchema,
   InvestigationReportVersionSchema, NotebookSchema, PublicDebateSchema, PublicReportVersionSchema, endGamePlainFits, endGamePlainTexts,
   type CorrectedEndGame, type EndGame, type EndGameLine, type Notebook, type NotebookEntry
 } from "../../packages/contract/src/index.js";
@@ -137,8 +137,7 @@ describe("the end game's shape", () => {
     expect(EndGameSchema.parse(value)).toEqual(value);
   });
 
-  it("shares its source rules with the result", () => {
-    expect(DebateResultSourceSchema).toBe(EndGameSourceSchema);
+  it("a page it builds on is named by a web address or none, never another", () => {
     expect(EndGameSchema.safeParse({ ...game, builds_on: [{ title: null, site: "example.org", link: "ftp://example.org/a" }] }).success).toBe(false);
   });
 
