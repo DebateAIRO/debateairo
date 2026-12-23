@@ -110,6 +110,15 @@ describe("the failed page (wait-f11, map-f30)", () => {
     for (const line of lines) expect(line).not.toMatch(/[A-Z]{2,}_/u);
   });
 
+  it("a dig whose public debate was hidden or taken back while it waited reads as the page's own refusal, never as a fault of ours", () => {
+    for (const code of ["PUBLIC_DIG_UNDER_REVIEW", "PUBLIC_DIG_NOT_PUBLIC", "PUBLIC_DIG_PARENT_GONE"]) {
+      expect(digFailureMessage(`RUN_SETUP_FAILED:${code}`, CATALOG), code).toBe(CATALOG["v4.public.refusal.notFound"]);
+      // That sentence says nothing was used, so no second line does.
+      expect(failedQuotaKey(failedRun({ quota_used: "NONE" }, `RUN_SETUP_FAILED:${code}`), true), code).toBeNull();
+    }
+    expect(digFailureMessage("RUN_SETUP_FAILED:PUBLIC_DIG_SOMETHING_ELSE", CATALOG)).toBe(CATALOG["v4.digFailed.reason.NOT_STARTED"]);
+  });
+
   it("'Ask this again' names only the debate's id; the ask page reads the person's own words back", () => {
     expect(askAgainHref("44444444-4444-4444-8444-444444444444")).toBe("/debates?again=44444444-4444-4444-8444-444444444444");
     expect(askAgainRunId("44444444-4444-4444-8444-444444444444")).toBe("44444444-4444-4444-8444-444444444444");

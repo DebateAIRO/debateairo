@@ -5242,6 +5242,61 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
+  it("chains a waiting debate or dig started in the new release on the same run 0279 after 0275 as an expand step of three functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0279_waiting_run_handover.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0275_same_company_review.sql", "0279_waiting_run_handover.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/waiting-run-handover-forward0279.json")).toString("utf8"))).toEqual({
+      version: "waiting-run-handover-forward0279-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0275_same_company_review.sql", manifestSha256: sha256(await bytesOf("lineage/same-company-review-forward0275.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0279_waiting_run_handover.sql", sha256: sha256(await bytesOf("0279_waiting_run_handover.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/waiting-run-handover-forward0279.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Three functions no earlier migration names, and nothing else: no table, trigger, index, owner change or drop.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    const functions = ["identity.record_run_handover", "identity.start_waiting_run_in_release", "identity.read_waiting_dig"];
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(functions);
+    expect(statements).not.toMatch(/\bCREATE (?:TABLE|SCHEMA|INDEX|TRIGGER|POLICY|VIEW)\b|\bDROP\b|\bALTER\b|\bDELETE\b|\bUPDATE [a-z]+\.|\bbilling\./u);
+    // It writes a hop and a start, and never a reason in line.
+    expect([...statements.matchAll(/\bINSERT INTO ([a-z_.]+)/gu)].map((match) => match[1])).toEqual(["identity.run_handover", "core.run_wait_start"]);
+    expect(statements).not.toContain("core.run_wait_reason");
+    for (const name of names.slice(0, at)) {
+      const earlier = (await bytesOf(name)).toString("utf8");
+      for (const added of functions) expect(earlier, `${name} ${added}`).not.toContain(added);
+    }
+    const loader = await readFile(new URL("migration-forward0279.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0275_same_company_review.sql";');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const heading = "## A waiting debate or dig starts in the new release on the same run (0279)";
+    const section = readme.slice(readme.indexOf(heading));
+    expect(section.startsWith(heading)).toBe(true);
+    for (const needle of ["0275", "same-company-review-forward0275.json", "0279_waiting_run_handover.sql", "waiting-run-handover-forward0279.json",
+      "packages/db/src/migration-forward0279.ts", "MIGRATION_FORWARD0279_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      ...functions, "WAITING_RUN_HANDOVER_0279_DRIFT", "core.run_wait_start", "identity.run_handover", "tests/integration/waiting-run-handover-0279.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a waiting debate or dig started in the new release on the same run \(0279, below\) the one hundred and sixty-fourth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0279_waiting_run_handover.sql") {
+      expect(flat).toContain("(0279, below) the one hundred and sixty-fourth. A step is added");
+      for (const needle of ["(after 0279: 0279, `waiting-run-handover-forward0279.json`, and", "0131 to 0279 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

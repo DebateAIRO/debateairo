@@ -2224,6 +2224,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0274: the person's own running debate's kind and its first AI call's start, for the bar at the foot of every page; it answers only
     // inside the owner's own request and only for the debate's latest owner, and SQL NULL to anyone else.
     "ledger.read_own_run_ready_kind(uuid,uuid)",
+    // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
+    // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
+    "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",

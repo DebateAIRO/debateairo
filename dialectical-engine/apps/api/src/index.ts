@@ -382,6 +382,7 @@ import {
 import {
   keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
 } from "./readmission.js";
+import { planWaitingHandover, readWaitingRunAdmission, releaseTakesHandovers, type WaitingHandoverPlan } from "./waiting-handover.js";
 import {
   ASK_SIGN_IN_REQUIRED,
   appliedAskOf,
@@ -8479,28 +8480,8 @@ export async function evaluateAskAdmission(
   if (missing.length > 0 && roleRotation === null && !oneCompany) planModelsUnavailable();
   let envelopeBasis: Readonly<Record<string, unknown>>;
   try {
-    const makers = new Set(filteredPanel.map((entry) => entry.maker)).size;
-    // V4 start step, Task 34: with a start and two makers or more, shape receipt v2 (no v1 shape, so engine 2's answer
-    // check is 0: the map no longer opens the debate); otherwise today's shape.
-    const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start, oneCompany);
-    // Length guidance (spec 2026-10-15 §3.1): the plan's numbers at the asked length, frozen on the receipt.
-    const length = lengthGuidanceForAsk(settings.lengthGuidancePolicy, ask.depth_params, shapePlan);
-    const engine = engineForAsk({ policy: settings.engineVersionPolicy, length, makers, mapOpening: shape !== null });
-    envelopeBasis = await settings.resolveEnvelopeBasis({
-      // A one-company debate's receipt carries the member, written here, before the structure-repair and money checks read it.
-      ...(oneCompany ? { oneCompany: true as const } : {}),
-      depthParams: ask.depth_params,
-      riskTier: risk.effectiveRiskTier,
-      panelSize: filteredPanel.length,
-      // F17: no pinned assignment, so no runner-up: DR-184-v4 exactly, as today (and receipt v2's backup 0).
-      backupSequencesProvisioned: 0,
-      shape,
-      shapeV2,
-      length,
-      // Engine redesign (R1d; INTERFACE §1.4): as admitWithScorecard's resolveBasis.
-      engine,
-      web: webOfAsk(settings, ask, shape, shapeV2)
-    });
+    envelopeBasis = await rosterReceiptOf({ settings, ask, shapePlan, start, panel: filteredPanel,
+      effectiveRiskTier: risk.effectiveRiskTier, oneCompany });
   } catch (error) {
     markAskRefusal(error);
   }
@@ -8536,6 +8517,58 @@ export async function evaluateAskAdmission(
     discoveredPanel: filteredPanel,
     criticUnavailableCap: applyCriticUnavailableCap(makerAvailability),
     ...(roleRotation === null ? {} : { roleRotation })
+  };
+}
+
+/** The receipt of an ask admitted on its plan's roster (no scorecard assignment), for the panel it runs on. Asks no AI. */
+async function rosterReceiptOf(input: Readonly<{
+  settings: RunCreationSettings; ask: AskRequest; shapePlan: DebateShapePlanKey; start: AskStartShape | null;
+  panel: readonly DiscoveredPanelMember[]; effectiveRiskTier: RiskTier; oneCompany: boolean;
+}>): Promise<Readonly<Record<string, unknown>>> {
+  const { settings, ask, shapePlan, start, panel, effectiveRiskTier, oneCompany } = input;
+  const makers = new Set(panel.map((entry) => entry.maker)).size;
+  // V4 start step, Task 34: with a start and two makers or more, shape receipt v2 (no v1 shape, so engine 2's answer
+  // check is 0: the map no longer opens the debate); otherwise today's shape.
+  const { shape, shapeV2 } = askShapesForPanel(settings.debateShapePolicy, ask.depth_params, shapePlan, makers, start, oneCompany);
+  // Length guidance (spec 2026-10-15 §3.1): the plan's numbers at the asked length, frozen on the receipt.
+  const length = lengthGuidanceForAsk(settings.lengthGuidancePolicy, ask.depth_params, shapePlan);
+  const engine = engineForAsk({ policy: settings.engineVersionPolicy, length, makers, mapOpening: shape !== null });
+  return settings.resolveEnvelopeBasis({
+    // A one-company debate's receipt carries the member, written here, before the structure-repair and money checks read it.
+    ...(oneCompany ? { oneCompany: true as const } : {}),
+    depthParams: ask.depth_params,
+    riskTier: effectiveRiskTier,
+    panelSize: panel.length,
+    // F17: no pinned assignment, so no runner-up: DR-184-v4 exactly, as today (and receipt v2's backup 0).
+    backupSequencesProvisioned: 0,
+    shape,
+    shapeV2,
+    length,
+    // Engine redesign (R1d; INTERFACE §1.4): as admitWithScorecard's resolveBasis.
+    engine,
+    web: webOfAsk(settings, ask, shape, shapeV2)
+  });
+}
+
+/**
+ * Migration 0279: a waiting run's ask, asked of this version over the AIs the run keeps, so that a choice this version refuses for good is
+ * found before the run is started here. No discovery and no probe, no day's envelope and no gate budget: a run that waited through no upload
+ * is asked none of them at its start either, and the run keeps the receipt it was admitted with (this one is thrown away).
+ */
+function evaluateCarriedRun(
+  settings: RunCreationSettings, panel: readonly DiscoveredPanelMember[], oneCompany: boolean
+): (ask: AskRequest, shapePlan: DebateShapePlanKey, start?: AskStartShape) => Promise<PlannedAskAdmission | AskRefusal> {
+  return async (ask, shapePlan, start) => {
+    try {
+      const risk = settings.resolveRisk(ask.risk_tier, ask.tier_source, ask.tier_provenance_ref);
+      const envelopeBasis = await rosterReceiptOf({ settings, ask, shapePlan, start: start ?? null, panel,
+        effectiveRiskTier: risk.effectiveRiskTier, oneCompany });
+      return Object.freeze({ risk, envelopeBasis, discoveredPanel: panel, criticUnavailableCap: applyCriticUnavailableCap(makerAvailabilityFor(panel)) });
+    } catch (error) {
+      if (error instanceof AskRefusal) return error;
+      if (error instanceof TypedDomainError) return new AskRefusal(error);
+      throw error;
+    }
   };
 }
 
@@ -8601,11 +8634,17 @@ type RunSetupStep =
   | "ADMISSION_RELEASE" | "MEMORY_QUESTION" | "WORK_QUEUE" | "DISPATCH" | "WAITING_LINE" | "ROOM_HOLD" | "PLAN_CHANGED"
   | "COST_RECORD" | "MODEL_ASSIGNMENT" | "ROLE_ROTATION" | "START_PATHS";
 
+/** What a waiting dig is closed with when its place went while it waited (0279's `read_waiting_dig`). */
+const DIG_PLACE_GONE_CODES = Object.freeze({
+  UNDER_REVIEW: "PUBLIC_DIG_UNDER_REVIEW", NOT_PUBLIC: "PUBLIC_DIG_NOT_PUBLIC", PARENT_GONE: "PUBLIC_DIG_PARENT_GONE"
+} as const);
+
 /**
  * Every code `#recordRunSetupFailure` writes, each classified in ./run-continue.ts (whether the support mailbox is told of it): a step
  * added above and not classified there does not compile here.
  */
-type RecordedSetupCode = RunSetupStep | "FUNDING_ENDED" | "CHOICE_UNAVAILABLE" | "READMISSION" | typeof PREVIEW_TEAM_ONLY;
+type RecordedSetupCode = RunSetupStep | "FUNDING_ENDED" | "CHOICE_UNAVAILABLE" | "READMISSION" | typeof PREVIEW_TEAM_ONLY
+  | (typeof DIG_PLACE_GONE_CODES)[keyof typeof DIG_PLACE_GONE_CODES];
 const SETUP_CODES_CLASSIFIED: Readonly<Record<RecordedSetupCode, unknown>> = RUN_SETUP_CODES;
 void SETUP_CODES_CLASSIFIED;
 
@@ -9586,12 +9625,21 @@ export class PostgresAskApplication implements AskApplication {
           await this.#recordRunSetupFailure(run.runId, "CHOICE_UNAVAILABLE");
           continue;
         }
+        // 0279: the public debate, or the person's private copy of it, that this dig was pressed on is not there for it any more.
+        // It never started and used none of the person's allowance.
+        if (outcome.kind === "DIG_PLACE_GONE") {
+          failed += 1;
+          await this.#recordRunSetupFailure(run.runId, DIG_PLACE_GONE_CODES[outcome.place]);
+          continue;
+        }
         if (outcome.kind !== "STARTED") {
           skipped += 1;
           continue;
         }
         if (outcome.runId !== run.runId) {
           console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmitted", runId: run.runId, newRunId: outcome.runId })));
+        } else if (readmitted.startedRunId !== undefined) {
+          console.info(JSON.stringify(Object.freeze({ event: "api.wait.handed_over", runId: run.runId })));
         }
         try {
           await this.dispatcher.dispatch({ runId: outcome.runId, workItemId: outcome.value });
@@ -9678,13 +9726,16 @@ export class PostgresAskApplication implements AskApplication {
     const startPaths = settings.startPaths === undefined ? null : await settings.startPaths.readStartPaths(run.runId);
     // A waiting run admitted on one company (its receipt's member) keeps the sign its person gave; nothing else carries it.
     const oneCompanySigned = await readRunReceiptOneCompany(this.pool, run.runId);
-    const plan = await planReadmission({
-      stored, planId: first.planId, settings,
-      evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
-      ...(oneCompanySigned ? { oneCompanySigned: true } : {}),
-      startPaths,
-      startWidths: (shapePlan) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
+    const choices = {
+      stored, planId: first.planId, settings, startPaths,
+      startWidths: (shapePlan: DebateShapePlanKey) => startStepWidthsFor({ policy: settings.debateShapePolicy ?? null,
         scorecardInForce: settings.modelPicker?.scorecard.state === "VALID", serverPrincipal: stored.contentEncrypted && run.ownerRef !== null }, shapePlan)
+    };
+    const handover = await this.#planHandover(run, settings, choices, first.dig === true);
+    const plan = handover.kind !== "NOT_CARRIED" ? handover : await planReadmission({
+      ...choices,
+      evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
+      ...(oneCompanySigned ? { oneCompanySigned: true } : {})
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
@@ -9693,7 +9744,8 @@ export class PostgresAskApplication implements AskApplication {
     const principal = readmissionPrincipalOf(run, stored);
     const admissionPool = principal.kind === "readmitted-owner" ? this.#serverAskAdmissionPool : this.#legacyAskAdmissionPool;
     return withOwnerAskAdmissionLease(admissionPool, accessOfWaitingRun(run), async (lease) => {
-      if (principal.kind === "legacy") await this.#closeUnstartedReadmissions(run.runId);
+      // Before a hand-over too: once the run itself has started, nothing else would ever close a re-admission of it left by a crash.
+      if (principal.kind === "legacy" || plan.kind === "HAND_OVER") await this.#closeUnstartedReadmissions(run.runId);
       try {
         const outcome = await line.startWaiting(run, enqueue, {
           plan,
@@ -9715,6 +9767,32 @@ export class PostgresAskApplication implements AskApplication {
         throw error;
       }
     });
+  }
+
+  /**
+   * Migration 0279: whether the waiting run itself starts in this release (`planWaitingHandover`), asked before a re-admission is planned.
+   * Only a signed-in person's run another release admitted, under a release 0143's record can name; NOT_CARRIED for every other, which is
+   * re-admitted as before. A debate is also not carried while a scorecard picks the seats: a new admission picks them. A dig that cannot be
+   * carried is closed, never re-admitted: a new run would be no dig.
+   */
+  async #planHandover(
+    run: WaitingRun, settings: RunCreationSettings,
+    choices: Omit<Parameters<typeof planWaitingHandover>[0], "admission" | "offered" | "evaluate">, dig: boolean
+  ): Promise<WaitingHandoverPlan> {
+    const notCarried: WaitingHandoverPlan = Object.freeze({ kind: "NOT_CARRIED" });
+    if (!choices.stored.contentEncrypted || run.ownerRef === null || run.releaseKey === settings.releaseKey || !releaseTakesHandovers(settings.releaseKey)) {
+      return notCarried;
+    }
+    if (!dig && settings.modelPicker?.scorecard.state === "VALID") return notCarried;
+    const admission = await readWaitingRunAdmission(this.pool, run.runId);
+    const tier = choices.stored.planTier;
+    if (admission === null || tier === null) return notCarried;
+    const plan = await planWaitingHandover({
+      ...choices, admission,
+      offered: previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[tier],
+      evaluate: (panel, oneCompany) => evaluateCarriedRun(settings, panel, oneCompany)
+    });
+    return dig && plan.kind === "NOT_CARRIED" ? Object.freeze({ kind: "ASK_AGAIN" }) : plan;
   }
 
   /**

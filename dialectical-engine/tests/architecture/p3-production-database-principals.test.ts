@@ -2523,6 +2523,13 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0274_run_ready_by.sql",
   "grants": ["EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"]
+},
+// 0279: a waiting debate or dig started in the new release on the same run: the start and the read of a waiting dig's place, on the API's
+// login. The hop itself is nobody's to call.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0279_waiting_run_handover.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)", "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4427,6 +4434,21 @@ it("0275 grants nothing and closes only its own new function to PUBLIC: a trigge
   expect([...sql.matchAll(/^(?:GRANT|REVOKE|ALTER) [^\n]+;$/gmu)].map(([statement]) => statement))
     .toEqual(["REVOKE ALL ON FUNCTION ledger.reject_same_maker_node_review_v2() FROM PUBLIC;"]);
   expect(manifest.privilegeDisclosures.filter((entry) => entry.source === SOURCE)).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0279's grants and takes none back: a waiting run's start and a waiting dig's place to the API's login alone, the hop to nobody", async () => {
+  const SOURCE = "migrations/0279_waiting_run_handover.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_waiting_dig(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint) TO debateai_billing_runtime;"
+  ]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

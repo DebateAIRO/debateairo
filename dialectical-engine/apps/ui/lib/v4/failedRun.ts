@@ -80,12 +80,20 @@ export function keepsFailingReason(reason: string | null | undefined, catalog: M
   return continuingReason(reason, catalog);
 }
 
+/** The set-up codes a waiting dig is closed with when its place on a public debate went while it waited (the API's waker). */
+const DIG_PLACE_GONE: ReadonlySet<string> = new Set([
+  "RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW", "RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC", "RUN_SETUP_FAILED:PUBLIC_DIG_PARENT_GONE"
+]);
+const digPlaceGone = (reason: string | null | undefined): boolean => DIG_PLACE_GONE.has(reason?.trim() ?? "");
+
 /**
  * Question 20 A: the one quota line under a failed run's reason, as its catalogue key, or null when nothing is said. A
  * question: "Nothing was taken for the failed try." (NONE) or "The part that ran used some of your quota." (SOME). A dig:
  * "Nothing was taken from your quota for this." (NONE) only; a dig that used some says nothing about it (dig-f12).
  */
 export function failedQuotaKey(run: RunProjection, isDig: boolean): string | null {
+  // Its reason (digFailureMessage) already says that nothing was used.
+  if (isDig && digPlaceGone(run.terminal_reason)) return null;
   if (sayNothingTaken(run.terminal_reason, quotaUntouched(run))) return isDig ? "v4.digFailed.nothingTaken" : "v4.debate.failedNothingTaken";
   if (!isDig && saySomeUsed(run.terminal_reason, quotaSomeUsed(run))) return "v4.debate.failedSomeTaken";
   return null;
@@ -101,6 +109,9 @@ export function failedQuotaKey(run: RunProjection, isDig: boolean): string | nul
 export function digFailureMessage(reason: string | null | undefined, catalog: MessageCatalog, keepsFailing = false): string {
   // A dig stopped just before it started because only one company's AIs could be reached: its own sentence, never the update's.
   if (isOneCompanyAtPickup(reason)) return t(catalog, "v4.digFailed.reason.oneCompanyAtPickup");
+  // The public debate it was pressed on was hidden or taken back while it waited: what the page answers a dig pressed there now, never
+  // "something went wrong on our side".
+  if (digPlaceGone(reason)) return t(catalog, "v4.public.refusal.notFound");
   const kind = runFailureKind(reason);
   if (keepsFailing && kind === "MODELS_UNAVAILABLE") return t(catalog, "v4.digFailed.unavailableKeepsFailing");
   return t(catalog, `v4.digFailed.reason.${kind}`);

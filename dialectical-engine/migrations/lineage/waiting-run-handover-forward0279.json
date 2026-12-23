@@ -1,0 +1,18 @@
+{
+  "version": "waiting-run-handover-forward0279-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0275_same_company_review.sql",
+    "manifestSha256": "690ca826536820d3d6ebf4d79a4d0d082bd41100111cfabb0e0a48a7db020fde",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0279_waiting_run_handover.sql",
+    "sha256": "42ed3b8230bc9f783144e988dc9cc55318fc20317d1c5068d54fa5274fd3332e"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

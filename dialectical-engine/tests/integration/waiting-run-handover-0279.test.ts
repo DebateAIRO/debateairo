@@ -1,0 +1,645 @@
+// tests/integration/waiting-run-handover-0279.test.ts
+// Migration 0279 on real PostgreSQL, on the product's own logins: a debate or a dig that waits in line while the site is uploaded starts in
+// the new release on the SAME run. Two applications share one database, as two releases do beside each other: r16 places the work in line
+// (its person has no quota left), r17 becomes current and its waker starts it once there is quota. Every table of the database that names the
+// run is compared before and after, so whatever is stored about a dig (its link, its picks, its place on a public debate or on a private copy,
+// the copy of the page its AIs read, the small charges made before it started, its email tick) is proven to be there untouched. Also: the
+// upload undone before the start and after it; two processes at once; a choice or the dig's AIs gone; a public debate hidden or taken back
+// while the dig waited; who may call what. People, debates and digs are made up; no AI is asked anything.
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { PostgresAskApplication, type RunCreationSettings } from "@debateai/api";
+import { PostgresModelSpendStore, type PersonWindow } from "@debateai/budget";
+import { PLAN_TIER_ROSTERS, PublicDebateSchema, type AskRequest, type PathId, type Session } from "@debateai/contract";
+import {
+  ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek
+} from "../../packages/crypto/src/index.js";
+import {
+  configureContentEncryption, contentCipherFor, EntitlementRepository, migrate, PostgresDigModelRepository, PostgresDigPicksRepository,
+  PostgresInvestigationRepository, PostgresPublicTreeRepository, PostgresStartPathsStore, RunRepository, RunWaitRepository, type Pool
+} from "@debateai/db";
+import {
+  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, computeStructuralCeilingBasis, debateShapePolicyStartValues,
+  debateShapeStartStepStartValues, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, parseDebateShapePolicy, type BillingPlans
+} from "@debateai/register";
+import { AskRoom, type AskRoomOptions } from "../../apps/api/src/ask-room.js";
+import { PostgresAskAdmissionGate } from "../../apps/api/src/release-state.js";
+import { postgresRunnerRetirementStore } from "../../apps/runner/src/runner-retirement.js";
+import { PostgresHeldCopyRepository } from "../../packages/db/src/held-copy.js";
+import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
+import { inAccountRequest, provisionRlsLogins, seedLiveSession, type ApiTestPools, type RlsLogins } from "../support/rls-logins.js";
+import { persistTerminalRun } from "../support/settledRun.js";
+import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+
+// Built from pieces, so no line pairs a *_KEY name with a literal (gitleaks).
+const OLD = ["r16", "0123456789ab"].join("-");
+const NEW = ["r17", "0123456789ab"].join("-");
+const versionOf = (release: string): number => Number(/^r(\d+)-/u.exec(release)![1]);
+const ESTIMATE = 1_000;
+/** The month's credit in these cases, which the person's earlier debate used up. */
+const MONTH = 100_000;
+const PLANS: BillingPlans = billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.sourceRef);
+const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: "none",
+  buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
+const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
+  finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 4, fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1,
+  synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5 });
+
+let database: TestDatabase;
+let logins: RlsLogins | undefined;
+let pools: ApiTestPools;
+let runner: Pool;
+let secretRoot: string;
+let runKeys: FileRunContentKeyStore;
+let userDeks: FileUserDekStore;
+let now = new Date("2034-05-01T10:00:00.000Z");
+/** Whether the clock is still in the month every person here has used up; else in the next one, which begins now. */
+let monthSpent = true;
+const users = new Map<string, string>();
+const tokens = new Map<string, string>();
+const publicationCipher = new PublicationCipher(new MemoryPublicationKeyStore(loadKek(generateDek())));
+type Debate = Readonly<{ root: string; ref: string }>;
+
+async function account(): Promise<StoryEncryptedOwner> {
+  const userId = randomUUID();
+  const ownerRef = randomUUID();
+  await database.pool.query(`INSERT INTO identity."user" (user_id,email_blind_index,email_ciphertext,recovery_email_ciphertext,phone_ciphertext,password_hash,pseudonym,audit_token,owner_ref,state,adult_affirmed_at,created_at)
+    VALUES ($1,$2,'{}'::jsonb,'{}'::jsonb,NULL,'test-password-hash',$3,$4,$5,'active',now(),now())`, [userId, randomBytes(32), `name-${userId.slice(0, 8)}`, randomUUID(), ownerRef]);
+  const sessionId = randomUUID();
+  await database.pool.query(`INSERT INTO identity.session(session_id,user_id,token_hash,csrf_token_hash,binding_context,created_at,last_seen_at,idle_expires_at,absolute_expires_at,last_mfa_at)
+    VALUES ($1,$2,$3,$4,'{}'::jsonb,now(),now(),now()+interval '1 hour',now()+interval '2 hours',now())`, [sessionId, userId, `sha256:${randomBytes(32).toString("hex")}`, `sha256:${randomBytes(32).toString("hex")}`]);
+  await userDeks.store(userId, generateDek());
+  users.set(ownerRef, userId);
+  tokens.set(ownerRef, await seedLiveSession(database.pool, userId));
+  const owner = Object.freeze({ userId, ownerRef, sessionId, secretRoot, runKeys });
+  // What the person has used this month: one earlier debate, pinned to their plan and charged.
+  const entitlements = new EntitlementRepository(database.pool);
+  const earlier = await createEncryptedStoryRun(database.pool, owner, "An earlier debate?");
+  const { planId, eventId } = await entitlements.current(ownerRef, now);
+  const client = await database.pool.connect();
+  try { await entitlements.recordRunChargeScope(client, { runId: earlier, ownerRef, planId, entitlementEventId: eventId, admittedAt: now }); } finally { client.release(); }
+  await seeded([[`INSERT INTO ledger.model_spend (spend_id,spend_source,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,recorded_at)
+    VALUES ($1,'RUN',$2,'provider-1',$3::date,$4,1,1,$3)`, [randomUUID(), earlier, now, MONTH]]]);
+  return owner;
+}
+const inside = <T>(who: StoryEncryptedOwner, use: () => Promise<T>) => inAccountRequest(tokens.get(who.ownerRef)!, use);
+
+async function seeded(statements: ReadonlyArray<readonly [string, readonly unknown[]]>): Promise<void> {
+  const seed = await database.pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query("SET LOCAL session_replication_role = 'replica'");
+    for (const [sql, values] of statements) await seed.query(sql, [...values]);
+    await seed.query("COMMIT");
+  } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+}
+
+/** A finished debate of `author`'s, published as the transition publishes it. */
+async function publishedDebate(author: StoryEncryptedOwner): Promise<Debate> {
+  const root = await createEncryptedStoryRun(database.pool, author, "Should Harbour Town build a second ferry pier?");
+  await persistTerminalRun({ pool: database.pool, runId: root, fixtureKey: randomUUID(), factBundle: FACTS });
+  const ref = randomUUID();
+  const at = new Date();
+  const snapshot = PublicDebateSchema.parse({ public_ref: ref, author_pseudonym: `name-${author.userId.slice(0, 8)}`, published_at: at.toISOString(),
+    question: "Should Harbour Town build a second ferry pier?",
+    answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: [{ text: "The first answer." }], badges: [],
+      residual_objections: ["Winter storms close the pier."], reversal_point: "none", as_of: at.toISOString(), nodes: [], edges: [], tree_included: false } });
+  const prepared = await publicationCipher.create(ref, root);
+  const content = prepared.encrypt(snapshot);
+  prepared.close();
+  await seeded([
+    ["INSERT INTO core.publication_ref_tombstone (ref,ref_kind,created_at) VALUES ($1,'publication_ref',now())", [ref]],
+    ["INSERT INTO serve.publication_snapshot (publication_ref,run_id,format_version,content_ciphertext,created_at) VALUES ($1,$2,1,$3::jsonb,$4)", [ref, root, JSON.stringify(content), at]],
+    [`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+      VALUES ($1,$2,$3,'PUBLISHED',$4,2,'PUBLIC_INDEXED_V1',now(),ledger.allocate_sequence())`, [randomUUID(), root, ref, randomUUID()]]]);
+  return { root, ref };
+}
+/** The team hides the public debate, by the database's own step. */
+const hide = (debate: Debate) => database.pool.query("SELECT identity.public_review_apply($1,'HIDE',$2,NULL,NULL,NULL,NULL,NULL,0,$3,$4)",
+  [randomUUID(), debate.ref, randomUUID(), randomBytes(32).toString("hex")]);
+/** The team puts the hidden debate back on the public page. */
+const putBack = (debate: Debate) => seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,actor_staff_id,operation_id,request_sha256)
+  SELECT $1,max(revision)+1,'REPUBLISH',$2,$3,$4 FROM identity.public_review_event WHERE publication_ref=$1`, [debate.ref, randomUUID(), randomUUID(), "b".repeat(64)]]]);
+/** Its author takes the public debate back. */
+const takeBack = (debate: Debate) => seeded([[`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+  VALUES ($1,$2,$3,'PRIVATE',$4,2,'COPIES_MAY_PERSIST_V1',now(),ledger.allocate_sequence())`, [randomUUID(), debate.root, debate.ref, randomUUID()]]]);
+
+const month = (): readonly PersonWindow[] => [Object.freeze({ scope: "PERSON_MONTH" as const, limitMicros: MONTH,
+  periodStart: monthSpent ? new Date(now.getTime() - 86_400_000) : now, resetsAt: new Date(now.getTime() + 86_400_000), closeBasisPoints: 9_500, finishBasisPoints: 11_500 })];
+
+/** One release's API, as main.ts composes the parts a waiting run meets: its own logins, the room, the gate that asks which release is current. */
+function api(release: string, input: Readonly<{ dispatched?: string[]; probes?: string[]; extra?: Partial<RunCreationSettings>; room?: Partial<AskRoomOptions> }> = {}): PostgresAskApplication {
+  const room = new AskRoom({
+    lockPool: pools.roomDecision, spend: new PostgresModelSpendStore(pools.runtime), line: new RunWaitRepository(pools.runtime),
+    estimator: { estimateMicros: async () => ESTIMATE }, personAllowance: { read: async () => month() },
+    entitlements: new EntitlementRepository(pools.runtime), billingPlans: PLANS, dailyCeilingMicros: 10_000_000, closeBasisPoints: 9_500,
+    waitingLinePerPerson: 5, clock: () => now,
+    gate: new PostgresAskAdmissionGate({ releaseKey: release, hosted: true, siteVersion: versionOf(release) }), ...input.room
+  });
+  const settings: RunCreationSettings = {
+    strangerSampleRate: 0, registerVersion: versionOf(release), releaseKey: release, batteryVersion: "waiting-handover", settlementWatchHandle: "waiting-handover",
+    resolveDiscoveredPanel: async () => {
+      input.probes?.push(release);
+      return PLAN_TIER_ROSTERS.free.map((modelId, at) => Object.freeze({ provider_ref: `provider:h:${String(at)}`, maker: `maker:h:${String(at)}`, model_id: modelId,
+        probe_evidence_ref: randomUUID(), probed_at: "2026-10-22T00:00:00.000Z" }));
+    },
+    resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web }) =>
+      computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
+        ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }), engine, ...(web === null ? {} : { web }) }),
+    resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
+      effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef }),
+    room, waitingLine: room,
+    debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
+    engineVersionPolicy: engineVersionPolicyStartValues(), lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
+    startPaths: new PostgresStartPathsStore(pools.runtime),
+    ...input.extra
+  };
+  return new PostgresAskApplication(pools.runtime, { dispatch: async ({ runId }) => { input.dispatched?.push(runId); } }, settings, undefined,
+    pools.contentProvision, { server: pools.serverAskAdmission, legacy: pools.legacyAskAdmission });
+}
+
+const ASK: AskRequest = {
+  question_line: "Would winter ridership fill the second pier?", risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker-declaration:handover",
+  composition_budget_tier: "low", depth_params: { depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" },
+  decision_scope: "waiting hand-over test", as_of: "2026-10-22T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: []
+};
+const sessionOf = (who: StoryEncryptedOwner): Session => ({ asker_id: `owner:${who.ownerRef}`, session_id: who.sessionId, caller_scope: "ASKER",
+  ownership_provenance: "server_session", provisional_identity_model: false } as unknown as Session);
+
+/** What the person presses Start on: a debate, a dig on their own debate, on a public one, or on their private copy of it. */
+async function pressed(release: string, who: StoryEncryptedOwner, parent: Pick<AskRequest, "parent" | "public_parent"> = {}, runId?: string): Promise<string> {
+  const accepted = await inside(who, () => api(release).submit({ ...ASK, ...parent }, sessionOf(who),
+    { kind: "server", userId: who.userId, ownerRef: who.ownerRef }, undefined, runId === undefined ? undefined : { runId }));
+  expect(accepted.status).toBe("WAITING");
+  return accepted.run_ref;
+}
+const pick = { kind: "OWN_VIEW" as const, suggestion_id: null, place: "path:b1", text: "Storms close it for days." };
+/** The person's email tick, a small charge made before Start and given to this run, and its chosen paths: as each is stored. */
+async function belongings(who: StoryEncryptedOwner, run: string, debateRun: string): Promise<void> {
+  const charge = randomUUID();
+  const tryRef = randomBytes(32).toString("hex");
+  await seeded([
+    ["INSERT INTO identity.finished_mail_wish (owner_ref,run_id,debate_run_id,dig,mail_locale) VALUES ($1,$2,$3,true,'en')", [who.ownerRef, run, debateRun]],
+    ["INSERT INTO identity.pre_start_try (charge_id,owner_ref,try_ref,run_id,linked_at) VALUES ($1,$2,$3,$4,now())", [charge, who.ownerRef, tryRef, run]]]);
+  expect(await new PostgresStartPathsStore(pools.runtime).recordStartPaths(Object.freeze({ runId: run, source: "DIG_PICKS", width: 2, chosenBy: "PERSON",
+    carryOnToReport: false, menu: null, paths: Object.freeze([1, 2].map((no) => Object.freeze({
+      pathId: `b${String(no)}` as PathId, pathNo: no, author: "AI_SUGGESTION" as const, title: `Path ${String(no)}`, question: `What does path ${String(no)} weigh?`,
+      ownWords: Object.freeze([]), viewpoints: Object.freeze([{ viewpointId: `pt1${String(no)}`, pickNo: null, title: `Path ${String(no)}`,
+        question: `What does path ${String(no)} weigh?`, own: false }]) }))) }) as never)).toBe("RECORDED");
+}
+async function privateDig(release: string, who: StoryEncryptedOwner): Promise<string> {
+  const parent = await createEncryptedStoryRun(database.pool, who, "Should Harbour Town build a second ferry pier?");
+  await persistTerminalRun({ pool: database.pool, runId: parent, fixtureKey: randomUUID(), factBundle: FACTS });
+  const run = await pressed(release, who, { parent: { run_ref: parent, places: ["path:b1"], mode: "quick", picks: [pick] } } as never);
+  await inside(who, async () => {
+    expect((await new PostgresInvestigationRepository(pools.runtime).join({ ownerRef: who.ownerRef, parentRunId: parent, childRunId: run, places: ["path:b1"], mode: "quick" })).outcome).toBe("JOINED");
+    expect(await new PostgresDigPicksRepository(pools.runtime).record({ ownerRef: who.ownerRef, runId: run, parentRunId: parent, positionRef: "b1",
+      picks: [{ kind: "OWN_VIEW", suggestionId: null, place: "path:b1", author: "PERSON_OWN_VIEW", text: pick.text }] })).toBe("RECORDED");
+  });
+  await belongings(who, run, parent);
+  return run;
+}
+async function publicDig(release: string, who: StoryEncryptedOwner, debate: Debate, position = "b1"): Promise<string> {
+  const run = await pressed(release, who, { public_parent: { public_ref: debate.ref, places: [`path:${position}`], mode: "quick", picks: [pick] } } as never);
+  await inside(who, async () => {
+    expect(await new PostgresPublicTreeRepository(pools.runtime).join({ ownerRef: who.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, childRunId: run,
+      positionRef: position })).toEqual({ outcome: "JOINED", digLevel: 1 });
+  });
+  // The copy of the page its AIs read, sealed (its bytes are never opened here).
+  await seeded([[`INSERT INTO identity.public_material (material_id,run_id,owner_ref,publication_ref,kind,content_ciphertext,content_attestation) VALUES ($1,$1,$2,$3,'DIG','{"v":"1"}'::jsonb,$4)`, [run, who.ownerRef, debate.ref, randomBytes(32)]]]);
+  await belongings(who, run, debate.root);
+  return run;
+}
+async function copyDig(release: string, who: StoryEncryptedOwner, debate: Debate, on?: Readonly<{ run: string; ref: string }>): Promise<string> {
+  const runId = randomUUID();
+  const reserved = await inside(who, () => new PostgresHeldCopyRepository(pools.runtime).reserveDig({ ownerRef: who.ownerRef, publicationRef: debate.ref,
+    parentRunId: on?.run ?? debate.root, parentRef: on?.ref ?? null, positionRef: "b1", runId }));
+  expect(reserved.outcome).toBe("RESERVED");
+  const run = await pressed(release, who, { public_parent: { public_ref: debate.ref, places: ["path:b1"], mode: "quick", picks: [pick] } } as never, runId);
+  expect((await inside(who, () => new PostgresHeldCopyRepository(pools.runtime).joinReserved(who.ownerRef, reserved.reservationId!, run))).outcome).toBe("JOINED");
+  await belongings(who, run, debate.root);
+  return run;
+}
+
+/** Every row of every table that names the run in a uuid column, digested: what "everything stored about it" means. */
+async function everythingAbout(run: string): Promise<ReadonlyMap<string, readonly string[]>> {
+  const columns = (await database.pool.query<{ relation: string; columns: string[] }>(
+    `SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) AS relation, pg_catalog.array_agg(pg_catalog.quote_ident(a.attname) ORDER BY a.attnum) AS columns
+     FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+     JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'uuid'::regtype
+     WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog','information_schema') GROUP BY 1`)).rows;
+  const found = new Map<string, readonly string[]>();
+  for (const { relation, columns: names } of columns) {
+    const rows = (await database.pool.query<{ digest: string }>(
+      `SELECT pg_catalog.md5(pg_catalog.to_jsonb(t)::text) AS digest FROM ${relation} AS t WHERE ${names.map((name) => `t.${name} = $1::uuid`).join(" OR ")} ORDER BY 1`, [run])).rows;
+    if (rows.length > 0) found.set(relation, rows.map((row) => row.digest));
+  }
+  return found;
+}
+/** What a start wrote about the run: the rows added, table by table; and that no row there before is gone or changed. */
+function added(before: ReadonlyMap<string, readonly string[]>, after: ReadonlyMap<string, readonly string[]>): Record<string, number> {
+  const more: Record<string, number> = {};
+  for (const [relation, rows] of before) for (const row of rows) expect(after.get(relation) ?? [], relation).toContain(row);
+  for (const [relation, rows] of after) {
+    const extra = rows.length - (before.get(relation)?.length ?? 0);
+    if (extra !== 0) more[relation] = extra;
+  }
+  return more;
+}
+const one = async <T>(sql: string, values: readonly unknown[] = []): Promise<T> => (await database.pool.query<{ value: T }>(sql, [...values])).rows[0]!.value;
+const releaseNow = (run: string) => one<string>("SELECT identity.run_release_now($1) AS value", [run]);
+const versionNow = (run: string) => one<number>("SELECT identity.run_settings_version_now($1)::int AS value", [run]);
+const runs = () => one<number>("SELECT count(*)::int AS value FROM core.run");
+const waits = (run: string) => one<boolean>("SELECT EXISTS (SELECT 1 FROM core.run_waiting_v WHERE run_id=$1) AS value", [run]);
+const jobs = async (run: string) => (await database.pool.query<{ state: string; terminal_reason: string | null }>(
+  "SELECT state, terminal_reason FROM core.work_item WHERE run_id=$1 ORDER BY created_at_seq", [run])).rows;
+const rows = (relation: string, column: string, run: string) => one<number>(`SELECT count(*)::int AS value FROM ${relation} WHERE ${column}=$1`, [run]);
+const switchTo = async (release: string, from: string | null) => {
+  // A way back stages the older release again first, as the upload tool does.
+  if (await one<string | null>("SELECT (SELECT state FROM core.read_release_state($1)) AS value", [release]) !== "STAGED") {
+    await database.pool.query("SELECT core.record_release_event($1,'STAGED','test',NULL)", [release]);
+  }
+  await database.pool.query("SELECT core.record_release_switch($1,$2,now(),'test',NULL)", [release, from]);
+};
+const minuteLater = (): void => { now = new Date(now.getTime() + 60_000); };
+/** What a start of a waiting run writes about it in the release that admitted it. */
+const OWN_START = { "core.run_wait_start": 1, "core.work_item": 1, "ledger.model_spend_hold": 1 };
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+  await migrate(database.pool);
+  secretRoot = await mkdtemp(join(tmpdir(), "debateai-waiting-handover-"));
+  userDeks = new FileUserDekStore(secretRoot, loadKek(generateDek()));
+  runKeys = new FileRunContentKeyStore(secretRoot, userDeks, async (candidate) => {
+    const userId = users.get(candidate);
+    if (userId === undefined) throw new Error("OWNER_REF_UNRESOLVED");
+    return userId;
+  });
+  configureContentEncryption(database.pool, new ContentCipher(runKeys));
+  logins = await provisionRlsLogins(database);
+  pools = logins.apiPools();
+  for (const pool of new Set(Object.values(pools))) if (contentCipherFor(pool) === undefined) configureContentEncryption(pool, contentCipherFor(database.pool)!);
+  runner = logins.loginPool("RUNNER_DATABASE_URL");
+  for (const release of [OLD, NEW]) await database.pool.query("SELECT core.record_release_event($1,'STAGED','test',NULL)", [release]);
+  await switchTo(OLD, null);
+}, 600_000);
+
+afterAll(async () => {
+  await logins?.end();
+  await database?.stop();
+  if (secretRoot !== undefined) await rm(secretRoot, { recursive: true, force: true });
+});
+
+/** Each case begins on r16, current, with nobody else's work in line or running. */
+beforeEach(async () => {
+  vi.restoreAllMocks();
+  if (await one<string>("SELECT release_key AS value FROM core.read_current_release()") !== OLD) await switchTo(OLD, NEW);
+  await seeded([["UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE state IN ('READY','CLAIMED')", []],
+    ["INSERT INTO core.run_wait_start (run_id, started_at) SELECT run_id, clock_timestamp() FROM core.run_waiting_v", []]]);
+  minuteLater();
+  monthSpent = true;
+});
+
+describe("0279: work that waits through an upload starts in the new release on the same run", () => {
+  it("a stranger's dig on a public debate, a private dig, a dig on a private copy and a debate: same run, everything stored about it untouched, one start, one hold, one job, no new run and no AI asked", async () => {
+    const [ana, bo, cy, di, ed] = [await account(), await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const work = { public: await publicDig(OLD, bo, debate), private: await privateDig(OLD, cy), copy: await copyDig(OLD, di, debate), debate: await pressed(OLD, ed) };
+    const before = new Map<string, ReadonlyMap<string, readonly string[]>>();
+    for (const run of Object.values(work)) before.set(run, await everythingAbout(run));
+    for (const [run, tables] of [[work.public, ["identity.dig_run", "identity.dig_pick_set", "identity.public_contribution", "identity.public_material"]],
+      [work.private, ["identity.dig_run", "identity.dig_link", "identity.dig_pick_set", "identity.dig_pick"]], [work.copy, ["identity.dig_run", "held_copy.dig"]]] as const) {
+      for (const table of [...tables.filter((name) => !(run === work.public && name === "identity.dig_pick_set")), "identity.finished_mail_wish", "identity.pre_start_try", "core.start_path_set", "billing.run_charge_scope"]) {
+        expect([...before.get(run)!.keys()], table).toContain(table);
+      }
+    }
+    // The upload: r17 is current. While the month is spent nothing moves.
+    await switchTo(NEW, OLD);
+    const count = await runs();
+    const [dispatched, probes]: [string[], string[]] = [[], []];
+    minuteLater();
+    await expect(api(NEW, { dispatched, probes }).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 0 });
+    for (const run of Object.values(work)) {
+      expect(await releaseNow(run)).toBe(OLD);
+      expect(await waits(run)).toBe(true);
+    }
+    // The new month.
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW, { dispatched, probes }).wakeWaitingRuns()).resolves.toMatchObject({ started: 4, failed: 0, skipped: 0 });
+    expect([...dispatched].sort()).toEqual(Object.values(work).sort());
+    expect(probes).toEqual([]);
+    expect(await runs()).toBe(count);
+    for (const [kind, run] of Object.entries(work)) {
+      const written = added(before.get(run)!, await everythingAbout(run));
+      // The wait's own reasons are recorded again while it waits; the start itself writes what any start writes, and the one hop.
+      delete written["core.run_wait_reason"];
+      expect(written, kind).toEqual({ ...OWN_START, "identity.run_handover": 1 });
+      expect(await jobs(run)).toEqual([{ state: "READY", terminal_reason: null }]);
+      expect([await releaseNow(run), await versionNow(run), await waits(run)]).toEqual([NEW, 17, false]);
+      expect(await one<string>("SELECT held_micros::text AS value FROM ledger.model_spend_hold WHERE run_id=$1", [run])).toBe(String(ESTIMATE));
+      expect(await rows("core.run_supersession", "old_run_id", run)).toBe(0);
+    }
+    // The runner of the new release takes it, the old one's does not: both ask the same reader before a claim.
+    expect((await runner.query<{ value: string }>("SELECT identity.run_release_now($1) AS value", [work.public])).rows[0]!.value).toBe(NEW);
+    // Nobody's second tick starts anything again.
+    minuteLater();
+    await expect(api(NEW, { dispatched }).wakeWaitingRuns()).resolves.toMatchObject({ waiting: 0, started: 0 });
+  }, 300_000);
+
+  it("without an upload the same dig writes the same about itself, so a hand-over charges and counts nothing more", async () => {
+    const bo = await account();
+    const run = await privateDig(OLD, bo);
+    const before = await everythingAbout(run);
+    monthSpent = false;
+    minuteLater();
+    await expect(api(OLD).wakeWaitingRuns()).resolves.toMatchObject({ started: 1 });
+    const written = added(before, await everythingAbout(run));
+    delete written["core.run_wait_reason"];
+    expect(written).toEqual(OWN_START);
+  }, 300_000);
+
+  it("the person's places at once are counted as before: at their share the dig keeps waiting, unmoved, and starts when a place is free", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await publicDig(OLD, bo, debate);
+    const busy = await createEncryptedStoryRun(database.pool, bo, "A debate already running?");
+    await seeded([[`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,command_key,state,created_at_seq,node_set)
+      VALUES ($1,$2,'Q1',$3,'READY',ledger.allocate_sequence(),'["root"]'::jsonb)`, [randomUUID(), busy, `S00:${busy}:Q1`]]]);
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    const gate = () => new PostgresAskAdmissionGate({ releaseKey: NEW, hosted: true, siteVersion: 17, ownerConcurrentDebates: 1 });
+    await expect(api(NEW, { room: { gate: gate() } }).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 0 });
+    expect([await waits(run), await releaseNow(run)]).toEqual([true, OLD]);
+    await seeded([["UPDATE core.work_item SET state='DONE' WHERE run_id=$1", [busy]]]);
+    minuteLater();
+    await expect(api(NEW, { room: { gate: gate() } }).wakeWaitingRuns()).resolves.toMatchObject({ started: 1 });
+    expect(await releaseNow(run)).toBe(NEW);
+  }, 300_000);
+
+  it("the upload undone before the start: the old release finds its waiting dig untouched and starts it as it would have", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const run = await publicDig(OLD, bo, await publishedDebate(ana));
+    const before = await everythingAbout(run);
+    await switchTo(NEW, OLD);
+    minuteLater();
+    await api(NEW).wakeWaitingRuns();
+    await switchTo(OLD, NEW);
+    monthSpent = false;
+    minuteLater();
+    await expect(api(OLD).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    const written = added(before, await everythingAbout(run));
+    delete written["core.run_wait_reason"];
+    expect(written).toEqual(OWN_START);
+    expect(await releaseNow(run)).toBe(OLD);
+  }, 300_000);
+
+  it("the upload undone after the start: the dig is the new release's, set aside when that release retires, and the old release's Continue takes the same run back with everything it is", async () => {
+    const bo = await account();
+    const run = await privateDig(OLD, bo);
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 1 });
+    const started = await everythingAbout(run);
+    await switchTo(OLD, NEW);
+    // Not the old release's to claim while it is the new one's.
+    expect(await releaseNow(run)).toBe(NEW);
+    // The new release's own runner sets its open work aside as it retires; then the person's Continue in the old release.
+    const retiring = postgresRunnerRetirementStore(runner, { releaseKey: NEW, workerId: "handover-test" });
+    expect(await retiring.setAsideOpenWork(NEW, "BACKSTOP")).toBe(1);
+    expect(await jobs(run)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SET_ASIDE:BACKSTOP" }]);
+    const outcome = await inside(bo, () => new PostgresDigModelRepository(pools.runtime).continueFailedRun(bo.ownerRef, run, OLD, 16));
+    expect(outcome).toBe("RECORDED");
+    expect([await releaseNow(run), await versionNow(run)]).toEqual([OLD, 16]);
+    // Open again: a lapsed claim, which the old release's runner takes up from what was saved.
+    expect(await one<boolean>("SELECT bool_and(state='CLAIMED' AND claim_deadline <= clock_timestamp()) AS value FROM core.work_item WHERE run_id=$1", [run])).toBe(true);
+    for (const table of ["identity.dig_run", "identity.dig_link", "identity.dig_pick_set", "identity.dig_pick", "identity.finished_mail_wish", "identity.pre_start_try", "core.start_path_set"]) {
+      expect((await everythingAbout(run)).get(table), table).toEqual(started.get(table));
+    }
+  }, 300_000);
+
+  it("two processes of the new release at once: one hand-over, one start, one job, one hold", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const run = await publicDig(OLD, bo, await publishedDebate(ana));
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    const dispatched: string[] = [];
+    const ticks = await Promise.all([1, 2, 3].map(() => api(NEW, { dispatched }).wakeWaitingRuns()));
+    expect(ticks.reduce((sum, tick) => sum + tick.started, 0)).toBe(1);
+    expect(ticks.reduce((sum, tick) => sum + tick.failed, 0)).toBe(0);
+    expect(dispatched).toEqual([run]);
+    expect([await rows("identity.run_handover", "run_id", run), await rows("core.run_wait_start", "run_id", run), await rows("core.work_item", "run_id", run),
+      await rows("ledger.model_spend_hold", "run_id", run)]).toEqual([1, 1, 1, 1]);
+  }, 300_000);
+
+  it("a start whose first job cannot be queued moves nothing: the dig waits as before and the next tick starts it", async () => {
+    const bo = await account();
+    const run = await privateDig(OLD, bo);
+    const before = await everythingAbout(run);
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    const { WorkItemRepository } = await import("@debateai/battery");
+    vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockRejectedValueOnce(new Error("test: the first job could not be queued"));
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 1 });
+    expect(added(before, await everythingAbout(run))).toEqual({});
+    expect([await waits(run), await releaseNow(run)]).toEqual([true, OLD]);
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+  }, 300_000);
+
+  it("a re-admission of the same run that a crash left unstarted is closed before the run itself starts, and never shows as a second debate", async () => {
+    const bo = await account();
+    const run = await privateDig(OLD, bo);
+    await switchTo(NEW, OLD);
+    const orphan = await new RunRepository(database.pool).startReadmittedRun({ fromRunId: run, principal: { kind: "readmitted-owner", ownerRef: bo.ownerRef },
+      questionLine: ASK.question_line, asOf: new Date(ASK.as_of), askerRiskTier: "casual", effectiveRiskTier: "casual", tierSource: "ASKER",
+      tierProvenanceRef: "asker:handover", compositionBudgetTier: "low", planTier: "free", depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(2),
+      strangerSampleRate: 0, envelopeBasis: fixtureStructuralCeiling(4), registerVersion: 17, releaseKey: NEW, batteryVersion: "waiting-handover",
+      askContract: { decision_scope: "waiting hand-over test", steering_presets: [], steering_annotations: [] }, batteryRows: [] });
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(await jobs(orphan)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:READMISSION" }]);
+    expect(await jobs(run)).toEqual([{ state: "READY", terminal_reason: null }]);
+    expect(await releaseNow(run)).toBe(NEW);
+  }, 300_000);
+
+  it("a choice the new release no longer offers, or a dig whose AIs it no longer has: closed CHOICE_UNAVAILABLE, never moved, never a new run, the card free again", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const [choice, ais] = [await publicDig(OLD, bo, debate, "added:w"), await privateDig(OLD, cy)];
+    const card = () => inside(ana, () => new PostgresPublicTreeRepository(pools.runtime).readCardState(debate.ref, "added:w"));
+    expect(await card()).toBe("DIGGING");
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    const count = await runs();
+    // cy's dig: none of its AIs is this release's; bo's: the new release's row no longer offers its thinking style.
+    await seeded([["UPDATE core.run SET discovered_panel=(SELECT jsonb_agg(m || jsonb_build_object('model_id', 'gone:' || (m->>'model_id'))) FROM jsonb_array_elements(discovered_panel) m) WHERE run_id=$1", [ais]]]);
+    const start = debateShapePolicyStartValues();
+    const debateShapePolicy = parseDebateShapePolicy({ ...start, startStep: { ...debateShapeStartStepStartValues() } });
+    minuteLater();
+    await seeded([["UPDATE core.run SET depth_params=depth_params || '{\"scrutiny\":\"deep\"}'::jsonb WHERE run_id=$1", [choice]]]);
+    const dispatched: string[] = [];
+    await expect(api(NEW, { dispatched, extra: { debateShapePolicy } }).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 2 });
+    for (const run of [choice, ais]) {
+      expect(await jobs(run)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE" }]);
+      expect([await rows("identity.run_handover", "run_id", run), await rows("ledger.model_spend_hold", "run_id", run), await rows("ledger.model_spend", "run_id", run)]).toEqual([0, 0, 0]);
+      expect(await rows("identity.dig_run", "run_id", run)).toBe(1);
+    }
+    expect(await runs()).toBe(count);
+    expect(dispatched).toEqual([]);
+    expect(await card()).toBe("FREE");
+  }, 300_000);
+
+  it("a debate whose AIs the new release no longer has is re-admitted as a new run on that release's AIs, as before", async () => {
+    const bo = await account();
+    const run = await pressed(OLD, bo);
+    await seeded([["UPDATE core.run SET discovered_panel=(SELECT jsonb_agg(m || jsonb_build_object('model_id', 'gone:' || (m->>'model_id'))) FROM jsonb_array_elements(discovered_panel) m) WHERE run_id=$1", [run]]]);
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect([await rows("core.run_supersession", "old_run_id", run), await rows("identity.run_handover", "run_id", run)]).toEqual([1, 0]);
+  }, 300_000);
+
+  it("the public debate hidden or taken back while the dig waited: closed with that reason, never started", async () => {
+    const [ana, bo, cy, di, ed] = [await account(), await account(), await account(), await account(), await account()];
+    const [hidden, taken] = [await publishedDebate(ana), await publishedDebate(ana)];
+    const own = await publicDig(OLD, bo, hidden);
+    const work = { hidden: await publicDig(OLD, cy, hidden), taken: await publicDig(OLD, di, taken), copy: await copyDig(OLD, ed, hidden) };
+    await hide(hidden);
+    await takeBack(taken);
+    monthSpent = false;
+    minuteLater();
+    // What the database answers for each, before any start is tried.
+    const place = (run: string) => new RunWaitRepository(pools.runtime).readWaitingDig(pools.roomDecision, run);
+    expect([await place(own), await place(work.taken), await place(work.copy)]).toEqual(["UNDER_REVIEW", "NOT_PUBLIC", "UNDER_REVIEW"]);
+    await switchTo(NEW, OLD);
+    const dispatched: string[] = [];
+    await expect(api(NEW, { dispatched }).wakeWaitingRuns()).resolves.toMatchObject({ started: 0, failed: 4 });
+    expect(dispatched).toEqual([]);
+    const reason = async (run: string) => (await jobs(run)).map((job) => job.terminal_reason);
+    expect(await reason(own)).toEqual(["RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW"]);
+    expect(await reason(work.hidden)).toEqual(["RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW"]);
+    expect(await reason(work.copy)).toEqual(["RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW"]);
+    expect(await reason(work.taken)).toEqual(["RUN_SETUP_FAILED:PUBLIC_DIG_NOT_PUBLIC"]);
+    for (const run of [own, ...Object.values(work)]) {
+      expect([await rows("identity.run_handover", "run_id", run), await rows("ledger.model_spend_hold", "run_id", run)]).toEqual([0, 0]);
+      expect(await rows("identity.dig_run", "run_id", run)).toBe(1);
+    }
+  }, 300_000);
+
+  it("a public debate put back before the dig's turn: the page is there again and the dig's place on it is not, so it is closed, never started", async () => {
+    const [ana, bo, cy] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await publicDig(OLD, bo, debate);
+    await hide(debate);
+    await putBack(debate);
+    expect(await one<boolean>("SELECT identity.public_review_held($1) AS value", [debate.ref])).toBe(false);
+    // The page takes digs again: a new one on it is open, and may start.
+    const later = await publicDig(OLD, cy, debate, "b2");
+    expect(await new RunWaitRepository(pools.runtime).readWaitingDig(pools.roomDecision, later)).toBe("OPEN");
+    await switchTo(NEW, OLD);
+    monthSpent = false;
+    minuteLater();
+    await expect(api(NEW).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 1 });
+    expect(await jobs(run)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW" }]);
+    expect(await rows("identity.run_handover", "run_id", run)).toBe(0);
+    expect(await jobs(later)).toEqual([{ state: "READY", terminal_reason: null }]);
+  }, 300_000);
+
+  it("the same in the release that admitted the dig, and even while the person's month is spent", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const run = await publicDig(OLD, bo, debate);
+    await hide(debate);
+    minuteLater();
+    await expect(api(OLD).wakeWaitingRuns()).resolves.toMatchObject({ started: 0 });
+    expect(await jobs(run)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:PUBLIC_DIG_UNDER_REVIEW" }]);
+  }, 300_000);
+});
+
+describe("0279's functions", () => {
+  const start = (run: string, release: string, version: number, pool: Pick<Pool, "query"> = database.pool) =>
+    pool.query<{ outcome: string }>("SELECT identity.start_waiting_run_in_release($1,now(),$2,$3) AS outcome", [run, release, version]).then((read) => read.rows[0]!.outcome);
+  const hop = (run: string, release: string, version: number) =>
+    database.pool.query<{ outcome: string }>("SELECT identity.record_run_handover($1,$2,$3) AS outcome", [run, release, version]).then((read) => read.rows[0]!.outcome);
+
+  it("start only a waiting run, only in the current release, only on a version it passed, and write nothing otherwise", async () => {
+    const [bo, cy] = [await account(), await account()];
+    const run = await pressed(OLD, bo);
+    expect(await start(run, NEW, 17)).toBe("NOT_CURRENT");
+    await switchTo(NEW, OLD);
+    expect(await start(run, NEW, 16)).toBe("VERSION_NOT_PASSED");
+    expect(await start(randomUUID(), NEW, 17)).toBe("NOT_WAITING");
+    await expect(start(run, "legacy", 17)).rejects.toMatchObject({ message: "RUN_HANDOVER_INVALID" });
+    // Another person's request, or their own login outside any request, moves nothing of hers.
+    expect(await inside(cy, () => start(run, NEW, 17, pools.runtime))).toBe("NOT_WAITING");
+    expect([await waits(run), await rows("identity.run_handover", "run_id", run)]).toEqual([true, 0]);
+    expect(await start(run, NEW, 17, pools.roomDecision)).toBe("STARTED");
+    expect(await start(run, NEW, 17, pools.roomDecision)).toBe("NOT_WAITING");
+    expect(await rows("identity.run_handover", "run_id", run)).toBe(1);
+  }, 300_000);
+
+  it("the hop alone, for a run whose move another definer has found right: MOVED once, then ALREADY; a run of the same release on another version is said, not moved", async () => {
+    const bo = await account();
+    const run = await pressed(OLD, bo);
+    await switchTo(NEW, OLD);
+    expect(await hop(run, NEW, 17)).toBe("MOVED");
+    expect(await hop(run, NEW, 17)).toBe("ALREADY");
+    expect(await hop(randomUUID(), NEW, 17)).toBe("NOT_FOUND");
+    await seeded([["INSERT INTO register.settings_verdict (release_key,register_version,verdict,digest) VALUES ($1,16,'PASS',$2)", [NEW, "d".repeat(64)]]]);
+    expect(await hop(run, NEW, 16)).toBe("VERSION_FIXED");
+    expect((await database.pool.query("SELECT hop,from_release_key,from_register_version::int AS from_version,to_release_key,to_register_version::int AS to_version FROM identity.run_handover WHERE run_id=$1", [run])).rows)
+      .toEqual([{ hop: 1, from_release_key: OLD, from_version: 16, to_release_key: NEW, to_version: 17 }]);
+  }, 300_000);
+
+  it("a dig's place: null for a debate and for someone else's dig, open for a private dig; on a private copy, gone when a review hid what it stands on or the copy was deleted", async () => {
+    const [ana, bo, cy, di] = [await account(), await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const [plain, dig, copy] = [await pressed(OLD, bo), await privateDig(OLD, cy), await copyDig(OLD, di, debate)];
+    const place = (run: string) => new RunWaitRepository(pools.runtime).readWaitingDig(pools.roomDecision, run);
+    expect([await place(plain), await place(dig), await place(copy)]).toEqual([null, "OPEN", "OPEN"]);
+    expect(await inside(bo, () => new RunWaitRepository(pools.runtime).readWaitingDig(pools.runtime, dig))).toBeNull();
+    expect(await inside(cy, () => new RunWaitRepository(pools.runtime).readWaitingDig(pools.runtime, dig))).toBe("OPEN");
+    // Ana's own public dig, one di dug on inside her copy, taken off the page by a review: a copy's dig on it has nothing to stand on.
+    const shownOn = await publishedDebate(ana);
+    const shown = await createEncryptedStoryRun(database.pool, ana, "Would a night ferry pay?");
+    const [pageRow, publicRef] = [randomUUID(), randomUUID()];
+    await seeded([
+      [`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
+        VALUES ($1,$2,$3,$4,$4,'b1','ALLOWED',$5,clock_timestamp())`, [shown, ana.ownerRef, shownOn.ref, shownOn.root, randomUUID()]],
+      [`INSERT INTO identity.path_update_turn (update_id,run_id,owner_ref,parent_run_id,position_ref,kind,climb_step,cause_kind,cause_id,taken_at)
+        VALUES ($1,$2,$3,$4,'b1','PUBLIC_DIG',0,'DIG_SETTLED',NULL,clock_timestamp())`, [pageRow, shown, ana.ownerRef, shownOn.root]],
+      [`INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext)
+        VALUES ($1,1,$2,'PATH','b1',$3,'{"v":"1"}'::jsonb)`, [shownOn.ref, pageRow, shown]],
+      ["INSERT INTO identity.public_update_ref (update_id, public_ref) VALUES ($1,$2)", [pageRow, publicRef]]]);
+    const onIt = await copyDig(OLD, di, shownOn, { run: shown, ref: publicRef });
+    expect(await place(onIt)).toBe("OPEN");
+    await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
+      VALUES ($1,1,'REMOVE_DIG','DIG',$2,$3,$4,$5)`, [shownOn.ref, shown, randomUUID(), randomUUID(), "e".repeat(64)]]]);
+    expect(await place(onIt)).toBe("PARENT_GONE");
+    await takeBack(debate);
+    expect(await place(copy)).toBe("NOT_PUBLIC");
+  }, 300_000);
+
+  it("only the API's login may start a run or read a dig's place, and nobody may record a hop", async () => {
+    for (const role of ["public", "debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay", "debateai_data_export_worker"]) {
+      const may = async (name: string) => one<boolean>("SELECT has_function_privilege($1,$2,'EXECUTE') AS value", [role, name]);
+      expect([role, await may("identity.record_run_handover(uuid,text,bigint)"), await may("identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)"), await may("identity.read_waiting_dig(uuid)")])
+        .toEqual([role, false, role === "debateai_billing_runtime", role === "debateai_billing_runtime"]);
+    }
+  });
+
+  it("applies a second time over itself", async () => {
+    await database.pool.query(await readFile(new URL("../../migrations/0279_waiting_run_handover.sql", import.meta.url), "utf8"));
+  });
+});

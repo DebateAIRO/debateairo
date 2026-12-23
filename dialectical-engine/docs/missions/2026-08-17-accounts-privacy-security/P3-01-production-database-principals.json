@@ -4656,6 +4656,14 @@
       "grants": [
         "EXECUTE ON FUNCTION ledger.read_own_run_ready_kind(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0279_waiting_run_handover.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)",
+        "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

@@ -19,11 +19,12 @@ const STEP = "0256_private_copy.sql";
  * of a dig and the runner's hold on a dig; 0266 keeps the page's review revision with each material and restates 0265's material doors and
  * close; 0269 drops the page text a copy keeps after a review or a closure, hides at read time what a review removed, and queues its owner's
  * notices; 0271 removes what the site keeps after deleting a closed copy twelve months later, notes the runs its deletion cannot take, and
- * keeps a mark that a person was told of a closure; 0272 adds the API's read-only check of a dig's place on the copy, for a dig's brief.
+ * keeps a mark that a person was told of a closure; 0272 adds the API's read-only check of a dig's place on the copy, for a dig's brief;
+ * 0279 asks the copy's own system read of a dig whether a waiting dig of it may still start, and answers a code.
  */
 const LATER_STEPS = new Set(["0262_private_copy_way_out.sql", "0263_public_join_refuses_a_private_dig.sql", "0264_private_copy_list.sql",
   "0265_private_copy_closed_pages.sql", "0266_private_copy_review_revision.sql", "0269_private_copy_after_a_review.sql",
-  "0271_private_copy_loose_ends.sql", "0272_private_copy_dig_check.sql"]);
+  "0271_private_copy_loose_ends.sql", "0272_private_copy_dig_check.sql", "0279_waiting_run_handover.sql"]);
 const NAMES = /held_copy|held-copy|HeldCopy/u;
 /** The only files outside the migration and the tests that may name the copy: since Start keeps a dig on it, the API's own module of it too. */
 const ALLOWED = new Set([
@@ -74,6 +75,11 @@ describe("0256: nothing outside the private copy's own doors reaches it", () => 
     expect([...code.matchAll(/held_copy\.[a-z_]+(?: AS [a-z_]+ WHERE [a-z_]+\.[a-z_]+)?/gu)].map(([match]) => match)).toEqual([
       "held_copy.dig AS held WHERE held.dig_run_id", "held_copy.stray AS stray WHERE stray.run_id", "held_copy.reservation AS reserved WHERE reserved.run_id",
       "held_copy.dig", "held_copy.stray", "held_copy.reservation"]);
+    // 0279 reads no table of the copy: it calls the copy's own system read of a dig (0269's), for its page's state and two yes-or-no facts, and hands out a code.
+    const waiting = (await readFile(new URL("0279_waiting_run_handover.sql", migrations), "utf8")).split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n");
+    expect([...waiting.matchAll(/held_copy\.[a-z_]+\([a-z_]+\)/gu)].map(([match]) => match)).toEqual(["held_copy.read_dig(p_run_id)", "held_copy.read_dig(uuid)"]);
+    expect(waiting.match(/held_copy/gu)).toHaveLength(2);
+    expect([...waiting.matchAll(/v_kept->>'([a-z_]+)'/gu)].map((match) => match[1])).toEqual(["deleted", "state", "state", "hidden_by_review"]);
   });
 
   it("0262's grants are its own doors' only: the API's five to the billing role, the runner's eight to the marker, the export's reader to the worker, the Delete to the erasure login", async () => {

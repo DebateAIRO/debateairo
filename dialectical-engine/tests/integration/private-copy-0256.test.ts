@@ -582,8 +582,9 @@ describe("0256: a person's private copy of a public debate", () => {
       JOIN pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname <> 'held_copy' AND p.prosrc ILIKE '%held\\_copy%' ORDER BY 1`)).rows.map((row) => row.name);
     // 0262's Delete of the copy's dig debates (on the erasure login), 0269's site deletion of a copy closed for good and the run set both
     // Deletes read (the erasure side's), and 0263's public join, which only refuses a dig of a copy: none returns anything of a copy.
+    // 0279's read of a waiting dig's place asks the copy's own system read whether the dig may still start, and returns a code, to its owner.
     expect(naming).toEqual(["erasure_held_copy.copy_erasure_runs", "erasure_held_copy.prepare_closed_copy_erasures", "erasure_held_copy.prepare_copy_erasure",
-      "identity.join_public_tree"]);
+      "identity.join_public_tree", "identity.read_waiting_dig"]);
     const views = (await database.pool.query<{ name: string }>(`SELECT schemaname || '.' || viewname AS name FROM pg_views
       WHERE schemaname <> 'held_copy' AND definition ILIKE '%held\\_copy%'`)).rows;
     expect(views).toEqual([]);
