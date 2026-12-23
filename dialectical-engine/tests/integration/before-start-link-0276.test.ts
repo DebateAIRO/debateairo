@@ -752,6 +752,18 @@ describe("0276 the link", () => {
     expect(await link(tryRef, run)).toBe(4);
   }, 120_000);
 
+  it("never gives a person's own calls to another person's debate, so a stop of that debate gives them nothing back", async () => {
+    const tryRef = newTry();
+    await small(tryRef, 88, false, other.ownerRef);
+    const theirs = async () => number(stranger, "identity.read_before_start_spent($1,$2,$3)", [other.ownerRef, ...now()]);
+    const before = await theirs();
+    const run = await debate();
+    expect(await link(tryRef, run, stranger, other.ownerRef)).toBe(0);
+    await stopped(run, "RUN_SETUP_FAILED:DISPATCH");
+    expect(await theirs()).toBe(before);
+    expect(await number(database.pool, "SELECT count(*) FROM identity.before_start_link AS link JOIN identity.ask_clarify_try AS t USING (charge_id) WHERE t.try_ref=$1", [tryRef])).toBe(0);
+  }, 120_000);
+
   it("never gives a person another person's calls, though both used one reference", async () => {
     const tryRef = await question();
     await small(tryRef, 88, false, other.ownerRef);
@@ -789,6 +801,25 @@ describe("0276 when a call was made decides where its give-back counts", () => {
     expect((await counted(past)).person).toBe(0);
     // A team member's whole grant has no month: it goes down by the old call too, and only it does.
     expect(minus(await counted(), current)).toEqual({ person: 0, member: 0, memberTotal: -TEAM_SMALL, team: 0 });
+  }, 120_000);
+
+  it("a team member's give-back is read for the grant and for the event asked about, each its own", async () => {
+    const tryRef = newTry();
+    const [earlier, chargeId] = [randomUUID(), randomUUID()];
+    // A call paid under an earlier event of the same grant, beside one under the event of today.
+    await small(tryRef, TEAM_SMALL, true);
+    await seeded([`INSERT INTO identity.ask_clarify_charge (charge_id,owner_ref,funding_kind,internal_grant_id,internal_grant_event_id,charge_micros)
+      VALUES ($1,$2,'INTERNAL',$3,$4,77)`, [chargeId, owner.ownerRef, grant.grantId, earlier]],
+    ["INSERT INTO identity.ask_clarify_try (charge_id,owner_ref,try_ref) VALUES ($1,$2,$3)", [chargeId, owner.ownerRef, tryRef]]);
+    const back = async (grantId: string, eventId: string, whole: boolean) =>
+      number(personal, "identity.read_before_start_given_back($1,$2,$3,$4,$5,$6)", [owner.ownerRef, grantId, eventId, ...now(), whole]);
+    const all = async () => [await back(grant.grantId, grant.grantEventId, false), await back(grant.grantId, grant.grantEventId, true),
+      await back(grant.grantId, earlier, false), await back(grant.grantId, earlier, true), await back(randomUUID(), grant.grantEventId, true)];
+    const before = await all();
+    const run = await debate();
+    expect(await link(tryRef, run)).toBe(2);
+    await stopped(run, "RUN_SETUP_FAILED:DISPATCH");
+    expect((await all()).map((value, at) => value - before[at]!)).toEqual([TEAM_SMALL, TEAM_SMALL, 77, 77, 0]);
   }, 120_000);
 
   it("the site's day keeps every call", async () => {
