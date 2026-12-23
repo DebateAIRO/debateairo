@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_reconcile", "evidence", "held_copy", "identity",
+            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_publish_request", "erasure_reconcile", "evidence", "held_copy", "identity",
             "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support", "support_chat"
           ]
         });
@@ -2604,7 +2604,7 @@ describe("P3-01 production database-principal manifest", () => {
 {
   "roleName": "debateai_erasure_runtime",
   "source": "migrations/0284_publish_requests.sql",
-  "grants": ["EXECUTE ON FUNCTION identity.forget_erased_debate_publish_request(uuid)"]
+  "grants": ["USAGE ON SCHEMA erasure_publish_request", "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"]
 },
 {
   "roleName": "debateai_data_export_worker",
@@ -4574,7 +4574,7 @@ it("discloses exactly 0284's grants and takes none back: the press and the owner
   const disclosed = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE);
   expect(actual).toEqual(disclosed.flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort());
   expect(disclosed.map(({ roleName, grants }) => [roleName, grants.length])).toEqual([
-    ["debateai_billing_runtime", 5], ["debateai_rls_all_accounts", 11], ["debateai_erasure_runtime", 1], ["debateai_data_export_worker", 1]]);
+    ["debateai_billing_runtime", 5], ["debateai_rls_all_accounts", 11], ["debateai_erasure_runtime", 2], ["debateai_data_export_worker", 1]]);
   expect(actual.some((statement) => /_internal\(|stop_reason|stage_shown|publish_request_review/u.test(statement))).toBe(false);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);

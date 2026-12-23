@@ -5522,7 +5522,7 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
 
 - `0284_publish_requests.sql`, `publish-requests-forward0284.json`, `packages/db/src/migration-forward0284.ts`
   (`loadForward0284`, appended last to `STEPS`, `MIGRATION_FORWARD0284_` refusals): the table `identity.publish_request`, one row per debate,
-  the latest request only (ids, codes, digests and times; no question, answer or report text, and no name), and twenty-nine functions, all
+  the latest request only (ids, codes, digests and times; no question, answer or report text, and no name), and thirty functions, all
   `SECURITY DEFINER`.
   - the press and the owner's own reads (`debateai_billing_runtime`, inside the owner's request): `core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)`,
     `identity.read_own_publish_request(uuid,uuid)`, `identity.mark_publish_request_seen(uuid,uuid)`, `identity.read_own_publish_requests(uuid,uuid[])`,
@@ -5533,7 +5533,10 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
     `core.prepare_requested_publication(uuid,uuid,uuid)`, `core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)`;
   - the team's alarm and the open pages (`debateai_rls_all_accounts`): `identity.read_publish_requests_waiting()`,
     `identity.read_publish_request_list_marks(uuid[])`, `identity.read_publish_request_debate_marks(uuid[],uuid[])`, read beside 0276's marks;
-  - `identity.forget_erased_debate_publish_request(uuid)` (`debateai_erasure_runtime`) and
+  - `erasure_publish_request.forget_erased_debate(uuid)` (`debateai_erasure_runtime`), over `identity.forget_publish_request_internal(uuid)`,
+    in a schema of its own owned by the migration executor (as 0262's `erasure_held_copy`): every release counts each function that login may
+    run in the schemas it knows when it starts, so one more in `identity` would keep the release before from starting beside this step;
+    `packages/db/src/account-erasure.ts` counts and pins this one. And
     `identity.read_data_export_publish_requests(uuid,uuid)` (`debateai_data_export_worker`);
   - the helpers no login runs: `identity.publish_request_stop_reason(uuid)`, every condition of an open request in one place;
     `serve.publish_request_review(uuid,text,integer,timestamptz)`, what the team said, kept by the review tables' owner;

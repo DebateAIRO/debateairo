@@ -6,6 +6,7 @@
 // instead of waiting for it. Data is made up.
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { Pool as PgPool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Answer } from "@debateai/contract";
 import { MemoryPublicationKeyStore, PublicationCipher, hashToken, loadKek, type AuditContextHasher } from "../../packages/crypto/src/index.js";
@@ -13,6 +14,7 @@ import {
   migrate, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository,
   PUBLISH_REQUEST_LIVE_MARKS, type Pool, type PublishRequestPress
 } from "@debateai/db";
+import { assertAccountErasureDatabaseRole } from "../../packages/db/src/account-erasure.js";
 import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
@@ -616,11 +618,38 @@ describe("0284: beside the release before, the deletion, the pages and the login
   it("goes with the erased debate, and only then", async () => {
     const run = await askedRun("forget");
     await press(run);
-    const forget = "SELECT identity.forget_erased_debate_publish_request($1) AS rows";
+    const forget = "SELECT erasure_publish_request.forget_erased_debate($1) AS rows";
     await expect(database.pool.query(forget, [run.runId])).rejects.toMatchObject({ code: "55000" });
     await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [run.runId]]]);
     expect((await database.pool.query(forget, [run.runId])).rows).toEqual([{ rows: 1 }]);
     expect(await rowOf(run.runId)).toBeUndefined();
+  }, 120_000);
+
+  it("lets the release before start beside it: the erasure login gains nothing in the schemas that release counts, and this release counts the new one", async () => {
+    const seen = "SELECT n.nspname || '.' || p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = ANY($1::text[]) "
+      + "AND has_function_privilege('debateai_erasure_runtime', p.oid, 'EXECUTE') AND p.proname LIKE $2 ORDER BY 1";
+    const counted = ["identity", "core", "serve", "erasure_reconcile", "erasure_digs", "erasure_dig_rule", "erasure_held_copy"];
+    expect((await database.pool.query(seen, [counted, "%publish\\_wait%"])).rows).toEqual([{ name: "identity.forget_erased_debate_publish_wait" }]);
+    expect((await database.pool.query(seen, [counted, "%publish\\_request%"])).rows).toEqual([]);
+    expect((await database.pool.query(seen, [["erasure_publish_request"], "%"])).rows).toEqual([{ name: "erasure_publish_request.forget_erased_debate" }]);
+    const suffix = randomBytes(5).toString("hex"), password = "publish-request-test-only";
+    const login = { runtime: `publish_request_runtime_${suffix}`, erasure: `publish_request_erasure_${suffix}` };
+    const poolOf = (user: string) => {
+      const url = new URL(database.connectionString);
+      url.username = user; url.password = password;
+      return new PgPool({ connectionString: url.toString(), max: 1 });
+    };
+    await database.pool.query(`CREATE ROLE ${login.runtime} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${password}';
+      CREATE ROLE ${login.erasure} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${password}';
+      GRANT debateai_runtime TO ${login.runtime}; GRANT debateai_erasure_runtime TO ${login.erasure}`);
+    const [runtimePool, erasurePool] = [poolOf(login.runtime), poolOf(login.erasure)];
+    try {
+      await expect(assertAccountErasureDatabaseRole(runtimePool, erasurePool)).resolves.toBeUndefined();
+    } finally {
+      await runtimePool.end();
+      await erasurePool.end();
+      await database.pool.query(`DROP ROLE ${login.runtime}; DROP ROLE ${login.erasure}`);
+    }
   }, 120_000);
 
   it("runs only on the logins it is for: the sweep never inside a person's request; and the step applies twice", async () => {

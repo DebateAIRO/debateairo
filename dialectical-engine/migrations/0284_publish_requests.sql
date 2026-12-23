@@ -36,7 +36,9 @@
 --   core.prepare_requested_publication, core.publish_requested_debate   as 0237's two steps, asking the request in place of the session.
 --   identity.read_publish_requests_waiting   how many wait for the AIs, and since when: for the team's alarm.
 --   identity.read_publish_request_list_marks, identity.read_publish_request_debate_marks   what an open page is told of (0276's marks).
--- The erasure (debateai_erasure_runtime): identity.forget_erased_debate_publish_request. The person's export
+-- The erasure (debateai_erasure_runtime): erasure_publish_request.forget_erased_debate, in a schema of its own, owned by the migration
+-- executor as 0262's erasure_held_copy is: every release counts, when it starts, each function the erasure login may run in the schemas it
+-- knows, so one more in identity would keep the release before from starting beside this step; it never looks in this one. The person's export
 -- (debateai_data_export_worker): identity.read_data_export_publish_requests.
 --
 -- What must hold while a request is open, asked at every look, before every try and inside the publishing transaction
@@ -47,16 +49,19 @@
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          additive only: one new table and new functions, which the release before never reads, writes or calls; no earlier
+--   expand          additive only: one new table, one new schema with one function, and new functions, which the release before never reads, writes or calls; no earlier
 --                   table, function, trigger or grant changes.
 -- n1: keeps-verifier
 --   keeps-verifier  no billing relation or billing function, so lineage/verify-effective-capabilities-130.sql stays in force.
 --   row security    outside 0130's scope rule: no request role can SELECT this table.
 --
--- Replay-safe in the repository's form: CREATE TABLE / INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION of names no earlier
+-- Replay-safe in the repository's form: CREATE SCHEMA / TABLE / INDEX IF NOT EXISTS, CREATE OR REPLACE FUNCTION of names no earlier
 -- migration defines, and core.install_truncate_guard (idempotent, 0056).
 
 -- 1. The requests ---------------------------------------------------------------------------------------------------------
+CREATE SCHEMA IF NOT EXISTS erasure_publish_request;
+GRANT USAGE ON SCHEMA erasure_publish_request TO debateai_erasure_runtime;
+
 CREATE TABLE IF NOT EXISTS identity.publish_request (
   run_id uuid PRIMARY KEY,
   owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
@@ -502,7 +507,7 @@ $$;
 -- 5. The erasure, and the person's export ------------------------------------------------------------------------------------
 -- An erased debate's request, in the erasure's own transaction (packages/db erasure-page-memory.ts calls it beside 0237's
 -- identity.forget_erased_debate_publish_wait). Refuses 55000 PUBLIC_DEBATE_NOT_ERASED without the tombstone, deleting nothing. How many rows went.
-CREATE OR REPLACE FUNCTION identity.forget_erased_debate_publish_request(p_run_id uuid) RETURNS integer
+CREATE OR REPLACE FUNCTION identity.forget_publish_request_internal(p_run_id uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_rows integer;
@@ -514,6 +519,10 @@ BEGIN
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   RETURN v_rows;
 END
+$$;
+CREATE OR REPLACE FUNCTION erasure_publish_request.forget_erased_debate(p_run_id uuid) RETURNS integer
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT identity.forget_publish_request_internal(p_run_id)
 $$;
 
 -- Every request the account pressed (the latest one per debate), oldest press first, for the account of an export the calling worker holds
@@ -722,14 +731,14 @@ BEGIN
     'identity.take_publish_request_try(uuid,integer)', 'identity.hold_publish_request_try(uuid,uuid,integer)',
     'identity.keep_publish_request_checks(uuid,uuid,text,text[])', 'identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer)',
     'identity.read_publish_requests_waiting()', 'identity.read_publish_request_list_marks(uuid[])', 'identity.read_publish_request_debate_marks(uuid[],uuid[])',
-    'identity.forget_erased_debate_publish_request(uuid)', 'identity.read_data_export_publish_requests(uuid,uuid)'
+    'identity.forget_publish_request_internal(uuid)', 'identity.read_data_export_publish_requests(uuid,uuid)'
   ] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION identity.open_publish_request_internal(uuid,uuid,uuid,uuid,text,integer,text,text), '
     || 'identity.publish_request_open_already_internal(uuid), identity.publish_request_subject_internal(uuid), '
     || 'identity.claim_publish_request_internal(uuid,uuid), identity.finish_publish_request_internal(uuid,uuid), '
-    || 'identity.end_publish_request_internal(uuid,text,jsonb) TO %I', current_user);
+    || 'identity.end_publish_request_internal(uuid,text,jsonb), identity.forget_publish_request_internal(uuid) TO %I', current_user);
   EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION serve.publish_request_review(uuid,text,integer,timestamptz) TO %I', v_owner);
   FOREACH v_name IN ARRAY ARRAY['identity."user"', 'identity.consumer_passkey_credential', 'identity.account_erasure_request', 'identity.account_security_hold',
     'identity.consumer_recovery_gate', 'identity.backup_email_control', 'core.run', 'core.run_ownership_event', 'serve.private_run_erasure_tombstone'] LOOP
@@ -761,7 +770,7 @@ REVOKE ALL ON FUNCTION identity.publish_request_name_digest(text), identity.publ
   identity.read_publish_requests_due(integer), identity.take_publish_request_try(uuid,integer), identity.hold_publish_request_try(uuid,uuid,integer),
   identity.keep_publish_request_checks(uuid,uuid,text,text[]), identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer),
   identity.read_publish_requests_waiting(), identity.read_publish_request_list_marks(uuid[]), identity.read_publish_request_debate_marks(uuid[],uuid[]),
-  identity.forget_erased_debate_publish_request(uuid), identity.read_data_export_publish_requests(uuid,uuid),
+  identity.forget_publish_request_internal(uuid), erasure_publish_request.forget_erased_debate(uuid), identity.read_data_export_publish_requests(uuid,uuid),
   serve.publish_request_review(uuid,text,integer,timestamptz),
   core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text), core.prepare_requested_publication(uuid,uuid,uuid),
   core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)
@@ -785,7 +794,7 @@ GRANT EXECUTE ON FUNCTION identity.read_publish_requests_waiting() TO debateai_r
 GRANT EXECUTE ON FUNCTION identity.read_publish_request_list_marks(uuid[]) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION identity.read_publish_request_debate_marks(uuid[],uuid[]) TO debateai_rls_all_accounts;
 -- The erasure of one debate, and the account's export behind 0128's lease gate.
-GRANT EXECUTE ON FUNCTION identity.forget_erased_debate_publish_request(uuid) TO debateai_erasure_runtime;
+GRANT EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid) TO debateai_erasure_runtime;
 GRANT EXECUTE ON FUNCTION identity.read_data_export_publish_requests(uuid,uuid) TO debateai_data_export_worker;
 
 -- 8. THE CONTRACT THIS FILE CLAIMS, checked rather than assumed ------------------------------------------------------------
@@ -806,8 +815,17 @@ BEGIN
       AND k.confrelid = 'identity."user"'::regclass AND k.confdeltype = 'c') THEN
     RAISE EXCEPTION 'PUBLISH_REQUEST_CONTRACT table';
   END IF;
+  -- The erasure's schema is the executor's, holds this one function, and only the erasure login finds it.
+  IF (SELECT n.nspowner FROM pg_catalog.pg_namespace AS n WHERE n.nspname = 'erasure_publish_request')
+      IS DISTINCT FROM (SELECT r.oid FROM pg_catalog.pg_roles AS r WHERE r.rolname = current_user)
+    OR (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = pg_catalog.to_regnamespace('erasure_publish_request')) <> 1 THEN
+    RAISE EXCEPTION 'PUBLISH_REQUEST_CONTRACT erasure schema';
+  END IF;
   FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
     'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
+    IF pg_catalog.has_schema_privilege(v_role, 'erasure_publish_request', 'USAGE') IS DISTINCT FROM (v_role = 'debateai_erasure_runtime') THEN
+      RAISE EXCEPTION 'PUBLISH_REQUEST_CONTRACT erasure schema %', v_role;
+    END IF;
     IF pg_catalog.has_table_privilege(v_role, v_table, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
       RAISE EXCEPTION 'PUBLISH_REQUEST_CONTRACT table privilege %', v_role;
     END IF;
@@ -830,7 +848,8 @@ BEGIN
     ('identity.read_publish_requests_waiting()', 'debateai_rls_all_accounts'),
     ('identity.read_publish_request_list_marks(uuid[])', 'debateai_rls_all_accounts'),
     ('identity.read_publish_request_debate_marks(uuid[],uuid[])', 'debateai_rls_all_accounts'),
-    ('identity.forget_erased_debate_publish_request(uuid)', 'debateai_erasure_runtime'),
+    ('erasure_publish_request.forget_erased_debate(uuid)', 'debateai_erasure_runtime'),
+    ('identity.forget_publish_request_internal(uuid)', ''),
     ('identity.read_data_export_publish_requests(uuid,uuid)', 'debateai_data_export_worker'),
     ('serve.publish_request_review(uuid,text,integer,timestamptz)', ''),
     ('identity.publish_request_name_digest(text)', ''),

@@ -6,9 +6,9 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0284, Make public is a request the site keeps and finishes by itself (expand; migrations/lineage/README.md "Make public is a request (0284)"):
  * one table (a debate's latest request: what the person agreed to, the account's security numbers then, how far it is, the paid check's
- * answer and how it ended; ids, codes, digests and times only) and twenty-nine functions: the press, the owner's read, the list's read,
+ * answer and how it ended; ids, codes, digests and times only) and thirty functions: the press, the owner's read, the list's read,
  * "seen" and "Stop" on the API's billing role; the sweep's, the alarm's count and the two live marks on the cross-account marker; the
- * erasure's forget; the export's read; and those only the others call. No CHECK, function, table or grant of an earlier step changes, so it
+ * erasure's forget, in a schema of its own (erasure_publish_request), which the release before never counts; the export's read; and those only the others call. No CHECK, function, table or grant of an earlier step changes, so it
  * amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
 const NAME = "0284_publish_requests.sql";
@@ -34,7 +34,8 @@ const FUNCTIONS: readonly string[] = [
   "identity.read_publish_requests_waiting()",
   "identity.read_publish_request_list_marks(uuid[])",
   "identity.read_publish_request_debate_marks(uuid[],uuid[])",
-  "identity.forget_erased_debate_publish_request(uuid)",
+  "erasure_publish_request.forget_erased_debate(uuid)",
+  "identity.forget_publish_request_internal(uuid)",
   "identity.read_data_export_publish_requests(uuid,uuid)",
   "serve.publish_request_review(uuid,text,integer,timestamptz)",
   "identity.publish_request_name_digest(text)",
@@ -58,8 +59,11 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
+/** The erasure's schema, the functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
+  const schema = (await client.query(`
+    SELECT n.nspname,pg_get_userbyid(n.nspowner) owner,n.nspacl::text acl FROM pg_namespace n WHERE n.nspname='erasure_publish_request'`)).rows;
+  if (schema.length !== 1) return fail("POSTCONDITION_OBJECTS");
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
       encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') definition,
@@ -76,7 +80,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
       (SELECT jsonb_agg(pg_get_ruledef(r.oid) ORDER BY r.rulename) FROM pg_rewrite r WHERE r.ev_class=c.oid) rules
     FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='r' ORDER BY relation`, [TABLES])).rows;
   if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ functions, tables }));
+  return sha(JSON.stringify({ schema, functions, tables }));
 }
 
 export async function loadForward0284(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

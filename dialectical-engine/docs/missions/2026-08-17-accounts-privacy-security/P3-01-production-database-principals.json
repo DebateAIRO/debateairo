@@ -537,6 +537,7 @@
         "erasure_dig_rule",
         "erasure_digs",
         "erasure_held_copy",
+        "erasure_publish_request",
         "erasure_reconcile",
         "evidence",
         "held_copy",
@@ -4748,7 +4749,8 @@
       "roleName": "debateai_erasure_runtime",
       "source": "migrations/0284_publish_requests.sql",
       "grants": [
-        "EXECUTE ON FUNCTION identity.forget_erased_debate_publish_request(uuid)"
+        "USAGE ON SCHEMA erasure_publish_request",
+        "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"
       ]
     },
     {

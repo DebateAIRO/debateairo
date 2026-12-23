@@ -5498,7 +5498,12 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     // One new table, new functions, and nothing of 0237 or any earlier step made again.
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
     expect(new Set(created).size).toBe(created.length);
-    expect(created).toHaveLength(29);
+    expect(created).toHaveLength(30);
+    // The erasure login's one function is in a schema of its own: the release before counts that login's functions in the schemas it knows, and starts
+    // only with the number it knows.
+    expect(step.sql).toContain("CREATE SCHEMA IF NOT EXISTS erasure_publish_request;");
+    expect([...step.sql.matchAll(/^GRANT ([^;]*?) TO debateai_erasure_runtime;/gmu)].map((match) => match[1])).toEqual(["USAGE ON SCHEMA erasure_publish_request",
+      "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"]);
     const earlier = (await Promise.all(names.slice(0, at).map(async (name) => (await bytesOf(name)).toString("utf8")))).join("\n");
     for (const name of created) expect(earlier.includes(`FUNCTION ${name}(`), name).toBe(false);
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+)/gmu)].map((match) => match[1])).toEqual(["identity.publish_request"]);
@@ -5511,6 +5516,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     const loader = await readFile(new URL("migration-forward0284.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0279_waiting_run_handover.sql";');
     expect(loader).toContain('["identity.publish_request"]');
+    expect(loader).toContain("WHERE n.nspname='erasure_publish_request'");
     const digested = [...loader.matchAll(/^ {2}"([a-z_.0-9]+)\([^"]*\)",?$/gmu)].map((match) => match[1]!);
     expect(digested.sort()).toEqual([...created].sort());
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
