@@ -304,7 +304,8 @@ export function startDigTryRefOf(key: StartStepKey, input: Readonly<{ ownerScope
 
 /** What a combined question of a dig on somebody else's public debate is bound to: this person's dig of that debate. */
 export function startPublicDigContextOf(key: StartStepKey, input: Readonly<{ ownerScope: string; parentRunId: string }>): StartCombineContext {
-  return Object.freeze({ kind: "PUBLIC_DIG", dig: tryOf(key, `${ownerOf(input.ownerScope)}\0public-dig:${input.parentRunId}`) });
+  return Object.freeze({ kind: "PUBLIC_DIG", dig: createHmac("sha256", key.bytes)
+    .update(`debateai:start-step-public-dig:v1\0${ownerOf(input.ownerScope)}\0${input.parentRunId}`, "utf8").digest("hex") });
 }
 
 const combineWords = (title: string, question: string): string => sha(`${title}\0${question}`);
